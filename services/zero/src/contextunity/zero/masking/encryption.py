@@ -28,6 +28,13 @@ class EncryptionBackend(Protocol):
     def decrypt(self, ciphertext: bytes) -> str: ...
 
 
+class _AESGCMSeal(Protocol):
+    """Narrow type for cryptography AESGCM (encrypt API)."""
+
+    def encrypt(self, nonce: bytes, data: bytes, associated_data: bytes | None) -> bytes: ...
+    def decrypt(self, nonce: bytes, data: bytes, associated_data: bytes | None) -> bytes: ...
+
+
 class EphemeralAES256Backend:
     """AES-256-GCM encryption with ephemeral keys stored ONLY in RAM.
 
@@ -58,7 +65,7 @@ class EphemeralAES256Backend:
 
         self._key_ttl = key_ttl_seconds
         # key_id (bytes) -> (AESGCM instance, created_at)
-        self._keys: dict[bytes, tuple[object, float]] = {}
+        self._keys: dict[bytes, tuple[_AESGCMSeal, float]] = {}
         self._active_key_id: bytes = b""
         self._rotate_key()
 
@@ -82,7 +89,7 @@ class EphemeralAES256Backend:
 
         logger.debug("Rotated ephemeral AES-256 key (active keys in RAM: %d)", len(self._keys))
 
-    def _get_active_aesgcm(self) -> tuple[bytes, object]:
+    def _get_active_aesgcm(self) -> tuple[bytes, _AESGCMSeal]:
         """Get the currently active key, rotating if expired."""
         _, created_at = self._keys[self._active_key_id]
         if time.monotonic() - created_at > self._key_ttl:
@@ -93,7 +100,7 @@ class EphemeralAES256Backend:
         """Encrypt plaintext with AES-256-GCM. Returns key_id + nonce + ciphertext."""
         key_id, aesgcm = self._get_active_aesgcm()
         nonce = os.urandom(self._NONCE_LEN)
-        ct = aesgcm.encrypt(nonce, plaintext.encode("utf-8"), None)  # type: ignore[union-attr]
+        ct = aesgcm.encrypt(nonce, plaintext.encode("utf-8"), None)
         return key_id + nonce + ct
 
     def decrypt(self, ciphertext: bytes) -> str:
@@ -112,7 +119,7 @@ class EphemeralAES256Backend:
                 "This happens when encrypted data is older than 3x key_ttl."
             )
         aesgcm = entry[0]
-        return aesgcm.decrypt(nonce, ct, None).decode("utf-8")  # type: ignore[union-attr]
+        return aesgcm.decrypt(nonce, ct, None).decode("utf-8")
 
     def destroy_all_keys(self) -> None:
         """Wipe all keys from RAM. After this, NO decryption is possible."""

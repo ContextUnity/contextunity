@@ -6,14 +6,13 @@ import html
 import json
 import re
 from pathlib import Path
-from typing import Any, Callable
+from typing import Callable
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 
 from ..core import (
-    IngestionMetadata,
     IngestionPlugin,
     RawData,
     ShadowRecord,
@@ -23,6 +22,7 @@ from ..core.types import GraphEnrichmentResult, VideoStructData
 from ..core.utils import (
     clean_str_list,
     get_graph_enrichment,
+    is_str_dict,
     llm_generate_tsv,
     normalize_clean_text,
     parse_tsv_line,
@@ -130,7 +130,7 @@ def smart_glue_words(words: list[dict]) -> list[dict]:
 def _generate_video_summaries(
     records: list[ShadowRecord],
     *,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     batch_size: int,
     max_sentences: int,
     persona_name: str = "",
@@ -329,7 +329,7 @@ SEGMENTS:
 def _validate_video_segments(
     records: list[ShadowRecord],
     *,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     batch_size: int = 50,
 ) -> list[ShadowRecord]:
     """Validate video segments using LLM to filter out non-valuable content."""
@@ -341,7 +341,7 @@ def _validate_video_segments(
     def build_prompt(batch: list[tuple[int, ShadowRecord]]) -> str:
         items = "\n".join(
             f"SEGMENT {idx}:\nVideo: {rec.struct_data.get('video_name', 'Video')}\n"
-            f"Content: {rec.struct_data.get('quote', '')[:300]}"
+            f"Content: {str(rec.struct_data.get('quote', ''))[:300]}"
             for idx, rec in batch
         )
         return f"""Evaluate which video segments are WORTH INDEXING for search.
@@ -442,7 +442,7 @@ class VideoPlugin(IngestionPlugin):
 
                 # Create RawData for each sentence (or combine into one)
                 content = " ".join(s["text"] for s in sentences)
-                metadata: IngestionMetadata = {
+                metadata: dict[str, object] = {
                     "video_id": video_id,
                     "video_title": video_title,
                     "video_url": f"https://youtu.be/{video_id}",
@@ -468,14 +468,14 @@ class VideoPlugin(IngestionPlugin):
         enrichment_func: Callable[[str], GraphEnrichmentResult],
         taxonomy_path: Path | None = None,
         config: RagIngestionConfig | None = None,
-        core_cfg: Config | None = None,
+        core_cfg: BrainConfig | None = None,
         **kwargs: object,
     ) -> list[ShadowRecord]:
         """Transform video data using sliding window chunking."""
         _ = taxonomy_path, kwargs
         if core_cfg is None:
             raise ValueError(
-                "VideoPlugin.transform requires core_cfg (contextunity.brain.core.config.Config)"
+                "VideoPlugin.transform requires core_cfg (contextunity.brain.core.config.BrainConfig)"
             )
         shadow_records: list[ShadowRecord] = []
 
@@ -499,20 +499,20 @@ class VideoPlugin(IngestionPlugin):
             persona_name = ""
 
         for vid_idx, raw in enumerate(data, 1):
-            video_id = raw.metadata.get("video_id", "unknown")
-            video_title = raw.metadata.get("video_title", "Video")
-            video_url = raw.metadata.get("video_url", f"https://youtu.be/{video_id}")
+            video_id = str(raw.metadata.get("video_id", "unknown"))
+            video_title = str(raw.metadata.get("video_title", "Video"))
+            video_url = str(raw.metadata.get("video_url", f"https://youtu.be/{video_id}"))
 
             # Prefer timing-aware sentences produced at preprocess stage
             sent_meta = raw.metadata.get("sentences")
-            sentences_timed: list[dict[str, Any]] = []
+            sentences_timed: list[dict[str, str | float]] = []
             if isinstance(sent_meta, list):
-                for s in sent_meta:
-                    if not isinstance(s, dict):
+                for s_raw in sent_meta:
+                    if not is_str_dict(s_raw):
                         continue
-                    text = s.get("text")
-                    start = s.get("start")
-                    end = s.get("end")
+                    text = s_raw.get("text")
+                    start = s_raw.get("start")
+                    end = s_raw.get("end")
                     if not isinstance(text, str) or not text.strip():
                         continue
                     if not isinstance(start, (int, float)) or not isinstance(end, (int, float)):
@@ -551,9 +551,12 @@ class VideoPlugin(IngestionPlugin):
                     keywords, summary, parent_categories = get_graph_enrichment(
                         text=window_text, enrichment_func=enrichment_func
                     )
-                    initial_keywords = raw.metadata.get("keywords", [])
-                    if not isinstance(initial_keywords, list):
-                        initial_keywords = []
+                    initial_kw_raw = raw.metadata.get("keywords", [])
+                    initial_keywords: list[str] = (
+                        [str(k) for k in initial_kw_raw if isinstance(k, str)]
+                        if isinstance(initial_kw_raw, list)
+                        else []
+                    )
                     keywords = list(dict.fromkeys([*initial_keywords, *keywords]))[:10]
 
                     # Build input_text with QA-style explicit enrichment format
@@ -583,7 +586,7 @@ class VideoPlugin(IngestionPlugin):
                         ShadowRecord(
                             id=record_id,
                             input_text=input_text,
-                            struct_data=struct_data,
+                            struct_data=dict(struct_data) if struct_data else {},
                             title=f"{video_title} [{ts}]",
                             source_type="video",
                         )
@@ -629,10 +632,13 @@ class VideoPlugin(IngestionPlugin):
                 keywords, summary, parent_categories = get_graph_enrichment(
                     text=window_text, enrichment_func=enrichment_func
                 )
-                initial_keywords = raw.metadata.get("keywords", [])
-                if not isinstance(initial_keywords, list):
-                    initial_keywords = []
-                keywords = list(dict.fromkeys([*initial_keywords, *keywords]))[:10]
+                fb_kw_raw = raw.metadata.get("keywords", [])
+                initial_keywords_fb: list[str] = (
+                    [str(k) for k in fb_kw_raw if isinstance(k, str)]
+                    if isinstance(fb_kw_raw, list)
+                    else []
+                )
+                keywords = list(dict.fromkeys([*initial_keywords_fb, *keywords]))[:10]
 
                 # Build input_text with QA-style explicit enrichment format
                 input_text = self._build_input_text(
@@ -666,7 +672,7 @@ class VideoPlugin(IngestionPlugin):
                     ShadowRecord(
                         id=record_id,
                         input_text=input_text,
-                        struct_data=struct_data,
+                        struct_data=dict(struct_data) if struct_data else {},
                         title=f"{video_title} [{ts}]",
                         source_type="video",
                     )

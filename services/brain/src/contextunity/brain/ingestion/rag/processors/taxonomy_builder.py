@@ -15,7 +15,7 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 
 from ..core.utils import (
     llm_generate_tsv,
@@ -46,7 +46,7 @@ def build_taxonomy(
     source_root: Path,
     output_path: Path,
     config: RagIngestionConfig,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     *,
     force_rebuild: bool = False,
     workers: int = 4,
@@ -123,7 +123,7 @@ def _load_predefined_categories(cats: dict[str, str]) -> dict[str, str]:
 
 def _extract_terms(
     *,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     samples: list[str],
     focus: str,
     model: str,
@@ -254,7 +254,7 @@ def _parse_concepts_tsv(text: str) -> list[dict[str, Any]]:
 
 
 def _assign_terms_to_categories(
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     terms: list[dict[str, Any]],
     categories: dict[str, str],
     *,

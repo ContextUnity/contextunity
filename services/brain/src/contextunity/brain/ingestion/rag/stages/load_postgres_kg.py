@@ -96,27 +96,25 @@ def _load_edges(path: Path) -> list[GraphEdge]:
 
 
 async def _load_aliases(*, dsn: str, tenant_id: str, aliases: list[dict[str, Any]]) -> None:
-    pool = AsyncConnectionPool(dsn, min_size=2, max_size=10, open=False)
-    if not pool.opened:
-        await pool.open()
-    async with pool.connection() as conn:
-        async with conn.transaction():
-            for row in aliases:
-                alias = str(row.get("alias") or "").strip()
-                node_id = str(row.get("node_id") or "").strip()
-                source = str(row.get("source") or "").strip()
-                if not alias or not node_id or not source:
-                    continue
-                await conn.execute(
-                    """
-                    INSERT INTO knowledge_aliases (tenant_id, alias, node_id, source)
-                    VALUES (%s, %s, %s, %s)
-                    ON CONFLICT (tenant_id, alias) DO UPDATE
-                    SET node_id = EXCLUDED.node_id,
-                        source = EXCLUDED.source
-                    """,
-                    [tenant_id, alias, node_id, source],
-                )
+    async with AsyncConnectionPool(dsn, min_size=2, max_size=10) as pool:
+        async with pool.connection() as conn:
+            async with conn.transaction():
+                for row in aliases:
+                    alias = str(row.get("alias") or "").strip()
+                    node_id = str(row.get("node_id") or "").strip()
+                    source = str(row.get("source") or "").strip()
+                    if not alias or not node_id or not source:
+                        continue
+                    await conn.execute(
+                        """
+                        INSERT INTO knowledge_aliases (tenant_id, alias, node_id, source)
+                        VALUES (%s, %s, %s, %s)
+                        ON CONFLICT (tenant_id, alias) DO UPDATE
+                        SET node_id = EXCLUDED.node_id,
+                            source = EXCLUDED.source
+                        """,
+                        [tenant_id, alias, node_id, source],
+                    )
 
 
 def _load_jsonl(path: Path) -> list[dict[str, Any]]:

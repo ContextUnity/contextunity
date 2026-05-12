@@ -190,11 +190,11 @@ class RAGContextValidator:
 
     def filter_chunks(
         self,
-        chunks: list[dict],
+        chunks: list[dict[str, object]],
         *,
         text_key: str = "text",
         source_key: str = "source",
-    ) -> tuple[list[dict], list[RAGCheckResult]]:
+    ) -> tuple[list[dict[str, object]], list[RAGCheckResult]]:
         """Filter a list of retrieved chunks, removing unsafe ones.
 
         Args:
@@ -209,8 +209,10 @@ class RAGContextValidator:
         flagged = []
 
         for i, chunk in enumerate(chunks):
-            text = chunk.get(text_key, "")
-            source = chunk.get(source_key, f"chunk-{i}")
+            raw_text = chunk.get(text_key, "")
+            raw_source = chunk.get(source_key, f"chunk-{i}")
+            text = raw_text if isinstance(raw_text, str) else str(raw_text)
+            source = raw_source if isinstance(raw_source, str) else str(raw_source)
             result = self.check_context(text, source=source, chunk_index=i)
 
             if result.passed:

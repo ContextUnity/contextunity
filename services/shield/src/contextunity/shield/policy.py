@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal, cast
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.tokens import ContextToken
@@ -34,6 +34,9 @@ logger = get_contextunit_logger(__name__)
 # =========================================
 
 
+ContextValues = dict[str, object]
+
+
 @dataclass(frozen=True)
 class PermissionCondition:
     """Match if token has the specified permission.
@@ -43,7 +46,7 @@ class PermissionCondition:
 
     permission: str
 
-    def evaluate(self, token: ContextToken, context: dict[str, Any]) -> bool:
+    def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
         if self.permission.endswith(":*"):
             prefix = self.permission[:-1]  # "admin:" from "admin:*"
             return any(p.startswith(prefix) for p in token.permissions)
@@ -61,11 +64,11 @@ class TenantCondition:
 
     tenant: str
 
-    def evaluate(self, token: ContextToken, context: dict[str, Any]) -> bool:
+    def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
         tenant_id = self.tenant
         if tenant_id.startswith("context."):
             key = tenant_id[len("context.") :]
-            tenant_id = context.get(key, "")
+            tenant_id = cast(str, context.get(key, ""))
         return token.can_access_tenant(tenant_id)
 
 
@@ -75,7 +78,7 @@ class OperationCondition:
 
     operation: str  # "read", "write", etc.
 
-    def evaluate(self, token: ContextToken, context: dict[str, Any]) -> bool:
+    def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
         return context.get("operation") == self.operation
 
 
@@ -92,7 +95,7 @@ class TimeCondition:
     after_hour: int = 0  # Hour (0-23) — start of window
     before_hour: int = 24  # Hour (0-23) — end of window
 
-    def evaluate(self, token: ContextToken, context: dict[str, Any]) -> bool:
+    def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
         import datetime
 
         now = datetime.datetime.now()
@@ -112,7 +115,7 @@ class ContextCondition:
     equals: str | None = None
     in_list: tuple[str, ...] | None = None
 
-    def evaluate(self, token: ContextToken, context: dict[str, Any]) -> bool:
+    def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
         value = context.get(self.field)
         if value is None:
             return False
@@ -158,7 +161,7 @@ class Policy:
     conditions: tuple[Condition, ...] = ()
     priority: int = 0
 
-    def matches(self, token: ContextToken, context: dict[str, Any]) -> bool:
+    def matches(self, token: ContextToken, context: ContextValues) -> bool:
         """Check if ALL conditions match."""
         return all(c.evaluate(token, context) for c in self.conditions)
 
@@ -219,7 +222,7 @@ class PolicyEngine:
     def evaluate(
         self,
         token: ContextToken,
-        context: dict[str, Any] | None = None,
+        context: ContextValues | None = None,
     ) -> PolicyResult:
         """Evaluate policies against token and context.
 

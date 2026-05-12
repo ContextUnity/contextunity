@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import grpc_error_handler, grpc_stream_error_handler
+from contextunity.core.grpc_errors import grpc_error_handler, grpc_stream_error_handler
 from contextunity.core.permissions import Permissions
 
 from ...payloads import (
@@ -27,7 +27,14 @@ from ..helpers import (
 logger = get_contextunit_logger(__name__)
 
 
+from typing import TYPE_CHECKING  # noqa: E402
+
+if TYPE_CHECKING:
+    from contextunity.brain.storage.contracts import KnowledgeStoreProtocol
+
+
 class MemoryHandlersMixin:
+    storage: "KnowledgeStoreProtocol"
     """Mixin for episodic and entity memory handlers."""
 
     @grpc_error_handler
@@ -47,7 +54,7 @@ class MemoryHandlersMixin:
 
         await self.storage.add_episode(
             id=str(unit.unit_id),
-            user_id=params.user_id,
+            user_id=params.user_id or "*",
             tenant_id=params.tenant_id,
             session_id=params.session_id,
             content=params.content,

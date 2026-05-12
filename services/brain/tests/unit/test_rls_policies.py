@@ -154,7 +154,7 @@ class TestSetTenantContext:
 
         mock_conn = AsyncMock()
         with pytest.raises((ValueError, TypeError)):
-            await set_tenant_context(mock_conn, None)  # type: ignore[arg-type]
+            await set_tenant_context(mock_conn, None)
 
     @pytest.mark.asyncio
     async def test_valid_tenant_id_sets_config(self):

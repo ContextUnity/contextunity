@@ -3,7 +3,7 @@ from typing import Any, Dict
 from contextunity.core import ContextUnit, get_contextunit_logger
 from contextunity.core.sdk.models import UnitMetrics
 
-from .storage import PostgresKnowledgeStore
+from .storage.contracts import KnowledgeStoreProtocol
 
 logger = get_contextunit_logger(__name__)
 
@@ -19,7 +19,7 @@ class IngestionService:
     4. Store in PostgresKnowledgeStore (pgvector).
     """
 
-    def __init__(self, storage: PostgresKnowledgeStore, project_path: str | None = None):
+    def __init__(self, storage: KnowledgeStoreProtocol, project_path: str | None = None):
         """
         Initialize the modular ingestion pipeline.
         project_path: optional project root for taxonomy; defaults to CU_BRAIN_PROJECT_PATH env.

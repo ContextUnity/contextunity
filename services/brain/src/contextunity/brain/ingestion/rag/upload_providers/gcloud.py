@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from contextunity.brain.retrieval.rag.settings import resolve_data_store_id
 from contextunity.core import get_contextunit_logger
 
 from contextunity.brain.core import get_core_config, get_env
@@ -17,6 +16,37 @@ from .base import (
 )
 
 logger = get_contextunit_logger(__name__)
+
+
+def _resolve_data_store_id(symbolic: str | None = None) -> str:
+    """Resolve blue/green symbolic name or default data store ID from env.
+
+    Args:
+        symbolic: Optional symbolic name ('blue' or 'green') to resolve.
+            If None, returns the default data store ID from env.
+
+    Returns:
+        Resolved data store ID.
+
+    Raises:
+        ValueError: If no data store ID can be resolved.
+    """
+    if symbolic and symbolic.lower() in ("blue", "green"):
+        env_key = f"RAG_DATASTORE_{symbolic.upper()}"
+        ds_id = get_env(env_key)
+        if ds_id:
+            return ds_id
+        raise ValueError(
+            f"Cannot resolve symbolic data store '{symbolic}': env var {env_key} not set"
+        )
+
+    # Default: try common env vars
+    for key in ("RAG_DATASTORE_ID", "CU_BRAIN_DATASTORE_ID", "VERTEX_DATASTORE_ID"):
+        ds_id = get_env(key)
+        if ds_id:
+            return ds_id
+
+    raise ValueError("Cannot resolve data store ID: set RAG_DATASTORE_ID or provide in config")
 
 
 class GCloudUploadProvider(UploadProvider):
@@ -37,7 +67,7 @@ class GCloudUploadProvider(UploadProvider):
         """
         # Ensure environment is loaded
         get_core_config()
-        self._config = config
+        super().__init__(config)
 
         # Resolve configuration with fallback to env vars
         self._project_id = (
@@ -55,7 +85,7 @@ class GCloudUploadProvider(UploadProvider):
         # Data store ID: config > resolve from env
         config_ds_id = config.get("data_store_id")
         if config_ds_id:
-            # Config value might be symbolic ("blue"/"green") or actual ID
+            # BrainConfig value might be symbolic ("blue"/"green") or actual ID
             self._data_store_id = self._resolve_symbolic(config_ds_id)
         else:
             # Fall back to env-based resolution
@@ -65,7 +95,7 @@ class GCloudUploadProvider(UploadProvider):
         """Resolve symbolic blue/green to actual datastore ID."""
         ds_lower = ds_id.lower().strip()
         if ds_lower in ("blue", "green"):
-            return resolve_data_store_id(ds_lower)
+            return _resolve_data_store_id(ds_lower)
         return ds_id
 
     @property
@@ -76,7 +106,7 @@ class GCloudUploadProvider(UploadProvider):
         """Get data store ID, resolving at runtime if needed."""
         if self._data_store_id:
             return self._data_store_id
-        return resolve_data_store_id()
+        return _resolve_data_store_id()
 
     def upload_and_index(
         self,
@@ -87,8 +117,9 @@ class GCloudUploadProvider(UploadProvider):
         """Upload JSONL to GCS and trigger Vertex AI Search import."""
         # Lazy imports for optional GCP dependencies
         from google.api_core.client_options import ClientOptions
-        from google.cloud import discoveryengine_v1 as discoveryengine
-        from google.cloud import storage
+
+        discoveryengine = __import__("google.cloud.discoveryengine_v1").cloud.discoveryengine_v1
+        storage = __import__("google.cloud.storage").cloud.storage
 
         # Validate required config
         if not self._project_id:
@@ -215,8 +246,8 @@ class GCloudUploadProvider(UploadProvider):
 
         return {
             "provider": self.name,
-            "project_id": self._project_id or "<not set>",
-            "location": self._location,
+            "project_id": str(self._project_id) if self._project_id else "<not set>",
+            "location": self._location or "<not set>",
             "gcs_bucket": self._gcs_bucket or "<not set>",
             "data_store_id": ds_id,
         }

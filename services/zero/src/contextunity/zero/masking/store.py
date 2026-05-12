@@ -10,9 +10,11 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import Literal
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import PlatformServiceError
+from contextunity.zero.masking.contracts import MaskingAuditMetadata, MaskingEntityCounts, MaskingOperation
 from contextunity.zero.masking.encryption import (
     EncryptionBackend,
     EphemeralAES256Backend,
@@ -43,12 +45,12 @@ class MappingStore:
         session_id: str,
         db_path: str | Path = ":memory:",
         encryption: EncryptionBackend | None = None,
-        token_style: str = "random_hex",  # nosec B107 — token generation strategy name, not a password
+        token_style: Literal["random_hex", "uuid", "sequential"] = "random_hex",  # nosec B107
     ) -> None:
         self.session_id = session_id
         self._db_path = str(db_path)
         self._enc = encryption or self._default_encryption()
-        self._token_gen = TokenGenerator(style=token_style)  # type: ignore[arg-type]
+        self._token_gen = TokenGenerator(style=token_style)
         self._conn = self._connect()
         self._ensure_schema()
 
@@ -154,7 +156,7 @@ class MappingStore:
                 continue  # token collision, retry
 
         msg = f"Failed to generate unique token for {entity_type} after 10 attempts"
-        raise RuntimeError(msg)
+        raise PlatformServiceError(msg)
 
     def resolve_token(self, token: str) -> str | None:
         """Return real value for a token, or None if not found."""
@@ -172,7 +174,7 @@ class MappingStore:
         """Find and replace all tokens in text with real values."""
         import re
 
-        def replacer(match: re.Match) -> str:
+        def replacer(match: re.Match[str]) -> str:
             token = match.group(0)
             real = self.resolve_token(token)
             return real if real is not None else token
@@ -203,17 +205,17 @@ class MappingStore:
             "DELETE FROM shield_identity_map WHERE session_id = ?",
             (self.session_id,),
         )
-        self._log_audit("destroy")
+        self.log_audit("destroy")
         self._conn.commit()
         logger.info("Destroyed session: %s", self.session_id)
 
-    def _log_audit(
+    def log_audit(
         self,
-        operation: str,
-        entity_counts: dict[str, int] | None = None,
+        operation: MaskingOperation,
+        entity_counts: MaskingEntityCounts | None = None,
         rows_processed: int = 0,
         leaks_detected: int = 0,
-        metadata: dict[str, Any] | None = None,
+        metadata: MaskingAuditMetadata | None = None,
     ) -> None:
         """Write an audit log entry."""
         import json
@@ -233,6 +235,23 @@ class MappingStore:
             ),
         )
         self._conn.commit()
+
+    # Backward-compat shim for older callers.
+    def _log_audit(
+        self,
+        operation: MaskingOperation,
+        entity_counts: MaskingEntityCounts | None = None,
+        rows_processed: int = 0,
+        leaks_detected: int = 0,
+        metadata: MaskingAuditMetadata | None = None,
+    ) -> None:
+        self.log_audit(
+            operation,
+            entity_counts=entity_counts,
+            rows_processed=rows_processed,
+            leaks_detected=leaks_detected,
+            metadata=metadata,
+        )
 
     def close(self) -> None:
         """Close the database connection."""

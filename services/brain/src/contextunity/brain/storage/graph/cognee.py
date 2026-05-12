@@ -70,3 +70,9 @@ class KnowledgeGraphOrchestrator:
     async def prune(self):
         """Removes low-confidence edges or orphaned nodes."""
         pass
+
+    def is_available(self) -> bool:
+        return self.cognee_active
+
+    async def build_graph(self, *args, **kwargs):
+        pass

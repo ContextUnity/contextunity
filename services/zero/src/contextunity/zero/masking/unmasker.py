@@ -42,7 +42,7 @@ class PIIUnmasker:
             return text
         return self._store.resolve_all_tokens(text)
 
-    def unmask_dict(self, data: dict) -> dict:
+    def unmask_dict(self, data: dict[str, Any]) -> dict[str, Any]:
         """Recursively unmask PII tokens in a dict.
 
         Handles nested dicts and lists.
@@ -55,7 +55,7 @@ class PIIUnmasker:
         """
         return self._unmask_recursive(data)
 
-    def unmask_list(self, data: list) -> list:
+    def unmask_list(self, data: list[Any]) -> list[Any]:
         """Recursively unmask PII tokens in a list."""
         return [self._unmask_recursive(item) for item in data]
 

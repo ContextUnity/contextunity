@@ -66,29 +66,35 @@ class TestComplianceChecker:
         assert 0.0 <= report.overall_score <= 1.0
 
     def test_encryption_key_configured(self, monkeypatch):
-        monkeypatch.setenv("SHIELD_ENCRYPTION_KEY", "test-key")
-        from contextunity.core.config import load_shared_config_from_env
+        from contextunity.core.config import reset_core_config
 
-        monkeypatch.setattr("contextunity.core.config.get_core_config", load_shared_config_from_env)
-        checker = ComplianceChecker(standards=["gdpr"])
-        report = checker.check()
-        enc_finding = next(
-            (f for f in report.findings if "ENC" in f.check_id),
-            None,
-        )
-        assert enc_finding is not None
-        assert enc_finding.severity == FindingSeverity.PASS
+        monkeypatch.setenv("SHIELD_ENCRYPTION_KEY", "test-key")
+        reset_core_config()
+        try:
+            checker = ComplianceChecker(standards=["gdpr"])
+            report = checker.check()
+            enc_finding = next(
+                (f for f in report.findings if "ENC" in f.check_id),
+                None,
+            )
+            assert enc_finding is not None
+            assert enc_finding.severity == FindingSeverity.PASS
+        finally:
+            reset_core_config()
 
     def test_signing_enabled(self, monkeypatch):
-        monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret")
-        from contextunity.core.config import load_shared_config_from_env
+        from contextunity.core.config import reset_core_config
 
-        monkeypatch.setattr("contextunity.core.config.get_core_config", load_shared_config_from_env)
-        checker = ComplianceChecker(standards=["soc2"])
-        report = checker.check()
-        sign_finding = next(
-            (f for f in report.findings if "SIGN" in f.check_id),
-            None,
-        )
-        assert sign_finding is not None
-        assert sign_finding.severity == FindingSeverity.PASS
+        monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret")
+        reset_core_config()
+        try:
+            checker = ComplianceChecker(standards=["soc2"])
+            report = checker.check()
+            sign_finding = next(
+                (f for f in report.findings if "SIGN" in f.check_id),
+                None,
+            )
+            assert sign_finding is not None
+            assert sign_finding.severity == FindingSeverity.PASS
+        finally:
+            reset_core_config()

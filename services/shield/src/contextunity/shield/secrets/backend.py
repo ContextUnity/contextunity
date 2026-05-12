@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 from typing import Protocol
 
 from contextunity.shield.secrets.models import SecretMeta, SecretValue
@@ -33,7 +34,7 @@ class SecretBackend(Protocol):
         """Store or update a secret. Returns metadata with new version."""
         ...
 
-    async def list(self, prefix: str = "", *, tenant_id: str = "") -> list[SecretMeta]:
+    async def list(self, prefix: str = "", *, tenant_id: str = "") -> builtins.list[SecretMeta]:
         """List secrets (metadata only, no values)."""
         ...
 

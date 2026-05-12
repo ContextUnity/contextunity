@@ -7,6 +7,8 @@ when rotating SHIELD_MASTER_KEY. Only touches private keys and HMAC secrets
 
 from __future__ import annotations
 
+from typing import cast
+
 
 def rotate_master_key_db() -> None:
     """Re-encrypt the Shield DB with a new SHIELD_MASTER_KEY.
@@ -108,18 +110,19 @@ class AdminClient:
         # Fall back to typical local shield host/port if not explicitly set
         self.grpc_url = config.shield_url or "localhost:50054"
 
-    def manage_policy(self, project_id: str, action: str, permissions: list[str] | None = None) -> dict:
+    def manage_policy(self, project_id: str, action: str, permissions: list[str] | None = None) -> dict[str, object]:
         import grpc
-        from contextunity.core import contextunit_pb2, contextunit_pb2_grpc
+        from contextunity.core import contextunit_pb2, shield_pb2_grpc
         from contextunity.core.grpc_utils import create_channel_sync
+        from google.protobuf.json_format import ParseDict
         from google.protobuf.struct_pb2 import Struct
 
-        payload = {"project_id": project_id, "action": action}
+        payload: dict[str, object] = {"project_id": project_id, "action": action}
         if permissions is not None:
-            payload["permissions"] = permissions
+            payload["permissions"] = cast(object, permissions)
 
         payload_struct = Struct()
-        payload_struct.update(payload)
+        ParseDict(payload, payload_struct)
 
         request = contextunit_pb2.ContextUnit(
             trace_id=f"cli-admin-{project_id}",
@@ -128,7 +131,7 @@ class AdminClient:
 
         channel = create_channel_sync(self.grpc_url)
         try:
-            stub = contextunit_pb2_grpc.ShieldPKIStub(channel)
+            stub = shield_pb2_grpc.ShieldServiceStub(channel)
             metadata = (("authorization", f"Bearer {self.admin_token}"),)
 
             from contextunity.core.exceptions import ContextUnityError
@@ -136,8 +139,9 @@ class AdminClient:
             try:
                 response = stub.SyncProjectPolicy(request, metadata=metadata)
             except grpc.RpcError as e:
+                details = e.details() if isinstance(e, grpc.Call) else str(e)
                 raise ContextUnityError(
-                    message=f"gRPC Error: {e.details()}",
+                    message=f"gRPC Error: {details}",
                     code="SHIELD_ADMIN_RPC_ERROR",
                 ) from e
 

@@ -23,11 +23,17 @@ import base64
 import json
 import time
 from dataclasses import dataclass
+from typing import Protocol, cast
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.signing import AuthBackend
+from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.signing import SignedPayload, VerifierBackend
 
 logger = get_contextunit_logger(__name__)
+
+
+class _SignerBackend(Protocol):
+    def sign(self, payload: bytes) -> SignedPayload: ...
 
 
 @dataclass(frozen=True)
@@ -52,7 +58,7 @@ class AttenuationBlock:
     signature: str  # Base64 signature over content
     payload_b64: str = ""  # Base64 payload as produced by sign()
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, object]:
         return {
             "index": self.index,
             "permissions": list(self.permissions),
@@ -64,15 +70,15 @@ class AttenuationBlock:
         }
 
     @classmethod
-    def from_dict(cls, d: dict) -> AttenuationBlock:
+    def from_dict(cls, d: dict[str, object]) -> AttenuationBlock:
         return cls(
-            index=d["index"],
-            permissions=tuple(d["permissions"]),
-            allowed_tenants=tuple(d["allowed_tenants"]),
-            exp_unix=d.get("exp_unix"),
-            kid=d["kid"],
-            signature=d["signature"],
-            payload_b64=d.get("payload_b64", ""),
+            index=cast(int, d["index"]),
+            permissions=tuple(cast(list[str], d["permissions"])),
+            allowed_tenants=tuple(cast(list[str], d["allowed_tenants"])),
+            exp_unix=cast(float | None, d.get("exp_unix")),
+            kid=cast(str, d["kid"]),
+            signature=cast(str, d["signature"]),
+            payload_b64=cast(str, d.get("payload_b64", "")),
         )
 
 
@@ -155,7 +161,7 @@ class DelegationChain:
         signer: SigningBackend for creating blocks (optional for verification only).
     """
 
-    def __init__(self, signer: AuthBackend | None = None) -> None:
+    def __init__(self, signer: _SignerBackend | None = None) -> None:
         self._signer = signer
 
     def mint_root(
@@ -174,7 +180,7 @@ class DelegationChain:
         import secrets
 
         if self._signer is None:
-            raise RuntimeError("Cannot mint root: no signer configured")
+            raise ConfigurationError("Cannot mint root: no signer configured")
 
         tid = token_id or secrets.token_urlsafe(16)
         rev_id = revocation_id or f"rev-{secrets.token_urlsafe(12)}"
@@ -204,10 +210,10 @@ class DelegationChain:
         """Add an attenuation block to the chain.
 
         The new block can only RESTRICT permissions/tenants/ttl.
-        Any attempt to expand raises ``SecurityError`` (fail-closed).
+        Each attempt to expand raises ``SecurityError`` (fail-closed).
         """
         if self._signer is None:
-            raise RuntimeError("Cannot attenuate: no signer configured")
+            raise ConfigurationError("Cannot attenuate: no signer configured")
 
         last = chain_token.chain[-1]
 
@@ -253,7 +259,7 @@ class DelegationChain:
         self,
         chain_token: ChainToken,
         *,
-        verifier: AuthBackend,
+        verifier: VerifierBackend,
     ) -> bool:
         """Verify all blocks in the delegation chain.
 
@@ -318,13 +324,17 @@ class DelegationChain:
         the base64 string. We store the payload_b64 from SignedPayload
         so verification can reconstruct the exact signed content.
         """
+        signer = self._signer
+        if signer is None:
+            raise ConfigurationError("Cannot sign block: no signer configured")
+
         content_json = self._block_content_json(
             index=index,
             permissions=permissions,
             allowed_tenants=allowed_tenants,
             exp_unix=exp_unix,
         )
-        signed = self._signer.sign(content_json)
+        signed = signer.sign(content_json)
         return AttenuationBlock(
             index=index,
             permissions=permissions,

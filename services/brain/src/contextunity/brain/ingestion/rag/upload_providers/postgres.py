@@ -23,7 +23,7 @@ logger = get_contextunit_logger(__name__)
 
 class PostgresUploadProvider(UploadProvider):
     def __init__(self, config: dict[str, Any]):
-        self._config = config
+        super().__init__(config)
         self._pool: AsyncConnectionPool | None = None
 
     @property
@@ -34,10 +34,10 @@ class PostgresUploadProvider(UploadProvider):
         _ = wait
         try:
             asyncio.run(self._upload_async(local_path))
-            return UploadResult(success=True, provider=self.name)
+            return UploadResult(success=True, provider=self.name, details={})
         except Exception as e:
             logger.exception("Postgres upload failed")
-            return UploadResult(success=False, provider=self.name, error=str(e))
+            return UploadResult(success=False, provider=self.name, error=str(e), details={})
 
     def get_config_summary(self) -> dict[str, str]:
         return {"provider": self.name, "dsn": "***" if self._config.get("dsn") else "missing"}
@@ -78,7 +78,7 @@ class PostgresUploadProvider(UploadProvider):
     async def _get_pool(self, *, dsn: str) -> AsyncConnectionPool:
         if self._pool is None:
             self._pool = AsyncConnectionPool(dsn, min_size=2, max_size=10, open=False)
-        if not self._pool.opened:
+        if not self._pool.closed:
             await self._pool.open()
         return self._pool
 

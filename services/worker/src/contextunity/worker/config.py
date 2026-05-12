@@ -32,10 +32,7 @@ class WorkerConfig(ServiceConfig):
     )
 
     # Worker service
-    worker_port: int = Field(
-        default=50052,
-        description="Worker gRPC port",
-    )
+    port: int = 50052
     worker_instance_name: str = Field(
         default="default",
     )
@@ -78,8 +75,6 @@ def _resolve_endpoints(config: WorkerConfig) -> WorkerConfig:
 def load_config(config_path: str | None = None) -> WorkerConfig:
     """Load worker config through the unified config loader."""
     extra = {}
-    if v := get_env("WORKER_PORT"):
-        extra["worker_port"] = v
     if v := get_env("WORKER_INSTANCE_NAME"):
         extra["worker_instance_name"] = v
     if v := get_env("WORKER_TENANTS"):

@@ -68,7 +68,7 @@ def _resolve_config_path() -> Path:
 def _log_config_not_found(config_path: Path, example_path: Path) -> None:
     """Log helpful message when config file is not found."""
     msg_lines = [
-        f"Config file not found: {config_path}",
+        f"BrainConfig file not found: {config_path}",
         "",
         "To configure the ingestion pipeline, set the assets path and copy the example config:",
         f"  export {ENV_ASSETS_PATH}=/path/to/your/assets/folder",
@@ -156,7 +156,7 @@ def get_assets_paths(config: RagIngestionConfig | None = None) -> dict[str, Path
 
     Priority for assets_folder:
     1. CU_BRAIN_ASSETS_PATH env var
-    2. Config file paths.assets_folder setting
+    2. BrainConfig file paths.assets_folder setting
     3. Package default
 
     Args:
@@ -177,7 +177,7 @@ def get_plugin_source_dir(
     """Get source directory for a specific plugin type.
 
     Priority:
-    1. Config override: [plugins.{plugin_type}].dir
+    1. BrainConfig override: [plugins.{plugin_type}].dir
     2. Plugin default: plugin.default_source_dir
     3. Fallback: plugin_type
 

@@ -8,7 +8,8 @@ from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
 
-from ...tools.cognee import CogneeGraphBuilder
+from contextunity.brain.storage.graph.cognee import KnowledgeGraphOrchestrator
+
 from ..config import get_assets_paths
 from ..core.utils import parallel_map, resolve_workers
 from ..settings import RagIngestionConfig
@@ -33,7 +34,7 @@ def extract_cognee_kg(
             if p.exists():
                 p.unlink()
 
-    builder = CogneeGraphBuilder()
+    builder = KnowledgeGraphOrchestrator()
     if not builder.is_available():
         logger.warning("Cognee not available; KG extraction skipped")
         return {"nodes_path": str(nodes_path), "edges_path": str(edges_path)}
@@ -44,7 +45,9 @@ def extract_cognee_kg(
         nodes: list[dict] = []
         edges: list[dict] = []
         for rec in records:
-            entities, relations = builder.build_graph(rec.content or "")
+            import asyncio
+
+            entities, relations = asyncio.run(builder.build_graph(rec.content or ""))
             for ent in entities:
                 name = str(ent.get("name") or ent.get("id") or "").strip()
                 if not name:

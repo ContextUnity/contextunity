@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any, List
 
+from .base import PostgresStoreBase
 from .helpers import Json, execute, fetch_all, vec
 
 
-class EpisodesMixin:
+class EpisodesMixin(PostgresStoreBase):
     """Mixin for episodic memory operations."""
 
     async def add_episode(
@@ -18,7 +19,7 @@ class EpisodesMixin:
         content: str,
         tenant_id: str,
         embedding: List[float] | None = None,
-        metadata: dict = None,
+        metadata: dict[str, Any] | None = None,
         session_id: str | None = None,
     ) -> None:
         """Add an episodic event."""

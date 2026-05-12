@@ -13,7 +13,8 @@ from contextunity.brain.core.types import coerce_struct_data
 
 # NOTE: Router-specific logic (model_registry, get_rag_retrieval_settings) removed.
 # Brain should use a simpler embedding interface when implemented.
-from .store import GraphNode, PostgresKnowledgeStore
+from .models import GraphNode
+from .store import PostgresKnowledgeStore
 
 
 def _flatten_keywords(metadata: dict[str, Any]) -> str | None:

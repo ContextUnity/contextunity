@@ -2,7 +2,7 @@ from unittest.mock import MagicMock
 
 import grpc
 import pytest
-from contextunity.core.authz.context import VerifiedAuthContext, set_auth_context
+from contextunity.core.authz.context import VerifiedAuthContext, reset_auth_context, set_auth_context
 from contextunity.shield.service.shield_service import _validate_tenant_access
 
 
@@ -24,7 +24,7 @@ class MockContext:
 @pytest.mark.asyncio
 async def test_validate_tenant_access_rejects_missing_token():
     """Fail-closed: no verified auth token must raise UNAUTHENTICATED."""
-    set_auth_context(None)
+    reset_auth_context()
     ctx = MockContext()
     with pytest.raises(grpc.RpcError, match="Missing or invalid ContextToken"):
         await _validate_tenant_access(ctx, "")
@@ -35,7 +35,7 @@ async def test_validate_tenant_access_rejects_missing_token():
 
 @pytest.mark.asyncio
 async def test_validate_tenant_access_rejects_missing_token_even_with_tenant():
-    set_auth_context(None)
+    reset_auth_context()
     ctx = MockContext()
     with pytest.raises(grpc.RpcError, match="Missing or invalid ContextToken"):
         await _validate_tenant_access(ctx, "project1")

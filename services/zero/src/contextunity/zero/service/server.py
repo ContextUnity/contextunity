@@ -14,20 +14,21 @@ logger = get_contextunit_logger(__name__)
 
 
 async def serve(
-    port: int = 50053,
+    port: int | None = None,
     config: ZeroConfig | None = None,
     max_workers: int = 10,
 ) -> None:
     """Start the contextunity.zero gRPC server.
 
     Args:
-        port: Port to listen on (default: 50053).
+        port: Port to listen on (default: from config or 50053).
         config: ZeroConfig (default: from environment).
         max_workers: Max concurrent request handlers.
     """
     from contextunity.zero.service.interceptors import ZeroPermissionInterceptor
 
     cfg = config or get_config()
+    port = port or cfg.port
     interceptor = ZeroPermissionInterceptor()
     server = grpc.aio.server(
         interceptors=[interceptor],
@@ -39,6 +40,6 @@ async def serve(
 
     from contextunity.core.grpc_utils import graceful_shutdown, start_grpc_server
 
-    heartbeat_task = await start_grpc_server(server, "zero", port)
+    heartbeat_task = await start_grpc_server(server, "zero", port, host=cfg.host)
 
     await graceful_shutdown(server, "Zero", heartbeat_task=heartbeat_task)

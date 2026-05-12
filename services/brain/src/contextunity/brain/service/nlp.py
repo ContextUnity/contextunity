@@ -103,7 +103,7 @@ class EntityExtractor:
         model_name = self.MODELS.get(self._language, "en_core_web_sm")
 
         try:
-            import spacy
+            spacy = __import__("spacy")
 
             try:
                 self._nlp = spacy.load(model_name)
@@ -197,7 +197,8 @@ class TopicExtractor:
             return None
 
         try:
-            from keybert import KeyBERT
+            keybert_mod = __import__("keybert")
+            KeyBERT = keybert_mod.KeyBERT
 
             self._kw_model = KeyBERT(model=self._embedding_model)
             logger.info("KeyBERT loaded (model=%s)", self._embedding_model or "default")
@@ -293,7 +294,8 @@ class ZeroShotClassifier:
             return None
 
         try:
-            from sentence_transformers import SentenceTransformer
+            st_mod = __import__("sentence_transformers")
+            SentenceTransformer = st_mod.SentenceTransformer
 
             model_name = self._embedding_model or "all-MiniLM-L6-v2"
             self._model = SentenceTransformer(model_name)

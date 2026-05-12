@@ -97,22 +97,19 @@ def read_shadow_records_jsonl(path: Path) -> list[ShadowRecord]:
             or not isinstance(struct_data, dict)
         ):
             continue
+        sd: dict[str, object] = {str(k): v for k, v in struct_data.items()}
         out.append(
             ShadowRecord(
                 id=rid,
                 input_text=input_text,
-                struct_data=struct_data,
-                citation_label=(
-                    obj_dict.get("citation_label")
-                    if isinstance(obj_dict.get("citation_label"), str)
-                    else None
-                ),
-                title=(obj_dict.get("title") if isinstance(obj_dict.get("title"), str) else None),
-                source_type=(
-                    obj_dict.get("source_type")
-                    if isinstance(obj_dict.get("source_type"), str)
-                    else None
-                ),
+                struct_data=sd,
+                citation_label=str(obj_dict["citation_label"])
+                if isinstance(obj_dict.get("citation_label"), str)
+                else None,
+                title=str(obj_dict["title"]) if isinstance(obj_dict.get("title"), str) else None,
+                source_type=str(obj_dict["source_type"])
+                if isinstance(obj_dict.get("source_type"), str)
+                else None,
             )
         )
     return out

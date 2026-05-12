@@ -21,11 +21,16 @@ logger = get_contextunit_logger(__name__)
 
 _DEFAULTS_YAML = Path(__file__).parent / "rules" / "defaults.yaml"
 
-try:
-    DEFAULT_MASKING_CONFIG = MaskingConfig.from_yaml(_DEFAULTS_YAML)
-except Exception as e:
-    logger.warning("Failed to load default MaskingConfig from YAML: %s", e)
-    DEFAULT_MASKING_CONFIG = MaskingConfig()
+
+def _load_default_masking_config() -> MaskingConfig:
+    try:
+        return MaskingConfig.from_yaml(_DEFAULTS_YAML)
+    except Exception as e:
+        logger.warning("Failed to load default MaskingConfig from YAML: %s", e)
+        return MaskingConfig()
+
+
+DEFAULT_MASKING_CONFIG = _load_default_masking_config()
 
 ALL_TEXT_RULES: list[EntityRule] = DEFAULT_MASKING_CONFIG.text_entity_rules
 

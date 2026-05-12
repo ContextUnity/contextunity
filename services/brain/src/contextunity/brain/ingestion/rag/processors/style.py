@@ -7,7 +7,7 @@ from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 
 from ..core.types import RawData
 from ..utils.llm import llm_generate
@@ -19,7 +19,7 @@ def generate_persona_profile(
     all_data: list[RawData],
     output_path: Path,
     *,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     persona_name: str = "Speaker Name",
     bio_text: str | None = None,
     sample_count: int = 50,

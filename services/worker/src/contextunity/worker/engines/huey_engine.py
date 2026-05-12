@@ -53,7 +53,10 @@ def get_huey():
 
 
 class HueyEngine(BaseTaskEngine):
-    """Local, lightweight task engine backed by Huey (Redis)."""
+    """Local, lightweight task engine backed by Huey."""
+
+    def __init__(self, huey_instance: Any = None):
+        self.huey = huey_instance
 
     async def start_workflow(
         self,

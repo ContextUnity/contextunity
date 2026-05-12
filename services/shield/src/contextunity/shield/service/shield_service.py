@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from typing import Mapping, cast
 
 import grpc
 from contextunity.core import contextunit_pb2, get_contextunit_logger, shield_pb2_grpc
@@ -93,12 +94,13 @@ async def _validate_secret_path_access(context, requested_path: str) -> None:
         return
 
 
-def make_response(payload: dict, original_unit: ContextUnit = None) -> ContextUnit:
+def make_response(payload: Mapping[str, object], original_unit: ContextUnit | None = None) -> ContextUnit:
     """Helper to create a response ContextUnit."""
+    from google.protobuf.json_format import ParseDict
     from google.protobuf.struct_pb2 import Struct
 
     s = Struct()
-    s.update(payload)
+    ParseDict(dict(payload), s)
 
     return ContextUnit(payload=s)
 
@@ -173,7 +175,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
 
     # --- Secret RPCs ---
 
-    def _parse_payload(self, request: ContextUnit) -> dict:
+    def _parse_payload(self, request: ContextUnit) -> dict[str, object]:
         """Extract dict from protobuf Struct payload."""
         from google.protobuf.json_format import MessageToDict
 
@@ -181,9 +183,9 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
 
     async def GetSecret(self, request: ContextUnit, context) -> ContextUnit:
         payload = self._parse_payload(request)
-        path = payload.get("path", "")
-        version = int(payload.get("version", 0))
-        tenant_id = payload.get("tenant_id", "")
+        path = cast(str, payload.get("path", ""))
+        version = int(cast(int | str | float | bool, payload.get("version", 0)))
+        tenant_id = cast(str, payload.get("tenant_id", ""))
 
         if not path:
             return make_response({"error": "validation", "message": "Missing 'path'"})
@@ -209,12 +211,12 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
 
     async def PutSecret(self, request: ContextUnit, context) -> ContextUnit:
         payload = self._parse_payload(request)
-        path = payload.get("path", "")
-        value = payload.get("value", "")
-        tenant_id = payload.get("tenant_id", "")
-        created_by = payload.get("created_by", "")
-        tags = payload.get("tags", {})
-        ttl_seconds = int(payload.get("ttl_seconds", 0))
+        path = cast(str, payload.get("path", ""))
+        value = cast(str, payload.get("value", ""))
+        tenant_id = cast(str, payload.get("tenant_id", ""))
+        created_by = cast(str, payload.get("created_by", ""))
+        tags = cast(dict[str, str], payload.get("tags", {}))
+        ttl_seconds = int(cast(int | str | float | bool, payload.get("ttl_seconds", 0)))
 
         if not path or not value:
             return make_response({"error": "validation", "message": "Missing 'path' or 'value'"})
@@ -243,8 +245,8 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
 
     async def ListSecrets(self, request: ContextUnit, context) -> ContextUnit:
         payload = self._parse_payload(request)
-        prefix = payload.get("prefix", "")
-        tenant_id = payload.get("tenant_id", "")
+        prefix = cast(str, payload.get("prefix", ""))
+        tenant_id = cast(str, payload.get("tenant_id", ""))
 
         await _validate_tenant_access(context, tenant_id)
 
@@ -266,10 +268,10 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
 
     async def RotateSecret(self, request: ContextUnit, context) -> ContextUnit:
         payload = self._parse_payload(request)
-        path = payload.get("path", "")
-        new_value = payload.get("new_value", "")
-        tenant_id = payload.get("tenant_id", "")
-        created_by = payload.get("created_by", "")
+        path = cast(str, payload.get("path", ""))
+        new_value = cast(str, payload.get("new_value", ""))
+        tenant_id = cast(str, payload.get("tenant_id", ""))
+        created_by = cast(str, payload.get("created_by", ""))
 
         if not path or not new_value:
             return make_response({"error": "validation", "message": "Missing 'path' or 'new_value'"})
@@ -293,9 +295,11 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
 
     async def Encrypt(self, request: ContextUnit, context) -> ContextUnit:
         await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Encrypt RPC is not implemented")
+        return make_response({"error": "unimplemented", "message": "Encrypt RPC is not implemented"})
 
     async def Decrypt(self, request: ContextUnit, context) -> ContextUnit:
         await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Decrypt RPC is not implemented")
+        return make_response({"error": "unimplemented", "message": "Decrypt RPC is not implemented"})
 
     # --- GetStats ---
 

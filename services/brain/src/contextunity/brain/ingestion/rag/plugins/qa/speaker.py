@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import IngestionError
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 
 from ...utils.llm import llm_generate
 
@@ -15,26 +15,25 @@ logger = get_contextunit_logger(__name__)
 class SpeakerProcessor:
     """Handles speaker detection and conversation segmentation."""
 
-    def __init__(self, core_cfg: Config) -> None:
+    def __init__(self, core_cfg: BrainConfig) -> None:
         self.core_cfg = core_cfg
 
     def split_by_speakers_llm(self, content: str) -> list[dict[str, str]]:
         """Use LLM to split conversation by speakers."""
         try:
             # Import here to avoid circular imports
-            from ..core.prompts import qa_speaker_detection_prompt
+            from ...core.prompts import qa_speaker_detection_prompt
 
-            prompt = qa_speaker_detection_prompt()
+            prompt = qa_speaker_detection_prompt(transcript=content)
             text = llm_generate(
                 core_cfg=self.core_cfg,
                 prompt=prompt,
-                content=content,
                 model=self.core_cfg.models.ingestion.preprocess.model,
                 max_tokens=4096,
                 temperature=0.0,
             )
 
-            return self._parse_speaker_output(text)
+            return self._parse_speaker_output(str(text))
         except Exception as e:
             logger.error("LLM speaker detection failed: %s", e, exc_info=True)
             raise IngestionError(f"Speaker detection failed: {e}") from e

@@ -9,6 +9,8 @@ from typing import Any
 import networkx as nx
 from contextunity.core import get_contextunit_logger
 
+from contextunity.brain.ingestion.rag.core.types import GraphEnrichmentResult
+
 from .serialization import load_graph_secure
 
 logger = get_contextunit_logger(__name__)
@@ -97,7 +99,7 @@ class GraphEnricher:
 
         return None
 
-    def get_context(self, text_chunk: str) -> dict[str, Any]:
+    def get_context(self, text_chunk: str) -> GraphEnrichmentResult:
         """Get graph context for a text chunk.
 
         Args:

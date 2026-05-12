@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Any, List, Optional
 
+from .base import PostgresStoreBase
 from .helpers import Json, execute, fetch_all
 
 
-class TaxonomyMixin:
+class TaxonomyMixin(PostgresStoreBase):
     """Mixin for taxonomy operations."""
 
     async def upsert_taxonomy(
@@ -18,7 +19,7 @@ class TaxonomyMixin:
         name: str,
         path: str,
         keywords: List[str],
-        metadata: dict = None,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
         """Upsert a taxonomy node."""
         async with await self.tenant_connection(tenant_id) as conn:

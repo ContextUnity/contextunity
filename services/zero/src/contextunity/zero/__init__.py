@@ -53,6 +53,7 @@ from contextunity.zero.proxy import (
     ProxyResponse,
     ProxyService,
 )
+from contextunity.zero.schemas import MiddlewareStats, ZeroStats
 
 __all__ = [
     # Proxy Service
@@ -79,6 +80,9 @@ __all__ = [
     # Config
     "ZeroConfig",
     "get_config",
+    # Stats
+    "ZeroStats",
+    "MiddlewareStats",
 ]
 
 

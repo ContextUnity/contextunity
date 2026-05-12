@@ -22,8 +22,9 @@ Usage:
 from __future__ import annotations
 
 import re
+from importlib import import_module
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol, cast
 
 from contextunity.core import get_contextunit_logger
 from contextunity.shield.firewall.validators import Severity, ValidatorResult
@@ -33,12 +34,21 @@ logger = get_contextunit_logger(__name__)
 # ── Pattern-Based PII Detection ──────────────────────────────────
 
 
-def load_pii_rules(yaml_path: str | Path | None = None) -> list[tuple[re.Pattern, str, Severity]]:
+class _PresidioResultLike(Protocol):
+    entity_type: str
+    score: float
+
+
+class _PresidioAnalyzerLike(Protocol):
+    def analyze(self, text: str, *, language: str, score_threshold: float) -> list[_PresidioResultLike]: ...
+
+
+def load_pii_rules(yaml_path: str | Path | None = None) -> list[tuple[re.Pattern[str], str, Severity]]:
     """Load PII patterns from a YAML file."""
     if not yaml_path:
         yaml_path = Path(__file__).parent / "rules" / "pii.yaml"
 
-    compiled_rules: list[tuple[re.Pattern, str, Severity]] = []
+    compiled_rules: list[tuple[re.Pattern[str], str, Severity]] = []
 
     try:
         import yaml
@@ -103,14 +113,14 @@ class PIIValidator:
         self._min_severity = min_severity
         self._denylist = entity_denylist
         self._allowlist = entity_allowlist or set()
-        self._presidio = None
+        self._presidio: _PresidioAnalyzerLike | None = None
         self._compiled_pii = load_pii_rules(rules_path) if rules_path else _COMPILED_PII
 
         if strategy in ("presidio", "both"):
             try:
-                from presidio_analyzer import AnalyzerEngine
-
-                self._presidio = AnalyzerEngine()
+                presidio_module = import_module("presidio_analyzer")
+                analyzer_engine = getattr(presidio_module, "AnalyzerEngine")
+                self._presidio = analyzer_engine()
                 logger.info("PIIValidator: Presidio engine initialized (lang=%s)", language)
             except ImportError:
                 logger.warning(
@@ -131,7 +141,7 @@ class PIIValidator:
         if not text:
             return ValidatorResult(validator=self.name, passed=True)
 
-        detections: list[dict] = []
+        detections: list[dict[str, object]] = []
 
         # Strategy 1: Pattern-based
         if self._strategy in ("pattern", "both"):
@@ -145,7 +155,7 @@ class PIIValidator:
         filtered = []
         for d in detections:
             entity = d["entity"]
-            severity = d["severity"]
+            severity = cast(Severity, d["severity"])
 
             if entity in self._allowlist:
                 continue
@@ -169,7 +179,7 @@ class PIIValidator:
             score=0.9,
         )
 
-    def _check_patterns(self, text: str) -> list[dict]:
+    def _check_patterns(self, text: str) -> list[dict[str, object]]:
         """Fast regex-based PII detection."""
         results = []
         for pattern, entity_name, severity in self._compiled_pii:
@@ -185,7 +195,7 @@ class PIIValidator:
                 )
         return results
 
-    def _check_presidio(self, text: str) -> list[dict]:
+    def _check_presidio(self, text: str) -> list[dict[str, object]]:
         """ML-based PII detection via Presidio."""
         if not self._presidio:
             return []

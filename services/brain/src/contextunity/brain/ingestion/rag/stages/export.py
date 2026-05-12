@@ -9,7 +9,7 @@ from datetime import datetime
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core.types import StructData
+from contextunity.brain.core.types import StructData, coerce_struct_data
 
 from ..config import get_assets_paths
 from ..core.types import ShadowRecord
@@ -80,7 +80,8 @@ def export_jsonl_per_type(
 
 
 def _to_vertex_record(record: ShadowRecord) -> StructData:
-    struct_data: StructData = dict(record.struct_data or {})
+    sd = record.struct_data or {}
+    struct_data: StructData = {str(k): coerce_struct_data(v) for k, v in sd.items()}
     if record.source_type:
         struct_data["source_type"] = record.source_type
     if record.title:

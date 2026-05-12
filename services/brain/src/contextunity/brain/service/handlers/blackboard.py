@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import grpc_error_handler
+from contextunity.core.grpc_errors import grpc_error_handler
 from contextunity.core.permissions import Permissions
 
 from ...payloads import ReadBlackboardPayload, WriteBlackboardPayload
@@ -28,7 +28,14 @@ logger = get_contextunit_logger(__name__)
 _LTREE_PATTERN = re.compile(r"^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)*$")
 
 
+from typing import TYPE_CHECKING  # noqa: E402
+
+if TYPE_CHECKING:
+    from contextunity.brain.storage.contracts import KnowledgeStoreProtocol
+
+
 class BlackboardHandlersMixin:
+    storage: "KnowledgeStoreProtocol"
     """Mixin for blackboard read/write handlers."""
 
     @grpc_error_handler

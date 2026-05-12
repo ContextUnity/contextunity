@@ -16,7 +16,7 @@ def _make_middleware() -> PrivacyMiddleware:
         ]
     )
     zero_config = ZeroConfig(
-        enabled=True,
+        zero_enabled=True,
         anonymize_outbound=True,
         restore_inbound=True,
     )

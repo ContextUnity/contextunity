@@ -13,10 +13,12 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
+from .base import PostgresStoreBase
+
 logger = get_contextunit_logger(__name__)
 
 
-class BlackboardStoreMixin:
+class BlackboardStoreMixin(PostgresStoreBase):
     """Mixin that adds blackboard CRUD operations to the PostgresStore.
 
     Requires the host class to provide `tenant_connection(tenant_id)`.

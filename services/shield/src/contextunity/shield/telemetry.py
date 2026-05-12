@@ -18,22 +18,78 @@ Usage:
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import Any, Generator
+from importlib import import_module
+from typing import Generator, Iterable, Protocol
 
 from contextunity.core import get_contextunit_logger
 
 logger = get_contextunit_logger(__name__)
 
-# Try to import OpenTelemetry, gracefully degrade if not available
-try:
-    from opentelemetry import trace
 
-    _tracer = trace.get_tracer("contextunity.shield", "0.2.0")
-    _OTEL_AVAILABLE = True
-except ImportError:
-    _tracer = None
-    _OTEL_AVAILABLE = False
-    logger.debug("OpenTelemetry SDK not installed — tracing disabled")
+TraceAttributeValue = str | bool | int | float
+TraceAttributes = dict[str, TraceAttributeValue]
+
+
+class _SpanLike(Protocol):
+    def set_attribute(self, key: str, value: TraceAttributeValue) -> None: ...
+    def is_recording(self) -> bool: ...
+    def add_event(self, name: str, attributes: TraceAttributes | None = None) -> None: ...
+
+
+class _SpanContextManager(Protocol):
+    def __enter__(self) -> _SpanLike: ...
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> bool | None: ...
+
+
+class _TracerLike(Protocol):
+    def start_as_current_span(self, name: str, *, attributes: TraceAttributes) -> _SpanContextManager: ...
+
+
+class _TraceApiLike(Protocol):
+    def get_tracer(self, instrumenting_module_name: str, instrumenting_library_version: str) -> _TracerLike: ...
+    def get_current_span(self) -> _SpanLike: ...
+
+
+class _FlagLike(Protocol):
+    @property
+    def validator(self) -> str: ...
+
+
+class _SeverityLike(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
+class _ShieldResultLike(Protocol):
+    @property
+    def allowed(self) -> bool: ...
+    @property
+    def severity(self) -> _SeverityLike: ...
+    @property
+    def flags(self) -> Iterable[_FlagLike]: ...
+    @property
+    def latency_ms(self) -> float: ...
+    @property
+    def reason(self) -> str: ...
+
+
+class _ShieldLike(Protocol):
+    def check(self, user_input: str, context: str = "") -> _ShieldResultLike: ...
+    def filter_or_raise(self, user_input: str, context: str = "") -> _ShieldResultLike: ...
+
+
+def _load_trace() -> _TraceApiLike | None:
+    try:
+        opentelemetry = import_module("opentelemetry")
+        trace_obj = getattr(opentelemetry, "trace", None)
+        return trace_obj if trace_obj is not None else None
+    except ImportError:
+        logger.debug("OpenTelemetry SDK not installed — tracing disabled")
+        return None
+
+
+_trace = _load_trace()
+_tracer: _TracerLike | None = _trace.get_tracer("contextunity.shield", "0.2.0") if _trace else None
 
 
 # ── Span Context Manager ─────────────────────────────────────────
@@ -43,8 +99,8 @@ except ImportError:
 def shield_span(
     name: str,
     *,
-    attributes: dict[str, Any] | None = None,
-) -> Generator[Any, None, None]:
+    attributes: TraceAttributes | None = None,
+) -> Generator[_SpanLike, None, None]:
     """Create a traced span for a Shield operation.
 
     If OpenTelemetry is not installed, yields a no-op object.
@@ -56,7 +112,7 @@ def shield_span(
     Yields:
         OTEL Span (or NoOpSpan if OTEL not available).
     """
-    if _OTEL_AVAILABLE and _tracer:
+    if _tracer is not None:
         with _tracer.start_as_current_span(
             f"contextunity.shield.{name}",
             attributes=attributes or {},
@@ -69,13 +125,16 @@ def shield_span(
 class _NoOpSpan:
     """No-op span when OpenTelemetry is not available."""
 
-    def set_attribute(self, key: str, value: Any) -> None:
+    def set_attribute(self, key: str, value: TraceAttributeValue) -> None:
         pass
 
-    def set_status(self, status: Any, description: str = "") -> None:
+    def is_recording(self) -> bool:
+        return False
+
+    def set_status(self, status: object, description: str = "") -> None:
         pass
 
-    def add_event(self, name: str, attributes: dict | None = None) -> None:
+    def add_event(self, name: str, attributes: TraceAttributes | None = None) -> None:
         pass
 
     def record_exception(self, exception: Exception) -> None:
@@ -88,7 +147,7 @@ class _NoOpSpan:
 def record_security_event(
     name: str,
     *,
-    attributes: dict[str, Any] | None = None,
+    attributes: TraceAttributes | None = None,
 ) -> None:
     """Record a security event as a span event on the current span.
 
@@ -98,10 +157,10 @@ def record_security_event(
         name: Event name (e.g. "injection_detected", "token_revoked").
         attributes: Event attributes.
     """
-    if not _OTEL_AVAILABLE:
+    if _trace is None:
         return
 
-    span = trace.get_current_span()
+    span = _trace.get_current_span()
     if span and span.is_recording():
         span.add_event(
             f"contextunity.shield.{name}",
@@ -110,7 +169,7 @@ def record_security_event(
 
 
 def set_shield_attributes(
-    span: Any,
+    span: _SpanLike,
     *,
     allowed: bool | None = None,
     severity: str = "",
@@ -152,10 +211,10 @@ class InstrumentedShield:
         result = shield.check("user input")  # Creates OTEL span
     """
 
-    def __init__(self, shield: Any) -> None:
+    def __init__(self, shield: _ShieldLike) -> None:
         self._shield = shield
 
-    def check(self, user_input: str, context: str = "") -> Any:
+    def check(self, user_input: str, context: str = "") -> _ShieldResultLike:
         """Check with OTEL instrumentation."""
         with shield_span(
             "firewall.check",
@@ -185,7 +244,7 @@ class InstrumentedShield:
 
             return result
 
-    def filter_or_raise(self, user_input: str, context: str = "") -> Any:
+    def filter_or_raise(self, user_input: str, context: str = "") -> _ShieldResultLike:
         """Filter with OTEL instrumentation."""
         with shield_span("firewall.filter") as span:
             result = self._shield.filter_or_raise(user_input, context)
@@ -195,7 +254,7 @@ class InstrumentedShield:
 
 def is_available() -> bool:
     """Check if OpenTelemetry is available."""
-    return _OTEL_AVAILABLE
+    return _trace is not None
 
 
 __all__ = [

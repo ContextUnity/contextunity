@@ -14,6 +14,7 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 from contextunity.zero.masking.config import EntityRule, MaskingConfig
+from contextunity.zero.masking.contracts import PandasFrameLike, as_pandas_frame
 from contextunity.zero.masking.store import MappingStore
 
 logger = get_contextunit_logger(__name__)
@@ -35,7 +36,7 @@ class PIIMasker:
     def __init__(self, store: MappingStore, config: MaskingConfig) -> None:
         self._store = store
         self._config = config
-        self._compiled_patterns: list[tuple[EntityRule, re.Pattern]] = []
+        self._compiled_patterns: list[tuple[EntityRule, re.Pattern[str]]] = []
 
         # Pre-compile text patterns
         for rule in config.text_entity_rules:
@@ -61,7 +62,7 @@ class PIIMasker:
         masked = text
         for rule, pattern in self._compiled_patterns:
 
-            def _replace(match: re.Match, r: EntityRule = rule) -> str:
+            def _replace(match: re.Match[str], r: EntityRule = rule) -> str:
                 real_value = match.group(0)
                 return self._store.get_or_create_token(real_value, r.entity_type, r.prefix)
 
@@ -82,7 +83,7 @@ class PIIMasker:
         """
         return self._store.get_or_create_token(value, entity_type, prefix)
 
-    def mask_dataframe(self, df: Any) -> Any:
+    def mask_dataframe(self, df: object) -> PandasFrameLike:
         """Mask PII columns in a pandas DataFrame.
 
         Applies:
@@ -96,12 +97,9 @@ class PIIMasker:
         Returns:
             New DataFrame with PII masked/dropped/transformed.
         """
-        import pandas as pd
+        frame = as_pandas_frame(df)
 
-        if not isinstance(df, pd.DataFrame):
-            raise TypeError(f"Expected DataFrame, got {type(df)}")
-
-        result = df.copy()
+        result = frame.copy()
         entity_counts: dict[str, int] = {}
 
         # 1. Drop columns
@@ -129,7 +127,7 @@ class PIIMasker:
             entity_counts[rule.entity_type] = count
 
         # Audit
-        self._store._log_audit(
+        self._store.log_audit(
             "mask",
             entity_counts=entity_counts,
             rows_processed=len(result),
@@ -137,7 +135,7 @@ class PIIMasker:
 
         return result
 
-    def mask_dict(self, data: dict, column_rules: dict[str, EntityRule] | None = None) -> dict:
+    def mask_dict(self, data: dict[str, Any], column_rules: dict[str, EntityRule] | None = None) -> dict[str, Any]:
         """Mask PII values in a dict using column_rules.
 
         Args:
@@ -148,7 +146,7 @@ class PIIMasker:
             New dict with PII values replaced by tokens.
         """
         rules = column_rules or self._config.column_rules
-        result = {}
+        result: dict[str, Any] = {}
         for key, value in data.items():
             if key in rules and value is not None and str(value).strip():
                 rule = rules[key]

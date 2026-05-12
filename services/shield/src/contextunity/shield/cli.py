@@ -220,7 +220,11 @@ def project_policy(
                     raise typer.Exit(1)
 
             print(f"   Max TTL:         {policy.get('max_ttl_seconds', 'unknown')} seconds")
-            print(f"   Allowed:         {', '.join(policy.get('allowed_permissions', [])) or '(none)'}")
+            allowed_permissions = policy.get("allowed_permissions", [])
+            allowed_display = (
+                ", ".join(str(item) for item in allowed_permissions) if isinstance(allowed_permissions, list) else ""
+            )
+            print(f"   Allowed:         {allowed_display or '(none)'}")
 
         except Exception as e:
             print(f"❌ Error interacting with remote Shield: {e}")
@@ -341,7 +345,7 @@ def rotate_master_key():
 
 
 @app.command("serve")
-def serve(port: int = typer.Option(50054, help="Port to bind the gRPC service")):
+def serve(port: int = typer.Option(None, help="Port to bind the gRPC service (default: from config or 50054)")):
     """Start the contextunity.shield gRPC service"""
     import asyncio
 

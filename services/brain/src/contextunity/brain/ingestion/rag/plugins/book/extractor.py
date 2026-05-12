@@ -19,12 +19,12 @@ class PDFExtractor:
     def _check_fitz_availability(self) -> bool:
         """Check if PyMuPDF (fitz) is available."""
         try:
-            import fitz
+            __import__("fitz")
 
             return True
         except ImportError:
             try:
-                import pymupdf as fitz  # noqa: F401 - dynamic import for availability check
+                __import__("pymupdf")
 
                 return True
             except ImportError:
@@ -37,7 +37,7 @@ class PDFExtractor:
             return []
 
         try:
-            import fitz
+            fitz = __import__("fitz")
 
             doc = fitz.open(str(pdf_path))
             toc = doc.get_toc()
@@ -64,7 +64,7 @@ class PDFExtractor:
     def extract_text_with_pymupdf4llm(self, pdf_path: Path) -> str:
         """Extract text using pymupdf4llm for better formatting."""
         try:
-            import pymupdf4llm
+            pymupdf4llm = __import__("pymupdf4llm")
 
             # Extract with layout preservation
             text = pymupdf4llm.to_markdown(str(pdf_path))
@@ -83,7 +83,7 @@ class PDFExtractor:
             return ""
 
         try:
-            import fitz
+            fitz = __import__("fitz")
 
             doc = fitz.open(str(pdf_path))
             text = ""
@@ -104,7 +104,7 @@ class PDFExtractor:
             return 0
 
         try:
-            import fitz
+            fitz = __import__("fitz")
 
             doc = fitz.open(str(pdf_path))
             count = len(doc)
