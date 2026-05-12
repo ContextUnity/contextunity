@@ -7,7 +7,7 @@ import json
 from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel
 
-from contextunity.router.cortex import AgentState
+from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.cortex.utils.json import strip_json_fence
 from contextunity.router.cortex.utils.pipeline import pipeline_log
 from contextunity.router.modules.observability import retrieval_span
@@ -24,10 +24,11 @@ class SuggestConfig(BaseModel, frozen=True):
 logger = get_contextunit_logger(__name__)
 
 
-def _build_suggestions_context(state: AgentState, *, max_docs: int = 12) -> str:
-    retrieved_docs = state.get("retrieved_docs") or []
-    graph_facts = state.get("graph_facts") or []
-    taxonomy_concepts = state.get("taxonomy_concepts") or []
+def _build_suggestions_context(state: GraphState, *, max_docs: int = 12) -> str:
+    dyn = state.get("dynamic", {})
+    retrieved_docs = dyn.get("retrieved_docs") or []
+    graph_facts = dyn.get("graph_facts") or []
+    taxonomy_concepts = dyn.get("taxonomy_concepts") or []
 
     parts: list[str] = []
     if taxonomy_concepts:
@@ -63,16 +64,17 @@ def _build_suggestions_context(state: AgentState, *, max_docs: int = 12) -> str:
     return ("\n\n".join(parts) + "\n") if parts else ""
 
 
-async def generate_search_suggestions(state: AgentState) -> dict[str, object]:
+async def generate_search_suggestions(state: GraphState) -> StateUpdate:
     """Generate search suggestions for the next user turn."""
 
-    enabled = state.get("enable_suggestions", True)
+    dyn = state.get("dynamic", {})
+    enabled = dyn.get("enable_suggestions", True)
     if not enabled:
-        return {"search_suggestions": []}
+        return {"dynamic": {"search_suggestions": []}}
 
-    user_query = state.get("user_query")
+    user_query = dyn.get("user_query")
     if not user_query:
-        return {"search_suggestions": []}
+        return {"dynamic": {"search_suggestions": []}}
 
     from contextunity.router.cortex.config_resolution import get_node_manifest_config
     from contextunity.router.modules.models import model_registry
@@ -96,7 +98,7 @@ async def generate_search_suggestions(state: AgentState) -> dict[str, object]:
         return template.replace("{query}", query).replace("{context}", ctx)
 
     # Host override wins (API passes `search_suggestions_prompt_override`).
-    override = state.get("search_suggestions_prompt_override")
+    override = dyn.get("search_suggestions_prompt_override")
     if isinstance(override, str) and override.strip():
         base_prompt = override.strip()
     else:
@@ -136,7 +138,7 @@ async def generate_search_suggestions(state: AgentState) -> dict[str, object]:
                 out.append(s.strip()[:100])
     out = out[:4]
 
-    return {"search_suggestions": out}
+    return {"dynamic": {"search_suggestions": out}}
 
 
 __all__ = ["generate_search_suggestions"]

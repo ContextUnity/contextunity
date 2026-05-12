@@ -14,14 +14,15 @@ Library: https://github.com/alexzhang13/rlm
 
 from __future__ import annotations
 
+from importlib import import_module
 from typing import AsyncIterator
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.tokens import ContextToken
+from contextunity.core.exceptions import ConfigurationError
 
-from contextunity.router.core import Config
+from contextunity.router.core import RouterConfig
 
-from ..base import BaseModel
+from ..base import BaseLLM as BaseModel
 from ..registry import model_registry
 from ..types import (
     FinalTextEvent,
@@ -31,6 +32,7 @@ from ..types import (
     ModelStreamEvent,
     ProviderInfo,
     TextDeltaEvent,
+    TextPart,
     UsageStats,
 )
 
@@ -59,14 +61,14 @@ class RLMLLM(BaseModel):
 
     def __init__(
         self,
-        config: Config,
+        config: RouterConfig,
         *,
         model_name: str | None = None,
         environment: str = "local",
-        environment_kwargs: dict | None = None,
+        environment_kwargs: dict[str, object] | None = None,
         verbose: bool = False,
         log_dir: str | None = None,
-        custom_tools: dict | None = None,
+        custom_tools: dict[str, object] | None = None,
         **kwargs: object,
     ) -> None:
         """Initialize RLM wrapper.
@@ -84,24 +86,26 @@ class RLMLLM(BaseModel):
             log_dir: Directory for trajectory logs (for visualization)
         """
         try:
-            from rlm import RLM
+            rlm_cls = import_module("rlm").RLM
         except ImportError as e:
-            raise ImportError(
+            raise ConfigurationError(
                 "RLMLLM requires the 'rlm' package. Install with: pip install rlm or uv add rlm"
             ) from e
 
         self._cfg = config
         self._model_name = (model_name or "gpt-5-mini").strip()
+        self._model_key = f"rlm/{self._model_name}"
         self._environment = environment
         self._verbose = verbose
 
         # Determine backend from model name
         backend, extra_kwargs = self._infer_backend(self._model_name)
+        backend_kwargs: dict[str, object] = {"model_name": self._model_name, **extra_kwargs}
 
         # Build RLM instance
-        rlm_kwargs: dict = {
+        rlm_kwargs: dict[str, object] = {
             "backend": backend,
-            "backend_kwargs": {"model_name": self._model_name, **extra_kwargs},
+            "backend_kwargs": backend_kwargs,
             "environment": environment,
             "verbose": verbose,
             "max_timeout": 300.0,  # 5 min per brand — prevents indefinite runs
@@ -110,7 +114,7 @@ class RLMLLM(BaseModel):
 
         # Forward api_key to backend if provided (bypasses module-level env cache)
         if "api_key" in kwargs:
-            rlm_kwargs["backend_kwargs"]["api_key"] = kwargs.pop("api_key")
+            backend_kwargs["api_key"] = kwargs.pop("api_key")
 
         if environment_kwargs:
             rlm_kwargs["environment_kwargs"] = environment_kwargs
@@ -120,11 +124,10 @@ class RLMLLM(BaseModel):
 
         # Add logger if log_dir specified
         if log_dir:
-            from rlm.logger import RLMLogger
+            rlm_logger_cls = import_module("rlm.logger").RLMLogger
+            rlm_kwargs["logger"] = rlm_logger_cls(log_dir=log_dir)
 
-            rlm_kwargs["logger"] = RLMLogger(log_dir=log_dir)
-
-        self._rlm = RLM(**rlm_kwargs)
+        self._rlm = rlm_cls(**rlm_kwargs)
         self._custom_tools = custom_tools
 
         self._capabilities = ModelCapabilities(
@@ -134,7 +137,7 @@ class RLMLLM(BaseModel):
         )
 
     @staticmethod
-    def _infer_backend(model_name: str) -> tuple[str, dict]:
+    def _infer_backend(model_name: str) -> tuple[str, dict[str, object]]:
         """Infer RLM backend and extra kwargs from model name.
 
         Returns:
@@ -162,12 +165,11 @@ class RLMLLM(BaseModel):
     def capabilities(self) -> ModelCapabilities:
         return self._capabilities
 
-    async def generate(
+    async def _generate(
         self,
         request: ModelRequest,
         *,
-        token: ContextToken | None = None,
-        custom_tools: dict | None = None,
+        custom_tools: dict[str, object] | None = None,
     ) -> ModelResponse:
         """Generate response using RLM recursive completion.
 
@@ -176,11 +178,9 @@ class RLMLLM(BaseModel):
 
         Args:
             request: Model request with prompt and parameters.
-            token: Optional context token.
             custom_tools: Per-request REPL variables/functions.
                 Non-callable values become REPL variables accessible immediately.
         """
-        _ = token
 
         # Merge per-request tools with instance tools
         if custom_tools:
@@ -212,21 +212,21 @@ class RLMLLM(BaseModel):
             ),
         )
 
-    async def stream(
+    def _stream(
         self,
         request: ModelRequest,
-        *,
-        token: ContextToken | None = None,
     ) -> AsyncIterator[ModelStreamEvent]:
         """Stream is not natively supported by RLM - falls back to generate."""
-        _ = token
 
-        # RLM doesn't support streaming natively, emit full response
-        response = await self.generate(request, token=token)
+        async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            # RLM doesn't support streaming natively, emit full response
+            response = await self._generate(request)
 
-        # Emit as single chunk
-        yield TextDeltaEvent(delta=response.text)
-        yield FinalTextEvent(text=response.text)
+            # Emit as single chunk
+            yield TextDeltaEvent(delta=response.text)
+            yield FinalTextEvent(text=response.text)
+
+        return _event_stream()
 
     def _build_prompt(self, request: ModelRequest) -> str:
         """Build RLM prompt from ModelRequest."""
@@ -238,7 +238,7 @@ class RLMLLM(BaseModel):
 
         # Add content from parts
         for part in request.parts:
-            if hasattr(part, "text"):
+            if isinstance(part, TextPart):
                 parts.append(part.text)
 
         return "\n".join(parts)
@@ -270,8 +270,8 @@ class RLMContextHandler:
 
     @staticmethod
     def prepare_product_matching_prompt(
-        supplier_products: list[dict],
-        site_products: list[dict],
+        supplier_products: list[dict[str, object]],
+        site_products: list[dict[str, object]],
         *,
         matching_instructions: str | None = None,
     ) -> str:
@@ -334,8 +334,8 @@ Write code to perform the matching. Use recursive LLM calls for complex comparis
 
     @staticmethod
     def prepare_taxonomy_classification_prompt(
-        products: list[dict],
-        taxonomy_tree: dict,
+        products: list[dict[str, object]],
+        taxonomy_tree: dict[str, object],
         *,
         classification_rules: str | None = None,
     ) -> str:

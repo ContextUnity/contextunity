@@ -13,7 +13,6 @@ from typing import Any
 from contextunity.core import ContextUnit, get_contextunit_logger
 
 from contextunity.router.core import (
-    ContextToken,
     IRead,
 )
 from contextunity.router.core.registry import ComponentFactory
@@ -37,7 +36,6 @@ class RetrievalOrchestrator:
         *,
         limit: int = 5,
         filters: dict[str, Any] | None = None,
-        token: ContextToken,
         providers: list[str] | None = None,
     ) -> RetrievalResult:
         query_text, extra = normalize_query(query)
@@ -61,7 +59,7 @@ class RetrievalOrchestrator:
                 calls.append(
                     (
                         key,
-                        inst.read(query_text, limit=limit, filters=merged_filters, token=token),
+                        inst.read(query_text, limit=limit, filters=merged_filters),
                     )
                 )
 
@@ -79,7 +77,6 @@ class RetrievalOrchestrator:
                 # Here we keep the orchestrator message short and actionable.
                 # Example: Vertex config/serving_config/resource errors.
                 # pylint/ruff: ignore nosec - message is controlled.
-                # type: ignore[reportGeneralTypeIssues]
 
                 get_contextunit_logger(__name__).warning("Provider '%s' failed: %s", key, r)
                 continue

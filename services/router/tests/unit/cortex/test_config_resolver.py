@@ -2,7 +2,7 @@
 
 Config priority: per-node → graph-wide → Router defaults.
 
-v1alpha5: graph_config is passed as a flat dict (no nested "config" wrapper).
+v1alpha6: graph_config is passed as a flat dict (no nested "config" wrapper).
 Callers (graph_registration, build_local_graph) unwrap RouterGraph.config
 before passing to resolve_* functions.
 """

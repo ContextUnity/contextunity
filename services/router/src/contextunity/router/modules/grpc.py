@@ -25,7 +25,7 @@ async def get_worker_client(token: Optional[ContextToken] = None) -> WorkerClien
 
     from contextunity.router.core import get_core_config
 
-    worker_url = get_core_config().router.worker_grpc_endpoint
+    worker_url = get_core_config().worker_url
 
     if token:
         # Always return a fresh client for token-specific requests to avoid

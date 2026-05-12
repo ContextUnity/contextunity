@@ -8,6 +8,7 @@ is handled ONCE here via ``make_platform_executor``.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable
 from typing import Any, Callable
 
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
@@ -27,7 +28,7 @@ def resolve_tenant_from_state(state: dict[str, Any], *, binding: str = "") -> st
         SecurityError: If no token is present or it carries no
             ``allowed_tenants`` — fail-closed, no ``"default"`` fallback.
     """
-    token = state.get("__token__")
+    token = state.get("__token__")  # secure_node guarantees this is set
     if token is None:
         raise SecurityError(
             message=(
@@ -90,11 +91,11 @@ def inject_sql_config_into_state(state: dict[str, Any], config: BaseModel) -> di
 
 
 def make_platform_executor(
-    func: Callable,
+    func: Callable[[dict[str, Any]], Any],
     binding: str,
     *,
     inject: str = "rag",
-) -> Callable:
+) -> Callable[[dict[str, Any], BaseModel], Awaitable[dict[str, Any]]]:
     """Create a platform tool executor that wraps a tool function.
 
     This is the SINGLE place where config injection + error wrapping happen.
@@ -105,7 +106,7 @@ def make_platform_executor(
         func: The tool function to wrap.  Can be sync or async.
               Must accept ``(state: dict) -> dict``.
         binding: Tool binding name (for error messages).
-        inject: Config injection mode — ``"rag"`` uses
+        inject: RouterConfig injection mode — ``"rag"`` uses
                 ``__manifest_node_config__``, ``"sql"`` uses top-level
                 state keys.
     """

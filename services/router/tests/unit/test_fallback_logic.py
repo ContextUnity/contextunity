@@ -1,9 +1,11 @@
 """Tests for multimodal fallback logic."""
 
+from unittest.mock import patch
+
 import pytest
 
-from contextunity.router.core.config import Config
-from contextunity.router.modules.models.base import BaseModel
+from contextunity.router.core.config import RouterConfig
+from contextunity.router.modules.models.base import BaseLLM
 from contextunity.router.modules.models.registry import FallbackModel
 from contextunity.router.modules.models.types import (
     ImagePart,
@@ -15,21 +17,28 @@ from contextunity.router.modules.models.types import (
 )
 
 
-class MockModel(BaseModel):
+@pytest.fixture(autouse=True)
+def _mock_base_model_infra():
+    """Mock brain events for unit tests."""
+    with (
+        patch("contextunity.router.modules.models.base._emit_brain_event"),
+        patch("contextunity.router.modules.models.base._emit_usage_event"),
+    ):
+        yield
+
+
+class MockModel(BaseLLM):
     """Mock model for testing."""
 
     def __init__(
         self, capabilities: ModelCapabilities, should_fail: bool = False, response_text: str = "OK"
     ):
+        super().__init__(provider="mock", model_name="test")
         self._capabilities = capabilities
         self._should_fail = should_fail
         self._response_text = response_text
 
-    @property
-    def capabilities(self) -> ModelCapabilities:
-        return self._capabilities
-
-    async def generate(self, request, *, token=None):
+    async def _generate(self, request):
         if self._should_fail:
             raise Exception("Mock failure")
         return ModelResponse(
@@ -37,7 +46,7 @@ class MockModel(BaseModel):
             raw_provider=ProviderInfo(provider="mock", model_name="test", model_key="mock/test"),
         )
 
-    async def stream(self, request, *, token=None):
+    async def _stream(self, request):
         if self._should_fail:
             raise Exception("Mock failure")
         from contextunity.router.modules.models.types import FinalTextEvent, TextDeltaEvent
@@ -54,7 +63,7 @@ class TestFallbackLogic:
 
     def test_capability_filtering(self):
         """Test that only compatible models are selected."""
-        config = Config()
+        config = RouterConfig()
 
         # Create mock models with different capabilities
         text_only = MockModel(ModelCapabilities(supports_text=True, supports_image=False))
@@ -84,7 +93,7 @@ class TestFallbackLogic:
 
     def test_no_compatible_models_error(self):
         """Test error when no models support required modalities."""
-        config = Config()
+        config = RouterConfig()
 
         text_only = MockModel(ModelCapabilities(supports_text=True, supports_image=False))
         candidates = [("text-only", text_only)]
@@ -102,7 +111,7 @@ class TestFallbackLogic:
     @pytest.mark.anyio
     async def test_sequential_fallback_success(self):
         """Test sequential fallback with first model succeeding."""
-        config = Config()
+        config = RouterConfig()
 
         success_model = MockModel(ModelCapabilities(supports_text=True), response_text="Success")
         candidates = [("success", success_model)]
@@ -118,7 +127,7 @@ class TestFallbackLogic:
     @pytest.mark.anyio
     async def test_sequential_fallback_with_retry(self):
         """Test sequential fallback with first model failing."""
-        config = Config()
+        config = RouterConfig()
 
         failing_model = MockModel(ModelCapabilities(supports_text=True), should_fail=True)
         success_model = MockModel(

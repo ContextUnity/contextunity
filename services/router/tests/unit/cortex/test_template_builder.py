@@ -76,8 +76,8 @@ class TestTraceNodeReserved:
 
         nodes = [{"name": "_trace", "type": "llm", "model": "test/m"}]
         edges = [
-            {"from": "__start__", "to": "_trace"},
-            {"from": "_trace", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "_trace"},
+            {"from_node": "_trace", "to_node": "__end__"},
         ]
         with pytest.raises((GraphBuilderError, Exception), match="_trace"):
             build_local_graph(nodes, edges, {})

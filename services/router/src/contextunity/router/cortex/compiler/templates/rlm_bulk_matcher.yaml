@@ -42,10 +42,11 @@ nodes:
     tool_binding: router_rlm_process
     config:
       output_mode: direct
-      max_output_tokens: 50000
-      temperature: 0.3
-      confidence_threshold: 0.7
-      reasoning_effort: none
+      tool_config:
+        max_output_tokens: 50000
+        temperature: 0.3
+        confidence_threshold: 0.7
+        reasoning_effort: none
 
   - name: aggregate_results
     type: tool
@@ -54,14 +55,14 @@ nodes:
       output_mode: direct
 
 edges:
-  - from: __start__
-    to: fetch_brands
-  - from: fetch_brands
-    to: iterate_brands
-  - from: iterate_brands
-    to: aggregate_results
-  - from: aggregate_results
-    to: __end__
+  - from_node: __start__
+    to_node: fetch_brands
+  - from_node: fetch_brands
+    to_node: iterate_brands
+  - from_node: iterate_brands
+    to_node: aggregate_results
+  - from_node: aggregate_results
+    to_node: __end__
 
 config:
   max_retries: 0

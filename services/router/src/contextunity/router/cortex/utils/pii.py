@@ -8,10 +8,10 @@ These are thin wrappers around contextunity.zero tools that ensure:
 
 from __future__ import annotations
 
-from typing import Any
-
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import PlatformServiceError
 from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.runnables.config import RunnableConfig
 from langchain_core.tools import BaseTool
 
 logger = get_contextunit_logger(__name__)
@@ -30,7 +30,7 @@ async def pii_anonymize(
     *,
     tool: BaseTool | None,
     session_id: str,
-    config: Any | None = None,
+    config: RunnableConfig | None = None,
 ) -> str:
     """Anonymize text via Zero tool. Returns original on failure or if tool is None."""
     if not tool or not text or not session_id:
@@ -52,12 +52,18 @@ async def pii_anonymize(
         # Tool might return str directly (unlikely for anonymize)
         if isinstance(result, str):
             return result
-    except Exception as e:
+    except (PlatformServiceError, OSError) as e:
         msg = _grpc_error_summary(e)
         logger.error("pii_anonymize FAILED: %s", msg)
-        raise RuntimeError(f"contextunity.zero anonymization failed: {msg}") from e
+        raise PlatformServiceError(
+            message=f"contextunity.zero anonymization failed: {msg}",
+            service="zero",
+        ) from e
 
-    raise RuntimeError("contextunity.zero anonymization failed: tool returned unexpected format")
+    raise PlatformServiceError(
+        message="contextunity.zero anonymization failed: tool returned unexpected format",
+        service="zero",
+    )
 
 
 async def pii_deanonymize(
@@ -65,7 +71,7 @@ async def pii_deanonymize(
     *,
     tool: BaseTool | None,
     session_id: str,
-    config: Any | None = None,
+    config: RunnableConfig | None = None,
 ) -> str:
     """Deanonymize text via Zero tool. Returns original on failure or if tool is None."""
     if not tool or not text or not session_id:
@@ -97,15 +103,22 @@ async def pii_deanonymize(
                     restored["error"],
                     session_id,
                 )
-            raise RuntimeError(
-                f"contextunity.zero deanonymization failed: {restored.get('error', 'unknown error')}"
+            raise PlatformServiceError(
+                message=f"contextunity.zero deanonymization failed: {restored.get('error', 'unknown error')}",
+                service="zero",
             )
-    except Exception as e:
+    except (PlatformServiceError, OSError) as e:
         msg = _grpc_error_summary(e)
         logger.error("pii_deanonymize FAILED: %s", msg)
-        raise RuntimeError(f"contextunity.zero deanonymization failed: {msg}") from e
+        raise PlatformServiceError(
+            message=f"contextunity.zero deanonymization failed: {msg}",
+            service="zero",
+        ) from e
 
-    raise RuntimeError("contextunity.zero deanonymization failed: tool returned unexpected format")
+    raise PlatformServiceError(
+        message="contextunity.zero deanonymization failed: tool returned unexpected format",
+        service="zero",
+    )
 
 
 __all__ = ["pii_anonymize", "pii_deanonymize", "PiiSession"]
@@ -123,11 +136,11 @@ class PiiSession:
 
     def __init__(
         self,
-        sub_steps: list[dict],
+        sub_steps: list[dict[str, object]],
         session_id: str,
         anonymize_tool: BaseTool | None,
         deanonymize_tool: BaseTool | None,
-        config: Any | None = None,
+        config: RunnableConfig | None = None,
     ):
         self.sub_steps = sub_steps
         self.session_id = session_id
@@ -141,88 +154,70 @@ class PiiSession:
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         pass
 
-    async def hide(self, data: Any) -> Any:
-        """Anonymize a string, or human messages in a list."""
+    # ── hide: separate methods per data type ────────────────────────
+
+    async def hide_messages(self, messages: list[BaseMessage]) -> list[BaseMessage]:
+        """Anonymize a list of messages. Only HumanMessage content is masked."""
+        if not self.anonymize_tool or not self.session_id:
+            return messages
+
+        res: list[BaseMessage] = []
+        for item in messages:
+            if isinstance(item, HumanMessage) and isinstance(item.content, str):
+                masked = await pii_anonymize(
+                    item.content,
+                    tool=self.anonymize_tool,
+                    session_id=self.session_id,
+                    config=self.config,
+                )
+                res.append(HumanMessage(content=masked))
+            else:
+                res.append(item)
+        return res
+
+    async def hide_dict(self, data: dict[str, object]) -> dict[str, object]:
+        """Anonymize a dict via JSON round-trip (single Zero API call)."""
         if not self.anonymize_tool or not self.session_id:
             return data
 
-        if isinstance(data, list):
-            res = []
-            for item in data:
-                if isinstance(item, HumanMessage):
-                    masked = await pii_anonymize(
-                        item.content,
-                        tool=self.anonymize_tool,
-                        session_id=self.session_id,
-                        config=self.config,
-                    )
-                    res.append(HumanMessage(content=masked))
-                elif isinstance(item, BaseMessage):
-                    res.append(item)
-                elif isinstance(item, str):
-                    masked = await pii_anonymize(
-                        item,
-                        tool=self.anonymize_tool,
-                        session_id=self.session_id,
-                        config=self.config,
-                    )
-                    res.append(masked)
-                elif isinstance(item, dict) and item.get("role") == "user":
-                    content = item.get("content", "")
-                    if content:
-                        masked = await pii_anonymize(
-                            content,
-                            tool=self.anonymize_tool,
-                            session_id=self.session_id,
-                            config=self.config,
-                        )
-                        res.append({**item, "content": masked})
-                    else:
-                        res.append(item)
-                else:
-                    res.append(item)
-            return res
-        elif isinstance(data, str):
-            return await pii_anonymize(
-                data,
+        import json
+
+        try:
+            raw = json.dumps(data, ensure_ascii=False, default=str)
+            masked = await pii_anonymize(
+                raw,
                 tool=self.anonymize_tool,
                 session_id=self.session_id,
                 config=self.config,
             )
-        return data
+            result = json.loads(masked)
+            if isinstance(result, dict):
+                return result
+            return data
+        except (json.JSONDecodeError, TypeError):
+            logger.warning("hide_dict: JSON round-trip failed, returning original")
+            return data
 
-    async def reveal(self, data: Any) -> Any:
-        """Deanonymize PII tokens in a data structure with a single tool call.
+    async def hide_text(self, text: str) -> str:
+        """Anonymize a single string."""
+        if not self.anonymize_tool or not self.session_id:
+            return text
+        return await pii_anonymize(
+            text,
+            tool=self.anonymize_tool,
+            session_id=self.session_id,
+            config=self.config,
+        )
 
-        Instead of recursively traversing and calling deanonymize per string
-        (which caused 100+ gRPC calls for complex structures), we serialize
-        the entire structure to JSON, make ONE deanonymize call, then parse back.
-        PII tokens (PER_xxxxx, ORG_xxxxx etc.) are simple string substitutions,
-        so deanonymizing the whole JSON blob is equivalent.
-        """
+    # ── reveal: separate methods per data type ─────────────────────
+
+    async def reveal_dict(self, data: dict[str, object]) -> dict[str, object]:
+        """Deanonymize PII tokens in a dict via JSON round-trip."""
         if not self.deanonymize_tool or not self.session_id:
             return data
 
         import json
 
-        # If data is already a string, no need to JSON round-trip it.
-        # This avoids issues where the original text contains quotes/newlines
-        # that get incorrectly escaped or unescaped during replacement.
-        if isinstance(data, str):
-            try:
-                return await pii_deanonymize(
-                    data,
-                    tool=self.deanonymize_tool,
-                    session_id=self.session_id,
-                    config=self.config,
-                )
-            except Exception as e:
-                logger.warning("reveal: string deanonymize failed: %s", e)
-                return data
-
-        # For complex structures, serialize them first.
-        # Note: If the replaced values contain quotes, this may break standard JSON!
-        # We try our best to round-trip it.
         try:
             raw = json.dumps(data, ensure_ascii=False, default=str)
             restored = await pii_deanonymize(
@@ -231,13 +226,31 @@ class PiiSession:
                 session_id=self.session_id,
                 config=self.config,
             )
-            return json.loads(restored)
-        except (json.JSONDecodeError, TypeError) as e:
-            logger.warning("reveal: JSON round-trip failed, falling back to original: %s", e)
+            result = json.loads(restored)
+            if isinstance(result, dict):
+                return result
             return data
-        except Exception as e:
-            logger.warning("reveal: complex deanonymize failed: %s", e)
+        except (json.JSONDecodeError, TypeError):
+            logger.warning("reveal_dict: JSON round-trip parse error, returning original")
             return data
+        except PlatformServiceError:
+            logger.warning("reveal_dict: deanonymize unavailable, returning original")
+            return data
+
+    async def reveal_text(self, text: str) -> str:
+        """Deanonymize PII tokens in a string."""
+        if not self.deanonymize_tool or not self.session_id:
+            return text
+        try:
+            return await pii_deanonymize(
+                text,
+                tool=self.deanonymize_tool,
+                session_id=self.session_id,
+                config=self.config,
+            )
+        except PlatformServiceError:
+            logger.warning("reveal_text: deanonymize unavailable, returning original")
+            return text
 
 
 __all__ = ["pii_anonymize", "pii_deanonymize", "PiiSession"]

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from contextunity.core.exceptions import GraphBuilderError
 
 from contextunity.router.cortex.builder import build_graph
 
@@ -32,7 +33,7 @@ def test_build_graph_rejects_legacy_matcher_alias():
         patch("contextunity.router.cortex.builder.get_core_config", return_value=_config()),
         patch("contextunity.router.cortex.builder.graph_registry.has", return_value=False),
     ):
-        with pytest.raises(KeyError, match="matcher"):
+        with pytest.raises(GraphBuilderError, match="matcher"):
             build_graph("matcher")
 
 
@@ -41,5 +42,5 @@ def test_build_graph_rejects_removed_commerce_builtin():
         patch("contextunity.router.cortex.builder.get_core_config", return_value=_config()),
         patch("contextunity.router.cortex.builder.graph_registry.has", return_value=False),
     ):
-        with pytest.raises(KeyError, match="commerce"):
+        with pytest.raises(GraphBuilderError, match="commerce"):
             build_graph("commerce")

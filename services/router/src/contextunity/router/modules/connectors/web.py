@@ -100,7 +100,7 @@ class WebSearchConnector(BaseConnector):
             return
 
         def _run_for_domain(domain: str, q: str, *, english_hint: bool) -> list[dict[str, object]]:
-            from langchain_google_community.search import (  # type: ignore[import-not-found]
+            from langchain_google_community.search import (  # type: ignore
                 GoogleSearchAPIWrapper,
             )
 
@@ -230,6 +230,7 @@ class WebScraperConnector(BaseConnector):
         raise NotImplementedError(
             "WebScraperConnector is a stub. Implement scraping (e.g. trafilatura)."
         )
+        yield  # type: ignore
 
 
 __all__ = ["WebSearchConnector", "WebScraperConnector"]

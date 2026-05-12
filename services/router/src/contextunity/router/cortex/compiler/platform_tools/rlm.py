@@ -31,10 +31,10 @@ from pydantic import BaseModel, Field
 from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.models.types import ModelRequest, TextPart
 
+from .helpers.registration import ToolRegistrationSpec, register_tool_specs
+
 if TYPE_CHECKING:
-    from contextunity.router.cortex.compiler.platform_registry import (
-        PlatformToolRegistry,
-    )
+    from ..platform_registry import PlatformToolRegistry
 
 logger = get_contextunit_logger(__name__)
 
@@ -126,8 +126,8 @@ async def _router_rlm_process_executor(
             )
 
         prompt_text = state.get(config.input_key, "")
-        custom_tools = state.get(config.custom_tools_key, {})
         system = config.system_prompt or state.get("system_prompt", "")
+        custom_tools = state.get(config.custom_tools_key)
 
         # Build create_llm kwargs
         create_kwargs: dict[str, Any] = {}
@@ -144,15 +144,21 @@ async def _router_rlm_process_executor(
             max_output_tokens=config.max_output_tokens,
         )
 
-        response = await llm.generate(request, custom_tools=custom_tools)
+        generate_kwargs: dict[str, Any] = {}
+        if custom_tools:
+            generate_kwargs["custom_tools"] = custom_tools
+
+        response = await llm.generate(request, **generate_kwargs)
 
         # Extract usage stats
         usage = response.usage
+        input_tokens = usage.input_tokens if usage and usage.input_tokens is not None else 0
+        output_tokens = usage.output_tokens if usage and usage.output_tokens is not None else 0
+        total_tokens = usage.total_tokens if usage and usage.total_tokens is not None else 0
         usage_stats = {
-            "input_tokens": usage.input_tokens if usage else 0,
-            "output_tokens": usage.output_tokens if usage else 0,
-            "total_tokens": (usage.total_tokens if usage else 0)
-            or ((usage.input_tokens if usage else 0) + (usage.output_tokens if usage else 0)),
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "total_tokens": total_tokens or (input_tokens + output_tokens),
         }
 
         return {
@@ -173,11 +179,16 @@ async def _router_rlm_process_executor(
 
 def register_router_rlm_tools(registry: PlatformToolRegistry) -> None:
     """Register RLM platform tool into a PlatformToolRegistry."""
-    registry.register(
-        binding="router_rlm_process",
-        executor=_router_rlm_process_executor,
-        config_schema=RLMProcessConfig,
-        required_scopes=["router:execute"],
+    register_tool_specs(
+        registry,
+        [
+            ToolRegistrationSpec(
+                binding="router_rlm_process",
+                executor=_router_rlm_process_executor,
+                config_schema=RLMProcessConfig,
+                required_scopes=["router:execute"],
+            )
+        ],
     )
 
 

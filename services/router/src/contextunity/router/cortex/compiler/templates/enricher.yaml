@@ -30,28 +30,30 @@ nodes:
     tool_binding: router_generate_content
     config:
       output_mode: direct
-      input_key: product_context
-      output_key: enriched_content
-      response_format: json
+      tool_config:
+        input_key: product_context
+        output_key: enriched_content
+        response_format: json
 
   - name: review
     type: tool
     tool_binding: router_review_content
     config:
       output_mode: direct
-      input_key: enriched_content
-      output_key: reviewed_content
-      strict_mode: true
+      tool_config:
+        input_key: enriched_content
+        output_key: reviewed_content
+        strict_mode: true
 
 edges:
-  - from: __start__
-    to: prepare
-  - from: prepare
-    to: enrich
-  - from: enrich
-    to: review
-  - from: review
-    to: __end__
+  - from_node: __start__
+    to_node: prepare
+  - from_node: prepare
+    to_node: enrich
+  - from_node: enrich
+    to_node: review
+  - from_node: review
+    to_node: __end__
 
 config:
   max_retries: 1

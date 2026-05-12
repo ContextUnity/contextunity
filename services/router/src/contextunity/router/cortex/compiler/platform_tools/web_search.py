@@ -1,7 +1,9 @@
 """Web search platform tool."""
 
+import importlib
 import logging
 import time
+from collections.abc import Mapping
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -29,7 +31,7 @@ async def perform_web_search(state: dict[str, Any]) -> dict[str, Any]:
     """Execute a web search using the provided configuration."""
     from contextunity.router.cortex.config_resolution import get_node_manifest_config
 
-    node_config = get_node_manifest_config(state, "web_search", WebSearchConfig)
+    node_config = get_node_manifest_config(state, "web_search")
 
     # ── Dynmamic Data Source Resolution ──
     # If called via fanout, __source_binding__ dictates the concrete configured data source.
@@ -63,9 +65,14 @@ async def perform_web_search(state: dict[str, Any]) -> dict[str, Any]:
         ) from e
 
     # Use intent queries or fallback to user query
-    queries = (
-        state.get("intermediate_results", {}).get("detect_intent", {}).get("retrieval_queries", [])
+    intermediate = state.get("intermediate_results", {})
+    detect_intent = (
+        intermediate.get("detect_intent", {}) if isinstance(intermediate, Mapping) else {}
     )
+    raw_queries = (
+        detect_intent.get("retrieval_queries", []) if isinstance(detect_intent, Mapping) else []
+    )
+    queries = [q for q in raw_queries if isinstance(q, str) and q.strip()]
     if not queries:
         messages = state.get("messages", [])
         if messages:
@@ -86,7 +93,8 @@ async def perform_web_search(state: dict[str, Any]) -> dict[str, Any]:
                 results = ["Search Error: Google provider not configured."]
             else:
                 try:
-                    from langchain_google_community.search import GoogleSearchAPIWrapper
+                    search_mod = importlib.import_module("langchain_google_community.search")
+                    GoogleSearchAPIWrapper = getattr(search_mod, "GoogleSearchAPIWrapper")
 
                     wrapper = GoogleSearchAPIWrapper(
                         google_api_key=cfg.google_cse.api_key, google_cse_id=cfg.google_cse.cx
@@ -100,11 +108,11 @@ async def perform_web_search(state: dict[str, Any]) -> dict[str, Any]:
                     logger.exception("Google CSE failed during web_search platform tool")
                     results.append(f"Search Error: {e}")
         elif provider == "serper":
-            results = [f"🔍 SERPER stub search results for '{q}': NotImplemented"]
+            results = [f"🔍 SERPER stub search results for '{q}': NotImplemented" for q in queries]
         elif provider == "duckduckgo":
-            results = [f"🔍 DDG stub search results for '{q}': NotImplemented"]
+            results = [f"🔍 DDG stub search results for '{q}': NotImplemented" for q in queries]
         else:
-            results = [f"🔍 Unknown provider '{provider}' for '{q}'"]
+            results = [f"🔍 Unknown provider '{provider}' for '{q}'" for q in queries]
 
         formatted_result = "\n".join(results)
 

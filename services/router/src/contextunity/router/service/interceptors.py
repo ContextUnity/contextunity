@@ -33,6 +33,8 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     # after it reads the bundle project_id.
     "RegisterManifest": "",
     "ToolExecutorStream": "",
+    # Introspection (read-only, sanitized)
+    "IntrospectRegistrations": Permissions.ROUTER_INTROSPECT,
 }
 
 

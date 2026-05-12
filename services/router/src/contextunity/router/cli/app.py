@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from contextunity.core import get_contextunit_logger, load_shared_config_from_env, setup_logging
+from contextunity.core import get_contextunit_logger, setup_logging
+from contextunity.core.config import get_core_config as get_shared_config
 from rich.console import Console
 from rich.traceback import install as install_rich_traceback
 
@@ -46,7 +47,7 @@ def cli(
 ) -> None:
     """ContextRouter CLI configuration."""
     # Setup logging from SharedConfig (with verbose override)
-    config = load_shared_config_from_env()
+    config = get_shared_config()
     if verbose:
         from contextunity.core import LogLevel
 
@@ -60,7 +61,7 @@ def cli(
         try:
             from langchain_core._api.deprecation import LangChainDeprecationWarning
         except Exception:
-            LangChainDeprecationWarning = Warning  # type: ignore[assignment]
+            LangChainDeprecationWarning = Warning  # type: ignore
         warnings.filterwarnings("ignore", category=LangChainDeprecationWarning)
 
     # Suppress verbose HTTP logging

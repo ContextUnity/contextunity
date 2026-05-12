@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextunity.core import ContextToken, ContextUnit, get_contextunit_logger
+from contextunity.core import ContextUnit, get_contextunit_logger
 from contextunity.core.exceptions import ProviderError
 
 from contextunity.router.core.interfaces import BaseProvider, IRead, IWrite
@@ -34,7 +34,9 @@ class GCSProvider(BaseProvider, IRead, IWrite):
         """Lazy-init GCS client."""
         if self._client is None:
             try:
-                from google.cloud import storage  # type: ignore[import-not-found]
+                from google.cloud import (
+                    storage,  # type: ignore[import-not-found]  # ty: ignore[unresolved-import]
+                )
 
                 self._client = storage.Client()
             except ImportError:
@@ -50,14 +52,12 @@ class GCSProvider(BaseProvider, IRead, IWrite):
         *,
         limit: int = 1,
         filters: dict[str, Any] | None = None,
-        token: ContextToken,
     ) -> list[ContextUnit]:
         """Read a blob from GCS.
 
         Args:
             query: Blob path (e.g., "exports/products.csv").
             filters: Optional dict with "bucket" key.
-            token: Access token for authorization.
         """
         bucket_name = (filters or {}).get("bucket", self._default_bucket)
         if not bucket_name:
@@ -91,14 +91,11 @@ class GCSProvider(BaseProvider, IRead, IWrite):
                 code="GCS_READ_ERROR",
             ) from e
 
-    async def write(self, data: ContextUnit, *, token: ContextToken) -> None:
+    async def write(self, data: ContextUnit) -> None:
         """Write a blob to GCS.
 
-        Expects data.payload to contain:
-            - content: str or bytes to upload
-            - bucket: GCS bucket name (optional, uses default)
-            - path: blob path
-            - content_type: MIME type (optional)
+        Args:
+            data: ContextUnit with payload containing content, bucket, path.
         """
         payload = data.payload or {}
         content = payload.get("content", "")
@@ -137,9 +134,9 @@ class GCSProvider(BaseProvider, IRead, IWrite):
                 code="GCS_WRITE_ERROR",
             ) from e
 
-    async def sink(self, unit: ContextUnit, *, token: ContextToken) -> Any:
+    async def sink(self, unit: ContextUnit) -> None:
         """Sink delegates to write."""
-        await self.write(unit, token=token)
+        await self.write(unit)
         return None
 
 

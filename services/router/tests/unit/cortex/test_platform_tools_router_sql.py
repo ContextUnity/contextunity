@@ -22,7 +22,7 @@ class TestSqlToolConfigs:
 
     def test_sql_planner_config_defaults(self):
         """SqlPlannerConfig has sensible defaults."""
-        from contextunity.router.cortex.compiler.platform_tools.sql.planner import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql_planner import (
             SqlPlannerConfig,
         )
 
@@ -31,7 +31,7 @@ class TestSqlToolConfigs:
 
     def test_sql_planner_config_frozen(self):
         """SqlPlannerConfig is frozen — cannot mutate."""
-        from contextunity.router.cortex.compiler.platform_tools.sql.planner import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql_planner import (
             SqlPlannerConfig,
         )
 
@@ -41,7 +41,7 @@ class TestSqlToolConfigs:
 
     def test_sql_executor_config_forbid_extra(self):
         """SqlExecutorConfig rejects unknown fields."""
-        from contextunity.router.cortex.compiler.platform_tools.sql.executor import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql_executor import (
             SqlExecutorConfig,
         )
 
@@ -50,7 +50,7 @@ class TestSqlToolConfigs:
 
     def test_sql_executor_config_timeout_bounds(self):
         """SqlExecutorConfig validates timeout bounds."""
-        from contextunity.router.cortex.compiler.platform_tools.sql.executor import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql_executor import (
             SqlExecutorConfig,
         )
 
@@ -83,7 +83,7 @@ class TestSqlToolRegistration:
             "router_sql_plan",
             "router_sql_execute",
             "router_sql_verify",
-            "router_sql_visualize",
+            "router_sql_visualizer",
         ]
         for binding in expected_sql:
             assert registry.has(binding), f"Missing: {binding}"

@@ -6,16 +6,18 @@ No gRPC, no token scope — this is a local utility tool.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
-    from contextunity.router.cortex.compiler.platform_registry import (
-        PlatformToolRegistry,
-    )
+    from ..platform_registry import PlatformToolRegistry
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
 from pydantic import BaseModel, Field
+
+from .helpers.contracts import PlatformResult, PlatformState
+from .helpers.registration import ToolRegistrationSpec, register_tool_specs
+from .helpers.state import get_text_from_state
 
 logger = get_contextunit_logger(__name__)
 
@@ -37,16 +39,14 @@ class LanguageToolConfig(BaseModel, frozen=True):
 
 
 async def _language_tool_executor(
-    state: dict[str, Any], config: LanguageToolConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: LanguageToolConfig
+) -> PlatformResult:
     """Check text for grammar, spelling, typography errors.
 
     Uses LanguageTool API (local or remote). Falls back to
     a no-op result if LanguageTool is unavailable.
     """
-    content = state.get("final_output", "")
-    if isinstance(content, dict):
-        content = str(content)
+    content = get_text_from_state(state, "final_output")
 
     try:
         import language_tool_python
@@ -84,11 +84,18 @@ async def _language_tool_executor(
 
 def register_language_tools(registry: "PlatformToolRegistry") -> None:
     """Register language tool into a PlatformToolRegistry."""
-    registry.register(
-        "language_tool",
-        _language_tool_executor,
-        LanguageToolConfig,
-        ["router:execute"],  # Self-hosted but still requires scope enforcement
+    register_tool_specs(
+        registry,
+        [
+            ToolRegistrationSpec(
+                binding="language_tool",
+                executor=_language_tool_executor,
+                config_schema=LanguageToolConfig,
+                required_scopes=[
+                    "router:execute"
+                ],  # Self-hosted but still requires scope enforcement
+            )
+        ],
     )
 
 

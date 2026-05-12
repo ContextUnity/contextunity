@@ -35,8 +35,9 @@ nodes:
     tool_binding: router_classify
     config:
       output_mode: direct
-      taxonomy_key: taxonomy
-      response_format: json
+      tool_config:
+        taxonomy_key: taxonomy
+        response_format: json
 
   - name: write_results
     type: tool
@@ -45,16 +46,16 @@ nodes:
       output_mode: direct
 
 edges:
-  - from: __start__
-    to: fetch_products
-  - from: fetch_products
-    to: deterministic_pass
-  - from: deterministic_pass
-    to: classify
-  - from: classify
-    to: write_results
-  - from: write_results
-    to: __end__
+  - from_node: __start__
+    to_node: fetch_products
+  - from_node: fetch_products
+    to_node: deterministic_pass
+  - from_node: deterministic_pass
+    to_node: classify
+  - from_node: classify
+    to_node: write_results
+  - from_node: write_results
+    to_node: __end__
 
 config:
   max_retries: 0

@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import asyncio
 
-import contextunity.core.config as _cu_core_config
 import grpc
 from contextunity.core import (
     get_contextunit_logger,
-    load_shared_config_from_env,
     router_pb2_grpc,
     setup_logging,
 )
+from contextunity.core.config import get_core_config as get_shared_config
 
 from .dispatcher_service import DispatcherService
 
@@ -26,8 +25,7 @@ async def serve():
     cfg = get_core_config()  # Load service .env once
     set_core_config(cfg)
 
-    config = load_shared_config_from_env()
-    _cu_core_config._core_config = config
+    config = get_shared_config()
     setup_logging(config=config, service_name="contextunity.router")
 
     # Silence chatty third-party loggers
@@ -41,7 +39,7 @@ async def serve():
     interceptors = []
     interceptors.append(
         RouterPermissionInterceptor(
-            shield_url=cfg.router.shield_grpc_host or config.shield_url,
+            shield_url=cfg.shield_url or config.shield_url,
         )
     )
 
@@ -59,7 +57,7 @@ async def serve():
     router_pb2_grpc.add_RouterServiceServicer_to_server(dispatcher, server)
     logger.info("Dispatcher Service registered")
 
-    port = cfg.router.port
+    port = cfg.port
 
     from contextunity.core.grpc_utils import graceful_shutdown, start_grpc_server
 
@@ -67,6 +65,7 @@ async def serve():
         server,
         "router",
         port,
+        host=cfg.host,
         instance_name=cfg.router.instance_name,
         tenants=cfg.router.tenants,
     )

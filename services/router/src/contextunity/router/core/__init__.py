@@ -16,17 +16,17 @@ import types
 
 # Note: registry is imported dynamically via __getattr__ to avoid circular imports
 from contextunity.core import ContextUnit
+from contextunity.core.config import set_env_default
 from contextunity.core.tokens import ContextToken, TokenBuilder
 
 from contextunity.router.core.config import (
-    Config,
+    RouterConfig,
     get_bool_env,
     get_core_config,
     get_env,
     load_config,
     set_core_config,
 )
-from contextunity.router.core.config.base import set_env_default
 from contextunity.router.core.flow_manager import FlowConfig, FlowManager
 from contextunity.router.core.interfaces import (
     BaseAgent,
@@ -42,7 +42,7 @@ from contextunity.router.core.types import UserCtx
 __all__ = [
     # Kernel
     "ContextUnit",
-    "Config",
+    "RouterConfig",
     "FlowConfig",
     "get_core_config",
     "load_config",

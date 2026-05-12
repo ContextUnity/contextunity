@@ -28,6 +28,18 @@ class LangchainCallbackMixin:
       - ``self._get_active_parent_list(parent_run_id)``: method
     """
 
+    from typing import TYPE_CHECKING
+    from uuid import UUID
+
+    if TYPE_CHECKING:
+        root_spans: list[dict[str, Any]]
+        _spans: dict[str | UUID, dict[str, Any]]
+        _last_token_usage: dict[str, int]
+
+        def _get_active_parent_list(
+            self, parent_run_id: str | UUID | None
+        ) -> list[dict[str, Any]]: ...
+
     async def on_chain_start(
         self,
         serialized: dict[str, Any],
@@ -104,7 +116,7 @@ class LangchainCallbackMixin:
         span["has_result"] = bool(outputs)
 
         # Bubble up cumulative values to parent
-        parent = self._spans.get(parent_run_id)
+        parent = self._spans.get(parent_run_id) if parent_run_id else None
         if parent and not parent.get("ignore"):
             parent.setdefault("cumulative_ms", 0)
             parent["cumulative_ms"] += span.get("cumulative_ms", 0)
@@ -152,7 +164,7 @@ class LangchainCallbackMixin:
         span["has_result"] = bool(output)
 
         # Add to parent cumulative
-        parent = self._spans.get(parent_run_id)
+        parent = self._spans.get(parent_run_id) if parent_run_id else None
         if parent and not parent.get("ignore"):
             parent.setdefault("cumulative_ms", 0)
             parent["cumulative_ms"] += timing
@@ -320,7 +332,7 @@ class LangchainCallbackMixin:
                     span["cost_usd"] = est.total_cost
 
         # Bubble up tracking values to parent
-        parent = self._spans.get(parent_run_id)
+        parent = self._spans.get(parent_run_id) if parent_run_id else None
         if parent and not parent.get("ignore"):
             parent.setdefault("cumulative_ms", 0)
             parent["cumulative_ms"] += timing

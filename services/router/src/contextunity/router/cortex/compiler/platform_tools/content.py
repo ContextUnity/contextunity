@@ -23,20 +23,19 @@ Tools:
 
 from __future__ import annotations
 
-from typing import (  # Any tolerated: LangGraph state dicts are dict[str, Any]
-    TYPE_CHECKING,
-    Any,
-    Literal,
-)
+from typing import TYPE_CHECKING, Literal
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
 from pydantic import BaseModel, Field
 
+from .helpers.content import run_text_generation
+from .helpers.contracts import PlatformResult, PlatformState
+from .helpers.registration import ToolRegistrationSpec, register_tool_specs
+from .helpers.state import get_text_from_state
+
 if TYPE_CHECKING:
-    from contextunity.router.cortex.compiler.platform_registry import (
-        PlatformToolRegistry,
-    )
+    from ..platform_registry import PlatformToolRegistry
 
 logger = get_contextunit_logger(__name__)
 
@@ -132,38 +131,26 @@ class MatchSemanticConfig(BaseModel, frozen=True):
 # ── Executor Adapters ───────────────────────────────────────────────
 
 
-async def _router_classify_executor(
-    state: dict[str, Any], config: ClassifyConfig
-) -> dict[str, Any]:
+async def _router_classify_executor(state: PlatformState, config: ClassifyConfig) -> PlatformResult:
     """Classify input against a taxonomy/schema using LLM.
 
     Reads taxonomy from state[config.taxonomy_key] and input from
     state[config.input_key]. Produces classification in state[config.output_key].
     """
     try:
-        from contextunity.router.modules.models import model_registry
-        from contextunity.router.modules.models.types import ModelRequest, TextPart
-
-        model_key = config.model or state.get("model_key", "")
-        if not model_key:
-            raise PlatformServiceError(
-                message="router_classify requires a model key (config.model or state.model_key)",
-                tool_binding="router_classify",
-            )
-
-        taxonomy = state.get(config.taxonomy_key, "")
-        input_text = state.get(config.input_key, "")
-        system_prompt = state.get("system_prompt", "")
+        taxonomy = get_text_from_state(state, config.taxonomy_key)
+        input_text = get_text_from_state(state, config.input_key)
+        system_prompt = get_text_from_state(state, "system_prompt")
 
         prompt = f"{system_prompt}\n\nSchema:\n{taxonomy}\n\nInput:\n{input_text}".strip()
-
-        llm = model_registry.create_llm(model_key)
-        request = ModelRequest(
-            parts=[TextPart(text=prompt)],
+        generated = await run_text_generation(
+            state=state,
+            tool_binding="router_classify",
+            model_override=config.model,
+            prompt=prompt,
             temperature=config.temperature,
         )
-        resp = await llm.generate(request)
-        return {config.output_key: resp.text}
+        return {config.output_key: generated}
     except PlatformServiceError:
         raise
     except Exception as exc:
@@ -174,38 +161,28 @@ async def _router_classify_executor(
 
 
 async def _router_generate_content_executor(
-    state: dict[str, Any], config: GenerateContentConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: GenerateContentConfig
+) -> PlatformResult:
     """Generate structured content from prompt + context.
 
     Reads context from state[config.input_key], produces output in
     state[config.output_key].
     """
     try:
-        from contextunity.router.modules.models import model_registry
-        from contextunity.router.modules.models.types import ModelRequest, TextPart
-
-        model_key = config.model or state.get("model_key", "")
-        if not model_key:
-            raise PlatformServiceError(
-                message="router_generate_content requires a model key",
-                tool_binding="router_generate_content",
-            )
-
-        content_input = state.get(config.input_key, "")
-        system_prompt = state.get("system_prompt", "")
+        content_input = get_text_from_state(state, config.input_key)
+        system_prompt = get_text_from_state(state, "system_prompt")
         language = config.language
 
         prompt = f"{system_prompt}\n\nLanguage: {language}\n\n{content_input}".strip()
-
-        llm = model_registry.create_llm(model_key)
-        request = ModelRequest(
-            parts=[TextPart(text=prompt)],
+        generated = await run_text_generation(
+            state=state,
+            tool_binding="router_generate_content",
+            model_override=config.model,
+            prompt=prompt,
             temperature=config.temperature,
             max_output_tokens=config.max_tokens,
         )
-        resp = await llm.generate(request)
-        return {config.output_key: resp.text}
+        return {config.output_key: generated}
     except PlatformServiceError:
         raise
     except Exception as exc:
@@ -216,26 +193,16 @@ async def _router_generate_content_executor(
 
 
 async def _router_review_content_executor(
-    state: dict[str, Any], config: ReviewContentConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: ReviewContentConfig
+) -> PlatformResult:
     """Review content quality and optionally correct issues.
 
     Reads content from state[config.input_key], produces reviewed content
     in state[config.output_key].
     """
     try:
-        from contextunity.router.modules.models import model_registry
-        from contextunity.router.modules.models.types import ModelRequest, TextPart
-
-        model_key = config.model or state.get("model_key", "")
-        if not model_key:
-            raise PlatformServiceError(
-                message="router_review_content requires a model key",
-                tool_binding="router_review_content",
-            )
-
-        content = state.get(config.input_key, "")
-        system_prompt = state.get("system_prompt", "")
+        content = get_text_from_state(state, config.input_key)
+        system_prompt = get_text_from_state(state, "system_prompt")
         mode = "strict" if config.strict_mode else "lenient"
 
         prompt = (
@@ -244,13 +211,14 @@ async def _router_review_content_executor(
             f"Content to review:\n{content}"
         ).strip()
 
-        llm = model_registry.create_llm(model_key)
-        request = ModelRequest(
-            parts=[TextPart(text=prompt)],
+        generated = await run_text_generation(
+            state=state,
+            tool_binding="router_review_content",
+            model_override=config.model,
+            prompt=prompt,
             temperature=config.temperature,
         )
-        resp = await llm.generate(request)
-        return {config.output_key: resp.text}
+        return {config.output_key: generated}
     except PlatformServiceError:
         raise
     except Exception as exc:
@@ -261,39 +229,30 @@ async def _router_review_content_executor(
 
 
 async def _router_filter_content_executor(
-    state: dict[str, Any], config: FilterContentConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: FilterContentConfig
+) -> PlatformResult:
     """Filter/validate content items against criteria.
 
     Reads items from state[config.input_key] and criteria from
     state[config.criteria_key]. Produces filtered items in state[config.output_key].
     """
     try:
-        from contextunity.router.modules.models import model_registry
-        from contextunity.router.modules.models.types import ModelRequest, TextPart
-
-        model_key = config.model or state.get("model_key", "")
-        if not model_key:
-            raise PlatformServiceError(
-                message="router_filter_content requires a model key",
-                tool_binding="router_filter_content",
-            )
-
-        items = state.get(config.input_key, "")
-        criteria = state.get(config.criteria_key, "")
-        system_prompt = state.get("system_prompt", "")
+        items = get_text_from_state(state, config.input_key)
+        criteria = get_text_from_state(state, config.criteria_key)
+        system_prompt = get_text_from_state(state, "system_prompt")
 
         prompt = (
             f"{system_prompt}\n\nFilter criteria:\n{criteria}\n\nItems to evaluate:\n{items}"
         ).strip()
 
-        llm = model_registry.create_llm(model_key)
-        request = ModelRequest(
-            parts=[TextPart(text=prompt)],
+        generated = await run_text_generation(
+            state=state,
+            tool_binding="router_filter_content",
+            model_override=config.model,
+            prompt=prompt,
             temperature=config.temperature,
         )
-        resp = await llm.generate(request)
-        return {config.output_key: resp.text}
+        return {config.output_key: generated}
     except PlatformServiceError:
         raise
     except Exception as exc:
@@ -304,26 +263,16 @@ async def _router_filter_content_executor(
 
 
 async def _router_plan_content_executor(
-    state: dict[str, Any], config: PlanContentConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: PlanContentConfig
+) -> PlatformResult:
     """Plan editorial/batch content organisation from a set of items.
 
     Reads source items from state[config.input_key], produces a plan
     in state[config.output_key].
     """
     try:
-        from contextunity.router.modules.models import model_registry
-        from contextunity.router.modules.models.types import ModelRequest, TextPart
-
-        model_key = config.model or state.get("model_key", "")
-        if not model_key:
-            raise PlatformServiceError(
-                message="router_plan_content requires a model key",
-                tool_binding="router_plan_content",
-            )
-
-        items = state.get(config.input_key, "")
-        system_prompt = state.get("system_prompt", "")
+        items = get_text_from_state(state, config.input_key)
+        system_prompt = get_text_from_state(state, "system_prompt")
 
         prompt = (
             f"{system_prompt}\n\n"
@@ -332,13 +281,14 @@ async def _router_plan_content_executor(
             f"Source items:\n{items}"
         ).strip()
 
-        llm = model_registry.create_llm(model_key)
-        request = ModelRequest(
-            parts=[TextPart(text=prompt)],
+        generated = await run_text_generation(
+            state=state,
+            tool_binding="router_plan_content",
+            model_override=config.model,
+            prompt=prompt,
             temperature=config.temperature,
         )
-        resp = await llm.generate(request)
-        return {config.output_key: resp.text}
+        return {config.output_key: generated}
     except PlatformServiceError:
         raise
     except Exception as exc:
@@ -349,27 +299,17 @@ async def _router_plan_content_executor(
 
 
 async def _router_match_semantic_executor(
-    state: dict[str, Any], config: MatchSemanticConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: MatchSemanticConfig
+) -> PlatformResult:
     """Semantic similarity matching and reranking via LLM.
 
     Reads candidates from state[config.input_key], produces ranked matches
     in state[config.output_key].
     """
     try:
-        from contextunity.router.modules.models import model_registry
-        from contextunity.router.modules.models.types import ModelRequest, TextPart
-
-        model_key = config.model or state.get("model_key", "")
-        if not model_key:
-            raise PlatformServiceError(
-                message="router_match_semantic requires a model key",
-                tool_binding="router_match_semantic",
-            )
-
-        candidates = state.get(config.input_key, "")
-        query = state.get("match_query", state.get("user_query", ""))
-        system_prompt = state.get("system_prompt", "")
+        candidates = get_text_from_state(state, config.input_key)
+        query = get_text_from_state(state, "match_query", fallback_key="user_query")
+        system_prompt = get_text_from_state(state, "system_prompt")
 
         prompt = (
             f"{system_prompt}\n\n"
@@ -379,13 +319,14 @@ async def _router_match_semantic_executor(
             f"Candidates:\n{candidates}"
         ).strip()
 
-        llm = model_registry.create_llm(model_key)
-        request = ModelRequest(
-            parts=[TextPart(text=prompt)],
+        generated = await run_text_generation(
+            state=state,
+            tool_binding="router_match_semantic",
+            model_override=config.model,
+            prompt=prompt,
             temperature=config.temperature,
         )
-        resp = await llm.generate(request)
-        return {config.output_key: resp.text}
+        return {config.output_key: generated}
     except PlatformServiceError:
         raise
     except Exception as exc:
@@ -400,41 +341,46 @@ async def _router_match_semantic_executor(
 
 def register_router_content_tools(registry: PlatformToolRegistry) -> None:
     """Register all universal content LLM tools into a PlatformToolRegistry."""
-    registry.register(
-        binding="router_classify",
-        executor=_router_classify_executor,
-        config_schema=ClassifyConfig,
-        required_scopes=["router:execute"],
-    )
-    registry.register(
-        binding="router_generate_content",
-        executor=_router_generate_content_executor,
-        config_schema=GenerateContentConfig,
-        required_scopes=["router:execute"],
-    )
-    registry.register(
-        binding="router_review_content",
-        executor=_router_review_content_executor,
-        config_schema=ReviewContentConfig,
-        required_scopes=["router:execute"],
-    )
-    registry.register(
-        binding="router_filter_content",
-        executor=_router_filter_content_executor,
-        config_schema=FilterContentConfig,
-        required_scopes=["router:execute"],
-    )
-    registry.register(
-        binding="router_plan_content",
-        executor=_router_plan_content_executor,
-        config_schema=PlanContentConfig,
-        required_scopes=["router:execute"],
-    )
-    registry.register(
-        binding="router_match_semantic",
-        executor=_router_match_semantic_executor,
-        config_schema=MatchSemanticConfig,
-        required_scopes=["router:execute"],
+    register_tool_specs(
+        registry,
+        [
+            ToolRegistrationSpec(
+                binding="router_classify",
+                executor=_router_classify_executor,
+                config_schema=ClassifyConfig,
+                required_scopes=["router:execute"],
+            ),
+            ToolRegistrationSpec(
+                binding="router_generate_content",
+                executor=_router_generate_content_executor,
+                config_schema=GenerateContentConfig,
+                required_scopes=["router:execute"],
+            ),
+            ToolRegistrationSpec(
+                binding="router_review_content",
+                executor=_router_review_content_executor,
+                config_schema=ReviewContentConfig,
+                required_scopes=["router:execute"],
+            ),
+            ToolRegistrationSpec(
+                binding="router_filter_content",
+                executor=_router_filter_content_executor,
+                config_schema=FilterContentConfig,
+                required_scopes=["router:execute"],
+            ),
+            ToolRegistrationSpec(
+                binding="router_plan_content",
+                executor=_router_plan_content_executor,
+                config_schema=PlanContentConfig,
+                required_scopes=["router:execute"],
+            ),
+            ToolRegistrationSpec(
+                binding="router_match_semantic",
+                executor=_router_match_semantic_executor,
+                config_schema=MatchSemanticConfig,
+                required_scopes=["router:execute"],
+            ),
+        ],
     )
 
 

@@ -21,15 +21,25 @@ _DEFAULT_LOCAL_SHIELD_URL = "localhost:50054"
 
 
 def _get_shield_url() -> str:
-    """Lazily resolve Shield gRPC URL from config (cached)."""
+    """Lazily resolve Shield gRPC URL from Router config (cached).
+
+    Uses the Router-specific config where ``_resolve_service_endpoints``
+    has already set ``shield_grpc_host`` to empty when Shield is not
+    reachable.  The core config always has a default (localhost:50054)
+    and must NOT be used here.
+    """
     global _shield_url, _shield_url_resolved
     if _shield_url_resolved:
         return _shield_url or ""
     _shield_url_resolved = True
 
-    from contextunity.core.config import get_core_config
+    try:
+        from contextunity.router.core import get_core_config as get_router_config
 
-    url = (get_core_config().shield_url or "").strip()
+        url = (get_router_config().shield_url or "").strip()
+    except Exception:
+        url = ""
+
     if url:
         _shield_url = url
         logger.info("Shield firewall enabled for inline checks: %s", url)
@@ -41,10 +51,19 @@ def _get_shield_url() -> str:
 
 @dataclass
 class ShieldCheckResult:
-    """Minimal result from inline Shield check."""
+    """Minimal result from inline Shield check.
+
+    Attributes:
+        blocked: Whether the input was blocked.
+        reason: Reason for blocking (if blocked).
+        mode: How the check was resolved:
+            - "shield" — Shield gRPC service was called.
+            - "passthrough" — Shield not configured, input allowed without check.
+    """
 
     blocked: bool = False
     reason: str = ""
+    mode: str = "passthrough"
 
 
 _shield_channel = None
@@ -116,23 +135,15 @@ async def check_user_input(
                 reason,
             )
 
-        return ShieldCheckResult(blocked=bool(blocked), reason=str(reason))
+        return ShieldCheckResult(blocked=bool(blocked), reason=str(reason), mode="shield")
 
     except Exception as e:
-        req = request_id[:12] if request_id else "?"
-        if shield_url != _DEFAULT_LOCAL_SHIELD_URL:
-            logger.error(
-                "Shield Scan RPC failed (blocking request): %s | req=%s url=%s",
-                e,
-                req,
-                shield_url,
-            )
-            return ShieldCheckResult(blocked=True, reason="Shield unavailable")
-
-        logger.warning(
-            "Shield Scan RPC failed on default local endpoint (allowing request): %s | req=%s",
+        # Fail-closed: Shield is explicitly enabled but unreachable.
+        # Silently bypassing an enabled firewall is a security breach.
+        req_id = request_id[:12] if request_id else "?"
+        logger.error(
+            "Shield Scan RPC failed (BLOCKING request): %s | req=%s",
             e,
-            req,
+            req_id,
         )
-        # Local default keeps dev flow unblocked when Shield is not running.
-        return ShieldCheckResult()
+        return ShieldCheckResult(blocked=True, reason="Shield unavailable", mode="shield")

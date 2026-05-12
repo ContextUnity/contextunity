@@ -22,7 +22,7 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.router.core import Config
+from contextunity.router.core import RouterConfig
 
 logger = get_contextunit_logger(__name__)
 
@@ -85,7 +85,7 @@ class OpenAIBatchClient:
         results = await client.get_batch_results(job)
     """
 
-    def __init__(self, config: Config) -> None:
+    def __init__(self, config: RouterConfig) -> None:
         self._config = config
         self._client: Any = None
 
@@ -335,7 +335,7 @@ class OpenAIBatchClient:
 
 # Helper function for simple batch operations
 async def run_batch_completions(
-    config: Config,
+    config: RouterConfig,
     requests: list[dict[str, Any]],
     *,
     model: str = "gpt-4o-mini",

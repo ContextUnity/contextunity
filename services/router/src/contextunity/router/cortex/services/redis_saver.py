@@ -31,7 +31,7 @@ from contextunity.router.modules.providers.redis import RedisProvider
 logger = get_contextunit_logger(__name__)
 
 
-class RedisCheckpointSaver(BaseCheckpointSaver):
+class RedisCheckpointSaver(BaseCheckpointSaver[str]):
     """Redis-based checkpoint saver for LangGraph state persistence.
 
     Stores checkpoint state in Redis with configurable TTL.
@@ -47,12 +47,10 @@ class RedisCheckpointSaver(BaseCheckpointSaver):
         super().__init__()
         if redis is None:
             config = get_core_config()
-            redis = RedisProvider(
-                host=config.redis.host,
-                port=config.redis.port,
-                db=config.redis.db,
-                password=config.redis.password,
-            )
+            if config.redis.enabled and config.redis.url:
+                redis = RedisProvider.from_url(config.redis.url)
+            else:
+                redis = RedisProvider(host="")  # no-op provider
 
         self.redis = redis
         self.key_prefix = key_prefix
@@ -83,15 +81,15 @@ class RedisCheckpointSaver(BaseCheckpointSaver):
 
     # ── serde helpers (proper message serialization) ─────────
 
-    def _serialize(self, obj: Any) -> bytes:
+    def _serialize(self, obj: Any) -> str:
         """Serialize using LangGraph's JsonPlusSerializer.
 
-        Returns bytes (msgpack) that can be stored in Redis.
+        Returns str (JSON) that can be stored in Redis.
         """
         type_tag, data = self.serde.dumps_typed(obj)
         # Store as a JSON envelope with type info for correct round-tripping
         envelope = json.dumps({"type": type_tag, "data": data.decode("latin-1")})
-        return envelope.encode()
+        return envelope
 
     def _deserialize(self, raw: bytes | str) -> Any:
         """Deserialize data stored by _serialize.
@@ -202,8 +200,8 @@ class RedisCheckpointSaver(BaseCheckpointSaver):
         }
 
         try:
-            data_bytes = self._serialize(checkpoint_data)
-            await self.redis.set(key, data_bytes, ex=self.default_ttl)
+            data_str = self._serialize(checkpoint_data)
+            await self.redis.set(key, data_str, ex=self.default_ttl)
             logger.debug("Saved checkpoint for thread_id: %s", thread_id)
         except Exception as e:
             logger.error("Failed to save checkpoint for %s: %s", thread_id, e)
@@ -237,7 +235,7 @@ class RedisCheckpointSaver(BaseCheckpointSaver):
         try:
             # Append writes (load existing + extend)
             existing_raw = await self.redis.get(key)
-            existing: list = []
+            existing: list[object] = []
             if existing_raw:
                 deserialized = self._deserialize(existing_raw)
                 if isinstance(deserialized, list):
@@ -246,8 +244,8 @@ class RedisCheckpointSaver(BaseCheckpointSaver):
             for channel, value in writes:
                 existing.append((task_id, channel, value))
 
-            data_bytes = self._serialize(existing)
-            await self.redis.set(key, data_bytes, ex=self.default_ttl)
+            data_str = self._serialize(existing)
+            await self.redis.set(key, data_str, ex=self.default_ttl)
         except Exception as e:
             logger.error("Failed to save writes for %s: %s", thread_id, e)
 

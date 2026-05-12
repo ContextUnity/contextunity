@@ -22,6 +22,13 @@ from typing import Any, Literal
 from contextunity.core.exceptions import ConfigurationError
 from pydantic import BaseModel, Field
 
+from contextunity.router.cortex.compiler.types import (
+    CompilerEdgeSpec,
+    CompilerNodeSpec,
+    NodeConfig,
+    ProjectManifest,
+)
+
 # ── Pydantic Config Models ───────────────────────────────────────
 
 # Valid depth tier literals
@@ -138,18 +145,23 @@ def build_experience_lookup_config(config: dict[str, Any]) -> dict[str, Any]:
 # ── Memory Node Injection ────────────────────────────────────────
 
 
-def _make_memory_load_node(graph_config: dict[str, Any]) -> dict[str, Any]:
+def _make_memory_load_node(graph_config: ProjectManifest) -> CompilerNodeSpec:
     """Create the _memory_load platform node spec."""
     pipeline = graph_config.get("pipeline", {})
     depth = pipeline.get("memory_depth")
     retrieval_params = get_retrieval_params(depth)
 
-    node_config: dict[str, Any] = {
+    node_config: NodeConfig = {
         "state_output_key": "memory",
+        "tool_config": {
+            "include_facts": bool(retrieval_params.get("include_facts", True)),
+            "include_episodes": bool(retrieval_params.get("include_episodes", True)),
+            "include_experiences": bool(retrieval_params.get("include_experiences", False)),
+            "facts_limit": int(retrieval_params.get("facts_limit", 20)),
+        },
     }
     if depth:
-        node_config["search_depth"] = depth
-    node_config.update(retrieval_params)
+        node_config["tool_config"]["search_depth"] = depth
 
     return {
         "name": "_memory_load",
@@ -159,7 +171,7 @@ def _make_memory_load_node(graph_config: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _make_memory_save_node() -> dict[str, Any]:
+def _make_memory_save_node() -> CompilerNodeSpec:
     """Create the _memory_save platform node spec.
 
     PII scanning is handled internally by the brain_memory_write
@@ -171,16 +183,18 @@ def _make_memory_save_node() -> dict[str, Any]:
         "tool_binding": "brain_memory_write",
         "config": {
             "state_input_key": "messages",
-            "pii_scan": True,
+            "tool_config": {
+                "pii_scan": True,
+            },
         },
     }
 
 
 def inject_memory_nodes(
-    nodes: list[dict],
-    edges: list[dict],
-    graph_config: dict[str, Any],
-) -> tuple[list[dict], list[dict]]:
+    nodes: list[CompilerNodeSpec],
+    edges: list[CompilerEdgeSpec],
+    graph_config: ProjectManifest,
+) -> tuple[list[CompilerNodeSpec], list[CompilerEdgeSpec]]:
     """Auto-inject memory nodes if pipeline.memory is true.
 
     Rewires edges:
@@ -212,20 +226,20 @@ def inject_memory_nodes(
 
     # Find and rewire __start__ → first_node edge
     for edge in new_edges:
-        if edge.get("from") == "__start__" and edge.get("to"):
-            first_node = edge["to"]
-            edge["to"] = "_memory_load"
-            new_edges.append({"from": "_memory_load", "to": first_node})
+        to_val = edge.get("to_node")
+        if edge.get("from_node") == "__start__" and to_val:
+            edge["to_node"] = "_memory_load"
+            new_edges.append({"from_node": "_memory_load", "to_node": to_val})
             break
 
     # Find and rewire last_node → __end__ edge
     for edge in new_edges:
-        if edge.get("to") == "__end__" and edge.get("from"):
-            last_node = edge["from"]
-            if last_node == "_memory_load":
+        from_val = edge.get("from_node")
+        if edge.get("to_node") == "__end__" and from_val:
+            if from_val == "_memory_load":
                 continue
-            edge["from"] = "_memory_save"
-            new_edges.append({"from": last_node, "to": "_memory_save"})
+            edge["from_node"] = "_memory_save"
+            new_edges.append({"from_node": from_val, "to_node": "_memory_save"})
             break
 
     return new_nodes, new_edges

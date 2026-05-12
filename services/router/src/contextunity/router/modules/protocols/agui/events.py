@@ -17,6 +17,12 @@ class AguiEventDict(TypedDict, total=False):
     toolName: NotRequired[str]
     args: NotRequired[dict[str, Any]]
     result: NotRequired[Any]
+    # ContextUnit extension fields (used by contextunit_mapper)
+    tokenId: NotRequired[str | None]
+    provenance: NotRequired[list[str]]
+    citations: NotRequired[list[dict[str, Any]]]
+    metadata: NotRequired[dict[str, Any]]
+    data: NotRequired[Any]
 
 
 @dataclass

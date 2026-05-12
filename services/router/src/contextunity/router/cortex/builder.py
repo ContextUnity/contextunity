@@ -25,15 +25,19 @@ Configuration:
 from __future__ import annotations
 
 import importlib
-from typing import Callable, cast
+from typing import Any, Callable
+
+from contextunity.core import GraphBuilderError
+from langgraph.graph import StateGraph
+from langgraph.graph.state import CompiledStateGraph
 
 from contextunity.router.core import get_core_config
 from contextunity.router.core.registry import graph_registry
 
-_compiled_graph: object | None = None
+_compiled_graph: CompiledStateGraph | None = None
 
 
-def build_graph(graph_name: str | None = None):
+def build_graph(graph_name: str | None = None) -> StateGraph:
     """Build graph by name or from config.
 
     Priority:
@@ -56,30 +60,41 @@ def build_graph(graph_name: str | None = None):
     if not graph_name and cfg.router.override_path:
         raw = (cfg.router.override_path or "").strip()
         if not raw:
-            raise ValueError("Empty router.override_path")
+            raise GraphBuilderError("Empty router.override_path")
         if ":" in raw:
             mod_name, attr = raw.split(":", 1)
         else:
             mod_name, attr = raw.rsplit(".", 1)
         mod = importlib.import_module(mod_name)
-        obj = getattr(mod, attr)
+        obj: Any = getattr(mod, attr)
         if hasattr(obj, "build_graph"):
-            return obj.build_graph()
+            graph = obj.build_graph()
+            if isinstance(graph, StateGraph):
+                return graph
+            raise GraphBuilderError(f"build_graph returned invalid type: {type(graph)}")
+
         if callable(obj):
-            return obj()
-        raise TypeError(f"router.override_path object is not callable: {raw}")
+            graph = obj()
+            if isinstance(graph, StateGraph):
+                return graph
+            raise GraphBuilderError(f"Callable returned invalid type: {type(graph)}")
+
+        raise GraphBuilderError(f"router.override_path object is not callable: {raw}")
 
     # Determine graph key
     key = graph_name or (cfg.router.graph or "rag_retrieval").strip() or "rag_retrieval"
 
     # Check registry first (user-registered graphs)
     if graph_registry.has(key):
-        return graph_registry.get(key)()
+        graph = graph_registry.get(key)()
+        if isinstance(graph, StateGraph):
+            return graph
+        raise GraphBuilderError(f"Registered graph '{key}' returned invalid type: {type(graph)}")
 
     # Built-in graphs
     from .dispatcher_agent import build_dispatcher_graph
 
-    builtin_graphs: dict[str, Callable[[], object]] = {
+    builtin_graphs: dict[str, Callable[[], StateGraph]] = {
         "rag_retrieval": lambda: build_from_template("retrieval_augmented"),
         "sql_analytics": lambda: build_from_template("retrieval_augmented"),
         # Domain templates (compose universal router_* platform tools)
@@ -100,12 +115,12 @@ def build_graph(graph_name: str | None = None):
 
     if key not in builtin_graphs:
         known = sorted(set(graph_registry.list_keys()) | set(builtin_graphs.keys()))
-        raise KeyError(f"Unknown graph='{key}'. Known: {known}")
+        raise GraphBuilderError(f"Unknown graph='{key}'. Known: {known}")
 
     return builtin_graphs[key]()
 
 
-def compile_graph(graph_name: str | None = None) -> object:
+def compile_graph(graph_name: str | None = None) -> CompiledStateGraph:
     """Compile and return graph (cached).
 
     Args:
@@ -125,7 +140,11 @@ def compile_graph(graph_name: str | None = None) -> object:
     if _compiled_graph is None:
         workflow = build_graph()
         _compiled_graph = workflow.compile()
-    return cast(object, _compiled_graph)
+
+    if _compiled_graph is None:
+        raise GraphBuilderError("Failed to compile graph")
+
+    return _compiled_graph
 
 
 def reset_graph() -> None:

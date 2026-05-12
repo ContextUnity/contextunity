@@ -9,16 +9,10 @@ from contextunity.core import get_contextunit_logger
 from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field
 
-from contextunity.router.cortex.compiler.platform_tools.sql.helpers import (
-    is_debug,
-    validate_sql_syntax,
-)
-from contextunity.router.cortex.compiler.platform_tools.sql.sql_schemas import (
-    SqlAnalyticsStateUpdate,
-)
-from contextunity.router.cortex.compiler.platform_tools.sql.sql_state import (
-    SqlAnalyticsState,
-)
+from contextunity.router.cortex.types import GraphState, StateUpdate
+
+from ...state_routing import read_state_str
+from .sql import SqlResultDict, is_debug, validate_sql_syntax
 
 
 class SqlExecutorConfig(BaseModel, frozen=True):
@@ -44,7 +38,7 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
     so BrainAutoTracer captures it automatically — no manual _steps needed.
     """
 
-    async def execute_node(state: SqlAnalyticsState) -> SqlAnalyticsStateUpdate:
+    async def execute_node(state: GraphState) -> StateUpdate:
         # Lazy resolution: if tool wasn't found at build time, try again now
         resolved_tool = sql_tool
         if not resolved_tool and tool_names:
@@ -60,16 +54,14 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
         if not resolved_tool:
             logger.error("No SQL tool configured! tool_bindings=%s", tool_names)
             return {
-                "error": "No SQL tool configured",
-                "sql_result": {},
+                "dynamic": {"error": "No SQL tool configured", "sql_result": {}},
             }
 
-        sql = state.get("sql")
+        sql = read_state_str(state, "sql")
         if not sql:
             logger.warning("execute_node: no SQL in state")
             return {
-                "error": "No SQL to execute",
-                "sql_result": {},
+                "dynamic": {"error": "No SQL to execute", "sql_result": {}},
             }
 
         # Pre-validate SQL for common syntax errors
@@ -77,7 +69,7 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
         if syntax_err:
             logger.warning("execute_node: pre-validation failed: %s", syntax_err)
             return {
-                "error": f"SQL syntax error: {syntax_err}",
+                "dynamic": {"error": f"SQL syntax error: {syntax_err}"},
             }
 
         logger.info("execute_node: running SQL tool '%s'", resolved_tool.name)
@@ -99,23 +91,47 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
 
             if res.get("error"):
                 logger.warning("execute_node: tool error: %s", res["error"])
-                return {"error": res["error"]}
+                return {"dynamic": {"error": res["error"]}}
 
-            row_count = len(res.get("rows", []))
+            rows = res.get("rows", [])
+            row_count = len(rows) if isinstance(rows, list) else 0
             logger.info("execute_node: success, %d rows returned", row_count)
+            sanitized = _sanitize(res)
+            sql_result: SqlResultDict
+            if isinstance(sanitized, dict):
+                sane: dict[str, object] = {str(k): v for k, v in sanitized.items()}
+                raw_rows = sane.get("rows", [])
+                raw_cols = sane.get("columns", [])
+                typed_rows: list[dict[str, object]] = (
+                    [{str(k): v for k, v in r.items()} for r in raw_rows if isinstance(r, dict)]
+                    if isinstance(raw_rows, list)
+                    else []
+                )
+                typed_cols: list[str] = (
+                    [str(c) for c in raw_cols] if isinstance(raw_cols, list) else []
+                )
+                sql_result = {
+                    "rows": typed_rows,
+                    "columns": typed_cols,
+                    "row_count": row_count,
+                }
+                dur = sane.get("duration_ms")
+                if isinstance(dur, (int, float)):
+                    sql_result["duration_ms"] = float(dur)
+            else:
+                sql_result = {"rows": [], "columns": [], "row_count": 0}
             return {
-                "sql_result": _sanitize(res),
-                "error": "",
+                "dynamic": {"sql_result": sql_result, "error": ""},
             }
 
         except Exception as e:
             logger.error("execute_node: exception: %s", e)
-            return {"error": str(e)}
+            return {"dynamic": {"error": str(e)}}
 
     return execute_node
 
 
-def _sanitize(obj):
+def _sanitize(obj: object) -> object:
     """Recursively convert Decimal → float so protobuf Struct can serialize."""
     if isinstance(obj, Decimal):
         return float(obj)

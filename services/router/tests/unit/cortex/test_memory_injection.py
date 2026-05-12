@@ -24,9 +24,9 @@ class TestMemoryAutoInjection:
             {"name": "reflector", "type": "llm", "config": {}},
         ]
         edges = [
-            {"from": "__start__", "to": "generator"},
-            {"from": "generator", "to": "reflector"},
-            {"from": "reflector", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "generator"},
+            {"from_node": "generator", "to_node": "reflector"},
+            {"from_node": "reflector", "to_node": "__end__"},
         ]
         graph_config = {"pipeline": {"memory": True}, "config": {}}
 
@@ -45,20 +45,20 @@ class TestMemoryAutoInjection:
 
         nodes = [{"name": "generator", "type": "llm", "config": {}}]
         edges = [
-            {"from": "__start__", "to": "generator"},
-            {"from": "generator", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "generator"},
+            {"from_node": "generator", "to_node": "__end__"},
         ]
         graph_config = {"pipeline": {"memory": True}, "config": {}}
 
         _, new_edges = inject_memory_nodes(nodes, edges, graph_config)
 
-        start_edges = [e for e in new_edges if e.get("from") == "__start__"]
+        start_edges = [e for e in new_edges if e.get("from_node") == "__start__"]
         assert len(start_edges) == 1
-        assert start_edges[0]["to"] == "_memory_load"
+        assert start_edges[0]["to_node"] == "_memory_load"
 
-        load_edges = [e for e in new_edges if e.get("from") == "_memory_load"]
+        load_edges = [e for e in new_edges if e.get("from_node") == "_memory_load"]
         assert len(load_edges) == 1
-        assert load_edges[0]["to"] == "generator"
+        assert load_edges[0]["to_node"] == "generator"
 
     def test_memory_true_rewires_end_edge(self):
         """last_node → __end__ becomes last_node → _memory_save → __end__."""
@@ -68,20 +68,20 @@ class TestMemoryAutoInjection:
 
         nodes = [{"name": "generator", "type": "llm", "config": {}}]
         edges = [
-            {"from": "__start__", "to": "generator"},
-            {"from": "generator", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "generator"},
+            {"from_node": "generator", "to_node": "__end__"},
         ]
         graph_config = {"pipeline": {"memory": True}, "config": {}}
 
         _, new_edges = inject_memory_nodes(nodes, edges, graph_config)
 
-        gen_edges = [e for e in new_edges if e.get("from") == "generator"]
+        gen_edges = [e for e in new_edges if e.get("from_node") == "generator"]
         assert len(gen_edges) == 1
-        assert gen_edges[0]["to"] == "_memory_save"
+        assert gen_edges[0]["to_node"] == "_memory_save"
 
-        save_edges = [e for e in new_edges if e.get("from") == "_memory_save"]
+        save_edges = [e for e in new_edges if e.get("from_node") == "_memory_save"]
         assert len(save_edges) == 1
-        assert save_edges[0]["to"] == "__end__"
+        assert save_edges[0]["to_node"] == "__end__"
 
     def test_memory_false_no_injection(self):
         """memory: false → no changes."""
@@ -91,8 +91,8 @@ class TestMemoryAutoInjection:
 
         nodes = [{"name": "generator", "type": "llm", "config": {}}]
         edges = [
-            {"from": "__start__", "to": "generator"},
-            {"from": "generator", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "generator"},
+            {"from_node": "generator", "to_node": "__end__"},
         ]
         graph_config = {"pipeline": {"memory": False}, "config": {}}
 
@@ -109,8 +109,8 @@ class TestMemoryAutoInjection:
 
         nodes = [{"name": "gen", "type": "llm", "config": {}}]
         edges = [
-            {"from": "__start__", "to": "gen"},
-            {"from": "gen", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "gen"},
+            {"from_node": "gen", "to_node": "__end__"},
         ]
         graph_config = {"config": {}}
 
@@ -125,8 +125,8 @@ class TestMemoryAutoInjection:
 
         nodes = [{"name": "gen", "type": "llm", "config": {}}]
         edges = [
-            {"from": "__start__", "to": "gen"},
-            {"from": "gen", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "gen"},
+            {"from_node": "gen", "to_node": "__end__"},
         ]
         graph_config = {"pipeline": {"memory": True}, "config": {}}
 
@@ -148,15 +148,15 @@ class TestMemoryAutoInjection:
 
         nodes = [{"name": "gen", "type": "llm", "config": {}}]
         edges = [
-            {"from": "__start__", "to": "gen"},
-            {"from": "gen", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "gen"},
+            {"from_node": "gen", "to_node": "__end__"},
         ]
         graph_config = {"pipeline": {"memory": True}, "config": {}}
 
         new_nodes, _ = inject_memory_nodes(nodes, edges, graph_config)
 
         save_node = next(n for n in new_nodes if n["name"] == "_memory_save")
-        assert save_node["config"]["pii_scan"] is True
+        assert save_node["config"]["tool_config"]["pii_scan"] is True
 
     def test_memory_depth_propagated_to_load_node(self):
         """pipeline.memory_depth propagated to _memory_load config."""
@@ -166,8 +166,8 @@ class TestMemoryAutoInjection:
 
         nodes = [{"name": "gen", "type": "llm", "config": {}}]
         edges = [
-            {"from": "__start__", "to": "gen"},
-            {"from": "gen", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "gen"},
+            {"from_node": "gen", "to_node": "__end__"},
         ]
         graph_config = {
             "pipeline": {"memory": True, "memory_depth": "deep"},
@@ -177,7 +177,7 @@ class TestMemoryAutoInjection:
         new_nodes, _ = inject_memory_nodes(nodes, edges, graph_config)
 
         load_node = next(n for n in new_nodes if n["name"] == "_memory_load")
-        assert load_node["config"]["search_depth"] == "deep"
+        assert load_node["config"]["tool_config"]["search_depth"] == "deep"
 
 
 class TestRetrievalDepthTiers:

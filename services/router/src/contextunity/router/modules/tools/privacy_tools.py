@@ -27,7 +27,7 @@ from contextunity.core import get_contextunit_logger
 from langchain_core.tools import tool
 
 from contextunity.router.modules.tools import register_tool
-from contextunity.router.modules.tools.schemas import DataToolResult
+from contextunity.router.modules.tools.schemas import PrivacyResult
 
 logger = get_contextunit_logger(__name__)
 
@@ -45,7 +45,7 @@ def _get_grpc_stub():
 
     from contextunity.router.core import get_core_config
 
-    host = get_core_config().router.zero_grpc_host
+    host = get_core_config().zero_url
     if not host:
         return None
 
@@ -71,7 +71,9 @@ async def _grpc_call(rpc_name: str, payload: dict) -> dict:
 
     stub = _get_grpc_stub()
     if stub is None:
-        raise RuntimeError("CU_ZERO_GRPC_HOST not configured")
+        from contextunity.core.exceptions import ConfigurationError
+
+        raise ConfigurationError("CU_ZERO_GRPC_HOST not configured")
 
     unit = ContextUnit(
         payload=payload,
@@ -107,7 +109,9 @@ async def _grpc_call(rpc_name: str, payload: dict) -> dict:
     if "error" in result:
         error_msg = result.get("error", "Unknown Zero error")
         logger.error("Zero %s failed: %s", rpc_name, error_msg)
-        raise RuntimeError(f"Zero {rpc_name}: {error_msg}")
+        from contextunity.core.exceptions import PlatformServiceError
+
+        raise PlatformServiceError(f"Zero {rpc_name} failed: {error_msg}")
 
     return result
 
@@ -122,6 +126,7 @@ def _get_proxy_service() -> Any:
 
     Uses ephemeral AES-256 encryption by default.
     Configuration is loaded from CU_ZERO_ environment variables.
+    PII rules default to DEFAULT_MASKING_CONFIG (names, phones, emails, RNOKPP).
     """
     global _proxy_service
     if _proxy_service is not None:
@@ -129,13 +134,8 @@ def _get_proxy_service() -> Any:
 
     from contextunity.zero import ProxyService
     from contextunity.zero.config import get_config
-    from contextunity.zero.masking import MaskingConfig
 
-    config = get_config()
-    _proxy_service = ProxyService.create(
-        masking_config=MaskingConfig(),
-        config=config,
-    )
+    _proxy_service = ProxyService.create(config=get_config())
     logger.info("Initialized contextunity.zero ProxyService for Router tools")
     return _proxy_service
 
@@ -150,7 +150,7 @@ async def anonymize_text(
     text: str,
     session_id: str,
     persona_name: str | None = None,
-) -> DataToolResult:
+) -> PrivacyResult:
     """Mask PII (names, phones, emails, medical data) before sending to external LLM.
 
     ALWAYS use this when the user's message contains personal data that should
@@ -182,13 +182,14 @@ async def anonymize_text(
                 "persona_name": persona_name or "",
             },
         )
-        return {
-            "anonymized_text": resp.get("anonymized_text", text),
-            "entities_masked": resp.get("entities_masked", 0),
-            "entity_types": resp.get("entity_types", []),
-            "session_id": resp.get("session_id", session_id),
-            "persona_injected": resp.get("persona_injected", False),
-        }
+        return PrivacyResult(
+            success=True,
+            anonymized_text=resp.get("anonymized_text", text),
+            entities_masked=resp.get("entities_masked", 0),
+            entity_types=resp.get("entity_types", []),
+            session_id=resp.get("session_id", session_id),
+            persona_injected=resp.get("persona_injected", False),
+        )
 
     # Local mode
     from contextunity.zero import ProxyRequest
@@ -202,13 +203,14 @@ async def anonymize_text(
         )
     )
 
-    return {
-        "anonymized_text": resp.anonymized_prompt,
-        "entities_masked": resp.entities_masked,
-        "entity_types": resp.entity_types,
-        "session_id": resp.session_id,
-        "persona_injected": resp.persona_injected,
-    }
+    return PrivacyResult(
+        success=True,
+        anonymized_text=resp.anonymized_prompt,
+        entities_masked=resp.entities_masked,
+        entity_types=resp.entity_types,
+        session_id=resp.session_id,
+        persona_injected=resp.persona_injected,
+    )
 
 
 # ============================================================================
@@ -256,7 +258,7 @@ async def deanonymize_text(text: str, session_id: str) -> str:
 
 
 @tool
-async def check_pii(text: str) -> DataToolResult:
+async def check_pii(text: str) -> PrivacyResult:
     """Check if text contains PII without modifying it.
 
     Use for audit and compliance — scan text for personal data
@@ -273,7 +275,13 @@ async def check_pii(text: str) -> DataToolResult:
         - entity_types: Types of PII detected
     """
     if _use_rpc():
-        return await _grpc_call("ScanPII", {"text": text})
+        resp = await _grpc_call("ScanPII", {"text": text})
+        return PrivacyResult(
+            success=True,
+            contains_pii=resp.get("contains_pii", False),
+            entities_found=resp.get("entities_found", 0),
+            entity_types=resp.get("entity_types", []),
+        )
 
     # Local mode
     from contextunity.zero import ProxyRequest
@@ -283,11 +291,12 @@ async def check_pii(text: str) -> DataToolResult:
     resp = service.anonymize(ProxyRequest(prompt=text, session_id=scan_session))
     service.destroy_session(scan_session)
 
-    return {
-        "contains_pii": resp.entities_masked > 0,
-        "entities_found": resp.entities_masked,
-        "entity_types": resp.entity_types,
-    }
+    return PrivacyResult(
+        success=True,
+        contains_pii=resp.entities_masked > 0,
+        entities_found=resp.entities_masked,
+        entity_types=resp.entity_types,
+    )
 
 
 # ============================================================================

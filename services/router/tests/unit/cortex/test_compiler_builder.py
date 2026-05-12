@@ -19,8 +19,8 @@ class TestEdgeIntegrityValidation:
     def test_edge_to_nonexistent_node_rejected(self):
         nodes = [{"name": "classifier", "type": "llm", "model": "test/model"}]
         edges = [
-            {"from": "__start__", "to": "classifier"},
-            {"from": "classifier", "to": "phantom_node"},  # does not exist
+            {"from_node": "__start__", "to_node": "classifier"},
+            {"from_node": "classifier", "to_node": "phantom_node"},  # does not exist
         ]
         with pytest.raises(GraphBuilderError, match="phantom_node"):
             self._build(nodes, edges)
@@ -28,7 +28,7 @@ class TestEdgeIntegrityValidation:
     def test_edge_from_nonexistent_node_rejected(self):
         nodes = [{"name": "classifier", "type": "llm", "model": "test/model"}]
         edges = [
-            {"from": "phantom_node", "to": "classifier"},  # does not exist
+            {"from_node": "phantom_node", "to_node": "classifier"},  # does not exist
         ]
         with pytest.raises(GraphBuilderError, match="phantom_node"):
             self._build(nodes, edges)
@@ -39,9 +39,9 @@ class TestEdgeIntegrityValidation:
             {"name": "step_b", "type": "llm", "model": "test/model"},
         ]
         edges = [
-            {"from": "__start__", "to": "step_a"},
-            {"from": "step_a", "to": "step_b"},
-            {"from": "step_b", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "step_a"},
+            {"from_node": "step_a", "to_node": "step_b"},
+            {"from_node": "step_b", "to_node": "__end__"},
         ]
         # Should compile without error
         graph = self._build(nodes, edges)
@@ -50,9 +50,9 @@ class TestEdgeIntegrityValidation:
     def test_conditional_edge_with_nonexistent_target_rejected(self):
         nodes = [{"name": "router_node", "type": "llm", "model": "test/model"}]
         edges = [
-            {"from": "__start__", "to": "router_node"},
+            {"from_node": "__start__", "to_node": "router_node"},
             {
-                "from": "router_node",
+                "from_node": "router_node",
                 "condition_key": "route",
                 "condition_map": {
                     "path_a": "phantom_a",  # does not exist
@@ -69,16 +69,16 @@ class TestEdgeIntegrityValidation:
             {"name": "path_a_node", "type": "llm", "model": "test/model"},
         ]
         edges = [
-            {"from": "__start__", "to": "router_node"},
+            {"from_node": "__start__", "to_node": "router_node"},
             {
-                "from": "router_node",
+                "from_node": "router_node",
                 "condition_key": "route",
                 "condition_map": {
                     "go_a": "path_a_node",
                     "done": "__end__",
                 },
             },
-            {"from": "path_a_node", "to": "__end__"},
+            {"from_node": "path_a_node", "to_node": "__end__"},
         ]
         graph = self._build(nodes, edges)
         assert graph is not None
@@ -101,8 +101,8 @@ class TestServiceDependencyValidation:
             }
         ]
         edges = [
-            {"from": "__start__", "to": "search_kb"},
-            {"from": "search_kb", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "search_kb"},
+            {"from_node": "search_kb", "to_node": "__end__"},
         ]
         # No services config → brain not enabled → rejected
         with pytest.raises(GraphBuilderError, match="brain"):
@@ -117,8 +117,8 @@ class TestServiceDependencyValidation:
             }
         ]
         edges = [
-            {"from": "__start__", "to": "search_kb"},
-            {"from": "search_kb", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "search_kb"},
+            {"from_node": "search_kb", "to_node": "__end__"},
         ]
         config = {"services": {"brain": {"enabled": True}}}
         # Should compile
@@ -143,8 +143,8 @@ class TestToolBindingNamespace:
             }
         ]
         edges = [
-            {"from": "__start__", "to": "fetch_data"},
-            {"from": "fetch_data", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "fetch_data"},
+            {"from_node": "fetch_data", "to_node": "__end__"},
         ]
         with pytest.raises(GraphBuilderError, match="Unknown platform tool prefix"):
             self._build(nodes, edges)
@@ -158,8 +158,8 @@ class TestToolBindingNamespace:
             }
         ]
         edges = [
-            {"from": "__start__", "to": "extract"},
-            {"from": "extract", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "extract"},
+            {"from_node": "extract", "to_node": "__end__"},
         ]
         with pytest.raises(GraphBuilderError, match="Unsupported node type 'platform'"):
             self._build(nodes, edges)
@@ -173,8 +173,8 @@ class TestToolBindingNamespace:
             }
         ]
         edges = [
-            {"from": "__start__", "to": "extract"},
-            {"from": "extract", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "extract"},
+            {"from_node": "extract", "to_node": "__end__"},
         ]
         graph = self._build(nodes, edges)
         assert graph is not None
@@ -188,8 +188,8 @@ class TestToolBindingNamespace:
             }
         ]
         edges = [
-            {"from": "__start__", "to": "fetch_data"},
-            {"from": "fetch_data", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "fetch_data"},
+            {"from_node": "fetch_data", "to_node": "__end__"},
         ]
         graph = self._build(nodes, edges)
         assert graph is not None

@@ -48,7 +48,9 @@ def create_tool_from_config(
     elif tool_type in ("bidi", "commerce"):
         return _create_bidi_tool(name, description, config)
     else:
-        raise ValueError(f"Unknown tool type: {tool_type}. Supported: sql, bidi")
+        from contextunity.core.exceptions import ConfigurationError
+
+        raise ConfigurationError(f"Unsupported tool type: '{tool_type}'.")
 
 
 def _create_sql_tools(

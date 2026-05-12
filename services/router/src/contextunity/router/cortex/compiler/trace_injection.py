@@ -87,11 +87,11 @@ def inject_trace_node(
 
     for edge in new_edges:
         # Direct edge to __end__
-        if edge.get("to") == "__end__" and edge.get("from"):
-            from_node = edge["from"]
+        if edge.get("to_node") == "__end__" and edge.get("from_node"):
+            from_node = edge["from_node"]
             if from_node == _TRACE_NODE_NAME:
                 continue
-            edge["to"] = _TRACE_NODE_NAME
+            edge["to_node"] = _TRACE_NODE_NAME
             needs_trace_to_end = True
 
         # Conditional edges targeting __end__
@@ -104,7 +104,7 @@ def inject_trace_node(
 
     # Add _trace → __end__ edge (only if we rewired something)
     if needs_trace_to_end:
-        new_edges.append({"from": _TRACE_NODE_NAME, "to": "__end__"})
+        new_edges.append({"from_node": _TRACE_NODE_NAME, "to_node": "__end__"})
 
     return new_nodes, new_edges
 

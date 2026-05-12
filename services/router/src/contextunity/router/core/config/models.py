@@ -59,41 +59,17 @@ class LLMConfig(BaseModel):
     merge_system_prompt: bool = False
 
 
-class RouterConfig(BaseModel):
+class RouterSection(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     # ── Server settings ───────────────────────────────────────────
-    port: str = "50050"
     instance_name: str = "default"
     tenants: list[str] = Field(default_factory=list)
 
-    # ── External service endpoints ────────────────────────────────
-    worker_grpc_endpoint: str = "localhost:50052"
-    zero_grpc_host: str = ""
-    shield_grpc_host: str = ""
+    # ── Feature flags ─────────────────────────────────────────────
     gcs_default_bucket: str = ""
     brain_index_tools: bool = False
 
-
-class NewsEngineConfig(BaseModel):
-    """Configuration for News Engine graph.
-
-    Controls news harvesting, generation, and post-processing.
-    Set via NEWS_ENGINE_* environment variables.
-    """
-
-    model_config = ConfigDict(extra="ignore")
-
-    # LanguageTool grammar/spell checking
-    # Set via NEWS_ENGINE_LANGUAGE_TOOL_LANG=uk (or en, de, etc.)
-    language_tool_enabled: bool = False
-    language_tool_lang: str = "uk"  # Ukrainian by default
-    language_tool_auto_correct: bool = True  # Auto-apply corrections
-
-    # Generation settings
-    max_posts_per_run: int = 10
-    min_article_chars: int = 1100
-    max_article_chars: int = 1800
-
-    # Deduplication
-    dedupe_similarity_threshold: float = 0.85
+    # ── Graph Selection ───────────────────────────────────────────
+    graph: str | None = None
+    override_path: str | None = None

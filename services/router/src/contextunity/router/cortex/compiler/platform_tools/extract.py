@@ -7,7 +7,8 @@ import time
 from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel
 
-from contextunity.router.cortex import AgentState, get_last_user_query
+from contextunity.router.cortex.core_state import get_last_user_query
+from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.cortex.utils.pipeline import pipeline_log
 
 
@@ -20,7 +21,7 @@ class ExtractQueryConfig(BaseModel, frozen=True):
 logger = get_contextunit_logger(__name__)
 
 
-def extract_user_query(state: AgentState) -> dict[str, object]:
+def extract_user_query(state: GraphState) -> StateUpdate:
     """Extract the latest user query and initialize default state fields."""
     t0 = time.perf_counter()
     messages = state.get("messages", [])
@@ -49,7 +50,7 @@ def extract_user_query(state: AgentState) -> dict[str, object]:
         duration_ms=int((time.perf_counter() - t0) * 1000),
     )
 
-    return out
+    return {"dynamic": out}
 
 
 __all__ = ["extract_user_query"]

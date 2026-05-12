@@ -7,8 +7,7 @@ from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.router.core import ContextToken
-from contextunity.router.cortex.core_state import AgentState
+from contextunity.router.cortex.types import GraphState
 from contextunity.router.modules.retrieval import BaseRetrievalPipeline
 
 from .models import RetrievedDoc
@@ -36,7 +35,6 @@ class RetrievalMixin:
     async def _retrieve_from_providers(
         self,
         retrieval_queries: list[str],
-        token: ContextToken,
         cfg: RagRetrievalSettings,
     ) -> list[RetrievedDoc]:
         """Retrieve documents from configured providers."""
@@ -56,7 +54,6 @@ class RetrievalMixin:
             tasks = [
                 self._base.execute(
                     q,
-                    token=token,
                     limit=limit,
                     filters=None,
                     providers=active_providers,
@@ -81,7 +78,6 @@ class RetrievalMixin:
                 calls.append(
                     self._base.execute(
                         q,
-                        token=token,
                         limit=int(lim),
                         filters={"source_type": st},
                         providers=active_providers,
@@ -106,7 +102,6 @@ class RetrievalMixin:
             tasks = [
                 self._base.execute(
                     q,
-                    token=token,
                     limit=fallback_limit,
                     filters=None,
                     providers=active_providers,
@@ -125,7 +120,7 @@ class RetrievalMixin:
 
     async def _retrieve_from_connectors(
         self,
-        state: AgentState,
+        state: GraphState,
         retrieval_queries: list[str],
         user_query: str,
         cfg: RagRetrievalSettings,
@@ -141,13 +136,13 @@ class RetrievalMixin:
             logger.debug("Connector '%s' skipped (no built-in wiring)", key)
         return out
 
-    def _should_run_connector(self, key: str, state: AgentState) -> bool:
+    def _should_run_connector(self, key: str, state: GraphState) -> bool:
         """Check if a connector should run."""
         if key == "web":
             return self._should_run_web(state)
         return True
 
-    def _should_run_web(self, state: AgentState) -> bool:
+    def _should_run_web(self, state: GraphState) -> bool:
         """Check if web search should run."""
         if state.get("enable_web_search") is False:
             return False
@@ -155,7 +150,7 @@ class RetrievalMixin:
         return bool(domains)
 
     async def _retrieve_web(
-        self, state: AgentState, retrieval_queries: list[str], user_query: str
+        self, state: GraphState, retrieval_queries: list[str], user_query: str
     ) -> list[RetrievedDoc]:
         """Retrieve documents from web search."""
         allowed = state.get("web_allowed_domains", [])
@@ -182,7 +177,6 @@ class RetrievalMixin:
         *,
         cfg: RagRetrievalSettings,
         query: str,
-        token: ContextToken,
         primary_docs: list[RetrievedDoc],
         primary_elapsed_ms: float,
     ) -> None:
@@ -206,7 +200,6 @@ class RetrievalMixin:
         asyncio.create_task(
             harness.compare(
                 query=query,
-                token=token,
                 primary_docs=primary_docs,
                 primary_ms=primary_elapsed_ms,
                 limit=limit,

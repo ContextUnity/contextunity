@@ -1,6 +1,6 @@
 import asyncio
 import time
-from typing import Any, Awaitable, Callable, TypeVar
+from typing import Awaitable, Callable, TypeVar
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import (
@@ -10,7 +10,11 @@ from contextunity.core.exceptions import (
 )
 from langchain_core.callbacks import dispatch_custom_event
 
-from contextunity.router.cortex.events import BrainEvent
+from contextunity.router.cortex.types import ToolErrorData, ToolTelemetryPayload
+
+from ...compiler.types import NodeMeta
+from ...events import BrainEvent
+from ...types import GraphState
 
 logger = get_contextunit_logger(__name__)
 
@@ -21,9 +25,11 @@ async def with_tool_telemetry(
     node_name: str,
     tool_binding: str,
     tool_kind: str,
-    node_meta: dict[str, Any],
-    state: dict[str, Any],
+    node_meta: NodeMeta,
+    state: GraphState,
     execute_fn: Callable[[], Awaitable[T]],
+    *,
+    tool_args: object = None,
 ) -> T:
     """Wrap tool execution with BrainEvent telemetry and standardized error handling."""
     started_at = time.perf_counter()
@@ -31,11 +37,11 @@ async def with_tool_telemetry(
     handler = node_meta.get("handler", tool_name)
     source = node_meta.get("source", "registry")
     toolkit = node_meta.get("toolkit")
-    args = state.get("args") if hasattr(state, "get") else None
+    args = tool_args
 
-    def _emit(status: str, result: Any, error: dict[str, Any] | None) -> None:
+    def _emit(status: str, result: object, error: ToolErrorData | None) -> None:
         duration_ms = int((time.perf_counter() - started_at) * 1000)
-        payload = {
+        payload: ToolTelemetryPayload = {
             "status": status,
             "duration_ms": duration_ms,
             "tool_kind": tool_kind,

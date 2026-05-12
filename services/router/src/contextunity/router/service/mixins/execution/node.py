@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, SecurityError
@@ -33,6 +34,10 @@ from .helpers import (
     resolve_graph,
     serialize_messages,
 )
+from .types import ProjectGraphMap, TenantConfigMap
+
+if TYPE_CHECKING:
+    from langchain_core.runnables import RunnableConfig
 
 logger = get_contextunit_logger(__name__)
 
@@ -50,6 +55,9 @@ def _extract_graph_key(resolved_name: str) -> str:
 
 
 class NodeExecutionMixin:
+    _project_graphs: ProjectGraphMap
+    _project_configs: TenantConfigMap
+
     @grpc_error_handler
     async def ExecuteNode(self, request, context):
         """Execute a specific single node from a compiled graph.
@@ -125,15 +133,15 @@ class NodeExecutionMixin:
             token,
             project_config=metadata.get("project_config"),
             agent_id=params.graph_name,
-            platform=metadata.get("platform", "grpc"),
+            platform=str(metadata.get("platform", "grpc")),
         )
         token_ref = set_current_access_token(execution_token)
         accum_ref = init_provenance_accumulator()
         final_accum = []
         try:
             with trace_context(
-                session_id=metadata.get("session_id", ""),
-                platform=metadata.get("platform", "grpc"),
+                session_id=str(metadata.get("session_id", "")),
+                platform=str(metadata.get("platform", "grpc")),
                 name=f"node_execute:{graph_name}:{params.node_name}",
                 user_id=effective_user_id,
                 trace_id=str(unit.trace_id),
@@ -151,11 +159,13 @@ class NodeExecutionMixin:
 
                 execution_input["metadata"] = metadata
 
-                config = dummy_params.config.copy() if dummy_params.config else {}
-                config["callbacks"] = callbacks
+                run_config: RunnableConfig = {
+                    **(dummy_params.config or {}),
+                    "callbacks": callbacks,
+                }
 
                 # Execute single node
-                result = await node_executor.ainvoke(execution_input, config=config)
+                result = await node_executor.ainvoke(execution_input, config=run_config)
 
             result = serialize_messages(result) if isinstance(result, dict) else result
             final_accum = get_accumulated_provenance()
@@ -182,7 +192,7 @@ class NodeExecutionMixin:
                 if any_pii:
                     from contextunity.router.modules.tools.privacy_tools import cleanup_zero_session
 
-                    await cleanup_zero_session(metadata.get("session_id", "default"))
+                    await cleanup_zero_session(str(metadata.get("session_id", "default")))
             except Exception as cleanup_e:
                 logger.warning("Failed to destroy zero session in cleanup: %s", cleanup_e)
 

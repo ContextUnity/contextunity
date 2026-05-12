@@ -7,19 +7,16 @@ is consistent across all graphs (dispatcher, sql_analytics, custom).
 from __future__ import annotations
 
 import time
-from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from langchain_core.runnables import RunnableConfig
 
-from contextunity.router.cortex.dispatcher_agent.state import (
-    DispatcherState,
-    DispatcherStateUpdate,
-)
+from contextunity.router.cortex.types import GraphState, StateUpdate, TokenInfoDict
 
 logger = get_contextunit_logger(__name__)
 
 
-async def reflect_dispatcher(state: DispatcherState) -> DispatcherStateUpdate:
+async def reflect_dispatcher(state: GraphState, config: RunnableConfig) -> StateUpdate:
     """Log a detailed execution trace at the end of the dispatcher flow.
 
     Captures a step-by-step timeline of every LLM call, tool invocation,
@@ -28,7 +25,7 @@ async def reflect_dispatcher(state: DispatcherState) -> DispatcherStateUpdate:
     from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
     from contextunity.router.modules.tools import get_tool
-    from contextunity.router.modules.tools.schemas import ToolCallSummary, TraceStep
+    from contextunity.router.modules.tools.schemas import ToolCallSummary, TraceStep, TraceTokens
 
     trace_tool = get_tool("log_execution_trace")
     if not trace_tool:
@@ -48,7 +45,7 @@ async def reflect_dispatcher(state: DispatcherState) -> DispatcherStateUpdate:
     # ── Reconstruct timeline from messages ──
     steps: list[TraceStep] = []
     tool_calls_summary: list[ToolCallSummary] = []
-    pending_tool_calls: dict[str, dict[str, Any]] = {}
+    pending_tool_calls: dict[str, TraceStep] = {}
     step_idx = 0
     token_usage: dict[str, int | float] = {"input_tokens": 0, "output_tokens": 0, "total_cost": 0.0}
 
@@ -74,39 +71,37 @@ async def reflect_dispatcher(state: DispatcherState) -> DispatcherStateUpdate:
 
     for msg in messages:
         if isinstance(msg, SystemMessage):
-            steps.append(
-                {
-                    "step": step_idx,
-                    "iteration": 0,
-                    "type": "system",
-                    "content": str(msg.content)[:1000],
-                }
-            )
+            system_step: TraceStep = {
+                "step": step_idx,
+                "iteration": 0,
+                "type": "system",
+                "content": str(msg.content)[:1000],
+            }
+            steps.append(system_step)
             step_idx += 1
 
         elif isinstance(msg, HumanMessage):
             content = str(msg.content)
             if not user_query:
                 user_query = content
-            steps.append(
-                {
-                    "step": step_idx,
-                    "iteration": 0,
-                    "type": "user",
-                    "content": content[:3000],
-                }
-            )
+            user_step: TraceStep = {
+                "step": step_idx,
+                "iteration": 0,
+                "type": "user",
+                "content": content[:3000],
+            }
+            steps.append(user_step)
             step_idx += 1
 
         elif isinstance(msg, AIMessage):
             resp_meta = getattr(msg, "response_metadata", None) or {}
             tu = resp_meta.get("token_usage") or resp_meta.get("usage") or {}
-            msg_tokens: dict[str, int] = {}
+            msg_tokens: TraceTokens | None = None
             if tu:
-                msg_tokens["input"] = tu.get("prompt_tokens") or tu.get("input_tokens", 0) or 0
-                msg_tokens["output"] = (
-                    tu.get("completion_tokens") or tu.get("output_tokens", 0) or 0
-                )
+                msg_tokens = {
+                    "input": int(tu.get("prompt_tokens") or tu.get("input_tokens", 0) or 0),
+                    "output": int(tu.get("completion_tokens") or tu.get("output_tokens", 0) or 0),
+                }
                 token_usage["input_tokens"] += msg_tokens["input"]
                 token_usage["output_tokens"] += msg_tokens["output"]
 
@@ -116,32 +111,33 @@ async def reflect_dispatcher(state: DispatcherState) -> DispatcherStateUpdate:
                     tc_id = tc.get("id", "")
                     tc_args = {str(k): str(v)[:3000] for k, v in (tc.get("args") or {}).items()}
 
-                    tool_call_step = {
+                    tool_call_step: TraceStep = {
                         "step": step_idx,
                         "iteration": current_iteration,
                         "type": "tool_call",
                         "tool": tc_name,
-                        "tool_call_id": tc_id,
+                        "tool_call_id": str(tc_id),
                         "args": tc_args,
-                        "tokens": msg_tokens,
                     }
+                    if msg_tokens is not None:
+                        tool_call_step["tokens"] = msg_tokens
                     steps.append(tool_call_step)
-                    pending_tool_calls[tc_id] = tool_call_step
+                    pending_tool_calls[str(tc_id)] = tool_call_step
 
                     tool_calls_summary.append({"tool": tc_name, "args": tc_args})
                     step_idx += 1
             else:
                 content = str(msg.content)
                 final_answer = content
-                steps.append(
-                    {
-                        "step": step_idx,
-                        "iteration": current_iteration,
-                        "type": "assistant",
-                        "content": content[:5000],
-                        "tokens": msg_tokens,
-                    }
-                )
+                assistant_step: TraceStep = {
+                    "step": step_idx,
+                    "iteration": current_iteration,
+                    "type": "assistant",
+                    "content": content[:5000],
+                }
+                if msg_tokens is not None:
+                    assistant_step["tokens"] = msg_tokens
+                steps.append(assistant_step)
                 step_idx += 1
 
         elif isinstance(msg, ToolMessage):
@@ -152,17 +148,16 @@ async def reflect_dispatcher(state: DispatcherState) -> DispatcherStateUpdate:
                 "tool", ""
             )
 
-            steps.append(
-                {
-                    "step": step_idx,
-                    "iteration": current_iteration,
-                    "type": "tool_result",
-                    "tool": tool_name,
-                    "tool_call_id": tc_id,
-                    "status": "error" if is_error else "ok",
-                    "result": content[:10000],
-                }
-            )
+            tool_result_step: TraceStep = {
+                "step": step_idx,
+                "iteration": current_iteration,
+                "type": "tool_result",
+                "tool": tool_name,
+                "tool_call_id": str(tc_id),
+                "status": "error" if is_error else "ok",
+                "result": content[:10000],
+            }
+            steps.append(tool_result_step)
 
             tool_calls_summary.append({"tool": tool_name, "status": "error" if is_error else "ok"})
             step_idx += 1
@@ -173,7 +168,7 @@ async def reflect_dispatcher(state: DispatcherState) -> DispatcherStateUpdate:
     security_flags = list(state.get("security_flags", []))
 
     access_token = state.get("access_token")
-    token_info: dict[str, Any] = {}
+    token_info: TokenInfoDict = {}
     if access_token is not None:
         token_info = {
             "token_id": getattr(access_token, "token_id", ""),

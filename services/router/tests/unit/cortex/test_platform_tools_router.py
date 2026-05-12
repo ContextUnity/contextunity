@@ -237,8 +237,10 @@ class TestRouterToolExecution:
         }
 
         result = await reg.executor(state, config)
-        assert "user_query" in result
-        assert "should_retrieve" in result
+        assert "dynamic" in result
+        dyn = result["dynamic"]
+        assert "user_query" in dyn
+        assert "should_retrieve" in dyn
 
     @pytest.mark.asyncio
     async def test_extract_query_empty_messages(self):
@@ -258,8 +260,10 @@ class TestRouterToolExecution:
 
         state = {"messages": []}
         result = await reg.executor(state, config)
-        assert result["user_query"] == ""
-        assert result["should_retrieve"] is False
+        assert "dynamic" in result
+        dyn = result["dynamic"]
+        assert dyn["user_query"] == ""
+        assert dyn["should_retrieve"] is False
 
 
 # ── 5.5: Direct output mode for platform dispatch ───────────────────
@@ -310,7 +314,7 @@ class TestDirectOutputMode:
             return_value=mock_registry,
         ):
             executor = make_platform_node(node_spec, {})
-            result = await executor({"__token__": MagicMock()})
+            result = await executor({"__token__": MagicMock()}, {})
 
         # Direct mode: result returned as-is, NOT wrapped in final_output
         assert "user_query" in result
@@ -348,7 +352,7 @@ class TestDirectOutputMode:
             return_value=mock_registry,
         ):
             executor = make_platform_node(node_spec, {})
-            result = await executor({"__token__": MagicMock()})
+            result = await executor({"__token__": MagicMock()}, {})
 
         # Default: wrapped in final_output
         assert "final_output" in result

@@ -160,42 +160,8 @@ class LangfuseConfig(BaseModel):
     service_name: str = "contextunity.router"
 
 
-class RedisConfig(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    url_override: str | None = Field(default=None, alias="url")
-    host: str = "localhost"
-    port: int = 6379
-    db: int = 0
-    password: str | None = None
-
-    @property
-    def url(self) -> str:
-        """Generate Redis URL from config."""
-        if self.url_override:
-            return self.url_override
-        if self.password:
-            return f"redis://:{self.password}@{self.host}:{self.port}/{self.db}"
-        return f"redis://{self.host}:{self.port}/{self.db}"
-
-    @url.setter
-    def url(self, v: str) -> None:
-        self.url_override = v
-
-
 class PluginsConfig(BaseModel):
     """User plugin directories to scan eagerly (explicit opt-in)."""
 
     model_config = ConfigDict(extra="ignore")
     paths: list[str] = Field(default_factory=list)
-
-
-class BrainConfig(BaseModel):
-    """Configuration for contextunity.brain delegation."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    # "local" (direct library import) or "grpc" (network call)
-    mode: str = "local"
-    # gRPC endpoint for mode="grpc"
-    grpc_endpoint: str = "localhost:50051"

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Literal
+from typing import Literal
 
 from contextunity.core import get_contextunit_logger
 
 from .spawner import SubAgentSpawner
+from .types import OrchestrationResult, SpawnTask, SubAgentResult
 
 logger = get_contextunit_logger(__name__)
 
@@ -20,12 +21,12 @@ class SubAgentOrchestrator:
     async def orchestrate_subagents(
         self,
         parent_agent_id: str,
-        tasks: List[Dict[str, Any]],
+        tasks: list[SpawnTask],
         strategy: Literal["parallel", "sequential", "map_reduce"] = "parallel",
         tenant_id: str | None = None,
         session_id: str | None = None,
         trace_id: str | None = None,
-    ) -> Dict[str, Any]:
+    ) -> OrchestrationResult:
         """Orchestrate multiple sub-agents.
 
         Args:
@@ -69,16 +70,18 @@ class SubAgentOrchestrator:
             )
 
         else:
-            raise ValueError(f"Unknown strategy: {strategy}")
+            from contextunity.core.exceptions import ConfigurationError
+
+            raise ConfigurationError(f"Unsupported orchestration strategy: '{strategy}'.")
 
     async def _orchestrate_parallel(
         self,
         parent_agent_id: str,
-        tasks: List[Dict[str, Any]],
+        tasks: list[SpawnTask],
         tenant_id: str | None,
         session_id: str | None,
         trace_id: str | None,
-    ) -> Dict[str, Any]:
+    ) -> OrchestrationResult:
         """Orchestrate sub-agents in parallel."""
         import asyncio
 
@@ -104,11 +107,11 @@ class SubAgentOrchestrator:
     async def _orchestrate_sequential(
         self,
         parent_agent_id: str,
-        tasks: List[Dict[str, Any]],
+        tasks: list[SpawnTask],
         tenant_id: str | None,
         session_id: str | None,
         trace_id: str | None,
-    ) -> Dict[str, Any]:
+    ) -> OrchestrationResult:
         """Orchestrate sub-agents sequentially."""
         results = []
 
@@ -129,11 +132,11 @@ class SubAgentOrchestrator:
     async def _orchestrate_map_reduce(
         self,
         parent_agent_id: str,
-        tasks: List[Dict[str, Any]],
+        tasks: list[SpawnTask],
         tenant_id: str | None,
         session_id: str | None,
         trace_id: str | None,
-    ) -> Dict[str, Any]:
+    ) -> OrchestrationResult:
         """Orchestrate sub-agents with map-reduce pattern."""
         import asyncio
 
@@ -158,8 +161,8 @@ class SubAgentOrchestrator:
         reducer_subagent_id = await self.spawner.spawn_subagent(
             parent_agent_id=parent_agent_id,
             task={
-                "type": "reduce",
-                "results": map_results,
+                "description": "reduce results",
+                "context": {"type": "reduce", "results": map_results},
             },
             tenant_id=tenant_id,
             session_id=session_id,
@@ -168,13 +171,13 @@ class SubAgentOrchestrator:
 
         # Wait for reducer
         reduce_result = await self._wait_for_completion([reducer_subagent_id])
-        return reduce_result[0]
+        return self._aggregate_results(reduce_result)
 
     async def _wait_for_completion(
         self,
-        subagent_ids: List[str],
+        subagent_ids: list[str],
         timeout: int = 300,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[SubAgentResult]:
         """Wait for sub-agents to complete."""
         # TODO: Implement actual monitoring via Worker gRPC
         # For now, return placeholder
@@ -190,7 +193,7 @@ class SubAgentOrchestrator:
             for subagent_id in subagent_ids
         ]
 
-    def _aggregate_results(self, results: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def _aggregate_results(self, results: list[SubAgentResult]) -> OrchestrationResult:
         """Aggregate results from multiple sub-agents."""
         return {
             "total": len(results),

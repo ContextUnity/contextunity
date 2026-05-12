@@ -32,6 +32,15 @@ class BrainEventMixin:
       - ``self._find_span_by_node(node_name)``: method
     """
 
+    from typing import TYPE_CHECKING
+
+    if TYPE_CHECKING:
+        root_spans: list[dict[str, Any]]
+        _spans: dict[str | UUID, dict[str, Any]]
+        _active_custom_spans: dict[str, str]
+
+        def _find_span_by_node(self, node_name: str | None) -> dict[str, Any] | None: ...
+
     async def on_custom_event(
         self,
         name: str,

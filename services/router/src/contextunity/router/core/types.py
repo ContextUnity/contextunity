@@ -89,27 +89,30 @@ def normalize_query(query: object) -> tuple[str, dict[str, Any] | None]:
     if not isinstance(query, dict):
         return str(query), {"query_kind": "unknown"}
 
-    kind = str(query.get("kind") or "text").strip() or "text"
+    # Narrow to dict[str, Any] — at this point query is dict[Unknown, Unknown]
+    # from runtime checks, but we know callers pass QueryLike (str-keyed dicts).
+    qd: dict[str, Any] = dict(query)  # type-safe copy
+    kind = str(qd.get("kind") or "text").strip() or "text"
 
     if kind == "text":
-        text = query.get("text")
+        text = qd.get("text")
         return (text if isinstance(text, str) else str(text)), {"query_kind": "text"}
 
     if kind == "sql":
-        sql = query.get("sql")
+        sql = qd.get("sql")
         extra: dict[str, Any] = {"query_kind": "sql"}
         extra["sql"] = sql if isinstance(sql, str) else str(sql)
-        if (dialect := query.get("dialect")) is not None:
+        if (dialect := qd.get("dialect")) is not None:
             extra["sql_dialect"] = dialect
-        if (params := query.get("params")) is not None:
+        if (params := qd.get("params")) is not None:
             extra["sql_params"] = params
         # For compatibility: pass the SQL as the `query` string too.
         return extra["sql"], extra
 
     # Unknown structured kind: stringify and attach payload into filters.
-    extra = {"query_kind": kind}
-    if "data" in query:
-        extra["query_data"] = query.get("data")
+    extra: dict[str, Any] = {"query_kind": kind}
+    if "data" in qd:
+        extra["query_data"] = qd.get("data")
     return kind, extra
 
 

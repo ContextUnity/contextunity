@@ -2,11 +2,13 @@
 
 import logging
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
 from contextunity.router.cortex.utils.pipeline import pipeline_log
+from contextunity.router.modules.models.types import ModelRequest, TextPart
 from contextunity.router.modules.observability import retrieval_span
 
 logger = logging.getLogger(__name__)
@@ -32,7 +34,12 @@ async def synthesize_results(state: dict[str, Any]) -> dict[str, Any]:
     # We will look for them in intermediate_results['fanout_outputs'] or some expected key.
 
     # For now, a basic pass-through mock implementation.
-    results = state.get("intermediate_results", {}).get("fanout_outputs", [])
+    intermediate = state.get("intermediate_results", {})
+    if not isinstance(intermediate, Mapping):
+        intermediate = {}
+    results = intermediate.get("fanout_outputs", [])
+    if not isinstance(results, list):
+        results = []
 
     if not results:
         return {"intermediate_results": {"synthesizer": "No results to synthesize."}}
@@ -48,15 +55,9 @@ async def synthesize_results(state: dict[str, Any]) -> dict[str, Any]:
         user_prompt = "\n\n".join([f"SOURCE RESULT {i + 1}:\n{r}" for i, r in enumerate(results)])
 
         # Simple string prompt for our TDD
-        prompts = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ]
-
-        # Adapt for LangChain runnable if needed, or contextunity model interface
-        response = await model.ainvoke(prompts)
-
-        text = response.content if hasattr(response, "content") else str(response)
+        request = ModelRequest(system=system_prompt, parts=[TextPart(text=user_prompt)])
+        response = await model.generate(request)
+        text = response.text if isinstance(response.text, str) else str(response.text)
 
         pipeline_log("synthesizer.out", output_length=len(text), duration=time.perf_counter() - t0)
 

@@ -67,14 +67,17 @@ class TestRetrievalAugmentedCompilation:
 class TestRetrievalAugmentedRegistration:
     """Integration: template compiles through the registration path."""
 
-    def test_build_from_template_returns_compiled_graph(self):
-        """build_from_template returns a compiled (not builder) graph."""
+    def test_build_from_template_returns_state_graph(self):
+        """build_from_template returns an uncompiled StateGraph."""
         graph = build_from_template("retrieval_augmented")
-        # CompiledStateGraph has .invoke() method
-        assert hasattr(graph, "invoke")
+        # StateGraph has .compile() method; compiled graph has .invoke()
+        assert hasattr(graph, "compile")
+        compiled = graph.compile()
+        assert hasattr(compiled, "invoke")
 
     def test_yaml_prefix_dispatches_correctly(self):
         """yaml:retrieval_augmented also resolves."""
-        # build_from_template strips prefixes internally via template_loader
         graph = build_from_template("retrieval_augmented")
-        assert hasattr(graph, "invoke")
+        assert hasattr(graph, "compile")
+        compiled = graph.compile()
+        assert hasattr(compiled, "invoke")

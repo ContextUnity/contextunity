@@ -5,17 +5,15 @@ from __future__ import annotations
 from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from langchain_core.runnables import RunnableConfig
 
-from contextunity.router.cortex.dispatcher_agent.state import (
-    DispatcherState,
-    DispatcherStateUpdate,
-)
+from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.modules.tools import discover_all_tools
 
 logger = get_contextunit_logger(__name__)
 
 
-async def security_guard_node(state: DispatcherState) -> DispatcherStateUpdate:
+async def security_guard_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
     """Security guard node — checks tool permissions before execution.
 
     Enforcement layers (in priority order):
@@ -28,7 +26,8 @@ async def security_guard_node(state: DispatcherState) -> DispatcherStateUpdate:
     messages = state["messages"]
     last_message = messages[-1]
 
-    if not hasattr(last_message, "tool_calls") or not last_message.tool_calls:
+    tool_calls = getattr(last_message, "tool_calls", [])
+    if not tool_calls:
         return {}
 
     available_tools = discover_all_tools()
@@ -47,7 +46,7 @@ async def security_guard_node(state: DispatcherState) -> DispatcherStateUpdate:
     security_flags: list[dict[str, Any]] = list(state.get("security_flags", []))
     confirm_required: list[dict[str, Any]] = []
 
-    for tool_call in last_message.tool_calls:
+    for tool_call in tool_calls:
         tool_name = tool_call.get("name") or tool_call.get("tool")
         if not tool_name:
             continue

@@ -63,12 +63,16 @@ def _compile_yaml_graph(
 ):
     try:
         from contextunity.router.cortex.compiler.builder import build_from_template
+        from contextunity.router.cortex.compiler.types import ProjectManifest
 
-        compiled_graph = build_from_template(
+        manifest = ProjectManifest(**config) if config else None
+
+        workflow = build_from_template(
             template_name=template_name,
             overrides=overrides,
-            config=config,
+            config=manifest,
         )
+        compiled_graph = workflow.compile()
     except (ConfigurationError, GraphBuilderError, SecurityError):
         logger.exception(
             "Failed to compile yaml template '%s' (%s) for project '%s'. Registry left unchanged.",
@@ -121,13 +125,24 @@ def _register_yaml_graph(
 def _register_local_graph(project_id: str, registry_name: str, graph_config: GraphEntry) -> str:
     try:
         from contextunity.router.cortex.compiler.builder import build_local_graph
-
-        compiler_config = dict(graph_config.config or {})
-        compiled_graph = build_local_graph(
-            [n.model_dump(exclude_none=True, by_alias=True) for n in (graph_config.nodes or [])],
-            [e.model_dump(exclude_none=True, by_alias=True) for e in (graph_config.edges or [])],
-            compiler_config,
+        from contextunity.router.cortex.compiler.types import (
+            CompilerEdgeSpec,
+            CompilerNodeSpec,
+            ProjectManifest,
         )
+
+        compiler_config = ProjectManifest(**dict(graph_config.config or {}))
+        nodes = [
+            CompilerNodeSpec(**n.model_dump(exclude_none=True, by_alias=False))
+            for n in (graph_config.nodes or [])
+        ]
+        edges = [
+            CompilerEdgeSpec(**e.model_dump(exclude_none=True, by_alias=False))
+            for e in (graph_config.edges or [])
+        ]
+
+        workflow = build_local_graph(nodes, edges, compiler_config)
+        compiled_graph = workflow.compile()
     except (GraphBuilderError, SecurityError):
         logger.exception(
             "Failed to compile local graph '%s' for project '%s'. Registry left unchanged.",

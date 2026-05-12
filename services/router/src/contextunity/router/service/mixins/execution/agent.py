@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import time
+from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import SecurityError
+from contextunity.core.exceptions import ConfigurationError, SecurityError
 
 from contextunity.router.core.context import (
     get_accumulated_provenance,
@@ -34,11 +35,18 @@ from .helpers import (
     resolve_graph,
     serialize_messages,
 )
+from .types import ProjectGraphMap, TenantConfigMap
+
+if TYPE_CHECKING:
+    from langchain_core.runnables import RunnableConfig
 
 logger = get_contextunit_logger(__name__)
 
 
 class AgentExecutionMixin:
+    _project_graphs: ProjectGraphMap
+    _project_configs: TenantConfigMap
+
     @grpc_error_handler
     async def ExecuteAgent(self, request, context):
         """Execute a specific named agent/graph.
@@ -51,7 +59,7 @@ class AgentExecutionMixin:
         try:
             params = ExecuteAgentPayload(**unit.payload)
         except Exception as e:
-            raise ValueError(f"Invalid payload: {e}") from e
+            raise ConfigurationError(f"Invalid agent payload: {e}") from e
 
         token = validate_dispatcher_access(unit, context)
         tenant_id = _resolve_tenant_id(token)
@@ -70,7 +78,7 @@ class AgentExecutionMixin:
                 tenant=tenant_id,
             )
             if guard_result.blocked:
-                raise SecurityError(f"Shield blocked: {guard_result.reason}")
+                raise SecurityError(f"Shield blocked input: {guard_result.reason}")
 
         execution_input, metadata, effective_user_id, callbacks, auto_tracer, langfuse_ctx = (
             prepare_execution(
@@ -92,15 +100,15 @@ class AgentExecutionMixin:
             token,
             project_config=metadata.get("project_config"),
             agent_id=params.agent_id,
-            platform=metadata.get("platform", "grpc"),
+            platform=str(metadata.get("platform", "grpc")),
         )
         token_ref = set_current_access_token(execution_token)
         accum_ref = init_provenance_accumulator()
         final_accum = []
         try:
             with trace_context(
-                session_id=metadata.get("session_id", ""),
-                platform=metadata.get("platform", "grpc"),
+                session_id=str(metadata.get("session_id", "")),
+                platform=str(metadata.get("platform", "grpc")),
                 name=f"agent:{graph_name}",
                 user_id=effective_user_id,
                 trace_id=str(unit.trace_id),
@@ -118,16 +126,18 @@ class AgentExecutionMixin:
 
                 execution_input["metadata"] = metadata
 
-                config = params.config.copy() if params.config else {}
-                config["callbacks"] = callbacks
-                result = await graph.ainvoke(execution_input, config=config)
+                run_config: RunnableConfig = {
+                    **(params.config or {}),
+                    "callbacks": callbacks,
+                }
+                result = await graph.ainvoke(execution_input, config=run_config)
 
             result = serialize_messages(result) if isinstance(result, dict) else result
             final_accum = get_accumulated_provenance()
         except Exception as exc:
             final_accum = get_accumulated_provenance()
             graph_error = str(exc)
-            logger.exception("Graph '%s' failed: %s", graph_name, graph_error)
+            logger.error_exc("Graph '%s' failed", graph_name)
             raise
         finally:
             reset_current_access_token(token_ref)
@@ -147,7 +157,7 @@ class AgentExecutionMixin:
                 if any_pii:
                     from contextunity.router.modules.tools.privacy_tools import cleanup_zero_session
 
-                    await cleanup_zero_session(metadata.get("session_id", "default"))
+                    await cleanup_zero_session(str(metadata.get("session_id", "default")))
             except Exception as cleanup_e:
                 _details = getattr(cleanup_e, "details", lambda: None)() or str(cleanup_e)
                 logger.warning("Failed to destroy zero session in cleanup: %s", _details)
@@ -185,8 +195,13 @@ class AgentExecutionMixin:
             result["wall_ms"] = wall_ms
             result = sanitize_for_struct(result)
 
+        def _to_dict(obj: object) -> dict[str, object]:
+            return {str(k): v for k, v in obj.items()} if isinstance(obj, dict) else {"output": obj}
+
+        final_payload = _to_dict(result)
+
         return make_response(
-            payload=result if isinstance(result, dict) else {"output": result},
+            payload=final_payload,
             trace_id=str(unit.trace_id),
             security=unit.security,
         )
@@ -204,7 +219,7 @@ class AgentExecutionMixin:
         try:
             params = ExecuteAgentPayload(**unit.payload)
         except Exception as e:
-            raise ValueError(f"Invalid payload: {e}") from e
+            raise ConfigurationError(f"Invalid agent payload: {e}") from e
 
         token = validate_dispatcher_access(unit, context)
         tenant_id = _resolve_tenant_id(token)
@@ -223,7 +238,7 @@ class AgentExecutionMixin:
                 tenant=tenant_id,
             )
             if guard_result.blocked:
-                raise SecurityError(f"Shield blocked: {guard_result.reason}")
+                raise SecurityError(f"Shield blocked input: {guard_result.reason}")
 
         execution_input, metadata, effective_user_id, callbacks, auto_tracer, langfuse_ctx = (
             prepare_execution(
@@ -244,7 +259,7 @@ class AgentExecutionMixin:
             token,
             project_config=metadata.get("project_config"),
             agent_id=params.agent_id,
-            platform=metadata.get("platform", "grpc"),
+            platform=str(metadata.get("platform", "grpc")),
         )
         token_ref = set_current_access_token(execution_token)
         accum_ref = init_provenance_accumulator()
@@ -252,8 +267,8 @@ class AgentExecutionMixin:
         final_accum = []
         try:
             with trace_context(
-                session_id=metadata.get("session_id", ""),
-                platform=metadata.get("platform", "grpc"),
+                session_id=str(metadata.get("session_id", "")),
+                platform=str(metadata.get("platform", "grpc")),
                 name=f"agent:{graph_name}:stream",
                 user_id=effective_user_id,
                 trace_id=str(unit.trace_id),
@@ -271,14 +286,16 @@ class AgentExecutionMixin:
 
                 execution_input["metadata"] = metadata
 
-                config = params.config.copy() if params.config else {}
-                config["callbacks"] = callbacks
+                run_config: RunnableConfig = {
+                    **(params.config or {}),
+                    "callbacks": callbacks,
+                }
 
                 # astream_events: lifecycle visibility per node
                 graph_nodes = set(graph.nodes.keys()) if hasattr(graph, "nodes") else set()
                 token_usage_accum = {"input_tokens": 0, "output_tokens": 0, "total_cost": 0.0}
                 async for event in graph.astream_events(
-                    execution_input, config=config, version="v2"
+                    execution_input, config=run_config, version="v2"
                 ):
                     kind = event.get("event", "")
                     name = event.get("name", "")
@@ -306,9 +323,18 @@ class AgentExecutionMixin:
                                     token_usage_accum["output_tokens"],
                                 )
 
+                            def _to_dict(obj: object) -> dict[str, object]:
+                                return (
+                                    {str(k): v for k, v in obj.items()}
+                                    if isinstance(obj, dict)
+                                    else {"output": obj}
+                                )
+
                             yield make_response(
-                                payload=sanitize_for_struct(
-                                    {"event_type": "brain_event", "event": asdict(brain_event)}
+                                payload=_to_dict(
+                                    sanitize_for_struct(
+                                        {"event_type": "brain_event", "event": asdict(brain_event)}
+                                    )
                                 ),
                                 trace_id=str(unit.trace_id),
                                 security=unit.security,
@@ -319,10 +345,19 @@ class AgentExecutionMixin:
                         continue
 
                     if kind == "on_chain_start":
+
+                        def _to_dict(obj: object) -> dict[str, object]:
+                            return (
+                                {str(k): v for k, v in obj.items()}
+                                if isinstance(obj, dict)
+                                else {"output": obj}
+                            )
+
+                        delta_payload = _to_dict(event.get("data", {}).get("input", {}))
+                        delta_payload["event_type"] = "progress"
+                        delta_payload["node"] = name
                         yield make_response(
-                            payload=sanitize_for_struct(
-                                {"event_type": "progress", "node": name, "step": {}}
-                            ),
+                            payload=delta_payload,
                             trace_id=str(unit.trace_id),
                             security=unit.security,
                         )
@@ -332,14 +367,21 @@ class AgentExecutionMixin:
                             final_state.update(output)
                             new_steps = output.get("_steps", [])
                             if new_steps:
+
+                                def _to_dict(obj: object) -> dict[str, object]:
+                                    return (
+                                        {str(k): v for k, v in obj.items()}
+                                        if isinstance(obj, dict)
+                                        else {"output": obj}
+                                    )
+
+                                event_payload = _to_dict(new_steps[-1])
+                                event_payload["event_type"] = "progress"
+                                event_payload["node"] = name
+                                event_payload["step"] = new_steps[-1]
+
                                 yield make_response(
-                                    payload=sanitize_for_struct(
-                                        {
-                                            "event_type": "progress",
-                                            "node": name,
-                                            "step": new_steps[-1],
-                                        }
-                                    ),
+                                    payload=event_payload,
                                     trace_id=str(unit.trace_id),
                                     security=unit.security,
                                 )
@@ -347,7 +389,7 @@ class AgentExecutionMixin:
         except Exception as exc:
             final_accum = get_accumulated_provenance()
             graph_error = str(exc)
-            logger.exception("Stream graph '%s' failed: %s", graph_name, graph_error)
+            logger.error_exc("Stream graph '%s' failed", graph_name)
             raise
         finally:
             reset_current_access_token(token_ref)
@@ -367,7 +409,7 @@ class AgentExecutionMixin:
                 if any_pii:
                     from contextunity.router.modules.tools.privacy_tools import cleanup_zero_session
 
-                    await cleanup_zero_session(metadata.get("session_id", "default"))
+                    await cleanup_zero_session(str(metadata.get("session_id", "default")))
             except Exception as cleanup_e:
                 _details = getattr(cleanup_e, "details", lambda: None)() or str(cleanup_e)
                 logger.warning("Failed to destroy zero session in cleanup: %s", _details)
@@ -406,8 +448,14 @@ class AgentExecutionMixin:
             final_state["_token_usage"] = token_usage_accum
             final_state = sanitize_for_struct(final_state)
 
+        def _to_dict(obj: object) -> dict[str, object]:
+            return {str(k): v for k, v in obj.items()} if isinstance(obj, dict) else {"output": obj}
+
+        final_payload = _to_dict(final_state)
+        final_payload["event_type"] = "result"
+
         yield make_response(
-            payload={"event_type": "result", **final_state},
+            payload=final_payload,
             trace_id=str(unit.trace_id),
             security=unit.security,
         )

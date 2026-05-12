@@ -6,9 +6,9 @@ from typing import Callable, cast
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.router.core import Config, get_core_config
+from contextunity.router.core import RouterConfig, get_core_config
 
-from ..base import BaseEmbeddings, BaseModel
+from ..base import BaseEmbeddings, BaseLLM
 from .core import ModelKey, Registry
 from .fallback import FallbackModel
 from .types import BUILTIN_EMBEDDINGS, BUILTIN_LLMS, ModelSelectionStrategy
@@ -21,17 +21,15 @@ class ModelRegistry:
 
     def __init__(self) -> None:
         # Lazy builtin import maps: keep startup fast and avoid importing optional deps.
-        self._llms: Registry[type[BaseModel]] = Registry(name="llms", builtin_map=BUILTIN_LLMS)
+        self._llms: Registry[type[BaseLLM]] = Registry(name="llms", builtin_map=BUILTIN_LLMS)
         self._embeddings: Registry[type[BaseEmbeddings]] = Registry(
             name="embeddings", builtin_map=BUILTIN_EMBEDDINGS
         )
 
-    def register_llm(
-        self, provider: str, name: str
-    ) -> Callable[[type[BaseModel]], type[BaseModel]]:
+    def register_llm(self, provider: str, name: str) -> Callable[[type[BaseLLM]], type[BaseLLM]]:
         key = ModelKey(provider=provider, name=name).as_str()
 
-        def decorator(cls: type[BaseModel]) -> type[BaseModel]:
+        def decorator(cls: type[BaseLLM]) -> type[BaseLLM]:
             self._llms.register(key, cls)
             return cls
 
@@ -48,7 +46,7 @@ class ModelRegistry:
 
         return decorator
 
-    def get_llm(self, key: str | None = None, *, config: Config | None = None) -> BaseModel:
+    def get_llm(self, key: str | None = None, *, config: RouterConfig | None = None) -> BaseLLM:
         cfg = config or get_core_config()
         k = key or cfg.models.default_llm
         if "/" not in k:
@@ -58,10 +56,12 @@ class ModelRegistry:
         cls = self._llms.get(k)
         _provider, name = k.split("/", 1)
         kwargs: dict[str, object] = {"model_name": name}
-        ctor = cast(Callable[..., BaseModel], cls)
+        ctor = cast(Callable[..., BaseLLM], cls)
         return ctor(cfg, **kwargs)
 
-    def create_llm(self, key: str, *, config: Config | None = None, **kwargs: object) -> BaseModel:
+    def create_llm(
+        self, key: str, *, config: RouterConfig | None = None, **kwargs: object
+    ) -> BaseLLM:
         cfg = config or get_core_config()
         k = key
         if "/" not in k:
@@ -71,9 +71,12 @@ class ModelRegistry:
         cls = self._llms.get(k)
 
         # intercept and process tenant_id/shield_key_name for api_key retrieval
-        tenant_id = kwargs.pop("tenant_id", None)
+        _tid = kwargs.pop("tenant_id", None)
+        tenant_id: str | None = str(_tid) if _tid else None
+
         if tenant_id and "api_key" not in kwargs:
-            shield_key_name = kwargs.pop("shield_key_name", None)
+            _skn = kwargs.pop("shield_key_name", None)
+            shield_key_name: str | None = str(_skn) if _skn else None
 
             # Auto-infer shield_key_name from ContextToken capabilities
             # SecureNode capability stripping leaves exactly one allowed path if a node has a model_secret_ref.
@@ -102,17 +105,16 @@ class ModelRegistry:
             path_suffix = shield_key_name or k
             shield_path = f"{tenant_id}/api_keys/{path_suffix}"
 
-            # Try Shield first
-            try:
+            # Shield-based secret lookup (fail-closed when enabled)
+            shield_url = getattr(cfg, "router", None) and cfg.shield_url
+            if shield_url:
                 from contextunity.router.service.shield_client import shield_get_secret
 
                 secret_val = shield_get_secret(shield_path, tenant_id=tenant_id)
                 if secret_val:
                     kwargs["api_key"] = secret_val
-            except Exception as e:
-                logger.debug("Shield lookup failed for %s: %s", shield_path, e)
 
-            # Fallback: inline secrets (Redis scale-safe HMAC mode)
+            # Fallback 2: inline secrets (Redis scale-safe HMAC mode)
             if "api_key" not in kwargs:
                 try:
                     from contextunity.core.discovery import get_project_key
@@ -123,12 +125,13 @@ class ModelRegistry:
                         if fallback_key:
                             kwargs["api_key"] = fallback_key
                             logger.debug(
-                                "Using inline API key for %s/%s (no-Shield fallback)",
+                                "Using inline API key for %s/%s (Redis fallback)",
                                 tenant_id,
                                 path_suffix,
                             )
                 except Exception as e:
                     logger.debug("Failed inline key lookup for %s: %s", tenant_id, e)
+
         else:
             kwargs.pop("shield_key_name", None)
 
@@ -136,11 +139,11 @@ class ModelRegistry:
             _provider, name = k.split("/", 1)
             kwargs = dict(kwargs)
             kwargs["model_name"] = name
-        ctor = cast(Callable[..., BaseModel], cls)
+        ctor = cast(Callable[..., BaseLLM], cls)
         return ctor(cfg, **kwargs)
 
     def get_embeddings(
-        self, key: str | None = None, *, config: Config | None = None
+        self, key: str | None = None, *, config: RouterConfig | None = None
     ) -> BaseEmbeddings:
         cfg = config or get_core_config()
         k = key or cfg.models.default_embeddings
@@ -149,7 +152,7 @@ class ModelRegistry:
         return ctor(cfg)
 
     def create_embeddings(
-        self, key: str, *, config: Config | None = None, **kwargs: object
+        self, key: str, *, config: RouterConfig | None = None, **kwargs: object
     ) -> BaseEmbeddings:
         """Create embeddings model by explicit key, optionally passing provider kwargs."""
         cfg = config or get_core_config()
@@ -164,9 +167,9 @@ class ModelRegistry:
         *,
         fallback_keys: list[str] | None = None,
         strategy: ModelSelectionStrategy = "fallback",
-        config: Config | None = None,
-        **kwargs: object,
-    ) -> BaseModel:
+        config: RouterConfig | None = None,
+        budget_usd: float | None = None,
+    ) -> BaseLLM:
         """Get a model with fallback support.
 
         Args:
@@ -206,7 +209,7 @@ class ModelRegistry:
             candidate_keys=unique_keys,
             strategy=strategy,
             config=cfg,
-            **kwargs,
+            budget_usd=budget_usd,
         )
 
 

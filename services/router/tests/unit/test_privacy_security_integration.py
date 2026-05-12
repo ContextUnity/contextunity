@@ -54,11 +54,10 @@ def _read_payload(unit_pb) -> dict:
 
 @pytest.fixture
 def zero_servicer():
-    from contextunity.zero.masking import MaskingConfig
     from contextunity.zero.proxy import ProxyService
     from contextunity.zero.service import ZeroServicer
 
-    proxy = ProxyService.create(masking_config=MaskingConfig())
+    proxy = ProxyService.create()
     return ZeroServicer(proxy=proxy)
 
 
@@ -74,6 +73,11 @@ class TestZeroServicerRPC:
         assert ctx.code is None
         assert data["session_id"]
         assert isinstance(data["entities_masked"], (int, float))
+        # Input contains a Ukrainian name AND a phone number — both must be detected
+        assert data["entities_masked"] >= 2, (
+            f"Expected ≥2 entities masked (name + phone), got {data['entities_masked']}. "
+            "Check DEFAULT_MASKING_CONFIG text_entity_rules."
+        )
 
     def test_anonymize_rejects_empty_prompt(self, zero_servicer):
         ctx = FakeGrpcContext()
@@ -83,10 +87,16 @@ class TestZeroServicerRPC:
     def test_deanonymize_roundtrip(self, zero_servicer):
         sid = f"test-{uuid.uuid4().hex[:6]}"
         ctx1 = FakeGrpcContext()
+        original_text = "Пацієнт Коваленко, тел +380991112233"
         resp1 = zero_servicer.Anonymize(
-            _make_unit({"prompt": "Пацієнт Коваленко", "session_id": sid}), ctx1
+            _make_unit({"prompt": original_text, "session_id": sid}), ctx1
         )
         anon_data = _read_payload(resp1)
+
+        # Verify anonymization actually changed the text
+        assert anon_data["anonymized_text"] != original_text, (
+            "Anonymized text is identical to original — PII was not masked"
+        )
 
         ctx2 = FakeGrpcContext()
         resp2 = zero_servicer.Deanonymize(
@@ -94,7 +104,7 @@ class TestZeroServicerRPC:
         )
         deano = _read_payload(resp2)
         assert ctx2.code is None
-        assert "restored_text" in deano
+        assert deano["restored_text"] == original_text
 
     def test_deanonymize_rejects_no_session(self, zero_servicer):
         ctx = FakeGrpcContext()

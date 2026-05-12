@@ -39,30 +39,29 @@ _brain_clients: dict[str, object] = {}
 def _get_brain_client(tenant_id: str):
     """Get or create BrainClient for a specific tenant.
 
-    Uses the client's **pre-serialized token string** from the current
-    auth context. The token is already signed by the project's backend
-    (HMAC or Shield) — no Router-level signing backend needed.
+    Uses the verified ``ContextToken`` from the current gRPC auth context.
+    The token is already verified by the interceptor — no re-signing needed.
 
     Requires ``trace:write`` (LogTrace) and ``memory:write`` (AddEpisode),
-    both of which are granted to the primary client token representing the user.
+    both of which are granted to the primary client token.
     """
     if tenant_id not in _brain_clients:
         from contextunity.core.sdk import BrainClient
 
         _brain_clients[tenant_id] = BrainClient(
             tenant_id=tenant_id,
-            token=lambda: _get_auth_token_string(),
+            token=_get_auth_token(),
         )
     return _brain_clients[tenant_id]
 
 
-def _get_auth_token_string() -> str | None:
-    """Extract the pre-serialized token string from the current gRPC auth context."""
+def _get_auth_token():
+    """Extract the verified ContextToken from the current gRPC auth context."""
     try:
         from contextunity.core.authz.context import get_auth_context
 
         ctx = get_auth_context()
-        return ctx.token_string if ctx else None
+        return ctx.token if ctx else None
     except Exception:
         return None
 

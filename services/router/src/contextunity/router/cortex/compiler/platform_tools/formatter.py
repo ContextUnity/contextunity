@@ -10,6 +10,7 @@ This is the final output shaping step before reflect/end.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from contextunity.core import get_contextunit_logger
@@ -33,7 +34,7 @@ class FormatterConfig(BaseModel, frozen=True):
     include_metadata: bool = Field(default=False)
 
 
-def _detect_format(state: dict[str, Any], config_format: str) -> str:
+def _detect_format(state: Mapping[str, Any], config_format: str) -> str:
     """Detect optimal format from intermediate results."""
     if config_format != "auto":
         return config_format
@@ -52,7 +53,7 @@ def _detect_format(state: dict[str, Any], config_format: str) -> str:
     return "markdown"
 
 
-def _format_table(data: list[dict], max_rows: int) -> str:
+def _format_table(data: list[dict[str, object]], max_rows: int) -> str:
     """Format tabular data as markdown table."""
     if not data:
         return "_No data available._"
@@ -73,7 +74,7 @@ def _format_table(data: list[dict], max_rows: int) -> str:
     return "\n".join(lines)
 
 
-def _format_citations(sources: list[dict]) -> str:
+def _format_citations(sources: list[Mapping[str, object]]) -> str:
     """Format source citations."""
     if not sources:
         return ""
@@ -88,20 +89,26 @@ def _format_citations(sources: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def format_output(state: dict[str, Any]) -> dict[str, Any]:
+def format_output(state: Mapping[str, Any]) -> dict[str, Any]:
     """Adaptive output formatter — shapes response based on content type.
 
     Reads from intermediate_results/final_output and produces
     a formatted final_output for the reflect node.
     """
-    config = state.get("__manifest_node_config__", {})
-    fmt = config.get("default_format", "auto")
-    max_rows = config.get("max_table_rows", 50)
-    include_citations = config.get("include_citations", True)
+    config_raw = state.get("__manifest_node_config__", {})
+    config = config_raw if isinstance(config_raw, Mapping) else {}
+    fmt_raw = config.get("default_format", "auto")
+    fmt = fmt_raw if isinstance(fmt_raw, str) else "auto"
+    max_rows_raw = config.get("max_table_rows", 50)
+    max_rows = max_rows_raw if isinstance(max_rows_raw, int) else 50
+    include_citations_raw = config.get("include_citations", True)
+    include_citations = include_citations_raw if isinstance(include_citations_raw, bool) else True
 
     detected = _detect_format(state, fmt)
-    results = state.get("intermediate_results", {})
-    existing_output = state.get("final_output", {})
+    results_raw = state.get("intermediate_results", {})
+    results = results_raw if isinstance(results_raw, Mapping) else {}
+    existing_output_raw = state.get("final_output", {})
+    existing_output = dict(existing_output_raw) if isinstance(existing_output_raw, Mapping) else {}
 
     formatted_parts: list[str] = []
 
@@ -109,7 +116,8 @@ def format_output(state: dict[str, Any]) -> dict[str, Any]:
         # Find tabular data in results
         for key, val in results.items():
             if isinstance(val, list) and val and isinstance(val[0], dict):
-                formatted_parts.append(_format_table(val, max_rows))
+                typed_rows = [row for row in val if isinstance(row, dict)]
+                formatted_parts.append(_format_table(typed_rows, max_rows))
                 break
         # Fallback: format sql_result
         sql = results.get("sql_result") or results.get("query_result")
@@ -122,13 +130,14 @@ def format_output(state: dict[str, Any]) -> dict[str, Any]:
         # Markdown: pass through existing content
         content = existing_output.get("content", "")
         if content:
-            formatted_parts.append(content)
+            formatted_parts.append(str(content))
 
     # Add citations if available
     if include_citations:
         sources = results.get("sources", results.get("retrieved_documents", []))
         if isinstance(sources, list) and sources:
-            formatted_parts.append(_format_citations(sources))
+            typed_sources = [src for src in sources if isinstance(src, Mapping)]
+            formatted_parts.append(_format_citations(typed_sources))
 
     formatted_content = "\n\n".join(formatted_parts) if formatted_parts else ""
 

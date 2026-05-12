@@ -13,7 +13,6 @@ from typing import Any
 
 from contextunity.core import ContextUnit
 
-from contextunity.router.core import ContextToken
 from contextunity.router.core.types import QueryLike
 
 from .orchestrator import RetrievalOrchestrator
@@ -34,7 +33,6 @@ class BaseRetrievalPipeline:
         self,
         query: QueryLike,
         *,
-        token: ContextToken,
         limit: int = 5,
         filters: dict[str, Any] | None = None,
         providers: list[str] | None = None,
@@ -43,7 +41,6 @@ class BaseRetrievalPipeline:
             query,
             limit=limit,
             filters=filters,
-            token=token,
             providers=providers,
         )
         return PipelineResult(units=res.units)

@@ -22,13 +22,14 @@ from contextunity.router.cortex.dispatcher_agent.nodes import (
     security_guard_node,
 )
 from contextunity.router.cortex.dispatcher_agent.routing import should_execute_tools
-from contextunity.router.cortex.dispatcher_agent.state import DispatcherState
+from contextunity.router.cortex.dispatcher_agent.types import DispatcherState
+from contextunity.router.cortex.types import CortexGraph
 from contextunity.router.modules.tools import discover_all_tools
 
 logger = get_contextunit_logger(__name__)
 
 
-def build_dispatcher_graph() -> StateGraph:
+def build_dispatcher_graph() -> StateGraph[DispatcherState]:
     """Build the dispatcher agent graph with security guard and all tools.
 
     Graph flow:
@@ -46,13 +47,13 @@ def build_dispatcher_graph() -> StateGraph:
 
     tool_node = ToolNode(tools) if tools else None
 
-    workflow = StateGraph(DispatcherState)
+    workflow = CortexGraph(DispatcherState)
 
-    dispatcher_model_secret = None
+    from contextunity.router.cortex.compiler.types import CompilerNodeSpec
 
-    secure_agent = make_secure_node(
-        "agent", agent_node, execute_tools=tool_names, model_secret_ref=dispatcher_model_secret
-    )
+    dispatcher_spec: CompilerNodeSpec = {}
+
+    secure_agent = make_secure_node("agent", agent_node, dispatcher_spec, execute_tools=tool_names)
     secure_reflect = make_secure_node("reflect", reflect_dispatcher)
 
     workflow.add_node("agent", secure_agent)

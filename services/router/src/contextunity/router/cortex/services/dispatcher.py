@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import threading
-from typing import Any
+from collections.abc import AsyncIterator, Sequence
 
 from contextunity.core import ContextToken, get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError, RedisNotAvailable
+from langchain_core.messages import BaseMessage
+from langchain_core.runnables.config import RunnableConfig
+from langgraph.graph.state import CompiledStateGraph
 
 from contextunity.router.core import get_core_config
 from contextunity.router.cortex.dispatcher_agent import compile_dispatcher_graph
@@ -15,16 +19,10 @@ from contextunity.router.modules.observability import (
     trace_context,
 )
 
+from ..dispatcher_agent.types import DispatcherState, make_dispatcher_state
+from ..types import ExecutionMetadata, StateUpdate
+
 logger = get_contextunit_logger(__name__)
-
-# Try to import checkpointing (optional — requires Redis)
-try:
-    from contextunity.router.cortex.services.redis_saver import RedisCheckpointSaver
-
-    CHECKPOINTING_AVAILABLE = True
-except ImportError:
-    CHECKPOINTING_AVAILABLE = False
-    logger.debug("Checkpointing not available")
 
 
 # Global dispatcher instance
@@ -41,7 +39,9 @@ class DispatcherService:
 
     def __init__(self) -> None:
         """Initialize the dispatcher service."""
-        self._graph = None
+        self._graph: (
+            CompiledStateGraph[DispatcherState, None, DispatcherState, DispatcherState] | None
+        ) = None
         self._initialized = False
         self._lock = threading.Lock()
 
@@ -58,30 +58,57 @@ class DispatcherService:
 
             # Enable checkpointing for session persistence
             checkpointer = None
-            if CHECKPOINTING_AVAILABLE:
+            config = get_core_config()
+
+            if config.redis.enabled and config.redis.url:
                 try:
-                    config = get_core_config()
-                    if config.redis.host:
-                        checkpointer = RedisCheckpointSaver()
-                        logger.info("Checkpointing enabled with Redis")
-                except Exception as e:
-                    logger.warning("Failed to initialize checkpointing: %s", e)
+                    from contextunity.router.cortex.services.redis_saver import (
+                        RedisCheckpointSaver,
+                    )
+
+                    checkpointer = RedisCheckpointSaver()
+                    logger.info("Checkpointing enabled with Redis")
+                except ImportError:
+                    from langgraph.checkpoint.memory import MemorySaver
+
+                    checkpointer = MemorySaver()
+                    logger.warning(
+                        "%s: falling back to in-memory checkpointing",
+                        RedisNotAvailable("redis_saver dependency is not installed"),
+                    )
+                except Exception:
+                    from langgraph.checkpoint.memory import MemorySaver
+
+                    checkpointer = MemorySaver()
+                    logger.warning(
+                        "%s: falling back to in-memory checkpointing",
+                        ConfigurationError("failed to initialize Redis checkpointer"),
+                        exc_info=True,
+                    )
+            else:
+                from langgraph.checkpoint.memory import MemorySaver
+
+                checkpointer = MemorySaver()
 
             self._graph = compile_dispatcher_graph(checkpointer=checkpointer)
             self._initialized = True
             logger.info("Dispatcher agent graph initialized")
 
     @property
-    def graph(self) -> Any:
+    def graph(self) -> CompiledStateGraph[DispatcherState, None, DispatcherState, DispatcherState]:
         """Get the compiled graph instance."""
         self._ensure_initialized()
+        if self._graph is None:
+            from contextunity.core.exceptions import ServiceStartupError
+
+            raise ServiceStartupError("Dispatcher graph failed to initialize")
         return self._graph
 
     async def _deduplicate_messages(
         self,
-        messages: list[dict[str, Any]],
-        config: dict,
-    ) -> list[dict[str, Any]]:
+        messages: Sequence[BaseMessage],
+        config: RunnableConfig,
+    ) -> Sequence[BaseMessage]:
         """Remove messages that already exist in the checkpoint.
 
         Strategy:
@@ -92,7 +119,7 @@ class DispatcherService:
 
         If no checkpointer or no overlap → return original messages unchanged.
         """
-        if not self._graph.checkpointer or not messages:
+        if self._graph is None or not self._graph.checkpointer or not messages:
             return messages
 
         try:
@@ -104,11 +131,10 @@ class DispatcherService:
             logger.warning("Dedup: failed to read state: %s", e)
             return messages
 
-        def _content(m) -> str:
+        def _content(m: object) -> str:
             """Extract comparable content string from any message format."""
-            if hasattr(m, "content"):
+            if isinstance(m, BaseMessage):
                 c = m.content
-                # Guard against nested repr strings (e.g. content="content='...'")
                 if isinstance(c, str):
                     return c
                 return str(c)
@@ -150,23 +176,76 @@ class DispatcherService:
         # This is fine, pass them through.
         return messages
 
+    def _build_state(
+        self,
+        messages: Sequence[BaseMessage],
+        tenant_id: str,
+        session_id: str,
+        platform: str,
+        metadata: ExecutionMetadata | None,
+        max_iterations: int,
+        allowed_tools: list[str] | None,
+        denied_tools: list[str] | None,
+        trace_id: str,
+        access_token: ContextToken,
+    ) -> DispatcherState:
+        """Build the initial graph state dict."""
+        return make_dispatcher_state(
+            messages=messages,
+            access_token=access_token,
+            tenant_id=tenant_id,
+            session_id=session_id,
+            platform=platform,
+            trace_id=trace_id,
+            metadata=metadata,
+            max_iterations=max_iterations,
+            allowed_tools=self._resolve_allowed_tools(allowed_tools, access_token),
+            denied_tools=denied_tools or [],
+        )
+
+    def _build_config(
+        self,
+        tenant_id: str,
+        session_id: str,
+        platform: str,
+        metadata: ExecutionMetadata | None,
+        access_token: ContextToken,
+    ) -> RunnableConfig:
+        """Build RunnableConfig with Langfuse callbacks."""
+        effective_user_id: str | None = getattr(access_token, "user_id", None)
+        meta = metadata or ExecutionMetadata()
+
+        langfuse_ctx = LangfuseRequestCtx.from_metadata(dict(meta))
+        callbacks = get_langfuse_callbacks(
+            session_id=session_id,
+            user_id=effective_user_id,
+            platform=platform,
+            langfuse_ctx=langfuse_ctx,
+        )
+        return RunnableConfig(
+            configurable={"thread_id": f"{tenant_id}:{session_id}"},
+            callbacks=callbacks,
+        )
+
     async def invoke(
         self,
-        messages: list[dict[str, Any]],
+        messages: Sequence[BaseMessage],
+        *,
+        access_token: ContextToken,
         tenant_id: str = "default",
         session_id: str = "default",
         platform: str = "api",
-        metadata: dict[str, Any] | None = None,
+        metadata: ExecutionMetadata | None = None,
         max_iterations: int = 10,
         allowed_tools: list[str] | None = None,
         denied_tools: list[str] | None = None,
         trace_id: str | None = None,
-        access_token: ContextToken | None = None,
-    ) -> dict[str, Any]:
+    ) -> DispatcherState:
         """Invoke the dispatcher agent.
 
         Args:
-            messages: List of messages (LangChain format)
+            messages: List of LangChain BaseMessage objects
+            access_token: ContextToken for capability-based access control
             tenant_id: Tenant identifier for multi-tenant isolation
             session_id: Session identifier
             platform: Platform identifier (api, web, telegram, etc.)
@@ -177,61 +256,36 @@ class DispatcherService:
             trace_id: Distributed trace ID (auto-generated if not provided)
 
         Returns:
-            Final state from graph execution
+            Final state dict from graph execution
         """
         import uuid
 
         self._ensure_initialized()
 
-        # Generate trace_id if not provided
         if trace_id is None:
             trace_id = uuid.uuid4().hex
 
-        state = {
-            "messages": messages,
-            "tenant_id": tenant_id,
-            "session_id": session_id,
-            "platform": platform,
-            "metadata": metadata or {},
-            "iteration": 0,
-            "max_iterations": max_iterations,
-            "allowed_tools": self._resolve_allowed_tools(allowed_tools, access_token),
-            "denied_tools": denied_tools or [],
-            "trace_id": trace_id,
-            "access_token": access_token,
-        }
-
-        # Prefix thread_id with tenant for checkpointing isolation
-        config = {"configurable": {"thread_id": f"{tenant_id}:{session_id}"}}
+        config = self._build_config(tenant_id, session_id, platform, metadata, access_token)
 
         # Deduplicate messages if checkpointer is active to avoid history explosion
         messages = await self._deduplicate_messages(messages, config)
 
-        state = {
-            "messages": messages,
-            "tenant_id": tenant_id,
-            "session_id": session_id,
-            "platform": platform,
-            "metadata": metadata or {},
-            "iteration": 0,
-            "max_iterations": max_iterations,
-            "allowed_tools": self._resolve_allowed_tools(allowed_tools, access_token),
-            "denied_tools": denied_tools or [],
-            "trace_id": trace_id,
-            "access_token": access_token,
-        }
-
-        # Add Langfuse callbacks — built from request metadata (project controls its tracing)
-        effective_user_id = getattr(access_token, "user_id", None) if access_token else None
-        meta = metadata or {}
-        langfuse_ctx = LangfuseRequestCtx.from_metadata(meta)
-        callbacks = get_langfuse_callbacks(
-            session_id=session_id,
-            user_id=effective_user_id,
-            platform=platform,
-            langfuse_ctx=langfuse_ctx,
+        state = self._build_state(
+            messages,
+            tenant_id,
+            session_id,
+            platform,
+            metadata,
+            max_iterations,
+            allowed_tools,
+            denied_tools,
+            trace_id,
+            access_token,
         )
-        config["callbacks"] = callbacks
+
+        effective_user_id: str | None = getattr(access_token, "user_id", None)
+        meta = metadata or ExecutionMetadata()
+        langfuse_ctx = LangfuseRequestCtx.from_metadata(dict(meta))
 
         with trace_context(
             session_id=session_id,
@@ -240,32 +294,37 @@ class DispatcherService:
             user_id=effective_user_id,
             trace_id=trace_id,
             trace_input={"messages": messages},
-            trace_metadata=meta,
+            trace_metadata=dict(meta),
             tenant_id=tenant_id,
             agent_id=meta.get("agent_id"),
             graph_name=meta.get("graph_name"),
             langfuse_ctx=langfuse_ctx,
         ):
-            result = await self._graph.ainvoke(state, config=config)
-        return result
+            result_dict = await self.graph.ainvoke(state, config=config)
+
+        if isinstance(result_dict, dict):
+            return DispatcherState(**result_dict)
+        return result_dict
 
     async def stream(
         self,
-        messages: list[dict[str, Any]],
+        messages: Sequence[BaseMessage],
+        *,
+        access_token: ContextToken,
         tenant_id: str = "default",
         session_id: str = "default",
         platform: str = "api",
-        metadata: dict[str, Any] | None = None,
+        metadata: ExecutionMetadata | None = None,
         max_iterations: int = 10,
         allowed_tools: list[str] | None = None,
         denied_tools: list[str] | None = None,
         trace_id: str | None = None,
-        access_token: ContextToken | None = None,
-    ) -> Any:
+    ) -> AsyncIterator[StateUpdate]:
         """Stream results from the dispatcher agent.
 
         Args:
             messages: List of messages (LangChain format)
+            access_token: ContextToken for capability-based access control
             tenant_id: Tenant identifier for multi-tenant isolation
             session_id: Session identifier
             platform: Platform identifier
@@ -281,41 +340,30 @@ class DispatcherService:
 
         import uuid
 
-        # Generate trace_id if not provided
         if trace_id is None:
             trace_id = uuid.uuid4().hex
 
-        # Prefix thread_id with tenant for checkpointing isolation
-        config = {"configurable": {"thread_id": f"{tenant_id}:{session_id}"}}
+        config = self._build_config(tenant_id, session_id, platform, metadata, access_token)
 
         # Deduplicate messages if checkpointer is active
         messages = await self._deduplicate_messages(messages, config)
 
-        state = {
-            "messages": messages,
-            "tenant_id": tenant_id,
-            "session_id": session_id,
-            "platform": platform,
-            "metadata": metadata or {},
-            "iteration": 0,
-            "max_iterations": max_iterations,
-            "allowed_tools": self._resolve_allowed_tools(allowed_tools, access_token),
-            "denied_tools": denied_tools or [],
-            "trace_id": trace_id,
-            "access_token": access_token,
-        }
-
-        # Add Langfuse callbacks — built from request metadata (project controls its tracing)
-        effective_user_id = getattr(access_token, "user_id", None) if access_token else None
-        meta = metadata or {}
-        langfuse_ctx = LangfuseRequestCtx.from_metadata(meta)
-        callbacks = get_langfuse_callbacks(
-            session_id=session_id,
-            user_id=effective_user_id,
-            platform=platform,
-            langfuse_ctx=langfuse_ctx,
+        state = self._build_state(
+            messages,
+            tenant_id,
+            session_id,
+            platform,
+            metadata,
+            max_iterations,
+            allowed_tools,
+            denied_tools,
+            trace_id,
+            access_token,
         )
-        config["callbacks"] = callbacks
+
+        effective_user_id: str | None = getattr(access_token, "user_id", None)
+        meta = metadata or ExecutionMetadata()
+        langfuse_ctx = LangfuseRequestCtx.from_metadata(dict(meta))
 
         with trace_context(
             session_id=session_id,
@@ -324,19 +372,19 @@ class DispatcherService:
             user_id=effective_user_id,
             trace_id=trace_id,
             trace_input={"messages": messages},
-            trace_metadata=meta,
+            trace_metadata=dict(meta),
             tenant_id=tenant_id,
             agent_id=meta.get("agent_id"),
             graph_name=meta.get("graph_name"),
             langfuse_ctx=langfuse_ctx,
         ):
-            async for event in self._graph.astream(state, config=config):
+            async for event in self.graph.astream(state, config=config):
                 yield event
 
     @staticmethod
     def _resolve_allowed_tools(
         explicit: list[str] | None,
-        token: ContextToken | None,
+        token: ContextToken,
     ) -> list[str]:
         """Merge explicit allowed_tools with token permissions.
 
@@ -344,7 +392,7 @@ class DispatcherService:
         """
         if explicit:
             return explicit
-        if token is not None and hasattr(token, "permissions") and token.permissions:
+        if hasattr(token, "permissions") and token.permissions:
             from contextunity.core.permissions import extract_tool_names
 
             names = extract_tool_names(token.permissions)

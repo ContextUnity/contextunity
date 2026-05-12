@@ -9,7 +9,7 @@ from contextunity.router.service import shield_check
 
 def test_get_shield_url_accepts_default_localhost_port(monkeypatch):
     monkeypatch.setattr(
-        "contextunity.core.config.get_core_config",
+        "contextunity.router.core.get_core_config",
         lambda: SimpleNamespace(shield_url="localhost:50054"),
     )
     shield_check._shield_url = None
@@ -20,7 +20,7 @@ def test_get_shield_url_accepts_default_localhost_port(monkeypatch):
 
 def test_get_shield_url_treats_blank_as_disabled(monkeypatch):
     monkeypatch.setattr(
-        "contextunity.core.config.get_core_config",
+        "contextunity.router.core.get_core_config",
         lambda: SimpleNamespace(shield_url="  "),
     )
     shield_check._shield_url = None
@@ -45,7 +45,8 @@ async def test_check_user_input_blocks_when_remote_shield_fails(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_check_user_input_allows_when_default_local_shield_fails(monkeypatch):
+async def test_check_user_input_blocks_when_default_local_shield_fails(monkeypatch):
+    """Fail-closed: even localhost Shield failure blocks the request."""
     monkeypatch.setattr(shield_check, "_get_shield_url", lambda: "localhost:50054")
     monkeypatch.setattr(
         shield_check,
@@ -55,5 +56,5 @@ async def test_check_user_input_allows_when_default_local_shield_fails(monkeypat
 
     result = await shield_check.check_user_input("hello", request_id="req-1", tenant="tenant-a")
 
-    assert result.blocked is False
-    assert result.reason == ""
+    assert result.blocked is True
+    assert result.reason == "Shield unavailable"

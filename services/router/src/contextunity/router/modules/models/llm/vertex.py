@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from typing import AsyncIterator
+from importlib import import_module
+from typing import AsyncIterator, Protocol, cast
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.tokens import ContextToken
-from langchain_core.messages import SystemMessage
+from contextunity.core.exceptions import ConfigurationError, ModelError
+from langchain_core.messages import BaseMessage, SystemMessage
 
-from contextunity.router.core import Config
+from contextunity.router.core import RouterConfig
 
-from ..base import BaseModel
+from ..base import BaseLLM as BaseModel
 from ..registry import model_registry
 from ..types import (
     AudioPart,
@@ -26,8 +27,18 @@ from ..types import (
     UsageStats,
     VideoPart,
 )
+from .types import VertexProviderConfig
 
 logger = get_contextunit_logger(__name__)
+
+
+class _VertexRunnable(Protocol):
+    async def ainvoke(self, input: list[BaseMessage]) -> object: ...
+    def astream(self, input: list[BaseMessage]) -> AsyncIterator[object]: ...
+    def bind(self, **kwargs: object) -> "_VertexRunnable": ...
+    def get_num_tokens(self, text: str) -> int: ...
+
+    model_name: str
 
 
 @model_registry.register_llm("vertex", "gemini-2.5-flash-lite")
@@ -44,7 +55,7 @@ class VertexLLM(BaseModel):
 
     def __init__(
         self,
-        config: Config,
+        config: RouterConfig,
         *,
         model_name: str | None = None,
         temperature: float | None = None,
@@ -54,6 +65,7 @@ class VertexLLM(BaseModel):
     ) -> None:
         self._cfg = config
         self._credentials = None
+        self._model: _VertexRunnable
 
         # Initialize Google credentials.
         try:
@@ -87,12 +99,13 @@ class VertexLLM(BaseModel):
                 self._credentials = None
 
         chosen_model = (model_name or "").strip() or "gemini-2.5-flash"
+        self._model_key = f"vertex/{chosen_model}"
 
         project_id = config.vertex.project_id
         location = config.vertex.location
         if not project_id or not location:
             # Keep error explicit and early (enterprise-friendly).
-            raise ValueError(
+            raise ConfigurationError(
                 "VertexLLM requires vertex.project_id and vertex.location in Config. "
                 "Set them in core settings.toml under [vertex], or via env vars "
                 "VERTEX_PROJECT_ID and VERTEX_LOCATION "
@@ -101,7 +114,7 @@ class VertexLLM(BaseModel):
                 "CU_ROUTER_VERTEX_PROJECT_ID / CU_ROUTER_VERTEX_LOCATION."
             )
         if self._credentials is None:
-            raise ValueError(
+            raise ConfigurationError(
                 "VertexLLM requires valid Google Application Default Credentials (ADC). "
                 "Set GOOGLE_APPLICATION_CREDENTIALS=/abs/path/to/service-account.json "
                 "or run `gcloud auth application-default login`. "
@@ -115,18 +128,23 @@ class VertexLLM(BaseModel):
         # Prefer the Vertex-native LangChain integration when available.
         # This avoids ctor-arg drift in langchain-google-genai and keeps auth on ADC.
         try:
-            from langchain_google_vertexai import ChatVertexAI  # type: ignore[import-not-found]
+            chat_vertex_cls = import_module("langchain_google_vertexai").ChatVertexAI
 
-            self._model = ChatVertexAI(
-                model_name=chosen_model,
-                project=project_id,
-                location=location,
-                temperature=(config.llm.temperature if temperature is None else temperature),
-                max_output_tokens=(
-                    config.llm.max_output_tokens if max_output_tokens is None else max_output_tokens
+            self._model = cast(
+                _VertexRunnable,
+                chat_vertex_cls(
+                    model_name=chosen_model,
+                    project=project_id,
+                    location=location,
+                    temperature=(config.llm.temperature if temperature is None else temperature),
+                    max_output_tokens=(
+                        config.llm.max_output_tokens
+                        if max_output_tokens is None
+                        else max_output_tokens
+                    ),
+                    streaming=streaming,
+                    credentials=self._credentials,
                 ),
-                streaming=streaming,
-                credentials=self._credentials,
             )
         except ModuleNotFoundError as e:
             raise ModuleNotFoundError(
@@ -153,15 +171,13 @@ class VertexLLM(BaseModel):
             supports_video=False,
         )
 
-    async def generate(
+    async def _generate(
         self,
         request: ModelRequest,
-        *,
-        token: ContextToken | None = None,
     ) -> ModelResponse:
-        _ = token
+
         if not request.parts:
-            raise ValueError("Request must contain at least one part")
+            raise ModelError("Request must contain at least one part")
 
         # Build multimodal messages
         messages = self._build_messages(request)
@@ -221,52 +237,55 @@ class VertexLLM(BaseModel):
             logger.debug("Failed to extract usage from Vertex response", exc_info=True)
         return None
 
-    async def stream(
+    def _stream(
         self,
         request: ModelRequest,
-        *,
-        token: ContextToken | None = None,
     ) -> AsyncIterator[ModelStreamEvent]:
-        _ = token
+
         if not request.parts:
-            raise ValueError("Request must contain at least one part")
+            raise ConfigurationError("Request must contain at least one part")
 
         # Build multimodal messages
         messages = self._build_messages(request)
         model = self._apply_request_params(request)
 
-        full = ""
-        async for chunk in model.astream(messages):
-            raw_content = getattr(chunk, "content", "")
-            # Handle both string and list content (LangChain can return either)
-            if isinstance(raw_content, str):
-                c = raw_content
-            elif isinstance(raw_content, list):
-                # Extract text from list content (multimodal format)
-                text_parts = []
-                for part in raw_content:
-                    if isinstance(part, dict) and part.get("type") == "text":
-                        text_parts.append(str(part.get("text", "")))
-                    elif isinstance(part, str):
-                        text_parts.append(part)
-                c = "".join(text_parts)
-            else:
-                # Fallback: convert to string
-                c = str(raw_content) if raw_content else ""
+        async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            full = ""
+            async for chunk in model.astream(messages):
+                raw_content = getattr(chunk, "content", "")
+                # Handle both string and list content (LangChain can return either)
+                if isinstance(raw_content, str):
+                    c = raw_content
+                elif isinstance(raw_content, list):
+                    # Extract text from list content (multimodal format)
+                    text_parts = []
+                    for part in raw_content:
+                        if isinstance(part, dict) and part.get("type") == "text":
+                            text_parts.append(str(part.get("text", "")))
+                        elif isinstance(part, str):
+                            text_parts.append(part)
+                    c = "".join(text_parts)
+                else:
+                    # Fallback: convert to string
+                    c = str(raw_content) if raw_content else ""
 
-            if c:
-                full += c
-                yield TextDeltaEvent(delta=c)
+                if c:
+                    full += c
+                    yield TextDeltaEvent(delta=c)
 
-        yield FinalTextEvent(text=full)
+            yield FinalTextEvent(text=full)
 
-    def _apply_request_params(self, request: ModelRequest) -> object:
+        return _event_stream()
+
+    def _apply_request_params(self, request: ModelRequest) -> _VertexRunnable:
         """Bind request parameters to the underlying model."""
+        pc = VertexProviderConfig(**request.provider_config)
         bind_kwargs: dict[str, object] = {}
-        if request.temperature is not None:
-            bind_kwargs["temperature"] = request.temperature
-        if request.max_output_tokens is not None:
-            bind_kwargs["max_output_tokens"] = request.max_output_tokens
+        if pc.temperature is not None:
+            bind_kwargs["temperature"] = pc.temperature
+        _max = pc.get_max_tokens()
+        if _max is not None:
+            bind_kwargs["max_output_tokens"] = _max
         if request.timeout_sec is not None:
             bind_kwargs["timeout"] = request.timeout_sec
         if request.max_retries is not None:
@@ -285,11 +304,11 @@ class VertexLLM(BaseModel):
             model_key=f"vertex/{model_name}",
         )
 
-    def _build_messages(self, request: ModelRequest) -> list[object]:
+    def _build_messages(self, request: ModelRequest) -> list[BaseMessage]:
         """Build Gemini-compatible messages with multimodal support."""
         from langchain_core.messages import HumanMessage
 
-        messages: list[object] = []
+        messages: list[BaseMessage] = []
         if request.system:
             messages.append(SystemMessage(content=request.system))
 
@@ -301,7 +320,7 @@ class VertexLLM(BaseModel):
         if has_multimodal:
             # Build multimodal content for Gemini
             # Gemini uses a content array with different part types
-            content: list[dict[str, object]] = []
+            content: list[str | dict[str, object]] = []
             for part in request.parts:
                 if isinstance(part, TextPart):
                     content.append({"type": "text", "text": part.text})
@@ -357,7 +376,7 @@ class VertexLLM(BaseModel):
             # Text-only: simple string content
             text_parts = [p.text for p in request.parts if isinstance(p, TextPart)]
             if not text_parts:
-                raise ValueError("Request must contain at least one text part")
+                raise ModelError("Request must contain at least one text part")
             prompt = "".join(text_parts)
             messages.append(HumanMessage(content=prompt))
 

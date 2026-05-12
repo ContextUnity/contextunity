@@ -20,9 +20,6 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from contextunity.router.cortex.builder import build_graph, compile_graph, reset_graph
     from contextunity.router.cortex.core_state import (
-        AgentState,
-        InputState,
-        OutputState,
         get_last_user_query,
     )
     from contextunity.router.cortex.dispatcher import invoke_dispatcher, stream_dispatcher
@@ -30,9 +27,6 @@ if TYPE_CHECKING:
     from contextunity.router.modules.retrieval.rag.models import Citation, RetrievedDoc
 
 __all__ = [
-    "AgentState",
-    "InputState",
-    "OutputState",
     "get_last_user_query",
     "Citation",
     "RetrievedDoc",
@@ -48,9 +42,6 @@ __all__ = [
 
 _EXPORTS: dict[str, str] = {
     # State
-    "AgentState": "contextunity.router.cortex.core_state.AgentState",
-    "InputState": "contextunity.router.cortex.core_state.InputState",
-    "OutputState": "contextunity.router.cortex.core_state.OutputState",
     "get_last_user_query": "contextunity.router.cortex.core_state.get_last_user_query",
     # Models
     "Citation": "contextunity.router.modules.retrieval.rag.models.Citation",

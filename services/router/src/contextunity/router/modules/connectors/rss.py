@@ -17,6 +17,7 @@ class RSSConnector(BaseConnector):
         raise NotImplementedError(
             "RSSConnector is a stub. Implement feed parsing and item extraction."
         )
+        yield  # type: ignore
 
 
 __all__ = ["RSSConnector"]

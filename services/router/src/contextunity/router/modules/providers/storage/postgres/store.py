@@ -31,7 +31,7 @@ class PostgresKnowledgeStore(KnowledgeStoreInterface):
         )
 
     async def _get_pool(self) -> AsyncConnectionPool:
-        if not self._pool.opened:
+        if getattr(self._pool, "closed", True):
             await self._pool.open()
         return self._pool
 
@@ -48,7 +48,7 @@ class PostgresKnowledgeStore(KnowledgeStoreInterface):
         pool = await self._get_pool()
         async with pool.connection() as conn:
             async with conn.transaction():
-                conn.row_factory = dict_row
+                setattr(conn, "row_factory", dict_row)
                 for node in nodes:
                     await conn.execute(
                         """
@@ -134,7 +134,7 @@ class PostgresKnowledgeStore(KnowledgeStoreInterface):
 
         pool = await self._get_pool()
         async with pool.connection() as conn:
-            conn.row_factory = dict_row
+            setattr(conn, "row_factory", dict_row)
             vector_hits = await self._fetch_vector_hits(
                 conn=conn,
                 tenant_id=tenant_id,
@@ -164,7 +164,9 @@ class PostgresKnowledgeStore(KnowledgeStoreInterface):
             )
             if not ranked_ids:
                 return []
-            nodes = await self._fetch_nodes(conn=conn, tenant_id=tenant_id, ids=ranked_ids)
+            nodes = await self._fetch_nodes(
+                conn=conn, tenant_id=tenant_id, ids=[rid for rid, _ in ranked_ids]
+            )
             node_map = {n.id: n for n in nodes}
             return [
                 SearchResult(
@@ -355,8 +357,8 @@ class PostgresKnowledgeStore(KnowledgeStoreInterface):
         user_id: str | None,
         scope: TaxonomyPath | None,
         source_types: List[str] | None,
-    ) -> tuple[list[sql.Composed], list]:
-        where: list[sql.Composed] = [sql.SQL("tenant_id = %s")]
+    ) -> tuple[list[sql.Composable], list]:
+        where: list[sql.Composable] = [sql.SQL("tenant_id = %s")]
         params: list = [tenant_id]
         if user_id:
             where.append(sql.SQL("(user_id = %s OR user_id IS NULL)"))

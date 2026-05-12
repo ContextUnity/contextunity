@@ -62,7 +62,7 @@ async def test_langchain_chat_start_records_prompt_version_metadata():
 
 @pytest.mark.asyncio
 async def test_invoke_model_passes_prompt_version_to_callbacks():
-    from contextunity.router.cortex.compiler.platform_tools.sql.helpers import invoke_model
+    from contextunity.router.cortex.compiler.platform_tools.helpers.sql import invoke_model
     from contextunity.router.modules.models.types import ModelResponse, ProviderInfo, UsageStats
 
     tracer = BrainAutoTracer()

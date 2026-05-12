@@ -6,12 +6,41 @@ All types are Pydantic for validation and runtime type safety.
 
 from __future__ import annotations
 
-from typing import Literal
+from enum import Enum
+from typing import Any, Literal
 
 from contextunity.core.exceptions import ContextUnityError
 from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.core.types import StructDataValue
+
+# ---- Model Type Discriminator ----
+
+
+class ModelType(str, Enum):
+    """Discriminator for model registry variants."""
+
+    LLM = "llm"  # Text generation (chat, completion, reasoning)
+    EMBEDDINGS = "embeddings"  # Vector embeddings
+    # Future: CLASSIFIER = "classifier", ASR = "asr", VISION = "vision"
+
+
+# ---- Response Format ----
+
+
+class ResponseFormat(str, Enum):
+    """Strict output contract for LLM nodes.
+
+    When ``json_object`` is requested but the model returns invalid JSON,
+    ``ModelResponseFormatError`` is raised.  If ``response_format`` is listed
+    in the active ``RetryPolicy.retry_on``, the same model is retried first.
+    After retry exhaustion the error propagates to ``FallbackModel`` which
+    tries the next candidate.
+    """
+
+    TEXT = "text"
+    JSON_OBJECT = "json_object"
+
 
 # ---- Part Types (Discriminated Union) ----
 
@@ -92,7 +121,7 @@ class ModelRequest(BaseModel):
     system: str | None = None
     metadata: dict[str, StructDataValue] = Field(default_factory=dict)
 
-    # Generation controls
+    # Generation controls (legacy — prefer provider_config)
     temperature: float | None = None
     max_output_tokens: int | None = None  # None = use model default
     timeout_sec: float | None = None
@@ -100,6 +129,11 @@ class ModelRequest(BaseModel):
 
     # Response format (for JSON mode)
     response_format: Literal["text", "json_object"] | None = None
+
+    # Provider-specific config passed through from manifest node config.
+    # Each provider validates this dict via its own Pydantic model
+    # (see modules/models/llm/types.py).
+    provider_config: dict[str, Any] = Field(default_factory=dict)
 
     def required_modalities(self) -> set[str]:
         """Extract the set of required modalities from parts."""
@@ -290,9 +324,30 @@ class ModelQuotaExhaustedError(ModelError):
     pass
 
 
+class ModelResponseFormatError(ModelError):
+    """Raised when the model returns a response that violates the requested format.
+
+    E.g. ``response_format=json_object`` was requested but the output is not valid JSON.
+    Extends ``ModelError`` so ``FallbackModel`` catches it and tries the next candidate.
+    """
+
+    pass
+
+
+class ModelBudgetExceededError(ModelError):
+    """Raised when cumulative cost exceeds the per-request ``budget_usd`` cap.
+
+    Non-retryable — immediately propagates to ``FallbackModel``.
+    """
+
+    pass
+
+
 # ---- Type Exports ----
 
 __all__ = [
+    "ModelType",
+    "ResponseFormat",
     "ModelPart",
     "TextPart",
     "ImagePart",
@@ -314,4 +369,6 @@ __all__ = [
     "ModelTimeoutError",
     "ModelRateLimitError",
     "ModelQuotaExhaustedError",
+    "ModelResponseFormatError",
+    "ModelBudgetExceededError",
 ]

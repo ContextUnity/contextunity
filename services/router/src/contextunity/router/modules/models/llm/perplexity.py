@@ -11,11 +11,10 @@ from typing import Any, AsyncIterator
 
 import httpx
 from contextunity.core import get_contextunit_logger
-from contextunity.core.tokens import ContextToken
 
-from contextunity.router.core import Config
+from contextunity.router.core import RouterConfig
 
-from ..base import BaseModel
+from ..base import BaseLLM as BaseModel
 from ..registry import model_registry
 from ..types import (
     FinalTextEvent,
@@ -25,8 +24,10 @@ from ..types import (
     ModelStreamEvent,
     ProviderInfo,
     TextDeltaEvent,
+    TextPart,
     UsageStats,
 )
+from .types import PerplexityProviderConfig
 
 logger = get_contextunit_logger(__name__)
 
@@ -46,7 +47,7 @@ class PerplexityLLM(BaseModel):
 
     def __init__(
         self,
-        config: Config,
+        config: RouterConfig,
         *,
         model_name: str | None = None,
         search_recency_filter: str | None = "day",
@@ -55,6 +56,7 @@ class PerplexityLLM(BaseModel):
     ) -> None:
         self._cfg = config
         self._model_name = (model_name or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+        self._model_key = f"perplexity/{self._model_name}"
         self._search_recency_filter = search_recency_filter
         self._return_citations = return_citations
         self._base_url = "https://api.perplexity.ai"
@@ -69,22 +71,20 @@ class PerplexityLLM(BaseModel):
     def capabilities(self) -> ModelCapabilities:
         return self._capabilities
 
-    async def generate(
-        self, request: ModelRequest, *, token: ContextToken | None = None
-    ) -> ModelResponse:
-        """Generate response with optional web search."""
-        _ = token
+    async def _generate(self, request: ModelRequest) -> ModelResponse:
 
+        pc = PerplexityProviderConfig(**request.provider_config)
         messages = self._build_messages(request)
 
         payload: dict[str, Any] = {
             "model": self._model_name,
             "messages": messages,
-            "temperature": request.temperature or 0.7,
+            "temperature": pc.temperature or 0.7,
         }
 
-        if request.max_output_tokens:
-            payload["max_tokens"] = request.max_output_tokens
+        _max = pc.get_max_tokens()
+        if _max:
+            payload["max_tokens"] = _max
 
         # Search-specific options - enable for all models (Perplexity has built-in search)
         if self._search_recency_filter:
@@ -127,23 +127,24 @@ class PerplexityLLM(BaseModel):
             ),
         )
 
-    async def stream(
-        self, request: ModelRequest, *, token: ContextToken | None = None
+    def _stream(
+        self,
+        request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-        """Stream response tokens."""
-        _ = token
 
+        pc = PerplexityProviderConfig(**request.provider_config)
         messages = self._build_messages(request)
 
         payload: dict[str, Any] = {
             "model": self._model_name,
             "messages": messages,
-            "temperature": request.temperature or 0.7,
+            "temperature": pc.temperature or 0.7,
             "stream": True,
         }
 
-        if request.max_output_tokens:
-            payload["max_tokens"] = request.max_output_tokens
+        _max = pc.get_max_tokens()
+        if _max:
+            payload["max_tokens"] = _max
 
         # Search-specific options - enable for all models
         if self._search_recency_filter:
@@ -151,38 +152,43 @@ class PerplexityLLM(BaseModel):
         if self._return_citations:
             payload["return_citations"] = self._return_citations
 
-        async with httpx.AsyncClient() as client:
-            async with client.stream(
-                "POST",
-                f"{self._base_url}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {self._cfg.perplexity.api_key}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-                timeout=request.timeout_sec or 60.0,
-            ) as response:
-                response.raise_for_status()
-                full = ""
+        async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            async with httpx.AsyncClient() as client:
+                async with client.stream(
+                    "POST",
+                    f"{self._base_url}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {self._cfg.perplexity.api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                    timeout=request.timeout_sec or 60.0,
+                ) as response:
+                    response.raise_for_status()
+                    full = ""
 
-                async for line in response.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
+                    async for line in response.aiter_lines():
+                        if not line.startswith("data: "):
+                            continue
 
-                    data_str = line[6:]
-                    if data_str == "[DONE]":
-                        break
+                        data_str = line[6:]
+                        if data_str == "[DONE]":
+                            break
 
-                    try:
-                        chunk = json.loads(data_str)
-                        delta = chunk.get("choices", [{}])[0].get("delta", {}).get("content", "")
-                        if delta:
-                            full += delta
-                            yield TextDeltaEvent(delta=delta)
-                    except json.JSONDecodeError:
-                        continue
+                        try:
+                            chunk = json.loads(data_str)
+                            delta = (
+                                chunk.get("choices", [{}])[0].get("delta", {}).get("content", "")
+                            )
+                            if delta:
+                                full += delta
+                                yield TextDeltaEvent(delta=delta)
+                        except json.JSONDecodeError:
+                            continue
 
-                yield FinalTextEvent(text=full)
+                    yield FinalTextEvent(text=full)
+
+        return _event_stream()
 
     def _build_messages(self, request: ModelRequest) -> list[dict[str, str]]:
         """Convert ModelRequest to Perplexity messages format."""
@@ -199,7 +205,7 @@ class PerplexityLLM(BaseModel):
         # Handle parts - only text supported
         user_content = ""
         for part in request.parts:
-            if hasattr(part, "text"):
+            if isinstance(part, TextPart):
                 user_content += part.text
 
         if user_content:

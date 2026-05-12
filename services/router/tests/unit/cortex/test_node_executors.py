@@ -19,6 +19,7 @@ def _make_state(**kwargs):
     state = {
         "tenant_id": "test_tenant",
         "messages": [],
+        "__token__": MagicMock(),
     }
     state.update(kwargs)
     return state
@@ -45,7 +46,9 @@ async def test_agent_node_executor_binds_allowed_tools():
     mock_bound = AsyncMock()
     mock_bound.ainvoke.return_value = mock_response
 
-    mock_model = MagicMock()
+    from langchain_core.language_models.chat_models import BaseChatModel
+
+    mock_model = MagicMock(spec=BaseChatModel)
     mock_model.bind_tools.return_value = mock_bound
 
     with (
@@ -124,7 +127,7 @@ async def test_federated_node_executor():
         mock_get_manager.return_value = mock_manager
 
         executor = make_federated_node(node_spec, {})
-        result = await executor(_make_state(some_query="find things"))
+        result = await executor(_make_state(some_query="find things"), {})
 
         assert "products" in result
         output = result["products"]
@@ -153,7 +156,7 @@ async def test_federated_node_timeout():
         executor = make_federated_node(node_spec, {})
 
         with pytest.raises(FederatedToolTimeout) as exc:
-            await executor(_make_state())
+            await executor(_make_state(), {})
 
         assert exc.value.details.get("node_name") == "slow_tool"
         assert exc.value.details.get("tool_binding") == "federated:slow_action"
@@ -176,7 +179,7 @@ async def test_platform_node_executor():
     # With lazy-init, brain_blackboard_write IS registered.
     # Without a token, the executor hits the scope check → SecurityError.
     with pytest.raises(SecurityError):
-        await executor(_make_state(classification="test payload"))
+        await executor(_make_state(classification="test payload"), {})
 
 
 @pytest.mark.asyncio
@@ -198,7 +201,7 @@ async def test_federated_node_non_timeout_error():
         executor = make_federated_node(node_spec, {})
 
         with pytest.raises(PlatformServiceError) as exc:
-            await executor(_make_state())
+            await executor(_make_state(), {})
 
         assert exc.value.details.get("node_name") == "broken_tool"
         # Must NOT be FederatedToolTimeout
@@ -245,7 +248,7 @@ async def test_platform_executor_emits_tool_result_ok_event():
         ),
     ):
         executor = make_platform_node(node_spec, {})
-        await executor(_make_state())
+        await executor(_make_state(), {})
 
     result_events = [e for e in dispatched_events if e[1].get("event", {}).type == "tool_result"]
     assert len(result_events) == 1, f"Expected 1 tool_result event, got {len(result_events)}"
@@ -295,7 +298,7 @@ async def test_platform_executor_tool_result_contains_runtime_metadata():
         ),
     ):
         executor = make_platform_node(node_spec, {})
-        await executor(_make_state())
+        await executor(_make_state(), {})
 
     result_events = [e for e in dispatched_events if e[1].get("event", {}).type == "tool_result"]
     assert len(result_events) == 1, f"Expected 1 tool_result event, got {len(result_events)}"
@@ -344,7 +347,7 @@ async def test_platform_executor_emits_tool_error_on_failure():
     ):
         executor = make_platform_node(node_spec, {})
         with pytest.raises(PlatformServiceError):
-            await executor(_make_state())
+            await executor(_make_state(), {})
 
     result_events = [e for e in dispatched_events if e[1].get("event", {}).type == "tool_result"]
     assert len(result_events) == 1, f"Expected 1 tool_result event, got {len(result_events)}"
@@ -355,8 +358,12 @@ async def test_platform_executor_emits_tool_error_on_failure():
 
 
 @pytest.mark.asyncio
-async def test_llm_executor_emits_llm_start_event():
-    """LLM executor must emit llm_start BrainEvent with model name before invocation."""
+async def test_llm_executor_invokes_model():
+    """LLM executor must invoke model.generate() with the correct request.
+
+    Note: llm_start/llm_end events are now emitted by BaseModel infrastructure,
+    not by the node executor. This test verifies the executor delegates correctly.
+    """
     node_spec = {
         "name": "classify",
         "type": "llm",
@@ -364,18 +371,12 @@ async def test_llm_executor_emits_llm_start_event():
         "config": {"state_output_key": "output"},
     }
 
-    dispatched_events = []
-
-    def capture_event(name, data):
-        dispatched_events.append((name, data))
-
     with (
         patch(
             "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
         ) as mock_get_registry,
         patch(
             "contextunity.router.cortex.compiler.node_executors.llm.dispatch_custom_event",
-            side_effect=capture_event,
         ),
     ):
         from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
@@ -390,17 +391,18 @@ async def test_llm_executor_emits_llm_start_event():
         mock_get_registry.return_value.create_llm.return_value = mock_model
 
         executor = make_llm_node(node_spec, {})
-        await executor(_make_state(messages=[{"role": "user", "content": "test"}]), {})
+        result = await executor(_make_state(messages=[{"role": "user", "content": "test"}]), {})
 
-    llm_start_events = [e for e in dispatched_events if e[1].get("event", {}).type == "llm_start"]
-    assert len(llm_start_events) == 1, f"Expected 1 llm_start event, got {len(llm_start_events)}"
-    assert llm_start_events[0][1]["event"].node == "classify"
-    assert llm_start_events[0][1]["event"].data.get("model") == "gpt-4o"
+    mock_model.generate.assert_called_once()
+    assert result["output"] == "classified"
 
 
 @pytest.mark.asyncio
-async def test_llm_executor_emits_llm_end_event():
-    """LLM executor must emit llm_end BrainEvent after successful invocation."""
+async def test_llm_executor_routes_output_to_state_key():
+    """LLM executor routes model output to the configured state_output_key.
+
+    Note: llm_end events are now emitted by BaseModel infrastructure.
+    """
     node_spec = {
         "name": "classify",
         "type": "llm",
@@ -408,18 +410,12 @@ async def test_llm_executor_emits_llm_end_event():
         "config": {"state_output_key": "output"},
     }
 
-    dispatched_events = []
-
-    def capture_event(name, data):
-        dispatched_events.append((name, data))
-
     with (
         patch(
             "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
         ) as mock_get_registry,
         patch(
             "contextunity.router.cortex.compiler.node_executors.llm.dispatch_custom_event",
-            side_effect=capture_event,
         ),
     ):
         from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
@@ -434,10 +430,9 @@ async def test_llm_executor_emits_llm_end_event():
         mock_get_registry.return_value.create_llm.return_value = mock_model
 
         executor = make_llm_node(node_spec, {})
-        await executor(_make_state(messages=[{"role": "user", "content": "test"}]), {})
+        result = await executor(_make_state(messages=[{"role": "user", "content": "test"}]), {})
 
-    llm_end_events = [e for e in dispatched_events if e[1].get("event", {}).type == "llm_end"]
-    assert len(llm_end_events) == 1, f"Expected 1 llm_end event, got {len(llm_end_events)}"
+    assert result["output"] == "result"
 
 
 @pytest.mark.asyncio

@@ -18,10 +18,10 @@ from pydantic import BaseModel
 
 from contextunity.router.core import get_core_config
 from contextunity.router.core.memory import MemoryManager
-from contextunity.router.cortex import AgentState
-from contextunity.router.cortex.compiler.platform_tools._base import (
+from contextunity.router.cortex.compiler.platform_tools.helpers.base import (
     resolve_tenant_from_state,
 )
+from contextunity.router.cortex.types import GraphState, StateUpdate
 
 
 class ReflectConfig(BaseModel, frozen=True):
@@ -35,7 +35,7 @@ class ReflectConfig(BaseModel, frozen=True):
 logger = get_contextunit_logger(__name__)
 
 
-def _extract_tool_calls(state: AgentState) -> list[dict[str, Any]]:
+def _extract_tool_calls(state: GraphState) -> list[dict[str, Any]]:
     """Extract tool call records from message history."""
     calls = []
     for msg in state.get("messages", []):
@@ -57,7 +57,7 @@ def _extract_tool_calls(state: AgentState) -> list[dict[str, Any]]:
     return calls
 
 
-def _estimate_token_usage(state: AgentState) -> dict[str, Any]:
+def _estimate_token_usage(state: GraphState) -> dict[str, Any]:
     """Estimate token usage from message metadata (best effort)."""
     usage: dict[str, int] = {"input_tokens": 0, "output_tokens": 0}
     for msg in state.get("messages", []):
@@ -74,7 +74,7 @@ def _estimate_token_usage(state: AgentState) -> dict[str, Any]:
     return usage
 
 
-async def reflect_interaction(state: AgentState) -> dict:
+async def reflect_interaction(state: GraphState) -> StateUpdate:
     """Analyze finished interaction: persist episode, extract facts, log trace.
 
     This is the END node of the graph — it produces no new messages.
@@ -164,7 +164,7 @@ async def reflect_interaction(state: AgentState) -> dict:
                 "platform": platform,
                 "user_query": last_user_msg[:200] if last_user_msg else "",
                 "message_count": len(state.get("messages", [])),
-                "security_flags": list(state.get("security_flags", [])),
+                "security_flags": list(state.get("dynamic", {}).get("security_flags", [])),
             },
         )
         logger.info("Logged trace for session %s", session_id)

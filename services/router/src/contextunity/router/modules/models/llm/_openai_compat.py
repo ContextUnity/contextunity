@@ -167,20 +167,22 @@ async def generate_asr_openai_compat(
         ValueError: If no AudioPart found or AudioPart has no data.
         ImportError: If httpx is not installed.
     """
+    from contextunity.core.exceptions import ConfigurationError, ModelError
+
     from ..types import AudioPart, ModelResponse, ProviderInfo
 
     audio_parts = [p for p in request.parts if isinstance(p, AudioPart)]
     if not audio_parts:
-        raise ValueError("ASR requires at least one AudioPart")
+        raise ModelError("ASR requires at least one AudioPart")
 
     part = audio_parts[0]
     if not (part.uri or part.data_b64):
-        raise ValueError("AudioPart requires either uri or data_b64")
+        raise ModelError("AudioPart requires either uri or data_b64")
 
     try:
         import httpx
     except ImportError as e:
-        raise ImportError("ASR requires `httpx`") from e
+        raise ConfigurationError("ASR requires `httpx`") from e
 
     url = f"{base_url.rstrip('/')}/audio/transcriptions"
     headers = {}

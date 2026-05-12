@@ -8,7 +8,7 @@ from typing import Any, Dict, Optional
 from contextunity.core import get_contextunit_logger
 from contextunity.core.sdk import BrainClient
 
-from .config import Config
+from .config import RouterConfig
 
 logger = get_contextunit_logger(__name__)
 
@@ -19,7 +19,7 @@ class MemoryManager:
     Builds context blocks for LLM nodes using real Brain data.
     """
 
-    def __init__(self, config: Config):
+    def __init__(self, config: RouterConfig):
         self.config = config
 
         from contextunity.router.core.brain_token import get_brain_service_token

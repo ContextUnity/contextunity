@@ -51,21 +51,20 @@ def test_detect_intent_parses_llm_payload(monkeypatch) -> None:
         lambda *_a, **_kw: _StubLLM(payload),
     )
 
-    from contextunity.router.cortex.core_state import AgentState
-
-    state: AgentState = {
+    state: dict = {
         "messages": [HumanMessage(content="What is the mastermind principle?")],
         "user_query": "",
     }
     import asyncio
 
     out = asyncio.run(detect_intent(state))
+    dynamic = out["dynamic"]
 
-    assert out["intent"] == "rag"
-    assert out["intent_text"] == "What is the mastermind principle?"
-    assert out["should_retrieve"] is True
-    assert out["retrieval_queries"]
-    assert "taxonomy_concepts" in out
+    assert dynamic["intent"] == "rag"
+    assert dynamic["intent_text"] == "What is the mastermind principle?"
+    assert dynamic["should_retrieve"] is True
+    assert dynamic["retrieval_queries"]
+    assert "taxonomy_concepts" in dynamic
 
 
 def test_detect_intent_handles_json_fenced_output(monkeypatch) -> None:
@@ -97,13 +96,11 @@ def test_detect_intent_handles_json_fenced_output(monkeypatch) -> None:
         lambda *_a, **_kw: _FencedLLM(),
     )
 
-    from contextunity.router.cortex.core_state import AgentState
-
-    state: AgentState = {"messages": [HumanMessage(content="Who are you?")]}
+    state: dict = {"messages": [HumanMessage(content="Who are you?")]}
     import asyncio
 
     out = asyncio.run(detect_intent(state))
-    assert out["intent"] == "identity"
+    assert out["dynamic"]["intent"] == "identity"
 
 
 def test_detect_intent_routes_to_sql_analytics(monkeypatch) -> None:
@@ -135,10 +132,7 @@ def test_detect_intent_routes_to_sql_analytics(monkeypatch) -> None:
         lambda *_a, **_kw: _SqlLLM(),
     )
 
-    from contextunity.router.cortex.core_state import AgentState
-
-    # Inject data_sources via config simulating retrieval_augmented schema
-    state: AgentState = {
+    state: dict = {
         "messages": [HumanMessage(content="how many patients were admitted last week in SQL?")],
         "config": {
             "data_sources": [
@@ -150,5 +144,5 @@ def test_detect_intent_routes_to_sql_analytics(monkeypatch) -> None:
     import asyncio
 
     out = asyncio.run(detect_intent(state))
-    assert out["intent"] == "sql"
-    assert out["intent_route"] == "sql_analytics"
+    assert out["dynamic"]["intent"] == "sql"
+    assert out["dynamic"]["intent_route"] == "sql_analytics"

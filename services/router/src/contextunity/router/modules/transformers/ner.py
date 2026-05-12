@@ -12,12 +12,12 @@ from __future__ import annotations
 
 import importlib
 import json
-from typing import NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from contextunity.core import ContextUnit, get_contextunit_logger
 from pydantic import BaseModel, ConfigDict
 
-from contextunity.router.core import Config
+from contextunity.router.core import RouterConfig
 from contextunity.router.core.registry import register_transformer
 from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.models.types import ModelRequest, TextPart
@@ -94,7 +94,7 @@ class NERConfig(BaseModel):
     model: str = ""
     entity_types: list[str] | None = None
     min_confidence: float = 0.5
-    core_cfg: Config | None = None
+    core_cfg: RouterConfig | None = None
 
 
 @register_transformer("ner")
@@ -116,9 +116,8 @@ class NERTransformer(Transformer):
     def __init__(self) -> None:
         super().__init__()
         self.config = NERConfig()
-        # External models/pipelines are intentionally typed as object (SDK-owned types).
-        self._spacy_model: object | None = None
-        self._transformers_pipeline: object | None = None
+        self._spacy_model: Any = None
+        self._transformers_pipeline: Any = None
 
     @property
     def mode(self) -> str:
@@ -140,11 +139,11 @@ class NERTransformer(Transformer):
         return self.config.min_confidence
 
     @property
-    def _core_cfg(self) -> Config | None:
+    def _core_cfg(self) -> RouterConfig | None:
         return self.config.core_cfg
 
     @_core_cfg.setter
-    def _core_cfg(self, value: Config | None) -> None:
+    def _core_cfg(self, value: RouterConfig | None) -> None:
         self.config.core_cfg = value
 
     def configure(self, params: dict[str, object] | None) -> None:
@@ -154,7 +153,7 @@ class NERTransformer(Transformer):
             # Pydantic handles type coercion safely
             self.config = NERConfig.model_validate(params)
 
-    def _load_spacy_model(self) -> object:
+    def _load_spacy_model(self) -> Any:
         """Lazy-load spaCy model."""
         if self._spacy_model is None:
             try:
@@ -178,7 +177,7 @@ class NERTransformer(Transformer):
                 raise
         return self._spacy_model
 
-    def _load_transformers_pipeline(self) -> object:
+    def _load_transformers_pipeline(self) -> Any:
         """Lazy-load transformers pipeline."""
         if self._transformers_pipeline is None:
             try:
@@ -231,7 +230,7 @@ class NERTransformer(Transformer):
         """Extract entities using transformers library."""
         try:
             pipe = self._load_transformers_pipeline()
-            results = pipe(text)  # type: ignore[operator]
+            results = pipe(text)
 
             entities: list[NEREntity] = []
             for item in results:
@@ -268,6 +267,10 @@ class NERTransformer(Transformer):
 
             self._core_cfg = get_core_config()
 
+        cfg = self._core_cfg
+        if not cfg:
+            raise RuntimeError("Failed to obtain core config.")
+
         # Truncate very long text
         if len(text) > 8000:
             text = text[:8000] + "\n\n[...truncated...]"
@@ -284,12 +287,12 @@ Text:
 Return only valid JSON array, no markdown formatting."""
 
         try:
-            model_key = self.model or self._core_cfg.models.default_llm
+            model_key = self.model or cfg.models.default_llm
             llm = model_registry.get_llm_with_fallback(
                 key=model_key,
                 fallback_keys=[],
                 strategy="fallback",
-                config=self._core_cfg,
+                config=cfg,
             )
 
             request = ModelRequest(

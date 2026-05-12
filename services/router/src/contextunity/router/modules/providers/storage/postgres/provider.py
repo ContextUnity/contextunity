@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextunity.core import ContextToken, ContextUnit
+from contextunity.core import ContextUnit
 
 from contextunity.router.core import get_core_config
 from contextunity.router.core.interfaces import BaseProvider, IRead, IWrite
@@ -63,7 +63,6 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         *,
         limit: int = 5,
         filters: dict[str, Any] | None = None,
-        token: ContextToken,
     ) -> list[ContextUnit]:
         cfg = get_core_config()
         rag_cfg = get_rag_retrieval_settings()
@@ -81,7 +80,7 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
 
         embeddings_key = rag_cfg.embeddings_model or cfg.models.default_embeddings
         embedder = model_registry.get_embeddings(embeddings_key, config=cfg)
-        query_vec = await embedder.embed_query(query, token=token)
+        query_vec = await embedder.embed_query(query)
 
         candidate_k = max(rag_cfg.candidate_k, int(limit))
         results = await self._store.hybrid_search(
@@ -108,7 +107,7 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
             units.append(unit)
         return units
 
-    async def write(self, data: ContextUnit, *, token: ContextToken) -> None:
+    async def write(self, data: ContextUnit) -> None:
         payload = data.payload or {}
         content = payload.get("content")
 
@@ -147,15 +146,15 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         )
         await self._store.upsert_graph([node], [], tenant_id=str(tenant_id), user_id=user_id)
 
-    async def sink(self, unit: ContextUnit, *, token: ContextToken) -> Any:
-        await self.write(unit, token=token)
+    async def sink(self, unit: ContextUnit) -> None:
+        await self.write(unit)
         return None
 
     def _to_retrieved_doc(self, node: GraphNode, *, score: float) -> RetrievedDoc:
         metadata = coerce_struct_data(node.metadata or {})
         if not isinstance(metadata, dict):
             metadata = {}
-        doc_data = {
+        doc_data: dict[str, Any] = {
             "source_type": node.source_type or "unknown",
             "content": node.content,
             "title": node.title,

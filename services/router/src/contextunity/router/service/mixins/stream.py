@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import secrets
+import threading
 
 import grpc
 from contextunity.core import ContextUnit, contextunit_pb2, get_contextunit_logger
@@ -18,6 +19,9 @@ logger = get_contextunit_logger(__name__)
 
 class StreamMixin:
     """Mixin providing ToolExecutorStream bidi RPC handler."""
+
+    _stream_secrets: dict[str, str]
+    _stream_secrets_lock: threading.Lock
 
     async def ToolExecutorStream(self, request_iterator, context):
         """Handle bidirectional stream for project-side tool execution.

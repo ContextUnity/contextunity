@@ -18,15 +18,22 @@ from contextunity.core.exceptions import GraphBuilderError
 from langgraph.graph import END, START, StateGraph
 
 from contextunity.router.cortex.compiler.node_factory import add_compiled_node
-from contextunity.router.cortex.compiler.state import CustomGraphState, create_condition
+from contextunity.router.cortex.compiler.state import create_condition
 from contextunity.router.cortex.compiler.topology import (
     analyze_topology,
     auto_complete_entry_exit_edges,
+)
+from contextunity.router.cortex.compiler.types import (
+    CompilerEdgeSpec,
+    CompilerNodeSpec,
+    NodeConfig,
+    ProjectManifest,
 )
 from contextunity.router.cortex.compiler.validation import (
     MAX_NODES_DEFAULT,
     validate_manifest_security,
 )
+from contextunity.router.cortex.types import CortexGraph, GraphState
 
 logger = get_contextunit_logger(__name__)
 
@@ -35,13 +42,13 @@ _validate_manifest_security = validate_manifest_security
 
 
 def build_local_graph(
-    nodes: list[dict],
-    edges: list[dict],
-    config: dict,
+    nodes: list[CompilerNodeSpec],
+    edges: list[CompilerEdgeSpec],
+    config: ProjectManifest,
     *,
     max_nodes: int = MAX_NODES_DEFAULT,
-    router_defaults: dict | None = None,
-) -> object:
+    router_defaults: NodeConfig | None = None,
+) -> StateGraph:
     """Build LangGraph from manifest nodes and edges.
 
     Security by Construction:
@@ -81,16 +88,20 @@ def build_local_graph(
     # nodes, edges = inject_trace_node(nodes, edges, config)
 
     logger.debug("🔧 Compiling Dynamic Local Graph (%d nodes)...", len(nodes))
-    graph = StateGraph(CustomGraphState)
+    graph = CortexGraph(GraphState)
 
     entry_nodes, json_required_nodes = analyze_topology(edges)
+
+    from contextunity.router.cortex.types import ProjectManifest
+
+    manifest = ProjectManifest(**config) if isinstance(config, dict) else config
 
     # 1. Add Nodes — every node gets make_secure_node() unconditionally
     for node_spec in nodes:
         add_compiled_node(
             graph,
             node_spec,
-            config=config,
+            manifest=manifest,
             router_defaults=router_defaults,
             entry_nodes=entry_nodes,
             json_required_nodes=json_required_nodes,
@@ -98,10 +109,13 @@ def build_local_graph(
 
     # 2. Add Edges
     for edge in edges:
-        from_node = edge.get("from")
-        to_node = edge.get("to")
+        from_node = edge.get("from_node")
+        to_node = edge.get("to_node")
         cond_key = edge.get("condition_key")
         cond_map = edge.get("condition_map")
+
+        if not from_node:
+            raise GraphBuilderError(message="Edge missing 'from_node' field.")
 
         if from_node == "__start__":
             from_node = START
@@ -129,21 +143,21 @@ def build_local_graph(
             graph.add_edge(from_node, to_node)
         else:
             raise GraphBuilderError(
-                message=f"Edge from '{from_node}' missing both 'to' and 'condition_key'."
+                message=f"Edge from '{from_node}' missing both 'to_node' and 'condition_key'."
             )
 
-    return graph.compile()
+    return graph
 
 
 def build_from_template(
     template_name: str,
-    overrides: dict | None = None,
-    config: dict | None = None,
+    overrides: dict[str, NodeConfig] | None = None,
+    config: ProjectManifest | None = None,
     *,
     max_nodes: int = MAX_NODES_DEFAULT,
-    router_defaults: dict | None = None,
-) -> object:
-    """Build a compiled graph from a named template with optional overrides.
+    router_defaults: NodeConfig | None = None,
+) -> StateGraph:
+    """Build an uncompiled graph from a named template with optional overrides.
 
     Template expansion pipeline:
         load_template(name) → merge_overrides(tpl, overrides) → extract
@@ -197,30 +211,12 @@ def build_from_template(
     if overrides:
         template = merge_overrides(template, overrides)
 
-    # Convert Pydantic models → dicts for build_local_graph
-    nodes: list[dict] = []
-    for node in template.nodes:
-        node_dict = node.model_dump(exclude_none=True)
-        # Remove empty config dicts (they'd override defaults otherwise)
-        if not node_dict.get("config"):
-            node_dict.pop("config", None)
-        nodes.append(node_dict)
-
-    edges: list[dict] = []
-    for edge in template.edges:
-        edge_dict: dict = {}
-        # Convert from_node/to_node back to from/to for build_local_graph
-        edge_dict["from"] = edge.from_node
-        if edge.to_node is not None:
-            edge_dict["to"] = edge.to_node
-        if edge.condition_key is not None:
-            edge_dict["condition_key"] = edge.condition_key
-        if edge.condition_map is not None:
-            edge_dict["condition_map"] = edge.condition_map
-        edges.append(edge_dict)
+    # Convert Pydantic models → TypedDicts for build_local_graph
+    nodes: list[CompilerNodeSpec] = [node.to_spec() for node in template.nodes]
+    edges: list[CompilerEdgeSpec] = [edge.to_spec() for edge in template.edges]
 
     # Merge template defaults into config
-    merged_config = dict(config or {})
+    merged_config: ProjectManifest = {**config} if config else {}
     if template.defaults.model:
         merged_config.setdefault("model", template.defaults.model)
     if template.defaults.model_secret_ref:

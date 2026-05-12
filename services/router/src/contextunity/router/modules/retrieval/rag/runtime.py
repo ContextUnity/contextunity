@@ -20,7 +20,7 @@ _runtime_settings: ContextVar[RuntimeRagSettings | None] = ContextVar(
 @contextmanager
 def use_runtime_settings(settings: RuntimeRagSettings | None) -> Iterator[None]:
     """Apply per-request RAG runtime settings (thread/task-local via contextvars)."""
-    token = _runtime_settings.set(dict(settings) if isinstance(settings, dict) else None)
+    token = _runtime_settings.set(settings)
     try:
         yield
     finally:

@@ -17,13 +17,14 @@ Tracing sources (provider-agnostic):
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
+from uuid import UUID
 
 from contextunity.core import get_contextunit_logger
 from langchain_core.callbacks import AsyncCallbackHandler
 
-from contextunity.router.modules.observability._brain_event_handlers import BrainEventMixin
-from contextunity.router.modules.observability._langchain_handlers import LangchainCallbackMixin
+from contextunity.router.modules.observability.brain_event_handlers import BrainEventMixin
+from contextunity.router.modules.observability.langchain_handlers import LangchainCallbackMixin
 from contextunity.router.modules.tools.schemas import ToolCallSummary, TraceStep
 
 logger = get_contextunit_logger(__name__)
@@ -33,10 +34,10 @@ class BrainAutoTracer(LangchainCallbackMixin, BrainEventMixin, AsyncCallbackHand
     """Automatically records all Langchain/LangGraph execution steps into a hierarchical
     tree structure that maps perfectly to contextunity.view's Graph Journey."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
-        self.root_spans = []  # Top-level spans (usually the outer graph)
-        self._spans = {}  # Map run_id -> span dictionary
+        self.root_spans: list[dict[str, Any]] = []  # Top-level spans (usually the outer graph)
+        self._spans: dict[str, dict[str, Any]] = {}  # Map run_id -> span dictionary
         # Track cumulative _token_usage from graph state to compute per-node deltas.
         # acc_tokens() accumulates across nodes, so each node's output has the
         # running total — we need the DELTA for per-node display.
@@ -47,7 +48,7 @@ class BrainAutoTracer(LangchainCallbackMixin, BrainEventMixin, AsyncCallbackHand
 
     def get_nested_steps(self) -> list[TraceStep]:
         """Return the fully built hierarchical steps tree."""
-        return self.root_spans
+        return cast(list[TraceStep], self.root_spans)
 
     def get_tool_calls_summary(self) -> list[ToolCallSummary]:
         """Return a flat list of executed tools for high-level summary."""
@@ -88,12 +89,13 @@ class BrainAutoTracer(LangchainCallbackMixin, BrainEventMixin, AsyncCallbackHand
             "total_cost": round(total_cost, 8),
         }
 
-    def _get_active_parent_list(self, parent_run_id: str | None) -> list:
-        if not parent_run_id or parent_run_id not in self._spans:
+    def _get_active_parent_list(self, parent_run_id: UUID | None) -> list[dict[str, Any]]:
+        parent_key = str(parent_run_id) if parent_run_id is not None else ""
+        if not parent_key or parent_key not in self._spans:
             return self.root_spans
-        return self._spans[parent_run_id].setdefault("children", [])
+        return self._spans[parent_key].setdefault("children", [])
 
-    def _find_span_by_node(self, node_name: str) -> dict | None:
+    def _find_span_by_node(self, node_name: str) -> dict[str, Any] | None:
         """Find an active group span by its node name.
 
         Used by on_custom_event to map BrainEvent.node back to the
@@ -107,35 +109,56 @@ class BrainAutoTracer(LangchainCallbackMixin, BrainEventMixin, AsyncCallbackHand
     # ── Error handlers ──────────────────────────────────────────────
 
     async def on_tool_error(
-        self, error: Exception, *, run_id: str, parent_run_id: str | None = None, **kwargs: Any
+        self,
+        error: BaseException,
+        *,
+        run_id: UUID,
+        parent_run_id: UUID | None = None,
+        **kwargs: Any,
     ) -> None:
-        span = self._spans.get(run_id)
+        run_key = str(run_id)
+        parent_key = str(parent_run_id) if parent_run_id is not None else ""
+        span = self._spans.get(run_key)
         if span:
             span["status"] = "error"
             span["result_json"] = str(error)
             span["has_result"] = True
-            parent = self._spans.get(parent_run_id)
+            parent = self._spans.get(parent_key)
             if parent and not parent.get("ignore"):
                 parent["status"] = "error"
 
     async def on_chain_error(
-        self, error: Exception, *, run_id: str, parent_run_id: str | None = None, **kwargs: Any
+        self,
+        error: BaseException,
+        *,
+        run_id: UUID,
+        parent_run_id: UUID | None = None,
+        **kwargs: Any,
     ) -> None:
-        span = self._spans.get(run_id)
+        run_key = str(run_id)
+        parent_key = str(parent_run_id) if parent_run_id is not None else ""
+        span = self._spans.get(run_key)
         if span and not span.get("ignore"):
             span["status"] = "error"
-            parent = self._spans.get(parent_run_id)
+            parent = self._spans.get(parent_key)
             if parent and not parent.get("ignore"):
                 parent["status"] = "error"
 
     async def on_chat_model_error(
-        self, error: Exception, *, run_id: str, parent_run_id: str | None = None, **kwargs: Any
+        self,
+        error: BaseException,
+        *,
+        run_id: UUID,
+        parent_run_id: UUID | None = None,
+        **kwargs: Any,
     ) -> None:
-        span = self._spans.get(run_id)
+        run_key = str(run_id)
+        parent_key = str(parent_run_id) if parent_run_id is not None else ""
+        span = self._spans.get(run_key)
         if span:
             span["status"] = "error"
             span["result_json"] = str(error)
             span["has_result"] = True
-            parent = self._spans.get(parent_run_id)
+            parent = self._spans.get(parent_key)
             if parent and not parent.get("ignore"):
                 parent["status"] = "error"

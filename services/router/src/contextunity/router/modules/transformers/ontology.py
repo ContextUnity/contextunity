@@ -6,10 +6,10 @@ import json
 from pathlib import Path
 from typing import Any
 
+from contextunity.brain.ingestion.rag.config import get_assets_paths, load_config
+from contextunity.brain.ingestion.rag.graph.builder import ALLOWED_RELATION_LABELS
+from contextunity.brain.ingestion.rag.settings import RagIngestionConfig
 from contextunity.core import get_contextunit_logger
-from contextunity.router.modules.ingestion.rag.config import get_assets_paths, load_config
-from contextunity.router.modules.ingestion.rag.graph.builder import ALLOWED_RELATION_LABELS
-from contextunity.router.modules.ingestion.rag.settings import RagIngestionConfig
 
 from contextunity.router.core import BaseTransformer, ContextUnit
 
