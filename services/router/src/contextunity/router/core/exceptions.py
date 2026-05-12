@@ -5,7 +5,8 @@ error handlers live in contextunity.core.exceptions — import them directly fro
 
 Usage:
     from contextunity.router.core.exceptions import ContextrouterError
-    from contextunity.core.exceptions import ModelError, grpc_error_handler
+from contextunity.core.exceptions import ModelError
+from contextunity.core.grpc_errors import grpc_error_handler
 """
 
 from __future__ import annotations

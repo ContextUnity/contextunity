@@ -27,13 +27,13 @@ async def test_synthesizer_merges_multiple_results():
     }
 
     mock_llm = AsyncMock()
-    mock_llm.ainvoke.return_value = type("MockResp", (), {"content": "Merged AB!"})()
+    mock_llm.generate.return_value = type("MockResp", (), {"text": "Merged AB!", "usage": None})()
 
     with patch(
         "contextunity.router.modules.models.model_registry.create_llm", return_value=mock_llm
     ):
         result = await synthesize_results(state)
 
-    mock_llm.ainvoke.assert_called_once()
+    mock_llm.generate.assert_called_once()
     assert "synthesized_output" in result["intermediate_results"]
     assert result["intermediate_results"]["synthesized_output"] == "Merged AB!"

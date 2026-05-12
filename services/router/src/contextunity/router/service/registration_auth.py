@@ -35,8 +35,8 @@ async def build_registration_verifier(
     caller_project_id, key_version = kid.split(":", 1)
     if caller_project_id != project_id:
         raise SecurityError(
-            f"Registration token project mismatch: token project '{caller_project_id}' "
-            f"cannot register project '{project_id}'"
+            f"Registration token project mismatch: "
+            f"token='{caller_project_id}', target='{project_id}'"
         )
 
     from contextunity.core.discovery import get_project_key
@@ -52,7 +52,7 @@ async def build_registration_verifier(
             shield_url = _get_shield_url()
             if not shield_url:
                 raise SecurityError(
-                    f"No public key cached for project '{project_id}' and Shield is not configured"
+                    f"No public key for project '{project_id}' and Shield is not configured."
                 )
 
             from contextunity.core.token_utils import fetch_project_public_key_async
@@ -71,7 +71,7 @@ async def build_registration_verifier(
         try:
             from contextunity.core.ed25519 import Ed25519Backend
         except ImportError as exc:
-            raise SecurityError("contextunity.core.ed25519 failed to import") from exc
+            raise SecurityError("Ed25519 backend unavailable — missing dependency.") from exc
 
         return Ed25519Backend(public_key_b64=public_key_b64, kid=kid)
 
@@ -89,8 +89,8 @@ async def build_registration_verifier(
         return HmacBackend(project_id, env_secret)
 
     raise SecurityError(
-        f"No HMAC secret available for project '{project_id}'. "
-        f"Set CU_PROJECT_SECRET env var or use Shield mode (Ed25519)."
+        f"No signing secret available for project '{project_id}'. "
+        "Configure CU_PROJECT_SECRET or use Shield (Ed25519)."
     )
 
 
@@ -115,6 +115,6 @@ async def get_verified_registration_auth_context(
     if token is None:
         raise SecurityError("Registration token cryptographic verification failed")
     if token.is_expired():
-        raise SecurityError(f"Registration token expired for project '{project_id}'")
+        raise SecurityError(f"Registration token expired for project '{project_id}'.")
 
     return VerifiedAuthContext.from_token(token, token_str, project_id=project_id)

@@ -21,7 +21,7 @@ class Transformer(BaseTransformer):
         return unit
 
     @abstractmethod
-    async def transform(self, envelope: ContextUnit) -> ContextUnit: ...
+    async def transform(self, unit: ContextUnit) -> ContextUnit: ...
 
 
 __all__ = ["Transformer"]

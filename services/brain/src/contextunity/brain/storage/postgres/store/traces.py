@@ -7,12 +7,13 @@ from typing import Any, List
 
 from contextunity.core.logging import get_contextunit_logger
 
+from .base import PostgresStoreBase
 from .helpers import Json, execute, fetch_all
 
 logger = get_contextunit_logger(__name__)
 
 
-class TracesMixin:
+class TracesMixin(PostgresStoreBase):
     """Mixin for agent trace persistence and retrieval."""
 
     async def log_trace(

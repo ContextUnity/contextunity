@@ -15,9 +15,10 @@ from typing import Any, Awaitable, Callable
 from contextunity.core import get_contextunit_logger
 from contextunity.zero.anonymizer import AnonymizationResult, Anonymizer
 from contextunity.zero.config import ZeroConfig, get_config
-from contextunity.zero.masking import MappingStore, MaskingConfig
+from contextunity.zero.masking import MappingStore
+from contextunity.zero.masking.config import MaskingConfig
 from contextunity.zero.persona import Persona, PersonaEngine
-from contextunity.zero.schemas import ZeroStats
+from contextunity.zero.schemas import MiddlewareStats
 
 logger = get_contextunit_logger(__name__)
 
@@ -61,7 +62,7 @@ class PrivacyMiddleware:
 
         # Wrap an LLM call
         response, ctx = await middleware.process(
-            prompt="Доктор Іваненко призначив лікування",
+            prompt="Dr. Johnson prescribed treatment for patient Smith",
             llm_call=my_llm_function,
         )
         # response has PII restored, ctx has audit metadata
@@ -90,15 +91,19 @@ class PrivacyMiddleware:
         """Create middleware from configuration.
 
         Args:
-            masking_config: PII masking rules. If None, uses empty config.
+            masking_config: PII masking rules. Defaults to DEFAULT_MASKING_CONFIG.
             config: ZeroConfig. If None, loads from environment.
         """
         import uuid
 
+        if masking_config is None:
+            from contextunity.zero.masking import DEFAULT_MASKING_CONFIG
+
+            masking_config = DEFAULT_MASKING_CONFIG
+
         cfg = config or get_config()
         store = MappingStore(session_id=str(uuid.uuid4()))
-        mc = masking_config or MaskingConfig()
-        anonymizer = Anonymizer(store=store, config=mc)
+        anonymizer = Anonymizer(store=store, config=masking_config)
         return cls(anonymizer=anonymizer, config=cfg)
 
     async def process(
@@ -180,8 +185,8 @@ class PrivacyMiddleware:
         """Deanonymize text (sync convenience method)."""
         return self._anonymizer.deanonymize(text)
 
-    def get_stats(self) -> ZeroStats:
-        """Get combined stats."""
+    def get_stats(self) -> MiddlewareStats:
+        """Get combined middleware stats."""
         return {
             "anonymizer": self._anonymizer.get_stats(),
             "config_enabled": self._config.zero_enabled,

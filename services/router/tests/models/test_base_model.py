@@ -2,7 +2,7 @@
 
 import asyncio
 
-from contextunity.router.modules.models.base import BaseModel
+from contextunity.router.modules.models.base import BaseLLM
 from contextunity.router.modules.models.types import (
     AudioPart,
     FinalTextEvent,
@@ -17,12 +17,13 @@ from contextunity.router.modules.models.types import (
 )
 
 
-class MockModel(BaseModel):
+class MockModel(BaseLLM):
     """Mock model implementation for testing."""
 
     def __init__(
         self, supports_text: bool = True, supports_image: bool = False, supports_audio: bool = False
     ):
+        super().__init__(provider="mock", model_name="mock-model")
         self._capabilities = ModelCapabilities(
             supports_text=supports_text,
             supports_image=supports_image,
@@ -31,11 +32,7 @@ class MockModel(BaseModel):
         self.generate_call_count = 0
         self.stream_call_count = 0
 
-    @property
-    def capabilities(self) -> ModelCapabilities:
-        return self._capabilities
-
-    async def generate(self, request: ModelRequest, *, token=None) -> ModelResponse:
+    async def _generate(self, request: ModelRequest) -> ModelResponse:
         self.generate_call_count += 1
         return ModelResponse(
             text="mock response",
@@ -44,7 +41,7 @@ class MockModel(BaseModel):
             ),
         )
 
-    async def stream(self, request: ModelRequest, *, token=None):
+    async def _stream(self, request: ModelRequest):
         self.stream_call_count += 1
         yield TextDeltaEvent(delta="mock")
         yield FinalTextEvent(text="mock")

@@ -28,6 +28,10 @@ class UploadProvider(ABC):
     - AWS: S3 + OpenSearch/Kendra (future)
     """
 
+    def __init__(self, config: dict[str, Any]) -> None:
+        """Initialize provider with platform-specific configuration."""
+        self._config = config
+
     @property
     @abstractmethod
     def name(self) -> str:

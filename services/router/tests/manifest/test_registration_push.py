@@ -44,8 +44,8 @@ def test_bundle() -> dict:
                     {"name": "process", "type": "llm", "model": "openai/gpt-5-mini"},
                 ],
                 "edges": [
-                    {"from": "__start__", "to": "process"},
-                    {"from": "process", "to": "__end__"},
+                    {"from_node": "__start__", "to_node": "process"},
+                    {"from_node": "process", "to_node": "__end__"},
                 ],
             }
         },

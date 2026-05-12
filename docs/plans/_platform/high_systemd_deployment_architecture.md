@@ -93,7 +93,7 @@ Secret-like keys are automatically stripped from loaded files. Each service has 
 - `models.py` — `SharedSecurityConfig`, `SharedConfig`, `ServiceConfig` (Pydantic)
 - `env.py` — `get_env`, `get_bool_env`, `set_env_default`, `_read_credential`
 - `loader.py` — `_read_service_file`, `_load_config_file` (YAML + TOML discovery)
-- `factory.py` — `load_shared_config_from_env`, `load_service_config`, `get_core_config`
+- `factory.py` — `get_core_config`, `load_service_config`, `ServiceConfigRegistry`
 
 All services inherit `ServiceConfig` and use `load_service_config()` factory. 48 tests.
 

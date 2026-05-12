@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from contextunity.core.logging import get_contextunit_logger
 
 if TYPE_CHECKING:
-    from contextunity.core.security.protocols import AuthBackend
+    from contextunity.core.signing import AuthBackend
 
 logger = get_contextunit_logger(__name__)
 
@@ -17,7 +17,7 @@ _TOKEN_TTL_REGISTER = 300
 def _do_register(
     router_url: str,
     project_id: str,
-    payload: dict,
+    payload: dict[str, object],
     backend: AuthBackend | None,
 ) -> tuple[str, str]:
     """Send RegisterManifest gRPC to Router."""
@@ -79,12 +79,14 @@ def _put_secrets_to_shield(
 ) -> list[str]:
     """Send API keys to Shield via PutSecret gRPC."""
     from contextunity.core import ContextUnit, contextunit_pb2, shield_pb2_grpc
+    from contextunity.core.exceptions import PlatformServiceError
     from contextunity.core.grpc_utils import create_channel_sync
     from contextunity.core.sdk.models import SecurityScopes
+    from contextunity.core.signing import HmacBackend
     from contextunity.core.token_utils import create_grpc_metadata_with_token
     from contextunity.core.tokens import ContextToken
 
-    if backend and hasattr(backend, "sign"):
+    if isinstance(backend, HmacBackend):
         token = ContextToken(
             token_id=f"{project_id}-shield-sync",
             permissions=("shield:put_secret", "shield:secrets:write"),
@@ -127,14 +129,16 @@ def _put_secrets_to_shield(
 
     if failed:
         detail = "; ".join(f"{p}: {e}" for p, e in failed)
-        raise RuntimeError(f"Shield sync incomplete — {len(failed)}/{len(secrets)} provider(s) failed: {detail}")
+        raise PlatformServiceError(
+            f"Shield sync incomplete — {len(failed)}/{len(secrets)} provider(s) failed: {detail}"
+        )
 
     return synced
 
 
 def _register_schedules(
     project_id: str,
-    schedules: list[dict],
+    schedules: list[dict[str, object]],
     backend: AuthBackend | None,
 ) -> int:
     """Sync project schedules to contextunity.worker."""
@@ -144,6 +148,7 @@ def _register_schedules(
     from contextunity.core.grpc_utils import create_channel_sync
     from contextunity.core.sdk.identity import get_tenant_id
     from contextunity.core.sdk.models import SecurityScopes
+    from contextunity.core.signing import HmacBackend
     from contextunity.core.token_utils import create_grpc_metadata_with_token
     from contextunity.core.tokens import ContextToken
 
@@ -154,7 +159,7 @@ def _register_schedules(
         "worker", configured_host=config.worker_url, default_host="localhost:50052", tenant_id=tenant_id
     )
 
-    if backend and hasattr(backend, "sign"):
+    if isinstance(backend, HmacBackend):
         token = ContextToken(
             token_id=f"{project_id}-worker-sync",
             permissions=("worker:execute",),

@@ -59,6 +59,13 @@ class SignedPayload:
 
 
 @runtime_checkable
+class VerifierBackend(Protocol):
+    """Protocol for backends that can verify tokens."""
+
+    def verify(self, token_str: str) -> bytes | None: ...
+
+
+@runtime_checkable
 class AuthBackend(Protocol):
     """Protocol for all authentication/signing backends.
 
@@ -83,7 +90,7 @@ class AuthBackend(Protocol):
         """Return gRPC metadata containing the serialized token."""
         ...
 
-    def create_grpc_metadata(self, token: "ContextToken" | str) -> list[tuple[str, str]]:
+    def create_grpc_metadata(self, token: "ContextToken | str") -> list[tuple[str, str]]:
         """Create gRPC metadata for a specific token, applying backend-specific logic."""
         ...
 
@@ -155,7 +162,7 @@ class SessionTokenBackend:
 
         return [("authorization", f"Bearer {self._token}")]
 
-    def create_grpc_metadata(self, token: "ContextToken" | str) -> list[tuple[str, str]]:
+    def create_grpc_metadata(self, token: "ContextToken | str") -> list[tuple[str, str]]:
         """Create gRPC metadata for Enterprise mode.
 
         Enterprise mode sends exactly one Router auth header: a Shield-issued
@@ -280,7 +287,7 @@ class HmacBackend:
         # Serialize logic (inline to avoid loop)
         import json
 
-        data = {
+        data: dict[str, str | list[str] | float | None] = {
             "token_id": token.token_id,
             "permissions": list(token.permissions),
             "allowed_tenants": list(token.allowed_tenants),
@@ -297,7 +304,7 @@ class HmacBackend:
         signed = self.sign(payload)
         return [("authorization", f"Bearer {signed.serialize()}")]
 
-    def create_grpc_metadata(self, token: "ContextToken" | str) -> list[tuple[str, str]]:
+    def create_grpc_metadata(self, token: "ContextToken | str") -> list[tuple[str, str]]:
         if isinstance(token, str):
             if not token.startswith("Bearer "):
                 return [("authorization", f"Bearer {token}")]
@@ -343,7 +350,7 @@ def _request_session_token(
         from . import contextunit_pb2
         from .sdk.contextunit import ContextUnit as PydanticUnit
 
-        payload: dict = {"project_id": project_id}
+        payload: dict[str, object] = {"project_id": project_id}
         if requested_token is not None:
             payload["requested_token"] = {
                 "permissions": list(requested_token.permissions),
@@ -403,9 +410,21 @@ def _request_session_token(
 
         if isinstance(e, grpc.RpcError):
             status_code = getattr(e, "code", lambda: None)()
-            details = getattr(e, "details", lambda: "")()
+            code_name = (
+                status_code.name if status_code is not None and hasattr(status_code, "name") else str(status_code)
+            )
+            details = getattr(e, "details", lambda: "")() or ""
+
+            # Strip verbose gRPC internals (ip addresses, nested error chains)
+            if "failed to connect" in details.lower():
+                short_details = f"cannot reach Shield at {shield_url}"
+            elif ";" in details:
+                short_details = details.split(";")[0].strip()
+            else:
+                short_details = details
+
             raise SecurityError(
-                message=f"Shield RPC failed [{status_code.name if hasattr(status_code, 'name') else status_code}]: {details}",
+                message=f"Shield RPC [{code_name}]: {short_details}",
                 code="SHIELD_RPC_ERROR",
             ) from e
         raise
@@ -441,6 +460,8 @@ def get_signing_backend(
     project_id: str | None = None,
     project_secret: str | None = None,
     shield_url: str | None = None,
+    *,
+    shield_enabled: bool = False,
 ) -> AuthBackend:
     """Get the signing backend for token operations.
 
@@ -450,14 +471,16 @@ def get_signing_backend(
     3. Fallback: CU_PROJECT_SECRET env var (for service-side interceptors
        and dev environments without full bootstrap)
 
-    project_id comes from the manifest (contextunity.project.yaml), NOT from
-    a separate env var. Services that verify tokens get project_id from the
-    token's composite kid.
+    Enterprise mode (Shield Session Tokens) is activated ONLY when
+    ``shield_enabled=True`` — this flag comes from the project manifest
+    (``services.shield.enabled``). Having ``CU_SHIELD_GRPC_URL`` in the
+    environment is just a connection detail and does NOT activate Enterprise.
 
     Args:
         project_id: Explicit project identifier (from manifest).
         project_secret: Explicit HMAC secret. Falls back to CU_PROJECT_SECRET env var.
-        shield_url: Optional Shield gRPC URL. Falls back to CU_SHIELD_GRPC_URL env var.
+        shield_url: Shield gRPC URL. Falls back to CU_SHIELD_GRPC_URL env var.
+        shield_enabled: Whether Enterprise/Shield mode is requested (from manifest).
 
     Returns:
         AuthBackend instance.
@@ -486,8 +509,13 @@ def get_signing_backend(
             code="CONFIGURATION_ERROR",
         )
 
-    # 2. Enterprise Mode (Shield-issued Session Tokens)
-    if shield_url:
+    # 2. Enterprise Mode — ONLY when manifest says shield: enabled
+    if shield_enabled:
+        if not shield_url:
+            raise ConfigurationError(
+                message="Shield is enabled in manifest but CU_SHIELD_GRPC_URL is not set.",
+                code="MISSING_SHIELD_URL",
+            )
         hmac_backend = HmacBackend(project_id, project_secret)
 
         # Derive required_services from cached manifest for auto-provisioning

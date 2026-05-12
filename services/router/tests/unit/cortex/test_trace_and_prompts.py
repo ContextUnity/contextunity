@@ -25,9 +25,9 @@ class TestTraceInjection:
             {"name": "step_b", "type": "llm"},
         ]
         edges = [
-            {"from": "__start__", "to": "step_a"},
-            {"from": "step_a", "to": "step_b"},
-            {"from": "step_b", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "step_a"},
+            {"from_node": "step_a", "to_node": "step_b"},
+            {"from_node": "step_b", "to_node": "__end__"},
         ]
         new_nodes, new_edges = inject_trace_node(nodes, edges, {})
 
@@ -48,17 +48,23 @@ class TestTraceInjection:
 
         nodes = [{"name": "step_a", "type": "llm"}]
         edges = [
-            {"from": "__start__", "to": "step_a"},
-            {"from": "step_a", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "step_a"},
+            {"from_node": "step_a", "to_node": "__end__"},
         ]
         new_nodes, new_edges = inject_trace_node(nodes, edges, {})
 
         # step_a → _trace edge exists
-        assert any(e.get("from") == "step_a" and e.get("to") == "_trace" for e in new_edges)
+        assert any(
+            e.get("from_node") == "step_a" and e.get("to_node") == "_trace" for e in new_edges
+        )
         # _trace → __end__ edge exists
-        assert any(e.get("from") == "_trace" and e.get("to") == "__end__" for e in new_edges)
+        assert any(
+            e.get("from_node") == "_trace" and e.get("to_node") == "__end__" for e in new_edges
+        )
         # original step_a → __end__ removed
-        assert not any(e.get("from") == "step_a" and e.get("to") == "__end__" for e in new_edges)
+        assert not any(
+            e.get("from_node") == "step_a" and e.get("to_node") == "__end__" for e in new_edges
+        )
 
     def test_trace_not_duplicated(self):
         """Calling inject_trace_node twice doesn't add duplicate _trace."""
@@ -68,8 +74,8 @@ class TestTraceInjection:
 
         nodes = [{"name": "step_a", "type": "llm"}]
         edges = [
-            {"from": "__start__", "to": "step_a"},
-            {"from": "step_a", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "step_a"},
+            {"from_node": "step_a", "to_node": "__end__"},
         ]
         n1, e1 = inject_trace_node(nodes, edges, {})
         n2, e2 = inject_trace_node(n1, e1, {})
@@ -85,8 +91,8 @@ class TestTraceInjection:
 
         nodes = [{"name": "step_a", "type": "llm"}]
         edges = [
-            {"from": "__start__", "to": "step_a"},
-            {"from": "step_a", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "step_a"},
+            {"from_node": "step_a", "to_node": "__end__"},
         ]
         original_node_count = len(nodes)
         original_edge_count = len(edges)
@@ -104,8 +110,8 @@ class TestTraceInjection:
 
         nodes = [{"name": "step_a", "type": "llm"}]
         edges = [
-            {"from": "__start__", "to": "step_a"},
-            {"from": "step_a", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "step_a"},
+            {"from_node": "step_a", "to_node": "__end__"},
         ]
         new_nodes, _ = inject_trace_node(nodes, edges, {})
         trace_node = next(n for n in new_nodes if n["name"] == "_trace")
@@ -123,13 +129,13 @@ class TestTraceInjection:
             {"name": "path_a", "type": "llm"},
         ]
         edges = [
-            {"from": "__start__", "to": "router_node"},
+            {"from_node": "__start__", "to_node": "router_node"},
             {
-                "from": "router_node",
+                "from_node": "router_node",
                 "condition_key": "route",
                 "condition_map": {"go": "path_a", "done": "__end__"},
             },
-            {"from": "path_a", "to": "__end__"},
+            {"from_node": "path_a", "to_node": "__end__"},
         ]
         new_nodes, new_edges = inject_trace_node(nodes, edges, {})
         node_names = {n["name"] for n in new_nodes}

@@ -32,7 +32,7 @@ def memory_stats(request):
 
     # Build layer stats from real data
     layer_stats = {
-        "episodic": {"total_items": episode_stats.get("total", 0)},
+        "episodic": {"total_items": episode_stats.get("total_episodes", 0)},
         "knowledge": {"total_items": knowledge_stats.get("total", 0)},
     }
 

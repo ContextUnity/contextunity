@@ -6,28 +6,57 @@ dispatcher agent, similar to the chat runner but for the dispatcher.
 
 from __future__ import annotations
 
-from typing import Any, AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Sequence
 
 from contextunity.core import ContextToken, get_contextunit_logger
-from langchain_core.messages import BaseMessage, HumanMessage
+from contextunity.core.exceptions import SecurityError
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 from contextunity.router.cortex.services.dispatcher import get_dispatcher_service
+
+from .dispatcher_agent.types import DispatcherState
+from .types import ExecutionMetadata, MessageDict, StateUpdate
 
 logger = get_contextunit_logger(__name__)
 
 
+def _to_base_messages(
+    messages: Sequence[BaseMessage] | list[MessageDict],
+) -> list[BaseMessage]:
+    """Normalize incoming messages to a flat list of LangChain BaseMessage objects."""
+    if not messages:
+        return []
+
+    # Already BaseMessage — pass through
+    if isinstance(messages[0], BaseMessage):
+        return [m for m in messages if isinstance(m, BaseMessage)]
+
+    result: list[BaseMessage] = []
+    for msg in messages:
+        if isinstance(msg, dict):
+            role = msg.get("role", "user")
+            content = msg.get("content", "")
+            if role == "user":
+                result.append(HumanMessage(content=content))
+            else:
+                result.append(AIMessage(content=content))
+        elif isinstance(msg, BaseMessage):
+            result.append(msg)
+    return result
+
+
 async def invoke_dispatcher(
-    messages: Sequence[BaseMessage] | list[dict[str, Any]],
+    messages: Sequence[BaseMessage] | list[MessageDict],
     tenant_id: str = "default",
     session_id: str = "default",
     platform: str = "api",
-    metadata: dict[str, Any] | None = None,
+    metadata: ExecutionMetadata | None = None,
     max_iterations: int = 10,
     allowed_tools: list[str] | None = None,
     denied_tools: list[str] | None = None,
     trace_id: str | None = None,
     access_token: ContextToken | None = None,
-) -> dict[str, Any]:
+) -> DispatcherState:
     """Invoke the dispatcher agent (non-streaming).
 
     Args:
@@ -41,26 +70,13 @@ async def invoke_dispatcher(
     Returns:
         Final state from graph execution
     """
-    # Convert dict messages to BaseMessage if needed
-    if messages and isinstance(messages[0], dict):
-        lc_messages = []
-        for msg in messages:
-            if isinstance(msg, dict):
-                role = msg.get("role", "user")
-                content = msg.get("content", "")
-                if role == "user":
-                    lc_messages.append(HumanMessage(content=content))
-                else:
-                    from langchain_core.messages import AIMessage
+    if access_token is None:
+        raise SecurityError("access_token is required")
 
-                    lc_messages.append(AIMessage(content=content))
-            else:
-                lc_messages.append(msg)
-        messages = lc_messages
-
+    lc_messages = _to_base_messages(messages)
     service = get_dispatcher_service()
     return await service.invoke(
-        messages=list(messages),
+        messages=lc_messages,
         tenant_id=tenant_id,
         session_id=session_id,
         platform=platform,
@@ -74,17 +90,17 @@ async def invoke_dispatcher(
 
 
 async def stream_dispatcher(
-    messages: Sequence[BaseMessage] | list[dict[str, Any]],
+    messages: Sequence[BaseMessage] | list[MessageDict],
     tenant_id: str = "default",
     session_id: str = "default",
     platform: str = "api",
-    metadata: dict[str, Any] | None = None,
+    metadata: ExecutionMetadata | None = None,
     max_iterations: int = 10,
     allowed_tools: list[str] | None = None,
     denied_tools: list[str] | None = None,
     trace_id: str | None = None,
     access_token: ContextToken | None = None,
-) -> AsyncIterator[dict[str, Any]]:
+) -> AsyncIterator[StateUpdate]:
     """Stream results from the dispatcher agent.
 
     Args:
@@ -98,26 +114,13 @@ async def stream_dispatcher(
     Yields:
         Events from graph execution
     """
-    # Convert dict messages to BaseMessage if needed
-    if messages and isinstance(messages[0], dict):
-        lc_messages = []
-        for msg in messages:
-            if isinstance(msg, dict):
-                role = msg.get("role", "user")
-                content = msg.get("content", "")
-                if role == "user":
-                    lc_messages.append(HumanMessage(content=content))
-                else:
-                    from langchain_core.messages import AIMessage
+    if access_token is None:
+        raise SecurityError("access_token is required")
 
-                    lc_messages.append(AIMessage(content=content))
-            else:
-                lc_messages.append(msg)
-        messages = lc_messages
-
+    lc_messages = _to_base_messages(messages)
     service = get_dispatcher_service()
     async for event in service.stream(
-        messages=list(messages),
+        messages=lc_messages,
         tenant_id=tenant_id,
         session_id=session_id,
         platform=platform,

@@ -56,7 +56,7 @@ from typing import Any, Generic, TypeVar
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 
 from ..utils.llm import llm_generate
 
@@ -88,7 +88,7 @@ class BatchResult(Generic[T]):
 def batch_validate(
     items: Sequence[T],
     *,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     prompt_builder: Callable[[list[tuple[int, T]]], str],
     batch_size: int = 50,
     model: str | None = None,
@@ -184,7 +184,7 @@ def _parse_validation_response(
 def batch_transform(
     items: Sequence[T],
     *,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     prompt_builder: Callable[[list[tuple[int, T]]], str],
     result_parser: Callable[[str, int], R | None],
     batch_size: int = 50,

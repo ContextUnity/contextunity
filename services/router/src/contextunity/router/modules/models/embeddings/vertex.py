@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from contextunity.core.tokens import ContextToken
-
-from contextunity.router.core import Config
+from contextunity.router.core import RouterConfig
 
 from ..base import BaseEmbeddings
 from ..registry import model_registry
@@ -14,13 +12,12 @@ from ..registry import model_registry
 
 @model_registry.register_embeddings("vertex", "text-embedding")
 class VertexEmbeddings(BaseEmbeddings):
-    def __init__(self, config: Config, *, model_name: str | None = None, **_: object) -> None:
+    def __init__(self, config: RouterConfig, *, model_name: str | None = None, **_: object) -> None:
         self._cfg = config
         self._model_name = (model_name or "").strip() or "textembedding-gecko@003"
         self._model = None
 
-    async def embed_query(self, text: str, *, token: ContextToken | None = None) -> list[float]:
-        _ = token
+    async def embed_query(self, text: str) -> list[float]:
         if not text:
             return []
         model = self._ensure_model()
@@ -28,10 +25,7 @@ class VertexEmbeddings(BaseEmbeddings):
         vec = await loop.run_in_executor(None, lambda: model.get_embeddings([text])[0].values)
         return [float(x) for x in vec]
 
-    async def embed_documents(
-        self, texts: list[str], *, token: ContextToken | None = None
-    ) -> list[list[float]]:
-        _ = token
+    async def embed_documents(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
         model = self._ensure_model()

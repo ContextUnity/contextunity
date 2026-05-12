@@ -10,7 +10,6 @@ from dataclasses import dataclass
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.router.core import ContextToken
 from contextunity.router.modules.retrieval import BaseRetrievalPipeline
 
 from .models import RetrievedDoc
@@ -73,13 +72,11 @@ class DualReadHarness:
         self,
         *,
         query: str,
-        token: ContextToken,
         limit: int,
     ) -> tuple[list[RetrievedDoc], float]:
         t0 = time.perf_counter()
         res = await self._base.execute(
             query,
-            token=token,
             limit=limit,
             filters=None,
             providers=[self._cfg.shadow_backend] if self._cfg.shadow_backend else None,
@@ -102,7 +99,6 @@ class DualReadHarness:
         self,
         *,
         query: str,
-        token: ContextToken,
         primary_docs: list[RetrievedDoc],
         primary_ms: float,
         limit: int,
@@ -114,7 +110,7 @@ class DualReadHarness:
 
         async def _run() -> tuple[list[RetrievedDoc], float]:
             return await asyncio.wait_for(
-                self._shadow_retrieve(query=query, token=token, limit=limit),
+                self._shadow_retrieve(query=query, limit=limit),
                 timeout=timeout_s,
             )
 

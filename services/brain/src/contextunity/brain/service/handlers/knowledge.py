@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import grpc_error_handler, grpc_stream_error_handler
+from contextunity.core.grpc_errors import grpc_error_handler, grpc_stream_error_handler
 from contextunity.core.permissions import Permissions
 
 from ...payloads import (
@@ -26,7 +26,16 @@ from ..helpers import (
 logger = get_contextunit_logger(__name__)
 
 
+from typing import TYPE_CHECKING  # noqa: E402
+
+if TYPE_CHECKING:
+    from contextunity.brain.service.embedders import ApiEmbedder, LocalEmbedder
+    from contextunity.brain.storage.contracts import KnowledgeStoreProtocol
+
+
 class KnowledgeHandlersMixin:
+    storage: "KnowledgeStoreProtocol"
+    embedder: "ApiEmbedder | LocalEmbedder"
     """Mixin for core knowledge gRPC handlers."""
 
     @grpc_stream_error_handler
@@ -116,7 +125,7 @@ class KnowledgeHandlersMixin:
         validate_tenant_access(token, params.tenant_id, context)
         validate_user_access(token, params.user_id, context)
 
-        from ..storage.postgres.models import GraphEdge
+        from contextunity.brain.storage.postgres.models import GraphEdge
 
         edge = GraphEdge(
             source_id=f"{params.source_type}:{params.source_id}",

@@ -8,10 +8,7 @@ All configuration must flow through the Config system:
   - `get_core_config().section.field`
 
 The ONLY permitted files are:
-  - core/config/base.py    — the single sanctioned env-reader
-  - core/config/main.py    — uses base.get_env / base.get_bool_env (imported helpers)
-
-Everything else MUST go through get_core_config().
+  - core/config/main.py    — uses core.config.get_env / core.config.get_bool_env
 """
 
 from __future__ import annotations
@@ -28,7 +25,6 @@ _PKG_ROOT = _PROJECT_ROOT / "src" / "contextunity" / "router"
 
 # Files that are allowed to access os.environ / os.getenv
 _ALLOWED_FILES = {
-    _PKG_ROOT / "core" / "config" / "base.py",
     _PKG_ROOT / "core" / "config" / "main.py",
     # langfuse.py must set OTEL_SERVICE_NAME before OTel SDK init (env-only config)
     _PKG_ROOT / "modules" / "observability" / "langfuse.py",
@@ -123,7 +119,7 @@ def test_no_direct_os_environ_usage():
         msg = (
             "\n\n❌ DIRECT os.environ / os.getenv USAGE DETECTED!\n\n"
             "All configuration must go through get_core_config().\n"
-            "Only core/config/base.py is allowed to access os.environ.\n\n"
+            "Only core/config/main.py is allowed to access os.environ.\n\n"
             "Violations:\n" + "\n".join(all_violations) + "\n\n"
             "Fix: Replace with `from contextunity.router.core import get_core_config`\n"
             "     then use `get_core_config().section.field`\n"

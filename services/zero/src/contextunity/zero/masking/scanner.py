@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import SecurityError
+from contextunity.zero.masking.contracts import PresidioAnalyzerLike, as_pandas_frame, load_presidio_analyzer
 
 logger = get_contextunit_logger(__name__)
 
@@ -49,13 +50,11 @@ class PostMaskScanner:
     ) -> None:
         self._known_hashes = known_values_hashes or set()
         self._language = presidio_language
-        self._presidio = None
+        self._presidio: PresidioAnalyzerLike | None = None
 
         if use_presidio:
             try:
-                from presidio_analyzer import AnalyzerEngine
-
-                self._presidio = AnalyzerEngine()
+                self._presidio = load_presidio_analyzer()
                 logger.info("Presidio analyzer initialized for language: %s", presidio_language)
             except ImportError:
                 logger.warning(
@@ -124,15 +123,12 @@ class PostMaskScanner:
 
         Checks all string columns for known PII values and Presidio detections.
         """
-        import pandas as pd
-
-        if not isinstance(df, pd.DataFrame):
-            raise TypeError(f"Expected DataFrame, got {type(df)}")
+        frame = as_pandas_frame(df)
 
         leaks: list[PIILeak] = []
 
-        for col in df.select_dtypes(include=["object"]).columns:
-            for idx, value in df[col].items():
+        for col in frame.select_dtypes(include=["object"]).columns:
+            for idx, value in frame[col].items():
                 if not isinstance(value, str) or not value.strip():
                     continue
 

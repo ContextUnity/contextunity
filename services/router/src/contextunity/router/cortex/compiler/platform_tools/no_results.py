@@ -11,9 +11,9 @@ from contextunity.core import get_contextunit_logger
 from langchain_core.messages import AIMessage
 from pydantic import BaseModel
 
-from contextunity.router.cortex import AgentState
 from contextunity.router.cortex.compiler.platform_tools.prompts import NO_RESULTS_RESPONSE
 from contextunity.router.cortex.config_resolution import get_node_manifest_config
+from contextunity.router.cortex.types import GraphState
 from contextunity.router.cortex.utils.json import strip_json_fence
 from contextunity.router.modules.observability.langfuse import retrieval_span
 
@@ -50,7 +50,7 @@ async def no_results_response(
     *,
     user_query: str,
     conversation_history: str,
-    state: AgentState,
+    state: GraphState,
     prompt_override: str = "",
 ) -> AIMessage:
     """Generate a verbose no-results response using an LLM."""
@@ -87,9 +87,11 @@ async def no_results_response(
             full_content = ""
             async for event in llm.stream(request):
                 if getattr(event, "event_type", None) == "text_delta":
-                    full_content += event.delta
+                    delta = getattr(event, "delta", "")
+                    full_content += delta if isinstance(delta, str) else str(delta)
                 elif getattr(event, "event_type", None) == "final_text":
-                    full_content = event.text
+                    text_value = getattr(event, "text", "")
+                    full_content = text_value if isinstance(text_value, str) else str(text_value)
 
             out = _strip_leading_translation_json(full_content)
             span_ctx["output"] = {"response_len": len(out)}

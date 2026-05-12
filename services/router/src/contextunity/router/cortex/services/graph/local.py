@@ -8,21 +8,40 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
 
 import joblib
 from contextunity.core import get_contextunit_logger
 
+from contextunity.router.cortex.types import (
+    OntologyData,
+    TaxonomyData,
+)
+
 try:
     from contextunity.brain.ingestion.rag.graph.serialization import load_graph_secure
 except ImportError:
+    import networkx as nx
 
-    def load_graph_secure(file_path: Path, hash_file_path: Path | None = None) -> Any:
+    def load_graph_secure(file_path: Path, hash_file_path: Path | None = None) -> nx.Graph[str]:
         """Fallback implementation if contextunity.brain is not available."""
-        return joblib.load(file_path)
+        loaded = joblib.load(file_path)
+        if isinstance(loaded, nx.Graph):
+            return loaded
+        return nx.Graph()
 
 
 logger = get_contextunit_logger(__name__)
+
+# -- Type aliases --------------------------------------------------------------
+
+"""Keyword → taxonomy category mapping for fast lookup."""
+KeywordIndex = dict[str, str]
+
+"""Node label (lowered) → original node id for graph traversal."""
+NodeIndex = dict[str, str]
+
+
+# -- Service -------------------------------------------------------------------
 
 
 class GraphService:
@@ -47,11 +66,11 @@ class GraphService:
         """
         import networkx as nx
 
-        self.graph: nx.Graph = nx.Graph()
-        self.taxonomy: dict[str, object] = {}
-        self._keyword_to_category: dict[str, str] = {}
-        self._node_index: dict[str, object] = {}
-        self.ontology: dict[str, object] = {}
+        self.graph: nx.Graph[str] = nx.Graph()
+        self.taxonomy: TaxonomyData = {}
+        self._keyword_to_category: KeywordIndex = {}
+        self._node_index: NodeIndex = {}
+        self.ontology: OntologyData = {}
         self._fact_labels: set[str] = set()
         self._graph_enabled = False
         self._taxonomy_enabled = False
@@ -97,19 +116,15 @@ class GraphService:
                 with open(taxonomy_path, encoding="utf-8") as f:
                     raw_taxonomy = json.load(f)
                     self.taxonomy = raw_taxonomy if isinstance(raw_taxonomy, dict) else {}
-                cats = self.taxonomy.get("categories")
-                if isinstance(cats, dict):
-                    for cat_name, cat_data in cats.items():
-                        if not isinstance(cat_name, str) or not isinstance(cat_data, dict):
-                            continue
-                        keywords = cat_data.get("keywords")
-                        if isinstance(keywords, list):
-                            for keyword in keywords:
-                                if isinstance(keyword, str) and keyword.strip():
-                                    self._keyword_to_category[keyword.strip().lower()] = cat_name
+                cats = self.taxonomy.get("categories", {})
+                for cat_name, cat_data in cats.items():
+                    keywords = cat_data.get("keywords", [])
+                    for keyword in keywords:
+                        if isinstance(keyword, str) and keyword.strip():
+                            self._keyword_to_category[keyword.strip().lower()] = cat_name
                 logger.info(
                     "GraphService loaded taxonomy: %d categories, %d keywords",
-                    len(cats) if isinstance(cats, dict) else 0,
+                    len(cats),
                     len(self._keyword_to_category),
                 )
                 self._taxonomy_enabled = True
@@ -130,13 +145,9 @@ class GraphService:
                 with open(ontology_path, encoding="utf-8") as f:
                     raw_ontology = json.load(f)
                     self.ontology = raw_ontology if isinstance(raw_ontology, dict) else {}
-                rel = self.ontology.get("relations") if isinstance(self.ontology, dict) else None
-                rel = rel if isinstance(rel, dict) else {}
-                labels = rel.get("runtime_fact_labels") if isinstance(rel, dict) else None
-                if isinstance(labels, list):
-                    self._fact_labels = {
-                        str(x).strip() for x in labels if isinstance(x, str) and str(x).strip()
-                    }
+                rel = self.ontology.get("relations", {})
+                labels = rel.get("runtime_fact_labels", [])
+                self._fact_labels = {x.strip() for x in labels if isinstance(x, str) and x.strip()}
                 self._ontology_enabled = True
                 logger.info(
                     "GraphService loaded ontology: fact_labels=%d",
@@ -272,7 +283,8 @@ class GraphService:
         """Get list of all taxonomy category names."""
         if not self._taxonomy_enabled:
             return []
-        return list(self.taxonomy.get("categories", {}).keys())
+        cats = self.taxonomy.get("categories", {})
+        return list(cats.keys())
 
     def get_canonical_map(self) -> dict[str, str]:
         """Get synonym -> canonical term mapping."""

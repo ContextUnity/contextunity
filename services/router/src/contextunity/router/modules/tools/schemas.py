@@ -88,6 +88,10 @@ class MemoryStoreResult(BaseToolResult):
     ids: NotRequired[list[str]]
     keys: NotRequired[list[str]]
     knowledge_id: NotRequired[str]
+    episode_id: NotRequired[str]
+    episodes: NotRequired[list[dict[str, Any]]]
+    count: NotRequired[int]
+    user_id: NotRequired[str]
 
 
 class MemoryRecord(TypedDict, total=False):
@@ -105,17 +109,143 @@ class MemoryRecallResult(BaseToolResult):
 
     memories: NotRequired[list[MemoryRecord]]
     content: NotRequired[str]
+    facts: NotRequired[dict[str, str]]
+    count: NotRequired[int]
+    key: NotRequired[str]
+    value: NotRequired[str]
+    user_id: NotRequired[str]
 
 
 # ============================================================================
-# Tool Data (sql, gcs, privacy, security)
+# GCS Storage (gcs_tools)
 # ============================================================================
 
 
-class DataToolResult(BaseToolResult):
-    """Result of fetching or generating data payloads."""
+class GCSResult(BaseToolResult):
+    """Result of GCS storage operations (upload/download/list)."""
 
-    data: NotRequired[Any]
-    details: NotRequired[dict[str, Any]]
-    results: NotRequired[list[Any]]
-    url: NotRequired[str]
+    status: NotRequired[str]
+    gcs_uri: NotRequired[str]
+    path: NotRequired[str]
+    bucket: NotRequired[str]
+    size: NotRequired[int]
+    content: NotRequired[str]
+    content_type: NotRequired[str]
+    prefix: NotRequired[str]
+    count: NotRequired[int]
+    blobs: NotRequired[list[dict[str, Any]]]
+    found: NotRequired[bool]
+
+
+# ============================================================================
+# SQL (sql tools)
+# ============================================================================
+
+
+class SQLResult(BaseToolResult):
+    """Result of SQL validation and execution."""
+
+    valid: NotRequired[bool]
+    sql: NotRequired[str]
+    columns: NotRequired[list[str]]
+    rows: NotRequired[list[list[Any]]]
+    row_count: NotRequired[int]
+    elapsed_ms: NotRequired[float]
+    sql_executed: NotRequired[str]
+
+
+# ============================================================================
+# Security (shield_scan, check_policy, check_compliance)
+# ============================================================================
+
+
+class SecurityResult(BaseToolResult):
+    """Result of security operations (shield scan, policy check, compliance)."""
+
+    # shield_scan fields
+    allowed: NotRequired[bool]
+    blocked: NotRequired[bool]
+    threats: NotRequired[list[dict[str, str]]]
+    risk_score: NotRequired[float]
+    severity: NotRequired[str]
+    latency_ms: NotRequired[float]
+
+    # check_policy fields
+    reason: NotRequired[str]
+    matched_policy: NotRequired[str]
+    evaluation_ms: NotRequired[float]
+
+    # check_compliance fields
+    compliant: NotRequired[bool]
+    score: NotRequired[int | float]
+    findings: NotRequired[list[dict[str, str]]]
+    summary: NotRequired[str]
+
+
+# ============================================================================
+# Privacy (anonymize, check_pii)
+# ============================================================================
+
+
+class PrivacyResult(BaseToolResult):
+    """Result of privacy operations (anonymize, check_pii)."""
+
+    anonymized_text: NotRequired[str]
+    entities_masked: NotRequired[int]
+    entity_types: NotRequired[list[str]]
+    session_id: NotRequired[str]
+    persona_injected: NotRequired[bool]
+
+    # check_pii fields
+    contains_pii: NotRequired[bool]
+    entities_found: NotRequired[int]
+
+
+# ============================================================================
+# Redis Memory (store, retrieve, cache, session, clear)
+# ============================================================================
+
+
+class RedisMemoryResult(BaseToolResult):
+    """Result of Redis memory operations."""
+
+    key: NotRequired[str]
+    value: NotRequired[str]
+    memory_key: NotRequired[str]
+    cache_key: NotRequired[str]
+    ttl_seconds: NotRequired[int]
+    found: NotRequired[bool]
+    timestamp: NotRequired[str]
+    query: NotRequired[str]
+    result: NotRequired[str]
+    session_id: NotRequired[str]
+    data: NotRequired[dict[str, Any]]
+    cleared: NotRequired[str]
+
+
+# ============================================================================
+# Sub-agent
+# ============================================================================
+
+
+class SubAgentResult(BaseToolResult):
+    """Result of sub-agent spawning."""
+
+    subagent_id: NotRequired[str | None]
+    status: NotRequired[str]
+    message: NotRequired[str]
+    agent_type: NotRequired[str]
+    strategy: NotRequired[str]
+
+
+# ============================================================================
+# Cognee
+# ============================================================================
+
+
+class CogneeResult(BaseToolResult):
+    """Result of cognee graph extraction."""
+
+    entities: NotRequired[list[dict[str, Any]]]
+    relations: NotRequired[list[dict[str, Any]]]
+    method: NotRequired[str]

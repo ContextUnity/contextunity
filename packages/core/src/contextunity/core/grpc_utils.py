@@ -220,6 +220,7 @@ def bind_server_port(
     port: int | str,
     service_name: str = "service",
     *,
+    host: str = "0.0.0.0",
     instance_name: str = "",
 ) -> None:
     """Bind gRPC server to port with TLS if configured, log security status.
@@ -230,20 +231,37 @@ def bind_server_port(
         server: The ``grpc.aio.Server`` to bind.
         port: Port number.
         service_name: Human label for log messages.
+        host: Bind address (default ``0.0.0.0``).
         instance_name: Optional instance identifier for log messages.
+
+    Raises:
+        ServiceStartupError: If the port is already in use.
     """
+    from .exceptions import ServiceStartupError
+
     # Log security posture (security is always enabled fundamentally)
     logger.debug("Security: always-on")
+
+    # Derive env var hint from service name (e.g. "Router" → "ROUTER_PORT")
+    port_env_hint = f"{service_name.upper()}_PORT"
 
     # Bind TLS or insecure
     tls_creds = create_server_credentials()
     instance_suffix = f" (instance={instance_name})" if instance_name else ""
-    if tls_creds:
-        server.add_secure_port(f"0.0.0.0:{port}", tls_creds)
-        logger.info("%s starting on :%s with TLS%s", service_name, port, instance_suffix)
-    else:
-        server.add_insecure_port(f"0.0.0.0:{port}")
-        logger.info("%s starting on :%s%s", service_name, port, instance_suffix)
+    try:
+        if tls_creds:
+            server.add_secure_port(f"{host}:{port}", tls_creds)
+            logger.info("%s starting on %s:%s with TLS%s", service_name, host, port, instance_suffix)
+        else:
+            server.add_insecure_port(f"{host}:{port}")
+            logger.info("%s starting on %s:%s%s", service_name, host, port, instance_suffix)
+    except RuntimeError as exc:
+        raise ServiceStartupError(
+            message=(
+                f"{service_name} failed to start — port {port} is already in use. "
+                f"Kill the existing process or set {port_env_hint} to a different port."
+            ),
+        ) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -256,6 +274,7 @@ async def start_grpc_server(
     service_type: str,
     port: int | str,
     *,
+    host: str = "",
     instance_name: str = "",
     tenants: list[str] | None = None,
 ):
@@ -266,7 +285,7 @@ async def start_grpc_server(
 
     All discovery settings come from ``SharedConfig`` (loaded from env):
 
-    - ``GRPC_HOST`` → advertised endpoint host (default ``"localhost"``)
+    - ``host`` → advertised endpoint host (default ``"0.0.0.0"``)
     - ``REDIS_URL`` → Redis for heartbeat registration
 
     Services with their own config can override ``instance_name`` and ``tenants``.
@@ -276,6 +295,7 @@ async def start_grpc_server(
         server: The ``grpc.aio.Server`` to start.
         service_type: Service key (``"router"``, ``"brain"``, etc.).
         port: Port number.
+        host: Advertised bind host (from ServiceConfig.host).
         instance_name: Override instance name (from service config).
         tenants: Override tenant list (from service config).
 
@@ -285,14 +305,15 @@ async def start_grpc_server(
     Example::
 
         heartbeat = await start_grpc_server(server, "router", 50052,
+                                             host=cfg.host,
                                              instance_name=cfg.instance_name,
                                              tenants=cfg.tenants)
         await graceful_shutdown(server, "Router", heartbeat_task=heartbeat)
     """
-    from .config import load_shared_config_from_env
+    from .config import get_core_config
     from .discovery import register_service
 
-    config = load_shared_config_from_env()
+    config = get_core_config()
 
     # Use explicit overrides or hardcoded defaults
     instance_name = instance_name or "default"
@@ -304,7 +325,8 @@ async def start_grpc_server(
     await server.start()
 
     # Register in Redis for service discovery
-    endpoint = f"{config.grpc_host}:{port}"
+    advertised_host = host or getattr(config, "host", "0.0.0.0")
+    endpoint = f"{advertised_host}:{port}"
     heartbeat_task = await register_service(
         service=service_type,
         instance=instance_name,
@@ -315,11 +337,11 @@ async def start_grpc_server(
 
     # Log discovered service mesh peers
     try:
-        from .config import load_shared_config_from_env
+        from .config import get_core_config
         from .discovery import discover_services
 
-        _cfg = load_shared_config_from_env()
-        if not _cfg.redis_url:
+        _cfg = get_core_config()
+        if not _cfg.redis.enabled or not _cfg.redis.url:
             logger.warning("Service mesh: REDIS_URL not set — discovery DISABLED")
         else:
             peers = discover_services()

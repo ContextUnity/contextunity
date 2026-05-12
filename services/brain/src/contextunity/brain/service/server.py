@@ -8,9 +8,9 @@ import grpc
 from contextunity.core import (
     brain_pb2_grpc,
     get_contextunit_logger,
-    load_shared_config_from_env,
     setup_logging,
 )
+from contextunity.core.config import get_core_config as get_shared_config
 
 from .brain_service import BrainService
 
@@ -22,7 +22,7 @@ async def serve():
     from contextunity.brain.core.config import get_core_config
 
     get_core_config()  # Load service config once; port and rest from env
-    config = load_shared_config_from_env()
+    config = get_shared_config()
     setup_logging(config=config, service_name="contextunity.brain")
 
     # Load Brain-specific config for security settings
@@ -61,6 +61,7 @@ async def serve():
         server,
         "brain",
         brain_config.port,
+        host=brain_config.host,
         instance_name=brain_config.instance_name,
         tenants=brain_config.tenants,
     )

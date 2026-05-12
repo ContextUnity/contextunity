@@ -18,7 +18,7 @@ from typing import NotRequired, TypedDict
 from contextunity.core import ContextUnit, get_contextunit_logger
 from pydantic import BaseModel, ConfigDict, Field
 
-from contextunity.router.core import Config
+from contextunity.router.core import RouterConfig
 from contextunity.router.core.registry import register_transformer
 from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.models.types import ModelRequest, TextPart
@@ -51,7 +51,7 @@ class KeyphraseConfig(BaseModel):
     max_phrases: int = Field(default=15, ge=1, le=50)
     min_score: float = Field(default=0.0, ge=0.0, le=1.0)
     model: str = ""
-    core_cfg: Config | None = None
+    core_cfg: RouterConfig | None = None
 
 
 @register_transformer("keyphrases")
@@ -88,11 +88,11 @@ class KeyphraseTransformer(Transformer):
         return self.config.model
 
     @property
-    def _core_cfg(self) -> Config | None:
+    def _core_cfg(self) -> RouterConfig | None:
         return self.config.core_cfg
 
     @_core_cfg.setter
-    def _core_cfg(self, value: Config | None) -> None:
+    def _core_cfg(self, value: RouterConfig | None) -> None:
         self.config.core_cfg = value
 
     def configure(self, params: dict[str, object] | None) -> None:
@@ -107,6 +107,12 @@ class KeyphraseTransformer(Transformer):
             from contextunity.router.core import get_core_config
 
             self._core_cfg = get_core_config()
+
+        cfg = self._core_cfg
+        if not cfg:
+            from contextunity.core.exceptions import ConfigurationError
+
+            raise ConfigurationError("Failed to acquire core config")
 
         # Keep prompts bounded (cost + determinism)
         if len(text) > 8000:
@@ -127,12 +133,12 @@ TEXT:
 {text}
 """
 
-        model_key = self.model or self._core_cfg.models.default_llm
+        model_key = self.model or cfg.models.default_llm
         llm = model_registry.get_llm_with_fallback(
             key=model_key,
             fallback_keys=[],
             strategy="fallback",
-            config=self._core_cfg,
+            config=cfg,
         )
 
         request = ModelRequest(

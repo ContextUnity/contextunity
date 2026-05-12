@@ -64,7 +64,7 @@ class TestPlatformExecutorErrorSanitization:
             original = mod._get_platform_registry
             mod._get_platform_registry = lambda: registry
             try:
-                await node_fn(state)
+                await node_fn(state, {})
             finally:
                 mod._get_platform_registry = original
 
@@ -110,7 +110,7 @@ class TestSqlVisualizerConfigLiteral:
     """default_format must be constrained to known values."""
 
     def test_valid_formats_accepted(self):
-        from contextunity.router.cortex.compiler.platform_tools.visualize import (
+        from contextunity.router.cortex.compiler.platform_tools.sql_visualizer import (
             SqlVisualizerConfig,
         )
 
@@ -119,7 +119,7 @@ class TestSqlVisualizerConfigLiteral:
             assert cfg.default_format == fmt
 
     def test_invalid_format_rejected(self):
-        from contextunity.router.cortex.compiler.platform_tools.visualize import (
+        from contextunity.router.cortex.compiler.platform_tools.sql_visualizer import (
             SqlVisualizerConfig,
         )
 

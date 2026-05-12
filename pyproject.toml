@@ -69,18 +69,3 @@ exclude = ["*_pb2.py", "*_pb2_grpc.py", "*/migrations/*"]
 select = ["E", "F", "W", "I"]
 ignore = ["E501"]             # Line length enforced by formatter
 
-[tool.pyright]
-pythonVersion = "3.13"
-venvPath = "."
-venv = ".venv"
-extraPaths = [
-  "packages/core/src",
-  "packages/cli/src",
-  "services/brain/src",
-  "services/router/src",
-  "services/worker/src",
-  "services/shield/src",
-  "services/zero/src",
-  "services/view/src",
-  "services/workshop/src",
-]

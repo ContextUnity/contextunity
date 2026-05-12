@@ -18,14 +18,15 @@ from __future__ import annotations
 import asyncio
 import base64
 import tempfile
+from importlib import import_module
 from typing import AsyncIterator
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.tokens import ContextToken
+from contextunity.core.exceptions import ConfigurationError, ModelError
 
-from contextunity.router.core import Config
+from contextunity.router.core import RouterConfig
 
-from ..base import BaseModel
+from ..base import BaseLLM as BaseModel
 from ..registry import model_registry
 from ..types import (
     AudioPart,
@@ -53,7 +54,7 @@ class HuggingFaceLLM(BaseModel):
 
     def __init__(
         self,
-        config: Config,
+        config: RouterConfig,
         *,
         model_name: str | None = None,
         task: str | None = None,
@@ -61,6 +62,7 @@ class HuggingFaceLLM(BaseModel):
     ) -> None:
         self._cfg = config
         self._model_name = model_name or "distilgpt2"  # Default small model
+        self._model_key = f"hf/{self._model_name}"
         self._task = (task or "text-generation").strip() or "text-generation"
 
         # Lazy initialization - load model only when needed
@@ -105,9 +107,9 @@ class HuggingFaceLLM(BaseModel):
             return
 
         try:
-            from transformers import pipeline
+            pipeline = import_module("transformers").pipeline
         except ImportError as e:
-            raise ImportError(
+            raise ConfigurationError(
                 "HuggingFace transformers not installed. "
                 "HuggingFaceLLM requires `contextunity.router[hf-transformers]`."
             ) from e
@@ -117,7 +119,7 @@ class HuggingFaceLLM(BaseModel):
             # Use a transformers pipeline for simple inference.
             # If CUDA is available, allow GPU usage; otherwise fallback to CPU.
             try:
-                import torch
+                torch = import_module("torch")
 
                 device = 0 if torch.cuda.is_available() else -1
             except Exception:
@@ -133,28 +135,26 @@ class HuggingFaceLLM(BaseModel):
             logger.info("HuggingFace model loaded successfully")
         except Exception as e:
             logger.error("Failed to load HuggingFace model '%s': %s", self._model_name, e)
-            raise RuntimeError(f"Failed to load model {self._model_name}: {e}") from e
+            raise ConfigurationError(f"Failed to load model {self._model_name}") from e
 
-    async def generate(
+    async def _generate(
         self,
         request: ModelRequest,
-        *,
-        token: ContextToken | None = None,
     ) -> ModelResponse:
         if self._task == "automatic-speech-recognition":
-            return await self._generate_asr(request, token=token)
+            return await self._generate_asr(request)
         if self._task == "text-classification":
-            return await self._generate_text_classification(request, token=token)
+            return await self._generate_text_classification(request)
         if self._task == "image-classification" or self._task == "object-detection":
-            return await self._generate_vision_task(request, token=token)
+            return await self._generate_vision_task(request)
 
         # Extract text from request
         if not request.parts:
-            raise ValueError("Request must contain at least one part")
+            raise ModelError("Request must contain at least one part")
 
         text_parts = [part.text for part in request.parts if isinstance(part, TextPart)]
         if not text_parts:
-            raise ValueError("HuggingFaceLLM requires at least one text part")
+            raise ModelError("HuggingFaceLLM requires at least one text part")
 
         prompt = "".join(text_parts)
         if request.system:
@@ -175,18 +175,22 @@ class HuggingFaceLLM(BaseModel):
         )
 
     async def _generate_text_classification(
-        self, request: ModelRequest, *, token: ContextToken | None
+        self,
+        request: ModelRequest,
     ) -> ModelResponse:
-        _ = token
+
         prompt = request.to_text_prompt(include_system=True)
         if not prompt:
-            raise ValueError("text-classification requires at least one TextPart")
+            raise ModelError("text-classification requires at least one TextPart")
 
         self._ensure_model_loaded()
         loop = asyncio.get_event_loop()
 
         def _run() -> str:
-            out = self._pipeline(prompt)
+            pipeline = self._pipeline
+            if pipeline is None:
+                raise ConfigurationError("HuggingFace pipeline is not initialized")
+            out = pipeline(prompt)
             # Common output: list[dict(label, score)] or dict(label, score)
             if isinstance(out, list) and out and isinstance(out[0], dict):
                 label = out[0].get("label")
@@ -206,25 +210,26 @@ class HuggingFaceLLM(BaseModel):
             ),
         )
 
-    async def _generate_asr(
-        self, request: ModelRequest, *, token: ContextToken | None
-    ) -> ModelResponse:
-        _ = token
+    async def _generate_asr(self, request: ModelRequest) -> ModelResponse:
+
         audio_parts = [p for p in request.parts if isinstance(p, AudioPart)]
         if not audio_parts:
-            raise ValueError("automatic-speech-recognition requires at least one AudioPart")
+            raise ModelError("automatic-speech-recognition requires at least one AudioPart")
 
         part = audio_parts[0]
         if not (part.uri or part.data_b64):
-            raise ValueError("AudioPart requires either uri or data_b64")
+            raise ModelError("AudioPart requires either uri or data_b64")
 
         self._ensure_model_loaded()
         loop = asyncio.get_event_loop()
 
         def _run() -> str:
+            pipeline = self._pipeline
+            if pipeline is None:
+                raise ConfigurationError("HuggingFace pipeline is not initialized")
             # Easiest supported path: uri points to a local file path.
             if part.uri:
-                out = self._pipeline(part.uri)
+                out = pipeline(part.uri)
                 if isinstance(out, dict) and isinstance(out.get("text"), str):
                     return out["text"]
                 return str(out)
@@ -235,7 +240,7 @@ class HuggingFaceLLM(BaseModel):
             with tempfile.NamedTemporaryFile(delete=True, suffix=suffix) as f:
                 f.write(raw)
                 f.flush()
-                out = self._pipeline(f.name)
+                out = pipeline(f.name)
             if isinstance(out, dict) and isinstance(out.get("text"), str):
                 return out["text"]
             return str(out)
@@ -249,24 +254,27 @@ class HuggingFaceLLM(BaseModel):
         )
 
     async def _generate_vision_task(
-        self, request: ModelRequest, *, token: ContextToken | None
+        self,
+        request: ModelRequest,
     ) -> ModelResponse:
-        _ = token
+
         image_parts = [p for p in request.parts if isinstance(p, ImagePart)]
         if not image_parts:
-            raise ValueError(f"{self._task} requires at least one ImagePart")
+            raise ModelError(f"{self._task} requires at least one ImagePart")
 
         part = image_parts[0]
         self._ensure_model_loaded()
         loop = asyncio.get_event_loop()
 
         def _run() -> str:
+            pipeline = self._pipeline
+            if pipeline is None:
+                raise ConfigurationError("HuggingFace pipeline is not initialized")
             # Load image from URI or b64
             import io
 
-            from PIL import Image
+            Image = import_module("PIL.Image")
 
-            img: Image.Image
             if part.uri:
                 img = Image.open(part.uri)
             elif part.data_b64:
@@ -274,7 +282,7 @@ class HuggingFaceLLM(BaseModel):
             else:
                 raise ValueError("ImagePart must have uri or data_b64")
 
-            out = self._pipeline(img)
+            out = pipeline(img)
             return str(out)
 
         text = await loop.run_in_executor(None, _run)
@@ -288,15 +296,20 @@ class HuggingFaceLLM(BaseModel):
     def _generate_sync(self, prompt: str) -> str:
         """Synchronous generation in thread pool."""
         self._ensure_model_loaded()
+        pipeline = self._pipeline
+        if pipeline is None:
+            raise ConfigurationError("HuggingFace pipeline is not initialized")
 
         try:
             # Generate with reasonable defaults for small models
-            outputs = self._pipeline(
+            tokenizer = getattr(pipeline, "tokenizer", None)
+            eos_token_id = getattr(tokenizer, "eos_token_id", None)
+            outputs = pipeline(
                 prompt,
                 max_new_tokens=128,  # Conservative for CPU/small models
                 temperature=0.7,
                 do_sample=True,
-                pad_token_id=self._pipeline.tokenizer.eos_token_id,
+                pad_token_id=eos_token_id,
                 num_return_sequences=1,
             )
 
@@ -308,22 +321,24 @@ class HuggingFaceLLM(BaseModel):
 
         except Exception as e:
             logger.error("Error during HuggingFace generation: %s", e)
-            raise RuntimeError(f"HuggingFace generation failed: {e}") from e
+            raise ModelError("HuggingFace generation failed") from e
 
-    async def stream(
+    def _stream(
         self,
         request: ModelRequest,
-        *,
-        token: ContextToken | None = None,
     ) -> AsyncIterator[ModelStreamEvent]:
         """Basic streaming by yielding the full result at once.
 
         True token-by-token streaming would require more complex implementation
         with transformers generate() method and custom streaming logic.
         """
-        result = await self.generate(request, token=token)
-        yield TextDeltaEvent(delta=result.text)
-        yield FinalTextEvent(text=result.text)
+
+        async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            result = await self._generate(request)
+            yield TextDeltaEvent(delta=result.text)
+            yield FinalTextEvent(text=result.text)
+
+        return _event_stream()
 
     def get_token_count(self, text: str) -> int:
         if not text:
@@ -331,9 +346,13 @@ class HuggingFaceLLM(BaseModel):
 
         try:
             self._ensure_model_loaded()
+            pipeline = self._pipeline
+            if pipeline is None:
+                return max(1, len(text.split()))
             # Use tokenizer if available
-            if hasattr(self._pipeline, "tokenizer"):
-                tokens = self._pipeline.tokenizer.encode(text)
+            tokenizer = getattr(pipeline, "tokenizer", None)
+            if tokenizer is not None and hasattr(tokenizer, "encode"):
+                tokens = tokenizer.encode(text)
                 return len(tokens)
         except Exception:
             logger.debug("Could not get accurate token count, using approximation")

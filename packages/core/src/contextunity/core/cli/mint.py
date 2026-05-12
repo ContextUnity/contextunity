@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import secrets
 import sys
+from typing import cast
 
 from contextunity.core.logging import get_contextunit_logger
 
@@ -82,7 +83,15 @@ def mint_rotate(project_id: str, redis_url: str = "") -> None:
 
     new_secret = generate_hmac_secret()
     owner_tenant = target_p.get("owner_tenant", "")
-    tools = target_p.get("tools", [])
+    if not isinstance(owner_tenant, str):
+        print(f"❌ Error: Invalid owner_tenant type for project '{project_id}'.", file=sys.stderr)
+        sys.exit(1)
+
+    raw_tools = target_p.get("tools", [])
+    if isinstance(raw_tools, list):
+        tools = [str(tool) for tool in raw_tools]
+    else:
+        tools = []
 
     success = discovery.register_project(
         project_id=project_id,
@@ -109,7 +118,9 @@ def mint_rotate_redis_key(redis_url: str = "") -> None:
     import getpass
     import os
 
-    current_env_key = os.getenv("REDIS_SECRET_KEY")  # nosec
+    from contextunity.core.config import get_core_config, reset_core_config
+
+    current_env_key = get_core_config().security.redis_secret_key
     prompt_text = (
         "Enter current OLD REDIS_SECRET_KEY (press Enter to use from .env): "
         if current_env_key
@@ -129,6 +140,7 @@ def mint_rotate_redis_key(redis_url: str = "") -> None:
     try:
         import redis as redis_sync
         from contextunity.core.discovery import PROJECTS_PREFIX, _get_redis_url
+        from contextunity.core.discovery.crypto import decrypt, encrypt
     except ImportError:
         print("❌ Error: Redis required for this operation.", file=sys.stderr)
         sys.exit(1)
@@ -138,43 +150,42 @@ def mint_rotate_redis_key(redis_url: str = "") -> None:
         print("❌ Error: No REDIS_URL provided or found in environment.", file=sys.stderr)
         sys.exit(1)
 
-    r = redis_sync.from_url(url, decode_responses=True)
+    r = redis_sync.Redis.from_url(url, decode_responses=True)  # type: ignore[arg-type]
 
     # 1. Fetch all project keys
-    cursor = "0"
-    matches = []
-    while cursor != 0:
-        cursor, res = r.scan(cursor=cursor, match=f"{PROJECTS_PREFIX}:*", count=100)
+    cursor: int = 0
+    matches: list[str] = []
+    while True:
+        scan_result = cast(tuple[int, list[str]], r.scan(cursor=cursor, match=f"{PROJECTS_PREFIX}:*", count=100))
+        cursor, res = scan_result
         matches.extend(res)
+        if cursor == 0:
+            break
 
     if not matches:
         print("✅ No projects to re-encrypt. You can just start using the new REDIS_SECRET_KEY.")
         sys.exit(0)
 
-    import os
-
-    import contextunity.core.discovery as discovery
-
     count = 0
     for key in set(matches):
-        raw_val = r.get(key)
+        raw_val = cast(str | None, r.get(key))
         if not raw_val:
             continue
 
         # Decrypt with OLD key
         os.environ["REDIS_SECRET_KEY"] = old_key  # nosec
-        discovery._redis_secret_key = None  # Clear cache
+        reset_core_config()
         try:
-            decrypted = discovery._decrypt(raw_val)
+            decrypted = decrypt(raw_val)
         except Exception as e:
             print(f"⚠️ Failed to decrypt {key} with old key: {e}", file=sys.stderr)
             continue
 
         # Encrypt with NEW key
         os.environ["REDIS_SECRET_KEY"] = new_key  # nosec
-        discovery._redis_secret_key = None  # Clear cache
+        reset_core_config()
         try:
-            new_encrypted = discovery._encrypt(decrypted)
+            new_encrypted = encrypt(decrypted)
         except Exception as e:
             print(f"❌ Failed to encrypt {key} with new key: {e}", file=sys.stderr)
             sys.exit(1)

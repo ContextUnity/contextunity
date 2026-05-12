@@ -17,7 +17,7 @@ class TestDispatcherState:
     """Verify DispatcherState TypedDict has all required keys."""
 
     def test_state_has_required_keys(self):
-        from contextunity.router.cortex.dispatcher_agent.state import DispatcherState
+        from contextunity.router.cortex.dispatcher_agent.types import DispatcherState
 
         annotations = DispatcherState.__annotations__
         required = {
@@ -46,7 +46,7 @@ class TestDispatcherState:
         """Ensure messages field uses langgraph add_messages annotation."""
         from typing import get_type_hints
 
-        from contextunity.router.cortex.dispatcher_agent.state import DispatcherState
+        from contextunity.router.cortex.dispatcher_agent.types import DispatcherState
 
         hints = get_type_hints(DispatcherState, include_extras=True)
         messages_hint = hints["messages"]
@@ -257,7 +257,7 @@ class TestExports:
         assert hasattr(nodes, "reflect_dispatcher")
 
     def test_state_exports(self):
-        from contextunity.router.cortex.dispatcher_agent.state import __all__
+        from contextunity.router.cortex.dispatcher_agent.types import __all__
 
         assert "DispatcherState" in __all__
 

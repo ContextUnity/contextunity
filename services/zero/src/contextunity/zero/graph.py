@@ -20,10 +20,17 @@ import time
 import uuid
 
 from contextunity.core import get_contextunit_logger
-from contextunity.zero.schemas import ZeroState, ZeroStateUpdate
+from contextunity.zero.schemas import ZeroAuditRecord, ZeroState, ZeroStateUpdate, ZeroTraceMetadata
 from langgraph.graph import END, StateGraph
 
 logger = get_contextunit_logger(__name__)
+
+
+class ZeroGraph(StateGraph[ZeroState]):
+    """StateGraph subclass bound to ZeroState to satisfy type bounds."""
+
+    def __init__(self, state_type: type[ZeroState] | None = None) -> None:
+        super().__init__(state_type or ZeroState)
 
 
 # ============================================================================
@@ -180,9 +187,12 @@ async def audit_node(state: ZeroState) -> ZeroStateUpdate:
     Also logs a trace to Brain (if available) for observability.
     Trace metadata contains only counts and entity types — never raw PII.
     """
-    audit = {
+    tenant_raw = state.get("tenant_id", "default")
+    tenant_for_trace: str = tenant_raw if isinstance(tenant_raw, str) else str(tenant_raw)
+
+    audit: ZeroAuditRecord = {
         "session_id": state["session_id"],
-        "tenant_id": state.get("tenant_id", "default"),
+        "tenant_id": tenant_for_trace,
         "entities_masked": state.get("entities_masked", 0),
         "entity_types": state.get("entity_types", []),
         "pii_leaked": state.get("pii_leaked", False),
@@ -209,18 +219,20 @@ async def audit_node(state: ZeroState) -> ZeroStateUpdate:
         from contextunity.zero.brain_token import get_brain_service_token
 
         brain = BrainClient(token=get_brain_service_token())
+        trace_metadata: ZeroTraceMetadata = {
+            "session_id": audit["session_id"],
+            "entities_masked": audit["entities_masked"],
+            "entity_types": audit["entity_types"],
+            "pii_leaked": audit["pii_leaked"],
+            "persona_injected": audit["persona_injected"],
+            "latency_ms": audit["latency_ms"],
+            "has_error": bool(audit["error"]),
+        }
         await brain.log_trace(
-            tenant_id=audit["tenant_id"],
-            trace_type="privacy_audit",
-            metadata={
-                "session_id": audit["session_id"],
-                "entities_masked": audit["entities_masked"],
-                "entity_types": audit["entity_types"],
-                "pii_leaked": audit["pii_leaked"],
-                "persona_injected": audit["persona_injected"],
-                "latency_ms": audit["latency_ms"],
-                "has_error": bool(audit["error"]),
-            },
+            tenant_id=tenant_for_trace,
+            agent_id="contextunity.zero",
+            graph_name="zero_privacy_pipeline",
+            metadata=dict(trace_metadata),
         )
     except Exception as e:
         # Brain unavailable — non-fatal, trace is optional
@@ -273,12 +285,8 @@ def _ensure_service():
     if _service is None:
         from contextunity.zero import ProxyService
         from contextunity.zero.config import get_config
-        from contextunity.zero.masking import MaskingConfig
 
-        _service = ProxyService.create(
-            masking_config=MaskingConfig(),
-            config=get_config(),
-        )
+        _service = ProxyService.create(config=get_config())
     return _service
 
 
@@ -287,7 +295,7 @@ def _ensure_service():
 # ============================================================================
 
 
-def build_zero_graph() -> StateGraph:
+def build_zero_graph() -> ZeroGraph:
     """Build the contextunity.zero privacy pipeline graph.
 
     Graph flow:
@@ -297,7 +305,7 @@ def build_zero_graph() -> StateGraph:
                 [forward] → forward → deanonymize → audit → cleanup → END
                 [audit] → audit → cleanup → END
     """
-    workflow = StateGraph(ZeroState)
+    workflow = ZeroGraph()
 
     # Add nodes
     workflow.add_node("session_init", session_init_node)

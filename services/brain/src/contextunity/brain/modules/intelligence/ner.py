@@ -48,7 +48,7 @@ class EntityExtractor:
     def _extract_spacy(self, text: str) -> List[Entity]:
         if not self._spacy_nlp:
             try:
-                import spacy
+                spacy = __import__("spacy")
 
                 self._spacy_nlp = spacy.load("uk_core_news_sm")
             except Exception:

@@ -12,10 +12,10 @@ from dataclasses import dataclass
 from contextunity.core import get_contextunit_logger
 
 from contextunity.router.core import (
-    ContextToken,
     get_core_config,
 )
-from contextunity.router.cortex.core_state import AgentState, get_last_user_query
+from contextunity.router.cortex.core_state import get_last_user_query
+from contextunity.router.cortex.types import GraphState
 from contextunity.router.modules.retrieval import BaseRetrievalPipeline
 
 from .citations import build_citations
@@ -51,22 +51,16 @@ class RetrievalPipeline(RetrievalMixin):
         self.core_cfg = get_core_config()
         self._base = BaseRetrievalPipeline()
 
-    def _token_from_state(self, state: AgentState) -> ContextToken:
-        """Resolve access token from agent state."""
-        tok = state.get("access_token")
-        if isinstance(tok, ContextToken):
-            return tok
-
-        from contextunity.core.exceptions import SecurityError
-
-        raise SecurityError("Access token missing from AgentState")
-
-    async def execute(self, state: AgentState) -> RetrievalResult:
+    async def execute(self, state: GraphState) -> RetrievalResult:
         """Execute retrieval pipeline and return results."""
         pipeline_start = time.perf_counter()
         cfg = get_rag_retrieval_settings()
+        dyn = state.get("dynamic", {})
         user_query = (
-            state.get("user_query") or get_last_user_query(state.get("messages", [])) or ""
+            dyn.get("user_query")
+            or state.get("user_query")
+            or get_last_user_query(state.get("messages", []))
+            or ""
         ).strip()
         if not user_query:
             return RetrievalResult(retrieved_docs=[], citations=[], graph_facts=[])
@@ -95,21 +89,12 @@ class RetrievalPipeline(RetrievalMixin):
             cfg.general_retrieval_enabled,
         )
 
-        try:
-            token = self._token_from_state(state)
-        except Exception as e:
-            from contextunity.core.exceptions import RetrievalError
-
-            raise RetrievalError(
-                f"Failed to resolve access token: {type(e).__name__}", code="AUTH_ERROR"
-            ) from e
-
         all_docs: list[RetrievedDoc] = []
 
         # 1) Provider retrieval
         provider_start = time.perf_counter()
         try:
-            provider_docs = await self._retrieve_from_providers(retrieval_queries, token, cfg)
+            provider_docs = await self._retrieve_from_providers(retrieval_queries, cfg)
             provider_elapsed_ms = (time.perf_counter() - provider_start) * 1000
             logger.debug(
                 "Provider retrieval COMPLETE: provider=%s docs=%d elapsed_ms=%.1f",
@@ -121,7 +106,6 @@ class RetrievalPipeline(RetrievalMixin):
             self._run_dual_read(
                 cfg=cfg,
                 query=user_query,
-                token=token,
                 primary_docs=provider_docs,
                 primary_elapsed_ms=provider_elapsed_ms,
             )

@@ -22,9 +22,8 @@ _brain_clients: dict[str, object] = {}
 def _get_brain_client(tenant_id: str):
     """Get or create BrainClient for a specific tenant.
 
-    Uses the client's **pre-serialized token string** from the current
-    auth context. The token is already signed by the project's backend
-    (HMAC or Shield) — no Router-level signing backend needed.
+    Uses the verified ``ContextToken`` from the current gRPC auth context.
+    The token is already verified by the interceptor — no re-signing needed.
 
     Memory operations require ``memory:write``, which is granted to
     the primary client token.
@@ -34,18 +33,18 @@ def _get_brain_client(tenant_id: str):
 
         _brain_clients[tenant_id] = BrainClient(
             tenant_id=tenant_id,
-            token=lambda: _get_auth_token_string(),
+            token=_get_auth_token(),
         )
     return _brain_clients[tenant_id]
 
 
-def _get_auth_token_string() -> str | None:
-    """Extract the pre-serialized token string from the current gRPC auth context."""
+def _get_auth_token():
+    """Extract the verified ContextToken from the current gRPC auth context."""
     try:
         from contextunity.core.authz.context import get_auth_context
 
         ctx = get_auth_context()
-        return ctx.token_string if ctx else None
+        return ctx.token if ctx else None
     except Exception:
         return None
 
@@ -92,14 +91,14 @@ async def remember_episode(
             metadata=metadata,
         )
         logger.info("Stored episode %s for user %s", episode_id, user_id)
-        return {
-            "success": True,
-            "episode_id": episode_id,
-            "user_id": user_id,
-        }
+        return MemoryStoreResult(
+            success=True,
+            episode_id=episode_id,
+            user_id=user_id,
+        )
     except Exception as e:
         logger.error("Failed to store episode: %s", e)
-        return {"success": False, "error": str(e)}
+        return MemoryStoreResult(success=False, error=str(e))
 
 
 @tool
@@ -129,15 +128,15 @@ async def recall_episodes(
             limit=limit,
         )
         logger.info("Retrieved %d episodes for user %s", len(episodes), user_id)
-        return {
-            "success": True,
-            "episodes": episodes,
-            "count": len(episodes),
-            "user_id": user_id,
-        }
+        return MemoryStoreResult(
+            success=True,
+            episodes=episodes,
+            count=len(episodes),
+            user_id=user_id,
+        )
     except Exception as e:
         logger.error("Failed to recall episodes: %s", e)
-        return {"success": False, "error": str(e), "episodes": []}
+        return MemoryStoreResult(success=False, error=str(e), episodes=[])
 
 
 # ============================================================================
@@ -185,15 +184,15 @@ async def learn_user_fact(
             confidence=confidence,
         )
         logger.info("Stored fact %s=%s for user %s", key, value, user_id)
-        return {
-            "success": True,
-            "key": key,
-            "value": value,
-            "user_id": user_id,
-        }
+        return MemoryRecallResult(
+            success=True,
+            key=key,
+            value=value,
+            user_id=user_id,
+        )
     except Exception as e:
         logger.error("Failed to store fact: %s", e)
-        return {"success": False, "error": str(e)}
+        return MemoryRecallResult(success=False, error=str(e))
 
 
 @tool
@@ -221,15 +220,15 @@ async def recall_user_facts(
             user_id=user_id,
         )
         logger.info("Retrieved %d facts for user %s", len(facts), user_id)
-        return {
-            "success": True,
-            "facts": facts,
-            "count": len(facts),
-            "user_id": user_id,
-        }
+        return MemoryRecallResult(
+            success=True,
+            facts=facts,
+            count=len(facts),
+            user_id=user_id,
+        )
     except Exception as e:
         logger.error("Failed to recall facts: %s", e)
-        return {"success": False, "error": str(e), "facts": {}}
+        return MemoryRecallResult(success=False, error=str(e), facts={})
 
 
 __all__ = [

@@ -8,28 +8,28 @@ from typing import TYPE_CHECKING, AsyncIterator
 from contextunity.core import get_contextunit_logger
 
 try:
-    from asyncio import anext  # Python 3.10+
-except ImportError:
+    # Python 3.10+ has builtin anext, no need to import from asyncio
+    anext_fn = anext
+except NameError:
     from typing import AsyncIterator as _AI
     from typing import TypeVar
 
     T = TypeVar("T")
 
-    async def anext(iterator: _AI[T], default: T | None = None) -> T | None:
-        """Polyfill for asyncio.anext on older Python versions."""
+    async def anext_fn(iterator: _AI[T], default: T | None = None) -> T | None:
+        """Polyfill for anext on older Python versions."""
         try:
             return await iterator.__anext__()
         except StopAsyncIteration:
             return default
 
 
-from contextunity.core.tokens import ContextToken
+from contextunity.router.core import RouterConfig
 
-from contextunity.router.core import Config
-
+from ..base import BaseLLM
 from ..types import (
-    BaseModel,
     ErrorEvent,
+    ModelBudgetExceededError,
     ModelCapabilities,
     ModelCapabilityError,
     ModelExhaustedError,
@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 logger = get_contextunit_logger(__name__)
 
 
-class FallbackModel(BaseModel):
+class FallbackModel(BaseLLM):
     """Model wrapper that implements fallback strategies."""
 
     def __init__(
@@ -56,15 +56,18 @@ class FallbackModel(BaseModel):
         registry: ModelRegistry,
         candidate_keys: list[str],
         strategy: ModelSelectionStrategy,
-        config: Config,
+        config: RouterConfig,
+        budget_usd: float | None = None,
         **kwargs: object,
     ) -> None:
         self._registry = registry
         self._candidate_keys = candidate_keys
         self._strategy = strategy
         self._config = config
+        self._budget_usd = budget_usd
         self._kwargs = kwargs
-        self._candidates: list[tuple[str, BaseModel]] | None = None
+        self._candidates: list[tuple[str, BaseLLM]] | None = None
+        self._model_key = f"fallback/{'/'.join(candidate_keys)}"
 
     @property
     def capabilities(self) -> ModelCapabilities:
@@ -72,7 +75,7 @@ class FallbackModel(BaseModel):
         # This will be checked during generation
         return ModelCapabilities()
 
-    def _get_candidates(self) -> list[tuple[str, BaseModel]]:
+    def _get_candidates(self) -> list[tuple[str, BaseLLM]]:
         """Lazy initialization of candidate models."""
         if self._candidates is None:
             self._candidates = []
@@ -102,7 +105,7 @@ class FallbackModel(BaseModel):
                     continue
         return self._candidates
 
-    def _filter_candidates(self, required_modalities: set[str]) -> list[tuple[str, BaseModel]]:
+    def _filter_candidates(self, required_modalities: set[str]) -> list[tuple[str, BaseLLM]]:
         """Filter candidates that support all required modalities."""
         candidates = self._get_candidates()
         if not candidates:
@@ -132,24 +135,42 @@ class FallbackModel(BaseModel):
         self,
         request: ModelRequest,
         *,
-        token: ContextToken | None = None,
+        token: object = None,
+        **kwargs: object,
+    ) -> ModelResponse:
+        """Delegate to inner models without emitting wrapper-level brain events."""
+        return await self._generate(request)
+
+    async def stream(
+        self,
+        request: ModelRequest,
+        *,
+        token: object = None,
+    ) -> AsyncIterator[ModelStreamEvent]:
+        """Delegate to inner models without emitting wrapper-level brain events."""
+        async for event in self._stream(request):
+            yield event
+
+    async def _generate(
+        self,
+        request: ModelRequest,
     ) -> ModelResponse:
         required = request.required_modalities()
         candidates = self._filter_candidates(required)
 
         if self._strategy == "parallel":
-            return await self._generate_parallel(candidates, request, token)
+            return await self._generate_parallel(candidates, request)
         else:  # "fallback" or "cost-priority"
-            return await self._generate_sequential(candidates, request, token)
+            return await self._generate_sequential(candidates, request)
 
     async def _generate_sequential(
         self,
-        candidates: list[tuple[str, BaseModel]],
+        candidates: list[tuple[str, BaseLLM]],
         request: ModelRequest,
-        token: ContextToken | None,
     ) -> ModelResponse:
         """Sequential fallback: try models in order until success."""
         last_error = None
+        cumulative_cost: float = 0.0
 
         for key, model in candidates:
             try:
@@ -158,7 +179,21 @@ class FallbackModel(BaseModel):
                 else:
                     logger.warning("Executing Fallback Model: %s", key)
 
-                response = await model.generate(request, token=token)
+                response = await model.generate(request)
+
+                # Track cumulative cost across all candidates
+                if response.usage and response.usage.total_cost is not None:
+                    cumulative_cost += response.usage.total_cost
+
+                # Check per-node cost budget (hard stop — no further fallback)
+                if self._budget_usd is not None and cumulative_cost > self._budget_usd:
+                    raise ModelBudgetExceededError(
+                        f"Node cost budget exceeded: ${cumulative_cost:.4f} > "
+                        f"${self._budget_usd:.4f} across {candidates.index((key, model)) + 1} "
+                        f"candidate(s)",
+                        provider_info=response.raw_provider,
+                    )
+
                 if response.usage:
                     logger.debug(
                         "Generation succeeded with model %s, usage: %s", key, response.usage
@@ -166,6 +201,8 @@ class FallbackModel(BaseModel):
                 else:
                     logger.debug("Generation succeeded with model %s", key)
                 return response
+            except ModelBudgetExceededError:
+                raise  # Hard stop — never fallback on budget exceeded
             except ModelQuotaExhaustedError as e:
                 # Quota exhausted = billing issue, fallback immediately (no retries help)
                 logger.warning("Model %s quota exhausted, trying fallback: %s", key, e)
@@ -188,15 +225,14 @@ class FallbackModel(BaseModel):
 
     async def _generate_parallel(
         self,
-        candidates: list[tuple[str, BaseModel]],
+        candidates: list[tuple[str, BaseLLM]],
         request: ModelRequest,
-        token: ContextToken | None,
     ) -> ModelResponse:
         """Parallel fallback: try all models concurrently, return first success."""
 
-        async def try_model(key: str, model: BaseModel) -> ModelResponse:
+        async def try_model(key: str, model: BaseLLM) -> ModelResponse:
             try:
-                return await model.generate(request, token=token)
+                return await model.generate(request)
             except Exception:
                 raise  # Will be caught by gather
 
@@ -206,7 +242,7 @@ class FallbackModel(BaseModel):
         # Find first successful result
         for i, result in enumerate(results):
             key, _ = candidates[i]
-            if not isinstance(result, Exception):
+            if isinstance(result, ModelResponse):
                 logger.debug("Parallel generation succeeded with model %s", key)
                 return result
             else:
@@ -218,11 +254,9 @@ class FallbackModel(BaseModel):
             provider_info=None,
         )
 
-    async def stream(
+    async def _stream(  # type: ignore[override]
         self,
         request: ModelRequest,
-        *,
-        token: ContextToken | None = None,
     ) -> AsyncIterator[ModelStreamEvent]:
         required = request.required_modalities()
         candidates = self._filter_candidates(required)
@@ -234,8 +268,8 @@ class FallbackModel(BaseModel):
         for key, model in candidates:
             try:
                 logger.debug("Trying model %s for streaming", key)
-                event_iterator = model.stream(request, token=token)
-                first_event = await anext(event_iterator, None)
+                event_iterator = model.stream(request)
+                first_event = await anext_fn(event_iterator, None)
 
                 if first_event is not None:
                     # Model started streaming successfully

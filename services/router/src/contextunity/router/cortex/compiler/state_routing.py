@@ -1,61 +1,62 @@
 """State Routing for the Graph Compiler.
 
 Provides helpers for node executors to read/write state via configurable keys
-instead of hardcoded CustomGraphState fields.
+instead of hardcoded GraphState fields.
 
 State layout:
-    state["dynamic"][key] — flexible node I/O (new)
-    state["messages"]     — LLM conversation history (legacy, kept for reducer)
-    state["final_output"] — graph final output (legacy)
+    state["dynamic"][key] — all node I/O goes through the dynamic bucket
+    state["messages"]     — LLM conversation history (reducer-managed)
+    state["final_output"] — graph final output (reducer-managed)
 
-Priority for reads: dynamic[key] → state[key] → default
+Priority for reads: dynamic[key] → default
 """
 
 from __future__ import annotations
 
-from typing import Any
+from contextunity.router.cortex.types import GraphState, StateUpdate
 
-# Legacy top-level keys that bypass the dynamic bucket
-_LEGACY_STATE_KEYS: frozenset[str] = frozenset(
+# Top-level keys that bypass the dynamic bucket (reducer-managed fields)
+_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
     {"messages", "final_output", "intermediate_results", "tenant_id", "_last_node"}
 )
 
 
 def read_state_input(
-    state: dict[str, Any],
+    state: GraphState,
     key: str,
     *,
-    default: Any = None,
-) -> Any:
-    """Read a single value from state via configurable key.
+    default: object = None,
+) -> object:
+    """Read a value from state — dynamic bucket first, top-level fallback.
 
-    Resolution order:
-        1. state["dynamic"][key] (if dynamic exists and has the key)
-        2. state[key] (top-level fallback for legacy keys)
-        3. default
+    Priority: dynamic[key] → state[key] (for reducer-managed keys) → default.
 
     Args:
-        state: LangGraph state dict.
-        key: The state key to read.
-        default: Value to return if key is not found anywhere.
+        state: LangGraph graph state.
+        key: The key to read.
+        default: Value to return if key is not found.
 
     Returns:
-        The value from state, or default.
+        The resolved value, or default.
     """
-    dynamic = state.get("dynamic") or {}
+    raw_dynamic = state.get("dynamic")
+    dynamic: dict[str, object] = raw_dynamic if isinstance(raw_dynamic, dict) else {}
     if key in dynamic:
         return dynamic[key]
 
-    if key in state:
-        return state[key]
+    # Reducer-managed keys (messages, final_output, etc.) live at the top level.
+    if key in _TOP_LEVEL_KEYS:
+        val = state.get(key)
+        if val is not None:
+            return val
 
     return default
 
 
 def read_state_input_mapping(
-    state: dict[str, Any],
+    state: GraphState,
     mapping: dict[str, str],
-) -> dict[str, Any]:
+) -> StateUpdate:
     """Read multiple keys from state via a mapping.
 
     Each entry maps: logical_name → state_key.
@@ -64,7 +65,7 @@ def read_state_input_mapping(
 
     Missing keys get None.
     """
-    result: dict[str, Any] = {}
+    result: StateUpdate = {}
     for logical_name, state_key in mapping.items():
         result[logical_name] = read_state_input(state, state_key)
     return result
@@ -72,11 +73,11 @@ def read_state_input_mapping(
 
 def write_state_output(
     output_key: str,
-    value: Any,
+    value: object,
     *,
     append: bool = False,
     legacy_keys: frozenset[str] | None = None,
-) -> dict[str, Any]:
+) -> StateUpdate:
     """Build a LangGraph state update dict for the given output key.
 
     Args:
@@ -84,15 +85,15 @@ def write_state_output(
         value: The value to write.
         append: If True, wrap value in list for append semantics.
         legacy_keys: Keys that should be written to top-level instead of
-                     dynamic. Defaults to _LEGACY_STATE_KEYS.
+                     dynamic. Defaults to _TOP_LEVEL_KEYS.
 
     Returns:
         State update dict suitable for returning from a LangGraph node.
     """
-    keys = legacy_keys if legacy_keys is not None else _LEGACY_STATE_KEYS
+    keys = legacy_keys if legacy_keys is not None else _TOP_LEVEL_KEYS
     actual_value = [value] if append else value
 
-    # Legacy keys go top-level for backward compat
+    # Reducer-managed keys go top-level
     if output_key in keys:
         return {output_key: actual_value}
 
@@ -100,26 +101,49 @@ def write_state_output(
     return {"dynamic": {output_key: actual_value}}
 
 
-def resolve_input_for_node(
-    state: dict[str, Any],
-    config: dict[str, Any],
-) -> Any:
-    """Combined input resolution for node executors.
+# ── Typed convenience readers ────────────────────────────────────────
 
-    If config has state_input_mapping → returns dict of mapped values.
-    Else uses state_input_key (default: "messages") → returns single value.
-    """
-    mapping = config.get("state_input_mapping")
-    if mapping:
-        return read_state_input_mapping(state, mapping)
 
-    input_key = config.get("state_input_key", "messages")
-    return read_state_input(state, input_key, default=[])
+def read_state_str(
+    state: GraphState,
+    key: str,
+    *,
+    default: str | None = None,
+) -> str | None:
+    """Read a string value from state, returning default if absent or wrong type."""
+    val = read_state_input(state, key)
+    return val if isinstance(val, str) else default
+
+
+def read_state_int(
+    state: GraphState,
+    key: str,
+    *,
+    default: int = 0,
+) -> int:
+    """Read an int value from state, returning default if absent or wrong type."""
+    val = read_state_input(state, key)
+    return val if isinstance(val, int) else default
+
+
+def read_state_dict(
+    state: GraphState,
+    key: str,
+    *,
+    default: dict[str, object] | None = None,
+) -> dict[str, object]:
+    """Read a dict value from state, returning default if absent or wrong type."""
+    val = read_state_input(state, key)
+    if isinstance(val, dict):
+        return {str(k): v for k, v in val.items()}
+    return default if default is not None else {}
 
 
 __all__ = [
+    "read_state_dict",
     "read_state_input",
     "read_state_input_mapping",
+    "read_state_int",
+    "read_state_str",
     "write_state_output",
-    "resolve_input_for_node",
 ]

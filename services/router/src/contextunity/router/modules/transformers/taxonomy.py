@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextunity.core import get_contextunit_logger
-from contextunity.router.modules.ingestion.rag.config import get_assets_paths, load_config
-from contextunity.router.modules.ingestion.rag.core.utils import resolve_workers
-from contextunity.router.modules.ingestion.rag.processors.taxonomy_builder import (
+from contextunity.brain.core.config import BrainConfig
+from contextunity.brain.ingestion.rag.config import get_assets_paths, load_config
+from contextunity.brain.ingestion.rag.core.utils import resolve_workers
+from contextunity.brain.ingestion.rag.processors.taxonomy_builder import (
     build_taxonomy,
 )
-from contextunity.router.modules.ingestion.rag.settings import RagIngestionConfig
+from contextunity.brain.ingestion.rag.settings import RagIngestionConfig
+from contextunity.core import get_contextunit_logger
 
-from contextunity.router.core import BaseTransformer, Config, ContextUnit
+from contextunity.router.core import BaseTransformer, ContextUnit
 
 logger = get_contextunit_logger(__name__)
 
@@ -20,7 +21,7 @@ logger = get_contextunit_logger(__name__)
 def build_taxonomy_from_clean_text(
     *,
     config: RagIngestionConfig,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     force: bool = False,
     workers: int = 0,
 ) -> str:
@@ -55,7 +56,7 @@ class TaxonomyTransformer(BaseTransformer):
     def __init__(self) -> None:
         super().__init__()
         self._config: RagIngestionConfig | None = None
-        self._core_cfg: Config | None = None
+        self._core_cfg: BrainConfig | None = None
 
     def configure(self, params: dict[str, Any] | None) -> None:
         super().configure(params)
@@ -67,7 +68,7 @@ class TaxonomyTransformer(BaseTransformer):
         else:
             self._config = None
         cc = (params or {}).get("core_cfg")
-        self._core_cfg = cc if isinstance(cc, Config) else None
+        self._core_cfg = cc if isinstance(cc, BrainConfig) else None
 
     async def transform(self, unit: ContextUnit) -> ContextUnit:
         unit.provenance.append(self.name)

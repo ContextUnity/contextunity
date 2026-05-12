@@ -1,74 +1,22 @@
-"""Config factory — builds SharedConfig and ServiceConfig from env + files.
+"""Config factory — builds SharedConfig and ServiceConfig from env + YAML files.
 
-Provides ``load_shared_config_from_env`` (env-only), ``load_service_config``
-(env + YAML/TOML merge), and ``get_core_config`` (cached singleton).
+Provides ``get_core_config`` (cached singleton), ``load_service_config``
+(env + YAML/TOML merge), and ``ServiceConfigRegistry`` (per-service singletons).
 """
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Callable, Mapping, TypeVar
+from typing import Any, Callable, Generic, Mapping, TypeVar
+
+from pydantic import BaseModel
 
 from .env import _read_credential
 from .loader import _load_config_file, _read_service_file
-from .models import ServiceConfig, SharedConfig, SharedSecurityConfig
+from .models import SharedConfig
 
-_T = TypeVar("_T", bound=ServiceConfig)
-
-
-def load_shared_config_from_env() -> SharedConfig:
-    """Load shared configuration from environment variables.
-
-    This is the ONLY place where os.getenv is allowed for shared settings.
-    All other code MUST use the config object.
-
-    Environment variables:
-    - LOG_LEVEL: Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
-    - LOG_JSON: Use JSON log format (true/false, default: false)
-    - REDIS_URL: Redis connection URL
-    - OTEL_ENABLED: Enable OpenTelemetry (true/false)
-    - OTEL_ENDPOINT: OpenTelemetry collector endpoint
-    - SERVICE_NAME: Service name for observability
-    - SERVICE_VERSION: Service version
-    - GRPC_REUSE_PORT: Enable SO_REUSEPORT (true/false)
-
-    Returns:
-        SharedConfig instance with values from environment or defaults.
-    """
-    # Security defaults (systemd-creds first, then env)
-    security = SharedSecurityConfig(
-        redis_secret_key=_read_credential("redis_secret_key", os.getenv("REDIS_SECRET_KEY", "")),
-        project_secret=_read_credential("cu_project_secret", os.getenv("CU_PROJECT_SECRET", "")),
-        shield_master_key=_read_credential("shield_master_key", os.getenv("SHIELD_MASTER_KEY", "")),
-    )
-
-    return SharedConfig(
-        log_level=os.getenv("LOG_LEVEL", "INFO"),
-        log_json=os.getenv("LOG_JSON", "false").lower() in ("true", "1", "yes"),
-        grpc_reuse_port=os.getenv("GRPC_REUSE_PORT", "false").lower() in ("true", "1", "yes", "on"),
-        redis_url=os.getenv("REDIS_URL"),
-        service_name=os.getenv("SERVICE_NAME"),
-        service_version=os.getenv("SERVICE_VERSION"),
-        cu_platform=os.getenv("CU_PLATFORM"),
-        tls_enabled=os.getenv("GRPC_TLS_ENABLED", "false").lower() in ("true", "1", "yes", "on"),
-        tls_ca_cert=os.getenv("GRPC_TLS_CA_CERT"),
-        tls_client_cert=os.getenv("GRPC_TLS_CLIENT_CERT"),
-        tls_client_key=os.getenv("GRPC_TLS_CLIENT_KEY"),
-        tls_server_cert=os.getenv("GRPC_TLS_SERVER_CERT"),
-        tls_server_key=os.getenv("GRPC_TLS_SERVER_KEY"),
-        tls_require_client_auth=os.getenv("GRPC_TLS_REQUIRE_CLIENT_AUTH", "true").lower() not in ("false", "0", "no"),
-        grpc_host=os.getenv("GRPC_HOST", "localhost"),
-        router_url=os.getenv("CU_ROUTER_GRPC_URL", "localhost:50050"),
-        brain_url=os.getenv("CU_BRAIN_GRPC_URL", "localhost:50051"),
-        shield_url=os.getenv("CU_SHIELD_GRPC_URL", "localhost:50054"),
-        zero_url=os.getenv("CU_ZERO_GRPC_URL", "localhost:50055"),
-        worker_url=os.getenv("CU_WORKER_GRPC_URL", "localhost:50052"),
-        brain_mode=os.getenv("CU_BRAIN_MODE", "grpc"),
-        temporal_host=os.getenv("TEMPORAL_HOST", "localhost:7233"),
-        manifest_path=os.getenv("CU_MANIFEST_PATH", ""),
-        security=security,
-    )
+_T = TypeVar("_T", bound=BaseModel)
 
 
 def _shared_env_kwargs() -> dict[str, Any]:
@@ -93,7 +41,8 @@ def _shared_env_kwargs() -> dict[str, Any]:
         "LOG_LEVEL": "log_level",
         "LOG_JSON": "log_json",
         "GRPC_REUSE_PORT": "grpc_reuse_port",
-        "REDIS_URL": "redis_url",
+        "REDIS_ENABLED": "redis.enabled",
+        "REDIS_URL": "redis.url",
         "SERVICE_NAME": "service_name",
         "SERVICE_VERSION": "service_version",
         "CU_PLATFORM": "cu_platform",
@@ -104,20 +53,29 @@ def _shared_env_kwargs() -> dict[str, Any]:
         "GRPC_TLS_SERVER_CERT": "tls_server_cert",
         "GRPC_TLS_SERVER_KEY": "tls_server_key",
         "GRPC_TLS_REQUIRE_CLIENT_AUTH": "tls_require_client_auth",
-        "GRPC_HOST": "grpc_host",
+        # Service endpoint overrides
         "CU_ROUTER_GRPC_URL": "router_url",
         "CU_BRAIN_GRPC_URL": "brain_url",
         "CU_SHIELD_GRPC_URL": "shield_url",
         "CU_ZERO_GRPC_URL": "zero_url",
         "CU_WORKER_GRPC_URL": "worker_url",
-        "CU_BRAIN_MODE": "brain_mode",
         "TEMPORAL_HOST": "temporal_host",
         "CU_MANIFEST_PATH": "manifest_path",
+        "CU_LOCAL_MODE": "local_mode",
     }
 
     for env_key, field_name in env_map.items():
         if env_key in os.environ:
-            kwargs[field_name] = os.environ[env_key]
+            if "." in field_name:
+                parts = field_name.split(".")
+                current = kwargs
+                for part in parts[:-1]:
+                    if part not in current:
+                        current[part] = {}
+                    current = current[part]
+                current[parts[-1]] = os.environ[env_key]
+            else:
+                kwargs[field_name] = os.environ[env_key]
 
     return kwargs
 
@@ -167,14 +125,20 @@ def load_service_config(
     extra_env: dict[str, Any] | None = None,
     env_mappings: dict[str, str] | None = None,
     config_path: str | Path | None = None,
+    fallback_dirs: list[Path] | None = None,
 ) -> _T:
     """Create a service config by merging config file + env.
 
     **Settings** priority (highest wins)::
 
-        environment variables / .env
-        └── config file (YAML / TOML)
-            └── class defaults
+        ENV vars (shell)         ← always wins
+        └── .env file (CWD)     ← load_dotenv(override=False)
+            └── config file (YAML / TOML)
+                └── class defaults
+
+    **Config file** resolution (via ``_read_service_file``)::
+
+        CU_{SERVICE}_CONFIG_FILE  → CU_CONFIG_DIR  → fallback_dirs  → /etc/contextunity
 
     **Secrets** are loaded separately (not from config files)::
 
@@ -189,8 +153,10 @@ def load_service_config(
             (highest priority). Supports nested dicts and dotted paths.
         env_mappings: Dictionary mapping env var names to config fields.
             Supports dot-notation for nested models (e.g., ``{"VERTEX_PROJECT_ID": "vertex.project_id"}``).
-        config_path: Optional explicit config file path. Used by CLIs/tests that
-            need a one-off file instead of service discovery.
+        config_path: Optional explicit config file path. Bypasses all
+            discovery (used by tests and one-off overrides).
+        fallback_dirs: Directories to search when ``CU_CONFIG_DIR`` is not set.
+            Defaults to ``[CWD]``.  CLI passes its own chain.
 
     Returns:
         Fully validated config instance.
@@ -208,20 +174,35 @@ def load_service_config(
     kwargs: dict[str, Any] = {}
 
     # 1. Config file overlay — YAML or TOML (base priority)
-    file_data = _load_config_file(Path(config_path)) if config_path else _read_service_file(service_name)
+    file_data = (
+        _load_config_file(Path(config_path))
+        if config_path
+        else _read_service_file(service_name, fallback_dirs=fallback_dirs)
+    )
     if file_data:
         _deep_merge(kwargs, file_data)
 
     # 2. Env base (SharedConfig fields - explicit only)
     _deep_merge(kwargs, _shared_env_kwargs())
 
-    # 3. Service-specific env mappings (explicit only)
+    # 3. Standard ServiceConfig fields (host/port) — auto-mapped per service.
+    #    E.g. service_name="brain" → BRAIN_HOST, BRAIN_PORT
+    from .models import ServiceConfig
+
+    if issubclass(cls, ServiceConfig):
+        prefix = service_name.upper()
+        if v := os.environ.get(f"{prefix}_HOST"):
+            kwargs["host"] = v
+        if v := os.environ.get(f"{prefix}_PORT"):
+            kwargs["port"] = v
+
+    # 4. Service-specific env mappings (explicit only)
     if env_mappings:
         for env_key, field_path in env_mappings.items():
             if env_key in os.environ:
                 _set_path(kwargs, field_path, os.environ[env_key])
 
-    # 4. Service-specific explicit env overrides (from factory hook)
+    # 5. Service-specific explicit env overrides (from factory hook)
     if extra_env:
         _apply_overrides(kwargs, extra_env)
 
@@ -237,12 +218,12 @@ _core_config: SharedConfig | None = None
 def get_core_config() -> SharedConfig:
     """Get or create the singleton SharedConfig.
 
-    Loads from environment on first call, caches for subsequent calls.
+    Loads from environment and config files on first call, caches for subsequent calls.
     SDK clients (RouterClient, BrainClient) use this to resolve endpoints.
     """
     global _core_config
     if _core_config is None:
-        _core_config = load_shared_config_from_env()
+        _core_config = load_service_config(SharedConfig, service_name="core")
     return _core_config
 
 
@@ -259,7 +240,7 @@ def reset_core_config() -> None:
 # ── Service Config Registry ─────────────────────────────────────────
 
 
-class ServiceConfigRegistry:
+class ServiceConfigRegistry(Generic[_T]):
     """Centralised singleton manager for ServiceConfig subclasses.
 
     Eliminates per-service ``_config / get_config / reset_config`` boilerplate.
@@ -284,9 +265,12 @@ class ServiceConfigRegistry:
     - ``post_init`` hooks are supported via the factory callable.
     """
 
+    _factory: Callable[[], _T]
+    _instance: _T | None
+
     def __init__(self, factory: Callable[[], _T]) -> None:
         self._factory = factory
-        self._instance: _T | None = None
+        self._instance = None
 
     def get(self) -> _T:
         """Return the cached config, creating it on first call."""

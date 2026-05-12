@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable, List
+from typing import Any, Iterable, List
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import StorageError
@@ -11,12 +11,13 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from ..models import GraphNode, SearchResult, TaxonomyPath
+from .base import PostgresStoreBase
 from .helpers import vec
 
 logger = get_contextunit_logger(__name__)
 
 
-class SearchMixin:
+class SearchMixin(PostgresStoreBase):
     """Mixin for hybrid vector + text search."""
 
     async def hybrid_search(
@@ -115,7 +116,7 @@ class SearchMixin:
     ) -> tuple[list, list]:
         """Build WHERE clause filters."""
         where = [sql.SQL("tenant_id = %s")]
-        params = [tenant_id]
+        params: list[Any] = [tenant_id]
         if user_id:
             where.append(sql.SQL("(user_id = %s OR user_id IS NULL)"))
             params.append(user_id)

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Iterable, Literal
 
 from .sdk import ContextUnit, SecurityScopes
@@ -47,6 +47,9 @@ class ContextToken:
 
     # Traceability — cryptographically tied data lineage
     provenance: tuple[str, ...] = ()
+
+    # Pre-computed expanded permissions (set in __post_init__)
+    _effective_permissions: frozenset[str] = field(default=frozenset(), init=False, repr=False)
 
     def __post_init__(self) -> None:
         """Pre-compute expanded permissions for inheritance-aware access checks.
@@ -159,7 +162,7 @@ class TokenBuilder:
         _ = user_ctx  # reserved for future datalog facts
         token_id = secrets.token_urlsafe(32)  # 256 bits
         revocation_id = f"rev-{secrets.token_urlsafe(16)}"
-        exp_unix = time.time() + float(ttl_s)
+        exp_unix = time.time() + ttl_s
 
         identity = user_id or agent_id or "system"
 
@@ -334,7 +337,7 @@ def mint_service_token(
             token_id=token_id,
             permissions=tuple(permissions),
             allowed_tenants=tuple(allowed_tenants),
-            exp_unix=time.time() + float(ttl_s),
+            exp_unix=time.time() + ttl_s,
             provenance=(f"service:{token_id}",),
         )
         _service_token_cache[token_id] = token

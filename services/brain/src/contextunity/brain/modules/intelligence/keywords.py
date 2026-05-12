@@ -20,7 +20,7 @@ class KeywordExtractor:
     def _compile_taxonomy(self):
         """Pre-compile taxonomy keywords for faster matching."""
         keywords = set()
-        cats = self.taxonomy.get("categories", {})
+        cats = (self.taxonomy or {}).get("categories", {})
         if isinstance(cats, dict):
             for cat_data in cats.values():
                 if isinstance(cat_data, dict):

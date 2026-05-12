@@ -60,7 +60,7 @@ async def test_platform_node_dispatches_through_registry():
         return_value=mock_registry,
     ):
         executor = make_platform_node(node_spec, {})
-        result = await executor(_make_state())
+        result = await executor(_make_state(), {})
 
     assert "final_output" in result
     assert result["final_output"]["id"] == "uuid-123"
@@ -89,7 +89,7 @@ async def test_platform_node_missing_scope_raises():
         executor = make_platform_node(node_spec, {})
 
         with pytest.raises(SecurityError, match="brain:write"):
-            await executor(_make_state())
+            await executor(_make_state(), {})
 
 
 @pytest.mark.asyncio
@@ -118,7 +118,7 @@ async def test_platform_node_routes_output_to_config_key():
         return_value=mock_registry,
     ):
         executor = make_platform_node(node_spec, {})
-        result = await executor(_make_state())
+        result = await executor(_make_state(), {})
 
     # Output should route to custom key
     assert "search_results" in result

@@ -6,22 +6,23 @@ This keeps the direct-mode graph free of registry registration side effects.
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
 from typing import Protocol, Sequence
 
 from contextunity.core import get_contextunit_logger
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
-from contextunity.router.cortex import AgentState
 from contextunity.router.cortex.compiler.platform_tools.prompts import (
     NO_RESULTS_RESPONSE,
     RAG_SYSTEM_PROMPT,
 )
 from contextunity.router.cortex.config_resolution import get_node_manifest_config
+from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.cortex.utils.messages import format_conversation_history
 from contextunity.router.cortex.utils.pipeline import pipeline_log
 from contextunity.router.modules.models import model_registry
-from contextunity.router.modules.models.types import ModelRequest, TextPart
+from contextunity.router.modules.models.types import ModelRequest, ModelStreamEvent, TextPart
 from contextunity.router.modules.retrieval.rag.models import RetrievedDoc
 
 from .no_results import no_results_response
@@ -40,18 +41,16 @@ class GenerateConfig(BaseModel, frozen=True):
 logger = get_contextunit_logger(__name__)
 
 
-def _format_context(docs: list[RetrievedDoc]) -> str:
+def _format_context(docs: Sequence[RetrievedDoc]) -> str:
     """Format retrieved documents into clean context string."""
     if not docs:
         return ""
 
     parts = []
     for doc in docs:
-        content = doc.content if hasattr(doc, "content") else ""
+        content = doc.content
         if not content:
-            content = doc.text if hasattr(doc, "text") else ""
-        if not isinstance(content, str):
-            content = str(content)
+            content = ""
         parts.append(f"---\n{content}")
 
     return "\n\n".join(parts)
@@ -144,19 +143,21 @@ def _last_nonempty_assistant_text(messages: list[BaseMessage]) -> str:
     return ""
 
 
-async def _run_generation(model_instance: object, request: ModelRequest) -> str:
-    """Helper to run LLM streaming and accumulate the result."""
-    if not hasattr(model_instance, "stream"):
-        raise ValueError(f"Model instance {type(model_instance)} does not support streaming")
+class SupportsStream(Protocol):
+    def stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]: ...
 
+
+async def _run_generation(model_instance: SupportsStream, request: ModelRequest) -> str:
+    """Helper to run LLM streaming and accumulate the result."""
     full_content = ""
-    # model_instance is expected to have a .stream(request) method returning AsyncIterator[ModelStreamEvent]
-    async for event in model_instance.stream(request):  # type: ignore[attr-defined]
+    async for event in model_instance.stream(request):
         event_type = getattr(event, "event_type", None)
         if event_type == "text_delta":
-            full_content += event.delta
+            delta = getattr(event, "delta", "")
+            full_content += delta if isinstance(delta, str) else str(delta)
         elif event_type == "final_text":
-            final_text = event.text or ""
+            text_value = getattr(event, "text", "")
+            final_text = text_value if isinstance(text_value, str) else str(text_value)
             if len(final_text) >= len(full_content):
                 full_content = final_text
         elif event_type == "error":
@@ -165,7 +166,9 @@ async def _run_generation(model_instance: object, request: ModelRequest) -> str:
     return full_content
 
 
-def _build_model_request(messages: list[BaseMessage], merge_system: bool = False) -> ModelRequest:
+def _build_model_request(
+    messages: Sequence[BaseMessage], merge_system: bool = False
+) -> ModelRequest:
     """Convert LangChain messages to ModelRequest, handling system prompts."""
     system_parts: list[str] = []
     other_parts: list[str] = []
@@ -195,16 +198,17 @@ def _build_model_request(messages: list[BaseMessage], merge_system: bool = False
 
 
 class IntentStrategy(Protocol):
-    async def generate(self, state: AgentState) -> dict[str, object]: ...
+    async def generate(self, state: GraphState) -> StateUpdate: ...
 
 
 class RAGStrategy(IntentStrategy):
-    async def generate(self, state: AgentState) -> dict[str, object]:
+    async def generate(self, state: GraphState) -> StateUpdate:
+        dyn = state.get("dynamic", {})
         messages = state.get("messages", [])
-        retrieved_docs = state.get("retrieved_docs", [])
-        user_query = state.get("user_query", "")
-        platform = state.get("platform", "api")
-        intent_text = state.get("intent_text", user_query)
+        retrieved_docs = dyn.get("retrieved_docs", [])
+        user_query = dyn.get("user_query", "")
+        platform = dyn.get("platform", "api")
+        intent_text = dyn.get("intent_text", user_query)
 
         logger.debug(
             "RAGStrategy: docs=%d messages=%d query=%s",
@@ -223,9 +227,11 @@ class RAGStrategy(IntentStrategy):
             )
             return {
                 "messages": [no_results_msg],
-                "citations": [],
-                "generation_complete": True,
-                "should_retrieve": False,
+                "dynamic": {
+                    "citations": [],
+                    "generation_complete": True,
+                    "should_retrieve": False,
+                },
             }
 
         prompt_messages = _build_rag_prompt(
@@ -233,9 +239,9 @@ class RAGStrategy(IntentStrategy):
             retrieved_docs=retrieved_docs,
             user_query=intent_text,
             platform=platform,
-            style_prompt=str(state.get("style_prompt") or "").strip(),
-            rag_system_prompt_override=str(state.get("rag_system_prompt_override") or "").strip(),
-            graph_facts=state.get("graph_facts", []) or [],
+            style_prompt=str(dyn.get("style_prompt") or "").strip(),
+            rag_system_prompt_override=str(dyn.get("rag_system_prompt_override") or "").strip(),
+            graph_facts=dyn.get("graph_facts", []) or [],
         )
 
         node_config = get_node_manifest_config(state, "generate")
@@ -251,17 +257,20 @@ class RAGStrategy(IntentStrategy):
 
         return {
             "messages": [AIMessage(content=full_content)],
-            "citations": state.get("citations", []),
-            "generation_complete": True,
+            "dynamic": {
+                "citations": dyn.get("citations", []),
+                "generation_complete": True,
+            },
         }
 
 
 class IdentityStrategy(IntentStrategy):
-    async def generate(self, state: AgentState) -> dict[str, object]:
+    async def generate(self, state: GraphState) -> StateUpdate:
         from contextunity.router.cortex.compiler.platform_tools.prompts import IDENTITY_PROMPT
 
-        intent_text = state.get("intent_text") or state.get("user_query") or ""
-        style_prompt = str(state.get("style_prompt") or "").strip()
+        dyn = state.get("dynamic", {})
+        intent_text = dyn.get("intent_text") or dyn.get("user_query") or ""
+        style_prompt = str(dyn.get("style_prompt") or "").strip()
         style_context = f"## PERSONA/STYLE CONTEXT\n{style_prompt}" if style_prompt else ""
 
         system_content = IDENTITY_PROMPT.format(style_context=style_context, query=intent_text)
@@ -278,16 +287,19 @@ class IdentityStrategy(IntentStrategy):
         # Suggestions for identity are handled by suggest node; keep empty here.
         return {
             "messages": [AIMessage(content=full_content)],
-            "citations": [],
-            "generation_complete": True,
-            "should_retrieve": False,
+            "dynamic": {
+                "citations": [],
+                "generation_complete": True,
+                "should_retrieve": False,
+            },
         }
 
 
 class TransformStrategy(IntentStrategy):
-    async def generate(self, state: AgentState) -> dict[str, object]:
-        intent = state.get("intent", "rewrite")
-        intent_text = state.get("intent_text") or state.get("user_query") or ""
+    async def generate(self, state: GraphState) -> StateUpdate:
+        dyn = state.get("dynamic", {})
+        intent = dyn.get("intent", "rewrite")
+        intent_text = dyn.get("intent_text") or dyn.get("user_query") or ""
         messages = state.get("messages", [])
 
         last_assistant = _last_nonempty_assistant_text(list(messages or []))
@@ -296,9 +308,11 @@ class TransformStrategy(IntentStrategy):
                 "messages": [
                     AIMessage(content="I don't have a previous assistant message to transform.")
                 ],
-                "citations": [],
-                "generation_complete": True,
-                "should_retrieve": False,
+                "dynamic": {
+                    "citations": [],
+                    "generation_complete": True,
+                    "should_retrieve": False,
+                },
             }
 
         instructions = {
@@ -324,15 +338,18 @@ class TransformStrategy(IntentStrategy):
 
         return {
             "messages": [AIMessage(content=full_content)],
-            "citations": [],
-            "generation_complete": True,
-            "should_retrieve": False,
+            "dynamic": {
+                "citations": [],
+                "generation_complete": True,
+                "should_retrieve": False,
+            },
         }
 
 
-async def generate_response(state: AgentState) -> dict[str, object]:
+async def generate_response(state: GraphState) -> StateUpdate:
     """Generate response using explicit RAG pipeline."""
-    intent = state.get("intent", "rag")
+    dyn = state.get("dynamic", {})
+    intent = dyn.get("intent", "rag")
 
     strategies: dict[str, IntentStrategy] = {
         "rag": RAGStrategy(),
@@ -355,8 +372,10 @@ async def generate_response(state: AgentState) -> dict[str, object]:
             "messages": [
                 AIMessage(content="I apologize, but I encountered an error. Please try again.")
             ],
-            "citations": state.get("citations", []),
-            "generation_complete": True,
+            "dynamic": {
+                "citations": dyn.get("citations", []),
+                "generation_complete": True,
+            },
         }
 
 

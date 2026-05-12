@@ -31,6 +31,9 @@ class EncryptionBackendType(str, Enum):
 class ShieldConfig(ServiceConfig):
     """contextunity.shield service configuration."""
 
+    # Server settings
+    port: int = 50054
+
     # Secret Store Configuration
     shield_secret_backend: SecretBackendType = Field(
         default=SecretBackendType.ENV,

@@ -6386,7 +6386,7 @@ isProject: false
 
 # Unified ContextUnity Project Integration Plan
 
-> **Legacy schema note:** this completed plan preserves `contextunity/v1alpha4` examples as historical migration input. The current canonical project manifest schema is `contextunity/v1alpha5`; use `contextunity/docs/plans/router/high_unified_graph_architecture.md` and current extension manifests for active implementation.
+> **Legacy schema note:** this completed plan preserves `contextunity/v1alpha4` examples as historical migration input. The current canonical project manifest schema is `contextunity/v1alpha6`; use `contextunity/docs/plans/router/high_unified_graph_architecture.md` and current extension manifests for active implementation.
 
 **Related Plans:**
 - [Security: Per-Project Signing & Token Isolation](file:///home/oleksii/Projects/contextunity/plans/security_asymmetric_isolation.plan.md)

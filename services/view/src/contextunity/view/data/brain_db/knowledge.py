@@ -4,7 +4,14 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
-from .helpers import _format_row, get_db_cursor
+from .helpers import (
+    _format_row,
+    get_db_cursor,
+    is_sqlite,
+    limit_clause,
+    param_placeholder,
+    table_name,
+)
 from .schemas import KnowledgeNode, KnowledgeStats
 
 logger = get_contextunit_logger(__name__)
@@ -14,16 +21,18 @@ def get_knowledge_stats(tenant_id: str | None = None) -> KnowledgeStats:
     """Get knowledge node statistics from brain.knowledge_nodes."""
     try:
         with get_db_cursor() as cur:
-            where = "WHERE tenant_id = %s" if tenant_id else ""
+            p = param_placeholder()
+            tbl = table_name("knowledge_nodes")
+            where = f"WHERE tenant_id = {p}" if tenant_id else ""
             params = [tenant_id] if tenant_id else []
 
-            query = ["SELECT COUNT(*) FROM brain.knowledge_nodes", where]
+            query = [f"SELECT COUNT(*) FROM {tbl}", where]
             cur.execute("\n".join(query), params)
             total = cur.fetchone()[0]
 
             query_kind = [
                 "SELECT COALESCE(node_kind, 'unknown'), COUNT(*)",
-                "FROM brain.knowledge_nodes",
+                f"FROM {tbl}",
                 where,
                 "GROUP BY node_kind",
                 "ORDER BY COUNT(*) DESC",
@@ -33,7 +42,7 @@ def get_knowledge_stats(tenant_id: str | None = None) -> KnowledgeStats:
 
             query_source = [
                 "SELECT COALESCE(source_type, 'unknown'), COUNT(*)",
-                "FROM brain.knowledge_nodes",
+                f"FROM {tbl}",
                 where,
                 "GROUP BY source_type",
                 "ORDER BY COUNT(*) DESC",
@@ -55,35 +64,41 @@ def get_knowledge_nodes(
     """Read knowledge nodes from brain.knowledge_nodes for display."""
     try:
         with get_db_cursor() as cur:
+            p = param_placeholder()
+            tbl = table_name("knowledge_nodes")
             conditions = []
             params: list[Any] = []
             if node_kind:
-                conditions.append("node_kind = %s")
+                conditions.append(f"node_kind = {p}")
                 params.append(node_kind)
             if tenant_id:
-                conditions.append("tenant_id = %s")
+                conditions.append(f"tenant_id = {p}")
                 params.append(tenant_id)
 
             where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-            params.append(limit)
+            lim = limit_clause(limit, params)
+
+            # LEFT() is PG-only; use SUBSTR for SQLite
+            preview_expr = "SUBSTR(content, 1, 200)" if is_sqlite() else "LEFT(content, 200)"
 
             query = [
                 "SELECT id, node_kind, source_type, title,",
-                "       LEFT(content, 200) AS content_preview,",
+                f"       {preview_expr} AS content_preview,",
                 "       content AS full_content,",
                 "       tenant_id, created_at",
-                "FROM brain.knowledge_nodes",
+                f"FROM {tbl}",
                 where,
                 "ORDER BY created_at DESC",
-                "LIMIT %s",
+                lim,
             ]
             cur.execute("\n".join(query), params)
-            columns = [col.name for col in cur.description]
+            columns = [col[0] for col in cur.description]
             results = []
             for row in cur.fetchall():
                 d = dict(zip(columns, row))
                 if d.get("created_at"):
-                    d["created_at"] = d["created_at"].isoformat()
+                    ca = d["created_at"]
+                    d["created_at"] = ca.isoformat() if hasattr(ca, "isoformat") else str(ca)
                 results.append(d)
             return results
     except Exception as e:
@@ -95,16 +110,18 @@ def get_knowledge_node_by_id(node_id: str) -> KnowledgeNode | None:
     """Read a single knowledge node by ID with full content."""
     try:
         with get_db_cursor() as cur:
+            p = param_placeholder()
+            tbl = table_name("knowledge_nodes")
             cur.execute(
-                """
+                f"""
                 SELECT id, node_kind, source_type, title,
                        content, tenant_id, struct_data, created_at
-                FROM brain.knowledge_nodes
-                WHERE id = %s
+                FROM {tbl}
+                WHERE id = {p}
                 """,
                 [node_id],
             )
-            columns = [col.name for col in cur.description]
+            columns = [col[0] for col in cur.description]
             row = cur.fetchone()
             if not row:
                 return None

@@ -122,9 +122,20 @@ class ProxyService:
         masking_config: MaskingConfig | None = None,
         config: ZeroConfig | None = None,
     ) -> ProxyService:
-        """Create proxy service from config."""
+        """Create proxy service from config.
+
+        Args:
+            masking_config: PII masking rules. Defaults to DEFAULT_MASKING_CONFIG
+                which includes patterns for names, phones, emails, and RNOKPP.
+            config: ZeroConfig. If None, loads from environment.
+        """
+        if masking_config is None:
+            from contextunity.zero.masking import DEFAULT_MASKING_CONFIG
+
+            masking_config = DEFAULT_MASKING_CONFIG
+
         return cls(
-            masking_config=masking_config or MaskingConfig(),
+            masking_config=masking_config,
             config=config,
         )
 

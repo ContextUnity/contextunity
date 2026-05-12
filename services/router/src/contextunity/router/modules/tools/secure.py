@@ -179,8 +179,10 @@ class SecureTool(BaseTool):
         elif self.wrapped_tool and hasattr(self.wrapped_tool, "func"):
             import inspect
 
-            sig = inspect.signature(self.wrapped_tool.func)
-            allowed_keys.update(sig.parameters.keys())
+            _func = getattr(self.wrapped_tool, "func")
+            if callable(_func):
+                sig = inspect.signature(_func)
+                allowed_keys.update(sig.parameters.keys())
 
         # 1. Tenant ID forgery prevention
         if "tenant_id" in allowed_keys:

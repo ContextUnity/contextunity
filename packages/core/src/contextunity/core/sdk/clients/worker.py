@@ -5,101 +5,26 @@ Uses ContextUnit protocol for all gRPC communication.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from contextunity.core.logging import get_contextunit_logger
+from contextunity.core.grpc_client_errors import wrap_client_error
 
 from ..contextunit import ContextUnit
-
-if TYPE_CHECKING:
-    from contextunity.core import ContextToken
-
-logger = get_contextunit_logger(__name__)
-
-# Proto imports (lazy, may not be available)
-contextunit_pb2 = None
-worker_pb2_grpc = None
+from ._base import BaseServiceClient
 
 
-def _ensure_protos():
-    """Lazy load proto modules.
-
-    Both module-level globals are checked — partial assignment by tests
-    (e.g. patching only ``contextunit_pb2``) must not short-circuit
-    loading of the gRPC stub module.
-    """
-    global contextunit_pb2, worker_pb2_grpc
-    if contextunit_pb2 is None or worker_pb2_grpc is None:
-        try:
-            from contextunity.core import contextunit_pb2 as cu_pb2
-            from contextunity.core import worker_pb2_grpc as worker_grpc
-
-            contextunit_pb2 = cu_pb2
-            worker_pb2_grpc = worker_grpc
-        except ImportError:
-            raise ImportError("Worker gRPC protos not available")
-
-
-class WorkerClient:
+class WorkerClient(BaseServiceClient):
     """Client for interacting with contextunity.worker using ContextUnit protocol.
 
     Example:
-        client = WorkerClient(host="localhost:50052", token=my_token)
-        result = await client.start_workflow(ContextUnit(
-            payload={"workflow_type": "sync", "args": ["tenant-a"]}
-        ))
+        async with WorkerClient(host="localhost:50052", token=my_token) as client:
+            result = await client.start_workflow(ContextUnit(
+                payload={"workflow_type": "sync", "args": ["tenant-a"]}
+            ))
     """
 
-    def __init__(
-        self,
-        host: str | None = None,
-        token: "ContextToken | None" = None,
-        tenant_id: str | None = None,
-    ):
-        """Initialize WorkerClient.
-
-        Args:
-            host: Specific Worker gRPC endpoint (bypasses discovery)
-            token: Optional ContextToken for authorization
-            tenant_id: Explicit tenant to discover Worker for
-        """
-
-        from contextunity.core.config import get_core_config
-
-        config = get_core_config()
-        self.token = token
-        self._stub = None
-        self.channel = None
-        self.host = host
-
-        from contextunity.core.discovery import resolve_service_endpoint
-        from contextunity.core.sdk.identity import get_tenant_id
-
-        t_id = tenant_id or get_tenant_id()
-        self.host = host or resolve_service_endpoint(
-            "worker", configured_host=config.worker_url, default_host="localhost:50052", tenant_id=t_id
-        )
-        _ensure_protos()
-        from contextunity.core.grpc_utils import create_channel
-
-        self.channel = create_channel(self.host)
-        self._stub = worker_pb2_grpc.WorkerServiceStub(self.channel)
-
-    def _get_metadata(self) -> list[tuple[str, str]]:
-        """Get gRPC metadata with token for requests.
-
-        Returns:
-            List of (key, value) tuples for gRPC metadata
-        """
-        from contextunity.core import create_grpc_metadata_with_token
-        from contextunity.core.signing import get_signing_backend
-
-        actual_token = self.token() if callable(self.token) else self.token
-        if isinstance(actual_token, str):
-            return [("authorization", f"Bearer {actual_token}")]
-
-        backend = get_signing_backend()
-        return create_grpc_metadata_with_token(actual_token, backend=backend)
+    _service_name = "worker"
+    _default_port = "50052"
+    _config_url_attr = "worker_url"
+    _stub_class_name = "WorkerServiceStub"
 
     async def start_workflow(self, unit: ContextUnit) -> ContextUnit:
         """Start a durable workflow via Temporal.
@@ -120,9 +45,11 @@ class WorkerClient:
         # Add provenance (create new list to avoid mutating caller's data)
         unit.provenance = list(unit.provenance) + ["sdk:worker_client:start_workflow"]
 
-        req = unit.to_protobuf(contextunit_pb2)
-        metadata = self._get_metadata()  # Include token in metadata
-        response_pb = await self._stub.StartWorkflow(req, metadata=metadata)
+        req = unit.to_protobuf(self._cu_pb2)
+        metadata = self._get_metadata()
+        with wrap_client_error("Worker", "StartWorkflow"):
+            response_pb = await self._stub.StartWorkflow(req, metadata=metadata)
+
         return ContextUnit.from_protobuf(response_pb)
 
     async def register_schedules(self, unit: ContextUnit) -> ContextUnit:
@@ -138,9 +65,11 @@ class WorkerClient:
         """
         unit.provenance = list(unit.provenance) + ["sdk:worker_client:register_schedules"]
 
-        req = unit.to_protobuf(contextunit_pb2)
+        req = unit.to_protobuf(self._cu_pb2)
         metadata = self._get_metadata()
-        response_pb = await self._stub.RegisterSchedules(req, metadata=metadata)
+        with wrap_client_error("Worker", "RegisterSchedules"):
+            response_pb = await self._stub.RegisterSchedules(req, metadata=metadata)
+
         return ContextUnit.from_protobuf(response_pb)
 
     async def get_task_status(self, workflow_id: str) -> ContextUnit:
@@ -154,15 +83,8 @@ class WorkerClient:
         Returns:
             ContextUnit with status, result, or error in payload.
         """
-        unit = ContextUnit(
-            payload={"workflow_id": workflow_id},
-            provenance=["sdk:worker_client:get_task_status"],
-        )
-
-        req = unit.to_protobuf(contextunit_pb2)
-        metadata = self._get_metadata()  # Include token in metadata
-        response_pb = await self._stub.GetTaskStatus(req, metadata=metadata)
-        return ContextUnit.from_protobuf(response_pb)
+        payload = await self._call("GetTaskStatus", {"workflow_id": workflow_id})
+        return ContextUnit(payload=payload, provenance=["sdk:worker_client:get_task_status"])
 
     async def execute_code(
         self,
@@ -173,20 +95,16 @@ class WorkerClient:
         sandbox: bool = True,
     ) -> ContextUnit:
         """Execute code via contextunity.worker."""
-        unit = ContextUnit(
-            payload={
+        payload = await self._call(
+            "ExecuteCode",
+            {
                 "code": code,
                 "language": language,
                 "timeout": timeout_seconds,
                 "sandbox": sandbox,
             },
-            provenance=["sdk:worker_client:execute_code"],
         )
-
-        req = unit.to_protobuf(contextunit_pb2)
-        metadata = self._get_metadata()
-        response_pb = await self._stub.ExecuteCode(req, metadata=metadata)
-        return ContextUnit.from_protobuf(response_pb)
+        return ContextUnit(payload=payload, provenance=["sdk:worker_client:execute_code"])
 
 
 __all__ = ["WorkerClient"]

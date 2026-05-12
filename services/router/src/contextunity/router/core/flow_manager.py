@@ -14,7 +14,7 @@ from typing import Any
 from contextunity.core.tokens import ContextToken, TokenBuilder
 from pydantic import BaseModel, ConfigDict, Field
 
-from contextunity.router.core.config import Config, get_core_config
+from contextunity.router.core.config import RouterConfig, get_core_config
 from contextunity.router.core.interfaces import BaseConnector, BaseProvider, BaseTransformer
 from contextunity.router.core.registry import ComponentFactory, Registry
 
@@ -63,7 +63,7 @@ class FlowManager:
         connector_registry: Registry[type[BaseConnector]],
         transformer_registry: Registry[type[BaseTransformer]],
         provider_registry: Registry[type[BaseProvider]],
-        config: Config | None = None,
+        config: RouterConfig | None = None,
         token_builder: TokenBuilder | None = None,
     ) -> None:
         self._connectors = connector_registry
@@ -74,17 +74,12 @@ class FlowManager:
 
     async def run(self, flow: FlowConfig, *, token: ContextToken) -> FlowResult:
         connector = ComponentFactory.create_connector(flow.source, **(flow.source_params or {}))
-        transformers = [
-            ComponentFactory.create_transformer(
-                key,
-                **(
-                    flow.logic_params.get(key)
-                    if isinstance(flow.logic_params, dict) and flow.logic_params.get(key)
-                    else {}
-                ),
-            )
-            for key in flow.logic
-        ]
+        transformers: list[BaseTransformer] = []
+        for key in flow.logic:
+            params = flow.logic_params.get(key)
+            if not isinstance(params, dict):
+                params = {}
+            transformers.append(ComponentFactory.create_transformer(key, **params))
 
         sink_key = flow.sink.strip()
         # Reserved core sinks (not external providers):
@@ -121,7 +116,7 @@ class FlowManager:
                 if provider is None:
                     raise ValueError("Provider must be initialized for sink operations")
                 # Enforce external sink boundary through gRPC interceptors.
-                results.append(await provider.sink(cur, token=token))
+                results.append(await provider.sink(cur))
             processed += 1
 
         return FlowResult(processed=processed, results=results)

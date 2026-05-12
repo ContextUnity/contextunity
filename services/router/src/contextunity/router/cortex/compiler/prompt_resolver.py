@@ -124,7 +124,7 @@ def _validate_all_variables_provided(
         )
 
 
-class _SafeFormatMap(dict):
+class _SafeFormatMap(dict[str, object]):
     """Format map that raises on missing keys instead of returning empty string.
 
     Used by str.format_map() to fail-closed rather than silently dropping vars.

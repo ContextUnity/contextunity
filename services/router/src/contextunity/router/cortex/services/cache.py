@@ -114,20 +114,19 @@ _session_cache: InMemoryCache | None = None
 _query_cache: InMemoryCache | None = None
 
 
+def _make_redis_provider() -> RedisProvider | None:
+    """Create RedisProvider from platform config if Redis is enabled."""
+    config = get_core_config()
+    if not config.redis.enabled or not config.redis.url:
+        return None
+    return RedisProvider.from_url(config.redis.url)
+
+
 def get_settings_cache() -> InMemoryCache:
     """Get settings cache singleton."""
     global _settings_cache
     if _settings_cache is None:
-        config = get_core_config()
-        redis = None
-        if config.redis.host:
-            redis = RedisProvider(
-                host=config.redis.host,
-                port=config.redis.port,
-                db=config.redis.db,
-                password=config.redis.password,
-            )
-        _settings_cache = InMemoryCache(redis=redis)
+        _settings_cache = InMemoryCache(redis=_make_redis_provider())
     return _settings_cache
 
 
@@ -135,16 +134,7 @@ def get_session_cache() -> InMemoryCache:
     """Get session cache singleton."""
     global _session_cache
     if _session_cache is None:
-        config = get_core_config()
-        redis = None
-        if config.redis.host:
-            redis = RedisProvider(
-                host=config.redis.host,
-                port=config.redis.port,
-                db=config.redis.db,
-                password=config.redis.password,
-            )
-        _session_cache = InMemoryCache(redis=redis)
+        _session_cache = InMemoryCache(redis=_make_redis_provider())
     return _session_cache
 
 
@@ -152,16 +142,7 @@ def get_query_cache() -> InMemoryCache:
     """Get query cache singleton."""
     global _query_cache
     if _query_cache is None:
-        config = get_core_config()
-        redis = None
-        if config.redis.host:
-            redis = RedisProvider(
-                host=config.redis.host,
-                port=config.redis.port,
-                db=config.redis.db,
-                password=config.redis.password,
-            )
-        _query_cache = InMemoryCache(redis=redis)
+        _query_cache = InMemoryCache(redis=_make_redis_provider())
     return _query_cache
 
 

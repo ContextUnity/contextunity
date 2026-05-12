@@ -100,7 +100,9 @@ class TestBlackboardPayloads:
 
     def test_write_payload_rejects_missing_fields(self):
         with pytest.raises(Exception):
-            WriteBlackboardPayload(content={"data": 42})  # missing tenant_id, scope_path
+            WriteBlackboardPayload.model_validate(
+                {"content": {"data": 42}}
+            )  # missing tenant_id, scope_path
 
 
 class TestScopePathValidation:

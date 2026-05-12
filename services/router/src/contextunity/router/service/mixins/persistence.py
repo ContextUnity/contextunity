@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, ContextUnityError
 
 from contextunity.router.core import get_core_config
+from contextunity.router.service.mixins.execution.types import (
+    ProjectGraphMap,
+    ProjectToolMap,
+    RouterCallbackMap,
+    TenantConfigMap,
+)
 from contextunity.router.service.payloads import GraphEntry
 
 logger = get_contextunit_logger(__name__)
@@ -33,14 +40,42 @@ def _validate_graph_key_field_consistency(
 class PersistenceMixin:
     """Mixin providing Redis-backed registration persistence and recovery."""
 
+    _project_graphs: ProjectGraphMap
+    _project_configs: TenantConfigMap
+    _project_tools: ProjectToolMap
+    _project_router_callbacks: RouterCallbackMap
+
+    if TYPE_CHECKING:
+
+        def _deregister_project(self, project_id: str) -> list[str]: ...
+        def _register_graph(
+            self,
+            project_id: str,
+            graph_config: GraphEntry,
+            *,
+            available_tools: set[str] | None = None,
+        ) -> str: ...
+
     async def _get_redis(self):
-        """Get async Redis client from Router config."""
+        """Get async Redis client from Router config.
+
+        Returns None when Redis is not configured. Checks the platform-level
+        ``redis.enabled`` + ``redis.url`` from SharedConfig.
+        """
         try:
+            config = get_core_config()
+
+            if not config.redis.enabled or not config.redis.url:
+                return None
+
             import redis.asyncio as aioredis
 
-            config = get_core_config()
-            url = config.redis.url
-            return aioredis.from_url(url, decode_responses=True)
+            return aioredis.from_url(
+                config.redis.url,
+                decode_responses=True,
+                socket_connect_timeout=3,
+                socket_timeout=3,
+            )
         except Exception as e:
             logger.warning("Redis not available for persistence: %s", e)
             return None
@@ -165,7 +200,7 @@ class PersistenceMixin:
                         if isinstance(tool, dict) and tool.get("name")
                     }
 
-                    # Re-register graph map (v1alpha5)
+                    # Re-register graph map (v1alpha6)
                     graph_name = None
                     graph_map = payload.get("graph") or {}
                     if isinstance(graph_map, dict) and graph_map:
@@ -206,6 +241,8 @@ class PersistenceMixin:
                             self._project_configs[project_id] = {}
                         self._project_configs[project_id]["policy"] = payload.get("policy", {})
                         self._project_configs[project_id]["tools"] = sorted(registered_tools)
+                        self._project_configs[project_id]["services"] = payload.get("services", {})
+                        self._project_configs[project_id]["graph"] = graph_map
 
                         # Persist nodes (with prompt_version hashes) for runtime resolution
                         all_nodes = []

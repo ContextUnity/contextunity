@@ -14,11 +14,32 @@ Dependencies: google-cloud-kms (optional, loaded at runtime)
 from __future__ import annotations
 
 import base64
+from importlib import import_module
+from typing import Protocol, cast
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.signing import SignedPayload
 
 logger = get_contextunit_logger(__name__)
+
+
+class _KmsSignResponseLike(Protocol):
+    signature: bytes
+
+
+class _KmsPublicKeyResponseLike(Protocol):
+    pem: str
+
+
+class _KmsClientLike(Protocol):
+    def asymmetric_sign(self, *, request: object) -> _KmsSignResponseLike: ...
+    def get_public_key(self, *, request: dict[str, str]) -> _KmsPublicKeyResponseLike: ...
+
+
+class _KmsModuleLike(Protocol):
+    def KeyManagementServiceClient(self) -> _KmsClientLike: ...
+    def AsymmetricSignRequest(self, *, name: str, data: bytes) -> object: ...
 
 
 class KmsBackend:
@@ -41,15 +62,16 @@ class KmsBackend:
     ) -> None:
         self._key_resource = key_resource
         self._kid = kid
-        self._client = None
+        self._client: _KmsClientLike
+        self._kms: _KmsModuleLike
 
         try:
-            from google.cloud import kms  # type: ignore[import-not-found]
-
-            self._client = kms.KeyManagementServiceClient()
+            kms_module = cast(_KmsModuleLike, cast(object, import_module("google.cloud.kms")))
+            self._kms = kms_module
+            self._client = kms_module.KeyManagementServiceClient()
             logger.info("KmsBackend: initialized with key=%s, kid=%s", key_resource, kid)
         except ImportError:
-            raise ImportError("KmsBackend requires google-cloud-kms. Install with: pip install google-cloud-kms")
+            raise ConfigurationError("KmsBackend requires google-cloud-kms. Install with: pip install google-cloud-kms")
 
     @property
     def algorithm(self) -> str:
@@ -64,12 +86,10 @@ class KmsBackend:
 
         The private key never leaves the HSM — signing happens server-side.
         """
-        from google.cloud import kms  # type: ignore[import-not-found]
-
         payload_b64 = base64.b64encode(payload).decode()
 
         # Create the sign request
-        sign_request = kms.AsymmetricSignRequest(
+        sign_request = self._kms.AsymmetricSignRequest(
             name=self._key_resource,
             data=payload_b64.encode(),
         )
@@ -91,6 +111,7 @@ class KmsBackend:
         """
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
 
         if not token_str or not token_str.strip():
             return None
@@ -110,6 +131,9 @@ class KmsBackend:
             # Get public key from KMS (should be cached in production)
             public_key_response = self._client.get_public_key(request={"name": self._key_resource})
             public_key = serialization.load_pem_public_key(public_key_response.pem.encode())
+            if not isinstance(public_key, EllipticCurvePublicKey):
+                logger.warning("KmsBackend: unsupported public key type for verification")
+                return None
 
             signature = base64.b64decode(sig_b64)
             public_key.verify(

@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel, Field
 
-from contextunity.router.cortex import AgentState
+from contextunity.router.cortex.types import GraphState, StateUpdate
 
 
 class RetrieveConfig(BaseModel, frozen=True):
@@ -20,19 +20,27 @@ class RetrieveConfig(BaseModel, frozen=True):
 logger = get_contextunit_logger(__name__)
 
 
-async def retrieve_documents(state: AgentState) -> dict[str, object]:
+async def retrieve_documents(state: GraphState) -> StateUpdate:
     """Retrieve documents for the current query.
 
     RAG is an optional capability. If disabled, retrieval returns empty context.
     """
 
-    if state.get("enable_rag") is False:
-        return {"retrieved_docs": [], "citations": [], "should_retrieve": False, "graph_facts": []}
+    dyn = state.get("dynamic", {})
+    if dyn.get("enable_rag") is False:
+        return {
+            "dynamic": {
+                "retrieved_docs": [],
+                "citations": [],
+                "should_retrieve": False,
+                "graph_facts": [],
+            }
+        }
 
     # Lazy import: avoids pulling RAG modules when capability is disabled.
     from contextunity.router.modules.retrieval.rag import RagPipeline
 
-    queries = state.get("retrieval_queries", [])
+    queries = dyn.get("retrieval_queries", [])
     logger.debug("Retrieve: queries=%d", len(queries))
 
     try:
@@ -44,14 +52,23 @@ async def retrieve_documents(state: AgentState) -> dict[str, object]:
             len(res.graph_facts),
         )
         return {
-            "retrieved_docs": res.retrieved_docs,
-            "citations": res.citations,
-            "graph_facts": res.graph_facts,
-            "should_retrieve": False,
+            "dynamic": {
+                "retrieved_docs": res.retrieved_docs,
+                "citations": res.citations,
+                "graph_facts": res.graph_facts,
+                "should_retrieve": False,
+            }
         }
     except Exception:
         logger.exception("Retrieval failed")
-        return {"retrieved_docs": [], "citations": [], "should_retrieve": False, "graph_facts": []}
+        return {
+            "dynamic": {
+                "retrieved_docs": [],
+                "citations": [],
+                "should_retrieve": False,
+                "graph_facts": [],
+            }
+        }
 
 
 __all__ = ["retrieve_documents"]

@@ -50,6 +50,8 @@ def generate(
     stream: Annotated[bool, typer.Option(help="Enable streaming output")] = True,
 ) -> None:
     """Quick smoke test for an LLM model."""
+    from contextunity.core.sdk.identity import mint_client_token
+
     from contextunity.router.core.config import get_core_config
     from contextunity.router.modules.models.registry import model_registry
     from contextunity.router.modules.models.types import (
@@ -61,6 +63,7 @@ def generate(
 
     async def _run() -> None:
         cfg = get_core_config()
+        test_token = mint_client_token(user_id="cli-test")
         try:
             llm = model_registry.create_llm(model, config=cfg)
         except Exception as e:
@@ -74,11 +77,11 @@ def generate(
 
         if not stream:
             console.print("\n[bold green]=== Generating ===[/bold green]")
-            resp = await llm.generate(req)
+            resp = await llm.generate(req, token=test_token)
             console.print(resp.text)
         else:
             console.print("\n[bold green]=== Streaming ===[/bold green]")
-            async for ev in llm.stream(req):
+            async for ev in llm.stream(req, token=test_token):
                 if isinstance(ev, TextDeltaEvent):
                     print(ev.delta, end="", flush=True)
                 elif isinstance(ev, FinalTextEvent):
@@ -112,14 +115,24 @@ def test_multimodal(
             cfg = PROVIDER_TESTS[prov]
             tests = [modality] if modality else cfg["tests"]
             model_key = cfg["key"]
+            if not isinstance(model_key, str):
+                continue
 
             console.print(f"\n[bold cyan]## Testing {prov} ({model_key})[/bold cyan]")
 
+            from contextunity.core.sdk.identity import mint_client_token
+
             from contextunity.router.core.config import get_core_config
             from contextunity.router.modules.models.registry import model_registry
-            from contextunity.router.modules.models.types import ImagePart, ModelRequest, TextPart
+            from contextunity.router.modules.models.types import (
+                ImagePart,
+                ModelRequest,
+                TextDeltaEvent,
+                TextPart,
+            )
 
             config = get_core_config()
+            test_token = mint_client_token(user_id="cli-test")
             try:
                 llm = model_registry.create_llm(model_key, config=config)
             except Exception as e:
@@ -130,7 +143,7 @@ def test_multimodal(
                 try:
                     if t == "text":
                         req = ModelRequest(parts=[TextPart(text="Say OK.")])
-                        resp = await llm.generate(req)
+                        resp = await llm.generate(req, token=test_token)
                         console.print(f"  [green]✓ Text:[/green] {resp.text.strip()}")
                     elif t == "image":
                         if not llm.capabilities.supports_image:
@@ -142,7 +155,7 @@ def test_multimodal(
                                 ImagePart(mime="image/png", data_b64=TINY_PNG_B64),
                             ]
                         )
-                        resp = await llm.generate(req)
+                        resp = await llm.generate(req, token=test_token)
                         console.print(f"  [green]✓ Image:[/green] {resp.text.strip()}")
                     elif t == "audio":
                         if not llm.capabilities.supports_audio:
@@ -157,8 +170,8 @@ def test_multimodal(
                     elif t == "stream":
                         req = ModelRequest(parts=[TextPart(text="Count 1 2 3")])
                         console.print("  [green]✓ Stream:[/green] ", end="")
-                        async for ev in llm.stream(req):
-                            if getattr(ev, "delta", None):
+                        async for ev in llm.stream(req, token=test_token):
+                            if isinstance(ev, TextDeltaEvent):
                                 print(ev.delta, end="", flush=True)
                         print()
                 except Exception as e:

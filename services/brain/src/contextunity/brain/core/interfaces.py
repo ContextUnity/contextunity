@@ -18,14 +18,11 @@ from typing import (
 from contextunity.core import get_contextunit_logger
 
 if TYPE_CHECKING:
-    from contextunity.brain.core.tokens import ContextToken
     from contextunity.core import ContextUnit
+    from contextunity.core.tokens import ContextToken
 
-    from contextunity.brain.core.state import AgentState
-else:
-    ContextUnit = Any  # type: ignore[misc,assignment]
-    ContextToken = Any  # type: ignore[misc,assignment]
-    AgentState = Any  # type: ignore[misc,assignment]
+    from contextunity.brain.core.state import GraphState
+
 
 logger = get_contextunit_logger(__name__)
 
@@ -41,10 +38,10 @@ class BaseAgent(ABC):
         self.registry = registry
 
     @abstractmethod
-    async def process(self, state: AgentState) -> dict[str, Any]:
+    async def process(self, state: GraphState) -> dict[str, Any]:
         raise NotImplementedError
 
-    async def __call__(self, state: AgentState) -> dict[str, Any]:
+    async def __call__(self, state: GraphState) -> dict[str, Any]:
         return await self.process(state)
 
 

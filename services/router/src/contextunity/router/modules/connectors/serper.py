@@ -12,7 +12,7 @@ from typing import Any, Literal
 import httpx
 from contextunity.core import get_contextunit_logger
 
-from contextunity.router.core.config import Config
+from contextunity.router.core.config import RouterConfig
 
 logger = get_contextunit_logger(__name__)
 
@@ -46,7 +46,7 @@ class SerperSearchConnector:
         country: str = "us",
         language: str = "en",
         time_filter: str | None = None,
-        config: Config | None = None,
+        config: RouterConfig | None = None,
     ):
         """Initialize Serper connector.
 

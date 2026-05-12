@@ -59,20 +59,22 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
         from contextunity.router.core import get_core_config
         from contextunity.router.core.brain_token import get_brain_service_token
 
-        brain_endpoint = get_core_config().brain.grpc_endpoint
-        brain = BrainClient(host=brain_endpoint, mode="grpc", token=get_brain_service_token())
+        brain_endpoint = get_core_config().brain_url
+        brain = BrainClient(host=brain_endpoint, token=get_brain_service_token())
 
         # Extract tool information
         tool_name = tool_instance.name
         tool_description = tool_instance.description or ""
 
         # Get tool schema/parameters if available
-        tool_schema = {}
+        tool_schema: dict[str, object] = {}
         if hasattr(tool_instance, "args_schema"):
             try:
-                schema = tool_instance.args_schema
-                if schema:
-                    tool_schema = schema.schema() if hasattr(schema, "schema") else {}
+                schema = getattr(tool_instance, "args_schema")
+                if hasattr(schema, "model_json_schema"):
+                    tool_schema = schema.model_json_schema()
+                elif hasattr(schema, "schema"):
+                    tool_schema = schema.schema()
             except Exception:
                 pass
 
@@ -84,17 +86,18 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
 
         if tool_schema:
             properties = tool_schema.get("properties", {})
-            if properties:
+            if isinstance(properties, dict) and properties:
                 content_parts.append("Parameters:")
                 for param_name, param_info in properties.items():
-                    param_type = param_info.get("type", "unknown")
-                    param_desc = param_info.get("description", "")
-                    content_parts.append(f"  - {param_name} ({param_type}): {param_desc}")
+                    if isinstance(param_info, dict):
+                        param_type = param_info.get("type", "unknown")
+                        param_desc = param_info.get("description", "")
+                        content_parts.append(f"  - {param_name} ({param_type}): {param_desc}")
 
         content = "\n".join(content_parts)
 
         # Create metadata
-        metadata = {
+        metadata: dict[str, object] = {
             "tool_name": tool_name,
             "tool_type": "procedural",
             "source_type": "procedural",

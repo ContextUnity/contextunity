@@ -57,7 +57,7 @@ def build_taxonomy_context(taxonomy: dict | None) -> str:
 
     # Explicitly list top-level taxonomy categories (for normalization guidance)
     if isinstance(categories, dict) and categories:
-        cat_names = [c.replace("_", " ").title() for c in list(categories.keys())[:12]]
+        cat_names = [str(c).replace("_", " ").title() for c in list(categories.keys())[:12]]
         context_parts.append(f"Taxonomy Categories: {', '.join(cat_names)}\n")
 
     # Add category descriptions

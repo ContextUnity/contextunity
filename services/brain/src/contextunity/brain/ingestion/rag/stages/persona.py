@@ -7,7 +7,7 @@ from typing import Iterable
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 
 from ..config import get_assets_paths
 from ..core.types import RawData
@@ -20,7 +20,7 @@ from .store import read_raw_data_jsonl
 logger = get_contextunit_logger(__name__)
 
 
-def build_persona(*, config: RagIngestionConfig, core_cfg: Config) -> Path | None:
+def build_persona(*, config: RagIngestionConfig, core_cfg: BrainConfig) -> Path | None:
     if not config.persona.enabled:
         logger.info("persona: disabled")
         return None

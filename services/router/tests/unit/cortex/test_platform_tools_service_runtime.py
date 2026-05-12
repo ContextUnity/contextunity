@@ -47,6 +47,8 @@ async def test_shield_scan_executor_marks_blocked_result_unsafe():
 
 @pytest.mark.asyncio
 async def test_shield_scan_executor_raises_on_error_payload():
+    from contextunity.core.exceptions import PlatformServiceError
+
     from contextunity.router.cortex.compiler.platform_registry import PlatformToolRegistry
     from contextunity.router.cortex.compiler.platform_tools.shield import (
         ShieldScanConfig,
@@ -64,7 +66,7 @@ async def test_shield_scan_executor_raises_on_error_payload():
         "contextunity.router.cortex.compiler.platform_tools.shield._get_shield_client",
         return_value=mock_client,
     ):
-        with pytest.raises(RuntimeError, match="Shield offline"):
+        with pytest.raises(PlatformServiceError, match="Shield offline"):
             await registration.executor(_state(final_output="text"), ShieldScanConfig())
 
 

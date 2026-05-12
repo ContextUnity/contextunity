@@ -45,9 +45,8 @@ async def test_router_execute_node_omits_tenant_id_in_payload():
 
     client = router_module.RouterClient.__new__(router_module.RouterClient)
     client._stub = _Stub()
+    client._cu_pb2 = contextunit_pb2
     client._get_metadata = lambda metadata=None: []
-
-    router_module.contextunit_pb2 = contextunit_pb2
 
     result = await client.execute_node(
         graph_name="graph-a",
@@ -86,9 +85,8 @@ def test_sync_router_execute_node_omits_tenant_id_in_payload():
 
     client = router_module.SyncRouterClient.__new__(router_module.SyncRouterClient)
     client._stub = _Stub()
+    client._cu_pb2 = contextunit_pb2
     client._get_metadata = lambda metadata=None: []
-
-    router_module.contextunit_pb2 = contextunit_pb2
 
     result, _ = client.execute_node(
         graph_name="graph-a",
@@ -112,7 +110,12 @@ def test_worker_client_has_no_dead_local_mode():
 @pytest.mark.asyncio
 async def test_worker_client_get_status_omits_tenant_id_payload():
     """SPOT: tenant flows via ContextToken, never in payload."""
+    from contextunity.core.sdk.clients import worker as worker_module
+
+    worker_module.contextunit_pb2 = contextunit_pb2
+
     client = WorkerClient.__new__(WorkerClient)
+    client._cu_pb2 = contextunit_pb2
     client._get_metadata = lambda: []
     client._stub = type(
         "_Stub",
@@ -123,10 +126,6 @@ async def test_worker_client_get_status_omits_tenant_id_payload():
             )
         },
     )()
-
-    from contextunity.core.sdk.clients import worker as worker_module
-
-    worker_module.contextunit_pb2 = contextunit_pb2
 
     result = await client.get_task_status("wf-123")
     assert result.payload["status"] == "running"
@@ -153,7 +152,7 @@ def test_toolkit_resolution_preserves_bidi_tool_path():
 
     manifest = ContextUnityProject.model_validate(
         {
-            "apiVersion": "contextunity/v1alpha5",
+            "apiVersion": "contextunity/v1alpha6",
             "kind": "ContextUnityProject",
             "project": {"id": "proj", "name": "Project", "tenant": "tenant-a"},
             "services": {"router": {"enabled": True}},
@@ -161,7 +160,7 @@ def test_toolkit_resolution_preserves_bidi_tool_path():
                 "default_graph": "demo",
                 "toolkits": ["ContractToolkit"],
                 "graph": {"demo": {"template": "yaml:demo"}},
-                "policy": {"ai_model_policy": {"default_ai_model": "openai/gpt-4o"}},
+                "policy": {"models": {"llm": {"default": "openai/gpt-4o"}}},
             },
         }
     )

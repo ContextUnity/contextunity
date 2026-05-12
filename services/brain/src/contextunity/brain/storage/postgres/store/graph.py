@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import List
 
 from ..models import GraphEdge, GraphNode
+from .base import PostgresStoreBase
 from .helpers import Json, execute, vec
 
 
-class GraphMixin:
+class GraphMixin(PostgresStoreBase):
     """Mixin for knowledge graph operations."""
 
     async def upsert_graph(

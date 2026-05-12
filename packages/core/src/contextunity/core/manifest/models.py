@@ -8,7 +8,10 @@ from typing import Literal, Self
 from contextunity.core.manifest import router as _router
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-AiModelPolicy = _router.AiModelPolicy
+ModelsLLMPolicy = _router.ModelsLLMPolicy
+ModelsEmbeddingsPolicy = _router.ModelsEmbeddingsPolicy
+ModelsPolicy = _router.ModelsPolicy
+RetryPolicy = _router.RetryPolicy
 RouterEdge = _router.RouterEdge
 RouterGraph = _router.RouterGraph
 RouterGraphBuiltin = _router.RouterGraphBuiltin
@@ -253,7 +256,7 @@ class ContextUnityProject(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    apiVersion: Literal["contextunity/v1alpha5"]
+    apiVersion: Literal["contextunity/v1alpha6"]
     kind: Literal["ContextUnityProject"]
 
     project: ProjectSection
@@ -351,7 +354,7 @@ class ContextUnityMigrationOverlay(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    apiVersion: Literal["contextunity/v1alpha5"]
+    apiVersion: Literal["contextunity/v1alpha6"]
     kind: Literal["ContextUnityMigrationOverlay"]
     target_ref: str
     project: OverlayProject

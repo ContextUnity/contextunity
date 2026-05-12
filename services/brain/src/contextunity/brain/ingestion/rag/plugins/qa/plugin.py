@@ -12,11 +12,10 @@ from contextunity.core import get_contextunit_logger
 if TYPE_CHECKING:
     from .transformer import QATransformer
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 from contextunity.brain.core.types import StructData
 
 from ...core import (
-    IngestionMetadata,
     IngestionPlugin,
     RawData,
     ShadowRecord,
@@ -33,6 +32,7 @@ from ...core.types import GraphEnrichmentResult, QAStructData
 from ...core.utils import (
     clean_str_list,
     get_graph_enrichment,
+    is_str_dict,
     llm_generate_tsv,
     load_taxonomy_safe,
     parse_tsv_line,
@@ -61,15 +61,17 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
 
     def __init__(self) -> None:
         super().__init__()
-        self._core_cfg: Config | None = None
+        self._core_cfg: BrainConfig | None = None
         self._transformer: QATransformer | None = None
 
-    def set_core_cfg(self, core_cfg: Config) -> None:
+    def set_core_cfg(self, core_cfg: BrainConfig) -> None:
         self._core_cfg = core_cfg
 
-    def _require_core_cfg(self) -> Config:
+    def _require_core_cfg(self) -> BrainConfig:
         if self._core_cfg is None:
-            raise ValueError("QAPlugin requires core_cfg (contextunity.brain.core.config.Config)")
+            raise ValueError(
+                "QAPlugin requires core_cfg (contextunity.brain.core.config.BrainConfig)"
+            )
         return self._core_cfg
 
     def _get_transformer(self) -> QATransformer:
@@ -103,7 +105,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
                 # UI-visible session_title is built later by appending the detected speaker.
                 source_title = self._derive_session_title(text_file)
 
-                metadata: IngestionMetadata = {
+                metadata: dict[str, object] = {
                     "session_title": source_title,
                     "source_title": source_title,
                 }
@@ -161,7 +163,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         enrichment_func: Callable[[str], GraphEnrichmentResult],
         taxonomy_path: Path | None = None,
         config: RagIngestionConfig | None = None,
-        core_cfg: Config | None = None,
+        core_cfg: BrainConfig | None = None,
         **kwargs: object,
     ) -> list[ShadowRecord]:
         """Transform conversational transcripts into Q&A chunks.
@@ -193,8 +195,8 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
 
         for idx, raw in enumerate(data, 1):
             # Extract session title (prefer metadata, then first line, then default)
-            session_title = raw.metadata.get("session_title") or self._extract_session_title(
-                raw.content
+            session_title = str(
+                raw.metadata.get("session_title") or self._extract_session_title(raw.content)
             )
 
             logger.info(
@@ -215,11 +217,11 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
             if isinstance(raw.metadata, dict):
                 interactions_data = raw.metadata.get("interactions", [])
                 if isinstance(interactions_data, list):
-                    for it in interactions_data:
-                        if not isinstance(it, dict):
+                    for it_raw in interactions_data:
+                        if not is_str_dict(it_raw):
                             continue
-                        speaker = it.get("speaker")
-                        text = it.get("text")
+                        speaker = it_raw.get("speaker")
+                        text = it_raw.get("text")
                         if isinstance(speaker, str) and isinstance(text, str) and text.strip():
                             interactions.append(
                                 {
@@ -281,6 +283,8 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
     def _get_taxonomy_categories(self, taxonomy: StructData) -> list[str]:
         """Extract category names from taxonomy for prompt."""
         categories = taxonomy.get("categories", {})
+        if not isinstance(categories, dict):
+            return []
         return [cat_name.replace("_", " ").title() for cat_name in categories.keys()]
 
     def merge_interruptions(self, interactions: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -349,9 +353,8 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         combined_text = chunk["combined_text"]
         topic = analysis.get("topic", "Discussion")
 
-        interactions = (
-            chunk.get("interactions") if isinstance(chunk.get("interactions"), list) else []
-        )
+        interactions_raw = chunk.get("interactions")
+        interactions: list[dict] = interactions_raw if isinstance(interactions_raw, list) else []
 
         # Load speaker corrections (from video.corrections or qa.corrections)
         # These handle transcription errors like "John Doe" → "Speaker Name"
@@ -536,11 +539,15 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
             text=enrichment_text, enrichment_func=enrichment_func
         )
         base = initial_keywords if isinstance(initial_keywords, list) else []
-        keywords = list(dict.fromkeys([*base, *keywords]))[:10]
+        keywords = [str(k) for k in dict.fromkeys([*base, *keywords])][:10]
 
         # Build shadow context (input_text)
         input_text = self._build_input_text(
-            topic, answer_speaker, answer_text, keywords, parent_categories
+            content=answer_text,
+            keywords=keywords,
+            topic=topic,
+            speaker=answer_speaker,
+            parent_categories=parent_categories,
         )
 
         # Generate stable ID
@@ -573,17 +580,17 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         return ShadowRecord(
             id=record_id,
             input_text=input_text,
-            struct_data=struct_data,
+            struct_data=dict(struct_data) if struct_data else {},
             title=display_session_title,
             source_type="qa",
         )
 
     def _build_input_text(
         self,
-        topic: str,
-        speaker: str,
         content: str,
         keywords: list[str],
+        topic: str = "",
+        speaker: str = "",
         parent_categories: list[str] | None = None,
     ) -> str:
         """Build shadow context input_text from components with natural language enrichment.

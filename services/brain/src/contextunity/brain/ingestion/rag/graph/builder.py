@@ -11,7 +11,7 @@ from typing import Any
 import networkx as nx
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 
 from ..core.types import RawData
 from ..core.utils import (
@@ -69,7 +69,7 @@ class GraphBuilder:
         *,
         model: str | None = None,
         mode: str = "llm",  # "llm", "local", "hybrid"
-        core_cfg: Config,
+        core_cfg: BrainConfig,
     ) -> None:
         """Initialize graph builder.
 
@@ -93,9 +93,9 @@ class GraphBuilder:
         self._cognee_builder = None
         if self.mode in ("local", "hybrid"):
             try:
-                from contextunity.brain.modules.tools.cognee import CogneeGraphBuilder
+                from contextunity.brain.storage.graph.cognee import KnowledgeGraphOrchestrator
 
-                self._cognee_builder = CogneeGraphBuilder()
+                self._cognee_builder = KnowledgeGraphOrchestrator()
             except ImportError:
                 logger.warning("Cognee not available, falling back to LLM mode")
                 if self.mode == "local":
@@ -289,7 +289,9 @@ class GraphBuilder:
             ):
                 try:
                     logger.debug("Attempting local graph extraction with cognee")
-                    entities, relations = self._cognee_builder.build_graph(content)
+                    import asyncio
+
+                    entities, relations = asyncio.run(self._cognee_builder.build_graph(content))
                     logger.info(
                         f"Local extraction successful: {len(entities)} entities, {len(relations)} relations"
                     )
@@ -306,6 +308,8 @@ class GraphBuilder:
             else:
                 # Use LLM extraction (default or when cognee unavailable)
                 entities, relations = self._extract_with_llm(content)
+
+            return entities, relations
         except Exception as e:
             logger.error(f"Graph extraction failed: {e}")
             raise
@@ -444,10 +448,12 @@ class GraphBuilder:
             if len(variants) <= 1:
                 continue
             # Prefer without article, or canonical_map, or longest
-            target = next(
-                (v for v in variants if v.lower() == no_article),
-                next((v for v in variants if v in self.canonical_map.values()), None)
-                or max(variants, key=len),
+            target = str(
+                next(
+                    (v for v in variants if v.lower() == no_article),
+                    next((v for v in variants if v in self.canonical_map.values()), None)
+                    or max(variants, key=len),
+                )
             )
             for variant in variants:
                 if variant != target and variant not in node_map:
@@ -465,8 +471,9 @@ class GraphBuilder:
         for name_key, variants in name_groups.items():
             if len(variants) <= 1:
                 continue
-            target = next((v for v in variants if v in self.canonical_map.values()), None) or max(
-                variants, key=len
+            target = str(
+                next((v for v in variants if v in self.canonical_map.values()), None)
+                or max(variants, key=len)
             )
             for variant in variants:
                 if variant != target and len(target) >= len(variant) + 3:

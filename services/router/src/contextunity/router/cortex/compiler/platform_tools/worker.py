@@ -11,9 +11,13 @@ from typing import Any, Literal
 from contextunity.core import ContextUnit, get_contextunit_logger
 from pydantic import BaseModel, Field
 
-from contextunity.router.cortex.compiler.platform_tools._base import (
-    resolve_tenant_from_state,
+from .helpers.base import resolve_tenant_from_state
+from .helpers.contracts import PlatformResult, PlatformState
+from .helpers.registration import (
+    ToolRegistrationSpec,
+    register_tool_specs,
 )
+from .helpers.state import get_text_from_state
 
 logger = get_contextunit_logger(__name__)
 
@@ -73,8 +77,8 @@ def _get_worker_client(tenant_id: str):
 
 
 async def _worker_start_workflow_executor(
-    state: dict[str, Any], config: WorkerStartWorkflowConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: WorkerStartWorkflowConfig
+) -> PlatformResult:
     """Start a Temporal workflow."""
     tenant_id = resolve_tenant_from_state(state, binding="worker_start_workflow")
 
@@ -99,8 +103,8 @@ async def _worker_start_workflow_executor(
 
 
 async def _worker_get_status_executor(
-    state: dict[str, Any], config: WorkerGetStatusConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: WorkerGetStatusConfig
+) -> PlatformResult:
     """Get workflow execution status."""
     tenant_id = resolve_tenant_from_state(state, binding="worker_get_status")
     workflow_id = config.workflow_id or state.get("workflow_id", "")
@@ -111,11 +115,11 @@ async def _worker_get_status_executor(
 
 
 async def _worker_execute_code_executor(
-    state: dict[str, Any], config: WorkerExecuteCodeConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: WorkerExecuteCodeConfig
+) -> PlatformResult:
     """Execute code in a sandboxed environment."""
     tenant_id = resolve_tenant_from_state(state, binding="worker_execute_code")
-    code = state.get("code", state.get("final_output", ""))
+    code = get_text_from_state(state, "code", fallback_key="final_output")
 
     client = _get_worker_client(tenant_id)
     result = await client.execute_code(
@@ -128,8 +132,8 @@ async def _worker_execute_code_executor(
 
 
 async def _worker_register_schedules_executor(
-    state: dict[str, Any], config: WorkerRegisterSchedulesConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: WorkerRegisterSchedulesConfig
+) -> PlatformResult:
     """Register a recurring workflow schedule."""
     tenant_id = resolve_tenant_from_state(state, binding="worker_register_schedules")
 
@@ -164,26 +168,34 @@ async def _worker_register_schedules_executor(
 
 def register_worker_tools(registry) -> None:
     """Register all Worker tools into a PlatformToolRegistry."""
-    registry.register(
-        "worker_start_workflow",
-        _worker_start_workflow_executor,
-        WorkerStartWorkflowConfig,
-        ["worker:execute"],
-    )
-    registry.register(
-        "worker_get_status", _worker_get_status_executor, WorkerGetStatusConfig, ["worker:read"]
-    )
-    registry.register(
-        "worker_execute_code",
-        _worker_execute_code_executor,
-        WorkerExecuteCodeConfig,
-        ["worker:execute"],
-    )
-    registry.register(
-        "worker_register_schedules",
-        _worker_register_schedules_executor,
-        WorkerRegisterSchedulesConfig,
-        ["worker:execute"],
+    register_tool_specs(
+        registry,
+        [
+            ToolRegistrationSpec(
+                binding="worker_start_workflow",
+                executor=_worker_start_workflow_executor,
+                config_schema=WorkerStartWorkflowConfig,
+                required_scopes=["worker:execute"],
+            ),
+            ToolRegistrationSpec(
+                binding="worker_get_status",
+                executor=_worker_get_status_executor,
+                config_schema=WorkerGetStatusConfig,
+                required_scopes=["worker:read"],
+            ),
+            ToolRegistrationSpec(
+                binding="worker_execute_code",
+                executor=_worker_execute_code_executor,
+                config_schema=WorkerExecuteCodeConfig,
+                required_scopes=["worker:execute"],
+            ),
+            ToolRegistrationSpec(
+                binding="worker_register_schedules",
+                executor=_worker_register_schedules_executor,
+                config_schema=WorkerRegisterSchedulesConfig,
+                required_scopes=["worker:execute"],
+            ),
+        ],
     )
 
 

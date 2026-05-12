@@ -22,9 +22,9 @@ class TestCycleDetection:
             {"name": "node_b", "type": "llm", "config": {}},
         ]
         edges = [
-            {"from": "__start__", "to": "node_a"},
-            {"from": "node_a", "to": "node_b"},
-            {"from": "node_b", "to": "node_a"},  # back-edge → cycle
+            {"from_node": "__start__", "to_node": "node_a"},
+            {"from_node": "node_a", "to_node": "node_b"},
+            {"from_node": "node_b", "to_node": "node_a"},  # back-edge → cycle
         ]
         config = {"services": {}}
 
@@ -42,9 +42,9 @@ class TestCycleDetection:
             {"name": "node_b", "type": "llm", "config": {}},
         ]
         edges = [
-            {"from": "__start__", "to": "node_a"},
-            {"from": "node_a", "to": "node_b"},
-            {"from": "node_b", "to": "node_a"},
+            {"from_node": "__start__", "to_node": "node_a"},
+            {"from_node": "node_a", "to_node": "node_b"},
+            {"from_node": "node_b", "to_node": "node_a"},
         ]
         config = {"max_retries": 3, "services": {}}
 
@@ -64,10 +64,10 @@ class TestCycleDetection:
             {"name": "reflector", "type": "llm", "config": {}},
         ]
         edges = [
-            {"from": "__start__", "to": "generator"},
-            {"from": "generator", "to": "reflector"},
+            {"from_node": "__start__", "to_node": "generator"},
+            {"from_node": "generator", "to_node": "reflector"},
             {
-                "from": "reflector",
+                "from_node": "reflector",
                 "condition_key": "needs_retry",
                 "condition_map": {
                     "true": "generator",  # back-edge
@@ -91,10 +91,10 @@ class TestCycleDetection:
             {"name": "reflector", "type": "llm", "config": {}},
         ]
         edges = [
-            {"from": "__start__", "to": "generator"},
-            {"from": "generator", "to": "reflector"},
+            {"from_node": "__start__", "to_node": "generator"},
+            {"from_node": "generator", "to_node": "reflector"},
             {
-                "from": "reflector",
+                "from_node": "reflector",
                 "condition_key": "needs_retry",
                 "condition_map": {
                     "true": "generator",
@@ -119,10 +119,10 @@ class TestCycleDetection:
             {"name": "node_c", "type": "llm", "config": {}},
         ]
         edges = [
-            {"from": "__start__", "to": "node_a"},
-            {"from": "node_a", "to": "node_b"},
-            {"from": "node_b", "to": "node_c"},
-            {"from": "node_c", "to": "__end__"},
+            {"from_node": "__start__", "to_node": "node_a"},
+            {"from_node": "node_a", "to_node": "node_b"},
+            {"from_node": "node_b", "to_node": "node_c"},
+            {"from_node": "node_c", "to_node": "__end__"},
         ]
         config = {"services": {}}
 
@@ -139,8 +139,8 @@ class TestCycleDetection:
 
         nodes = [{"name": "looper", "type": "llm", "config": {}}]
         edges = [
-            {"from": "__start__", "to": "looper"},
-            {"from": "looper", "to": "looper"},  # self-loop
+            {"from_node": "__start__", "to_node": "looper"},
+            {"from_node": "looper", "to_node": "looper"},  # self-loop
         ]
         config = {"services": {}}
 

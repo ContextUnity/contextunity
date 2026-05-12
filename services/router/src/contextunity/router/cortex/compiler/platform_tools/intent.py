@@ -12,8 +12,9 @@ import time
 from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel, Field
 
-from contextunity.router.cortex.core_state import AgentState, get_last_user_query
+from contextunity.router.cortex.core_state import get_last_user_query
 from contextunity.router.cortex.services import get_graph_service
+from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.cortex.utils.json import strip_json_fence
 from contextunity.router.cortex.utils.pipeline import pipeline_log
 from contextunity.router.cortex.utils.taxonomy_loader import (
@@ -86,7 +87,7 @@ def _extract_taxonomy_concepts(
     return list(categories)[:5], list(concepts)[:10]
 
 
-async def detect_intent(state: AgentState) -> dict[str, object]:
+async def detect_intent(state: GraphState) -> StateUpdate:
     """Detect intent and derive retrieval queries for the current user message."""
     user_query = (
         get_last_user_query(state.get("messages") or [])
@@ -171,9 +172,13 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
     try:
         data = json.loads(raw)
     except Exception as e:
-        raise ValueError("intent_detection_invalid_json") from e
+        from contextunity.core.exceptions import IntentDetectionError
+
+        raise IntentDetectionError("Invalid JSON in intent detection response.") from e
     if not isinstance(data, dict):
-        raise ValueError("intent_detection_invalid_payload")
+        from contextunity.core.exceptions import IntentDetectionError
+
+        raise IntentDetectionError("Invalid intent detection payload structure.")
 
     intent = data.get("intent")
     ignore_history = data.get("ignore_history")
@@ -275,16 +280,18 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
         should_retrieve=should,
     )
     return {
-        "intent": intent,
-        "intent_route": intent_route,
-        "intent_text": cleaned,
-        "user_language": lang_out,
-        "ignore_history": ignore_history,
-        "retrieval_queries": rq_out,
-        "should_retrieve": should,
-        "taxonomy_categories": categories,
-        "taxonomy_concepts": concepts,
-        "selected_sources": selected_sources,
+        "dynamic": {
+            "intent": intent,
+            "intent_route": intent_route,
+            "intent_text": cleaned,
+            "user_language": lang_out,
+            "ignore_history": ignore_history,
+            "retrieval_queries": rq_out,
+            "should_retrieve": should,
+            "taxonomy_categories": categories,
+            "taxonomy_concepts": concepts,
+            "selected_sources": selected_sources,
+        }
     }
 
 

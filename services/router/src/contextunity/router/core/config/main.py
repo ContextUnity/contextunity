@@ -1,14 +1,12 @@
 """Main configuration class that combines all config modules."""
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.config import ServiceConfig
+from contextunity.core.config import ServiceConfig, get_env, set_env_default
 from pydantic import Field
 
-from .base import get_env, set_env_default
-from .models import LLMConfig, ModelsConfig, NewsEngineConfig, RouterConfig
+from .models import LLMConfig, ModelsConfig, RouterSection
 from .providers import (
     AnthropicConfig,
-    BrainConfig,
     GoogleCSEConfig,
     GroqConfig,
     HuggingFaceHubConfig,
@@ -20,7 +18,6 @@ from .providers import (
     PerplexityConfig,
     PluginsConfig,
     PostgresConfig,
-    RedisConfig,
     RunPodConfig,
     SerperConfig,
     VertexConfig,
@@ -28,10 +25,11 @@ from .providers import (
 from .security import SecurityConfig
 
 
-class Config(ServiceConfig):
+class RouterConfig(ServiceConfig):
     """Main configuration class for contextunity.router."""
 
-    # Core settings
+    # Server settings
+    port: int = 50050
     debug: bool = False
     debug_graph_messages: bool = False
     debug_tools_messages: bool = False
@@ -39,8 +37,8 @@ class Config(ServiceConfig):
     # Sub-configurations
     models: ModelsConfig = Field(default_factory=ModelsConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
-    router: RouterConfig = Field(default_factory=RouterConfig)
-    news_engine: NewsEngineConfig = Field(default_factory=NewsEngineConfig)
+    router: RouterSection = Field(default_factory=RouterSection)
+
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
     security: SecurityConfig = Field(default_factory=SecurityConfig)
 
@@ -57,8 +55,7 @@ class Config(ServiceConfig):
     local: LocalOpenAIConfig = Field(default_factory=LocalOpenAIConfig)
     google_cse: GoogleCSEConfig = Field(default_factory=GoogleCSEConfig)
     langfuse: LangfuseConfig = Field(default_factory=LangfuseConfig)
-    redis: RedisConfig = Field(default_factory=RedisConfig)
-    brain: BrainConfig = Field(default_factory=BrainConfig)
+
     perplexity: PerplexityConfig = Field(default_factory=PerplexityConfig)
     serper: SerperConfig = Field(default_factory=SerperConfig)
 
@@ -66,41 +63,35 @@ class Config(ServiceConfig):
 # ---- Runtime endpoint resolution ----
 
 
-def _resolve_service_endpoints(config: Config) -> Config:
+def _resolve_service_endpoints(config: RouterConfig) -> RouterConfig:
     """Return a config copy with runtime service endpoints resolved.
 
-    Loading stays pure (file/env -> validated Config). Service discovery is runtime
-    state, so we compute it in one place and return a new validated config instead
-    of mutating the loaded object in-place.
+    Uses SharedConfig.*_url fields as configured_host source.
+    Resolved endpoints are written back to the same *_url fields.
     """
     from contextunity.core.discovery import resolve_service_endpoint
 
     logger = get_contextunit_logger(__name__)
 
     brain_endpoint = resolve_service_endpoint(
-        "brain",
-        configured_host=config.brain.grpc_endpoint,
-        default_host="localhost:50051",
+        "brain", configured_host=config.brain_url, default_host="localhost:50051"
     )
     worker_endpoint = resolve_service_endpoint(
-        "worker",
-        configured_host=config.router.worker_grpc_endpoint,
-        default_host="localhost:50052",
+        "worker", configured_host=config.worker_url, default_host="localhost:50052"
     )
     zero_endpoint = resolve_service_endpoint(
-        "zero",
-        configured_host=config.router.zero_grpc_host,
+        "zero", configured_host=config.zero_url, default_host="localhost:50053"
     )
     shield_endpoint = resolve_service_endpoint(
-        "shield",
-        configured_host=config.router.shield_grpc_host,
+        "shield", configured_host=config.shield_url, default_host="localhost:50054"
     )
 
     data = config.model_dump()
-    data["brain"]["grpc_endpoint"] = brain_endpoint
-    data["router"]["worker_grpc_endpoint"] = worker_endpoint
-    data["router"]["zero_grpc_host"] = zero_endpoint
-    data["router"]["shield_grpc_host"] = shield_endpoint
+
+    data["brain_url"] = brain_endpoint
+    data["worker_url"] = worker_endpoint
+    data["zero_url"] = zero_endpoint
+    data["shield_url"] = shield_endpoint
 
     logger.info(
         "Service endpoints resolved: brain=%s, worker=%s, zero=%s, shield=%s",
@@ -109,13 +100,13 @@ def _resolve_service_endpoints(config: Config) -> Config:
         zero_endpoint or "(disabled)",
         shield_endpoint or "(disabled)",
     )
-    return Config.model_validate(data)
+    return RouterConfig.model_validate(data)
 
 
 # ---- Global config management ----
 
 
-def load_config(config_path: str | None = None) -> Config:
+def load_config(config_path: str | None = None) -> RouterConfig:
     """Load router config through the unified config loader."""
     from contextunity.core.config import load_service_config
 
@@ -136,22 +127,10 @@ def load_config(config_path: str | None = None) -> Config:
         "VERTEX_DISCOVERY_ENGINE_LOCATION": "vertex.discovery_engine_location",
         "VERTEX_DATA_STORE_LOCATION": "vertex.data_store_location",
         "VERTEX_CREDENTIALS_PATH": "vertex.credentials_path",
-        # Postgres configuration
-        "POSTGRES_DSN": "postgres.dsn",
-        "POSTGRES_POOL_MIN_SIZE": "postgres.pool_min_size",
-        "POSTGRES_POOL_MAX_SIZE": "postgres.pool_max_size",
-        "POSTGRES_RLS_ENABLED": "postgres.rls_enabled",
-        "PGVECTOR_DIM": "postgres.vector_dim",
         # Brain configuration
-        "CU_BRAIN_MODE": "brain.mode",
-        "CU_BRAIN_GRPC_URL": "brain.grpc_endpoint",
         "CU_BRAIN_INDEX_TOOLS": "router.brain_index_tools",
-        # Router server & external services
-        "ROUTER_PORT": "router.port",
+        # Router server
         "ROUTER_INSTANCE_NAME": "router.instance_name",
-        "CU_WORKER_GRPC_URL": "router.worker_grpc_endpoint",
-        "CU_ZERO_GRPC_URL": "router.zero_grpc_host",
-        "CU_SHIELD_GRPC_URL": "router.shield_grpc_host",
         "GCS_DEFAULT_BUCKET": "router.gcs_default_bucket",
         # Providers
         "OPENAI_API_KEY": "openai.api_key",
@@ -183,11 +162,6 @@ def load_config(config_path: str | None = None) -> Config:
         "LANGFUSE_PROJECT_ID": "langfuse.project_id",
         "LANGFUSE_ENVIRONMENT": "langfuse.environment",
         "LANGFUSE_SERVICE_NAME": "langfuse.service_name",
-        # News Engine
-        "NEWS_ENGINE_LANGUAGE_TOOL_ENABLED": "news_engine.language_tool_enabled",
-        "NEWS_ENGINE_LANGUAGE_TOOL_LANG": "news_engine.language_tool_lang",
-        "NEWS_ENGINE_LANGUAGE_TOOL_AUTO_CORRECT": "news_engine.language_tool_auto_correct",
-        "NEWS_ENGINE_DEDUPE_THRESHOLD": "news_engine.dedupe_similarity_threshold",
     }
 
     extra_env = {}
@@ -199,7 +173,7 @@ def load_config(config_path: str | None = None) -> Config:
         extra_env["router.tenants"] = [t.strip() for t in v.split(",") if t.strip()]
 
     config = load_service_config(
-        Config,
+        RouterConfig,
         "router",
         extra_env=extra_env,
         env_mappings=env_mappings,

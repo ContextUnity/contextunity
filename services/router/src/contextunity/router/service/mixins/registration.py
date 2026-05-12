@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import secrets
+import threading
+from typing import TYPE_CHECKING
 
 import pydantic
 from contextunity.core import get_contextunit_logger
@@ -17,6 +19,12 @@ from contextunity.router.service.graph_registration import (
     register_graph_for_project,
 )
 from contextunity.router.service.helpers import make_response, parse_unit
+from contextunity.router.service.mixins.execution.types import (
+    ProjectGraphMap,
+    ProjectToolMap,
+    RouterCallbackMap,
+    TenantConfigMap,
+)
 from contextunity.router.service.payloads import GraphEntry, RegisterManifestPayload, ToolConfig
 from contextunity.router.service.registration_auth import get_verified_registration_auth_context
 from contextunity.router.service.tool_factory import create_tool_from_config
@@ -72,6 +80,21 @@ def _validate_graph_id_consistency(graph_key: str, entry_id: str | None) -> None
 
 class RegistrationMixin:
     """Mixin providing RegisterManifest, and graph management."""
+
+    _project_graphs: ProjectGraphMap
+    _project_configs: TenantConfigMap
+    _project_tools: ProjectToolMap
+    _project_router_callbacks: RouterCallbackMap
+    _stream_secrets: dict[str, str]
+    _stream_secrets_lock: threading.Lock
+
+    if TYPE_CHECKING:
+
+        async def _check_manifest_hash(self, project_id: str, payload_hash: str) -> bool: ...
+        async def _persist_registration(
+            self, project_id: str, bundle: dict[str, object]
+        ) -> None: ...
+        async def _save_manifest_hash(self, project_id: str, payload_hash: str) -> None: ...
 
     @grpc_error_handler
     async def RegisterManifest(self, request, context):
@@ -267,6 +290,8 @@ class RegistrationMixin:
             # Enrich configs for policy usage later
             self._project_configs[project_id]["policy"] = bundle.get("policy", {})
             self._project_configs[project_id]["tools"] = bundle.get("tools", [])
+            self._project_configs[project_id]["services"] = bundle.get("services", {})
+            self._project_configs[project_id]["graph"] = graph_map
 
             # Persist nodes array (with prompt_version hashes computed during
             # bootstrap) so runtime config resolution works.  For multi-graph
@@ -292,13 +317,24 @@ class RegistrationMixin:
             await self._save_manifest_hash(project_id, params.hash)
 
         # Update registered tools list in redis and persist inline secrets (open-source scale-safe)
+        from contextunity.core.config import get_core_config as _get_shared_config
         from contextunity.core.discovery import register_project
+
+        # Always pass the current project_secret so stale Redis entries
+        # (e.g. from a previous Shield/enterprise session) get overwritten.
+        _current_secret = _get_shared_config().security.project_secret or None
 
         stream_secret = secrets.token_urlsafe(32)
         with self._stream_secrets_lock:
             self._stream_secrets[project_id] = stream_secret
 
-        register_project(project_id, tenant_id, tools=registered_tools, api_keys=inline_secrets)
+        register_project(
+            project_id,
+            tenant_id,
+            tools=registered_tools,
+            api_keys=inline_secrets,
+            project_secret=_current_secret,
+        )
         from contextunity.core.discovery import update_project_stream_secret
 
         update_project_stream_secret(project_id, stream_secret)

@@ -7,8 +7,8 @@ from typing import List
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.router.cortex.core_state import AgentState
 from contextunity.router.cortex.services import get_graph_service
+from contextunity.router.cortex.types import GraphState
 
 from .models import RetrievedDoc
 from .settings import RagRetrievalSettings
@@ -52,9 +52,10 @@ def select_top_per_type(
     return out
 
 
-def normalize_queries(state: AgentState, user_query: str) -> List[str]:
+def normalize_queries(state: GraphState, user_query: str) -> List[str]:
     """Normalize and limit retrieval queries."""
-    queries = state.get("retrieval_queries") or []
+    dyn = state.get("dynamic", {})
+    queries = dyn.get("retrieval_queries") or state.get("retrieval_queries", []) or []
     out = [q.strip() for q in queries if isinstance(q, str) and q.strip()]
     if not out:
         out = [user_query]
@@ -77,7 +78,7 @@ def get_type_limits(cfg: RagRetrievalSettings) -> dict[str, int]:
     return {k: v for k, v in out.items() if v > 0}
 
 
-def get_graph_facts(state: AgentState) -> List[str]:
+def get_graph_facts(state: GraphState) -> List[str]:
     """Get graph facts from taxonomy concepts in state."""
     concepts = state.get("taxonomy_concepts") or []
     if not concepts:

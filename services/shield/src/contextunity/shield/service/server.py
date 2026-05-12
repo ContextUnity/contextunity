@@ -1,7 +1,8 @@
 from concurrent import futures
 
 import grpc
-from contextunity.core import get_contextunit_logger, load_shared_config_from_env, setup_logging, shield_pb2_grpc
+from contextunity.core import get_contextunit_logger, setup_logging, shield_pb2_grpc
+from contextunity.core.config import get_core_config as get_shared_config
 from contextunity.shield.config import load_shield_config
 from contextunity.shield.service.interceptors import ShieldPermissionInterceptor
 from contextunity.shield.service.shield_service import ShieldService
@@ -9,13 +10,15 @@ from contextunity.shield.service.shield_service import ShieldService
 logger = get_contextunit_logger(__name__)
 
 
-async def serve(port: int = 50054, max_workers: int = 10):
+async def serve(port: int | None = None, max_workers: int = 10):
     """Start the contextunity.shield gRPC server."""
     # Load configuration
     config = load_shield_config()
 
+    port = port or config.port
+
     # Configure logging (contextunity.core standard)
-    shared_config = load_shared_config_from_env()
+    shared_config = get_shared_config()
     setup_logging(config=shared_config, service_name="contextunity.shield")
 
     # Security interceptors (token validation + enforcement)
@@ -34,7 +37,7 @@ async def serve(port: int = 50054, max_workers: int = 10):
 
     from contextunity.core.grpc_utils import graceful_shutdown, start_grpc_server
 
-    heartbeat_task = await start_grpc_server(server, "shield", port)
+    heartbeat_task = await start_grpc_server(server, "shield", port, host=config.host)
 
     logger.info("Secret Backend: %s", config.shield_secret_backend)
     logger.info("Encryption Backend: %s", config.shield_encryption_backend)

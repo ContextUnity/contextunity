@@ -70,7 +70,7 @@ class EmbeddingCache:
         # 1. Try Redis
         if self._redis_available:
             try:
-                raw = await self._redis.get(key)
+                raw = await self._redis.get(key) if self._redis else None
                 if raw is not None:
                     self._hits += 1
                     return json.loads(raw)
@@ -95,7 +95,8 @@ class EmbeddingCache:
         # Store in Redis
         if self._redis_available:
             try:
-                await self._redis.set(key, json.dumps(embedding), ex=self.TTL_SECONDS)
+                if self._redis:
+                    await self._redis.set(key, json.dumps(embedding), ex=self.TTL_SECONDS)
             except Exception:
                 self._redis_available = False
 
@@ -141,7 +142,8 @@ def get_embedding_cache(redis_url: Optional[str] = None) -> EmbeddingCache:
     if _cache is None:
         from contextunity.core.config import get_core_config
 
-        url = redis_url or get_core_config().redis_url
+        core = get_core_config()
+        url = redis_url or (core.redis.url if core.redis.enabled else None)
         _cache = EmbeddingCache(redis_url=url)
     return _cache
 
@@ -259,7 +261,8 @@ class LocalEmbedder:
         if self._fallback_mode:
             return None
         try:
-            from sentence_transformers import SentenceTransformer
+            st_mod = __import__("sentence_transformers")
+            SentenceTransformer = st_mod.SentenceTransformer
 
             self._model = SentenceTransformer(self._model_name)
             logger.info(f"Loaded local embedding model: {self._model_name}")
@@ -299,7 +302,7 @@ def get_embedder(config=None):
     """Get embedder based on config or EMBEDDER_TYPE env var.
 
     Args:
-        config: Optional Brain Config object. When provided, reads
+        config: Optional Brain BrainConfig object. When provided, reads
                 embedder_type and openai.api_key from it instead of env.
     """
     # Initialize cache with Redis URL from config if available

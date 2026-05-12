@@ -12,7 +12,6 @@ from typing import Any
 import grpc
 from contextunity.core import ContextUnit, contextunit_pb2, get_contextunit_logger, zero_pb2_grpc
 from contextunity.zero.config import ZeroConfig, get_config
-from contextunity.zero.masking import DEFAULT_MASKING_CONFIG
 from contextunity.zero.proxy import DeanonymizeRequest, ProxyRequest, ProxyService
 
 logger = get_contextunit_logger(__name__)
@@ -31,10 +30,7 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
         config: ZeroConfig | None = None,
     ) -> None:
         self._config = config or get_config()
-        self._proxy = proxy or ProxyService.create(
-            masking_config=DEFAULT_MASKING_CONFIG,
-            config=self._config,
-        )
+        self._proxy = proxy or ProxyService.create(config=self._config)
         logger.info("ZeroServicer initialized (ephemeral AES-256 encryption)")
 
     # ── Helpers ──────────────────────────────────────────────────────────
@@ -54,14 +50,11 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
         """Build a ContextUnit response."""
         from contextunity.core import ContextUnit
 
-        trace_id = None
-        if parent_unit:
-            trace_id = parent_unit.trace_id
+        kwargs: dict[str, Any] = {"payload": payload}
+        if parent_unit and parent_unit.trace_id:
+            kwargs["trace_id"] = parent_unit.trace_id
 
-        unit = ContextUnit(
-            payload=payload,
-            **({"trace_id": trace_id} if trace_id else {}),
-        )
+        unit = ContextUnit(**kwargs)
         return unit.to_protobuf(contextunit_pb2)
 
     @staticmethod
@@ -72,19 +65,18 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
         """Build an error ContextUnit response."""
         from contextunity.core import ContextUnit
 
-        trace_id = None
-        if parent_unit:
-            trace_id = parent_unit.trace_id
+        kwargs: dict[str, Any] = {
+            "payload": {"error": error, "error_type": "ZeroServiceError"},
+        }
+        if parent_unit and parent_unit.trace_id:
+            kwargs["trace_id"] = parent_unit.trace_id
 
-        unit = ContextUnit(
-            payload={"error": error, "error_type": "ZeroServiceError"},
-            **({"trace_id": trace_id} if trace_id else {}),
-        )
+        unit = ContextUnit(**kwargs)
         return unit.to_protobuf(contextunit_pb2)
 
     # ── RPCs ─────────────────────────────────────────────────────────────
 
-    def Anonymize(self, request, context):
+    def Anonymize(self, request, context):  # type: ignore[override]
         """Anonymize PII in a prompt.
 
         Payload fields:
@@ -157,7 +149,7 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
             context.set_details("Internal processing error")
             return self._build_error("Internal processing error", req_unit)
 
-    def Deanonymize(self, request, context):
+    def Deanonymize(self, request, context):  # type: ignore[override]
         """Restore PII in LLM response."""
         req_unit = None
         try:
@@ -189,7 +181,7 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
             context.set_details("Internal processing error")
             return self._build_error("Internal processing error", req_unit)
 
-    def ScanPII(self, request, context):
+    def ScanPII(self, request, context):  # type: ignore[override]
         """Scan text for PII without modifying it."""
         req_unit = None
         try:
@@ -222,7 +214,7 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
             context.set_details("Internal processing error")
             return self._build_error("Internal processing error", req_unit)
 
-    def ProcessPrompt(self, request, context):
+    def ProcessPrompt(self, request, context):  # type: ignore[override]
         """Full pipeline: anonymize → return anonymized payload."""
         req_unit = None
         try:
@@ -263,7 +255,7 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
             context.set_details("Internal processing error")
             return self._build_error("Internal processing error", req_unit)
 
-    def DestroySession(self, request, context):
+    def DestroySession(self, request, context):  # type: ignore[override]
         """Destroy a session and wipe all encryption keys."""
         req_unit = None
         try:
@@ -289,14 +281,14 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
             context.set_details("Internal processing error")
             return self._build_error("Internal processing error", req_unit)
 
-    def GetStats(self, request, context):
+    def GetStats(self, request, context):  # type: ignore[override]
         """Return service statistics."""
         req_unit = None
         try:
             req_unit = self._parse_unit(request)
             stats = self._proxy.get_stats()
 
-            return self._build_response(stats, req_unit)
+            return self._build_response(dict(stats), req_unit)
 
         except Exception as e:
             logger.error("GetStats failed: %s", e, exc_info=True)

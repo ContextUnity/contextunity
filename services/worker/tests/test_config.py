@@ -15,7 +15,7 @@ class TestWorkerConfig:
         assert config.log_level == "INFO"
         assert config.temporal_host == "localhost:7233"
         assert config.temporal_namespace == "default"
-        assert config.worker_port == 50052
+        assert config.port == 50052
 
     def test_brain_endpoint_default(self):
         """brain_endpoint property delegates to inherited brain_url."""
@@ -36,7 +36,7 @@ class TestWorkerConfig:
 
         assert config.temporal_host == "temporal.prod:7233"
         assert config.log_level == "DEBUG"
-        assert config.worker_port == 50099
+        assert config.port == 50099
 
     def test_worker_config_from_env(self, monkeypatch):
         """CU_BRAIN_GRPC_URL maps to brain_url (and brain_endpoint alias)."""

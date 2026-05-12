@@ -1,0 +1,99 @@
+"""Parallel LLM execution helpers for platform tools.
+
+Generic ``asyncio.gather``-based runner for concurrent LLM sub-calls.
+Used by ``sql_visualizer`` and available for future ``mode: "parallel"``
+implementations.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import TypedDict
+
+from contextunity.core import get_contextunit_logger
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.runnables.config import RunnableConfig
+
+from contextunity.router.modules.models.base import BaseLLM as LLMBaseModel
+
+from .sql import TokenUsageDict, extract_json, invoke_model
+
+logger = get_contextunit_logger(__name__)
+
+
+class ParsedComponent(TypedDict, total=False):
+    """Component dict parsed from LLM JSON response.
+
+    Every component has at minimum a ``type`` field.  Other fields are
+    optional and depend on the component type (table, chart, text, etc.).
+    """
+
+    type: str  # text, table, bar_chart, line_chart, pie_chart, kpi_cards, conclusion
+    title: str
+    content: str  # markdown text content
+    rows: list[dict[str, object]]
+    columns: list[dict[str, str]]  # [{key, label, format?, link_template?}]
+    cards: list[dict[str, object]]  # KPI cards [{label, value, format?}]
+    echarts_option: dict[str, object]  # ECharts option for chart types
+    links: list[dict[str, str]]  # link_list [{label, url}]
+
+
+# Result of a single parallel sub-call: (parsed_components, token_usage)
+ParallelCallResult = tuple[list[ParsedComponent], TokenUsageDict]
+
+
+async def run_parallel_llm_calls(
+    llm: LLMBaseModel,
+    tasks: dict[str, tuple[str, str | None]],
+    data_context: str,
+    config: RunnableConfig,
+) -> dict[str, ParallelCallResult]:
+    """Run multiple LLM calls in parallel via asyncio.gather.
+
+    Args:
+        llm: Model instance (from model_registry).
+        tasks: ``{name: (system_prompt, prompt_version)}`` mapping.
+        data_context: Shared user context passed as HumanMessage.
+        config: LangChain RunnableConfig for callbacks.
+
+    Returns:
+        ``{name: (parsed_components, usage)}`` for each successful call.
+        Failed calls are logged and skipped.
+    """
+
+    async def _one_call(
+        name: str, system_prompt: str, prompt_version: str | None
+    ) -> tuple[str, list[ParsedComponent], TokenUsageDict]:
+        messages = [SystemMessage(content=system_prompt), HumanMessage(content=data_context)]
+        response, usage = await invoke_model(
+            llm, messages, config=config, prompt_version=prompt_version
+        )
+        raw_content = (
+            response.content if isinstance(response.content, str) else str(response.content)
+        )
+        data = extract_json(raw_content)
+        raw_comps = data.get("components", []) if data else []
+        comps: list[ParsedComponent] = list(raw_comps) if isinstance(raw_comps, list) else []
+        # Fallback: LLM returned a raw component without {"components": [...]} wrapper
+        if not comps and isinstance(data, dict) and "type" in data:
+            fallback: ParsedComponent = {"type": str(data["type"])}
+            fallback.update(((k, v) for k, v in data.items() if k != "type"))
+            comps = [fallback]
+        return name, comps, usage
+
+    coros = [_one_call(name, prompt, pv) for name, (prompt, pv) in tasks.items()]
+    results_list = await asyncio.gather(*coros, return_exceptions=True)
+
+    results: dict[str, ParallelCallResult] = {}
+    for item in results_list:
+        if isinstance(item, Exception):
+            logger.warning("Parallel LLM sub-call failed: %s", item)
+            continue
+        if not isinstance(item, tuple) or len(item) != 3:
+            continue
+        name, comps, usage = item  # type: str, list[ParsedComponent], TokenUsageDict
+        results[name] = (comps, usage)
+    return results
+
+
+__all__ = ["ParsedComponent", "ParallelCallResult", "run_parallel_llm_calls"]

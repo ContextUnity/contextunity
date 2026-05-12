@@ -10,14 +10,14 @@ tool for real-time web search capabilities.
 
 from __future__ import annotations
 
-from typing import AsyncIterator
+from typing import TYPE_CHECKING, AsyncIterator
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.tokens import ContextToken
+from contextunity.core.exceptions import ConfigurationError
 
-from contextunity.router.core import Config
+from contextunity.router.core import RouterConfig
 
-from ..base import BaseModel
+from ..base import BaseLLM as BaseModel
 from ..registry import model_registry
 from ..types import (
     AudioPart,
@@ -28,11 +28,44 @@ from ..types import (
     ModelStreamEvent,
     ProviderInfo,
     TextDeltaEvent,
+    TextPart,
     UsageStats,
 )
-from ._openai_compat import build_native_openai_messages, generate_asr_openai_compat
+from .openai_compat import build_native_openai_messages, generate_asr_openai_compat
+from .types import OpenAIProviderConfig, ReasoningEffort, parse_reasoning_effort
+
+if TYPE_CHECKING:
+    from openai import AsyncOpenAI
 
 logger = get_contextunit_logger(__name__)
+
+
+def _build_chat_kwargs(**kwargs: object) -> dict[str, object]:
+    """Build kwargs dict for OpenAI chat.completions.create, filtering None values."""
+    return {k: v for k, v in kwargs.items() if v is not None}
+
+
+def _raise_typed_openai_error(exc: Exception, provider_info: ProviderInfo) -> None:
+    """Re-raise OpenAI SDK exceptions as typed model errors with safe messages.
+
+    Uses the SDK's exception hierarchy instead of string-matching error bodies.
+    Never leaks raw API response text in the raised message.
+    """
+    from ..types import ModelQuotaExhaustedError, ModelRateLimitError
+
+    try:
+        from openai import AuthenticationError, RateLimitError
+    except ImportError:
+        return  # SDK not available — let caller re-raise original
+
+    if isinstance(exc, RateLimitError):
+        raise ModelRateLimitError(
+            "OpenAI rate limit exceeded", provider_info=provider_info
+        ) from exc
+    if isinstance(exc, AuthenticationError):
+        raise ModelQuotaExhaustedError(
+            "OpenAI authentication failed (quota or billing)", provider_info=provider_info
+        ) from exc
 
 
 @model_registry.register_llm("openai", "*")
@@ -50,15 +83,16 @@ class OpenAILLM(BaseModel):
 
     def __init__(
         self,
-        config: Config,
+        config: RouterConfig,
         model_name: str | None = None,
         enable_web_search: bool = False,
         **kwargs: object,
     ) -> None:
         self._cfg = config
         self._model_name = (model_name or "gpt-5.1").strip() or "gpt-5.1"
+        self._model_key = f"openai/{self._model_name}"
         self._enable_web_search = enable_web_search
-        self._openai_client = None
+        self._openai_client: AsyncOpenAI | None = None
 
         self._init_openai_client(**kwargs)
 
@@ -70,22 +104,18 @@ class OpenAILLM(BaseModel):
     def capabilities(self) -> ModelCapabilities:
         return self._capabilities
 
-    async def generate(
-        self, request: ModelRequest, *, token: ContextToken | None = None
-    ) -> ModelResponse:
+    async def _generate(self, request: ModelRequest) -> ModelResponse:
         """Generate response using Chat Completions or Responses API."""
         if self._enable_web_search:
-            return await self._generate_with_web_search(request, token=token)
+            return await self._generate_with_web_search(request)
         else:
-            return await self._generate_chat_completions(request, token=token)
+            return await self._generate_chat_completions(request)
 
     async def _generate_with_web_search(
-        self, request: ModelRequest, *, token: ContextToken | None = None
+        self,
+        request: ModelRequest,
     ) -> ModelResponse:
         """Generate using OpenAI Responses API with web_search_preview tool."""
-        from ..types import ModelQuotaExhaustedError, ModelRateLimitError
-
-        _ = token
 
         provider_info = ProviderInfo(
             provider="openai",
@@ -96,38 +126,33 @@ class OpenAILLM(BaseModel):
         # Build input from request
         input_text = request.system or ""
         for part in request.parts:
-            if hasattr(part, "text"):
+            if isinstance(part, TextPart):
                 input_text += "\n" + part.text
 
         logger.debug("OpenAI Responses API request with web_search (model=%s)", self._model_name)
 
         try:
+            if self._openai_client is None:
+                raise ConfigurationError("OpenAI client is not initialized")
             response = await self._openai_client.responses.create(
                 model=self._model_name,
                 tools=[{"type": "web_search_preview"}],
                 input=input_text,
             )
         except Exception as e:
-            error_str = str(e).lower()
-            if "insufficient_quota" in error_str or "billing" in error_str:
-                raise ModelQuotaExhaustedError(
-                    f"OpenAI quota exhausted: {e}",
-                    provider_info=provider_info,
-                ) from e
-            elif "rate_limit" in error_str or "too many requests" in error_str:
-                raise ModelRateLimitError(
-                    f"OpenAI rate limited: {e}",
-                    provider_info=provider_info,
-                ) from e
+            _raise_typed_openai_error(e, provider_info)
             raise
 
         # Extract text from response
         text = ""
         for item in response.output:
-            if item.type == "message":
-                for content in item.content:
-                    if content.type == "output_text":
-                        text = content.text
+            if getattr(item, "type", None) == "message":
+                item_content = getattr(item, "content", None)
+                if item_content is None:
+                    continue
+                for content in item_content:
+                    if getattr(content, "type", None) == "output_text":
+                        text = getattr(content, "text", "")
                         break
 
         logger.debug("OpenAI Responses API returned %s chars", len(text))
@@ -150,32 +175,42 @@ class OpenAILLM(BaseModel):
     def _init_openai_client(self, **kwargs: object) -> None:
         """Initialize native OpenAI client."""
         try:
-            from langfuse.openai import AsyncOpenAI
-        except ImportError:
-            try:
-                from openai import AsyncOpenAI
-            except ImportError as e:
-                raise ImportError(
-                    "OpenAILLM requires `openai` package. Install with `pip install openai`."
-                ) from e
+            from openai import AsyncOpenAI
+        except ImportError as e:
+            raise ConfigurationError(
+                "OpenAILLM requires `openai` package. Install with `pip install openai`."
+            ) from e
 
         api_key = kwargs.pop("api_key", self._cfg.openai.api_key or None)
         base_url = kwargs.pop("base_url", None)
+        api_key_str = api_key if isinstance(api_key, str) else self._cfg.openai.api_key
+        base_url_str = base_url if isinstance(base_url, str) else None
+
+        if kwargs:
+            raise ConfigurationError(
+                "Unsupported OpenAI model init kwargs",
+                provider="openai",
+                invalid_kwargs=sorted(kwargs.keys()),
+            )
 
         self._openai_client = AsyncOpenAI(
-            api_key=api_key,
+            api_key=api_key_str,
             organization=self._cfg.openai.organization,
-            base_url=base_url,
+            base_url=base_url_str,
             max_retries=0,
-            **kwargs,
         )
 
-    async def _generate_chat_completions(
-        self, request: ModelRequest, *, token: ContextToken | None = None
-    ) -> ModelResponse:
-        from ..types import ModelQuotaExhaustedError, ModelRateLimitError
+    def _get_client(self) -> AsyncOpenAI:
+        client = self._openai_client
+        if client is None:
+            raise ConfigurationError("OpenAI client is not initialized", provider="openai")
+        return client
 
-        _ = token
+    async def _generate_chat_completions(
+        self,
+        request: ModelRequest,
+    ) -> ModelResponse:
+
         if any(isinstance(p, AudioPart) for p in request.parts):
             return await generate_asr_openai_compat(
                 request,
@@ -184,6 +219,9 @@ class OpenAILLM(BaseModel):
                 provider="openai",
                 whisper_model="whisper-1",
             )
+
+        # Validate provider config from manifest
+        pc = OpenAIProviderConfig(**request.provider_config)
 
         # o1/o3: dedicated reasoning models — need developer role + max_completion_tokens + reasoning_effort
         # gpt-5: reasoning model — uses system role + max_completion_tokens + reasoning_effort
@@ -194,36 +232,29 @@ class OpenAILLM(BaseModel):
 
         messages = build_native_openai_messages(request, is_reasoning_model=uses_developer_role)
 
-        kwargs = {
-            "model": self._model_name,
-            "messages": messages,
-            "timeout": request.timeout_sec,
-        }
-
+        _max_tok = pc.get_max_tokens()
+        max_tokens = _max_tok if not uses_completion_tokens else None
+        max_completion_tokens = _max_tok if uses_completion_tokens else None
+        temperature = (
+            pc.temperature if pc.temperature is not None and not uses_completion_tokens else None
+        )
+        reasoning_effort: ReasoningEffort | None = None
         if uses_completion_tokens:
-            if request.max_output_tokens:
-                kwargs["max_completion_tokens"] = request.max_output_tokens
             # Use per-request reasoning_effort if provided, else config, else omit (API defaults to medium)
-            re_value = (
-                getattr(request, "reasoning_effort", None) or self._cfg.openai.reasoning_effort
-            )
-            if re_value:
-                kwargs["reasoning_effort"] = re_value
-        else:
-            if request.max_output_tokens:
-                kwargs["max_tokens"] = request.max_output_tokens
-            kwargs["temperature"] = request.temperature
+            raw_re_value = pc.reasoning_effort or self._cfg.openai.reasoning_effort
+            reasoning_effort = parse_reasoning_effort(raw_re_value)
 
-        if request.response_format == "json_object":
-            kwargs["response_format"] = {"type": "json_object"}
+        wants_json_object = pc.response_format == "json_object"
+        if wants_json_object:
             # OpenAI requires the word "json" in messages when using json_object format
             all_text = " ".join(
-                m.get("content", "") for m in messages if isinstance(m.get("content"), str)
+                str(m.get("content")) for m in messages if isinstance(m.get("content"), str)
             )
             if "json" not in all_text.lower():
                 for m in reversed(messages):
-                    if m.get("role") == "user" and isinstance(m.get("content"), str):
-                        m["content"] += "\nRespond in JSON."
+                    content_value = m.get("content")
+                    if m.get("role") == "user" and isinstance(content_value, str):
+                        m["content"] = content_value + "\nRespond in JSON."
                         break
 
         provider_info = ProviderInfo(
@@ -236,22 +267,24 @@ class OpenAILLM(BaseModel):
             "OpenAI Chat API call: model=%s, msgs=[%s], reasoning_effort=%s, response_format=%s",
             self._model_name,
             ", ".join(f"{m.get('role')}({len(str(m.get('content', '')))!s}ch)" for m in messages),
-            kwargs.get("reasoning_effort", "N/A"),
-            kwargs.get("response_format", "N/A"),
+            reasoning_effort if reasoning_effort is not None else "N/A",
+            "json_object" if wants_json_object else "N/A",
         )
 
         try:
-            response = await self._openai_client.chat.completions.create(**kwargs)
+            client = self._get_client()
+            create_kwargs: dict[str, object] = _build_chat_kwargs(
+                model=self._model_name,
+                messages=messages,
+                timeout=request.timeout_sec,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                max_completion_tokens=max_completion_tokens,
+                reasoning_effort=reasoning_effort,
+            )
+            response = await client.chat.completions.create(**create_kwargs)  # type: ignore[arg-type]
         except Exception as e:
-            error_str = str(e).lower()
-            if "insufficient_quota" in error_str or "billing" in error_str:
-                raise ModelQuotaExhaustedError(
-                    f"OpenAI quota exhausted: {e}", provider_info=provider_info
-                ) from e
-            elif "rate_limit" in error_str or "too many requests" in error_str:
-                raise ModelRateLimitError(
-                    f"OpenAI rate limited: {e}", provider_info=provider_info
-                ) from e
+            _raise_typed_openai_error(e, provider_info)
             raise
 
         choice = response.choices[0]
@@ -281,52 +314,65 @@ class OpenAILLM(BaseModel):
             raw_provider=provider_info,
         )
 
-    async def stream(
-        self, request: ModelRequest, *, token: ContextToken | None = None
+    def _stream(
+        self,
+        request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
         if self._enable_web_search:
-            response = await self.generate(request, token=token)
-            yield FinalTextEvent(text=response.text)
-            return
 
+            async def _web_search_stream() -> AsyncIterator[ModelStreamEvent]:
+                response = await self._generate(request)
+                yield FinalTextEvent(text=response.text)
+
+            return _web_search_stream()
+
+        pc = OpenAIProviderConfig(**request.provider_config)
         name_lower = self._model_name.lower()
         uses_developer_role = any(x in name_lower for x in ["o1-", "o1_", "o3-", "o3_"])
         uses_completion_tokens = any(x in name_lower for x in ["gpt-5", "o1-", "o1_", "o3-", "o3_"])
         messages = build_native_openai_messages(request, is_reasoning_model=uses_developer_role)
 
-        kwargs = {
-            "model": self._model_name,
-            "messages": messages,
-            "timeout": request.timeout_sec,
-            "stream": True,
-        }
-
+        _max_tok = pc.get_max_tokens()
+        max_tokens = _max_tok if not uses_completion_tokens else None
+        max_completion_tokens = _max_tok if uses_completion_tokens else None
+        temperature = (
+            pc.temperature if pc.temperature is not None and not uses_completion_tokens else None
+        )
+        reasoning_effort: ReasoningEffort | None = None
         if uses_completion_tokens:
-            if request.max_output_tokens:
-                kwargs["max_completion_tokens"] = request.max_output_tokens
-            kwargs["reasoning_effort"] = self._cfg.openai.reasoning_effort or "minimal"
-        else:
-            if request.max_output_tokens:
-                kwargs["max_tokens"] = request.max_output_tokens
-            kwargs["temperature"] = request.temperature
+            raw_re_value = pc.reasoning_effort or self._cfg.openai.reasoning_effort
+            reasoning_effort = parse_reasoning_effort(raw_re_value) or "minimal"
+        wants_json_object = pc.response_format == "json_object"
+        if wants_json_object:
+            for m in reversed(messages):
+                content_value = m.get("content")
+                if m.get("role") == "user" and isinstance(content_value, str):
+                    m["content"] = content_value + "\nRespond in JSON."
+                    break
 
-        if request.response_format == "json_object":
-            kwargs["response_format"] = {"type": "json_object"}
-
-        full = ""
-        try:
-            stream = await self._openai_client.chat.completions.create(**kwargs)
-            async for chunk in stream:
+        async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            full = ""
+            client = self._get_client()
+            create_kwargs = _build_chat_kwargs(
+                model=self._model_name,
+                messages=messages,
+                timeout=request.timeout_sec,
+                stream=True,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                max_completion_tokens=max_completion_tokens,
+                reasoning_effort=reasoning_effort,
+            )
+            stream_obj = await client.chat.completions.create(**create_kwargs)  # type: ignore[arg-type]
+            async for chunk in stream_obj:
                 if chunk.choices and len(chunk.choices) > 0:
                     delta = chunk.choices[0].delta.content
                     if delta:
                         full += delta
                         yield TextDeltaEvent(delta=delta)
-        except Exception:
-            # handle gracefully or re-raise based on logic
-            raise
+            yield FinalTextEvent(text=full)
 
-        yield FinalTextEvent(text=full)
+        return _event_stream()
 
     def _extract_usage(self, msg: object):
         pass

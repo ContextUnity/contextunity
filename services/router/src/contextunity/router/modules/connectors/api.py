@@ -18,6 +18,7 @@ class APIConnector(BaseConnector):
         raise NotImplementedError(
             "APIConnector is a stub. Implement fetch + paging/streaming as needed."
         )
+        yield  # type: ignore
 
 
 __all__ = ["APIConnector"]

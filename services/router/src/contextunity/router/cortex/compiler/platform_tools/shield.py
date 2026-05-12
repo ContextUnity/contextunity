@@ -5,14 +5,14 @@ Registers only the Shield operations that exist in the live gRPC contract.
 
 from __future__ import annotations
 
-from typing import Any
-
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import PlatformServiceError
 from pydantic import BaseModel, Field
 
-from contextunity.router.cortex.compiler.platform_tools._base import (
-    resolve_tenant_from_state,
-)
+from .helpers.base import resolve_tenant_from_state
+from .helpers.contracts import PlatformResult, PlatformState
+from .helpers.registration import ToolRegistrationSpec, register_tool_specs
+from .helpers.state import get_text_from_state
 
 logger = get_contextunit_logger(__name__)
 
@@ -37,17 +37,19 @@ def _get_shield_client(tenant_id: str):
     return ShieldClient(tenant_id=tenant_id, token=get_brain_service_token())
 
 
-async def _shield_scan_executor(state: dict[str, Any], config: ShieldScanConfig) -> dict[str, Any]:
+async def _shield_scan_executor(state: PlatformState, config: ShieldScanConfig) -> PlatformResult:
     """Scan content for safety violations."""
     tenant_id = resolve_tenant_from_state(state, binding="shield_scan")
-    content = state.get("final_output", "")
-    if isinstance(content, dict):
-        content = str(content)
+    content = get_text_from_state(state, "final_output")
 
     client = _get_shield_client(tenant_id)
     result = await client.scan(content=str(content), categories=config.categories)
     if "error" in result:
-        raise RuntimeError(f"Shield scan failed: {result.get('message') or result['error']}")
+        raise PlatformServiceError(
+            message=f"Shield scan failed: {result.get('message') or result['error']}",
+            service_name="shield",
+            tool_binding="shield_scan",
+        )
 
     blocked = bool(result.get("blocked", False))
     allowed = bool(result.get("allowed", not blocked))
@@ -59,7 +61,17 @@ async def _shield_scan_executor(state: dict[str, Any], config: ShieldScanConfig)
 
 def register_shield_tools(registry) -> None:
     """Register live Shield tools into a PlatformToolRegistry."""
-    registry.register("shield_scan", _shield_scan_executor, ShieldScanConfig, ["shield:scan"])
+    register_tool_specs(
+        registry,
+        [
+            ToolRegistrationSpec(
+                binding="shield_scan",
+                executor=_shield_scan_executor,
+                config_schema=ShieldScanConfig,
+                required_scopes=["shield:scan"],
+            )
+        ],
+    )
 
 
 __all__ = ["register_shield_tools", "ShieldScanConfig"]

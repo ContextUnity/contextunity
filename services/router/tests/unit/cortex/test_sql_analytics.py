@@ -9,39 +9,6 @@ from __future__ import annotations
 import pytest
 
 # ---------------------------------------------------------------------------
-# SqlAnalyticsState shape
-# ---------------------------------------------------------------------------
-
-
-class TestSqlAnalyticsState:
-    """Verify SqlAnalyticsState TypedDict has all required keys."""
-
-    def test_state_has_required_keys(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.sql_state import (
-            SqlAnalyticsState,
-        )
-
-        annotations = SqlAnalyticsState.__annotations__
-        required = {
-            "messages",
-            "metadata",
-            "sql",
-            "purpose",
-            "format",
-            "sql_result",
-            "validation",
-            "components",
-            "error",
-            "retry_count",
-            "_start_ts",
-            "_token_usage",
-        }
-        assert required.issubset(annotations.keys()), (
-            f"Missing keys: {required - annotations.keys()}"
-        )
-
-
-# ---------------------------------------------------------------------------
 # helpers.extract_json
 # ---------------------------------------------------------------------------
 
@@ -50,7 +17,7 @@ class TestExtractJson:
     """Tests for robust JSON extraction from LLM text."""
 
     def test_parses_plain_json(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
             extract_json,
         )
 
@@ -58,7 +25,7 @@ class TestExtractJson:
         assert result == {"key": "value"}
 
     def test_parses_json_in_markdown_block(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
             extract_json,
         )
 
@@ -67,7 +34,7 @@ class TestExtractJson:
         assert result == {"sql": "SELECT 1"}
 
     def test_parses_json_in_plain_code_block(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
             extract_json,
         )
 
@@ -76,7 +43,7 @@ class TestExtractJson:
         assert result == {"answer": 42}
 
     def test_extracts_json_with_surrounding_text(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
             extract_json,
         )
 
@@ -85,7 +52,7 @@ class TestExtractJson:
         assert result == {"status": "ok"}
 
     def test_returns_empty_dict_for_no_json(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
             extract_json,
         )
 
@@ -93,7 +60,7 @@ class TestExtractJson:
         assert result == {}
 
     def test_returns_empty_dict_for_empty_string(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
             extract_json,
         )
 
@@ -101,7 +68,7 @@ class TestExtractJson:
         assert result == {}
 
     def test_handles_nested_json(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
             extract_json,
         )
 
@@ -119,14 +86,14 @@ class TestValidateSqlSyntax:
     """Tests for SQL syntax pre-validation."""
 
     def test_valid_sql_returns_none(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
             validate_sql_syntax,
         )
 
         assert validate_sql_syntax("SELECT * FROM users WHERE id = 1") is None
 
     def test_detects_empty_in_clause(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
             validate_sql_syntax,
         )
 
@@ -135,7 +102,7 @@ class TestValidateSqlSyntax:
         assert "empty IN()" in result
 
     def test_detects_unbalanced_parens(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
             validate_sql_syntax,
         )
 
@@ -144,7 +111,7 @@ class TestValidateSqlSyntax:
         assert "Unbalanced" in result
 
     def test_balanced_parens_pass(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import (
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
             validate_sql_syntax,
         )
 
@@ -253,7 +220,7 @@ class TestAccTokens:
     """Tests for token usage accumulation."""
 
     def test_accumulates_from_empty(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import acc_tokens
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import acc_tokens
 
         state: dict = {}
         usage = {"input_tokens": 100, "output_tokens": 50, "total_cost": 0.01}
@@ -263,7 +230,7 @@ class TestAccTokens:
         assert result["total_cost"] == pytest.approx(0.01)
 
     def test_accumulates_with_previous(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import acc_tokens
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import acc_tokens
 
         state = {"_token_usage": {"input_tokens": 50, "output_tokens": 25, "total_cost": 0.005}}
         usage = {"input_tokens": 100, "output_tokens": 50, "total_cost": 0.01}
@@ -273,7 +240,7 @@ class TestAccTokens:
         assert result["total_cost"] == pytest.approx(0.015)
 
     def test_handles_empty_usage(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import acc_tokens
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import acc_tokens
 
         state = {"_token_usage": {"input_tokens": 50, "output_tokens": 25, "total_cost": 0.005}}
         result = acc_tokens(state, {})
@@ -289,18 +256,22 @@ class TestSqlAnalyticsExports:
     """Ensure all exports are properly defined."""
 
     def test_helpers_all_exports(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.helpers import __all__
+        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import __all__
 
         expected = {
+            # Schemas
+            "SqlResultDict",
+            "TokenUsageDict",
+            "ValidationDict",
+            # Helpers
             "acc_tokens",
+            "build_data_context",
+            "compute_column_summary",
             "extract_json",
             "invoke_model",
             "is_debug",
+            "needs_chart",
+            "needs_table",
             "validate_sql_syntax",
         }
         assert set(__all__) == expected
-
-    def test_state_exports(self):
-        from contextunity.router.cortex.compiler.platform_tools.sql.sql_state import __all__
-
-        assert "SqlAnalyticsState" in __all__

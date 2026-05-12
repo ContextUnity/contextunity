@@ -3,19 +3,23 @@ from __future__ import annotations
 import importlib
 import sys
 from pathlib import Path
-from typing import Any
 
 import yaml
 from contextunity.core.logging import get_contextunit_logger
 
+from ..types import JsonDict
+
 logger = get_contextunit_logger(__name__)
 
 
-def _load_manifest(manifest_path: str) -> dict[str, Any] | None:
+def _load_manifest(manifest_path: str) -> JsonDict | None:
     """Load and return manifest dict from YAML file."""
     try:
         with open(manifest_path, encoding="utf-8") as f:
-            return yaml.safe_load(f)
+            loaded = yaml.safe_load(f)
+            if isinstance(loaded, dict):
+                return loaded
+            return None
     except FileNotFoundError:
         logger.error("Manifest not found: %s", manifest_path)
         return None
@@ -25,8 +29,8 @@ def _load_manifest(manifest_path: str) -> dict[str, Any] | None:
 
 
 def _resolve_prompt_refs(
-    manifest_dict: dict[str, Any],
-    prompt_map: dict[str, Any],
+    manifest_dict: JsonDict,
+    prompt_map: dict[str, object],
 ) -> None:
     """Resolve prompt_ref and config refs in-place inside the manifest dict.
 
@@ -34,10 +38,14 @@ def _resolve_prompt_refs(
     (router.graph.{key}.nodes) manifest structures.
     """
     router = manifest_dict.get("router", {})
+    if not isinstance(router, dict):
+        return
     graph = router.get("graph", {})
+    if not isinstance(graph, dict):
+        return
 
     # Collect all (graph_entry, nodes) pairs — handles both structures
-    graph_entries: list[dict] = []
+    graph_entries: list[dict[str, object]] = []
     if "nodes" in graph:
         # Single-graph: router.graph.nodes
         graph_entries.append(graph)
@@ -48,27 +56,39 @@ def _resolve_prompt_refs(
                 graph_entries.append(entry)
 
     for entry in graph_entries:
-        if "config" not in entry or not entry["config"]:
-            entry["config"] = {}
+        config_raw = entry.get("config")
+        config: dict[str, object]
+        if isinstance(config_raw, dict):
+            config = dict(config_raw)
+        else:
+            config = {}
+        entry["config"] = config
 
-        for node in entry.get("nodes", []):
+        nodes = entry.get("nodes", [])
+        if not isinstance(nodes, list):
+            continue
+
+        for node_obj in nodes:
+            if not isinstance(node_obj, dict):
+                continue
+            node: dict[str, object] = dict(node_obj)
             node_name = node.get("name")
-            if not node_name:
+            if not isinstance(node_name, str) or not node_name:
                 continue
 
             prompt_ref = node.get("prompt_ref")
-            if prompt_ref and prompt_ref in prompt_map:
-                entry["config"][f"{node_name}_prompt"] = prompt_map[prompt_ref]
+            if isinstance(prompt_ref, str) and prompt_ref in prompt_map:
+                config[f"{node_name}_prompt"] = prompt_map[prompt_ref]
 
             variants_ref = node.get("prompt_variants_ref")
-            if variants_ref and variants_ref in prompt_map:
-                entry["config"][f"{node_name}_sub_prompts"] = prompt_map[variants_ref]
+            if isinstance(variants_ref, str) and variants_ref in prompt_map:
+                config[f"{node_name}_sub_prompts"] = prompt_map[variants_ref]
 
 
 def _auto_resolve_prompt_refs(
-    manifest_dict: dict[str, Any],
+    manifest_dict: JsonDict,
     manifest_path: str,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Auto-resolve prompt_ref values from Python modules or YAML files.
 
     Supports two formats:
@@ -86,31 +106,41 @@ def _auto_resolve_prompt_refs(
     Falls back to empty dict on any resolution failure (non-fatal).
     """
     router = manifest_dict.get("router", {})
+    if not isinstance(router, dict):
+        return {}
     graph = router.get("graph", {})
+    if not isinstance(graph, dict):
+        return {}
 
     # Collect nodes from both single-graph and multi-graph structures
-    nodes: list[dict] = []
+    nodes: list[dict[str, object]] = []
     if "nodes" in graph:
-        nodes = graph.get("nodes", [])
+        raw_nodes = graph.get("nodes", [])
+        if isinstance(raw_nodes, list):
+            nodes = [node for node in raw_nodes if isinstance(node, dict)]
     else:
         for entry in graph.values():
             if isinstance(entry, dict):
-                nodes.extend(entry.get("nodes", []))
+                raw_nodes = entry.get("nodes", [])
+                if isinstance(raw_nodes, list):
+                    nodes.extend(node for node in raw_nodes if isinstance(node, dict))
     if not nodes:
         return {}
 
     # Collect all refs that need resolving
     refs: list[str] = []
     for node in nodes:
-        if pr := node.get("prompt_ref"):
+        pr = node.get("prompt_ref")
+        if isinstance(pr, str) and pr:
             refs.append(pr)
-        if vr := node.get("prompt_variants_ref"):
+        vr = node.get("prompt_variants_ref")
+        if isinstance(vr, str) and vr:
             refs.append(vr)
     if not refs:
         return {}
 
     project_root = Path(manifest_path).resolve().parent
-    prompt_map: dict[str, Any] = {}
+    prompt_map: dict[str, object] = {}
 
     for ref in refs:
         if ref in prompt_map:
@@ -133,7 +163,7 @@ def _auto_resolve_prompt_refs(
     return prompt_map
 
 
-def _resolve_python_ref(ref: str, project_root: Path) -> Any | None:
+def _resolve_python_ref(ref: str, project_root: Path) -> object | None:
     """Resolve ``"path/to/module.py::VARIABLE"`` by importing the module.
 
     Adds project_root to sys.path temporarily if needed.
@@ -229,7 +259,7 @@ def _resolve_yaml_prompt(key: str, project_root: Path) -> str | None:
 
 
 def _sign_prompt_integrity(
-    manifest_dict: dict[str, Any],
+    manifest_dict: JsonDict,
     project_id: str,
 ) -> None:
     """Sign resolved prompts and compute content-addressable versions.
@@ -250,16 +280,26 @@ def _sign_prompt_integrity(
         return
 
     router = manifest_dict.get("router", {})
+    if not isinstance(router, dict):
+        return
     graph = router.get("graph", {})
+    if not isinstance(graph, dict):
+        return
 
     # Collect (config, nodes) pairs — handles both single and multi-graph
-    graph_entries: list[tuple[dict, list]] = []
+    graph_entries: list[tuple[dict[str, object], list[dict[str, object]]]] = []
     if "nodes" in graph:
-        graph_entries.append((graph.get("config", {}), graph.get("nodes", [])))
+        graph_config = graph.get("config", {})
+        graph_nodes = graph.get("nodes", [])
+        if isinstance(graph_config, dict) and isinstance(graph_nodes, list):
+            graph_entries.append((graph_config, graph_nodes))
     else:
         for entry in graph.values():
             if isinstance(entry, dict) and "nodes" in entry:
-                graph_entries.append((entry.get("config", {}), entry.get("nodes", [])))
+                entry_config = entry.get("config", {})
+                entry_nodes = entry.get("nodes", [])
+                if isinstance(entry_config, dict) and isinstance(entry_nodes, list):
+                    graph_entries.append((entry_config, entry_nodes))
 
     if not graph_entries:
         return
@@ -279,17 +319,19 @@ def _sign_prompt_integrity(
 
             # Single prompts
             prompt_key = f"{node_name}_prompt"
-            if prompt_key in config and isinstance(config[prompt_key], str):
-                prompt_val = config[prompt_key]
+            prompt_value = config.get(prompt_key)
+            if isinstance(prompt_value, str):
+                prompt_val = prompt_value
                 node["prompt_version"] = compute_prompt_version(prompt_val)
                 node["prompt_signature"] = sign_prompt(prompt_val, backend)
                 signed_count += 1
 
             # Variants map
             sub_prompts_key = f"{node_name}_sub_prompts"
-            if sub_prompts_key in config and isinstance(config[sub_prompts_key], dict):
+            sub_prompts_value = config.get(sub_prompts_key)
+            if isinstance(sub_prompts_value, dict):
                 node["prompt_variants_versions"] = {}
-                for sub_key, sub_text in config[sub_prompts_key].items():
+                for sub_key, sub_text in sub_prompts_value.items():
                     if isinstance(sub_text, str):
                         node["prompt_variants_versions"][sub_key] = compute_prompt_version(sub_text)
                         signed_count += 1

@@ -34,19 +34,24 @@ def compute_prompt_version(prompt_text: str) -> str:
 
 
 def sign_prompt(prompt_text: str, backend: HmacBackend) -> str:
-    """Sign prompt text with the project's HMAC backend.
+    """Sign a SHA-256 digest of the prompt text with the project's HMAC backend.
+
+    Signs ``SHA-256(prompt)`` instead of the raw text to keep the serialized
+    signature compact (~120 bytes) regardless of prompt length.
 
     Returns:
-        Serialized SignedPayload string (``kid.payload_b64.signature_b64``).
+        Serialized SignedPayload string (``kid.hash_b64.signature_b64``).
     """
-    signed = backend.sign(prompt_text.encode("utf-8"))
+    digest = hashlib.sha256(prompt_text.encode("utf-8")).digest()
+    signed = backend.sign(digest)
     return signed.serialize()
 
 
 def verify_prompt(prompt_text: str, signature_str: str, backend: HmacBackend) -> bool:
     """Verify prompt integrity against a stored signature.
 
-    Performs constant-time HMAC comparison.
+    Hashes the prompt text with SHA-256, then performs constant-time HMAC
+    comparison against the stored digest.
 
     Args:
         prompt_text: The current prompt text to verify.
@@ -59,7 +64,8 @@ def verify_prompt(prompt_text: str, signature_str: str, backend: HmacBackend) ->
     payload_bytes = backend.verify(signature_str)
     if payload_bytes is None:
         return False
-    return payload_bytes == prompt_text.encode("utf-8")
+    digest = hashlib.sha256(prompt_text.encode("utf-8")).digest()
+    return payload_bytes == digest
 
 
 __all__ = [

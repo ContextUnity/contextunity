@@ -1883,7 +1883,7 @@ The matcher is the most complex graph — it uses **RLM** (Recursive Language Mo
 All Router-side dependencies are complete:
 1. [Router: Unified Graph Compiler Phase 5b](../../router/done/high_graph_compiler.md) — `router_*` platform tools + YAML templates (gardener, enricher) ✅
 2. [Router: Unified Graph Compiler Phase 5d](../../router/done/high_graph_compiler.md) — `router_rlm_process` platform tool + `rlm_bulk_matcher.yaml` template ✅
-3. [Router: Unified Graph Compiler Phase 8](../../router/done/high_graph_compiler.md) — Multi-graph manifest (`router.graph` map, v1alpha5) ✅
+3. [Router: Unified Graph Compiler Phase 8](../../router/done/high_graph_compiler.md) — Multi-graph manifest (`router.graph` map, v1alpha6) ✅
 
 Required Router-side capabilities — all delivered:
 - Real LLM call via `model_registry.create_llm()` ✔️
@@ -1972,7 +1972,7 @@ Router graph:
 ### 6.2 Full Manifest Example (Multi-Graph)
 
 ```yaml
-apiVersion: "contextunity/v1alpha5"
+apiVersion: "contextunity/v1alpha6"
 kind: "ContextUnityProject"
 project:
   id: "my_commerce"
@@ -2096,7 +2096,7 @@ The choice between sync and batch is made by the consumer project **before** inv
 ## 8. User Review Required
 
 > [!NOTE]
-> **All Router dependencies resolved.** Graph Compiler Phases 5b, 5d, and 8 are complete. All templates (`gardener.yaml`, `enricher.yaml`, `rlm_bulk_matcher.yaml`) and multi-graph manifest (v1alpha5) are production-ready. See [Graph Compiler](../../router/done/high_graph_compiler.md).
+> **All Router dependencies resolved.** Graph Compiler Phases 5b, 5d, and 8 are complete. All templates (`gardener.yaml`, `enricher.yaml`, `rlm_bulk_matcher.yaml`) and multi-graph manifest (v1alpha6) are production-ready. See [Graph Compiler](../../router/done/high_graph_compiler.md).
 
 > [!IMPORTANT]
 > **Multi-Graph Manifest**: Commerce uses `router.graph` (map) instead of the old singular `router.graph`. Each graph (gardener, enricher, matcher, chat) has its own template, model overrides, and scoped federated tools.
@@ -6303,7 +6303,7 @@ nano = ["sqlite-vec", "sentence-transformers", "fastmcp"]
 > **Purpose**: Global roadmap mapping all architectural plans by execution phases.
 > **Last Updated**: 2026-04-28
 > **Current Focus**: Brain Flat Memory + Commerce Worker Integration + Router Tool Binding Cleanup
-> **Schema**: `contextunity/v1alpha5` — manifest tools contract complete
+> **Schema**: `contextunity/v1alpha6` — manifest tools contract complete
 
 ---
 
@@ -6325,7 +6325,7 @@ All compiler phases delivered. Router is fully manifest-driven with 8 YAML templ
 | Phase 5-5e | Internal Graph Migration (RAG + SQL → retrieval_augmented, RLM, content tools) | ✅ |
 | Phase 6 | Unified retrieval_augmented template | ✅ |
 | Phase 7 | Documentation | ✅ |
-| Phase 8 | Multi-Graph Manifest v1alpha5 | ✅ |
+| Phase 8 | Multi-Graph Manifest v1alpha6 | ✅ |
 | Manifest Tools Contract | Inline graph source, namespaced tool_binding, unified tool_result events | ✅ |
 
 ### Related Plans
@@ -8153,7 +8153,7 @@ Address security findings in the Router service: SQL validation weakness in the 
 
 ## 1. Context & Goal
 
-Clean up the v1alpha5 Router graph/tool/auth contract after the current refactor drifted from the agreed design.
+Clean up the v1alpha6 Router graph/tool/auth contract after the current refactor drifted from the agreed design.
 
 **Rationale & Impact**:
 - Prevent graph execution failures caused by treating platform tools as a fourth node type.
@@ -8299,12 +8299,12 @@ Consumer projects define `router.graph` as a **map of named graph entries** in t
 Manifests declare their schema version via `apiVersion`:
 
 ```yaml
-apiVersion: "contextunity/v1alpha5"
+apiVersion: "contextunity/v1alpha6"
 kind: "ContextUnityProject"
 ```
 
 **Current state:**
-- **`v1alpha5`** — current schema. Multi-graph map format. `router.graph` is `dict[str, RouterGraph]`. Graph `id` auto-populated from map key.
+- **`v1alpha6`** — current schema. Multi-graph map format. `router.graph` is `dict[str, RouterGraph]`. Graph `id` auto-populated from map key.
 - **`v1beta1`** — next milestone: schema stabilization. Backward-compatible additions only.
 - **`v1`** — GA. No breaking changes. New fields additive only.
 
@@ -8505,7 +8505,7 @@ graph TD
 | **5e** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 5e | Platform tools restructuring — self-contained files, domain separation | ✅ |
 | **6** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 6 | Unified `retrieval_augmented` template (RAG + SQL aliases) | ✅ |
 | **7** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 7 | Documentation (AGENTS.md, README.md, docs/website) | ✅ |
-| **8** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graph` map, per-graph federated tools, v1alpha5) | ✅ |
+| **8** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graph` map, per-graph federated tools, v1alpha6) | ✅ |
 | **EXT** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news/done/high_manifest_integration.md) | Domain extensions → manifest-driven | ⭕ |
 | **9** | [Autonomous Generation](./high_autonomous_graph_generation.md) | Meta-planner, task DAG, swarm | Planned |
 | **⊥** | [Drop LangChain](./high_drop_langchain.md) | Deferred, independent track | Deferred |
@@ -8560,12 +8560,12 @@ This architecture is fully aligned with the [Unified Project Manifest](../_platf
 | `worker.mode: durable-orchestrator` | Batch API → Worker workflows (not graph nodes) |
 | SDK `register_and_start()` | Manifest compilation → bundle → RegisterManifest gRPC |
 
-### Project Integration Example (v1alpha5 Multi-Graph)
+### Project Integration Example (v1alpha6 Multi-Graph)
 
 A commerce project using multiple graph templates:
 
 ```yaml
-apiVersion: "contextunity/v1alpha5"
+apiVersion: "contextunity/v1alpha6"
 kind: "ContextUnityProject"
 project:
   id: "my_commerce"

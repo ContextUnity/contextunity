@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextunity.core import ContextUnit, get_contextunit_logger
+from contextunity.core import ContextToken, ContextUnit, get_contextunit_logger
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.permissions import Permissions
 
@@ -21,21 +21,30 @@ def sanitize_for_struct(obj: object) -> object:
         return {str(k): sanitize_for_struct(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return [sanitize_for_struct(v) for v in obj]
-    # Pydantic models, LangChain messages, UUIDs, etc.
-    if hasattr(obj, "model_dump"):
+    from typing import Dict, Protocol, runtime_checkable
+
+    @runtime_checkable
+    class ModelDumpable(Protocol):
+        def model_dump(self) -> Dict[str, object]: ...
+
+    @runtime_checkable
+    class Dictable(Protocol):
+        def dict(self) -> Dict[str, object]: ...
+
+    if isinstance(obj, ModelDumpable):
         return sanitize_for_struct(obj.model_dump())
-    if hasattr(obj, "dict"):
+    if isinstance(obj, Dictable):
         return sanitize_for_struct(obj.dict())
     return str(obj)
 
 
 def validate_dispatcher_access(
     unit: ContextUnit,
-    context,
+    context: object,
     *,
     permission: str = Permissions.ROUTER_EXECUTE,
     rpc_name: str = "ExecuteDispatcher",
-) -> object | None:
+) -> "ContextToken":
     """Validate dispatcher access token, scopes, and unit access.
 
     Prefers ``VerifiedAuthContext`` from interceptor (already cryptographically

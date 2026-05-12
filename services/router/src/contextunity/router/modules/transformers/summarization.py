@@ -17,9 +17,9 @@ from .base import Transformer
 class SummarizationTransformer(Transformer):
     name = "summarizer"
 
-    async def transform(self, envelope: ContextUnit) -> ContextUnit:
+    async def transform(self, unit: ContextUnit) -> ContextUnit:
         # Placeholder: do not invent summarization logic here.
-        return self._with_provenance(envelope, self.name)
+        return self._with_provenance(unit, self.name)
 
 
 __all__ = ["SummarizationTransformer"]

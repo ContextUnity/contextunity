@@ -10,11 +10,11 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Callable, Iterable, TypeVar
+from typing import Callable, Iterable, Sequence, TypeGuard, TypeVar
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 from contextunity.brain.core.types import StructData, StructDataValue
 
 from ..config import DEFAULT_TAXONOMY_PATH
@@ -25,6 +25,16 @@ logger = get_contextunit_logger(__name__)
 
 T = TypeVar("T")
 R = TypeVar("R")
+
+
+def is_str_dict(obj: object) -> TypeGuard[dict[str, object]]:
+    """Narrow *obj* to ``dict[str, object]``.
+
+    Plain ``isinstance(obj, dict)`` narrows to ``dict[Never, Never]`` in ty,
+    making subsequent ``.get(str_key)`` calls fail.  This TypeGuard gives ty
+    the concrete key/value types it needs.
+    """
+    return isinstance(obj, dict)
 
 
 # ---------------------------------------------------------------------------
@@ -46,7 +56,7 @@ def parse_tsv_line(line: str) -> list[str]:
 
 def llm_generate_tsv(
     *,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     prompt: str,
     model: str,
     max_tokens: int = 2048,
@@ -427,7 +437,7 @@ def get_graph_enrichment(
 
 
 def clean_str_list(
-    items: list[object] | None,
+    items: Sequence[object] | None,
     *,
     limit: int,
     dedupe_case_insensitive: bool = True,

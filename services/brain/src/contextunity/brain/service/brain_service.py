@@ -42,7 +42,13 @@ class BrainService(
     - BlackboardHandlersMixin: blackboard read/write (Flat Memory)
     """
 
-    def __init__(self):
+    def __init__(self, storage=None, duckdb=None, embedder=None):
+        if storage is not None:
+            self.storage = storage
+            self.duckdb = duckdb
+            self.embedder = embedder or get_embedder()
+            return
+
         from contextunity.brain.core import get_core_config
 
         config = get_core_config()

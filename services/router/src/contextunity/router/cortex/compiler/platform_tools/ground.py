@@ -6,13 +6,15 @@ and generation, calling the LLM directly with grounding enabled.
 
 from __future__ import annotations
 
+from typing import cast
+
 from contextunity.core import get_contextunit_logger
 from langchain_core.messages import AIMessage
 from pydantic import BaseModel
 
-from contextunity.router.cortex import AgentState
 from contextunity.router.cortex.compiler.platform_tools.prompts import RAG_SYSTEM_PROMPT
 from contextunity.router.cortex.services import get_graph_service
+from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.cortex.utils.messages import format_conversation_history
 from contextunity.router.modules.providers.storage.vertex_grounding import generate_with_grounding
 from contextunity.router.modules.retrieval.rag.models import Citation
@@ -29,7 +31,7 @@ class GroundConfig(BaseModel, frozen=True):
 logger = get_contextunit_logger(__name__)
 
 
-async def generate_with_native_grounding(state: AgentState) -> dict[str, object]:
+async def generate_with_native_grounding(state: GraphState) -> StateUpdate:
     """Generate response using native LLM grounding.
 
     This bypasses the explicit RAG pipeline (retrieval, reranking, custom prompts).
@@ -40,20 +42,23 @@ async def generate_with_native_grounding(state: AgentState) -> dict[str, object]
     - Graph facts enrichment
     - Style prompt
     """
-    user_query = state.get("user_query", "")
+    dyn = state.get("dynamic", {})
+    user_query = dyn.get("user_query", "")
     messages = state.get("messages", [])
-    intent_text = state.get("intent_text", user_query)
+    intent_text = dyn.get("intent_text", user_query)
 
     if not user_query:
         logger.warning("Grounding: no user_query in state")
         return {
             "messages": [AIMessage(content="I need a question to answer.")],
-            "citations": [],
-            "generation_complete": True,
+            "dynamic": {
+                "citations": [],
+                "generation_complete": True,
+            },
         }
 
     # Build system prompt similar to build_rag_prompt
-    rag_system_prompt_override = str(state.get("rag_system_prompt_override") or "")
+    rag_system_prompt_override = str(dyn.get("rag_system_prompt_override") or "")
     system_prompt_template = rag_system_prompt_override.strip() or RAG_SYSTEM_PROMPT
 
     logger.debug(
@@ -130,7 +135,7 @@ async def generate_with_native_grounding(state: AgentState) -> dict[str, object]
     try:
         response_text, citations = await generate_with_grounding(
             query=user_query,
-            messages=messages,
+            messages=cast(list[object], list(messages)),
             system_prompt=system_prompt,
             graph_facts=graph_facts,
             style_prompt=style_prompt,
@@ -158,6 +163,7 @@ async def generate_with_native_grounding(state: AgentState) -> dict[str, object]
             no_results_msg = await no_results_response(
                 user_query=user_query,
                 conversation_history=conversation_history,
+                state=state,
                 prompt_override=str(state.get("no_results_prompt") or ""),
             )
 
@@ -170,10 +176,12 @@ async def generate_with_native_grounding(state: AgentState) -> dict[str, object]
 
             return {
                 "messages": [no_results_msg],
-                "citations": [],
-                "grounding_response": response_content,  # Mark that grounding was attempted
-                "grounding_citations": [],
-                "generation_complete": True,
+                "dynamic": {
+                    "citations": [],
+                    "grounding_response": response_content,  # Mark that grounding was attempted
+                    "grounding_citations": [],
+                    "generation_complete": True,
+                },
             }
 
         # Convert citations from dicts to Citation objects
@@ -201,10 +209,12 @@ async def generate_with_native_grounding(state: AgentState) -> dict[str, object]
 
         return {
             "messages": [AIMessage(content=response_text)],
-            "citations": citation_objects,  # Return Citation objects, not dicts
-            "grounding_response": response_text,  # Store for generate node
-            "grounding_citations": citation_objects,
-            "generation_complete": True,
+            "dynamic": {
+                "citations": citation_objects,  # Return Citation objects, not dicts
+                "grounding_response": response_text,  # Store for generate node
+                "grounding_citations": citation_objects,
+                "generation_complete": True,
+            },
         }
     except Exception:
         logger.exception("Grounding failed for query: %s", user_query[:50])
@@ -213,10 +223,12 @@ async def generate_with_native_grounding(state: AgentState) -> dict[str, object]
         error_msg = "I apologize, but I encountered an error with grounding. Please try again or switch to Vertex AI Search provider."
         return {
             "messages": [AIMessage(content=error_msg)],
-            "citations": [],
-            "grounding_response": error_msg,  # Mark that grounding was attempted
-            "grounding_citations": [],
-            "generation_complete": True,
+            "dynamic": {
+                "citations": [],
+                "grounding_response": error_msg,  # Mark that grounding was attempted
+                "grounding_citations": [],
+                "generation_complete": True,
+            },
         }
 
 

@@ -3,35 +3,36 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import TYPE_CHECKING, cast
 
 from contextunity.core import get_contextunit_logger
+from langchain_core.runnables import RunnableConfig
 
 from contextunity.router.core import get_core_config
 from contextunity.router.cortex.config_resolution import get_node_manifest_config
 from contextunity.router.cortex.dispatcher_agent.prompts import SYSTEM_PROMPT
-from contextunity.router.cortex.dispatcher_agent.state import (
-    DispatcherState,
-    DispatcherStateUpdate,
-)
+from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.tools import discover_all_tools
+
+if TYPE_CHECKING:
+    from langchain_core.language_models.chat_models import BaseChatModel
 
 logger = get_contextunit_logger(__name__)
 
 
-async def agent_node(state: DispatcherState) -> DispatcherStateUpdate:
+async def agent_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
     """LLM reasoning node — decides which tools to use."""
     # Record pipeline start time on first iteration
-    updates: dict[str, Any] = {}
+    updates: dict[str, object] = {}
     if not state.get("_start_ts"):
         updates["_start_ts"] = time.monotonic()
 
     node_config = get_node_manifest_config(state, "agent")
-    config = get_core_config()
-    model_name = node_config.get("model", config.models.default_llm)
+    core_config = get_core_config()
+    model_name = node_config.get("model", core_config.models.default_llm)
 
-    llm = model_registry.create_llm(model_name)
+    llm = cast("BaseChatModel", model_registry.create_llm(model_name))
 
     # Self-healing trigger (stub — self_healing graph removed, will be reimplemented as compiled graph)
     if state.get("error_detected") and not state.get("healing_triggered"):

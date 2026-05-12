@@ -6,7 +6,8 @@ from datetime import datetime
 
 from contextunity.core import ContextUnit, get_contextunit_logger
 from contextunity.core.authz import authorize, get_auth_context
-from contextunity.core.exceptions import SecurityError, grpc_error_handler
+from contextunity.core.exceptions import SecurityError
+from contextunity.core.grpc_errors import grpc_error_handler
 from contextunity.core.permissions import Permissions
 
 logger = get_contextunit_logger(__name__)

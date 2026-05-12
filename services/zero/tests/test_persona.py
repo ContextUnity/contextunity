@@ -29,7 +29,7 @@ class TestPersonaTemplate:
         """PersonaTemplate is frozen — no mutation."""
         tmpl = PersonaTemplate(name="test", system_prompt="hello")
         with pytest.raises(AttributeError):
-            tmpl.name = "changed"  # type: ignore[misc]
+            setattr(tmpl, "name", "changed")
 
 
 class TestPersona:

@@ -13,7 +13,7 @@ from langchain_core.tools import tool
 
 from contextunity.router.core import get_core_config
 from contextunity.router.modules.providers.redis import RedisProvider
-from contextunity.router.modules.tools.schemas import DataToolResult
+from contextunity.router.modules.tools.schemas import RedisMemoryResult
 
 logger = get_contextunit_logger(__name__)
 
@@ -26,12 +26,10 @@ def get_redis_provider() -> RedisProvider:
     global _redis_provider
     if _redis_provider is None:
         config = get_core_config()
-        _redis_provider = RedisProvider(
-            host=config.redis.host,
-            port=config.redis.port,
-            db=config.redis.db,
-            password=config.redis.password,
-        )
+        if config.redis.enabled and config.redis.url:
+            _redis_provider = RedisProvider.from_url(config.redis.url)
+        else:
+            _redis_provider = RedisProvider(host="")  # no-op provider
     return _redis_provider
 
 
@@ -77,7 +75,7 @@ async def store_memory(
     session_id: str,
     tenant_id: str | None = None,
     ttl_seconds: int = 3600,
-) -> DataToolResult:
+) -> RedisMemoryResult:
     """Store a value in Redis memory for later retrieval.
 
     This tool is available for YOU (the AI Agent) to explicitly memorize context,
@@ -118,15 +116,15 @@ async def store_memory(
         await redis.set(memory_key, json.dumps(data), ex=ttl_seconds)
         logger.debug("Stored memory: %s", memory_key)
 
-        return {
-            "success": True,
-            "key": key,
-            "memory_key": memory_key,
-            "ttl_seconds": ttl_seconds,
-        }
+        return RedisMemoryResult(
+            success=True,
+            key=key,
+            memory_key=memory_key,
+            ttl_seconds=ttl_seconds,
+        )
     except Exception as e:
         logger.error("Failed to store memory: %s", e)
-        return {"success": False, "error": str(e)}
+        return RedisMemoryResult(success=False, error=str(e))
 
 
 @tool
@@ -134,7 +132,7 @@ async def retrieve_memory(
     key: str,
     session_id: str,
     tenant_id: str | None = None,
-) -> DataToolResult:
+) -> RedisMemoryResult:
     """Retrieve a value from Redis memory.
 
     Retrieves previously stored memory by key and session.
@@ -153,21 +151,21 @@ async def retrieve_memory(
 
         data_str = await redis.get(memory_key)
         if not data_str:
-            return {"success": False, "found": False, "key": key}
+            return RedisMemoryResult(success=False, found=False, key=key)
 
         data = json.loads(data_str)
         logger.debug("Retrieved memory: %s", memory_key)
 
-        return {
-            "success": True,
-            "found": True,
-            "key": key,
-            "value": data.get("value"),
-            "timestamp": data.get("timestamp"),
-        }
+        return RedisMemoryResult(
+            success=True,
+            found=True,
+            key=key,
+            value=data.get("value"),
+            timestamp=data.get("timestamp"),
+        )
     except Exception as e:
         logger.error("Failed to retrieve memory: %s", e)
-        return {"success": False, "error": str(e)}
+        return RedisMemoryResult(success=False, error=str(e))
 
 
 @tool
@@ -176,7 +174,7 @@ async def cache_query_result(
     result: str,
     tenant_id: str | None = None,
     ttl_seconds: int = 1800,
-) -> DataToolResult:
+) -> RedisMemoryResult:
     """Cache a query result for faster future retrieval.
 
     Use this to cache expensive query results (e.g., LLM responses, API calls).
@@ -211,21 +209,21 @@ async def cache_query_result(
         await redis.set(cache_key, json.dumps(data), ex=ttl_seconds)
         logger.debug("Cached query result: %s", cache_key)
 
-        return {
-            "success": True,
-            "cache_key": cache_key,
-            "ttl_seconds": ttl_seconds,
-        }
+        return RedisMemoryResult(
+            success=True,
+            cache_key=cache_key,
+            ttl_seconds=ttl_seconds,
+        )
     except Exception as e:
         logger.error("Failed to cache query result: %s", e)
-        return {"success": False, "error": str(e)}
+        return RedisMemoryResult(success=False, error=str(e))
 
 
 @tool
 async def get_cached_query(
     query: str,
     tenant_id: str | None = None,
-) -> DataToolResult:
+) -> RedisMemoryResult:
     """Retrieve a cached query result.
 
     Checks if a query result is cached and returns it if found.
@@ -243,28 +241,28 @@ async def get_cached_query(
 
         data_str = await redis.get(cache_key)
         if not data_str:
-            return {"success": False, "found": False, "query": query}
+            return RedisMemoryResult(success=False, found=False, query=query)
 
         data = json.loads(data_str)
         logger.debug("Retrieved cached query: %s", cache_key)
 
-        return {
-            "success": True,
-            "found": True,
-            "query": query,
-            "result": data.get("result"),
-            "timestamp": data.get("timestamp"),
-        }
+        return RedisMemoryResult(
+            success=True,
+            found=True,
+            query=query,
+            result=data.get("result"),
+            timestamp=data.get("timestamp"),
+        )
     except Exception as e:
         logger.error("Failed to get cached query: %s", e)
-        return {"success": False, "error": str(e)}
+        return RedisMemoryResult(success=False, error=str(e))
 
 
 @tool
 async def get_session_data(
     session_id: str,
     tenant_id: str | None = None,
-) -> DataToolResult:
+) -> RedisMemoryResult:
     """Retrieve all session data from Redis.
 
     Gets all stored data for a session, including memory entries and metadata.
@@ -282,25 +280,25 @@ async def get_session_data(
 
         data_str = await redis.get(session_key)
         if not data_str:
-            return {
-                "success": True,
-                "found": False,
-                "session_id": session_id,
-                "data": {},
-            }
+            return RedisMemoryResult(
+                success=True,
+                found=False,
+                session_id=session_id,
+                data={},
+            )
 
         data = json.loads(data_str)
         logger.debug("Retrieved session data: %s", session_key)
 
-        return {
-            "success": True,
-            "found": True,
-            "session_id": session_id,
-            "data": data,
-        }
+        return RedisMemoryResult(
+            success=True,
+            found=True,
+            session_id=session_id,
+            data=data,
+        )
     except Exception as e:
         logger.error("Failed to get session data: %s", e)
-        return {"success": False, "error": str(e)}
+        return RedisMemoryResult(success=False, error=str(e))
 
 
 @tool
@@ -308,7 +306,7 @@ async def clear_memory(
     key: str | None = None,
     session_id: str | None = None,
     tenant_id: str | None = None,
-) -> DataToolResult:
+) -> RedisMemoryResult:
     """Clear memory entries.
 
     Clears specific memory entry or all memory for a session.
@@ -332,22 +330,22 @@ async def clear_memory(
             memory_key = _make_memory_key(key, session_id, tenant_id)
             await redis.delete(memory_key)
             logger.debug("Cleared memory: %s", memory_key)
-            return {"success": True, "cleared": key}
+            return RedisMemoryResult(success=True, cleared=key)
         elif session_id:
             # Clear all session memory (would need pattern matching)
             # For now, return error - implement pattern deletion if needed
-            return {
-                "success": False,
-                "error": "Bulk session clear not implemented. Clear specific keys.",
-            }
+            return RedisMemoryResult(
+                success=False,
+                error="Bulk session clear not implemented. Clear specific keys.",
+            )
         else:
-            return {
-                "success": False,
-                "error": "Either key+session_id or session_id required",
-            }
+            return RedisMemoryResult(
+                success=False,
+                error="Either key+session_id or session_id required",
+            )
     except Exception as e:
         logger.error("Failed to clear memory: %s", e)
-        return {"success": False, "error": str(e)}
+        return RedisMemoryResult(success=False, error=str(e))
 
 
 __all__ = [

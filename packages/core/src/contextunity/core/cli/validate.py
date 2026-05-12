@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+from typing import Mapping, TypedDict, cast
 
 from contextunity.core.logging import get_contextunit_logger
 from contextunity.core.manifest import ArtifactGenerator, ContextUnityProject
@@ -11,8 +12,39 @@ from contextunity.core.sdk.config import ProjectBootstrapConfig
 logger = get_contextunit_logger(__name__)
 
 
-def _derive_permissions(manifest_dict: dict) -> list[str]:
+class _ServiceSettings(TypedDict, total=False):
+    enabled: bool
+
+
+class _ToolItem(TypedDict, total=False):
+    name: str
+    tools: list["_ToolItem"]
+
+
+class _GraphNode(TypedDict, total=False):
+    type: str
+    tool_binding: str | list[str]
+
+
+class _GraphSettings(TypedDict, total=False):
+    template: str
+    nodes: list[_GraphNode]
+
+
+class _RouterSettings(TypedDict, total=False):
+    graph: _GraphSettings
+    tools: list[_ToolItem]
+
+
+class _ManifestDict(TypedDict, total=False):
+    services: dict[str, _ServiceSettings]
+    router: _RouterSettings
+
+
+def _derive_permissions(manifest_dict: Mapping[str, object]) -> list[str]:
     """Derive Shield permissions from manifest dict. Returns sorted list."""
+    manifest = cast(_ManifestDict, cast(object, manifest_dict))
+
     SERVICE_PERMISSIONS_MAP = {
         "brain": ["brain:read", "brain:write", "trace:read", "trace:write", "memory:read", "memory:write"],
         "router": ["router:execute", "tools:register"],
@@ -22,7 +54,7 @@ def _derive_permissions(manifest_dict: dict) -> list[str]:
     }
 
     permissions = set()
-    services_dict = manifest_dict.get("services", {})
+    services_dict = manifest.get("services", {})
 
     for service, perms in SERVICE_PERMISSIONS_MAP.items():
         if service == "shield":
@@ -30,7 +62,7 @@ def _derive_permissions(manifest_dict: dict) -> list[str]:
         elif services_dict.get(service, {}).get("enabled"):
             permissions.update(perms)
 
-    router = manifest_dict.get("router", {})
+    router = manifest.get("router", {})
     graph = router.get("graph", {})
     template = graph.get("template")
     if template:

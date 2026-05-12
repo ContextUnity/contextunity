@@ -15,6 +15,12 @@ import re
 from contextunity.core.exceptions import GraphBuilderError, SecurityError
 from contextunity.core.manifest.helpers import parse_tool_ref
 
+from contextunity.router.cortex.compiler.types import (
+    CompilerEdgeSpec,
+    CompilerNodeSpec,
+    ProjectManifest,
+)
+
 # Reserved names that could be used for provenance forgery or confusion.
 RESERVED_NODE_NAMES: frozenset[str] = frozenset(
     {
@@ -58,9 +64,9 @@ _SELF_HOSTED_PREFIXES: frozenset[str] = frozenset({"router_", "language_"})
 
 
 def validate_manifest_security(
-    nodes: list[dict],
-    edges: list[dict],
-    config: dict,
+    nodes: list[CompilerNodeSpec],
+    edges: list[CompilerEdgeSpec],
+    config: ProjectManifest,
     *,
     max_nodes: int = MAX_NODES_DEFAULT,
 ) -> None:
@@ -163,7 +169,9 @@ def validate_manifest_security(
     _validate_no_unguarded_cycles(edges, seen_names, config)
 
 
-def _validate_service_dependency(tool_binding: str, node_name: str, config: dict) -> None:
+def _validate_service_dependency(
+    tool_binding: str, node_name: str, config: ProjectManifest
+) -> None:
     """M3.5: Platform nodes require their target service enabled in config.
 
     Self-hosted tools (router_*, language_*) run inside the Router process
@@ -231,13 +239,13 @@ def _validate_tool_binding(tool_binding: str, node_name: str) -> None:
         )
 
 
-def _validate_edge_integrity(edges: list[dict], node_names: set[str]) -> None:
+def _validate_edge_integrity(edges: list[CompilerEdgeSpec], node_names: set[str]) -> None:
     """M3.8: Every from:/to: must reference existing node name or __start__/__end__."""
     valid_refs = node_names | {"__start__", "__end__"}
 
     for edge in edges:
-        from_node = edge.get("from")
-        to_node = edge.get("to")
+        from_node = edge.get("from_node")
+        to_node = edge.get("to_node")
         cond_map = edge.get("condition_map")
 
         # Validate 'from' — must exist
@@ -271,7 +279,11 @@ def _validate_edge_integrity(edges: list[dict], node_names: set[str]) -> None:
                     )
 
 
-def _validate_no_unguarded_cycles(edges: list[dict], node_names: set[str], config: dict) -> None:
+def _validate_no_unguarded_cycles(
+    edges: list[CompilerEdgeSpec],
+    node_names: set[str],
+    config: ProjectManifest,
+) -> None:
     """M3.9: Detect cycles in graph edges. Back-edges require max_retries.
 
     Uses DFS to find back-edges (edges pointing to an ancestor in the DFS tree).
@@ -281,8 +293,8 @@ def _validate_no_unguarded_cycles(edges: list[dict], node_names: set[str], confi
     adj: dict[str, list[str]] = {name: [] for name in node_names}
 
     for edge in edges:
-        from_node = edge.get("from", "")
-        to_node = edge.get("to")
+        from_node = edge.get("from_node", "")
+        to_node = edge.get("to_node")
         cond_map = edge.get("condition_map")
 
         # Skip edges from/to __start__/__end__ — they're not cycles

@@ -10,12 +10,12 @@ import asyncio
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 
 logger = get_contextunit_logger(__name__)
 
 
-def _resolve_json_model(core_cfg: Config, model: str) -> str:
+def _resolve_json_model(core_cfg: BrainConfig, model: str) -> str:
     """Resolve model for JSON-critical ingestion steps via config override."""
     json_model = core_cfg.models.ingestion.json_model.model.strip()
     if json_model:
@@ -25,7 +25,7 @@ def _resolve_json_model(core_cfg: Config, model: str) -> str:
 
 def llm_generate(
     *,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     prompt: str,
     model: str,
     max_tokens: int = 16384,
@@ -59,7 +59,7 @@ def llm_generate(
 
 async def llm_generate_async(
     *,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     prompt: str,
     model: str,
     max_tokens: int = 16384,
@@ -81,7 +81,7 @@ async def llm_generate_async(
 
 async def _llm_generate_impl(
     *,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     prompt: str,
     model: str,
     max_tokens: int,

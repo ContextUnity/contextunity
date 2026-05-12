@@ -9,7 +9,7 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.router.modules.tools.schemas import DataToolResult
+from contextunity.router.modules.tools.schemas import CogneeResult
 
 logger = get_contextunit_logger(__name__)
 
@@ -85,7 +85,7 @@ class CogneeGraphTool:
     def __init__(self) -> None:
         self.builder = CogneeGraphBuilder()
 
-    def run(self, content: str) -> DataToolResult:
+    def run(self, content: str) -> CogneeResult:
         """Run cognee graph extraction on content.
 
         Args:
@@ -99,7 +99,9 @@ class CogneeGraphTool:
 
         entities, relations = self.builder.build_graph(content)
 
-        return {"entities": entities, "relations": relations, "method": "cognee_local"}
+        return CogneeResult(
+            success=True, entities=entities, relations=relations, method="cognee_local"
+        )
 
 
 __all__ = ["CogneeGraphBuilder", "CogneeGraphTool"]

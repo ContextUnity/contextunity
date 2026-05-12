@@ -11,28 +11,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextunity.core import ContextToken, ContextUnit, get_contextunit_logger
+from contextunity.core import ContextUnit, get_contextunit_logger
 
 from contextunity.router.core.interfaces import BaseProvider, IRead, IWrite
-from contextunity.router.modules.retrieval.rag.models import RetrievedDoc
 
 logger = get_contextunit_logger(__name__)
-
-
-# Shared utilities are now in vertex_search.py to avoid circular imports
-# Import them here for backward compatibility
-def endpoint_for_location(location: str) -> str:
-    """Resolve Discovery Engine API endpoint (re-exported from vertex_search)."""
-    from .vertex_search import _endpoint_for_location
-
-    return _endpoint_for_location(location)
-
-
-def parse_search_result(result: object) -> RetrievedDoc | None:
-    """Parse Discovery Engine search result (re-exported from vertex_search)."""
-    from .vertex_search import _parse_search_result
-
-    return _parse_search_result(result)
 
 
 class VertexProvider(BaseProvider, IRead, IWrite):
@@ -42,10 +25,29 @@ class VertexProvider(BaseProvider, IRead, IWrite):
         *,
         limit: int = 5,
         filters: dict[str, Any] | None = None,
-        token: ContextToken,
     ) -> list[ContextUnit]:
-        # Lazy import to avoid circular dependency
+        from contextunity.router.core import get_core_config
+        from contextunity.router.modules.retrieval.rag.settings import get_effective_data_store_id
+
         from .vertex_search import search_vertex_ai_async
+
+        cfg = get_core_config()
+        project_id = cfg.vertex.project_id
+        location = (
+            (getattr(cfg.vertex, "data_store_location", "") or "").strip()
+            or (getattr(cfg.vertex, "discovery_engine_location", "") or "").strip()
+            or "global"
+        )
+
+        if not project_id:
+            logger.error("vertex.project_id must be set (TOML or env)")
+            return []
+
+        try:
+            data_store_id = get_effective_data_store_id()
+        except ValueError as e:
+            logger.error("Failed to resolve RAG data_store_id: %s", e)
+            return []
 
         source_type = None
         if isinstance(filters, dict):
@@ -53,7 +55,12 @@ class VertexProvider(BaseProvider, IRead, IWrite):
             source_type = v if isinstance(v, str) and v.strip() else None
 
         docs = await search_vertex_ai_async(
-            query=query, max_results=int(limit), source_type_filter=source_type
+            query=query,
+            max_results=int(limit),
+            source_type_filter=source_type,
+            project_id=project_id,
+            location=location,
+            data_store_id=data_store_id,
         )
         out: list[ContextUnit] = []
         for d in docs:
@@ -64,13 +71,13 @@ class VertexProvider(BaseProvider, IRead, IWrite):
             out.append(unit)
         return out
 
-    async def write(self, data: ContextUnit, *, token: ContextToken) -> None:
-        _ = data, token
+    async def write(self, data: ContextUnit) -> None:
+        _ = data
         raise NotImplementedError("VertexProvider.write is not implemented yet")
 
-    async def sink(self, unit: ContextUnit, *, token: ContextToken) -> Any:
+    async def sink(self, unit: ContextUnit) -> None:
         # Default sink behavior delegates to write().
-        await self.write(unit, token=token)
+        await self.write(unit)
         return None
 
 

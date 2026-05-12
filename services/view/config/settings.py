@@ -27,11 +27,14 @@ env = environ.Env(
     CU_BRAIN_GRPC_URL=(str, "localhost:50051"),
     CU_ROUTER_GRPC_URL=(str, "localhost:50050"),
     CU_WORKER_GRPC_URL=(str, "localhost:50052"),
-    REDIS_URL=(str, "redis://localhost:6379/0"),
+    REDIS_URL=(str, ""),
     ADMIN_PORT=(int, 50056),
 )
-# .env is optional — defaults above work for local development
-environ.Env.read_env(BASE_DIR / ".env", overwrite=True)
+# .env is optional — defaults above work for local development.
+# In local mode the CLI supervisor controls the environment — skip
+# the service-level .env to prevent production config leaking.
+if not os.environ.get("CU_LOCAL_MODE"):
+    environ.Env.read_env(BASE_DIR / ".env", overwrite=True)
 
 # ── Systemd-creds: inject secrets if available (production hardening) ──
 from contextunity.core.config import _read_credential  # noqa: E402
@@ -117,11 +120,36 @@ WSGI_APPLICATION = "config.wsgi.application"
 # ── Database ──────────────────────────────────────────────────────
 # contextunity.view shares Brain's PostgreSQL database (read-only for observability).
 # Priority: BRAIN_DATABASE_URL → DATABASE_URL → SQLite fallback.
+# In local mode: 'default' = View's own SQLite, 'brain' = Brain's SQLite.
+# In production:  'default' = shared PG, 'brain' aliases to the same PG.
 
-_db_url = env("BRAIN_DATABASE_URL", default="") or env("DATABASE_URL")
-DATABASES = {
-    "default": env.db_url_config(_db_url),
-}
+_core_config = get_core_config()
+_local_mode = _core_config.local_mode
+if _local_mode:
+    _view_db_path = Path("~/.contextunity/view_local.sqlite3").expanduser()
+    _view_db_path.parent.mkdir(parents=True, exist_ok=True)
+    _brain_db_path = Path("~/.contextunity/brain_local.sqlite3").expanduser()
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": _view_db_path,
+        },
+        "brain": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": _brain_db_path,
+        },
+    }
+else:
+    _db_url = env("BRAIN_DATABASE_URL", default="") or env("DATABASE_URL")
+    _db_config = env.db_url_config(_db_url)
+    _brain_options = {
+        **_db_config.get("OPTIONS", {}),
+        "options": "-c search_path=brain,public",
+    }
+    DATABASES = {
+        "default": _db_config,
+        "brain": {**_db_config, "OPTIONS": _brain_options},
+    }
 
 # ── Sessions ─────────────────────────────────────────────────────
 # View shares Brain's PostgreSQL (read-only for observability).
@@ -243,7 +271,7 @@ CU_ROUTER_GRPC_URL = env("CU_ROUTER_GRPC_URL", default="localhost:50050")
 CU_WORKER_GRPC_URL = env("CU_WORKER_GRPC_URL", default="localhost:50052")
 
 _core_config = get_core_config()
-REDIS_URL = _core_config.redis_url or env("REDIS_URL")
+REDIS_URL = _core_config.redis.url  # Empty when redis.enabled=False (enforced by model)
 ADMIN_PORT = env("ADMIN_PORT")
 
 # ── Service Discovery Settings ────────────────────────────────────

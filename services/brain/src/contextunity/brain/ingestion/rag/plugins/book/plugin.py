@@ -16,9 +16,9 @@ from contextunity.core import get_contextunit_logger
 # Try to import and activate pymupdf_layout BEFORE importing pymupdf4llm
 # This suppresses the warning and improves PDF parsing quality
 try:
-    import pymupdf.layout
+    pymupdf_layout = __import__("pymupdf.layout").layout
 
-    pymupdf.layout.activate()
+    pymupdf_layout.activate()
 except ImportError:
     # pymupdf_layout is optional; continue without it
     pass
@@ -27,14 +27,14 @@ except ImportError:
 
 # PyMuPDF (fitz) for TOC extraction - pymupdf4llm depends on it
 try:
-    import fitz  # PyMuPDF
+    fitz = __import__("fitz")  # PyMuPDF
 except ImportError:
     try:
-        import pymupdf as fitz  # Alternative import name
+        fitz = __import__("pymupdf")  # Alternative import name
     except ImportError:
         fitz = None  # Fallback to markdown parsing if not available
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 
 from ...core.plugins import IngestionPlugin
 from ...core.prompts import book_batch_analysis_prompt
@@ -42,7 +42,6 @@ from ...core.registry import register_plugin
 from ...core.types import (
     BookStructData,
     GraphEnrichmentResult,
-    IngestionMetadata,
     RawData,
     ShadowRecord,
 )
@@ -180,7 +179,7 @@ class BookPlugin(IngestionPlugin):
                     chapters = self._extract_chapters_from_markdown(str(pdf_file), book_title)
 
                 for chapter_info in chapters:
-                    metadata: IngestionMetadata = {
+                    metadata: dict[str, object] = {
                         "book_title": book_title,
                         "chapter": chapter_info.get("title", ""),
                         "page_number": chapter_info.get("start_page", 1),
@@ -219,6 +218,9 @@ class BookPlugin(IngestionPlugin):
         chapters: list[dict[str, Any]] = []
 
         # Open PDF to extract TOC
+        if fitz is None:
+            logger.warning("PyMuPDF not available for TOC extraction")
+            return self._extract_chapters_from_markdown(pdf_path, book_title)
         doc = fitz.open(pdf_path)
         toc = doc.get_toc()
         doc.close()
@@ -475,7 +477,7 @@ class BookPlugin(IngestionPlugin):
         Used when TOC is not available or empty.
         """
         try:
-            import pymupdf4llm
+            pymupdf4llm = __import__("pymupdf4llm")
         except ImportError as e:
             raise RuntimeError(
                 "pymupdf4llm is required for book markdown extraction. "
@@ -635,7 +637,7 @@ class BookPlugin(IngestionPlugin):
         enrichment_func: Callable[[str], GraphEnrichmentResult],
         taxonomy_path: Path | None = None,
         config: RagIngestionConfig | None = None,
-        core_cfg: Config | None = None,
+        core_cfg: BrainConfig | None = None,
         **kwargs: object,
     ) -> list[ShadowRecord]:
         """Transform book data by chunking within chapters (by paragraphs, avoid mid-sentence breaks)."""
@@ -659,15 +661,20 @@ class BookPlugin(IngestionPlugin):
         if taxonomy and isinstance(taxonomy.get("categories"), dict):
             taxonomy_categories = [
                 cat_name.replace("_", " ").title()
-                for cat_name in taxonomy.get("categories", {}).keys()
+                for cat_name in (
+                    dict(taxonomy.get("categories", {})).keys()
+                    if isinstance(taxonomy.get("categories"), dict)
+                    else []
+                )
             ]
 
         shadow_records: list[ShadowRecord] = []
 
         for raw in data:
-            book_title = raw.metadata.get("book_title", "Book")
-            chapter = raw.metadata.get("chapter", "")
-            page_number = raw.metadata.get("page_number", 1)
+            book_title = str(raw.metadata.get("book_title", "Book"))
+            chapter = str(raw.metadata.get("chapter", ""))
+            page_number_raw = raw.metadata.get("page_number", 1)
+            page_number = int(page_number_raw) if isinstance(page_number_raw, (int, float)) else 1
 
             # Clean content before processing but KEEP page markers so we can compute page_end.
             cleaned_content = clean_book_content(raw.content, keep_page_markers=True)
@@ -717,10 +724,13 @@ class BookPlugin(IngestionPlugin):
                 taxonomy_keywords = self._extract_taxonomy_terms(chunk_text, taxonomy)
 
                 # Combine metadata + graph + taxonomy keywords, deduplicated
-                initial_keywords = raw.metadata.get("keywords", [])
-                if not isinstance(initial_keywords, list):
-                    initial_keywords = []
-                keywords = list(
+                initial_keywords_raw = raw.metadata.get("keywords", [])
+                initial_keywords: list[str] = (
+                    [str(k) for k in initial_keywords_raw if isinstance(k, str)]
+                    if isinstance(initial_keywords_raw, list)
+                    else []
+                )
+                keywords: list[str] = list(
                     dict.fromkeys([*initial_keywords, *graph_keywords, *taxonomy_keywords])
                 )[:10]
 
@@ -751,7 +761,9 @@ class BookPlugin(IngestionPlugin):
                         chunk_end_page if chunk_end_page != chunk_start_page else None
                     ),  # Only set if different
                     # optional: small keyword list for UI/debugging
-                    "keywords": clean_str_list(keywords, limit=10),
+                    "keywords": clean_str_list(list(keywords), limit=10)
+                    if isinstance(keywords, list)
+                    else [],
                     "quote": clean_quote,
                 }
 
@@ -759,7 +771,7 @@ class BookPlugin(IngestionPlugin):
                     ShadowRecord(
                         id=record_id,
                         input_text=input_text,
-                        struct_data=struct_data,
+                        struct_data=dict(struct_data) if struct_data else {},
                         title=f"{book_title} - {chapter}",
                         source_type="book",
                     )
@@ -829,7 +841,7 @@ class BookPlugin(IngestionPlugin):
         chunks: list[dict[str, Any]],
         taxonomy_categories: list[str] | None = None,
         *,
-        core_cfg: Config | None,
+        core_cfg: BrainConfig | None,
     ) -> dict[int, dict[str, str]]:
         """Batch LLM processing to identify topic and category for each chunk.
 

@@ -8,14 +8,15 @@ Config: `ANTHROPIC_API_KEY` env var or `config.anthropic.api_key`
 
 from __future__ import annotations
 
-from typing import AsyncIterator
+from typing import Any, AsyncIterator
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.tokens import ContextToken
+from contextunity.core.exceptions import ModelError
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
-from contextunity.router.core import Config, set_env_default
+from contextunity.router.core import RouterConfig, set_env_default
 
-from ..base import BaseModel
+from ..base import BaseLLM as BaseModel
 from ..registry import model_registry
 from ..types import (
     FinalTextEvent,
@@ -28,25 +29,24 @@ from ..types import (
     TextDeltaEvent,
     TextPart,
 )
+from .types import AnthropicProviderConfig
 
 logger = get_contextunit_logger(__name__)
 
 
 def _build_anthropic_messages(
     request: ModelRequest,
-) -> tuple[str | None, list[object]]:
+) -> tuple[str | None, list[BaseMessage]]:
     """Convert ModelRequest parts to Anthropic messages (system + user + multimodal)."""
     if not request.parts:
-        raise ValueError("Request must contain at least one part")
+        raise ModelError("Request must contain at least one part")
 
     system = request.system.strip() if request.system else None
     has_images = any(isinstance(p, ImagePart) for p in request.parts)
 
-    from langchain_core.messages import HumanMessage
-
     if has_images:
         # Build multimodal content for Claude
-        content: list[dict[str, object]] = []
+        content: list[str | dict[str, Any]] = []
         for part in request.parts:
             if isinstance(part, TextPart):
                 content.append({"type": "text", "text": part.text})
@@ -78,7 +78,7 @@ def _build_anthropic_messages(
         # Text-only
         text_parts = [p.text for p in request.parts if isinstance(p, TextPart)]
         if not text_parts:
-            raise ValueError("AnthropicLLM requires at least one TextPart")
+            raise ModelError("AnthropicLLM requires at least one TextPart")
         user = "".join(text_parts)
         return system, [HumanMessage(content=user)]
 
@@ -89,15 +89,16 @@ class AnthropicLLM(BaseModel):
 
     def __init__(
         self,
-        config: Config,
+        config: RouterConfig,
         *,
         model_name: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
-        **kwargs: object,
+        **kwargs: Any,
     ) -> None:
         self._cfg = config
         self._model_name = (model_name or "").strip() or "claude-sonnet-4.5"
+        self._model_key = f"anthropic/{self._model_name}"
         api_key = kwargs.pop("api_key", config.anthropic.api_key or None)
         # Claude supports text and images natively
         self._capabilities = ModelCapabilities(
@@ -105,7 +106,7 @@ class AnthropicLLM(BaseModel):
         )
 
         # Prefer passing key explicitly; also set env default for libraries that rely on it.
-        if api_key:
+        if isinstance(api_key, str) and api_key:
             set_env_default("ANTHROPIC_API_KEY", api_key)
 
         try:
@@ -115,7 +116,7 @@ class AnthropicLLM(BaseModel):
                 "Anthropic provider requires `contextunity.router[models-anthropic]`."
             ) from e
 
-        kwargs_init: dict[str, object] = {
+        kwargs_init: dict[str, Any] = {
             "model": self._model_name,
             "temperature": self._cfg.llm.temperature if temperature is None else temperature,
             "max_tokens": self._cfg.llm.max_output_tokens
@@ -125,8 +126,9 @@ class AnthropicLLM(BaseModel):
         }
 
         # Some versions accept `api_key`, some rely on env; try both.
-        if api_key:
+        if isinstance(api_key, str) and api_key:
             kwargs_init["api_key"] = api_key
+        kwargs_init.update(kwargs)
 
         try:
             self._client = ChatAnthropic(**kwargs_init)
@@ -138,27 +140,28 @@ class AnthropicLLM(BaseModel):
     def capabilities(self) -> ModelCapabilities:
         return self._capabilities
 
-    async def generate(
+    async def _generate(
         self,
         request: ModelRequest,
-        *,
-        token: ContextToken | None = None,
     ) -> ModelResponse:
-        _ = token
+
         system, user_messages = _build_anthropic_messages(request)
 
-        from langchain_core.messages import SystemMessage
-
-        messages: list[object] = []
+        messages: list[BaseMessage] = []
         if system:
             messages.append(SystemMessage(content=system))
         messages.extend(user_messages)
 
-        client = self._client.bind(
-            temperature=request.temperature,
-            max_tokens=request.max_output_tokens,
-            timeout=request.timeout_sec,
-        )
+        pc = AnthropicProviderConfig(**request.provider_config)
+        bind_kwargs: dict[str, Any] = {}
+        if pc.temperature is not None:
+            bind_kwargs["temperature"] = pc.temperature
+        _max = pc.get_max_tokens()
+        if _max is not None:
+            bind_kwargs["max_tokens"] = _max
+        if request.timeout_sec is not None:
+            bind_kwargs["timeout"] = request.timeout_sec
+        client = self._client.bind(**bind_kwargs) if bind_kwargs else self._client
         msg = await client.ainvoke(messages)
         content = getattr(msg, "content", "")
         text = content if isinstance(content, str) else str(content)
@@ -172,36 +175,39 @@ class AnthropicLLM(BaseModel):
             ),
         )
 
-    async def stream(
+    def _stream(
         self,
         request: ModelRequest,
-        *,
-        token: ContextToken | None = None,
     ) -> AsyncIterator[ModelStreamEvent]:
-        _ = token
+
         system, user_messages = _build_anthropic_messages(request)
-
-        from langchain_core.messages import SystemMessage
-
-        messages: list[object] = []
+        messages: list[BaseMessage] = []
         if system:
             messages.append(SystemMessage(content=system))
         messages.extend(user_messages)
 
-        client = self._client.bind(
-            temperature=request.temperature,
-            max_tokens=request.max_output_tokens,
-            timeout=request.timeout_sec,
-        )
+        pc = AnthropicProviderConfig(**request.provider_config)
+        bind_kwargs: dict[str, Any] = {}
+        if pc.temperature is not None:
+            bind_kwargs["temperature"] = pc.temperature
+        _max = pc.get_max_tokens()
+        if _max is not None:
+            bind_kwargs["max_tokens"] = _max
+        if request.timeout_sec is not None:
+            bind_kwargs["timeout"] = request.timeout_sec
+        client = self._client.bind(**bind_kwargs) if bind_kwargs else self._client
 
-        full = ""
-        async for chunk in client.astream(messages):
-            c = getattr(chunk, "content", "")
-            if isinstance(c, str) and c:
-                full += c
-                yield TextDeltaEvent(delta=c)
-        if full:
-            yield FinalTextEvent(text=full)
+        async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            full = ""
+            async for chunk in client.astream(messages):
+                c = getattr(chunk, "content", "")
+                if isinstance(c, str) and c:
+                    full += c
+                    yield TextDeltaEvent(delta=c)
+            if full:
+                yield FinalTextEvent(text=full)
+
+        return _event_stream()
 
     def get_token_count(self, text: str) -> int:
         if not text:

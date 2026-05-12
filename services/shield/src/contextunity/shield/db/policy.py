@@ -99,6 +99,8 @@ class ShieldDBPolicyMixin(ShieldDBCore):
                 (json.dumps(normalized), now, project_id),
             )
         elif add_allow or remove_allow:
+            if policy is None:
+                raise ValueError(f"No readable policy found for project '{project_id}'")
             allowed = list(policy.allowed_permissions)
             if add_allow:
                 normalized_add = [str(a).strip() for a in add_allow if str(a).strip()]
@@ -123,4 +125,7 @@ class ShieldDBPolicyMixin(ShieldDBCore):
         conn.commit()
         conn.close()
 
-        return self.get_policy(project_id)  # type: ignore
+        updated_policy = self.get_policy(project_id)
+        if updated_policy is None:
+            raise ValueError(f"Policy for project '{project_id}' not found after update")
+        return updated_policy

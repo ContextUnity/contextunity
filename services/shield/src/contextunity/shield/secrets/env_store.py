@@ -8,6 +8,7 @@ For dev/local use only. Supports PutSecret (in-memory) + GetSecret
 
 from __future__ import annotations
 
+import builtins
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -113,7 +114,7 @@ class EnvSecretStore:
 
         return SecretMeta(**sv.model_dump(exclude={"value"}))
 
-    async def list(self, prefix: str = "", *, tenant_id: str = "") -> list[SecretMeta]:
+    async def list(self, prefix: str = "", *, tenant_id: str = "") -> builtins.list[SecretMeta]:
         """List secrets matching prefix."""
         results = []
         for key, sv in self._store.items():

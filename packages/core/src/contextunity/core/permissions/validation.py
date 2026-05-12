@@ -29,8 +29,8 @@ def validate_attenuation_permissions(
     if requested_permissions is None:
         return tuple(parent_permissions)
 
-    parent_expanded = frozenset(expand_permissions(parent_permissions))
-    child_expanded = frozenset(expand_permissions(requested_permissions))
+    parent_expanded = frozenset(expand_permissions(list(parent_permissions)))
+    child_expanded = frozenset(expand_permissions(list(requested_permissions)))
     excess = set(child_expanded - parent_expanded)
 
     if excess:

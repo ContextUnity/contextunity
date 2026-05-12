@@ -10,6 +10,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from contextunity.core.tokens import ContextToken
 
 
 def _make_state(**kwargs):
@@ -17,6 +18,7 @@ def _make_state(**kwargs):
         "tenant_id": "test_tenant",
         "messages": [],
         "__token__": MagicMock(
+            spec=ContextToken,
             permissions=["brain:read", "brain:write", "memory:read", "memory:write"],
             allowed_tenants=["test_tenant"],
         ),
@@ -139,7 +141,7 @@ class TestBrainSearchExecutor:
         mock_client.search.return_value = [{"id": "doc-1", "score": 0.95, "content": "test"}]
 
         with patch(
-            "contextunity.router.cortex.compiler.platform_tools.brain._get_brain_client",
+            "contextunity.router.cortex.compiler.platform_tools.brain.executors._get_brain_client",
             return_value=mock_client,
         ):
             from contextunity.router.cortex.compiler.platform_tools.brain import (
@@ -180,7 +182,7 @@ class TestBrainBlackboardWriteExecutor:
         }
 
         with patch(
-            "contextunity.router.cortex.compiler.platform_tools.brain._get_brain_client",
+            "contextunity.router.cortex.compiler.platform_tools.brain.executors._get_brain_client",
             return_value=mock_client,
         ):
             from contextunity.router.cortex.compiler.platform_tools.brain import (
@@ -219,7 +221,7 @@ class TestBrainBlackboardReadExecutor:
         }
 
         with patch(
-            "contextunity.router.cortex.compiler.platform_tools.brain._get_brain_client",
+            "contextunity.router.cortex.compiler.platform_tools.brain.executors._get_brain_client",
             return_value=mock_client,
         ):
             from contextunity.router.cortex.compiler.platform_tools.brain import (

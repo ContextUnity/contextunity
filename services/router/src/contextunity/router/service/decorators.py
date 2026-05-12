@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import functools
 
-from contextunity.core.exceptions import (
+from contextunity.core.grpc_errors import (
     grpc_error_handler as core_unary_handler,
 )
-from contextunity.core.exceptions import (
+from contextunity.core.grpc_errors import (
     grpc_stream_error_handler as core_stream_handler,
 )
 

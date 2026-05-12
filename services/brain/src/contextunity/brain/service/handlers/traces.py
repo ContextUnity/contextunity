@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import grpc_error_handler, grpc_stream_error_handler
+from contextunity.core.grpc_errors import grpc_error_handler, grpc_stream_error_handler
 from contextunity.core.permissions import Permissions
 
 from ...payloads import GetTracesPayload, LogTracePayload
@@ -20,7 +20,14 @@ from ..helpers import (
 logger = get_contextunit_logger(__name__)
 
 
+from typing import TYPE_CHECKING  # noqa: E402
+
+if TYPE_CHECKING:
+    from contextunity.brain.storage.contracts import KnowledgeStoreProtocol
+
+
 class TraceHandlersMixin:
+    storage: "KnowledgeStoreProtocol"
     """Mixin for agent trace handlers."""
 
     @grpc_error_handler

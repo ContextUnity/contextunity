@@ -25,25 +25,31 @@ def base_token():
     )
 
 
-def dummy_node(state: dict) -> dict:
+def dummy_node(state: dict, config: dict) -> dict:
     return {"status": "ok"}
 
 
-async def dummy_async_node(state: dict) -> dict:
+async def dummy_async_node(state: dict, config: dict) -> dict:
     return {"status": "async_ok"}
 
 
-def test_secure_node_logs_provenance(base_token):
-    """Test that execution logs 'node:name' and 'shield:secrets:*' to provenance."""
+@pytest.mark.asyncio
+async def test_secure_node_logs_provenance(base_token):
+    """Test that execution logs 'node:name' and 'shield:secrets:*' to provenance when project enables Shield."""
     secure_node = make_secure_node(
-        "planner", dummy_node, requires_llm=True, model_secret_ref="openai-key"
+        "planner", dummy_node, {"model_secret_ref": "openai-key"}, requires_llm=True
     )
 
     token_ref = set_current_access_token(base_token)
     accum_ref = init_provenance_accumulator()
 
     try:
-        result = secure_node({"state": "init"})
+        # Project manifest says shield is enabled
+        state = {
+            "state": "init",
+            "metadata": {"project_config": {"services": {"shield": {"enabled": True}}}},
+        }
+        result = await secure_node(state, {})
         assert result == {"status": "ok"}
 
         history = get_accumulated_provenance()
@@ -57,16 +63,20 @@ def test_secure_node_logs_provenance(base_token):
 
 @pytest.mark.asyncio
 async def test_async_secure_node_logs_provenance(base_token):
-    """Test that async execution logs 'node:name' and 'shield:secrets:*' to provenance."""
+    """Test that async execution logs 'node:name' and 'shield:secrets:*' to provenance when project enables Shield."""
     secure_node = make_secure_node(
-        "planner", dummy_async_node, requires_llm=True, model_secret_ref="openai-key"
+        "planner", dummy_async_node, {"model_secret_ref": "openai-key"}, requires_llm=True
     )
 
     token_ref = set_current_access_token(base_token)
     accum_ref = init_provenance_accumulator()
 
     try:
-        result = await secure_node({"state": "init"})
+        state = {
+            "state": "init",
+            "metadata": {"project_config": {"services": {"shield": {"enabled": True}}}},
+        }
+        result = await secure_node(state, {})
         assert result == {"status": "async_ok"}
 
         history = get_accumulated_provenance()
@@ -78,7 +88,8 @@ async def test_async_secure_node_logs_provenance(base_token):
         reset_current_access_token(token_ref)
 
 
-def test_secure_node_no_llm_provenance(base_token):
+@pytest.mark.asyncio
+async def test_secure_node_no_llm_provenance(base_token):
     """Test that if requires_llm=False, shield secrets are NOT logged to provenance."""
     secure_node = make_secure_node(
         "worker",
@@ -90,7 +101,7 @@ def test_secure_node_no_llm_provenance(base_token):
     accum_ref = init_provenance_accumulator()
 
     try:
-        secure_node({"state": "init"})
+        await secure_node({"state": "init"}, {})
 
         history = get_accumulated_provenance()
         assert len(history) == 1

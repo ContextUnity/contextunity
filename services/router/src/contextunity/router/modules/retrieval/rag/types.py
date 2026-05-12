@@ -21,7 +21,6 @@ class UICitationBase(TypedDict, total=False):
 
 
 class UICitationVideo(UICitationBase, total=False):
-    type: NotRequired[Literal["video"]]
     videoId: NotRequired[str | None]
     videoUrl: NotRequired[str | None]
     timestamp: NotRequired[str | None]
@@ -32,7 +31,6 @@ class UICitationVideo(UICitationBase, total=False):
 
 
 class UICitationBook(UICitationBase, total=False):
-    type: NotRequired[Literal["book"]]
     chapter: NotRequired[str]
     chapterNumber: NotRequired[int | None]
     pageStart: NotRequired[int | None]
@@ -42,24 +40,27 @@ class UICitationBook(UICitationBase, total=False):
 
 
 class UICitationQA(UICitationBase, total=False):
-    type: NotRequired[Literal["qa"]]
     question: NotRequired[str]
     answer: NotRequired[str]
     keywords: NotRequired[list[str]]
 
 
 class UICitationWeb(UICitationBase, total=False):
-    type: NotRequired[Literal["web"]]
     summary: NotRequired[str]
     url: NotRequired[str | None]
 
 
 class UICitationUnknown(UICitationBase, total=False):
-    type: NotRequired[Literal["unknown"]]
+    pass
 
 
 UICitation: TypeAlias = (
-    UICitationVideo | UICitationBook | UICitationQA | UICitationWeb | UICitationUnknown
+    UICitationVideo
+    | UICitationBook
+    | UICitationQA
+    | UICitationWeb
+    | UICitationUnknown
+    | UICitationBase
 )
 
 

@@ -3,18 +3,29 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import Any
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from langgraph.graph.state import CompiledStateGraph
 
 from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.router.core.registry import graph_registry
-from contextunity.router.modules.observability import (
-    LangfuseRequestCtx,
-    get_langfuse_callbacks,
-)
+from contextunity.router.modules.observability import LangfuseRequestCtx, get_langfuse_callbacks
 from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
+from contextunity.router.modules.tools.schemas import TotalTokenUsage
 from contextunity.router.service.payloads import ExecuteAgentPayload
+from contextunity.router.service.shield_check import ShieldCheckResult
+
+from .types import (
+    ExecutionContext,
+    ExecutionMetadata,
+    GraphInput,
+    GraphResult,
+    SecurityFlags,
+    TenantConfigMap,
+)
 
 logger = get_contextunit_logger(__name__)
 
@@ -28,7 +39,7 @@ def _resolve_tenant_id(token) -> str:
 
 def build_execution_token(
     token,
-    project_config: dict | None = None,
+    project_config: object = None,
     agent_id: str | None = None,
     platform: str | None = None,
 ):
@@ -77,22 +88,29 @@ def build_execution_token(
     return token
 
 
-def extract_last_user_msg(input_data: dict) -> str:
+def extract_last_user_msg(input_data: GraphInput) -> str:
     """Extract the last user message from execution input."""
-    if "messages" in input_data and isinstance(input_data["messages"], list):
-        for m in reversed(input_data["messages"]):
-            role = getattr(m, "role", None) or (m.get("role") if isinstance(m, dict) else None)
-            content = getattr(m, "content", None) or (
-                m.get("content") if isinstance(m, dict) else None
-            )
-            if role == "user" and content:
+    messages = input_data.get("messages")
+    if isinstance(messages, list):
+        for m in reversed(messages):
+            role = None
+            content = None
+            if hasattr(m, "role"):
+                role = getattr(m, "role")
+                content = getattr(m, "content", None)
+            elif isinstance(m, dict):
+                role = next((v for k, v in m.items() if str(k) == "role"), None)
+                content = next((v for k, v in m.items() if str(k) == "content"), None)
+            if str(role) == "user" and content:
                 return str(content)
     elif "input" in input_data and isinstance(input_data["input"], str):
         return input_data["input"]
     return ""
 
 
-def resolve_graph(graph_name: str, tenant_id: str, project_graphs: dict) -> tuple[str, Any]:
+def resolve_graph(
+    graph_name: str, tenant_id: str, project_graphs: dict
+) -> tuple[str, CompiledStateGraph]:
     """Resolve graph name and build graph instance.
 
     Returns:
@@ -143,7 +161,7 @@ def resolve_graph(graph_name: str, tenant_id: str, project_graphs: dict) -> tupl
     return graph_name, builder()
 
 
-def _redact_sensitive_keys(data: Any) -> Any:
+def _redact_sensitive_keys(data: object) -> object:
     """Recursively redact large or sensitive values for observability persistence.
 
     Domain considerations:
@@ -190,9 +208,10 @@ def _clean_for_trace(metadata: dict) -> dict:
         clean_meta["project_config"] = _redact_sensitive_keys(config)
 
     # 1. Target both the root metadata and the nested config for cleanup/sorting
-    targets = [clean_meta]
-    if isinstance(clean_meta.get("project_config"), dict):
-        targets.append(clean_meta["project_config"])
+    targets: list[dict[str, object]] = [clean_meta]
+    nested_cfg = clean_meta.get("project_config")
+    if isinstance(nested_cfg, dict):
+        targets.append(nested_cfg)
 
     is_langfuse_enabled = clean_meta.get("langfuse_enabled", False)
 
@@ -223,15 +242,11 @@ def _clean_for_trace(metadata: dict) -> dict:
 def prepare_execution(
     params: ExecuteAgentPayload,
     tenant_id: str,
-    token: Any,
-    project_configs: dict,
-) -> tuple[dict, dict, str, Any, Any]:
-    """Prepare execution input, metadata, and callbacks.
-
-    Returns:
-        (execution_input, metadata, effective_user_id, callbacks, auto_tracer)
-    """
-    project_config = project_configs.get(tenant_id, {})
+    token: ContextToken,
+    tenant_configs: TenantConfigMap,
+) -> ExecutionContext:
+    """Prepare execution input, metadata, and callbacks."""
+    project_config = tenant_configs.get(tenant_id, {})
     execution_input = params.input.copy()
     metadata = execution_input.get("metadata", {})
     if not isinstance(metadata, dict):
@@ -267,69 +282,117 @@ def prepare_execution(
 
     auto_tracer = BrainAutoTracer()
     if hasattr(callbacks, "callbacks"):
-        callbacks.callbacks.append(auto_tracer)
-    else:
+        cb_list = getattr(callbacks, "callbacks")
+        if isinstance(cb_list, list):
+            cb_list.append(auto_tracer)
+    elif isinstance(callbacks, list):
         callbacks.append(auto_tracer)
 
-    return execution_input, metadata, effective_user_id, callbacks, auto_tracer, langfuse_ctx
+    return ExecutionContext(
+        execution_input, metadata, effective_user_id, callbacks, auto_tracer, langfuse_ctx
+    )
 
 
-def merge_token_usage(auto_tracer: BrainAutoTracer, state: dict) -> dict[str, int | float]:
+def merge_token_usage(auto_tracer: BrainAutoTracer, state: GraphResult) -> TotalTokenUsage:
     """Merge token usage from AutoTracer callbacks and graph state."""
     auto_tokens = auto_tracer.get_token_usage()
-    state_tokens = state.get("_token_usage", {}) if isinstance(state, dict) else {}
+    raw = state.get("_token_usage", {}) if isinstance(state, dict) else {}
+    state_tokens = raw if isinstance(raw, dict) else {}
     return {
-        "input_tokens": max(
-            auto_tokens.get("input_tokens", 0), state_tokens.get("input_tokens", 0)
+        "input_tokens": int(
+            max(auto_tokens.get("input_tokens", 0), state_tokens.get("input_tokens", 0))
         ),
-        "output_tokens": max(
-            auto_tokens.get("output_tokens", 0), state_tokens.get("output_tokens", 0)
+        "output_tokens": int(
+            max(auto_tokens.get("output_tokens", 0), state_tokens.get("output_tokens", 0))
         ),
-        "total_cost": max(auto_tokens.get("total_cost", 0.0), state_tokens.get("total_cost", 0.0)),
+        "total_cost": float(
+            max(auto_tokens.get("total_cost", 0.0), state_tokens.get("total_cost", 0.0))
+        ),
     }
 
 
-def extract_answer(result: dict) -> str:
+def extract_answer(result: GraphResult) -> str:
     """Extract final answer content from graph result."""
-    if isinstance(result, dict) and "messages" in result and result["messages"]:
-        last_msg = result["messages"][-1]
-        ans = getattr(last_msg, "content", "") or (
-            last_msg.get("content") if isinstance(last_msg, dict) else ""
-        )
-        return str(ans)[:5000]
-    return ""
+    messages = result.get("messages")
+    if not isinstance(messages, list) or not messages:
+        return ""
+    content = getattr(messages[-1], "content", "")
+    return str(content)[:5000] if content else ""
 
 
-def serialize_messages(state: dict) -> dict:
-    """Serialize LangChain message objects in state to dicts."""
-    if "messages" not in state:
-        return state
+def serialize_messages(result: GraphResult) -> GraphResult:
+    """Convert LangChain BaseMessage objects in ``result["messages"]`` to plain dicts.
+
+    LangGraph returns BaseMessage instances that can't cross the gRPC protobuf
+    boundary. This mutates the result in-place (and returns it for chaining).
+
+    The type signature is ``GraphResult → GraphResult`` because both BaseMessage
+    and dict are ``object`` — the transformation is invisible at the type level.
+    """
+    messages = result.get("messages")
+    if not isinstance(messages, list):
+        return result
     serialized = []
-    for m in state["messages"]:
-        if hasattr(m, "model_dump"):
-            serialized.append(m.model_dump())
-        elif hasattr(m, "dict"):
-            serialized.append(m.dict())
+    for m in messages:
+        dump = getattr(m, "model_dump", None)
+        if callable(dump):
+            serialized.append(dump())
         else:
-            serialized.append(m)
-    state["messages"] = serialized
-    return state
+            legacy = getattr(m, "dict", None)
+            if callable(legacy):
+                serialized.append(legacy())
+            else:
+                serialized.append(m)
+    result["messages"] = serialized
+    return result
+
+
+def _build_security_flags(
+    guard_result: ShieldCheckResult | None,
+    provenance: list[str],
+    error: str,
+) -> SecurityFlags:
+    """Build security context flags for trace persistence (contextunity.view badges)."""
+    flags: SecurityFlags = {}
+
+    if guard_result is not None:
+        flags["shield_enabled"] = guard_result.mode == "shield"
+        flags["shield_mode"] = guard_result.mode
+
+    flags["zero_enabled"] = any(isinstance(s, str) and s.startswith("zero:") for s in provenance)
+
+    try:
+        from contextunity.core.config import get_core_config as _get_shared_cfg
+        from contextunity.core.discovery.crypto import _should_encrypt
+
+        cfg = _get_shared_cfg()
+        redis_url = cfg.redis.url or ""
+        flags["redis_enabled"] = bool(cfg.redis.enabled and redis_url)
+        flags["redis_tls"] = redis_url.startswith("rediss://")
+        flags["redis_encrypted"] = _should_encrypt()
+    except Exception:
+        pass  # Redis flags simply absent — view dashboard handles missing keys
+
+    if error:
+        flags["error"] = error
+
+    return flags
 
 
 async def log_execution_trace(
     *,
     auto_tracer: BrainAutoTracer,
-    result: dict,
+    result: GraphResult,
     token: ContextToken | None,
     tenant_id: str,
     params: ExecuteAgentPayload,
-    metadata: dict,
+    metadata: ExecutionMetadata,
     effective_user_id: str | None,
     graph_name: str,
     wall_ms: int,
     last_user_msg: str,
-    guard_result: Any,
-    execution_input: dict,
+    guard_result: ShieldCheckResult | None,
+    execution_input: GraphInput,
     stream: bool = False,
     error: str = "",
 ) -> None:
@@ -348,54 +411,58 @@ async def log_execution_trace(
         token_usage = merge_token_usage(auto_tracer, result)
         answer_content = extract_answer(result)
 
-        base_prov = list(token.provenance) if token and hasattr(token, "provenance") else []
-        inner_prov = metadata.get("_inner_provenance", [])
+        base_prov: list[str] = (
+            list(token.provenance) if token and hasattr(token, "provenance") else []
+        )
+        raw_prov = metadata.get("_inner_provenance", [])
+        inner_prov: list[str] = (
+            [s for s in raw_prov if isinstance(s, str)] if isinstance(raw_prov, list) else []
+        )
 
-        # Accumulator stores flat strings (node:X, tool:Y:mode, scope:Z).
-        # Merge token provenance (delegation chain) with execution trace.
-        # Do not use global deduplication ('step not in provenance_flat') here,
-        # as it destroys identical scopes used by subsequent nodes. UI handles its own per-node deduplication.
-        provenance_flat = list(base_prov)
-        for step in inner_prov:
-            if isinstance(step, str):
-                provenance_flat.append(step)
+        provenance_flat = base_prov + inner_prov
 
         steps_list = auto_tracer.get_nested_steps()
         if error:
             metadata["graph_error"] = error
+            from contextunity.router.modules.tools.schemas import TraceStep
+
             steps_list.append(
-                {"tool": "graph_failure", "status": "error", "timing_ms": wall_ms, "result": error}
+                TraceStep(
+                    step=len(steps_list),
+                    iteration=0,
+                    type="tool_result",
+                    tool="graph_failure",
+                    status="error",
+                    result=error,
+                )
             )
 
-        # Pre-compute security flags to avoid inline conditional expression
-        sec_flags: dict = {}
-        if last_user_msg or error:
-            sec_flags["shield_enabled"] = guard_result is not None
-            if error:
-                sec_flags["error"] = error
+        sec_flags = _build_security_flags(guard_result, inner_prov, error)
 
-        # Brain validates payload user_id against the verified token user_id.
-        # Since BrainClient forwards the current request token, the trace payload
-        # must use that same effective identity. Platform/anonym sandbox values
-        # are produced by build_execution_token() for non-user-bound tokens.
         trace_user_id = effective_user_id or "platform"
         trace_metadata = _clean_for_trace(metadata)
         trace_metadata["user_id"] = trace_user_id
 
-        await _trace_fn.coroutine(
+        messages = execution_input.get("messages")
+        msg_count = len(messages) if isinstance(messages, list) else 0
+
+        # _trace_fn is a LangChain @tool (StructuredTool). We call the raw
+        # coroutine directly to skip schema validation that chokes on TypedDict.
+        _coro = getattr(_trace_fn, "coroutine")
+        await _coro(
             tenant_id=tenant_id,
             agent_id=params.agent_id or "",
-            session_id=metadata.get("session_id", ""),
+            session_id=str(metadata.get("session_id", "")),
             user_id=trace_user_id,
             graph_name=graph_name,
             tool_calls=auto_tracer.get_tool_calls_summary(),
             token_usage=token_usage,
             timing_ms=wall_ms,
             steps=steps_list,
-            platform=metadata.get("platform", ""),
-            model_key=metadata.get("model_key", ""),
+            platform=str(metadata.get("platform", "")),
+            model_key=str(metadata.get("model_key", "")),
             iterations=1,
-            message_count=len(execution_input.get("messages", [])),
+            message_count=msg_count,
             user_query=last_user_msg,
             final_answer=answer_content,
             metadata=trace_metadata,
@@ -403,4 +470,4 @@ async def log_execution_trace(
             security_flags=sec_flags,
         )
     except Exception as tr_err:
-        logger.warning("AutoTracer failed to log execution: %s", tr_err, exc_info=True)
+        logger.warning("Trace logging failed: %s", tr_err, exc_info=True)

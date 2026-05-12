@@ -16,11 +16,10 @@ Usage:
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Any
 
 from contextunity.core import get_contextunit_logger
 from contextunity.shield.schemas import AuditEventDict
@@ -60,7 +59,7 @@ class AuditEvent:
     request_id: str = ""
     actor: str = ""
     tenant: str = ""
-    details: dict[str, Any] = field(default_factory=dict)
+    details: dict[str, object] = field(default_factory=dict)
     severity: str = "info"
     source: str = "contextunity.shield"
     duration_ms: float = 0.0
@@ -71,9 +70,17 @@ class AuditEvent:
 
     def to_dict(self) -> AuditEventDict:
         """Serialize to dict for JSON export."""
-        d = asdict(self)
-        d["event_type"] = self.event_type.value
-        return d
+        return {
+            "event_type": self.event_type.value,
+            "timestamp": self.timestamp,
+            "request_id": self.request_id,
+            "actor": self.actor,
+            "tenant": self.tenant,
+            "severity": self.severity,
+            "source": self.source,
+            "duration_ms": self.duration_ms,
+            "details": self.details,
+        }
 
     def to_json(self) -> str:
         """Serialize to JSON string."""
@@ -167,7 +174,7 @@ class AuditTrail:
         actor: str = "",
         tenant: str = "",
         request_id: str = "",
-        details: dict[str, Any] | None = None,
+        details: dict[str, object] | None = None,
     ) -> None:
         """Log token operations (mint, verify, revoke)."""
         type_map = {

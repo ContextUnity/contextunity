@@ -31,6 +31,7 @@ class ZeroConfig(ServiceConfig):
     """
 
     zero_enabled: bool = Field(default=False, description="Enable contextunity.zero privacy proxy")
+    port: int = 50053
     anonymize_outbound: bool = Field(default=True, description="Mask PII before LLM calls")
     restore_inbound: bool = Field(default=True, description="Unmask PII in LLM responses")
     persona_enabled: bool = Field(default=False, description="Enable persona injection")

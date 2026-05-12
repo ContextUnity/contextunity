@@ -6,13 +6,17 @@ zero_process_prompt into PlatformToolRegistry.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel, Field
 
-from contextunity.router.cortex.compiler.platform_tools._base import (
-    resolve_tenant_from_state,
+from .helpers.base import resolve_tenant_from_state
+from .helpers.contracts import PlatformResult, PlatformState
+from .helpers.registration import ToolRegistrationSpec, register_tool_specs
+from .helpers.state import (
+    get_last_message_text,
+    get_text_from_state,
 )
 
 logger = get_contextunit_logger(__name__)
@@ -69,13 +73,11 @@ def _get_zero_client(tenant_id: str):
 
 
 async def _zero_anonymize_executor(
-    state: dict[str, Any], config: ZeroAnonymizeConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: ZeroAnonymizeConfig
+) -> PlatformResult:
     """Anonymize PII in content."""
     tenant_id = resolve_tenant_from_state(state, binding="zero_anonymize")
-    content = state.get("final_output", "")
-    if isinstance(content, dict):
-        content = str(content)
+    content = get_text_from_state(state, "final_output")
 
     client = _get_zero_client(tenant_id)
     result = await client.anonymize(
@@ -85,8 +87,8 @@ async def _zero_anonymize_executor(
 
 
 async def _zero_deanonymize_executor(
-    state: dict[str, Any], config: ZeroDeanonymizeConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: ZeroDeanonymizeConfig
+) -> PlatformResult:
     """Restore anonymized content."""
     tenant_id = resolve_tenant_from_state(state, binding="zero_deanonymize")
     content = state.get("anonymized_content", "")
@@ -98,11 +100,11 @@ async def _zero_deanonymize_executor(
 
 
 async def _zero_scan_pii_executor(
-    state: dict[str, Any], config: ZeroScanPiiConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: ZeroScanPiiConfig
+) -> PlatformResult:
     """Scan for PII without modifying content."""
     tenant_id = resolve_tenant_from_state(state, binding="zero_scan_pii")
-    content = state.get("final_output", "")
+    content = get_text_from_state(state, "final_output")
 
     client = _get_zero_client(tenant_id)
     result = await client.scan_pii(
@@ -114,15 +116,11 @@ async def _zero_scan_pii_executor(
 
 
 async def _zero_process_prompt_executor(
-    state: dict[str, Any], config: ZeroProcessPromptConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: ZeroProcessPromptConfig
+) -> PlatformResult:
     """Sanitize a prompt for PII before LLM submission."""
     tenant_id = resolve_tenant_from_state(state, binding="zero_process_prompt")
-    messages = state.get("messages", [])
-    prompt = ""
-    if messages:
-        last = messages[-1]
-        prompt = last.get("content", str(last)) if isinstance(last, dict) else str(last)
+    prompt = get_last_message_text(state)
 
     client = _get_zero_client(tenant_id)
     result = await client.process_prompt(
@@ -136,20 +134,34 @@ async def _zero_process_prompt_executor(
 
 def register_zero_tools(registry) -> None:
     """Register all Zero tools into a PlatformToolRegistry."""
-    registry.register(
-        "zero_anonymize", _zero_anonymize_executor, ZeroAnonymizeConfig, ["zero:anonymize"]
-    )
-    registry.register(
-        "zero_deanonymize", _zero_deanonymize_executor, ZeroDeanonymizeConfig, ["zero:deanonymize"]
-    )
-    registry.register(
-        "zero_scan_pii", _zero_scan_pii_executor, ZeroScanPiiConfig, ["zero:check_pii"]
-    )
-    registry.register(
-        "zero_process_prompt",
-        _zero_process_prompt_executor,
-        ZeroProcessPromptConfig,
-        ["zero:anonymize"],
+    register_tool_specs(
+        registry,
+        [
+            ToolRegistrationSpec(
+                binding="zero_anonymize",
+                executor=_zero_anonymize_executor,
+                config_schema=ZeroAnonymizeConfig,
+                required_scopes=["zero:anonymize"],
+            ),
+            ToolRegistrationSpec(
+                binding="zero_deanonymize",
+                executor=_zero_deanonymize_executor,
+                config_schema=ZeroDeanonymizeConfig,
+                required_scopes=["zero:deanonymize"],
+            ),
+            ToolRegistrationSpec(
+                binding="zero_scan_pii",
+                executor=_zero_scan_pii_executor,
+                config_schema=ZeroScanPiiConfig,
+                required_scopes=["zero:check_pii"],
+            ),
+            ToolRegistrationSpec(
+                binding="zero_process_prompt",
+                executor=_zero_process_prompt_executor,
+                config_schema=ZeroProcessPromptConfig,
+                required_scopes=["zero:anonymize"],
+            ),
+        ],
     )
 
 

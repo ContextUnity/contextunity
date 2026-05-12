@@ -25,6 +25,39 @@ class LogLevel(str, Enum):
     CRITICAL = "CRITICAL"
 
 
+class RedisConfig(BaseModel):
+    """Redis connection and connectivity configuration.
+
+    At-rest encryption for project secrets stored in Redis is controlled
+    by ``REDIS_SECRET_KEY`` env var (loaded into ``security.redis_secret_key``).
+    Transport encryption is determined by the URL scheme: ``rediss://`` = TLS.
+
+    Generate an encryption key::
+
+        python -c "import secrets,base64; print(base64.b64encode(secrets.token_bytes(32)).decode())"
+    """
+
+    model_config = {"extra": "ignore"}
+
+    enabled: bool = Field(
+        default=True,
+        description="Enable Redis connectivity (discovery, caching, session state)",
+    )
+    url: str = Field(
+        default="redis://localhost:6379/0",
+        description="Redis connection URL (use rediss:// for TLS)",
+    )
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, v: str) -> str:
+        if not v:
+            return v
+        if not v.startswith(("redis://", "rediss://", "unix://")):
+            raise ValueError("Redis host must start with redis://, rediss://, or unix://")
+        return v
+
+
 class SharedSecurityConfig(BaseModel):
     """Security configuration for all ContextUnity services.
 
@@ -87,10 +120,10 @@ class SharedConfig(BaseModel):
         description="Enable SO_REUSEPORT for gRPC server (default False for dev, True for prod)",
     )
 
-    # Redis (for shared memory, caching, etc.)
-    redis_url: Optional[str] = Field(
-        default=None,
-        description="Redis connection URL (e.g., redis://localhost:6379/0)",
+    # Redis (for shared memory, caching, service discovery)
+    redis: RedisConfig = Field(
+        default_factory=RedisConfig,
+        description="Redis connection configuration",
     )
 
     # Observability
@@ -116,22 +149,17 @@ class SharedConfig(BaseModel):
     tls_server_key: Optional[str] = Field(default=None)
     tls_require_client_auth: bool = Field(default=True)
 
-    # Service discovery (Redis registration)
-    grpc_host: str = Field(
-        default="localhost",
-        description="Advertised gRPC host for service discovery",
-    )
-
-    # Service endpoints (resolved via env → Redis discovery → defaults)
+    # Service discovery endpoints (client-side).
+    # Override via CU_*_GRPC_URL env vars for remote deployments.
     router_url: str = Field(default="localhost:50050", description="contextunity.router gRPC endpoint")
     brain_url: str = Field(default="localhost:50051", description="contextunity.brain gRPC endpoint")
-    shield_url: str = Field(default="localhost:50054", description="contextunity.shield gRPC endpoint")
-    zero_url: str = Field(default="localhost:50055", description="contextunity.zero gRPC endpoint")
     worker_url: str = Field(default="localhost:50052", description="contextunity.worker gRPC endpoint")
-    brain_mode: str = Field(default="grpc", description="contextunity.brain execution mode")
+    zero_url: str = Field(default="localhost:50053", description="contextunity.zero gRPC endpoint")
+    shield_url: str = Field(default="localhost:50054", description="contextunity.shield gRPC endpoint")
     temporal_host: str = Field(default="localhost:7233", description="Temporal server endpoint")
 
     # Bootstrap / Environment state
+    local_mode: bool = Field(default=False, description="Local development mode (SQLite, no external deps)")
     manifest_path: str = Field(default="", description="Path to contextunity.project.yaml")
 
     # Security — unified config, replaces per-service SecurityConfig
@@ -139,16 +167,6 @@ class SharedConfig(BaseModel):
         default_factory=SharedSecurityConfig,
         description="Unified security configuration",
     )
-
-    @field_validator("redis_url")
-    @classmethod
-    def validate_redis_url(cls, v: Optional[str]) -> Optional[str]:
-        """Validate Redis URL format."""
-        if v is None:
-            return v
-        if not v.startswith(("redis://", "rediss://", "unix://")):
-            raise ValueError("Redis URL must start with redis://, rediss://, or unix://")
-        return v
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -162,6 +180,11 @@ class SharedConfig(BaseModel):
             except KeyError:
                 raise ValueError(f"Invalid log level: {v}. Must be one of {[e.value for e in LogLevel]}")
         raise ValueError(f"Log level must be string or LogLevel enum, got {type(v)}")
+
+    def model_post_init(self, __context: object) -> None:
+        """Enforce enabled flags: clear URLs for disabled infrastructure."""
+        if not self.redis.enabled:
+            self.redis.url = ""
 
     model_config = {
         "use_enum_values": True,
@@ -178,6 +201,10 @@ class ServiceConfig(SharedConfig):
     All services (Shield, Zero, Worker, Workshop, etc.) SHOULD inherit
     from this class rather than from SharedConfig directly.
     """
+
+    # gRPC server bind settings — each service overrides port default.
+    host: str = Field(default="0.0.0.0", description="gRPC server bind address")
+    port: int = Field(default=0, description="gRPC listen port (override per service)")
 
     model_config = {
         "use_enum_values": True,

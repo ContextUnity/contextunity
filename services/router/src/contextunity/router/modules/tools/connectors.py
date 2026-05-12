@@ -21,7 +21,12 @@ class ConnectorTool:
 
     async def run(self) -> list[ContextUnit]:
         out: list[ContextUnit] = []
-        async for env in self.connector.connect():
+        stream = self.connector.connect()
+        # If connect() is an async generator, iterate directly.
+        # If it's a coroutine returning AsyncIterator, await first.
+        if not hasattr(stream, "__aiter__"):
+            stream = await stream
+        async for env in stream:
             out.append(env)
         return out
 

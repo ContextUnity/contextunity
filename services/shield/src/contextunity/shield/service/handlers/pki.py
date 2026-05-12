@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import time
+from typing import TYPE_CHECKING, Callable, Mapping, cast
 
 from contextunity.core import contextunit_pb2, get_contextunit_logger
 from google.protobuf.json_format import MessageToDict
@@ -17,8 +18,11 @@ logger = get_contextunit_logger(__name__)
 
 ContextUnit = contextunit_pb2.ContextUnit
 
+if TYPE_CHECKING:
+    from contextunity.shield.db import ShieldDB
 
-def _parse(request: ContextUnit) -> dict:
+
+def _parse(request: ContextUnit) -> dict[str, object]:
     """Extract dict from protobuf Struct payload."""
     return MessageToDict(request.payload)
 
@@ -26,10 +30,8 @@ def _parse(request: ContextUnit) -> dict:
 class PKIHandler:
     """Handles per-project PKI operations via ShieldDB."""
 
-    def __init__(self, db, make_response) -> None:
-        from contextunity.shield.db import ShieldDB
-
-        self._db: ShieldDB = db
+    def __init__(self, db: "ShieldDB", make_response: Callable[[Mapping[str, object]], ContextUnit]) -> None:
+        self._db = db
         self._respond = make_response
 
     def _verify_project_bootstrap_token(self, context, project_id: str, required_permission: str):
@@ -117,7 +119,7 @@ class PKIHandler:
         predefined service permissions — no arbitrary escalation.
         """
         payload = _parse(request)
-        project_id = payload.get("projectId") or payload.get("project_id", "")
+        project_id = cast(str, payload.get("projectId") or payload.get("project_id", ""))
 
         if not project_id:
             return self._respond({"error": "validation", "message": "Missing 'project_id'"})
@@ -142,7 +144,7 @@ class PKIHandler:
         if required_services and isinstance(required_services, dict):
             needed: set[str] = set()
             for svc, enabled in required_services.items():
-                if enabled and svc in self._SERVICE_PERMISSIONS_MAP:
+                if enabled and isinstance(svc, str) and svc in self._SERVICE_PERMISSIONS_MAP:
                     needed.update(self._SERVICE_PERMISSIONS_MAP[svc])
             if needed:
                 policy = self._db.get_policy(project_id)
@@ -162,9 +164,13 @@ class PKIHandler:
         policy_permissions = set(policy.allowed_permissions) if policy else set()
         max_ttl = policy.max_ttl_seconds if policy else 86400
 
-        requested = payload.get("requestedToken") or payload.get("requested_token") or {}
+        requested_obj = payload.get("requestedToken") or payload.get("requested_token")
+        requested: dict[str, object] = (
+            {str(k): v for k, v in requested_obj.items()} if isinstance(requested_obj, dict) else {}
+        )
+        requested_permissions_raw = requested.get("permissions", [])
         requested_permissions = (
-            [str(p) for p in requested.get("permissions", []) if str(p)] if isinstance(requested, dict) else []
+            [str(p) for p in requested_permissions_raw if str(p)] if isinstance(requested_permissions_raw, list) else []
         )
         if requested_permissions:
             denied = [
@@ -189,13 +195,14 @@ class PKIHandler:
 
         _pub_b64, _algorithm, kid = key_info
         now = time.time()
-        requested_exp = requested.get("exp_unix") if isinstance(requested, dict) else None
-        requested_exp = float(requested_exp) if requested_exp else None
+        requested_exp_raw = requested.get("exp_unix")
+        requested_exp = float(str(requested_exp_raw)) if requested_exp_raw else None
         expires_at = min(now + max_ttl, requested_exp) if requested_exp else now + max_ttl
 
         # Session tokens issued from a project bootstrap proof must remain bound to that project.
         # Cross-tenant scope must only be minted by a separate platform-admin workflow.
-        requested_tenants = requested.get("allowed_tenants", []) if isinstance(requested, dict) else []
+        requested_tenants_raw = requested.get("allowed_tenants", [])
+        requested_tenants = requested_tenants_raw if isinstance(requested_tenants_raw, list) else []
         allowed_tenants = [str(t) for t in requested_tenants if str(t)] or [project_id]
         if any(t != project_id for t in allowed_tenants):
             return self._respond(
@@ -209,11 +216,11 @@ class PKIHandler:
                 "permissions": permissions,
                 "allowed_tenants": allowed_tenants,
                 "exp_unix": expires_at,
-                "user_id": requested.get("user_id") if isinstance(requested, dict) else None,
-                "agent_id": (requested.get("agent_id") if isinstance(requested, dict) else None)
-                or f"project:{project_id}",
-                "user_namespace": (requested.get("user_namespace") if isinstance(requested, dict) else None)
-                or "default",
+                "user_id": str(requested.get("user_id")) if requested.get("user_id") else None,
+                "agent_id": str(requested.get("agent_id")) if requested.get("agent_id") else f"project:{project_id}",
+                "user_namespace": str(requested.get("user_namespace"))
+                if requested.get("user_namespace")
+                else "default",
             }
         ).encode()
 
@@ -279,15 +286,17 @@ class PKIHandler:
             return error
 
         payload = _parse(request)
-        action = payload.get("action", "")
-        req_project = payload.get("project_id", "")
+        action = cast(str, payload.get("action", ""))
+        req_project = cast(str, payload.get("project_id", ""))
 
         if req_project != project_id:
             return self._respond({"error": "forbidden", "message": "Token scoped to different project"})
 
         match action:
             case "set_permissions":
-                perms = [str(p).strip() for p in payload.get("permissions", []) if str(p).strip()]
+                raw_permissions = payload.get("permissions", [])
+                perm_source = raw_permissions if isinstance(raw_permissions, list) else []
+                perms = [str(p).strip() for p in perm_source if str(p).strip()]
                 if any(
                     p.startswith("admin:") or p.startswith("shield:policy:") or p.startswith("shield:project_key:")
                     for p in perms
@@ -325,7 +334,7 @@ class PKIHandler:
         Request payload: { project_id }
         """
         payload = _parse(request)
-        project_id = payload.get("projectId") or payload.get("project_id", "")
+        project_id = cast(str, payload.get("projectId") or payload.get("project_id", ""))
 
         if not project_id:
             return self._respond({"error": "validation", "message": "Missing 'project_id'"})
@@ -343,7 +352,7 @@ class PKIHandler:
         Request payload: { project_id }
         """
         payload = _parse(request)
-        project_id = payload.get("projectId") or payload.get("project_id", "")
+        project_id = cast(str, payload.get("projectId") or payload.get("project_id", ""))
 
         if not project_id:
             return self._respond({"error": "validation", "message": "Missing 'project_id'"})

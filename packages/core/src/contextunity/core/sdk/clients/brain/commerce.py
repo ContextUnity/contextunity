@@ -10,14 +10,19 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from contextunity.core.grpc_client_errors import wrap_client_error
+
 from ...contextunit import ContextUnit
-from .base import BrainClientBase, get_contextunit_pb2, logger
 
 if TYPE_CHECKING:
     from typing import List
 
+    from .base import BrainClientBase as _MixinBase
+else:
+    _MixinBase = object
 
-class CommerceMixin:
+
+class CommerceMixin(_MixinBase):
     """Mixin with Commerce/Gardener operations on BrainClient.
 
     Only includes methods that genuinely belong on Brain:
@@ -25,7 +30,7 @@ class CommerceMixin:
     """
 
     async def match_duckdb(
-        self: BrainClientBase,
+        self,
         tenant_id: str,
         unmatched_url: str,
         canonical_url: str,
@@ -46,61 +51,32 @@ class CommerceMixin:
         Returns:
             Dictionary containing 'duckdb_matches' and 'duckdb_leftovers' lists.
         """
-        if self.mode == "grpc":
-            if not self._stub:
-                raise ImportError("Brain gRPC protos not available")
+        from uuid import UUID
 
-            from uuid import UUID
+        provenance = list(parent_provenance) if parent_provenance else []
+        provenance.append("sdk:brain_client:match_duckdb")
 
-            provenance = list(parent_provenance) if parent_provenance else []
-            provenance.append("sdk:brain_client:match_duckdb")
+        kwargs: dict[str, Any] = {}
+        if trace_id:
+            kwargs["trace_id"] = UUID(trace_id)
 
-            kwargs = {}
-            if trace_id:
-                kwargs["trace_id"] = UUID(trace_id)
+        unit = ContextUnit(
+            payload={
+                "tenant_id": tenant_id,
+                "unmatched_url": unmatched_url,
+                "canonical_url": canonical_url,
+                "leftovers_put_url": leftovers_put_url,
+            },
+            provenance=provenance,
+            **kwargs,
+        )
 
-            unit = ContextUnit(
-                payload={
-                    "tenant_id": tenant_id,
-                    "unmatched_url": unmatched_url,
-                    "canonical_url": canonical_url,
-                    "leftovers_put_url": leftovers_put_url,
-                },
-                provenance=provenance,
-                **kwargs,
-            )
-
-            pb2 = get_contextunit_pb2()
-            req = unit.to_protobuf(pb2)
-            metadata = self._get_metadata()
-            response_pb = await self._stub.MatchDuckDB(req, metadata=metadata)
-            result = ContextUnit.from_protobuf(response_pb)
-            return result.payload
-        else:
-            return await self._local_match_duckdb(tenant_id, unmatched_url, canonical_url, leftovers_put_url)
-
-    async def _local_match_duckdb(
-        self: BrainClientBase,
-        tenant_id: str,
-        unmatched_url: str,
-        canonical_url: str,
-        leftovers_put_url: str,
-    ) -> dict[str, Any]:
-        """Local mode implementation."""
-        try:
-            if hasattr(self._service, "duckdb"):
-                if hasattr(self._service.duckdb, "match_catalogs"):
-                    return await self._service.duckdb.match_catalogs(
-                        tenant_id=tenant_id,
-                        unmatched_url=unmatched_url,
-                        canonical_url=canonical_url,
-                        leftovers_put_url=leftovers_put_url,
-                    )
-        except Exception:
-            logger.exception("Local match_duckdb failed")
-            raise
-        # No match service available — return empty result (expected in test/mock environments)
-        return {"duckdb_matches": [], "duckdb_leftovers": []}
+        req = unit.to_protobuf(self._cu_pb2)
+        grpc_metadata = self._get_metadata()
+        with wrap_client_error("Brain", "MatchDuckDB"):
+            response_pb = await self._stub.MatchDuckDB(req, metadata=grpc_metadata)
+        result = ContextUnit.from_protobuf(response_pb)
+        return result.payload
 
 
 __all__ = ["CommerceMixin"]

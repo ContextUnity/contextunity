@@ -28,14 +28,16 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from contextunity.core.tokens import ContextToken
 
+from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.logging import get_contextunit_logger
+from contextunity.core.sdk.types import WorkerBindings
 
 logger = get_contextunit_logger(__name__)
 
 _lock = threading.Lock()
 _project_id: str = ""
 _tenant_id: str = ""
-_worker_bindings: dict = {}
+_worker_bindings: WorkerBindings = {}
 _required_services: dict[str, bool] = {}
 
 
@@ -48,14 +50,14 @@ def set_project_identity(*, project_id: str, tenant_id: str) -> None:
     logger.debug("Project identity set: project_id=%s, tenant_id=%s", project_id, tenant_id)
 
 
-def set_worker_bindings(bindings: dict | None) -> None:
+def set_worker_bindings(bindings: WorkerBindings | None) -> None:
     """Cache compiled worker bindings from manifest bootstrap."""
     global _worker_bindings
     with _lock:
         _worker_bindings = dict(bindings or {})
 
 
-def get_worker_bindings() -> dict:
+def get_worker_bindings() -> WorkerBindings:
     """Get cached worker bindings compiled from the manifest."""
     return dict(_worker_bindings)
 
@@ -147,7 +149,7 @@ def mint_client_token(
 
     project_id = get_project_id()
     if not project_id:
-        raise ValueError("Cannot mint client token: project_id is empty (SDK bootstrap not run)")
+        raise ConfigurationError("Cannot mint client token: project_id is empty (SDK bootstrap not run)")
 
     return ContextToken(
         token_id=f"{project_id}-client-{uid}",

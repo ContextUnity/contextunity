@@ -24,7 +24,6 @@ import importlib.util
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any
 
 from contextunity.core import get_contextunit_logger
 from contextunity.shield.config import load_shield_config
@@ -59,7 +58,7 @@ class ComplianceFinding:
     description: str
     severity: FindingSeverity
     remediation: str = ""
-    details: dict[str, Any] = field(default_factory=dict)
+    details: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass

@@ -2,50 +2,68 @@
 
 from __future__ import annotations
 
-import operator
-from typing import Annotated, Any, TypedDict
+from collections.abc import Callable
 
 from contextunity.core import get_contextunit_logger
+from langgraph.types import Send
+
+from contextunity.router.cortex.types import GraphState
+
+from ..types import NodeResultMap
 
 logger = get_contextunit_logger(__name__)
 
+# -- Condition return type -----------------------------------------------------
 
-def _merge_dicts(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
+ConditionResult = str | list[Send]
+"""Resolved routing target: a single node name or a fan-out list of Sends."""
+
+
+# -- Reducers ------------------------------------------------------------------
+
+
+def _merge_results(a: NodeResultMap, b: NodeResultMap) -> NodeResultMap:
     """Shallow merge reducer for intermediate results."""
     return {**a, **b}
 
 
-class CustomGraphState(TypedDict):
-    """Generic state for compiled local/template graphs."""
-
-    tenant_id: str
-    metadata: dict[str, Any]
-    messages: Annotated[list[Any], operator.add]
-    intermediate_results: Annotated[dict[str, Any], _merge_dicts]
-    final_output: dict[str, Any]
-    _last_node: str
-    dynamic: dict[str, Any]
+# -- Graph state ---------------------------------------------------------------
 
 
-def create_condition(condition_key: str, cond_map: dict[str, str] | None = None):
+# -- Condition routing ---------------------------------------------------------
+
+
+def create_condition(
+    condition_key: str,
+    cond_map: dict[str, str] | None = None,
+) -> Callable[[GraphState], ConditionResult]:
     """Create a LangGraph condition resolver for final_output keys."""
 
-    def _condition_func(state: CustomGraphState) -> Any:
+    def _condition_func(state: GraphState) -> ConditionResult:
         final = state.get("final_output")
         val = final.get(condition_key) if isinstance(final, dict) else None
 
         if val == "selected_sources_fanout":
-            from langgraph.types import Send
-
-            selected = state.get("selected_sources") or state.get("intermediate_results", {}).get(
-                "selected_sources", []
+            # selected_sources and config come from previous nodes via
+            # intermediate_results — runtime-dynamic, need narrowing.
+            ir = state.get("intermediate_results", {})
+            raw_selected = state.get("selected_sources") or ir.get("selected_sources")
+            selected: list[str] = (
+                [str(s) for s in raw_selected] if isinstance(raw_selected, list) else []
             )
-            config = state.get("config") or state.get("intermediate_results", {}).get("config", {})
-            data_sources = config.get("data_sources", [])
 
-            from contextunity.router.cortex.compiler.template_loader import DataSourceDefinition
+            raw_config = state.get("config") or ir.get("config")
+            config_dict: dict[str, object] = (
+                dict(raw_config) if isinstance(raw_config, dict) else {}
+            )
+            raw_ds = config_dict.get("data_sources")
+            data_sources: list[object] = list(raw_ds) if isinstance(raw_ds, list) else []
 
-            ds_type_map = {}
+            from contextunity.router.cortex.compiler.template_loader import (
+                DataSourceDefinition,
+            )
+
+            ds_type_map: dict[str, str] = {}
             for ds in data_sources:
                 if isinstance(ds, dict):
                     try:
@@ -58,7 +76,7 @@ def create_condition(condition_key: str, cond_map: dict[str, str] | None = None)
                             exc,
                         )
 
-            sends = []
+            sends: list[Send] = []
             for src in selected:
                 ds_type = ds_type_map.get(src, "vector")
                 target_node = cond_map.get(ds_type) if cond_map else None
@@ -100,4 +118,4 @@ def create_condition(condition_key: str, cond_map: dict[str, str] | None = None)
     return _condition_func
 
 
-__all__ = ["CustomGraphState", "create_condition"]
+__all__ = ["ConditionResult", "create_condition"]

@@ -1,5 +1,6 @@
 """Tests for TLS configuration helpers."""
 
+from contextunity.core.config import reset_core_config
 from contextunity.shield.tls import TLSConfig
 
 
@@ -12,27 +13,30 @@ class TestTLSConfig:
 
     def test_enabled(self, monkeypatch):
         monkeypatch.setenv("GRPC_TLS_ENABLED", "true")
-        from contextunity.core.config import load_shared_config_from_env
-
-        monkeypatch.setattr("contextunity.core.config.get_core_config", load_shared_config_from_env)
-        config = TLSConfig()
-        assert config.enabled is True
+        reset_core_config()
+        try:
+            config = TLSConfig()
+            assert config.enabled is True
+        finally:
+            reset_core_config()
 
     def test_mtls_detection(self, monkeypatch):
         monkeypatch.setenv("GRPC_TLS_ENABLED", "true")
         monkeypatch.setenv("GRPC_TLS_CLIENT_CERT", "/path/cert.pem")
         monkeypatch.setenv("GRPC_TLS_CLIENT_KEY", "/path/key.pem")
-        from contextunity.core.config import load_shared_config_from_env
-
-        monkeypatch.setattr("contextunity.core.config.get_core_config", load_shared_config_from_env)
-        config = TLSConfig()
-        assert config.is_mtls is True
+        reset_core_config()
+        try:
+            config = TLSConfig()
+            assert config.is_mtls is True
+        finally:
+            reset_core_config()
 
     def test_no_mtls_without_both_files(self, monkeypatch):
         monkeypatch.setenv("GRPC_TLS_ENABLED", "true")
         monkeypatch.setenv("GRPC_TLS_CLIENT_CERT", "/path/cert.pem")
-        from contextunity.core.config import load_shared_config_from_env
-
-        monkeypatch.setattr("contextunity.core.config.get_core_config", load_shared_config_from_env)
-        config = TLSConfig()
-        assert config.is_mtls is False
+        reset_core_config()
+        try:
+            config = TLSConfig()
+            assert config.is_mtls is False
+        finally:
+            reset_core_config()

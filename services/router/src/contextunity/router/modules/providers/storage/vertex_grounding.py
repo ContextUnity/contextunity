@@ -123,8 +123,8 @@ async def generate_with_grounding(
 
     try:
         # Use google-genai SDK (modern, non-deprecated API)
-        from google import genai
-        from google.genai import types
+        import google.genai as genai  # type: ignore
+        import google.genai.types as types  # type: ignore
 
         # Initialize client with Vertex AI
         client = genai.Client(

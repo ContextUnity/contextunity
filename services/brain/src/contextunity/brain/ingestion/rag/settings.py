@@ -85,7 +85,7 @@ class QASection(BaseModel):
         if v is None:
             raise ValueError("qa.corrections must be a table/dict, not null")
         if isinstance(v, dict):
-            return v
+            return {str(k): str(val) for k, val in v.items()}
         raise ValueError("qa.corrections must be a table/dict")
 
 
@@ -106,7 +106,7 @@ class VideoSection(BaseModel):
         if v is None:
             raise ValueError("video.corrections must be a table/dict, not null")
         if isinstance(v, dict):
-            return v
+            return {str(k): str(val) for k, val in v.items()}
         raise ValueError("video.corrections must be a table/dict")
 
 

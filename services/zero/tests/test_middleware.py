@@ -40,7 +40,7 @@ class TestPrivacyMiddlewarePipeline:
             ]
         )
         zero_config = ZeroConfig(
-            enabled=True,
+            zero_enabled=True,
             anonymize_outbound=True,
             restore_inbound=True,
             persona_enabled=False,
@@ -67,7 +67,7 @@ class TestPrivacyMiddlewarePipeline:
     async def test_pipeline_with_persona(self):
         """Test pipeline with persona injection."""
         zero_config = ZeroConfig(
-            enabled=True,
+            zero_enabled=True,
             persona_enabled=True,
             default_persona="professional",
         )
@@ -91,7 +91,7 @@ class TestPrivacyMiddlewarePipeline:
     async def test_pipeline_disabled(self):
         """When anonymization is disabled, text passes through."""
         zero_config = ZeroConfig(
-            enabled=False,
+            zero_enabled=False,
             anonymize_outbound=False,
             restore_inbound=False,
             persona_enabled=False,

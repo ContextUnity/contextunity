@@ -1,29 +1,29 @@
 """Trace methods - agent execution trace persistence.
 
-Supports both gRPC and local modes for flexibility in development.
+All operations are delegated to the Brain gRPC service.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from contextunity.core.grpc_client_errors import wrap_client_error
+
 from ...contextunit import ContextUnit
-from .base import BrainClientBase, get_contextunit_pb2
+
+TraceRecord = dict[str, Any]
 
 if TYPE_CHECKING:
-    pass
+    from .base import BrainClientBase as _MixinBase
+else:
+    _MixinBase = object
 
 
-class TraceMixin:
-    """Mixin with agent trace operations.
-
-    All methods support:
-    - gRPC mode: Network calls to Brain service
-    - local mode: Direct library calls (for development)
-    """
+class TraceMixin(_MixinBase):
+    """Mixin with agent trace operations via gRPC."""
 
     async def log_trace(
-        self: BrainClientBase,
+        self,
         *,
         tenant_id: str,
         agent_id: str,
@@ -75,66 +75,22 @@ class TraceMixin:
             provenance=full_provenance,
         )
 
-        if self.mode == "grpc":
-            pb2 = get_contextunit_pb2()
-            req = unit.to_protobuf(pb2)
-            grpc_metadata = self._get_metadata()
+        req = unit.to_protobuf(self._cu_pb2)
+        grpc_metadata = self._get_metadata()
+        with wrap_client_error("Brain", "LogTrace"):
             response_pb = await self._stub.LogTrace(req, metadata=grpc_metadata)
-            result = ContextUnit.from_protobuf(response_pb)
-            return result.payload.get("id", str(result.unit_id))
-        else:
-            return await self._local_log_trace(
-                tenant_id=tenant_id,
-                agent_id=agent_id,
-                session_id=session_id,
-                user_id=user_id,
-                graph_name=graph_name,
-                tool_calls=tool_calls,
-                token_usage=token_usage,
-                timing_ms=timing_ms,
-                security_flags=security_flags,
-                metadata=metadata,
-                provenance=full_provenance,
-            )
-
-    async def _local_log_trace(
-        self: BrainClientBase,
-        tenant_id: str,
-        agent_id: str,
-        session_id: str | None,
-        user_id: str | None,
-        graph_name: str | None,
-        tool_calls: list | None,
-        token_usage: dict | None,
-        timing_ms: int | None,
-        security_flags: dict | None,
-        metadata: dict | None,
-        provenance: list[str] | None = None,
-    ) -> str:
-        """Local mode implementation of log_trace."""
-        return await self._service.storage.log_trace(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            session_id=session_id,
-            user_id=user_id,
-            graph_name=graph_name,
-            tool_calls=tool_calls,
-            token_usage=token_usage,
-            timing_ms=timing_ms,
-            security_flags=security_flags,
-            metadata=metadata,
-            provenance=provenance,
-        )
+        result = ContextUnit.from_protobuf(response_pb)
+        return result.payload.get("id", str(result.unit_id))
 
     async def get_traces(
-        self: BrainClientBase,
+        self,
         *,
         tenant_id: str,
         agent_id: str | None = None,
         session_id: str | None = None,
         limit: int = 20,
         since: str | None = None,
-    ) -> list[dict]:
+    ) -> list[TraceRecord]:
         """Get agent execution traces.
 
         Args:
@@ -158,59 +114,16 @@ class TraceMixin:
             provenance=["sdk:brain_client:get_traces"],
         )
 
-        if self.mode == "grpc":
-            pb2 = get_contextunit_pb2()
-            req = unit.to_protobuf(pb2)
-            grpc_metadata = self._get_metadata()
-            traces = []
+        req = unit.to_protobuf(self._cu_pb2)
+        grpc_metadata = self._get_metadata()
+        traces = []
+        with wrap_client_error("Brain", "GetTraces"):
             async for response_pb in self._stub.GetTraces(req, metadata=grpc_metadata):
                 result = ContextUnit.from_protobuf(response_pb)
                 traces.append(result.payload)
                 if len(traces) >= limit:
                     break
-            return traces
-        else:
-            return await self._local_get_traces(
-                tenant_id=tenant_id,
-                agent_id=agent_id,
-                session_id=session_id,
-                limit=limit,
-                since=since,
-            )
-
-    async def _local_get_traces(
-        self: BrainClientBase,
-        tenant_id: str,
-        agent_id: str | None,
-        session_id: str | None,
-        limit: int,
-        since: str | None,
-    ) -> list[dict]:
-        """Local mode implementation of get_traces."""
-        rows = await self._service.storage.get_traces(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            session_id=session_id,
-            limit=limit,
-            since=since,
-        )
-        return [
-            {
-                "id": str(row.get("id", "")),
-                "agent_id": row.get("agent_id", ""),
-                "session_id": row.get("session_id", ""),
-                "user_id": row.get("user_id", ""),
-                "graph_name": row.get("graph_name", ""),
-                "tool_calls": row.get("tool_calls", []),
-                "token_usage": row.get("token_usage", {}),
-                "timing_ms": row.get("timing_ms"),
-                "security_flags": row.get("security_flags", {}),
-                "metadata": row.get("metadata", {}),
-                "provenance": row.get("provenance", []),
-                "created_at": str(row.get("created_at", "")),
-            }
-            for row in rows
-        ]
+        return traces
 
 
 __all__ = ["TraceMixin"]

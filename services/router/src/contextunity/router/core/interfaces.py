@@ -19,13 +19,9 @@ from contextunity.core import get_contextunit_logger
 
 if TYPE_CHECKING:
     from contextunity.core import ContextUnit
-    from contextunity.core.tokens import ContextToken
 
-    from contextunity.router.core.state import AgentState
-else:
-    ContextUnit = Any  # type: ignore[misc,assignment]
-    ContextToken = Any  # type: ignore[misc,assignment]
-    AgentState = Any  # type: ignore[misc,assignment]
+    from contextunity.router.cortex.types import GraphState, StateUpdate
+
 
 logger = get_contextunit_logger(__name__)
 
@@ -41,16 +37,19 @@ class BaseAgent(ABC):
         self.registry = registry
 
     @abstractmethod
-    async def process(self, state: AgentState) -> dict[str, Any]:
+    async def process(self, state: GraphState) -> StateUpdate:
         raise NotImplementedError
 
-    async def __call__(self, state: AgentState) -> dict[str, Any]:
+    async def __call__(self, state: GraphState) -> StateUpdate:
         return await self.process(state)
 
 
 @runtime_checkable
 class IRead(Protocol):
-    """Read interface (optionally secured; enforced when security enabled)."""
+    """Read interface for providers.
+
+    Security is enforced at the SecureTool/secure_node boundary.
+    """
 
     async def read(
         self,
@@ -58,15 +57,17 @@ class IRead(Protocol):
         *,
         limit: int = 5,
         filters: dict[str, Any] | None = None,
-        token: ContextToken,
     ) -> list[ContextUnit]: ...
 
 
 @runtime_checkable
 class IWrite(Protocol):
-    """Write interface (optionally secured; enforced when security enabled)."""
+    """Write interface for providers.
 
-    async def write(self, data: ContextUnit, *, token: ContextToken) -> None: ...
+    Security is enforced at the SecureTool/secure_node boundary.
+    """
+
+    async def write(self, data: ContextUnit) -> None: ...
 
 
 class BaseConnector(ABC):
@@ -75,15 +76,16 @@ class BaseConnector(ABC):
     @abstractmethod
     async def connect(self) -> AsyncIterator[ContextUnit]:
         raise NotImplementedError
+        yield  # type: ignore
 
 
 class BaseTransformer(ABC):
     """Logic pipes: pure-ish transformation over ContextUnit."""
 
     def __init__(self) -> None:
-        self._params: dict[str, Any] = {}
+        self._params: dict[str, object] = {}
 
-    def configure(self, params: dict[str, Any] | None) -> None:
+    def configure(self, params: dict[str, object] | None) -> None:
         """Optional configuration hook.
 
         FlowManager will call this when it cannot pass params via `__init__(**params)`.
@@ -92,19 +94,22 @@ class BaseTransformer(ABC):
         self._params = dict(params or {})
 
     @property
-    def params(self) -> dict[str, Any]:
+    def params(self) -> dict[str, object]:
         return dict(self._params)
 
     @abstractmethod
-    async def transform(self, envelope: ContextUnit) -> ContextUnit:
+    async def transform(self, unit: ContextUnit) -> ContextUnit:
         raise NotImplementedError
 
 
 class BaseProvider(ABC):
-    """Sinks: accept ContextUnit and persist/return it somewhere."""
+    """Sinks: accept ContextUnit and persist/return it somewhere.
+
+    Security is enforced at the SecureTool/secure_node boundary.
+    """
 
     @abstractmethod
-    async def sink(self, envelope: ContextUnit, *, token: ContextToken) -> Any:
+    async def sink(self, unit: ContextUnit) -> None:
         raise NotImplementedError
 
 

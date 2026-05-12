@@ -5,11 +5,9 @@ from __future__ import annotations
 import asyncio
 import time
 
-from contextunity.brain.transformers.keyphrases import KeyphraseTransformer
-from contextunity.brain.transformers.ner import NERTransformer
-from contextunity.core import ContextUnit, get_contextunit_logger
+from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 from contextunity.brain.ingestion.rag.config import get_assets_paths
 from contextunity.brain.ingestion.rag.core.utils import resolve_workers
 from contextunity.brain.ingestion.rag.settings import RagIngestionConfig
@@ -17,6 +15,8 @@ from contextunity.brain.ingestion.rag.stages.store import (
     read_raw_data_jsonl,
     write_raw_data_jsonl,
 )
+from contextunity.brain.modules.intelligence.keyphrases import KeyphraseExtractor
+from contextunity.brain.modules.intelligence.ner import EntityExtractor
 
 logger = get_contextunit_logger(__name__)
 
@@ -42,7 +42,7 @@ def _merge_keywords(existing: object, new: object) -> list[str]:
 async def enrich_clean_text(
     *,
     config: RagIngestionConfig,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     only_types: list[str],
     overwrite: bool = True,
     workers: int = 1,
@@ -61,46 +61,42 @@ async def enrich_clean_text(
     async def _enrich_items(items):
         ner = None
         if config.enrichment.ner_enabled:
-            ner = NERTransformer()
-            ner.configure(
-                {
-                    "mode": config.enrichment.ner.mode,
-                    "model": config.enrichment.ner.model,
-                    "entity_types": config.enrichment.ner.entity_types,
-                    "min_confidence": config.enrichment.ner.min_confidence,
-                    "core_cfg": core_cfg,
-                }
-            )
+            ner = EntityExtractor(default_mode=config.enrichment.ner.mode)
+
         keyphrases = None
         if config.enrichment.keyphrases_enabled:
-            keyphrases = KeyphraseTransformer()
-            keyphrases.configure(
-                {
-                    "mode": config.enrichment.keyphrases.mode,
-                    "max_phrases": config.enrichment.keyphrases.max_phrases,
-                    "min_score": config.enrichment.keyphrases.min_score,
-                    "model": config.enrichment.keyphrases.model,
-                    "core_cfg": core_cfg,
-                }
-            )
+            keyphrases = KeyphraseExtractor()
 
         enriched = []
         for item in items:
-            envelope = ContextUnit(
-                payload={
-                    "content": item.content,
-                    "metadata": dict(item.metadata or {}),
-                },
-                provenance=["brain:enrich"],
-            )
+            metadata = dict(item.metadata or {})
             try:
                 if ner:
-                    envelope = await ner.transform(envelope)
+                    entities = await ner.extract(item.content, mode=config.enrichment.ner.mode)
+                    if entities:
+                        # Assuming entities is a list of Entity objects
+                        metadata["ner_entities"] = [
+                            {
+                                "text": e.text,
+                                "label": e.label,
+                                "confidence": getattr(e, "confidence", 1.0),
+                            }
+                            for e in entities
+                        ]
+                        metadata["ner_entity_count"] = len(entities)
+                        metadata["ner_entities_by_type"] = {}
+                        for e in entities:
+                            metadata["ner_entities_by_type"].setdefault(e.label, []).append(
+                                {"text": e.text, "confidence": getattr(e, "confidence", 1.0)}
+                            )
                 if keyphrases:
-                    envelope = await keyphrases.transform(envelope)
+                    phrases = keyphrases.extract(
+                        item.content, limit=config.enrichment.keyphrases.max_phrases
+                    )
+                    metadata["keyphrase_texts"] = phrases
             except Exception:
                 logger.exception("enrich: failed to enrich item, keeping original metadata")
-            metadata = dict(envelope.payload.get("metadata", {}) if envelope.payload else {})
+
             ner_entities = metadata.get("ner_entities")
             if isinstance(ner_entities, list):
                 ner_texts = [

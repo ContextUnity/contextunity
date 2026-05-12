@@ -14,7 +14,6 @@ from ..core.plugins import IngestionPlugin
 from ..core.registry import register_plugin
 from ..core.types import (
     GraphEnrichmentResult,
-    IngestionMetadata,
     KnowledgeStructData,
     RawData,
     ShadowRecord,
@@ -52,7 +51,7 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
             return RawData(
                 content=normalize_ambiguous_unicode(loaded.content),
                 source_type="knowledge",
-                metadata=IngestionMetadata(title=loaded.path.stem),
+                metadata={"title": loaded.path.stem},
             )
 
         return [
@@ -85,7 +84,7 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
         taxonomy = load_taxonomy_safe(taxonomy_path)
 
         for raw in data:
-            title = raw.metadata.get("title", "Knowledge")
+            title = str(raw.metadata.get("title", "Knowledge"))
 
             # Chunk by paragraphs
             paragraphs = [p.strip() for p in raw.content.split("\n\n") if p.strip()]
@@ -137,8 +136,14 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
         taxonomy_terms = self._extract_taxonomy_terms(chunk, taxonomy)
 
         # Combine metadata + taxonomy + graph keywords, deduplicated
-        base = initial_keywords if isinstance(initial_keywords, list) else []
-        all_keywords = list(dict.fromkeys([*base, *taxonomy_terms, *graph_keywords]))[:15]
+        base: list[str] = (
+            [str(k) for k in initial_keywords if isinstance(k, str)]
+            if isinstance(initial_keywords, list)
+            else []
+        )
+        all_keywords: list[str] = list(dict.fromkeys([*base, *taxonomy_terms, *graph_keywords]))[
+            :15
+        ]
 
         # Build input_text with natural language enrichment
         input_text = build_enriched_input_text(
@@ -176,7 +181,7 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
         return ShadowRecord(
             id=record_id,
             input_text=input_text,
-            struct_data=struct_data,
+            struct_data=dict(struct_data) if struct_data else {},
             title=title,
             source_type="knowledge",
         )
@@ -195,7 +200,7 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
             return []
 
         all_keywords = taxonomy.get("all_keywords", [])
-        if not all_keywords:
+        if not all_keywords or not isinstance(all_keywords, list):
             return []
 
         content_lower = content.lower()

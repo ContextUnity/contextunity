@@ -9,7 +9,13 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal, Mapping
+
+from contextunity.router.cortex.types import (
+    LLMUsageData,
+    ToolErrorData,
+    ToolTelemetryPayload,
+)
 
 BrainEventType = Literal[
     "token",
@@ -27,10 +33,14 @@ BrainEventType = Literal[
     "error",
 ]
 
+BrainEventPayload = (
+    Mapping[str, object] | LLMUsageData | ToolTelemetryPayload | ToolErrorData | dict[str, Any]
+)
+
 
 @dataclass(frozen=True)
 class BrainEvent:
     type: BrainEventType
     node: str | None = None
-    data: dict[str, object] = field(default_factory=dict)
+    data: BrainEventPayload = field(default_factory=dict)
     timestamp: float = field(default_factory=time.time)

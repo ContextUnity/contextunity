@@ -99,10 +99,10 @@ class ArtifactGenerator:
                         federated_tool_names.add(tool_name)
 
             # If no model_key set explicitly, use default from policy
-            if "model_key" not in graph_config and router.policy and router.policy.ai_model_policy:
-                graph_config["model_key"] = router.policy.ai_model_policy.default_ai_model
-            if "fallback_keys" not in graph_config and router.policy and router.policy.ai_model_policy:
-                graph_config["fallback_keys"] = router.policy.ai_model_policy.fallback_ai_models or []
+            if "model_key" not in graph_config and router.policy and router.policy.models:
+                graph_config["model_key"] = router.policy.models.llm.default
+            if "fallback_keys" not in graph_config and router.policy and router.policy.models:
+                graph_config["fallback_keys"] = router.policy.models.llm.fallback or []
 
             # Serialize via Pydantic — strict, no None leaks
             entry = graph_model.model_dump(exclude_none=True, by_alias=True)
@@ -125,9 +125,10 @@ class ArtifactGenerator:
                 }
                 for tool_name in sorted(federated_tool_names)
             ],
+            "services": self.manifest.services.model_dump(exclude_none=True),
             "policy": {
                 "allowed_tools": (router.policy.allowed_tools or [] if router.policy else []),
-                "ai_model_policy_ref": (router.policy.ai_model_policy_ref if router.policy else None),
+                "models_ref": (router.policy.models_ref if router.policy else None),
                 "prompts_ref": (router.policy.prompts_ref if router.policy else None),
                 "langfuse": (
                     router.policy.langfuse.model_dump(exclude_none=True)
@@ -141,9 +142,9 @@ class ArtifactGenerator:
         if resolved_secrets:
             bundle["secrets"] = dict(resolved_secrets)
 
-        # Resolve AiModelPolicy if defined inline
-        if router.policy and router.policy.ai_model_policy:
-            bundle["policy"]["ai_model_policy"] = router.policy.ai_model_policy.model_dump(exclude_none=True)
+        # Resolve ModelsPolicy if defined inline
+        if router.policy and router.policy.models:
+            bundle["policy"]["models"] = router.policy.models.model_dump(exclude_none=True)
 
         return bundle
 

@@ -1,86 +1,12 @@
-"""Tests for BrainClient local mode operations."""
+"""Tests for BrainClient gRPC connection management."""
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 
-class MockStorage:
-    """Mock storage for local mode testing."""
-
-    def __init__(self):
-        self.hybrid_search = AsyncMock(return_value=[])
-        self.upsert_knowledge = AsyncMock(return_value=MagicMock(id="test-123"))
-        self.upsert_graph = AsyncMock()
-
-
-class MockEmbedder:
-    """Mock embedder for local mode testing."""
-
-    async def embed_async(self, text: str) -> list:
-        return [0.1] * 1536
-
-
-class MockService:
-    """Mock Brain service for local mode."""
-
-    def __init__(self):
-        self.storage = MockStorage()
-        self.embedder = MockEmbedder()
-
-
-class TestKnowledgeMixinLocalMode:
-    """Tests for KnowledgeMixin in local mode."""
-
-    @pytest.fixture
-    def mock_client(self):
-        """Create a mock client in local mode."""
-        client = MagicMock()
-        client.mode = "local"
-        client._service = MockService()
-        return client
-
-    @pytest.mark.asyncio
-    async def test_local_search_calls_storage(self, mock_client):
-        """Local search should call storage.hybrid_search."""
-        from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
-
-        # Bind mixin methods to mock client (search method not needed for this test)
-        _local_search = KnowledgeMixin._local_search.__get__(mock_client, type(mock_client))
-
-        # Call local search directly
-        results = await _local_search(
-            tenant_id="test",
-            query_text="winter jacket",
-            limit=5,
-            source_types=None,
-        )
-
-        mock_client._service.storage.hybrid_search.assert_called_once()
-        assert isinstance(results, list)
-
-    @pytest.mark.asyncio
-    async def test_local_upsert_calls_storage(self, mock_client):
-        """Local upsert should call storage.upsert_knowledge."""
-        from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
-
-        _local_upsert = KnowledgeMixin._local_upsert.__get__(mock_client, type(mock_client))
-
-        # This will fail because we don't have full Brain imports
-        # but it tests the structure
-        with patch("contextunity.core.sdk.clients.brain.knowledge.logger"):
-            result = await _local_upsert(
-                tenant_id="test",
-                content="Test content",
-                source_type="document",
-                metadata={},
-            )
-            # Should return empty string due to import error in test env
-            assert isinstance(result, str)
-
-
-class TestBrainClientModeSelection:
-    """Tests for BrainClientBase mode selection logic."""
+class TestBrainClientConnection:
+    """Tests for BrainClientBase gRPC connection setup."""
 
     @pytest.fixture(autouse=True)
     def reset_core_config(self):
@@ -90,64 +16,40 @@ class TestBrainClientModeSelection:
         yield
         reset_core_config()
 
-    def test_default_mode_is_grpc(self, monkeypatch):
-        """Without env or explicit arg, mode defaults to 'grpc'."""
-        monkeypatch.delenv("CU_BRAIN_MODE", raising=False)
-
-        mock_stub = MagicMock()
+    def test_default_connects_to_brain(self):
+        """Default config connects to localhost:50051 via gRPC."""
+        mock_cu_pb2 = MagicMock()
+        mock_grpc_stub = MagicMock()
         with (
-            patch("contextunity.core.sdk.clients.brain.base._ensure_protos"),
-            patch("contextunity.core.sdk.clients.brain.base.brain_pb2_grpc", mock_stub),
+            patch(
+                "contextunity.core.sdk.clients._base._load_protos",
+                return_value=(mock_cu_pb2, mock_grpc_stub),
+            ),
             patch("grpc.aio.insecure_channel") as mock_channel,
         ):
             from contextunity.core.grpc_utils import _GRPC_OPTIONS
             from contextunity.core.sdk.clients.brain.base import BrainClientBase
 
             client = BrainClientBase()
-            assert client.mode == "grpc"
             assert client.host == "localhost:50051"
             mock_channel.assert_called_once_with(
                 "localhost:50051",
                 options=_GRPC_OPTIONS,
             )
-
-    def test_mode_from_environment(self, monkeypatch):
-        """CU_BRAIN_MODE=local should select local mode."""
-        monkeypatch.setenv("CU_BRAIN_MODE", "local")
-
-        mock_service = MagicMock()
-        with patch.dict("sys.modules", {"contextunity.brain": mock_service}):
-            mock_service.BrainService = MagicMock(return_value=MagicMock())
-            from contextunity.core.sdk.clients.brain.base import BrainClientBase
-
-            client = BrainClientBase()
-            assert client.mode == "local"
-            assert client._stub is None  # No gRPC stub in local mode
-
-    def test_explicit_mode_overrides_env(self, monkeypatch):
-        """Explicit mode='grpc' should override CU_BRAIN_MODE env."""
-        monkeypatch.setenv("CU_BRAIN_MODE", "local")
-
-        mock_stub = MagicMock()
-        with (
-            patch("contextunity.core.sdk.clients.brain.base._ensure_protos"),
-            patch("contextunity.core.sdk.clients.brain.base.brain_pb2_grpc", mock_stub),
-            patch("grpc.aio.insecure_channel"),
-        ):
-            from contextunity.core.sdk.clients.brain.base import BrainClientBase
-
-            client = BrainClientBase(mode="grpc")
-            assert client.mode == "grpc"
+            assert client._stub is not None
+            assert client.channel is not None
 
     def test_host_from_environment(self, monkeypatch):
         """CU_BRAIN_GRPC_URL should be used as host."""
-        monkeypatch.delenv("CU_BRAIN_MODE", raising=False)
         monkeypatch.setenv("CU_BRAIN_GRPC_URL", "brain.example.com:50051")
 
-        mock_stub = MagicMock()
+        mock_cu_pb2 = MagicMock()
+        mock_grpc_stub = MagicMock()
         with (
-            patch("contextunity.core.sdk.clients.brain.base._ensure_protos"),
-            patch("contextunity.core.sdk.clients.brain.base.brain_pb2_grpc", mock_stub),
+            patch(
+                "contextunity.core.sdk.clients._base._load_protos",
+                return_value=(mock_cu_pb2, mock_grpc_stub),
+            ),
             patch("grpc.aio.insecure_channel") as mock_channel,
         ):
             from contextunity.core.grpc_utils import _GRPC_OPTIONS
@@ -160,12 +62,25 @@ class TestBrainClientModeSelection:
                 options=_GRPC_OPTIONS,
             )
 
-    def test_local_mode_fails_without_cu_brain(self, monkeypatch):
-        """Local mode should raise ImportError if contextunity.brain is not installed."""
-        monkeypatch.setenv("CU_BRAIN_MODE", "local")
+    def test_explicit_host_overrides_config(self, monkeypatch):
+        """Explicit host= parameter should override config/env."""
+        monkeypatch.setenv("CU_BRAIN_GRPC_URL", "config-host:50051")
 
-        with patch.dict("sys.modules", {"contextunity.brain": None}):
+        mock_cu_pb2 = MagicMock()
+        mock_grpc_stub = MagicMock()
+        with (
+            patch(
+                "contextunity.core.sdk.clients._base._load_protos",
+                return_value=(mock_cu_pb2, mock_grpc_stub),
+            ),
+            patch("grpc.aio.insecure_channel") as mock_channel,
+        ):
+            from contextunity.core.grpc_utils import _GRPC_OPTIONS
             from contextunity.core.sdk.clients.brain.base import BrainClientBase
 
-            with pytest.raises((ImportError, ModuleNotFoundError)):
-                BrainClientBase()
+            client = BrainClientBase(host="explicit-host:50051")
+            assert client.host == "explicit-host:50051"
+            mock_channel.assert_called_once_with(
+                "explicit-host:50051",
+                options=_GRPC_OPTIONS,
+            )

@@ -6,6 +6,8 @@ from typing import Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
+from contextunity.router.cortex.types import MessageDict
+
 
 def get_last_human_text(messages: Sequence[BaseMessage] | None) -> str:
     """Return the most recent human message text (best-effort)."""
@@ -25,7 +27,7 @@ def get_last_human_text(messages: Sequence[BaseMessage] | None) -> str:
 
 
 def format_conversation_history(
-    messages: Sequence[BaseMessage | dict] | None,
+    messages: Sequence[BaseMessage | MessageDict] | None,
     *,
     last_n: int = 10,
     max_content_len: int = 500,
@@ -61,7 +63,7 @@ def format_conversation_history(
     return "\n".join(parts)
 
 
-def _resolve_role(msg: BaseMessage | dict) -> str:
+def _resolve_role(msg: BaseMessage | MessageDict) -> str:
     """Determine User/Assistant role from a message object or dict."""
     if isinstance(msg, HumanMessage):
         return "User"
@@ -74,7 +76,7 @@ def _resolve_role(msg: BaseMessage | dict) -> str:
     return "User" if msg_type == "human" else "Assistant"
 
 
-def _resolve_content(msg: BaseMessage | dict) -> str:
+def _resolve_content(msg: BaseMessage | MessageDict) -> str:
     """Extract text content from a message object or dict."""
     if isinstance(msg, dict):
         raw = msg.get("content", "")

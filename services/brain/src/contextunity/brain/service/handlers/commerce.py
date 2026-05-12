@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import StorageError, grpc_error_handler, grpc_stream_error_handler
+from contextunity.core.exceptions import StorageError
+from contextunity.core.grpc_errors import grpc_error_handler, grpc_stream_error_handler
 
 from ...payloads import GetPendingPayload, SubmitVerificationPayload
 from ..helpers import (
@@ -19,7 +20,14 @@ from ..helpers import (
 logger = get_contextunit_logger(__name__)
 
 
+from typing import TYPE_CHECKING  # noqa: E402
+
+if TYPE_CHECKING:
+    from contextunity.brain.storage.contracts import KnowledgeStoreProtocol
+
+
 class CommerceHandlersMixin:
+    storage: "KnowledgeStoreProtocol"
     """Mixin for Commerce/Gardener operations on BrainService."""
 
     @grpc_stream_error_handler

@@ -41,4 +41,4 @@ All inter-service communication uses the **ContextUnit** protocol. Every RPC cal
 - **Task Engine:** Temporal.io
 - **LLM Providers:** OpenAI, Anthropic Claude, Google Vertex AI, Groq, Perplexity
 - **Package Management:** uv
-- **Configuration:** Pydantic BaseModel with `load_shared_config_from_env()`
+- **Configuration:** Pydantic BaseModel with `get_core_config()` singleton (env + YAML merge)

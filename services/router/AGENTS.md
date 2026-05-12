@@ -17,8 +17,9 @@ You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md):
 src/contextunity/router/
 ├── modules/
 │   ├── models/                    # LLM registry + providers
-│   │   ├── registry.py            # BUILTIN_LLMS (CRITICAL!)
-│   │   ├── types.py               # ModelRequest, error types
+│   │   ├── base.py                # BaseModel → BaseLLM hierarchy + retry loop
+│   │   ├── types.py               # ModelRequest, ModelType, error types
+│   │   ├── registry/              # ModelRegistry, FallbackModel (budget_usd)
 │   │   └── llm/                   # 12 providers: openai, anthropic, vertex, groq, perplexity, rlm, ...
 │   ├── retrieval/rag/             # RAG pipeline (3 modules)
 │   ├── providers/storage/         # BrainProvider
@@ -40,7 +41,7 @@ src/contextunity/router/
 │   │   │   ├── validation.py      # DAG validation, cycle detection
 │   │   │   ├── topology.py        # Edge auto-completion, tool ref parsing
 │   │   │   ├── node_factory.py    # Node compilation dispatch (type → executor)
-│   │   │   ├── state.py           # CustomGraphState TypedDict
+│   │   │   ├── state.py           # Condition routing, create_condition()
 │   │   │   ├── node_executors/    # Per-type node execution (llm, agent, platform, federated)
 │   │   │   └── platform_tools/    # 22 platform tool modules (one per capability)
 │   │   │       ├── __init__.py    # Registry init: register_all_platform_tools()
@@ -110,7 +111,17 @@ The Graph Compiler is the core engine for graph construction. All new graphs MUS
 3. Each node is dispatched via `PlatformToolRegistry` based on `tool_binding`
 4. Every node wrapped by `make_secure_node()` — token scope check + attenuation
 
-### Template structure
+### Node types
+```
+type: llm          # One direct model call, no tool loop
+type: agent        # Model call + tool-calling loop
+type: tool         # Deterministic tool execution
+type: embeddings   # Embeddings model call
+```
+
+Node types are validated at compile time via `Literal["llm", "embeddings", "agent", "tool"]`.
+
+### Template structure (v1alpha6)
 ```yaml
 name: template_name
 version: "1.0"
@@ -119,18 +130,28 @@ defaults:
 nodes:
   - name: my_node
     type: tool               # llm | agent | tool (platform via tool_binding)
-    tool_binding: router_* # registered in PlatformToolRegistry
+    tool_binding: router_*   # registered in PlatformToolRegistry
     config:
-      output_mode: direct    # direct = state passthrough
+      output_mode: direct    # executor-agnostic (NodeConfig)
+      tool_config:            # tool-specific (ToolBindingConfig)
+        top_k: 10
+        rerank: true
 edges:
-  - from: __start__
-    to: my_node
-  - from: my_node
-    to: __end__
+  - from_node: __start__
+    to_node: my_node
+  - from_node: my_node
+    to_node: __end__
 config:
   max_retries: 2
   timeout: 120
 ```
+
+### Node config architecture
+- **`NodeConfig`** — executor-agnostic keys (`output_mode`, `state_output_key`, `tool_choice`, `max_tool_calls`, `retry`)
+- **`ToolBindingConfig`** — tool-specific keys nested under `tool_config` (82 fields: `top_k`, `collection`, `search_depth`, etc.)
+- **`config_resolver.py`** — 3-level merge (node → graph → router defaults) with **deep merge for `tool_config`** — graph-wide tool defaults survive per-node overrides
+- **`platform.py`** — reads strictly from `node_config.get("tool_config", {})`. No flat fallback.
+- **`retry`** — per-node retry policy override (3rd tier: node_config → per-type → global)
 
 ### Platform Tool categories (29 registered bindings)
 | Category | Source | Bindings |
@@ -147,6 +168,8 @@ config:
 | Web | `web_search.py` | 1 (`router_web_search`) |
 
 ### Key files
+- **`compiler/types.py`** — `ToolBindingConfig`, `NodeConfig`, `NodeMeta`, `CompilerNodeSpec` (single source of truth for types)
+- **`compiler/config_resolver.py`** — `resolve_node_config()` with `_merge_layer()` for deep `tool_config` merge
 - **`compiler/builder.py`** — `build_from_template()`, `build_local_graph()`, override merging
 - **`compiler/template_loader.py`** — `TemplateDefinition`, `TemplateConfig` (frozen, extra=forbid), edge normalisation
 - **`compiler/platform_registry.py`** — `PlatformToolRegistry` singleton, `ToolRegistration` dataclass
@@ -246,6 +269,62 @@ nodes:
 
 Secret refs follow the same chain: `node.model_secret_ref` → `config.default_model_secret_ref` → `RouterConfig`.
 
+## Model Type Hierarchy
+
+```
+BaseModel (Identity: provider, model_name, model_key, _provider_info)
+├── BaseLLM (Text generation: generate(), stream(), retry loop)
+│   ├── OpenAILLM, AnthropicLLM, VertexLLM, GroqLLM, ...
+│   └── FallbackModel (orchestrator: budget_usd, candidate sequencing)
+└── BaseEmbeddings (Vector: embed_text(), embed_batch())
+```
+
+## Retry & Cost Governance
+
+### Three-tier retry hierarchy
+```yaml
+# In contextunity.project.yaml:
+policy:
+  models:
+    retry:                    # Tier 1: Global defaults
+      max_attempts: 2
+      backoff: exponential
+    llm:
+      retry:                  # Tier 2: Per-type override
+        retry_on: [rate_limit, timeout, network, response_format]
+        max_attempts: 3
+
+# Per-node (in graph nodes):
+nodes:
+  - name: planner
+    config:
+      retry:                  # Tier 3: Per-node override (highest priority)
+        max_attempts: 3
+        retry_on: [rate_limit, timeout, network, response_format]
+```
+
+### Error taxonomy
+| Error | Retryable | Fallbackable | Trigger |
+|-------|-----------|--------------|------|
+| `ConnectionError` / 5xx | ✅ | ✅ | `network` |
+| `ModelTimeoutError` | ✅ | ✅ | `timeout` |
+| `ModelRateLimitError` | ✅ | ✅ | `rate_limit` |
+| `ModelResponseFormatError` | ✅ (opt-in) | ✅ | `response_format` |
+| `ModelQuotaExhaustedError` | ❌ | ✅ | — |
+| `ModelBudgetExceededError` | ❌ | ❌ (hard stop) | — |
+
+### Per-node cost budget (`budget_usd`)
+Set `budget_usd` in `models` policy to cap total cost across all model candidates (primary + fallbacks + retries). When exceeded → `ModelBudgetExceededError` (hard stop, no fallback).
+
+```yaml
+policy:
+  models:
+    budget_usd: 0.50       # Hard cap per-node
+    llm:
+      default: openai/gpt-5-mini
+      fallback: [vertex/gemini-2.5-flash]
+```
+
 ### RLM (Recursive Language Models)
 RLM wraps any base LLM with a REPL environment for massive context (50k+ items). The `rlm/` prefix triggers the wrapper:
 - `rlm/gpt-5-mini` — GPT-5-mini with REPL recursion
@@ -286,9 +365,11 @@ nodes:
     tool_binding: router_rlm_process
     model: rlm/gpt-5-mini
     config:
-      rlm_environment: docker
-      max_iterations: 15
-      max_timeout: 300
+      output_mode: direct
+      tool_config:
+        rlm_environment: docker
+        max_iterations: 15
+        max_timeout: 300
 ```
 
 **In multi-graph manifest** (consumer project), attach toolkit classes and optional per-graph overrides — federated handlers come from templates + toolkits, not a graph-level map:
@@ -357,18 +438,21 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 ## Golden Paths
 
 ### Adding a New LLM Provider
-1. Create `modules/models/llm/newprovider.py` — implement `generate()` and `stream()`
-2. **CRITICAL**: Add to `BUILTIN_LLMS` in `modules/models/registry.py`
-3. Add config section in `core/config/sections/`
-4. Set `max_retries=0` in SDK — FallbackModel handles retries
-5. Add tests: `tests/unit/test_newprovider_llm.py`
+1. Create `modules/models/llm/newprovider.py` — subclass `BaseLLM`, implement `_generate()` and `_stream()`
+2. Call `super().__init__(provider="newprovider", model_name=name)` — auto-wires identity, cost estimation, ProviderInfo
+3. **CRITICAL**: Add to `BUILTIN_LLMS` in `modules/models/registry.py`
+4. Add config section in `core/config/sections/`
+5. Set `max_retries=0` in SDK — `BaseLLM.generate()` handles retries natively
+6. Convert SDK errors to typed exceptions (`ModelRateLimitError`, `ModelQuotaExhaustedError`)
+7. Add tests: `tests/unit/test_newprovider_llm.py`
 
 ### Adding a Graph Template
 1. Create YAML in `cortex/templates/my_template.yaml`
 2. Define nodes with `type: tool` + `tool_binding: router_*`, `type: tool` + `tool_binding: federated:*`, `type: agent`, or `type: llm`
-3. Define edges with `from`/`to` (compiler normalises to `from_node`/`to_node`)
-4. Add template name to `builtin_graphs` in `dispatcher.py`
-5. Tests: template loads via `load_template()`, graph compiles via `build_from_template()`
+3. Define edges with `from_node`/`to_node` (v1alpha6 format)
+4. Place tool-specific config under `tool_config:` in each node's `config:` block
+5. Add template name to `builtin_graphs` in `dispatcher.py`
+6. Tests: template loads via `load_template()`, graph compiles via `build_from_template()`
 
 ### Adding a Platform Tool
 1. Create executor: `async def _my_executor(state: dict[str, Any], config: MyConfig) -> dict[str, Any]`

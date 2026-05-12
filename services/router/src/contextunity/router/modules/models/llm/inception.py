@@ -11,11 +11,11 @@ from __future__ import annotations
 from typing import AsyncIterator
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.tokens import ContextToken
+from contextunity.core.exceptions import ConfigurationError
 
-from contextunity.router.core import Config
+from contextunity.router.core import RouterConfig
 
-from ..base import BaseModel
+from ..base import BaseLLM as BaseModel
 from ..registry import model_registry
 from ..types import (
     FinalTextEvent,
@@ -27,7 +27,8 @@ from ..types import (
     TextDeltaEvent,
     UsageStats,
 )
-from ._openai_compat import build_native_openai_messages
+from .openai_compat import build_native_openai_messages
+from .types import InceptionProviderConfig, parse_reasoning_effort
 
 logger = get_contextunit_logger(__name__)
 
@@ -45,37 +46,41 @@ class InceptionLLM(BaseModel):
     - Temperature range: 0.5 – 1.0 (default 0.75)
     """
 
-    def __init__(self, config: Config, *, model_name: str | None = None, **kwargs: object) -> None:
+    def __init__(
+        self, config: RouterConfig, *, model_name: str | None = None, **kwargs: object
+    ) -> None:
         try:
-            from langfuse.openai import AsyncOpenAI
-        except ImportError:
-            try:
-                from openai import AsyncOpenAI
-            except ImportError as e:
-                raise ImportError(
-                    "InceptionLLM requires `openai` package. Install with `pip install openai`."
-                ) from e
+            from openai import AsyncOpenAI
+        except ImportError as e:
+            raise ConfigurationError(
+                "InceptionLLM requires `openai` package. Install with `pip install openai`."
+            ) from e
 
         self._cfg = config
         self._model_name = (model_name or "").strip() or "mercury-2"
+        self._model_key = f"inception/{self._model_name}"
 
         # Support kwargs overrides (e.g. from ContextUnit metadata/payload)
         kw_api_key = kwargs.pop("api_key", None)
         kw_base_url = kwargs.pop("base_url", None)
+        kw_base_url_str = kw_base_url if isinstance(kw_base_url, str) else None
 
         self._base_url = (
-            kw_base_url or config.inception.base_url or "https://api.inceptionlabs.ai/v1"
+            kw_base_url_str or config.inception.base_url or "https://api.inceptionlabs.ai/v1"
         ).strip()
 
         # If project passed an API key via ContextUnit, use it instead of router env
-        final_api_key = kw_api_key or config.inception.api_key or None
+        final_api_key = (
+            kw_api_key if isinstance(kw_api_key, str) else (config.inception.api_key or None)
+        )
 
         self._client = AsyncOpenAI(
             api_key=final_api_key,
             base_url=self._base_url,
             max_retries=config.llm.max_retries,
-            **kwargs,
         )
+        if kwargs:
+            logger.debug("Ignoring unsupported InceptionLLM kwargs: %s", sorted(kwargs.keys()))
 
         self._capabilities = ModelCapabilities(
             supports_text=True, supports_image=False, supports_audio=False
@@ -85,32 +90,22 @@ class InceptionLLM(BaseModel):
     def capabilities(self) -> ModelCapabilities:
         return self._capabilities
 
-    async def generate(
-        self, request: ModelRequest, *, token: ContextToken | None = None
-    ) -> ModelResponse:
+    async def _generate(self, request: ModelRequest) -> ModelResponse:
         from ..types import ModelQuotaExhaustedError, ModelRateLimitError
 
-        _ = token
         messages = build_native_openai_messages(request)
 
-        kwargs = {
-            "model": self._model_name,
-            "messages": messages,
-            "timeout": request.timeout_sec,
-        }
+        pc = InceptionProviderConfig(**request.provider_config)
+        _temp = pc.temperature if pc.temperature is not None else None
+        _max_tok = pc.get_max_tokens() or None
 
-        if request.temperature is not None:
-            kwargs["temperature"] = request.temperature
-        if request.max_output_tokens is not None:
-            kwargs["max_tokens"] = request.max_output_tokens
-
-        # Pass reasoning_effort from config if set
-        reasoning_effort = self._cfg.inception.reasoning_effort
-        if reasoning_effort:
-            kwargs["reasoning_effort"] = reasoning_effort
-
-        if request.response_format == "json_object":
-            kwargs["response_format"] = {"type": "json_object"}
+        # Pass reasoning_effort from config only if valid for OpenAI-compatible API.
+        reasoning_effort = parse_reasoning_effort(self._cfg.inception.reasoning_effort)
+        _kwargs: dict[str, object] = {}
+        if pc.response_format == "json_object":
+            _kwargs["response_format"] = {"type": "json_object"}
+        if reasoning_effort is not None:
+            _kwargs["reasoning_effort"] = reasoning_effort
 
         provider_info = ProviderInfo(
             provider="inception",
@@ -119,16 +114,27 @@ class InceptionLLM(BaseModel):
         )
 
         try:
-            response = await self._client.chat.completions.create(**kwargs)
+            response = await self._client.chat.completions.create(
+                model=self._model_name,
+                messages=messages,
+                timeout=request.timeout_sec,
+                temperature=_temp,
+                max_tokens=_max_tok,
+                **_kwargs,
+            )
         except Exception as e:
-            error_str = str(e).lower()
-            if "insufficient_quota" in error_str or "billing" in error_str:
-                raise ModelQuotaExhaustedError(
-                    f"Inception API quota exhausted: {e}", provider_info=provider_info
-                ) from e
-            elif "rate_limit" in error_str or "too many requests" in error_str:
+            try:
+                from openai import AuthenticationError, RateLimitError
+            except ImportError:
+                raise e
+
+            if isinstance(e, RateLimitError):
                 raise ModelRateLimitError(
-                    f"Inception API rate limited: {e}", provider_info=provider_info
+                    "Inception API rate limit exceeded", provider_info=provider_info
+                ) from e
+            if isinstance(e, AuthenticationError):
+                raise ModelQuotaExhaustedError(
+                    "Inception API authentication failed", provider_info=provider_info
                 ) from e
             raise
 
@@ -149,41 +155,39 @@ class InceptionLLM(BaseModel):
             raw_provider=provider_info,
         )
 
-    async def stream(
-        self, request: ModelRequest, *, token: ContextToken | None = None
+    def _stream(
+        self,
+        request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-        _ = token
+
+        pc = InceptionProviderConfig(**request.provider_config)
         messages = build_native_openai_messages(request)
 
-        kwargs = {
-            "model": self._model_name,
-            "messages": messages,
-            "timeout": request.timeout_sec,
-            "stream": True,
-        }
+        _temp = pc.temperature if pc.temperature is not None else None
+        _max_tok = pc.get_max_tokens() or None
+        reasoning_effort = parse_reasoning_effort(self._cfg.inception.reasoning_effort)
 
-        if request.temperature is not None:
-            kwargs["temperature"] = request.temperature
-        if request.max_output_tokens is not None:
-            kwargs["max_tokens"] = request.max_output_tokens
-
-        reasoning_effort = self._cfg.inception.reasoning_effort
-        if reasoning_effort:
-            kwargs["reasoning_effort"] = reasoning_effort
-
-        full = ""
-        try:
-            stream = await self._client.chat.completions.create(**kwargs)
+        async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            full = ""
+            stream = await self._client.chat.completions.create(
+                model=self._model_name,
+                messages=messages,
+                timeout=request.timeout_sec,
+                stream=True,
+                temperature=_temp,
+                max_tokens=_max_tok,
+                reasoning_effort=reasoning_effort,
+            )
             async for chunk in stream:
                 if chunk.choices and len(chunk.choices) > 0:
                     delta = chunk.choices[0].delta.content
                     if delta:
                         full += delta
                         yield TextDeltaEvent(delta=delta)
-        except Exception:
-            raise
 
-        yield FinalTextEvent(text=full)
+            yield FinalTextEvent(text=full)
+
+        return _event_stream()
 
 
 __all__ = ["InceptionLLM"]

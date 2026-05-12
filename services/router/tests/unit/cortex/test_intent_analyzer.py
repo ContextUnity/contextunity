@@ -45,8 +45,10 @@ async def test_intent_analyzer_with_data_sources():
     assert "sales_sql" in prompt_used
 
     # Result must include selected_sources
-    assert "selected_sources" in result
-    assert result["selected_sources"] == ["wiki_vector"]
+    assert "dynamic" in result
+    dyn = result["dynamic"]
+    assert "selected_sources" in dyn
+    assert dyn["selected_sources"] == ["wiki_vector"]
 
 
 @pytest.mark.asyncio
@@ -66,5 +68,7 @@ async def test_intent_analyzer_no_sources():
     ):
         result = await detect_intent(state)
 
-    assert "selected_sources" in result
-    assert result["selected_sources"] == []
+    assert "dynamic" in result
+    dyn = result["dynamic"]
+    assert "selected_sources" in dyn
+    assert dyn["selected_sources"] == []

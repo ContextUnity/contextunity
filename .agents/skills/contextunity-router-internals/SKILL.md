@@ -32,8 +32,10 @@ services/router/src/contextunity.router/
 │
 ├── modules/
 │   ├── models/                    # LLM registry + providers
-│   │   ├── registry.py            # model_registry (MANDATORY)
-│   │   └── llm/                   # OpenAI, Anthropic, Vertex, Perplexity, Groq, RLM
+│   │   ├── base.py                # BaseModel → BaseLLM hierarchy + retry loop
+│   │   ├── types.py               # ModelRequest, ModelType, error types
+│   │   ├── registry/              # ModelRegistry, FallbackModel (budget_usd)
+│   │   └── llm/                   # 12 providers: openai, anthropic, vertex, groq, perplexity, rlm, ...
 │   ├── retrieval/rag/             # RAG pipeline (3 modules)
 │   ├── providers/storage/         # BrainProvider
 │   └── tools/                     # Tool registry
@@ -288,10 +290,16 @@ else:
     bind_kwargs = {"max_tokens": 2000, "temperature": 0.7}
 ```
 
-## Error Handling for Fallback
-Providers MUST convert SDK errors to proper types so fallback orchestrator handles them correctly:
+## Error Handling for Fallback & Retry
+Providers MUST convert SDK errors to proper types so fallback orchestrator and retry loop handle them correctly:
 ```python
-from ..types import ModelQuotaExhaustedError, ModelRateLimitError
+from ..types import (
+    ModelQuotaExhaustedError,    # → immediate fallback (no retry)
+    ModelRateLimitError,         # → retryable (rate_limit trigger)
+    ModelTimeoutError,           # → retryable (timeout trigger)
+    ModelResponseFormatError,    # → retryable if opt-in (response_format trigger)
+    ModelBudgetExceededError,    # → hard stop (no retry, no fallback)
+)
 
 try:
     response = await sdk.generate(...)
@@ -304,15 +312,30 @@ except SdkError as e:
     raise
 ```
 
+### Retry vs Fallback flow
+```
+FallbackModel.generate(request, budget_usd=0.50)
+  └── for each candidate:
+        ├── model.generate(request, retry_policy=...)
+        │     └── BaseLLM retry loop
+        │           attempt 1 → fail (retryable?) → backoff
+        │           attempt 2 → fail (retryable?) → backoff
+        │           attempt 3 → raise (retry exhausted)
+        ├── success → track cumulative cost → check budget_usd
+        ├── ModelBudgetExceededError → HARD STOP (no fallback)
+        ├── catch ModelError → next candidate
+        └── all exhausted → ModelExhaustedError
+```
+
 ## Agent Wrapper Contract
 - **Return type**: Node functions MUST return `dict` (partial state update).
 - **Async steps**: If calling an async step, you MUST `await` it. Returning a coroutine object will crash LangGraph synchronization.
 
 ## Golden Path: Adding a New LLM Provider
 1. **Create module**: `modules/models/llm/newprovider.py`
-   - Implement `BaseModel` with `generate()` and `stream()` methods
-   - Convert SDK errors to `ModelQuotaExhaustedError`/`ModelRateLimitError`
-   - Use `@model_registry.register_llm("newprovider", "*")` decorator
+   - Subclass `BaseLLM`, implement `_generate()` and `_stream()`
+   - Call `super().__init__(provider="newprovider", model_name=name)` — auto-wires identity, cost estimation, ProviderInfo
+   - Convert SDK errors to `ModelRateLimitError`/`ModelQuotaExhaustedError`
 2. **⚠️ CRITICAL: Add to BUILTIN_LLMS** in `modules/models/registry.py`:
    ```python
    BUILTIN_LLMS: dict[str, str] = {
@@ -321,7 +344,7 @@ except SdkError as e:
    ```
    **Without this, the provider won't be found at runtime!**
 3. **Add config**: Create settings in `core/config/sections/`
-4. **Disable SDK retries**: Set `max_retries=0` in SDK — FallbackModel handles it natively.
+4. **Disable SDK retries**: Set `max_retries=0` in SDK — `BaseLLM.generate()` handles retries natively.
 5. **Add tests**: `tests/unit/test_newprovider_llm.py`
 
 ## LLM JSON Parsing Constraint

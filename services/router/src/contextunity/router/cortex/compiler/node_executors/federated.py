@@ -7,7 +7,6 @@ via the BiDi stream_executor_manager. Output is tagged as untrusted.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import (
@@ -16,8 +15,14 @@ from contextunity.core.exceptions import (
     PlatformServiceError,
 )
 from contextunity.core.manifest.helpers import parse_tool_ref
+from langchain_core.runnables import RunnableConfig
 
 from contextunity.router.cortex.compiler.node_executors.telemetry import with_tool_telemetry
+from contextunity.router.cortex.compiler.state_routing import read_state_input
+from contextunity.router.cortex.compiler.types import NodeMeta
+
+from ...compiler.types import CompilerNodeSpec, ProjectManifest
+from ...types import GraphState, NodeFunc, StateUpdate
 
 logger = get_contextunit_logger(__name__)
 
@@ -56,7 +61,7 @@ def _get_stream_executor_manager():
     return get_stream_executor_manager()
 
 
-def make_federated_node(node_spec: dict, config: dict):
+def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> NodeFunc:
     """Create a real LangGraph node for federated tool execution (BiDi).
 
     Executes a tool in the consumer project's process via BiDi gRPC stream.
@@ -82,10 +87,11 @@ def make_federated_node(node_spec: dict, config: dict):
             ),
             node_name=node_name,
         )
+
     tool_name = node_spec.get("tool_name", parsed_tool_name)
     tool_kind = node_spec.get("tool_kind", "federated")
     node_config = node_spec.get("config", {})
-    node_meta = node_spec.get("meta", {}) if isinstance(node_spec.get("meta"), dict) else {}
+    node_meta: NodeMeta = node_spec.get("meta") or {}
     if isinstance(tool_name, str) and tool_name.startswith("federated:"):
         tool_name = tool_name[len("federated:") :]
     elif isinstance(tool_name, str) and tool_name.startswith("platform:"):
@@ -97,7 +103,7 @@ def make_federated_node(node_spec: dict, config: dict):
     state_input_fields = node_config.get("state_input_fields")
     state_output_key = node_config.get("state_output_key", "final_output")
 
-    async def federated_executor(state: dict[str, Any]) -> dict[str, Any]:
+    async def federated_executor(state: GraphState, config: RunnableConfig) -> StateUpdate:
         logger.debug(
             "Executing Federated Node: %s -> %s (timeout: %ds)",
             node_name,
@@ -107,13 +113,9 @@ def make_federated_node(node_spec: dict, config: dict):
 
         manager = _get_stream_executor_manager()
 
-        # Resolve project_id from ContextToken (SPOT: Token is Single Point of Truth)
-        from contextunity.router.core.context import get_current_access_token
-
-        project_id = "default"
-        ctx_token = get_current_access_token()
-        if ctx_token and ctx_token.allowed_tenants:
-            project_id = ctx_token.allowed_tenants[0]
+        # Token is always injected into state by secure_node — guaranteed non-None.
+        ctx_token = state["__token__"]
+        project_id = ctx_token.allowed_tenants[0] if ctx_token.allowed_tenants else "default"
 
         # ── Build tool args from state ──
         # Two modes:
@@ -122,14 +124,14 @@ def make_federated_node(node_spec: dict, config: dict):
         if state_input_fields:
             final_args = {}
             for field in state_input_fields:
-                val = state.get(field)
+                val = read_state_input(state, field)
                 if val is not None:
                     final_args[field] = val
             logger.debug(
                 "Federated %s: built args from state fields %s", node_name, list(final_args.keys())
             )
         else:
-            input_data = state.get(state_input_key, {})
+            input_data = read_state_input(state, state_input_key, default={})
             if isinstance(input_data, dict):
                 final_args = input_data
             else:
@@ -138,9 +140,10 @@ def make_federated_node(node_spec: dict, config: dict):
         # Skip execution if upstream set an error
         # Check both state-level error (TypedDict) and error inside the input dict
         # (from output_format=json failure: final_output = {"error": "..."})
-        upstream_error = state.get("error")
+        upstream_error = read_state_input(state, "error")
         if not upstream_error and isinstance(final_args, dict):
-            upstream_error = final_args.get("error")
+            args_dict: dict[str, object] = {str(k): v for k, v in final_args.items()}
+            upstream_error = args_dict.get("error")
         if upstream_error:
             logger.info(
                 "Federated %s: skipping — upstream error: %s",
@@ -159,6 +162,7 @@ def make_federated_node(node_spec: dict, config: dict):
         async def _execute():
             # Retry loop for connection-level errors.
             last_conn_error = ""
+            res: object = None
             for attempt in range(_CONN_RETRY_ATTEMPTS):
                 conn_error = ""
                 try:
@@ -212,6 +216,7 @@ def make_federated_node(node_spec: dict, config: dict):
                 node_meta=node_meta,
                 state=state,
                 execute_fn=_execute,
+                tool_args=final_args,
             )
         except asyncio.TimeoutError as e:
             raise FederatedToolTimeout(
@@ -225,7 +230,7 @@ def make_federated_node(node_spec: dict, config: dict):
             ) from e
 
         # M2.6: Tag output as untrusted — federated source cannot be trusted
-        tagged_result = {
+        tagged_result: dict[str, object] = {
             "__untrusted__": True,
             "__source__": tool_binding,
         }

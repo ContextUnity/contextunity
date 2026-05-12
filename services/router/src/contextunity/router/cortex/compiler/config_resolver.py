@@ -10,16 +10,39 @@ the need for verbose per-node definitions in manifests.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TypeGuard
+
+from contextunity.router.cortex.compiler.types import (
+    CompilerNodeSpec,
+    NodeConfig,
+    ProjectManifest,
+)
 
 logger = logging.getLogger(__name__)
 
 
+def _is_node_config(val: object) -> TypeGuard[NodeConfig]:
+    return isinstance(val, dict)
+
+
+def _merge_layer(base: NodeConfig, layer: NodeConfig) -> None:
+    """Merge a config layer into *base*, deep-merging ``tool_config``."""
+    tool_cfg = layer.get("tool_config")
+    base_tool_cfg = base.get("tool_config")
+
+    # Shallow-merge all keys first
+    base.update(layer)
+
+    # Deep-merge tool_config if both layers had it
+    if isinstance(tool_cfg, dict) and isinstance(base_tool_cfg, dict):
+        base["tool_config"] = {**base_tool_cfg, **tool_cfg}
+
+
 def resolve_node_config(
-    node_spec: dict[str, Any],
-    graph_config: dict[str, Any],
-    router_defaults: dict[str, Any],
-) -> dict[str, Any]:
+    node_spec: CompilerNodeSpec,
+    graph_config: ProjectManifest,
+    router_defaults: NodeConfig,
+) -> NodeConfig:
     """Merge config from 3 levels: per-node → graph-wide → Router defaults.
 
     Priority (highest first):
@@ -27,27 +50,30 @@ def resolve_node_config(
         2. graph_config["config"] — graph-wide defaults
         3. router_defaults — Router-level defaults from RouterConfig
 
+    ``tool_config`` dicts are deep-merged across layers so that
+    graph-wide tool defaults survive per-node overrides.
+
     Returns:
         Merged config dict. Per-node keys take absolute priority.
     """
-    base = dict(router_defaults)
+    base: NodeConfig = {**router_defaults}
 
     # Layer 2: graph-wide config overrides router defaults.
-    # v1alpha5 passes graph config directly (no nested compatibility wrapper).
-    graph_level = graph_config or {}
-    base.update(graph_level)
+    if _is_node_config(graph_config):
+        _merge_layer(base, graph_config)
 
     # Layer 1: per-node config overrides everything
-    node_level = node_spec.get("config", {}) or {}
-    base.update(node_level)
+    node_level = node_spec.get("config")
+    if _is_node_config(node_level):
+        _merge_layer(base, node_level)
 
     return base
 
 
 def resolve_model(
-    node_spec: dict[str, Any],
-    graph_config: dict[str, Any],
-    router_defaults: dict[str, Any],
+    node_spec: CompilerNodeSpec,
+    graph_config: ProjectManifest,
+    router_defaults: NodeConfig,
 ) -> str:
     """Resolve model with fallback chain.
 
@@ -77,9 +103,9 @@ def resolve_model(
 
 
 def resolve_model_secret_ref(
-    node_spec: dict[str, Any],
-    graph_config: dict[str, Any],
-    router_defaults: dict[str, Any],
+    node_spec: CompilerNodeSpec,
+    graph_config: ProjectManifest,
+    router_defaults: NodeConfig,
 ) -> str | None:
     """Resolve model secret reference with fallback chain.
 
@@ -105,24 +131,24 @@ def resolve_model_secret_ref(
     return None
 
 
-def get_router_defaults() -> dict[str, Any]:
-    """Extract Router-level defaults from RouterConfig.
+def get_router_defaults() -> NodeConfig:
+    """Extract Router-level defaults from RouterSection.
 
     Returns a flat dict of default config values that serve as the
     lowest-priority fallback in the 3-level hierarchy.
     """
-    defaults: dict[str, Any] = {}
+    defaults: NodeConfig = {}
     try:
-        from contextunity.router.core.config.models import RouterConfig
+        from contextunity.router.core.config.models import RouterSection
 
-        config = RouterConfig()
+        config = RouterSection()
         # Extract known default fields if they exist on the config
         for attr in ("default_model", "default_model_secret_ref"):
             val = getattr(config, attr, None)
             if val:
                 defaults[attr] = val
     except (ImportError, AttributeError):
-        logger.debug("RouterConfig not available — using empty defaults")
+        logger.debug("RouterSection not available — using empty defaults")
 
     return defaults
 

@@ -8,7 +8,7 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 from contextunity.brain.core.types import StructData
 
 from .analyzer import BookAnalyzer
@@ -21,7 +21,7 @@ logger = get_contextunit_logger(__name__)
 class BookTransformer:
     """Main book transformer that orchestrates all book processing."""
 
-    def __init__(self, core_cfg: Config) -> None:
+    def __init__(self, core_cfg: BrainConfig) -> None:
         self.core_cfg = core_cfg
         self.extractor = PDFExtractor()
         self.normalizer = ContentNormalizer()
@@ -126,6 +126,8 @@ class BookTransformer:
         # Simple implementation - can be enhanced
         if isinstance(taxonomy, dict):
             categories = taxonomy.get("categories", [])
+            if not isinstance(categories, list):
+                return []
             content_lower = content.lower()
 
             matched = []

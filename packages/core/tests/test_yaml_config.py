@@ -113,16 +113,18 @@ _LOADER = "contextunity.core.config.loader"
 class TestReadServiceFile:
     """Test config file discovery chain (YAML + TOML).
 
-    Resolution order: env file > env dir > .contextunity/ > ~/.contextunity/ > /etc/contextunity/
-    Files are always named {service}.yml or {service}.toml.
+    Resolution order:
+      1. CU_{SERVICE}_CONFIG_FILE env   (explicit file)
+      2. CU_CONFIG_DIR/{service}.yml    (explicit dir, overrides fallback)
+      3. fallback_dirs/{service}.yml    (default: [CWD])
+      4. /etc/contextunity/{service}.yml (system / Ansible)
     """
 
     def test_returns_empty_when_no_file(self) -> None:
         with patch(f"{_LOADER}._SYSTEM_CONFIG_DIR", Path("/nonexistent")):
             with patch.dict(os.environ, {}, clear=True):
                 with patch(f"{_LOADER}.Path.cwd", return_value=Path("/nonexistent")):
-                    with patch(f"{_LOADER}.Path.home", return_value=Path("/nonexistent")):
-                        assert _read_service_file("demo") == {}
+                    assert _read_service_file("demo") == {}
 
     def test_reads_system_yaml(self, yaml_file: Path) -> None:
         """System dir (/etc/contextunity/) picks up {service}.yml."""
@@ -130,8 +132,7 @@ class TestReadServiceFile:
         with patch(f"{_LOADER}._SYSTEM_CONFIG_DIR", system_dir):
             with patch.dict(os.environ, {}, clear=True):
                 with patch(f"{_LOADER}.Path.cwd", return_value=Path("/nonexistent")):
-                    with patch(f"{_LOADER}.Path.home", return_value=Path("/nonexistent")):
-                        result = _read_service_file("demo")
+                    result = _read_service_file("demo")
         assert result["log_level"] == "DEBUG"
         assert result["demo_port"] == 7070
 
@@ -140,8 +141,7 @@ class TestReadServiceFile:
         with patch(f"{_LOADER}._SYSTEM_CONFIG_DIR", system_dir):
             with patch.dict(os.environ, {}, clear=True):
                 with patch(f"{_LOADER}.Path.cwd", return_value=Path("/nonexistent")):
-                    with patch(f"{_LOADER}.Path.home", return_value=Path("/nonexistent")):
-                        result = _read_service_file("demo")
+                    result = _read_service_file("demo")
         assert result["demo_port"] == 8080
         assert result["demo_name"] == "from-toml"
 
@@ -151,8 +151,7 @@ class TestReadServiceFile:
         with patch(f"{_LOADER}._SYSTEM_CONFIG_DIR", system_dir):
             with patch.dict(os.environ, {}, clear=True):
                 with patch(f"{_LOADER}.Path.cwd", return_value=Path("/nonexistent")):
-                    with patch(f"{_LOADER}.Path.home", return_value=Path("/nonexistent")):
-                        result = _read_service_file("demo")
+                    result = _read_service_file("demo")
         assert result["demo_port"] == 7070  # from YAML, not 8080 from TOML
 
     def test_env_file_override(self, yaml_file: Path) -> None:
@@ -162,64 +161,71 @@ class TestReadServiceFile:
                 result = _read_service_file("demo")
         assert result["demo_name"] == "from-yaml"
 
-    def test_env_dir_override(self, yaml_dir: Path) -> None:
-        """CONTEXTUNITY_CONFIG_DIR points to a directory containing {service}.yml."""
-        # yaml_dir already has demo.yml from the yaml_file fixture
+    def test_cu_config_dir_override(self, yaml_dir: Path) -> None:
+        """CU_CONFIG_DIR points to a directory containing {service}.yml."""
         cfg = yaml_dir / "demo.yml"
         cfg.write_text("demo_port: 3333\n", encoding="utf-8")
 
         with patch(f"{_LOADER}._SYSTEM_CONFIG_DIR", Path("/nonexistent")):
-            env = {"CONTEXTUNITY_CONFIG_DIR": str(yaml_dir)}
+            env = {"CU_CONFIG_DIR": str(yaml_dir)}
             with patch.dict(os.environ, env, clear=True):
                 with patch(f"{_LOADER}.Path.cwd", return_value=Path("/nonexistent")):
-                    with patch(f"{_LOADER}.Path.home", return_value=Path("/nonexistent")):
-                        result = _read_service_file("demo")
+                    result = _read_service_file("demo")
         assert result["demo_port"] == 3333
 
-    def test_project_local_dir(self, yaml_dir: Path) -> None:
-        """Project-local .contextunity/{service}.yml is found."""
-        cu_dir = yaml_dir / ".contextunity"
-        cu_dir.mkdir()
-        (cu_dir / "demo.yml").write_text("demo_debug: true\n", encoding="utf-8")
+    def test_cwd_is_default_search_dir(self, yaml_dir: Path) -> None:
+        """Services find {service}.yml directly in CWD (no .contextunity/ subdir)."""
+        (yaml_dir / "demo.yml").write_text("demo_debug: true\n", encoding="utf-8")
 
         with patch(f"{_LOADER}._SYSTEM_CONFIG_DIR", Path("/nonexistent")):
             with patch.dict(os.environ, {}, clear=True):
                 with patch(f"{_LOADER}.Path.cwd", return_value=yaml_dir):
-                    with patch(f"{_LOADER}.Path.home", return_value=Path("/nonexistent")):
-                        result = _read_service_file("demo")
+                    result = _read_service_file("demo")
         assert result["demo_debug"] is True
 
-    def test_project_local_toml(self, yaml_dir: Path) -> None:
-        """Project-local .contextunity/{service}.toml is found."""
-        cu_dir = yaml_dir / ".contextunity"
-        cu_dir.mkdir()
-        (cu_dir / "demo.toml").write_text('demo_name = "from-project-toml"\n', encoding="utf-8")
-
-        with patch(f"{_LOADER}._SYSTEM_CONFIG_DIR", Path("/nonexistent")):
-            with patch.dict(os.environ, {}, clear=True):
-                with patch(f"{_LOADER}.Path.cwd", return_value=yaml_dir):
-                    with patch(f"{_LOADER}.Path.home", return_value=Path("/nonexistent")):
-                        result = _read_service_file("demo")
-        assert result["demo_name"] == "from-project-toml"
-
-    def test_project_local_beats_system(self, yaml_dir: Path, tmp_path: Path) -> None:
-        """Project-local config takes priority over system /etc/."""
-        # system dir has demo.yml with port 7070
+    def test_cwd_beats_system(self, yaml_dir: Path, tmp_path: Path) -> None:
+        """CWD config takes priority over system /etc/."""
         system_dir = tmp_path / "system"
         system_dir.mkdir()
         (system_dir / "demo.yml").write_text("demo_port: 7070\n", encoding="utf-8")
 
-        # project-local has demo.yml with port 9999
-        cu_dir = yaml_dir / ".contextunity"
-        cu_dir.mkdir()
-        (cu_dir / "demo.yml").write_text("demo_port: 9999\n", encoding="utf-8")
+        # CWD has demo.yml with different port
+        (yaml_dir / "demo.yml").write_text("demo_port: 9999\n", encoding="utf-8")
 
         with patch(f"{_LOADER}._SYSTEM_CONFIG_DIR", system_dir):
             with patch.dict(os.environ, {}, clear=True):
                 with patch(f"{_LOADER}.Path.cwd", return_value=yaml_dir):
-                    with patch(f"{_LOADER}.Path.home", return_value=Path("/nonexistent")):
-                        result = _read_service_file("demo")
-        assert result["demo_port"] == 9999  # project-local wins
+                    result = _read_service_file("demo")
+        assert result["demo_port"] == 9999  # CWD wins
+
+    def test_fallback_dirs_used_when_no_cu_config_dir(self, yaml_dir: Path) -> None:
+        """CLI passes custom fallback_dirs (e.g. CWD/.contextunity, ~/.contextunity)."""
+        cu_dir = yaml_dir / ".contextunity"
+        cu_dir.mkdir()
+        (cu_dir / "contextunity.yml").write_text("demo_port: 4444\n", encoding="utf-8")
+
+        with patch(f"{_LOADER}._SYSTEM_CONFIG_DIR", Path("/nonexistent")):
+            with patch.dict(os.environ, {}, clear=True):
+                result = _read_service_file("contextunity", fallback_dirs=[cu_dir])
+        assert result["demo_port"] == 4444
+
+    def test_cu_config_dir_overrides_fallback_dirs(self, yaml_dir: Path, tmp_path: Path) -> None:
+        """CU_CONFIG_DIR takes priority over fallback_dirs."""
+        # fallback dir has config
+        fallback = tmp_path / "fallback"
+        fallback.mkdir()
+        (fallback / "demo.yml").write_text("demo_port: 1111\n", encoding="utf-8")
+
+        # CU_CONFIG_DIR has config with different value
+        override = tmp_path / "override"
+        override.mkdir()
+        (override / "demo.yml").write_text("demo_port: 2222\n", encoding="utf-8")
+
+        with patch(f"{_LOADER}._SYSTEM_CONFIG_DIR", Path("/nonexistent")):
+            env = {"CU_CONFIG_DIR": str(override)}
+            with patch.dict(os.environ, env, clear=True):
+                result = _read_service_file("demo", fallback_dirs=[fallback])
+        assert result["demo_port"] == 2222  # CU_CONFIG_DIR wins
 
 
 # ── _load_config_file ────────────────────────────────────────────────

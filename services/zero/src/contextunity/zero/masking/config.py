@@ -28,7 +28,7 @@ class EntityRule(BaseModel):
     prefix: str = Field(max_length=5, pattern=r"^[A-Z]{2,5}$")
     pattern: str | None = None  # regex for text detection
 
-    def compiled_pattern(self) -> re.Pattern | None:
+    def compiled_pattern(self) -> re.Pattern[str] | None:
         """Return compiled regex if pattern is set."""
         if self.pattern:
             return re.compile(self.pattern, re.UNICODE)

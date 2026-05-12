@@ -20,10 +20,14 @@ logger = get_contextunit_logger(__name__)
 
 def _default_taxonomy_path() -> Path | None:
     try:
-        from contextunity.router.modules.ingestion.rag import get_assets_paths, load_config
+        import importlib
 
-        cfg = load_config()
-        paths = get_assets_paths(cfg)
+        try:
+            rag = importlib.import_module("contextunity.brain.ingestion.rag")
+        except ImportError:
+            rag = importlib.import_module("contextunity.router.modules.ingestion.rag")
+        cfg = rag.load_config()
+        paths = rag.get_assets_paths(cfg)
         p = paths.get("taxonomy")
         return p if isinstance(p, Path) else None
     except Exception:
@@ -60,7 +64,7 @@ def get_taxonomy_top_level_categories(*, taxonomy_path: str | None = None, limit
     if not isinstance(cats, dict) or not cats:
         return ""
 
-    names = list(cats.keys())
+    names: list[str] = [str(k) for k in cats.keys()]
     # Keep stable order but cap size
     names = names[: max(0, int(limit))]
     pretty = [n.replace("_", " ").title() for n in names]

@@ -32,7 +32,7 @@ async def test_brain_client_metadata_non_empty(test_token: ContextToken, test_tr
     from contextunity.core import BrainClient
 
     brain_url = os.getenv("CU_BRAIN_GRPC_URL", "localhost:50051")
-    client = BrainClient(host=brain_url, mode="grpc", token=test_token)
+    client = BrainClient(host=brain_url, token=test_token)
     metadata = client._get_metadata()
     assert len(metadata) > 0
     assert any(k == "authorization" for k, _ in metadata)

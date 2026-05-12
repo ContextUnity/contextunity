@@ -15,7 +15,7 @@ from contextunity.core import (
     worker_pb2_grpc,
 )
 from contextunity.core.exceptions import SecurityError
-from contextunity.core.exceptions import grpc_error_handler as core_unary_handler
+from contextunity.core.grpc_errors import grpc_error_handler as core_unary_handler
 
 from .config import get_config
 
@@ -159,18 +159,24 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
     2. Handler-level — tenant binding and resource-level checks
     """
 
-    def __init__(self, temporal_host: str | None = None, brain_endpoint: str | None = None):
+    def __init__(
+        self, temporal_host: str | None = None, brain_endpoint: str | None = None, engine_override: Any = None
+    ):
         """Initialize WorkerService.
 
         Args:
             temporal_host: Temporal server host (default: localhost:7233)
             brain_endpoint: Brain gRPC endpoint override. When omitted, uses
                 the resolved Worker configuration value.
+            engine_override: Optional explicit engine instance (used for Local Supervisor)
         """
         cfg = get_config()
         self.brain_endpoint = brain_endpoint or cfg.brain_endpoint
 
-        if cfg.worker_engine == "huey":
+        if engine_override is not None:
+            self.engine = engine_override
+            logger.info("Worker is using an injected engine override (Local Supervisor)")
+        elif cfg.worker_engine == "huey":
             from .engines.huey_engine import HueyEngine
 
             self.engine = HueyEngine()

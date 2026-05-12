@@ -321,6 +321,7 @@ class TestPKIEndToEnd:
 
         # Sign with old key
         old_private = db.get_private_key("rot-project")
+        assert old_private is not None
         payload = base64.b64encode(b'{"token_id":"old"}').decode()
         sig = base64.b64encode(old_private.sign(payload.encode())).decode()
         old_token = f"{record.kid}.{payload}.{sig}"
@@ -334,6 +335,7 @@ class TestPKIEndToEnd:
 
         # New key should work
         new_private = db.get_private_key("rot-project")
+        assert new_private is not None
         new_payload = base64.b64encode(b'{"token_id":"new"}').decode()
         new_sig = base64.b64encode(new_private.sign(new_payload.encode())).decode()
         new_token = f"{new_record.kid}.{new_payload}.{new_sig}"

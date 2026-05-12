@@ -135,7 +135,7 @@ class TestBuildPromptMap:
 
 # helpers.py does `_bootstrap_api.register_and_start(...)` where _bootstrap_api
 # is imported from `.api`. We patch the function on that module object.
-_PATCH_TARGET = "contextunity.core.sdk.bootstrap.helpers._bootstrap_api.register_and_start"
+_PATCH_TARGET = "contextunity.core.sdk.bootstrap.helpers.register_and_start"
 
 
 # ── bootstrap_standalone ──

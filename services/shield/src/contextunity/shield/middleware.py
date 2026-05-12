@@ -20,9 +20,9 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from contextunity.shield.firewall.rag import RAGCheckResult
 from contextunity.shield.firewall.shield import Shield, ShieldResult
 
 logger = get_contextunit_logger(__name__)
@@ -57,7 +57,7 @@ class MiddlewareResult:
 
     allowed: bool = True
     shield_result: ShieldResult | None = None
-    rag_flagged: list[Any] = field(default_factory=list)
+    rag_flagged: list[RAGCheckResult] = field(default_factory=list)
     pii_detected: bool = False
     processing_ms: float = 0.0
     reason: str = ""
@@ -112,7 +112,7 @@ class ShieldMiddleware:
         user_input: str,
         *,
         context: str = "",
-        rag_chunks: list[dict] | None = None,
+        rag_chunks: list[dict[str, object]] | None = None,
         request_id: str = "",
         tenant: str = "",
     ) -> MiddlewareResult:

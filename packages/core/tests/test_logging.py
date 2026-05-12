@@ -116,6 +116,16 @@ class TestSafeLogValue:
 class TestSetupLogging:
     """Tests for setup_logging function."""
 
+    @pytest.fixture(autouse=True)
+    def _restore_log_level(self):
+        """Restore root logger state after each test to prevent contamination."""
+        root = logging.getLogger()
+        original_level = root.level
+        original_handlers = root.handlers[:]
+        yield
+        root.setLevel(original_level)
+        root.handlers = original_handlers
+
     def test_setup_with_config(self) -> None:
         """Test logging setup with SharedConfig."""
         config = SharedConfig(log_level=LogLevel.DEBUG)
@@ -128,15 +138,17 @@ class TestSetupLogging:
         """Test logging setup loading from environment."""
         import os
 
+        from contextunity.core.config import reset_core_config
+
         os.environ["LOG_LEVEL"] = "WARNING"
-
-        setup_logging(json_format=False)
-
-        root_logger = logging.getLogger()
-        assert root_logger.level == logging.WARNING
-
-        # Cleanup
-        os.environ.pop("LOG_LEVEL", None)
+        reset_core_config()
+        try:
+            setup_logging(json_format=False)
+            root_logger = logging.getLogger()
+            assert root_logger.level == logging.WARNING
+        finally:
+            os.environ.pop("LOG_LEVEL", None)
+            reset_core_config()
 
     def test_json_format(self, capsys: pytest.CaptureFixture) -> None:
         """Test JSON format output."""

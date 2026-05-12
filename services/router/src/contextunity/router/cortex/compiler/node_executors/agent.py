@@ -7,13 +7,14 @@ binding remain enforced by the existing tool security layer.
 
 from __future__ import annotations
 
-from typing import Any
-
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, LLMExecutionError
 from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_ref
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables.config import RunnableConfig
+
+from ...compiler.types import CompilerNodeSpec, ProjectManifest
+from ...types import GraphState, NodeFunc, StateUpdate
 
 logger = get_contextunit_logger(__name__)
 
@@ -30,7 +31,7 @@ def _message_from_item(item: object) -> BaseMessage:
     return HumanMessage(content=str(item))
 
 
-def _messages_from_state(state: dict[str, Any], input_key: str) -> list[BaseMessage]:
+def _messages_from_state(state: GraphState, input_key: str) -> list[BaseMessage]:
     raw_messages = state.get(input_key, [])
     if isinstance(raw_messages, list):
         return [_message_from_item(item) for item in raw_messages]
@@ -40,7 +41,7 @@ def _messages_from_state(state: dict[str, Any], input_key: str) -> list[BaseMess
 
 
 def _resolve_allowed_tool_names(
-    node_spec: dict[str, Any], graph_config: dict[str, Any]
+    node_spec: CompilerNodeSpec, graph_config: ProjectManifest
 ) -> list[str]:
     resolved_federated = graph_config.get("federated_tool_map", {})
     if not isinstance(resolved_federated, dict):
@@ -64,7 +65,7 @@ def _resolve_allowed_tool_names(
     return names
 
 
-def make_agent_node(node_spec: dict[str, Any], manifest_config: dict[str, Any]):
+def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest) -> NodeFunc:
     """Create an LLM agent node with explicit tool-calling support."""
     node_name = node_spec.get("name", "unnamed_agent")
     model_name = node_spec.get("model", "")
@@ -83,7 +84,7 @@ def make_agent_node(node_spec: dict[str, Any], manifest_config: dict[str, Any]):
             node_name=node_name,
         )
 
-    async def agent_executor(state: dict[str, Any], config: RunnableConfig) -> dict[str, Any]:
+    async def agent_executor(state: GraphState, config: RunnableConfig) -> StateUpdate:
         from contextunity.router.modules.models import model_registry
         from contextunity.router.modules.tools import discover_all_tools
 
@@ -112,6 +113,15 @@ def make_agent_node(node_spec: dict[str, Any], manifest_config: dict[str, Any]):
             system_prompt = inner_config.get(f"{node_name}_prompt")
         if system_prompt:
             messages = [SystemMessage(content=system_prompt), *messages]
+
+        from langchain_core.language_models.chat_models import BaseChatModel
+
+        if not isinstance(llm, BaseChatModel):
+            raise LLMExecutionError(
+                message=f"Agent node '{node_name}' requires a LangChain BaseChatModel, got {type(llm).__name__}",
+                node_name=node_name,
+                model=model_name,
+            )
 
         bind_kwargs = {"tool_choice": tool_choice} if tool_choice is not None else {}
         llm_with_tools = llm.bind_tools(selected_tools, **bind_kwargs)

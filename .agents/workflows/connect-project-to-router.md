@@ -4,7 +4,7 @@ description: How to connect a new or existing project to ContextRouter (Consumer
 
 # Connect Project to ContextRouter
 
-This workflow describes how to connect a Python project to **ContextRouter**, the central orchestration engine of ContextUnity. Based on the `contextunity/v1alpha5` manifest-driven architecture.
+This workflow describes how to connect a Python project to **ContextRouter**, the central orchestration engine of ContextUnity. Based on the `contextunity/v1alpha6` manifest-driven architecture.
 
 ## Modes of Integration
 
@@ -59,7 +59,7 @@ MY_PLANNER_KEY=sk-...
 
 Provider Mode requires a manifest. Create `contextunity.project.yaml` in your project root.
 
-> **Manifest schema version: `contextunity/v1alpha5`.**
+> **Manifest schema version: `contextunity/v1alpha6`.**
 
 `router.graph` is a **map** of `<graph_id>` → `RouterGraph` definition. Each graph must define **exactly one** source:
 - **inline** — explicit `nodes` + `edges`
@@ -67,7 +67,7 @@ Provider Mode requires a manifest. Create `contextunity.project.yaml` in your pr
 - **builtin** — platform-owned graph (e.g. `dispatcher`)
 
 ```yaml
-apiVersion: "contextunity/v1alpha5"
+apiVersion: "contextunity/v1alpha6"
 kind: "ContextUnityProject"
 
 project:
@@ -100,8 +100,9 @@ router:
           to: "tool_execution"
 
   policy:
-    ai_model_policy:
-      default_ai_model: "openai/gpt-5-mini"
+    models:
+      llm:
+        default: "openai/gpt-5-mini"
     langfuse:
       tracing_enabled: false
 ```
@@ -147,7 +148,7 @@ Node types:
 - `llm` — one direct model call, no tool-calling loop
 - `agent` — model call with an explicit `tools` or `toolkits` allowlist
 - `tool` — deterministic execution of one `tool_binding`
-- `platform` — internal ContextUnity platform tool
+- `embeddings` — embeddings model call
 
 ## 4. Initialization (Bootstrap)
 
@@ -318,11 +319,14 @@ MY_PLANNER_KEY=sk-...
 ```
 
 ## Review Checklist for Success
-- [ ] Manifest uses `apiVersion: "contextunity/v1alpha5"` (NOT `v1alpha4`)
+- [ ] Manifest uses `apiVersion: "contextunity/v1alpha6"` (NOT `v1alpha4`)
 - [ ] `router.graph` is a **map** (e.g., `graph: { my-project: { ... } }`)
 - [ ] Each graph has exactly one source: inline `nodes`+`edges`, `template`, or `builtin`
-- [ ] `router.policy.ai_model_policy` is present with `default_ai_model`
+- [ ] `router.policy.models` is present with `llm.default` (NOT legacy `ai_model_policy`)
+- [ ] Optional: `policy.models.budget_usd` for per-node cost cap
+- [ ] Optional: `policy.models.retry` for global retry defaults; `models.llm.retry` for LLM-specific
+- [ ] Per-node retry: `node.config.retry` for JSON-output nodes (`retry_on: [response_format, ...]`)
 - [ ] No API keys in code (they are pulled from os.environ mapped via `model_secret_ref`)
-- [ ] `type: tool` nodes use `tool_binding: federated:<name>`; `type: platform` nodes use a registered platform binding such as `router_classify`
+- [ ] `type: tool` nodes use `tool_binding: federated:<name>`; platform tools use registered bindings
 - [ ] `@federated_tool` modules are imported **before** bootstrap runs
 - [ ] You do not run the gRPC server yourself (`bootstrap_django`/`bootstrap_standalone` handles everything)

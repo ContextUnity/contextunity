@@ -9,7 +9,7 @@ from contextunity.zero.proxy import DeanonymizeRequest, ProxyRequest, ProxyRespo
 def _make_proxy(persona_enabled: bool = False) -> ProxyService:
     """Create proxy with phone + name rules."""
     config = ZeroConfig(
-        enabled=True,
+        zero_enabled=True,
         anonymize_outbound=True,
         restore_inbound=True,
         persona_enabled=persona_enabled,

@@ -6,7 +6,7 @@ echo "Checking tmux sessions..."
 # CU-DEV: Tabs for contextunity/services/* -> cd into each and run "mise run <service>"
 if ! tmux has-session -t CU-DEV 2>/dev/null; then
     echo "Creating CU-DEV session..."
-    DEV_DIR="$HOME/Projects/contextunity/services"
+    DEV_DIR="services"
     if [ -d "$DEV_DIR" ]; then
         cd "$DEV_DIR" || exit 1
         first=true

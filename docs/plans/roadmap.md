@@ -4,7 +4,7 @@
 > **Purpose**: Global roadmap mapping all architectural plans by execution phases.
 > **Last Updated**: 2026-04-28
 > **Current Focus**: Brain Flat Memory + Commerce Worker Integration + Router Tool Binding Cleanup
-> **Schema**: `contextunity/v1alpha5` — manifest tools contract complete
+> **Schema**: `contextunity/v1alpha6` — manifest tools contract complete
 
 ---
 
@@ -26,7 +26,7 @@ All compiler phases delivered. Router is fully manifest-driven with 8 YAML templ
 | Phase 5-5e | Internal Graph Migration (RAG + SQL → retrieval_augmented, RLM, content tools) | ✅ |
 | Phase 6 | Unified retrieval_augmented template | ✅ |
 | Phase 7 | Documentation | ✅ |
-| Phase 8 | Multi-Graph Manifest v1alpha5 | ✅ |
+| Phase 8 | Multi-Graph Manifest v1alpha6 | ✅ |
 | Manifest Tools Contract | Inline graph source, namespaced tool_binding, unified tool_result events | ✅ |
 
 ### Related Plans

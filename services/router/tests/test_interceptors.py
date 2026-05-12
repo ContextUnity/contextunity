@@ -47,6 +47,7 @@ class TestRPCPermissionMap:
             "ExecuteDispatcher",
             "StreamDispatcher",
             "ExecuteNode",
+            "IntrospectRegistrations",
             "RegisterManifest",
             "ToolExecutorStream",
         }

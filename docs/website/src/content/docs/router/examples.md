@@ -3,7 +3,7 @@ title: Router Manifest Examples
 description: Canonical ContextUnity router graph manifest patterns.
 ---
 
-These examples use the clean v1alpha5 graph contract:
+These examples use the clean v1alpha6 graph contract:
 
 - Inline graphs omit `template` and `builtin`; `nodes` and `edges` define the topology.
 - `template: yaml:<name>` owns topology in the Router template and accepts `overrides` only.

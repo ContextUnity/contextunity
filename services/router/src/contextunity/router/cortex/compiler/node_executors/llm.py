@@ -8,13 +8,27 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextunity.core import get_contextunit_logger
+from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.exceptions import LLMExecutionError, ModelError
 from langchain_core.callbacks import dispatch_custom_event
 
-from contextunity.router.cortex.events import BrainEvent
+from ...compiler.state_routing import read_state_input
+from ...compiler.types import CompilerNodeSpec, ProjectManifest
+from ...events import BrainEvent, BrainEventPayload, BrainEventType
+from ...types import GraphState, NodeFunc, StateUpdate
 
 logger = get_contextunit_logger(__name__)
+
+
+def _emit_brain_event(event_type: BrainEventType, node_name: str, data: BrainEventPayload) -> None:
+    """Emit a BrainEvent; silently swallow if no callback manager is active."""
+    try:
+        dispatch_custom_event(
+            "brain_event",
+            {"event": BrainEvent(type=event_type, node=node_name, data=data)},
+        )
+    except RuntimeError:
+        pass
 
 
 def _get_model_registry():
@@ -24,27 +38,83 @@ def _get_model_registry():
     return model_registry
 
 
-def make_llm_node(node_spec: dict, manifest_config: dict):
+def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest) -> NodeFunc:
     """Create a real LangGraph node for LLM invocation.
 
     Uses model_registry.create_llm() to call a language model.
 
-    Config keys (from node_spec.config):
-        state_input_key: Which state key to read input from (default: 'messages')
-        state_output_key: Where to write LLM output (default: 'final_output')
-        temperature: LLM temperature (optional)
-        max_tokens: Max output tokens (optional)
-        output_format: Output parsing — 'text' (default) or 'json'
+    Executor-level keys (``state_input_key``, ``state_output_key``,
+    ``output_format``, ``output_mode``, ``tool_config``) are consumed
+    by the executor. Everything else from ``node_config`` is forwarded
+    to the LLM provider as ``provider_config`` on :class:`ModelRequest`.
+    Each provider validates accepted keys via its own Pydantic model
+    (see ``modules/models/llm/types.py``).
     """
     node_name = node_spec.get("name", "unnamed_llm")
     model_name = node_spec.get("model", "")
-    prompt_ref = node_spec.get("prompt_ref")
-    prompt_version = node_spec.get("prompt_version")
     model_secret_ref = node_spec.get("model_secret_ref")
     node_config = node_spec.get("config", {})
 
+    # Mode dispatch: explicit execution mode set at node level.
+    #   "sql_visualizer" — SQL-specific visualization (report + table + chart components)
+    #   "parallel"       — generic parallel sub-prompt execution (stub, not yet implemented)
+    #   None / absent    — standard single-call LLM
+    mode = node_spec.get("mode")
+
+    if mode == "sql_visualizer":
+        from contextunity.router.cortex.compiler.platform_tools.sql_visualizer import (
+            make_visualizer_node,
+        )
+
+        inner_config = manifest_config.get("config", manifest_config)
+        prompt = inner_config.get(f"{node_name}_prompt")
+        sub_prompts = inner_config.get(f"{node_name}_sub_prompts")
+        return make_visualizer_node(
+            visualizer_prompt=str(prompt) if prompt else None,
+            visualizer_sub_prompts=sub_prompts if isinstance(sub_prompts, dict) else None,
+            default_model_key=model_name or None,
+            shield_key_name=f"{node_name}/model_secret_ref" if model_secret_ref else None,
+        )
+
+    if mode == "parallel":
+        raise NotImplementedError(
+            f"Node '{node_name}': mode='parallel' is reserved for future "
+            "generic parallel sub-prompt execution. Use 'sql_visualizer' for "
+            "SQL analytics visualization."
+        )
+
     state_input_key = node_config.get("state_input_key", "messages")
     state_output_key = node_config.get("state_output_key", "final_output")
+
+    # Keys consumed by the executor — everything else goes to the provider.
+    _EXECUTOR_KEYS = {
+        "state_input_key",
+        "state_output_key",
+        "state_input_fields",
+        "output_mode",
+        "output_format",
+        "tool_config",
+        "default_model",
+        "default_model_secret_ref",
+        "data_sources",
+        "model",
+        "prompt_ref",
+        "retry",
+    }
+    provider_config = {k: v for k, v in node_config.items() if k not in _EXECUTOR_KEYS}
+
+    # Resolve per-node retry policy (3rd tier: node_config overrides global/per-type).
+    node_retry_policy = None
+    retry_raw = node_config.get("retry")
+    if isinstance(retry_raw, dict):
+        from contextunity.core.manifest.router import RetryPolicy
+
+        try:
+            node_retry_policy = RetryPolicy(**retry_raw)
+        except Exception as exc:
+            logger.warning(
+                "Node '%s': invalid retry config %r, ignoring: %s", node_name, retry_raw, exc
+            )
 
     # Pre-compute Shield key path if model_secret_ref is declared.
     # Matches SecureNode scope pattern: {node_name}/model_secret_ref
@@ -52,24 +122,22 @@ def make_llm_node(node_spec: dict, manifest_config: dict):
 
     from langchain_core.runnables.config import RunnableConfig
 
-    async def llm_executor(state: dict[str, Any], config: RunnableConfig) -> dict[str, Any]:
+    async def llm_executor(state: GraphState, config: RunnableConfig) -> StateUpdate:
         logger.debug("Executing LLM Node: %s (model: %s)", node_name, model_name)
 
         # Resolve tenant_id from ContextToken (SPOT: Token is Single Point of Truth).
         # SecureNode has already attenuated the token with exact Shield scopes,
         # so create_llm can auto-infer shield_key_name from token.permissions.
-        from contextunity.router.core.context import get_current_access_token
-
+        # Token is injected into state by secure_node (capability stripping boundary)
+        ctx_token: ContextToken = state["__token__"]
         tenant_id = ""
-        ctx_token = get_current_access_token()
-        if ctx_token and ctx_token.allowed_tenants:
+        if ctx_token.allowed_tenants:
             tenant_id = ctx_token.allowed_tenants[0]
 
         logger.debug(
-            "LLM Node '%s': tenant_id=%s (from_token=%s)",
+            "LLM Node '%s': tenant_id=%s",
             node_name,
             tenant_id,
-            bool(ctx_token),
         )
 
         try:
@@ -77,13 +145,14 @@ def make_llm_node(node_spec: dict, manifest_config: dict):
             create_kwargs: dict[str, Any] = {}
             if tenant_id:
                 create_kwargs["tenant_id"] = tenant_id
+
             # shield_key_name is auto-inferred from attenuated token permissions
             # in create_llm (lines 80-98 of registry/main.py)
             llm = registry.create_llm(model_name, config=None, **create_kwargs)
         except Exception as exc:
             logger.error_exc("Node '%s' failed to create LLM '%s'", node_name, model_name)
             raise LLMExecutionError(
-                message=f"Node '{node_name}' failed to create LLM.",
+                message=f"Node '{node_name}' failed to create LLM '{model_name}': {exc}",
                 node_name=node_name,
                 model=model_name,
             ) from exc
@@ -92,17 +161,17 @@ def make_llm_node(node_spec: dict, manifest_config: dict):
         # _resolve_prompt_refs writes prompt text to entry["config"]["{node_name}_prompt"],
         # which arrives here wrapped as manifest_config = {"config": {"{node_name}_prompt": text, ...}}
         system_prompt = None
-        if prompt_ref:
+        if node_spec.get("prompt_ref"):
             inner_config = manifest_config.get("config", manifest_config)
             system_prompt = inner_config.get(f"{node_name}_prompt")
 
-        # Read input from state
-        input_data = state.get(state_input_key, [])
+        # Read input from state (resolves dynamic → top-level → default)
+        input_data = read_state_input(state, state_input_key, default=[])
 
         # Build ModelRequest from state messages
-        from contextunity.router.modules.models.types import ModelRequest, TextPart
+        from contextunity.router.modules.models.types import ModelPart, ModelRequest, TextPart
 
-        parts: list[TextPart] = []
+        parts: list[ModelPart] = []
 
         if isinstance(input_data, list):
             # Entry node: input_data is messages list
@@ -157,170 +226,61 @@ def make_llm_node(node_spec: dict, manifest_config: dict):
         if not parts:
             parts.append(TextPart(text=""))
 
-        pii_masking = node_spec.get("pii_masking", False)
+        # PII anonymization is handled by secure_node wrapper — state
+        # arrives with messages already anonymized.
 
-        metadata = state.get("metadata") or {}
-        session_id = metadata.get("session_id", "")
-        if pii_masking and not session_id:
-            import uuid
+        # Build prompt_text for tracing
+        prompt_text = ""
+        if system_prompt:
+            prompt_text += f"System: {system_prompt}\n\n"
+        for p in parts:
+            if isinstance(p, TextPart):
+                prompt_text += p.text + "\n"
 
-            session_id = f"pii-{uuid.uuid4().hex[:12]}"
+        model_request = ModelRequest(
+            parts=parts,
+            system=system_prompt,
+            provider_config=provider_config,
+        )
 
-        anonymize_tool = None
-        deanonymize_tool = None
-        if pii_masking:
-            from contextunity.router.modules.tools import ensure_privacy_tools, get_tool
-
-            ensure_privacy_tools()
-            anonymize_tool = get_tool("anonymize_text")
-            deanonymize_tool = get_tool("deanonymize_text")
-            if not anonymize_tool or not deanonymize_tool:
-                logger.warning(
-                    "LLM_NODE %s: pii_masking=True but tools unavailable "
-                    "(anonymize=%s, deanonymize=%s)",
-                    node_name,
-                    anonymize_tool,
-                    deanonymize_tool,
-                )
-            else:
-                logger.info(
-                    "LLM_NODE %s: PII tools resolved (session=%s)",
-                    node_name,
-                    session_id[:16],
-                )
-
-        from contextunity.router.cortex.utils.pii import PiiSession
-
-        async with PiiSession(
-            sub_steps=[],
-            session_id=session_id,
-            anonymize_tool=anonymize_tool,
-            deanonymize_tool=deanonymize_tool,
-            config=config,
-        ) as pii:
-            if system_prompt:
-                system_prompt = await pii.hide(system_prompt)
-
-            anonymized_parts = []
-            for part in parts:
-                if hasattr(part, "text"):
-                    anonymized_text = await pii.hide(part.text)
-                    anonymized_parts.append(TextPart(text=anonymized_text))
-                else:
-                    anonymized_parts.append(part)
-            parts = anonymized_parts
-
-            # Rebuild prompt_text for tracing AFTER anonymization so we see what LLM sees
-            prompt_text = ""
-            if system_prompt:
-                prompt_text += f"System: {system_prompt}\n\n"
-            for p in parts:
-                if hasattr(p, "text"):
-                    prompt_text += p.text + "\n"
-
-            model_request = ModelRequest(
-                parts=parts,
-                system=system_prompt,
-                temperature=node_config.get("temperature"),
-                max_output_tokens=node_config.get("max_tokens"),
+        try:
+            generate_kwargs: dict[str, object] = {}
+            if node_retry_policy is not None:
+                generate_kwargs["retry_policy"] = node_retry_policy
+            response = await llm.generate(model_request, **generate_kwargs)
+        except (ModelError, Exception) as e:
+            error_kind = "model_error" if isinstance(e, ModelError) else "unexpected_error"
+            _emit_brain_event(
+                "llm_error",
+                node_name,
+                {
+                    "model": model_name,
+                    "error": error_kind,
+                },
             )
+            # Build cause chain — ContextUnitFormatter strips exc_info in plain text mode,
+            # so we must inline the real underlying error into the message.
+            cause_parts = [f"{type(e).__name__}: {e}"]
+            cause = e.__cause__
+            while cause:
+                cause_parts.append(f"  caused by {type(cause).__name__}: {cause}")
+                cause = cause.__cause__
+            cause_chain = "\n".join(cause_parts)
+            logger.error(
+                "Node '%s' LLM %s (model=%s):\n%s",
+                node_name,
+                error_kind,
+                model_name,
+                cause_chain,
+            )
+            raise LLMExecutionError(
+                message=f"Node '{node_name}' LLM {error_kind} ({model_name}): {e}",
+                node_name=node_name,
+                model=model_name,
+            ) from e
 
-            # Phase 1.4: Emit llm_start event
-            try:
-                dispatch_custom_event(
-                    "brain_event",
-                    {
-                        "event": BrainEvent(
-                            type="llm_start",
-                            node=node_name,
-                            data={
-                                "model": model_name,
-                                "args": prompt_text.strip(),
-                                "prompt_version": prompt_version,
-                            },
-                        )
-                    },
-                )
-            except RuntimeError:
-                pass
-
-            try:
-                response = await llm.generate(model_request)
-            except ModelError as e:
-                # Phase 1.4: Emit llm_error event
-                try:
-                    dispatch_custom_event(
-                        "brain_event",
-                        {
-                            "event": BrainEvent(
-                                type="llm_error",
-                                node=node_name,
-                                data={"model": model_name, "error": "model_error"},
-                            )
-                        },
-                    )
-                except RuntimeError:
-                    pass
-                logger.error_exc(
-                    "Node '%s' LLM invocation failed (model=%s)", node_name, model_name
-                )
-                raise LLMExecutionError(
-                    message=f"Node '{node_name}' LLM invocation failed.",
-                    node_name=node_name,
-                    model=model_name,
-                ) from e
-            except Exception as e:
-                # Phase 1.4: Emit llm_error event
-                try:
-                    dispatch_custom_event(
-                        "brain_event",
-                        {
-                            "event": BrainEvent(
-                                type="llm_error",
-                                node=node_name,
-                                data={"model": model_name, "error": "unexpected_error"},
-                            )
-                        },
-                    )
-                except RuntimeError:
-                    pass
-                logger.exception("Node '%s' unexpected LLM error (model=%s)", node_name, model_name)
-                raise LLMExecutionError(
-                    message=f"Node '{node_name}' unexpected LLM error.",
-                    node_name=node_name,
-                    model=model_name,
-                ) from e
-
-            # Extract text from ModelResponse
-            content = response.text
-
-            # Deanonymize before parsing
-            content = await pii.reveal(content)
-
-            # Phase 1.4: Emit llm_end event with usage data
-            usage_data: dict[str, str | int | float] = {"model": model_name, "result": content}
-            if response.usage:
-                usage_data["input_tokens"] = response.usage.input_tokens or 0
-                usage_data["output_tokens"] = response.usage.output_tokens or 0
-                usage_data["total_cost"] = response.usage.total_cost or 0.0
-            else:
-                usage_data["input_tokens"] = max(1, len(prompt_text) // 4)
-                usage_data["output_tokens"] = max(1, len(content) // 4)
-                usage_data["total_cost"] = 0.0
-                usage_data["estimated"] = True
-            try:
-                dispatch_custom_event(
-                    "brain_event",
-                    {
-                        "event": BrainEvent(
-                            type="llm_end",
-                            node=node_name,
-                            data=usage_data,
-                        )
-                    },
-                )
-            except RuntimeError:
-                pass
+        # Extract text from ModelResponse
+        content = response.text
 
         # output_format: "json" → parse LLM output as JSON dict.
         # Data passthrough: merge upstream input with parsed LLM output.
@@ -329,7 +289,7 @@ def make_llm_node(node_spec: dict, manifest_config: dict):
         # downstream nodes read data keys (e.g. "rows").
         output_format = node_config.get("output_format", "text")
         if output_format == "json":
-            from contextunity.router.cortex.compiler.platform_tools.sql.helpers import extract_json
+            from contextunity.router.cortex.compiler.platform_tools.helpers.sql import extract_json
 
             parsed = extract_json(content)
             if parsed and isinstance(parsed, dict):

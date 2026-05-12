@@ -9,7 +9,7 @@ from langchain_core.tools import tool
 
 from contextunity.router.cortex.subagents.spawner import SubAgentSpawner
 from contextunity.router.modules.tools import register_tool
-from contextunity.router.modules.tools.schemas import DataToolResult
+from contextunity.router.modules.tools.schemas import SubAgentResult
 
 logger = get_contextunit_logger(__name__)
 
@@ -32,7 +32,7 @@ async def spawn_subagent(
     strategy: str = "sequential",
     tenant_id: str | None = None,
     session_id: str | None = None,
-) -> DataToolResult:
+) -> SubAgentResult:
     """Spawn a sub-agent to handle a specific task.
 
     Use this tool when:
@@ -91,14 +91,23 @@ async def spawn_subagent(
                 agent_id=f"subagent:{agent_type}",
             )
 
+        from contextunity.router.cortex.subagents.types import (
+            SpawnTask,
+        )
+        from contextunity.router.cortex.subagents.types import (
+            SubAgentConfig as SubAgentConfigSpec,
+        )
+
         subagent_id = await spawner.spawn_subagent(
             parent_agent_id="dispatcher",
-            task=task,
+            task=SpawnTask(
+                description=task.get("description", ""), context=task.get("context", "")
+            ),
             tenant_id=tenant_id,
             session_id=session_id,
             trace_id=trace_id,
             agent_type=agent_type,
-            config={"strategy": strategy},
+            config=SubAgentConfigSpec(strategy=strategy),
             token=attenuated_token,
         )
 
@@ -106,22 +115,24 @@ async def spawn_subagent(
             "Spawned sub-agent %s for task: %s", subagent_id, task.get("description", "unknown")
         )
 
-        return {
-            "subagent_id": subagent_id,
-            "status": "spawned",
-            "message": f"Sub-agent {subagent_id} spawned successfully",
-            "agent_type": agent_type,
-            "strategy": strategy,
-        }
+        return SubAgentResult(
+            success=True,
+            subagent_id=subagent_id,
+            status="spawned",
+            message=f"Sub-agent {subagent_id} spawned successfully",
+            agent_type=agent_type,
+            strategy=strategy,
+        )
 
     except Exception as e:
         logger.exception("Failed to spawn sub-agent: %s", e)
-        return {
-            "subagent_id": None,
-            "status": "error",
-            "message": f"Failed to spawn sub-agent: {str(e)}",
-            "error": str(e),
-        }
+        return SubAgentResult(
+            success=False,
+            subagent_id=None,
+            status="error",
+            message=f"Failed to spawn sub-agent: {e!s}",
+            error=str(e),
+        )
 
 
 # Auto-register the tool when module is imported

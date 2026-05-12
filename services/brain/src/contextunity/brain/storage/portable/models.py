@@ -1,0 +1,171 @@
+"""Pydantic models for Portable Archive v1 records.
+
+All models use ``ConfigDict(extra="forbid")`` — malformed records
+are rejected at parse time, never silently imported.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+ARCHIVE_FORMAT = "contextunity.brain.portable.v1"
+
+
+# ── Manifest ──────────────────────────────────────────────────────
+
+
+class PortableManifest(BaseModel):
+    """Archive manifest — validated before any import."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["contextunity.brain.portable.v1"] = ARCHIVE_FORMAT
+    source_backend: str = "sqlite-vec"
+    schema_version: int = 1
+    vector_dim: int = 1536
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    record_counts: dict[str, int] = Field(default_factory=dict)
+    tenants: list[str] = Field(default_factory=list)
+
+
+# ── Record types ──────────────────────────────────────────────────
+
+
+class BlackboardRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["blackboard"] = "blackboard"
+    tenant_id: str
+    id: str
+    scope_path: str
+    content: dict[str, Any]
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_by: str | None = None
+    created_at: str
+    ttl_until: str | None = None
+
+
+class TraceRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["trace"] = "trace"
+    tenant_id: str
+    trace_id: str
+    agent_id: str
+    session_id: str | None = None
+    user_id: str | None = None
+    graph_name: str | None = None
+    tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    token_usage: dict[str, Any] = Field(default_factory=dict)
+    timing_ms: int | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    provenance: list[str] | None = None
+    created_at: str
+
+
+class TaxonomyRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["taxonomy"] = "taxonomy"
+    tenant_id: str
+    domain: str
+    name: str
+    path: str
+    keywords: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class KnowledgeNodeRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["knowledge_node"] = "knowledge_node"
+    tenant_id: str
+    id: str
+    content: str
+    node_kind: str = "concept"
+    source_type: str | None = None
+    source_id: str | None = None
+    title: str | None = None
+    keywords_text: str | None = None
+    taxonomy_path: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    user_id: str | None = None
+    embedding_ref: str | None = None
+
+
+class KnowledgeEdgeRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["knowledge_edge"] = "knowledge_edge"
+    tenant_id: str
+    source_id: str
+    target_id: str
+    relation: str
+    weight: float = 1.0
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class EpisodeRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["episode"] = "episode"
+    tenant_id: str
+    user_id: str
+    episode_id: str
+    content: str
+    session_id: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_at: str
+    embedding_ref: str | None = None
+
+
+class FactRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["fact"] = "fact"
+    tenant_id: str
+    user_id: str
+    fact_key: str
+    fact_value: Any
+    confidence: float = 1.0
+    source_id: str | None = None
+
+
+class EmbeddingRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ref: str  # e.g. "emb:node:abc123"
+    vector: list[float]
+
+
+# Type discriminator map
+RECORD_TYPES: dict[str, type[BaseModel]] = {
+    "blackboard": BlackboardRecord,
+    "trace": TraceRecord,
+    "taxonomy": TaxonomyRecord,
+    "knowledge_node": KnowledgeNodeRecord,
+    "knowledge_edge": KnowledgeEdgeRecord,
+    "episode": EpisodeRecord,
+    "fact": FactRecord,
+}
+
+
+def parse_record(line: str) -> BaseModel:
+    """Parse a JSONL line into the appropriate record model."""
+    raw = json.loads(line)
+    record_type = raw.get("type")
+    if record_type not in RECORD_TYPES:
+        raise ValueError(f"Unknown record type: {record_type}")
+    return RECORD_TYPES[record_type].model_validate(raw)
+
+
+__all__ = [
+    "ARCHIVE_FORMAT",
+    "PortableManifest",
+    "BlackboardRecord",
+    "TraceRecord",
+    "TaxonomyRecord",
+    "KnowledgeNodeRecord",
+    "KnowledgeEdgeRecord",
+    "EpisodeRecord",
+    "FactRecord",
+    "EmbeddingRecord",
+    "RECORD_TYPES",
+    "parse_record",
+]

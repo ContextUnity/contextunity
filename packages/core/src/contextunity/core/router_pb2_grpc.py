@@ -84,6 +84,12 @@ class RouterServiceStub(object):
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
         )
+        self.IntrospectRegistrations = channel.unary_unary(
+            "/contextunity.router.RouterService/IntrospectRegistrations",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
 
 
 class RouterServiceServicer(object):
@@ -226,6 +232,33 @@ class RouterServiceServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
+    def IntrospectRegistrations(self, request, context):
+        """=========================================
+        Introspection — Registered Manifest Query
+        =========================================
+
+        Inspect registered project manifests (sanitized, read-only).
+        Used by TUI, admin dashboards, and observability tooling.
+
+        Request payload: {
+        project_id?: string  // Optional — omit to list all visible projects
+        }
+
+        Response payload: {
+        projects: [{
+        project_id, owner_tenant, security_mode,
+        services, tools, graphs, policy
+        }]
+        }
+
+        Secrets are NEVER included in the response (sanitized server-side).
+        Security: Requires "router:introspect" permission.
+        In CU_LOCAL_MODE, HMAC tokens are accepted even when Shield is primary.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
 
 def add_RouterServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -261,6 +294,11 @@ def add_RouterServiceServicer_to_server(servicer, server):
         ),
         "ExecuteNode": grpc.unary_unary_rpc_method_handler(
             servicer.ExecuteNode,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
+        "IntrospectRegistrations": grpc.unary_unary_rpc_method_handler(
+            servicer.IntrospectRegistrations,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
@@ -478,6 +516,36 @@ class RouterService(object):
             request,
             target,
             "/contextunity.router.RouterService/ExecuteNode",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def IntrospectRegistrations(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextunity.router.RouterService/IntrospectRegistrations",
             contextunit__pb2.ContextUnit.SerializeToString,
             contextunit__pb2.ContextUnit.FromString,
             options,

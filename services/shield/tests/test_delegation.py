@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from contextunity.core.exceptions import SecurityError
+from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.shield.delegation import AttenuationBlock, ChainToken, DelegationChain
 
 
@@ -91,6 +91,8 @@ class TestDelegationChain:
         )
         attenuated = chain.attenuate(root, ttl=60)
         # Attenuated expiry should be much sooner
+        assert attenuated.effective_expiry is not None
+        assert root.effective_expiry is not None
         assert attenuated.effective_expiry < root.effective_expiry
         assert chain.verify(attenuated, verifier=verifier) is True
 
@@ -210,7 +212,7 @@ class TestDelegationChain:
     def test_no_signer_cannot_mint(self) -> None:
         """Chain without signer cannot mint root."""
         chain = DelegationChain()
-        with pytest.raises(RuntimeError, match="no signer"):
+        with pytest.raises(ConfigurationError, match="no signer"):
             chain.mint_root(permissions=["brain:read"], ttl=3600)
 
     def test_no_signer_cannot_attenuate(self, signer) -> None:
@@ -219,7 +221,7 @@ class TestDelegationChain:
         root = chain_with_signer.mint_root(permissions=["brain:read"], ttl=3600)
 
         chain_without = DelegationChain()
-        with pytest.raises(RuntimeError, match="no signer"):
+        with pytest.raises(ConfigurationError, match="no signer"):
             chain_without.attenuate(root, permissions=["brain:read"])
 
     def test_empty_chain_rejected(self, signer, verifier) -> None:

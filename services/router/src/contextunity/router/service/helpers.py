@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from collections.abc import Mapping
 
 from contextunity.core import ContextUnit, SecurityScopes, contextunit_pb2
 
@@ -14,7 +14,7 @@ def parse_unit(request) -> ContextUnit:
 
 
 def make_response(
-    payload: dict[str, Any],
+    payload: Mapping[str, object],
     trace_id: str | None = None,
     security: SecurityScopes | None = None,
     parent_unit: ContextUnit | None = None,
@@ -31,20 +31,17 @@ def make_response(
         Serialized protobuf bytes
     """
     if trace_id is None and parent_unit:
-        trace_id = parent_unit.trace_id
+        trace_id = str(parent_unit.trace_id)
 
-    kwargs: dict[str, Any] = {
-        "payload": payload,
-        "trace_id": trace_id or uuid.uuid4(),
-    }
-    if security is not None:
-        kwargs["security"] = security
-
-    unit = ContextUnit(**kwargs)
+    unit = ContextUnit(
+        payload=dict(payload),
+        trace_id=uuid.UUID(trace_id) if trace_id else uuid.uuid4(),
+        security=security or SecurityScopes(),
+    )
     return unit.to_protobuf(contextunit_pb2)
 
 
-def router_error_response_factory(request: Any, context: Any, error: Exception) -> bytes:
+def router_error_response_factory(request: object, context: object, error: Exception) -> bytes:
     """Factory to create standardized ContextUnit error responses for Router.
 
     Used with contextunity.core.exceptions.grpc_error_handler to prevent gRPC aborts

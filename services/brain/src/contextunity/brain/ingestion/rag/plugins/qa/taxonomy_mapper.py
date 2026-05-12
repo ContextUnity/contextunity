@@ -23,8 +23,9 @@ class TaxonomyMapper:
         if isinstance(taxonomy, dict):
             # Look for categories in various places
             for key in ["categories", "topics", "subjects"]:
-                if key in taxonomy and isinstance(taxonomy[key], list):
-                    categories.extend(str(cat) for cat in taxonomy[key] if cat)
+                val = taxonomy.get(key)
+                if isinstance(val, list):
+                    categories.extend(str(cat) for cat in val if cat)
 
         return categories
 

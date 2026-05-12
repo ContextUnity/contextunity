@@ -121,11 +121,11 @@ async def test_register_manifest_multi_graph(
             "graph": {
                 "matcher": {
                     "nodes": [{"name": "step1", "type": "llm"}],
-                    "edges": [{"from": "__start__", "to": "step1"}],
+                    "edges": [{"from_node": "__start__", "to_node": "step1"}],
                 },
                 "gardener": {
                     "nodes": [{"name": "classify", "type": "llm"}],
-                    "edges": [{"from": "__start__", "to": "classify"}],
+                    "edges": [{"from_node": "__start__", "to_node": "classify"}],
                 },
             },
         }

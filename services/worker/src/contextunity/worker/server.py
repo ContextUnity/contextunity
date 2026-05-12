@@ -21,11 +21,11 @@ async def serve() -> None:
     """Start the gRPC server for Worker Service."""
     from contextunity.core import (
         get_contextunit_logger,
-        load_shared_config_from_env,
         setup_logging,
     )
+    from contextunity.core.config import get_core_config as get_shared_config
 
-    config = load_shared_config_from_env()
+    config = get_shared_config()
     setup_logging(config=config, service_name="contextunity.worker")
     svc_logger = get_contextunit_logger(__name__)
 
@@ -47,11 +47,12 @@ async def serve() -> None:
     worker_pb2_grpc.add_WorkerServiceServicer_to_server(worker_service, server)
     svc_logger.info("Worker Service registered")
 
-    port = get_config().worker_port
+    cfg = get_config()
+    port = cfg.port
 
     from contextunity.core.grpc_utils import graceful_shutdown, start_grpc_server
 
-    heartbeat_task = await start_grpc_server(server, "worker", port)
+    heartbeat_task = await start_grpc_server(server, "worker", port, host=cfg.host)
 
     await graceful_shutdown(server, "Worker", heartbeat_task=heartbeat_task)
 

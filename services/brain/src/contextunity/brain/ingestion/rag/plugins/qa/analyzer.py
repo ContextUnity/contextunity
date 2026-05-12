@@ -6,7 +6,7 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 
 from ...utils.llm import llm_generate
 
@@ -16,27 +16,26 @@ logger = get_contextunit_logger(__name__)
 class QuestionAnalyzer:
     """Handles question extraction, validation, and analysis."""
 
-    def __init__(self, core_cfg: Config) -> None:
+    def __init__(self, core_cfg: BrainConfig) -> None:
         self.core_cfg = core_cfg
 
     def _validate_question_with_llm(self, question_text: str) -> bool:
         """Use LLM to validate if text is a proper question."""
         try:
             # Import here to avoid circular imports
-            from ..core.prompts import qa_validate_question_prompt
+            from ...core.prompts import qa_validate_question_prompt
 
-            prompt = qa_validate_question_prompt()
+            prompt = qa_validate_question_prompt(raw_text=question_text, answer_context="")
             response = llm_generate(
                 core_cfg=self.core_cfg,
                 prompt=prompt,
-                content=question_text,
                 model=self.core_cfg.models.ingestion.preprocess.model,
                 max_tokens=100,
                 temperature=0.0,
             )
 
             # Simple yes/no check
-            response_lower = response.lower().strip()
+            response_lower = str(response).lower().strip()
             return "yes" in response_lower or "true" in response_lower
 
         except Exception as e:
@@ -83,22 +82,19 @@ class QuestionAnalyzer:
         """Use LLM to validate if answer is valuable for the question."""
         try:
             # Import here to avoid circular imports
-            from ..core.prompts import qa_validate_answer_prompt
+            from ...core.prompts import qa_validate_answer_prompt
 
-            prompt = qa_validate_answer_prompt()
-            content = f"Question: {question_text}\nAnswer: {answer_text}"
-
+            prompt = qa_validate_answer_prompt(answer_text=answer_text, topic=question_text)
             response = llm_generate(
                 core_cfg=self.core_cfg,
                 prompt=prompt,
-                content=content,
                 model=self.core_cfg.models.ingestion.preprocess.model,
                 max_tokens=100,
                 temperature=0.0,
             )
 
             # Simple yes/no check
-            response_lower = response.lower().strip()
+            response_lower = str(response).lower().strip()
             return "yes" in response_lower or "true" in response_lower
 
         except Exception as e:
@@ -110,7 +106,7 @@ class QuestionAnalyzer:
         """Analyze conversation segments in batch using LLM."""
         try:
             # Import here to avoid circular imports
-            from ..core.prompts import qa_batch_analysis_prompt
+            from ...core.prompts import qa_batch_analysis_prompt
 
             # Prepare content for batch analysis
             content_parts = []
@@ -120,11 +116,10 @@ class QuestionAnalyzer:
 
             content = "\n".join(content_parts)
 
-            prompt = qa_batch_analysis_prompt()
+            prompt = qa_batch_analysis_prompt(items_text=content)
             response = llm_generate(
                 core_cfg=self.core_cfg,
                 prompt=prompt,
-                content=content,
                 model=self.core_cfg.models.ingestion.preprocess.model,
                 max_tokens=2048,
                 temperature=0.0,
@@ -137,7 +132,7 @@ class QuestionAnalyzer:
             return self._fallback_analysis(chunks)
 
     def _parse_batch_analysis(
-        self, response: str, chunks: list[dict[str, Any]]
+        self, response: object, chunks: list[dict[str, Any]]
     ) -> dict[int, dict[str, str]]:
         """Parse batch analysis response."""
         results: dict[int, dict[str, str]] = {}

@@ -34,9 +34,9 @@ from contextunity.core.exceptions import PlatformServiceError
 from pydantic import BaseModel, Field
 
 if TYPE_CHECKING:
-    from contextunity.router.cortex.compiler.platform_registry import (
-        PlatformToolRegistry,
-    )
+    from ..platform_registry import PlatformToolRegistry
+
+from .helpers.registration import ToolRegistrationSpec, register_tool_specs
 
 logger = get_contextunit_logger(__name__)
 
@@ -98,7 +98,8 @@ async def _router_file_download_executor(
     and writes result to state[config.output_key].
     """
     try:
-        url = state.get(config.url_key, "")
+        url_value = state.get(config.url_key, "")
+        url = url_value if isinstance(url_value, str) else str(url_value)
         if not url:
             raise PlatformServiceError(
                 message=(f"router_file_download: no URL found in state['{config.url_key}']"),
@@ -210,11 +211,16 @@ async def _router_file_download_executor(
 
 def register_ingest_tools(registry: PlatformToolRegistry) -> None:
     """Register file download tools into a PlatformToolRegistry."""
-    registry.register(
-        binding="router_file_download",
-        executor=_router_file_download_executor,
-        config_schema=FileDownloadConfig,
-        required_scopes=["router:execute"],
+    register_tool_specs(
+        registry,
+        [
+            ToolRegistrationSpec(
+                binding="router_file_download",
+                executor=_router_file_download_executor,
+                config_schema=FileDownloadConfig,
+                required_scopes=["router:execute"],
+            )
+        ],
     )
 
 

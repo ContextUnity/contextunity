@@ -12,7 +12,7 @@ from urllib.request import Request, urlopen
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 from contextunity.brain.core.types import StructData
 
 from ..core.plugins import IngestionPlugin
@@ -20,7 +20,6 @@ from ..core.prompts import web_summary_prompt
 from ..core.registry import register_plugin
 from ..core.types import (
     GraphEnrichmentResult,
-    IngestionMetadata,
     RawData,
     ShadowRecord,
     WebStructData,
@@ -71,7 +70,7 @@ class WebPlugin(IngestionPlugin):
         raw_data: list[RawData] = []
         sources: list[dict[str, Any]] = []
 
-        # Config to get web settings (prefer caller-provided config from preprocess stage)
+        # BrainConfig to get web settings (prefer caller-provided config from preprocess stage)
         if config is None:
             from ..config import load_config
 
@@ -197,7 +196,7 @@ class WebPlugin(IngestionPlugin):
                     normalized_content = normalize_ambiguous_unicode(content)
                     normalized_title = normalize_ambiguous_unicode(title or final_url)
 
-                    metadata: IngestionMetadata = {
+                    metadata: dict[str, object] = {
                         "url": normalized_final_url,  # Use normalized final URL (after redirects)
                         "title": normalized_title,
                         "summary": summary or "",
@@ -505,7 +504,7 @@ class WebPlugin(IngestionPlugin):
 
         # Prefer trafilatura for boilerplate removal when available
         try:
-            import trafilatura  # type: ignore[import-not-found]
+            trafilatura = __import__("trafilatura")  # type: ignore[import-not-found]
 
             content = trafilatura.extract(html, include_comments=False, include_tables=False) or ""
             if content.strip():
@@ -542,7 +541,7 @@ class WebPlugin(IngestionPlugin):
         enrichment_func: Callable[[str], GraphEnrichmentResult],
         taxonomy_path: Path | None = None,
         config: RagIngestionConfig | None = None,
-        core_cfg: Config | None = None,
+        core_cfg: BrainConfig | None = None,
         **kwargs: object,
     ) -> list[ShadowRecord]:
         """Transform web data using standard text splitting with taxonomy keywords.
@@ -561,10 +560,13 @@ class WebPlugin(IngestionPlugin):
         taxonomy = load_taxonomy_safe(taxonomy_path)
 
         for raw in data:
-            url = raw.metadata.get("url", "")
-            title = raw.metadata.get("title", "Web Content")
-            base_summary = raw.metadata.get("summary", "")
-            initial_keywords = raw.metadata.get("keywords", [])
+            url = str(raw.metadata.get("url", ""))
+            title = str(raw.metadata.get("title", "Web Content"))
+            base_summary = str(raw.metadata.get("summary", ""))
+            kw_raw = raw.metadata.get("keywords", [])
+            initial_keywords: list[str] = (
+                [str(k) for k in kw_raw if isinstance(k, str)] if isinstance(kw_raw, list) else []
+            )
 
             # Chunk by paragraphs (~1000 chars)
             paragraphs = [p.strip() for p in raw.content.split("\n\n") if p.strip()]
@@ -616,7 +618,7 @@ class WebPlugin(IngestionPlugin):
         taxonomy: StructData | None,
         *,
         config: RagIngestionConfig | None,
-        core_cfg: Config | None,
+        core_cfg: BrainConfig | None,
     ) -> ShadowRecord:
         """Create a ShadowRecord for a web content chunk."""
         # Graph enrichment
@@ -661,7 +663,7 @@ class WebPlugin(IngestionPlugin):
         return ShadowRecord(
             id=record_id,
             input_text=input_text,
-            struct_data=struct_data,
+            struct_data=dict(struct_data) if struct_data else {},
             title=title,
             source_type="web",
         )
@@ -681,7 +683,7 @@ class WebPlugin(IngestionPlugin):
             return []
 
         all_keywords = taxonomy.get("all_keywords", [])
-        if not all_keywords:
+        if not all_keywords or not isinstance(all_keywords, list):
             return []
 
         # Simple case-insensitive matching
@@ -701,25 +703,23 @@ class WebPlugin(IngestionPlugin):
     def _generate_summary(
         self,
         content: str,
-        taxonomy: dict[str, Any] | None,
+        taxonomy: StructData | None,
         *,
-        core_cfg: Config | None,
+        core_cfg: BrainConfig | None,
     ) -> str:
         """Generate taxonomy-aligned summary using LLM."""
         if len(content) < 200:
             return ""
         if core_cfg is None:
             raise ValueError(
-                "WebPlugin summary generation requires core_cfg (contextunity.brain.core.config.Config)"
+                "WebPlugin summary generation requires core_cfg (contextunity.brain.core.config.BrainConfig)"
             )
 
         try:
             categories = None
-            if taxonomy and isinstance(taxonomy.get("categories"), dict):
-                categories = [
-                    str(c).replace("_", " ").title()
-                    for c in list(taxonomy.get("categories", {}).keys())[:10]
-                ]
+            cats = taxonomy.get("categories") if taxonomy else None
+            if isinstance(cats, dict):
+                categories = [str(c).replace("_", " ").title() for c in list(cats.keys())[:10]]
             prompt = web_summary_prompt(content=content[:3000], categories=categories)
 
             result = llm_generate(

@@ -74,7 +74,7 @@ def _modality_to_proto_value(modality: str, pb_module) -> int:
 
 def _modality_from_proto_value(value: int) -> str:
     """Convert protobuf enum value back to the SDK's lowercase modality string."""
-    return _PROTO_TO_MODALITY.get(int(value), "text")
+    return _PROTO_TO_MODALITY.get(value, "text")
 
 
 def _timestamp_from_protobuf(value) -> datetime:
@@ -205,7 +205,7 @@ class ContextUnit(BaseModel):
         # plain dict() only converts top level, leaving nested protobuf objects
         payload = MessageToDict(unit_pb.payload) if unit_pb.payload else {}
 
-        kwargs = {
+        kwargs: dict[str, Any] = {
             "unit_id": UUID(unit_pb.unit_id) if unit_pb.unit_id else uuid4(),
             "trace_id": UUID(unit_pb.trace_id) if unit_pb.trace_id else uuid4(),
             "parent_unit_id": UUID(unit_pb.parent_unit_id) if unit_pb.parent_unit_id else None,

@@ -1,9 +1,8 @@
 """Main configuration class that combines all config modules."""
 
-from contextunity.core.config import ServiceConfig
+from contextunity.core.config import ServiceConfig, get_env
 from pydantic import Field
 
-from .base import get_env
 from .models import ModelsConfig
 from .providers import (
     LocalOpenAIConfig,
@@ -12,7 +11,7 @@ from .providers import (
 )
 
 
-class Config(ServiceConfig):
+class BrainConfig(ServiceConfig):
     """Main configuration class for contextunity.brain."""
 
     # Core settings
@@ -39,7 +38,7 @@ class Config(ServiceConfig):
 # ---- Global config management ----
 
 
-def load_config(config_path: str | None = None) -> Config:
+def load_config(config_path: str | None = None) -> BrainConfig:
     """Load brain config through the unified config loader."""
     from contextunity.core.config import load_service_config
 
@@ -59,7 +58,6 @@ def load_config(config_path: str | None = None) -> Config:
         "LOCAL_VLLM_BASE_URL": "local.vllm_base_url",
         # Server settings
         "CU_BRAIN_DEBUG": "debug",
-        "BRAIN_PORT": "port",
         "BRAIN_INSTANCE_NAME": "instance_name",
         "BRAIN_SCHEMA": "schema_name",
         "BRAIN_DATABASE_URL": "database_url",
@@ -72,7 +70,7 @@ def load_config(config_path: str | None = None) -> Config:
         extra_env["tenants"] = [t.strip() for t in v.split(",") if t.strip()]
 
     return load_service_config(
-        Config,
+        BrainConfig,
         "brain",
         env_mappings=env_mappings,
         extra_env=extra_env,

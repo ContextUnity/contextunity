@@ -6,7 +6,7 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 
 logger = get_contextunit_logger(__name__)
 
@@ -14,7 +14,7 @@ logger = get_contextunit_logger(__name__)
 class BookAnalyzer:
     """Handles batch analysis and chunking of book content."""
 
-    def __init__(self, core_cfg: Config) -> None:
+    def __init__(self, core_cfg: BrainConfig) -> None:
         self.core_cfg = core_cfg
 
     def analyze_batch(self, chunks: list[str]) -> list[dict[str, Any]]:

@@ -8,7 +8,12 @@ from ..logging import get_contextunit_logger
 from ..signing import AuthBackend
 from ..tokens import ContextToken
 from .public_key import fetch_project_public_key_sync
-from .serialization import parse_token_string, serialize_token, verify_token_string
+from .serialization import (
+    LocalSigningBackend,
+    parse_token_string,
+    serialize_token,
+    verify_token_string,
+)
 
 logger = get_contextunit_logger(__name__)
 
@@ -66,7 +71,7 @@ def extract_token_from_http_request(request) -> Optional[ContextToken]:
                         allowed_tenants=tuple(token_data.get("allowed_tenants", [])),
                         exp_unix=token_data.get("exp_unix"),
                         user_id=token_data.get("user_id"),
-                        user_namespace=token_data.get("user_namespace"),
+                        user_namespace=token_data.get("user_namespace") or "default",
                         agent_id=token_data.get("agent_id", ""),
                         provenance=tuple(token_data.get("provenance", [])),
                     )
@@ -181,6 +186,8 @@ def create_http_headers_with_token(
 
     if backend is not None:
         if token is not None:
+            if not isinstance(backend, LocalSigningBackend):
+                raise ValueError("create_http_headers_with_token backend does not support local signing")
             headers["Authorization"] = f"Bearer {serialize_token(token, backend=backend)}"
         else:
             for k, v in backend.get_auth_metadata():

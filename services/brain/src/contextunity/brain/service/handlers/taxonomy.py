@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import grpc_error_handler, grpc_stream_error_handler
+from contextunity.core.grpc_errors import grpc_error_handler, grpc_stream_error_handler
 from contextunity.core.permissions import Permissions
 
 from ...payloads import GetTaxonomyPayload, UpsertTaxonomyPayload
@@ -19,7 +19,14 @@ from ..helpers import (
 logger = get_contextunit_logger(__name__)
 
 
+from typing import TYPE_CHECKING  # noqa: E402
+
+if TYPE_CHECKING:
+    from contextunity.brain.storage.contracts import KnowledgeStoreProtocol
+
+
 class TaxonomyHandlersMixin:
+    storage: "KnowledgeStoreProtocol"
     """Mixin for taxonomy operations."""
 
     @grpc_error_handler
@@ -35,7 +42,7 @@ class TaxonomyHandlersMixin:
             tenant_id=params.tenant_id,
             domain=params.domain,
             name=params.name,
-            path=params.path,
+            path=params.path or "",
             keywords=params.keywords,
             metadata=params.metadata,
         )

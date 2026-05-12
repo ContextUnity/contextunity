@@ -25,7 +25,7 @@ async def fetch_all(conn, query: str, params: dict) -> List[dict]:
     return await result.fetchall()
 
 
-async def set_tenant_context(conn, tenant_id: str, user_id: str | None = None) -> None:
+async def set_tenant_context(conn, tenant_id: str | None, user_id: str | None = None) -> None:
     """Set the RLS tenant context for the current transaction.
 
     Must be called INSIDE a transaction (autocommit=False) so that

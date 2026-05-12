@@ -24,11 +24,16 @@ import yaml
 from contextunity.core.exceptions import ConfigurationError
 from pydantic import BaseModel, Field, field_validator
 
+from contextunity.router.cortex.compiler.types import (
+    CompilerEdgeSpec,
+    CompilerNodeSpec,
+)
+
 logger = logging.getLogger(__name__)
 
 # ── Node type enum (typed, not arbitrary string) ──────────────────
 
-NodeType = Literal["llm", "agent", "tool"]
+NodeType = Literal["llm", "embeddings", "agent", "tool"]
 ResponseFormat = Literal["text", "json"]
 
 # Node name: same regex as validation.py — lowercase, alphanumeric, underscores.
@@ -81,6 +86,19 @@ class TemplateNode(BaseModel, frozen=True):
             raise ValueError(msg)
         return v
 
+    def to_spec(self) -> CompilerNodeSpec:
+        """Convert to CompilerNodeSpec TypedDict for the compilation pipeline."""
+        spec: CompilerNodeSpec = {"name": self.name, "type": self.type}
+        if self.model is not None:
+            spec["model"] = self.model
+        if self.prompt_ref is not None:
+            spec["prompt_ref"] = self.prompt_ref
+        if self.tool_binding is not None:
+            spec["tool_binding"] = self.tool_binding
+        if self.config:
+            spec["config"] = self.config
+        return spec
+
 
 class TemplateEdge(BaseModel, frozen=True):
     """Single edge in a graph template.
@@ -95,6 +113,17 @@ class TemplateEdge(BaseModel, frozen=True):
     to_node: str | None = None
     condition_key: str | None = None
     condition_map: dict[str, str] | None = None
+
+    def to_spec(self) -> CompilerEdgeSpec:
+        """Convert to CompilerEdgeSpec TypedDict for the compilation pipeline."""
+        spec: CompilerEdgeSpec = {"from_node": self.from_node}
+        if self.to_node is not None:
+            spec["to_node"] = self.to_node
+        if self.condition_key is not None:
+            spec["condition_key"] = self.condition_key
+        if self.condition_map is not None:
+            spec["condition_map"] = self.condition_map
+        return spec
 
 
 class TemplateDefaults(BaseModel, frozen=True):

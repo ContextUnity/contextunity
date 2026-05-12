@@ -28,14 +28,18 @@ _DEFAULT_SHIELD_URL = "localhost:50054"
 
 
 def _get_shield_url() -> str:
-    """Get Shield URL from core config (resolved at startup) or fallback to default."""
+    """Get Shield URL from Router config (resolved at startup).
+
+    Returns empty string when Shield is not configured — callers
+    must check before attempting gRPC calls.
+    """
     try:
         from contextunity.router.core import get_core_config
 
         config = get_core_config()
-        return config.router.shield_grpc_host or _DEFAULT_SHIELD_URL
+        return config.shield_url or ""
     except Exception:
-        return _DEFAULT_SHIELD_URL
+        return ""
 
 
 def _shield_stub(shield_url: str | None = None):
@@ -115,7 +119,12 @@ def shield_put_secret(
         response = stub.PutSecret(pb, metadata=metadata)
         result = MessageToDict(response.payload)
         if result.get("error"):
-            raise RuntimeError(f"Shield PutSecret error: {result.get('message', result['error'])}")
+            from contextunity.core.exceptions import PlatformServiceError
+
+            raise PlatformServiceError(
+                f"Shield PutSecret failed: path={path}, "
+                f"error={result.get('message', result['error'])}"
+            )
         logger.info("Shield: stored secret at path=%s tenant=%s", path, tenant_id)
         return result
     finally:
@@ -128,12 +137,20 @@ def shield_get_secret(
     tenant_id: str = "",
     shield_url: str | None = None,
 ) -> str | None:
-    """Fetch a secret value from Shield.  Returns value or None."""
+    """Fetch a secret value from Shield.  Returns value or None.
+
+    Returns None immediately if Shield is not configured (no URL).
+    Logs a warning only when Shield IS configured but the RPC fails.
+    """
+    url = shield_url or _get_shield_url()
+    if not url:
+        return None
+
     from contextunity.core import ContextUnit, contextunit_pb2
     from contextunity.core.sdk.models import SecurityScopes
     from google.protobuf.json_format import MessageToDict
 
-    stub, channel = _shield_stub(shield_url)
+    stub, channel = _shield_stub(url)
 
     unit = ContextUnit(
         payload={"path": path, "tenant_id": tenant_id},
@@ -144,16 +161,21 @@ def shield_get_secret(
 
     metadata = _shield_metadata()
 
+    from contextunity.core.exceptions import PlatformServiceError, SecurityError
+
     try:
         response = stub.GetSecret(pb, metadata=metadata)
         result = MessageToDict(response.payload)
         if result.get("error"):
-            logger.warning("Shield GetSecret failed: path=%s error=%s", path, result.get("error"))
-            return None
+            raise PlatformServiceError(
+                f"Shield GetSecret failed: path={path}, error={result.get('error')}"
+            )
         return result.get("value", None)
+    except PlatformServiceError:
+        raise  # re-raise our own error above
     except Exception as e:
-        logger.warning("Shield unavailable for GetSecret: path=%s error=%s", path, e)
-        return None
+        # Fail-closed: Shield is explicitly enabled but unreachable
+        raise SecurityError(f"Shield secret retrieval failed (fail-closed): path={path}") from e
     finally:
         channel.close()
 

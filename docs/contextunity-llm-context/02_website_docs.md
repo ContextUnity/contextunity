@@ -47,7 +47,7 @@ All inter-service communication uses the **ContextUnit** protocol. Every RPC cal
 - **Task Engine:** Temporal.io
 - **LLM Providers:** OpenAI, Anthropic Claude, Google Vertex AI, Groq, Perplexity
 - **Package Management:** uv
-- **Configuration:** Pydantic BaseModel with `load_shared_config_from_env()`
+- **Configuration:** Pydantic BaseModel with `get_core_config()` singleton (env + YAML merge)
 
 
 # ==========================================================================
@@ -1362,14 +1362,14 @@ title: Configuration
 description: SharedConfig reference and environment variables for contextunity.core.
 ---
 
-contextunity.core uses Pydantic `BaseModel` as the configuration contract. Values are loaded from environment variables via `load_shared_config_from_env()`.
+contextunity.core uses Pydantic `BaseModel` as the configuration contract. Values are loaded from environment variables and YAML config files via `get_core_config()`.
 
 ## SharedConfig
 
 ```python
-from contextunity.core.config import SharedConfig, load_shared_config_from_env
+from contextunity.core.config import get_core_config
 
-config = load_shared_config_from_env()
+config = get_core_config()
 ```
 
 ### Environment Variables
@@ -1431,9 +1431,9 @@ class SharedConfig(BaseModel):
     my_new_option: str = Field(default="", description="My new option")
 ```
 
-2. Add env loading in `load_shared_config_from_env()`:
+2. Add env mapping in `_shared_env_kwargs()` inside `factory.py`:
 ```python
-my_new_option=os.getenv("MY_NEW_OPTION", ""),
+"MY_NEW_OPTION": "my_new_option",
 ```
 
 3. Document in README
@@ -1935,20 +1935,19 @@ To prevent "hidden" environmental variables spread across the codebase, contextu
 If a required variable is missing or malformed, the application fails fast during boot rather than crashing later in production.
 
 ```python
-from contextunity.core.config import SharedConfig, load_shared_config_from_env
+from contextunity.core.config import get_core_config
 
-# Load from environment variables
-config = load_shared_config_from_env()
+# Load from environment variables + YAML config
+config = get_core_config()
 
 # Access validated settings
 print(config.log_level)       # LogLevel.INFO
-print(config.redis_url)       # None or "redis://..."
-print(config.otel_enabled)    # False
-print(config.security.enabled) # False
+print(config.redis.url)       # "redis://localhost:6379/0"
+print(config.redis.enabled)   # True
 ```
 
 :::note
-Never use `os.environ.get()` directly. Use `load_shared_config_from_env()` or extend `SharedConfig` — it provides validation and documentation.
+Never use `os.environ.get()` directly. Use `get_core_config()` or extend `SharedConfig` — it provides validation, YAML overlay, and type safety.
 :::
 
 ## Logging
@@ -2612,7 +2611,7 @@ ContextUnity separates **shared services** (the platform) from **projects** (dom
 Every project starts with `contextunity.project.yaml` at the project root:
 
 ```yaml
-apiVersion: "contextunity/v1alpha5"
+apiVersion: "contextunity/v1alpha6"
 kind: "ContextUnityProject"
 
 project:
@@ -3578,7 +3577,7 @@ title: Router Manifest Examples
 description: Canonical ContextUnity router graph manifest patterns.
 ---
 
-These examples use the clean v1alpha5 graph contract:
+These examples use the clean v1alpha6 graph contract:
 
 - Inline graphs omit `template` and `builtin`; `nodes` and `edges` define the topology.
 - `template: yaml:<name>` owns topology in the Router template and accepts `overrides` only.

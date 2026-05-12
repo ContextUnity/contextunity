@@ -26,7 +26,7 @@ def test_cu_router_error_has_code() -> None:
 
 
 def test_error_registry_contains_base_codes() -> None:
-    reg = error_registry.all()
+    reg = error_registry.all_codes()
     for code in [
         "INTERNAL_ERROR",
         "CONFIGURATION_ERROR",
@@ -43,7 +43,7 @@ def test_error_registry_contains_base_codes() -> None:
 
 def test_grpc_handlers_importable() -> None:
     """gRPC error handlers must be importable from contextunity.core."""
-    from contextunity.core.exceptions import grpc_error_handler, grpc_stream_error_handler
+    from contextunity.core.grpc_errors import grpc_error_handler, grpc_stream_error_handler
 
     assert callable(grpc_error_handler)
     assert callable(grpc_stream_error_handler)

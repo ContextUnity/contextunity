@@ -8,10 +8,10 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 
 from ..config import get_assets_paths, get_plugin_source_dir
-from ..core import IngestionMetadata, RawData
+from ..core import RawData
 from ..core.utils import (
     normalize_ambiguous_unicode,
     parallel_map,
@@ -32,13 +32,13 @@ from .store import write_raw_data_jsonl
 logger = get_contextunit_logger(__name__)
 
 
-def _resolve_preprocess_model(core_cfg: Config) -> str:
+def _resolve_preprocess_model(core_cfg: BrainConfig) -> str:
     return core_cfg.models.ingestion.preprocess.model.strip()
 
 
 def preprocess_to_clean_text(
     *,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
     config: RagIngestionConfig,
     only_types: list[str],
     overwrite: bool = True,
@@ -115,7 +115,7 @@ def preprocess_to_clean_text(
 
 
 def _preprocess_book(
-    *, source_dir: Path, config: RagIngestionConfig, core_cfg: Config
+    *, source_dir: Path, config: RagIngestionConfig, core_cfg: BrainConfig
 ) -> list[RawData]:
     """Book preprocessing using BookPlugin for PDF extraction and chapter detection."""
     plugin = BookPlugin()
@@ -124,7 +124,7 @@ def _preprocess_book(
 
 
 def _preprocess_qa(
-    *, source_dir: Path, config: RagIngestionConfig, core_cfg: Config
+    *, source_dir: Path, config: RagIngestionConfig, core_cfg: BrainConfig
 ) -> list[RawData]:
     """QA preprocessing (optional LLM speaker detection + interruption merge + question filtering).
 
@@ -193,7 +193,7 @@ def _preprocess_qa(
 
 
 def _identify_session_host(
-    interactions: list[dict[str, str]], config: RagIngestionConfig, *, core_cfg: Config
+    interactions: list[dict[str, str]], config: RagIngestionConfig, *, core_cfg: BrainConfig
 ) -> str | None:
     """Identify the host/interviewer for the session using LLM analysis.
 
@@ -308,7 +308,7 @@ def _identify_host_llm(
     norm_to_corrected: dict[str, str],
     persona_norm: str,
     *,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
 ) -> str | None:
     """Use LLM to identify the host from multiple speaker candidates.
 
@@ -378,7 +378,7 @@ HOST:"""
 
 
 def _filter_meaningless_interactions(
-    interactions: list[dict[str, str]], *, core_cfg: Config
+    interactions: list[dict[str, str]], *, core_cfg: BrainConfig
 ) -> list[dict[str, str]]:
     """Filter out meaningless interactions (greetings, pleasantries, low-value conversational patterns).
 
@@ -548,7 +548,7 @@ CHUNKS:
 
 
 def _populate_web_llm_summaries(
-    items: list[RawData], *, config: RagIngestionConfig, core_cfg: Config
+    items: list[RawData], *, config: RagIngestionConfig, core_cfg: BrainConfig
 ) -> None:
     """Ensure each web RawData has a short summary in metadata for citations/UI."""
     if not config.web.llm_summary_enabled:
@@ -602,7 +602,7 @@ def _populate_web_llm_summaries(
 
 
 def _preprocess_video(
-    *, source_dir: Path, config: RagIngestionConfig, core_cfg: Config
+    *, source_dir: Path, config: RagIngestionConfig, core_cfg: BrainConfig
 ) -> list[RawData]:
     """Video preprocessing that preserves timing information.
 
@@ -682,7 +682,7 @@ def _preprocess_video(
         transcript = normalize_ambiguous_unicode(transcript)
         video_title = normalize_ambiguous_unicode(str(video_title))  # Normalize video title too
 
-        md: IngestionMetadata = {
+        md: dict[str, object] = {
             "video_id": str(video_id),
             "video_title": video_title,
             "video_url": f"https://youtu.be/{video_id}",
@@ -711,7 +711,7 @@ def _llm_clean_video_sentences(
     corrections: dict[str, str],
     batch_size: int,
     video_title: str,
-    core_cfg: Config,
+    core_cfg: BrainConfig,
 ) -> list[dict[str, Any]]:
     """LLM-based cleaning of video transcript sentences.
 

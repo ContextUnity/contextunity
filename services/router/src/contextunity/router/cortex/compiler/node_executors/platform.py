@@ -15,12 +15,15 @@ Dispatch flow:
 from __future__ import annotations
 
 import asyncio
-from typing import Any
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.manifest.helpers import parse_tool_ref
+from langchain_core.runnables import RunnableConfig
 
 from contextunity.router.cortex.compiler.node_executors.telemetry import with_tool_telemetry
+
+from ...compiler.types import CompilerNodeSpec, NodeMeta, ProjectManifest
+from ...types import GraphState, NodeFunc, StateUpdate
 
 logger = get_contextunit_logger(__name__)
 
@@ -60,7 +63,7 @@ def get_platform_required_scopes(tool_name: str) -> list[str]:
     return list(registry.get(tool_name).required_scopes)
 
 
-def make_platform_node(node_spec: dict, config: dict):
+def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> NodeFunc:
     """Create a LangGraph node for platform service calls.
 
     Dispatches through PlatformToolRegistry — typed, scope-checked,
@@ -81,7 +84,7 @@ def make_platform_node(node_spec: dict, config: dict):
     tool_name = node_spec.get("tool_name", parsed_tool_name)
     tool_kind = node_spec.get("tool_kind", "platform")
     node_config = node_spec.get("config", {})
-    node_meta = node_spec.get("meta", {}) if isinstance(node_spec.get("meta"), dict) else {}
+    node_meta: NodeMeta = node_spec.get("meta") or {}
     if isinstance(tool_name, str) and tool_name.startswith("platform:"):
         tool_name = tool_name[len("platform:") :]
     elif isinstance(tool_name, str) and tool_name.startswith("federated:"):
@@ -94,7 +97,7 @@ def make_platform_node(node_spec: dict, config: dict):
     # Routing/output keys stripped from tool config validation
     _ROUTING_KEYS = ("state_input_key", "state_output_key", "output_mode")
 
-    async def platform_executor(state: dict[str, Any]) -> dict[str, Any]:
+    async def platform_executor(state: GraphState, config: RunnableConfig) -> StateUpdate:
         registry = _get_platform_registry()
 
         logger.debug("Executing Platform Node: %s -> %s", node_name, tool_binding)
@@ -102,18 +105,15 @@ def make_platform_node(node_spec: dict, config: dict):
         # 1. Lookup tool in registry (raises PlatformServiceError if unknown)
         registration = registry.get(tool_name)
 
-        # 2. Check token scopes (raises SecurityError if missing)
-        from contextunity.router.core.context import get_current_access_token
-
-        token = state.get("__token__") or get_current_access_token()
+        # Token is always injected by secure_node — guaranteed non-None.
+        token = state["__token__"]
         registry.check_scopes(tool_name, token)
-        if token is not None and state.get("__token__") is None:
-            state = {**state, "__token__": token}
 
         # 3. Validate config against tool's Pydantic schema
-        # Strip routing keys — they're not part of tool config
-        tool_config_dict = {k: v for k, v in node_config.items() if k not in _ROUTING_KEYS}
-        validated_config = registry.validate_config(tool_name, tool_config_dict)
+        tool_config_dict = node_config.get("tool_config", {})
+        if not isinstance(tool_config_dict, dict):
+            tool_config_dict = {}
+        validated_config = registry.validate_config(tool_name, dict(tool_config_dict))
 
         # 4. Execute tool with telemetry
         async def _execute():

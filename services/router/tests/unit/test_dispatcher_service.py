@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -69,9 +68,11 @@ class TestSanitizeForStruct:
     def test_pydantic_model_converted(self):
         from contextunity.router.service.security import sanitize_for_struct
 
-        model = MagicMock()
-        model.model_dump.return_value = {"field": "value"}
-        result = sanitize_for_struct(model)
+        class FakeModel:
+            def model_dump(self):
+                return {"field": "value"}
+
+        result = sanitize_for_struct(FakeModel())
         assert result == {"field": "value"}
 
     def test_dict_with_none_values(self):

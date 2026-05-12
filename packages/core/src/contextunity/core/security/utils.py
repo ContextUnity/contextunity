@@ -63,9 +63,9 @@ def validate_safe_url(url: str, allow_local: bool = False) -> str:
             )
 
         # Resolve hostname to catch integer encoded IPs, domain mappings to local IPs, etc.
-        try:
-            import socket
+        import socket
 
+        try:
             results = socket.getaddrinfo(hostname, 80)
             for result in results:
                 ip_str = result[4][0]

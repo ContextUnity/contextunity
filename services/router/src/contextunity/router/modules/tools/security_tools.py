@@ -26,7 +26,7 @@ from contextunity.core import get_contextunit_logger
 from langchain_core.tools import tool
 
 from contextunity.router.modules.tools import register_tool
-from contextunity.router.modules.tools.schemas import DataToolResult
+from contextunity.router.modules.tools.schemas import SecurityResult
 
 logger = get_contextunit_logger(__name__)
 
@@ -43,7 +43,7 @@ def _get_grpc_stub():
 
     from contextunity.router.core import get_core_config
 
-    host = get_core_config().router.shield_grpc_host
+    host = get_core_config().shield_url
     if not host:
         return None
 
@@ -64,7 +64,9 @@ def _grpc_call(rpc_name: str, payload: dict) -> dict:
 
     stub = _get_grpc_stub()
     if stub is None:
-        raise RuntimeError("CU_SHIELD_GRPC_HOST not configured")
+        from contextunity.core.exceptions import ConfigurationError
+
+        raise ConfigurationError("CU_SHIELD_GRPC_HOST not configured")
 
     unit = ContextUnit(
         payload=payload,
@@ -94,7 +96,7 @@ def _use_rpc() -> bool:
 @tool
 async def shield_scan(
     text: str, context: str = "", validators: list[str] | None = None
-) -> DataToolResult:
+) -> SecurityResult:
     """Scan text for prompt injection, jailbreak attempts, and PII leaks.
 
     Use this tool BEFORE sending any user input to an external LLM.
@@ -119,13 +121,22 @@ async def shield_scan(
         - latency_ms: Processing time
     """
     if _use_rpc():
-        return _grpc_call(
+        resp = _grpc_call(
             "Scan",
             {
                 "text": text,
                 "context": context,
                 "validators": validators or [],
             },
+        )
+        return SecurityResult(
+            success=True,
+            allowed=resp.get("allowed", False),
+            blocked=resp.get("blocked", False),
+            threats=resp.get("threats", []),
+            risk_score=resp.get("risk_score", 0.0),
+            severity=resp.get("severity", ""),
+            latency_ms=resp.get("latency_ms", 0.0),
         )
 
     # Local mode — direct package call
@@ -135,21 +146,23 @@ async def shield_scan(
 
     # Add specific validators if requested
     if validators:
+        validators_list: list[object] = getattr(shield, "_validators", [])
         if "pii" in validators:
             from contextunity.shield import PIIValidator
 
-            shield._validators.append(PIIValidator())
+            validators_list.append(PIIValidator())
         if "rag_context" in validators:
             from contextunity.shield import RAGContextValidator
 
-            shield._validators.append(RAGContextValidator())
+            validators_list.append(RAGContextValidator())
 
     result = shield.check(user_input=text, context=context)
 
-    return {
-        "allowed": result.allowed,
-        "blocked": result.blocked,
-        "threats": [
+    return SecurityResult(
+        success=True,
+        allowed=result.allowed,
+        blocked=result.blocked,
+        threats=[
             {
                 "validator": f.validator,
                 "reason": f.reason,
@@ -157,10 +170,10 @@ async def shield_scan(
             }
             for f in result.flags
         ],
-        "risk_score": result.severity.value / 3.0,  # Normalize to 0-1 range
-        "severity": result.severity.name,
-        "latency_ms": result.latency_ms,
-    }
+        risk_score=result.severity.value / 3.0,  # Normalize to 0-1 range
+        severity=result.severity.name,
+        latency_ms=result.latency_ms,
+    )
 
 
 # ============================================================================
@@ -175,7 +188,7 @@ async def check_policy(
     tenant_id: str = "default",
     permissions: list[str] | None = None,
     token_id: str | None = None,
-) -> DataToolResult:
+) -> SecurityResult:
     """Check if an action is allowed by the contextunity.shield policy engine.
 
     Use this to verify authorization before performing sensitive operations.
@@ -202,7 +215,7 @@ async def check_policy(
     tenant_id = tenant_id or "default"
 
     if _use_rpc():
-        return _grpc_call(
+        resp = _grpc_call(
             "EvaluatePolicy",
             {
                 "token_id": token_id or "",
@@ -211,6 +224,13 @@ async def check_policy(
                 "operation": action,
                 "resource": resource,
             },
+        )
+        return SecurityResult(
+            success=True,
+            allowed=resp.get("allowed", False),
+            reason=resp.get("reason", ""),
+            matched_policy=resp.get("matched_policy", ""),
+            evaluation_ms=resp.get("evaluation_ms", 0.0),
         )
 
     # Local mode — construct ContextToken and evaluate
@@ -246,12 +266,13 @@ async def check_policy(
         context={"operation": action, "resource": resource, "tenant_id": tenant_id},
     )
 
-    return {
-        "allowed": result.allowed,
-        "reason": result.reason,
-        "matched_policy": result.matched_policy or "",
-        "evaluation_ms": result.evaluation_ms,
-    }
+    return SecurityResult(
+        success=True,
+        allowed=result.allowed,
+        reason=result.reason,
+        matched_policy=result.matched_policy or "",
+        evaluation_ms=result.evaluation_ms,
+    )
 
 
 # ============================================================================
@@ -262,7 +283,7 @@ async def check_policy(
 @tool
 async def check_compliance(
     standards: list[str] | None = None,
-) -> DataToolResult:
+) -> SecurityResult:
     """Run a compliance audit on the current security posture.
 
     Checks:
@@ -284,11 +305,18 @@ async def check_compliance(
         - summary: Human-readable summary
     """
     if _use_rpc():
-        return _grpc_call(
+        resp = _grpc_call(
             "CheckCompliance",
             {
                 "standards": standards or [],
             },
+        )
+        return SecurityResult(
+            success=True,
+            compliant=resp.get("compliant", False),
+            score=resp.get("score", 0),
+            findings=resp.get("findings", []),
+            summary=resp.get("summary", ""),
         )
 
     # Local mode
@@ -297,10 +325,11 @@ async def check_compliance(
     checker = ComplianceChecker(standards=standards)
     report = checker.check()
 
-    return {
-        "compliant": report.passed,
-        "score": report.overall_score,
-        "findings": [
+    return SecurityResult(
+        success=True,
+        compliant=report.passed,
+        score=report.overall_score,
+        findings=[
             {
                 "check_id": f.check_id,
                 "standard": f.standard.value if hasattr(f.standard, "value") else str(f.standard),
@@ -309,8 +338,8 @@ async def check_compliance(
             }
             for f in report.findings
         ],
-        "summary": report.summary(),
-    }
+        summary=report.summary(),
+    )
 
 
 # ============================================================================

@@ -6,7 +6,7 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.brain.core import Config
+from contextunity.brain.core import BrainConfig
 from contextunity.brain.core.types import StructData
 
 from .analyzer import QuestionAnalyzer
@@ -19,7 +19,7 @@ logger = get_contextunit_logger(__name__)
 class QATransformer:
     """Main QA transformer that orchestrates all QA processing."""
 
-    def __init__(self, core_cfg: Config, taxonomy: StructData | None = None) -> None:
+    def __init__(self, core_cfg: BrainConfig, taxonomy: StructData | None = None) -> None:
         self.core_cfg = core_cfg
         self.speaker_processor = SpeakerProcessor(core_cfg)
         self.question_analyzer = QuestionAnalyzer(core_cfg)
