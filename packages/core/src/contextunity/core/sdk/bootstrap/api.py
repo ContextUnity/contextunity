@@ -1,17 +1,18 @@
 from __future__ import annotations
 
 import threading
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, cast
 
 from contextunity.core.logging import get_contextunit_logger
 from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_binding
 
+from ..types import JsonDict, PromptMap, ToolHandler, ToolPayload
 from .loop import _bootstrap_loop
 from .manifest import _auto_resolve_prompt_refs, _load_manifest, _resolve_prompt_refs, _sign_prompt_integrity
 
 if TYPE_CHECKING:
     from contextunity.core.sdk.config import ProjectBootstrapConfig
-    from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
+    from contextunity.core.signing import AuthBackend
 
 logger = get_contextunit_logger(__name__)
 
@@ -19,8 +20,8 @@ logger = get_contextunit_logger(__name__)
 def register_and_start(
     *,
     config: ProjectBootstrapConfig | None = None,
-    prompt_map: dict[str, Any] | None = None,
-    tool_handler: Callable[[str, dict[str, Any], FederatedToolCallContext], dict[str, Any]] | None = None,
+    prompt_map: PromptMap | None = None,
+    tool_handler: ToolHandler | None = None,
     background: bool = True,
     graceful_fallback: bool = True,
     manifest_path: str = "",
@@ -43,7 +44,7 @@ def register_and_start(
         )
     except Exception as e:
         if graceful_fallback:
-            logger.error("ContextUnity Bootstrap Failed: %s", str(e))
+            logger.error("Bootstrap failed: %s", e)
             return None
         raise
 
@@ -51,8 +52,8 @@ def register_and_start(
 def _register_and_start_impl(
     *,
     config: ProjectBootstrapConfig | None = None,
-    prompt_map: dict[str, Any] | None = None,
-    tool_handler: Callable[[str, dict[str, Any], FederatedToolCallContext], dict[str, Any]] | None = None,
+    prompt_map: PromptMap | None = None,
+    tool_handler: ToolHandler | None = None,
     background: bool = True,
     manifest_path: str = "",
     router_url: str = "",
@@ -78,24 +79,36 @@ def _register_and_start_impl(
         logger.warning("router_url not set — skipping ContextUnity registration")
         return None
 
-    manifest_dict = _load_manifest(config.manifest_path)
-    if manifest_dict is None:
+    manifest_dict_or_none = _load_manifest(config.manifest_path)
+    if manifest_dict_or_none is None:
         from contextunity.core.exceptions import ConfigurationError
 
         raise ConfigurationError(f"Failed to load manifest at {config.manifest_path}")
+    manifest_dict: JsonDict = manifest_dict_or_none
 
-    project_section = manifest_dict.get("project")
-    if not project_section or not isinstance(project_section, dict) or "id" not in project_section:
+    # Early-validate project section for identity (typed, before raw dict mutations)
+    raw_project = manifest_dict.get("project")
+    if not raw_project or not isinstance(raw_project, dict):
         from contextunity.core.exceptions import ConfigurationError
 
-        raise ConfigurationError("Manifest missing required 'project.id' field")
-    config.project_id = project_section["id"]
+        raise ConfigurationError("Manifest missing required 'project' section")
+
+    try:
+        from contextunity.core.manifest.models import ProjectSection
+
+        project = ProjectSection.model_validate(raw_project)
+    except Exception as e:
+        from contextunity.core.exceptions import ConfigurationError
+
+        raise ConfigurationError(f"Invalid project section: {e}") from e
+
+    config.project_id = project.id
 
     from contextunity.core.sdk.identity import set_project_identity
 
     set_project_identity(
-        project_id=project_section["id"],
-        tenant_id=project_section.get("tenant", project_section["id"]),
+        project_id=project.id,
+        tenant_id=project.tenant,
     )
 
     if not prompt_map:
@@ -103,7 +116,7 @@ def _register_and_start_impl(
         prompt_map = _auto_resolve_prompt_refs(manifest_dict, config.manifest_path)
 
     if prompt_map:
-        _resolve_prompt_refs(manifest_dict, prompt_map)
+        _resolve_prompt_refs(manifest_dict, dict(prompt_map))
 
     _sign_prompt_integrity(manifest_dict, config.project_id)
 
@@ -118,12 +131,7 @@ def _register_and_start_impl(
 
     _resolve_toolkits(manifest)
 
-    try:
-        config.validate_service_urls(manifest)
-    except ValueError as e:
-        from contextunity.core.exceptions import ConfigurationError
-
-        raise ConfigurationError(f"Config validation failed: {str(e)}") from e
+    config.validate_service_urls(manifest)
 
     resolved_secrets = config.resolve_secrets(manifest)
     generator = ArtifactGenerator(manifest)
@@ -158,13 +166,24 @@ def _register_and_start_impl(
             len(resolved_secrets),
         )
 
-    payload = {"bundle": bundle}
+    payload: ToolPayload = {"bundle": cast(object, bundle)}
 
     tool_names = sorted(
         {str(tool.get("name")) for tool in bundle.get("tools", []) if isinstance(tool, dict) and tool.get("name")}
     )
 
-    backend = config.get_auth_backend(shield_enabled=shield_enabled)
+    if shield_enabled:
+        # In Shield mode, pass HMAC backend — the bootstrap loop will
+        # acquire the Shield session token with retry.
+        from contextunity.core.config import get_core_config
+        from contextunity.core.signing import HmacBackend
+
+        backend: AuthBackend = HmacBackend(
+            project_id=config.project_id,
+            project_secret=get_core_config().security.project_secret,
+        )
+    else:
+        backend = config.get_auth_backend(shield_enabled=False)
 
     from contextunity.core.signing import set_signing_backend
 
@@ -263,10 +282,12 @@ def _resolve_toolkits(manifest) -> None:
 
                 # Register in the global ToolRegistry using the (possibly graph-specific) name
                 try:
+                    from contextunity.core.sdk.tools import FunctionTool, ToolRegistry
+
                     # Inject configuration overrides dynamically to the execution
                     # To strictly respect the override at execution time, we attach the modified config
-                    defn.fn._tool_config = defn.config
-                    ToolRegistry.register(global_tool_name, defn.fn)
+                    setattr(defn.fn, "_tool_config", defn.config)
+                    ToolRegistry.register(FunctionTool(global_tool_name, defn.fn))
                     logger.debug("Registered federated tool '%s' from toolkit '%s'", global_tool_name, tk_name)
                 except ValueError:
                     # If it's already registered globally, we can silently skip since the handler is reused

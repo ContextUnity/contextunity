@@ -7,7 +7,7 @@ from pydantic import ValidationError
 @pytest.fixture
 def minimal_nszu_payload() -> dict:
     return {
-        "apiVersion": "contextunity/v1alpha5",
+        "apiVersion": "contextunity/v1alpha6",
         "kind": "ContextUnityProject",
         "project": {
             "id": "tenant_a",
@@ -33,7 +33,7 @@ def minimal_nszu_payload() -> dict:
             },
             "policy": {
                 "allowed_tools": ["execute_test_sql"],
-                "ai_model_policy_ref": "router/ai_models.yaml",
+                "models_ref": "router/models.yaml",
                 "prompts_ref": "router/prompts/",
                 "langfuse": {"tracing_enabled": True},
             },
@@ -92,9 +92,9 @@ def test_secret_group_defaults_resolver_to_env(minimal_nszu_payload):
 def test_reject_unqualified_ai_model(minimal_nszu_payload):
     """Negative: Ensure ai_models must be provider/model."""
     # Build a policy payload with an unqualified AI model
-    minimal_nszu_payload["router"]["policy"].pop("ai_model_policy_ref")
-    minimal_nszu_payload["router"]["policy"]["ai_model_policy"] = {
-        "default_ai_model": "gpt-5-mini"  # Invalid! Must be e.g. openai/gpt-5-mini
+    minimal_nszu_payload["router"]["policy"].pop("models_ref")
+    minimal_nszu_payload["router"]["policy"]["models"] = {
+        "llm": {"default": "gpt-5-mini"}  # Invalid! Must be e.g. openai/gpt-5-mini
     }
 
     with pytest.raises(ValidationError) as exc:
@@ -103,9 +103,9 @@ def test_reject_unqualified_ai_model(minimal_nszu_payload):
 
 
 def test_mutually_exclusive_policy_refs(minimal_nszu_payload):
-    """Negative: ai_model_policy_ref and inline policy are mutually exclusive."""
-    minimal_nszu_payload["router"]["policy"]["ai_model_policy"] = {"default_ai_model": "openai/gpt-5-mini"}
-    # Payload now has both ai_model_policy_ref (from fixture) and ai_model_policy
+    """Negative: models_ref and inline models are mutually exclusive."""
+    minimal_nszu_payload["router"]["policy"]["models"] = {"llm": {"default": "openai/gpt-5-mini"}}
+    # Payload now has both models_ref (from fixture) and models
     with pytest.raises(ValidationError) as exc:
         ContextUnityProject(**minimal_nszu_payload)
     assert "mutually exclusive" in str(exc.value)
@@ -117,7 +117,7 @@ def test_reject_declarative_router_graph_mode(minimal_nszu_payload):
         "id": "tenant_a",
         "mode": "declarative",
         "nodes": [{"name": "planner", "type": "llm", "model": "openai/gpt-5-mini"}],
-        "edges": [{"from": "planner", "to": "planner"}],
+        "edges": [{"from_node": "planner", "to_node": "planner"}],
     }
 
     with pytest.raises(ValidationError) as exc:
@@ -163,8 +163,8 @@ def test_router_node_type_rejects_platform(minimal_nszu_payload):
         {"name": "tool_exec", "type": "platform", "tool_binding": "router_extract_query"}
     ]
     minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
-        {"from": "__start__", "to": "tool_exec"},
-        {"from": "tool_exec", "to": "__end__"},
+        {"from_node": "__start__", "to_node": "tool_exec"},
+        {"from_node": "tool_exec", "to_node": "__end__"},
     ]
 
     with pytest.raises(ValidationError):
@@ -178,8 +178,8 @@ def test_router_node_type_inferred_from_tool_binding(minimal_nszu_payload):
         {"name": "tool_exec", "tool_binding": "federated:medical_sql"}
     ]
     minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
-        {"from": "__start__", "to": "tool_exec"},
-        {"from": "tool_exec", "to": "__end__"},
+        {"from_node": "__start__", "to_node": "tool_exec"},
+        {"from_node": "tool_exec", "to_node": "__end__"},
     ]
 
     project = ContextUnityProject(**minimal_nszu_payload)
@@ -193,8 +193,8 @@ def test_graph_bare_tool_binding_is_accepted_as_platform_shorthand(minimal_nszu_
         {"name": "tool_exec", "tool_binding": "router_extract_query"}
     ]
     minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
-        {"from": "__start__", "to": "tool_exec"},
-        {"from": "tool_exec", "to": "__end__"},
+        {"from_node": "__start__", "to_node": "tool_exec"},
+        {"from_node": "tool_exec", "to_node": "__end__"},
     ]
 
     project = ContextUnityProject(**minimal_nszu_payload)
@@ -208,8 +208,8 @@ def test_graph_federated_bindings_strip_known_prefixes(minimal_nszu_payload):
         {"name": "tool_exec", "tool_binding": "federated:medical_sql"}
     ]
     minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
-        {"from": "__start__", "to": "tool_exec"},
-        {"from": "tool_exec", "to": "__end__"},
+        {"from_node": "__start__", "to_node": "tool_exec"},
+        {"from_node": "tool_exec", "to_node": "__end__"},
     ]
 
     project = ContextUnityProject(**minimal_nszu_payload)
@@ -225,10 +225,10 @@ def test_artifact_generator_registers_only_explicit_federated_tools(minimal_nszu
         {"name": "custom", "type": "tool", "tool_binding": "federated:medical_sql"},
     ]
     minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
-        {"from": "__start__", "to": "extract"},
-        {"from": "extract", "to": "search"},
-        {"from": "search", "to": "custom"},
-        {"from": "custom", "to": "__end__"},
+        {"from_node": "__start__", "to_node": "extract"},
+        {"from_node": "extract", "to_node": "search"},
+        {"from_node": "search", "to_node": "custom"},
+        {"from_node": "custom", "to_node": "__end__"},
     ]
 
     project = ContextUnityProject(**minimal_nszu_payload)
@@ -251,8 +251,8 @@ def test_router_agent_node_accepts_tools(minimal_nszu_payload):
         }
     ]
     minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
-        {"from": "__start__", "to": "medical_agent"},
-        {"from": "medical_agent", "to": "__end__"},
+        {"from_node": "__start__", "to_node": "medical_agent"},
+        {"from_node": "medical_agent", "to_node": "__end__"},
     ]
 
     project = ContextUnityProject(**minimal_nszu_payload)
@@ -277,7 +277,7 @@ def test_yaml_template_rejects_nodes(minimal_nszu_payload):
     minimal_nszu_payload["router"]["graph"]["main"] = {
         "template": "yaml:retrieval_augmented",
         "nodes": [{"name": "extra", "type": "llm"}],
-        "edges": [{"from": "__start__", "to": "extra"}],
+        "edges": [{"from_node": "__start__", "to_node": "extra"}],
     }
 
     with pytest.raises(ValidationError) as exc:
@@ -301,8 +301,8 @@ def test_router_node_meta_fields(minimal_nszu_payload):
         }
     ]
     minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
-        {"from": "__start__", "to": "tool_exec"},
-        {"from": "tool_exec", "to": "__end__"},
+        {"from_node": "__start__", "to_node": "tool_exec"},
+        {"from_node": "tool_exec", "to_node": "__end__"},
     ]
 
     project = ContextUnityProject(**minimal_nszu_payload)
@@ -316,7 +316,7 @@ def test_router_node_meta_fields(minimal_nszu_payload):
 def test_overlay_reference_coupling():
     """Positive: valid migration overlay."""
     payload = {
-        "apiVersion": "contextunity/v1alpha5",
+        "apiVersion": "contextunity/v1alpha6",
         "kind": "ContextUnityMigrationOverlay",
         "target_ref": "contextunity.project.yaml",
         "project": {"id": "tagrai"},
@@ -346,7 +346,7 @@ def test_overlay_reference_coupling():
 def test_reject_unaddressed_legacy_bridges(minimal_nszu_payload):
     """Negative: If a legacy bridge is true, there must be gaps documenting it."""
     payload = {
-        "apiVersion": "contextunity/v1alpha5",
+        "apiVersion": "contextunity/v1alpha6",
         "kind": "ContextUnityMigrationOverlay",
         "target_ref": "contextunity.project.yaml",
         "project": {"id": "tagrai"},
@@ -368,7 +368,7 @@ def test_reject_unaddressed_legacy_bridges(minimal_nszu_payload):
 def test_reject_blocking_gap_no_phases():
     """Negative: Blocking gaps must have at least one migration phase defined."""
     payload = {
-        "apiVersion": "contextunity/v1alpha5",
+        "apiVersion": "contextunity/v1alpha6",
         "kind": "ContextUnityMigrationOverlay",
         "target_ref": "contextunity.project.yaml",
         "project": {"id": "tagrai"},

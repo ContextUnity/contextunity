@@ -1,19 +1,19 @@
 # ContextUnity Project Manifest — Golden Example
 #
-# Valid `contextunity/v1alpha5` reference. Copy to project root as `contextunity.project.yaml`.
+# Valid `contextunity/v1alpha6` reference. Copy to project root as `contextunity.project.yaml`.
 #
 # Flow:
 #   1. Set project.id / name / tenant
 #   2. Under router.graph.<graph_id>, define nodes + edges for inline topology,
 #      use template: yaml:<name> with overrides only, or builtin: dispatcher
 #   3. Register tools in Python with @federated_tool; reference them as federated:<tool_name>
-#   4. policy.ai_model_policy + policy.langfuse declare model and observability secret *names* (env vars)
+#   4. policy.models.llm + policy.langfuse declare model and observability secret *names* (env vars)
 #   5. bootstrap_standalone() / bootstrap_django() loads the manifest and registers with Router
 #
 # Validate locally:
 #   uv run python -c "import yaml; from contextunity.core.manifest import ContextUnityProject; ContextUnityProject.model_validate(yaml.safe_load(open('contextunity.project.yaml')))"
 
-apiVersion: "contextunity/v1alpha5"
+apiVersion: "contextunity/v1alpha6"
 kind: "ContextUnityProject"
 
 # ── Project Identity ─────────────────────────────────────────────
@@ -73,13 +73,13 @@ router:
           pii_masking: true
 
       edges:
-        - from: "planner"
-          to: "tool_execution"
-        - from: "tool_execution"
-          to: "research_agent"
-        - from: "research_agent"
-          to: "verifier"
-        - from: "verifier"
+        - from_node: "planner"
+          to_node: "tool_execution"
+        - from_node: "tool_execution"
+          to_node: "research_agent"
+        - from_node: "research_agent"
+          to_node: "verifier"
+        - from_node: "verifier"
           condition_key: "status"
           condition_map:
             "success": "visualizer"
@@ -89,10 +89,10 @@ router:
         max_retries: 2
 
   policy:
-    ai_model_policy:
-      default_ai_model: "openai/gpt-5-mini"
-      default_model_secret_ref: "MY_DEFAULT_MODEL_KEY"
-      fallback_ai_models: []
+    models:
+      llm:
+        default: "openai/gpt-5-mini"
+        secret_ref: "MY_DEFAULT_MODEL_KEY"
     langfuse:
       tracing_enabled: false
       # When enabling Langfuse, set tracing_enabled: true and env var *names*:

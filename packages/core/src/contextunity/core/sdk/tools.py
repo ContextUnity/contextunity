@@ -27,55 +27,160 @@ same dispatch contract for in-process callers such as durable workflows.
 
 from __future__ import annotations
 
+import abc
 import asyncio
 import inspect
 import logging
-from typing import TYPE_CHECKING, Any, Callable
+from collections.abc import Callable, Coroutine
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 if TYPE_CHECKING:
     from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
+    from contextunity.core.sdk.types import ToolHandler
 
 logger = logging.getLogger(__name__)
 
-# Type alias — matches the tool_handler signature expected by bidi.py
-ToolHandlerFn = Callable[[str, dict[str, Any], "FederatedToolCallContext"], dict[str, Any]]
+
+# ---------------------------------------------------------------------------
+# Base tool hierarchy
+# ---------------------------------------------------------------------------
 
 
-class _ToolEntry:
-    """Internal: wraps a registered tool function."""
+class BaseTool(abc.ABC):
+    """Abstract base class for all federated tools.
 
-    __slots__ = ("name", "fn", "is_async", "sig_params")
+    Subclass this to create custom tool execution strategies (e.g. remote
+    invocation, workflow-backed tools). The registry accepts any ``BaseTool``.
 
-    def __init__(self, name: str, fn: Callable, is_async: bool):
+    Subclasses **must** implement ``execute()`` (async path, used by
+    ``ToolRegistry.execute()`` inside a running loop) and **may** override
+    ``execute_sync()`` (sync path, used by ``build_handler()``).
+
+    The default ``execute_sync()`` delegates to ``asyncio.run(self.execute(...))``.
+    Override it in subclasses whose tools touch sync-only frameworks
+    (e.g. Django ORM) that forbid being called from within an event loop.
+    """
+
+    name: str
+
+    @abc.abstractmethod
+    async def execute(
+        self,
+        args: dict[str, object],
+        auth_ctx: FederatedToolCallContext,
+    ) -> dict[str, object]:
+        """Async execution — used when a running event loop is available."""
+
+    def execute_sync(
+        self,
+        args: dict[str, object],
+        auth_ctx: FederatedToolCallContext,
+    ) -> dict[str, object]:
+        """Sync execution — used by ``build_handler()`` from a plain thread.
+
+        Default implementation creates a new event loop via ``asyncio.run()``.
+        Override for sync-native tools (Django ORM, blocking I/O) that must
+        not run inside an event loop.
+        """
+        return asyncio.run(self.execute(args, auth_ctx))
+
+
+class FunctionTool(BaseTool):
+    """A tool created by wrapping a plain function via ``@federated_tool``."""
+
+    def __init__(self, name: str, fn: Callable[..., object]) -> None:
         self.name = name
         self.fn = fn
-        self.is_async = is_async
+        self.is_async = inspect.iscoroutinefunction(fn)
         # Cache parameter names for arg injection.
         # follow_wrapped=False preserves the runtime wrapper signature used by
         # Toolkit bridge functions (ctx injection happens there).
-        self.sig_params = set(inspect.signature(fn, follow_wrapped=False).parameters.keys())
+        self.sig_params = set(
+            inspect.signature(fn, follow_wrapped=False).parameters.keys(),
+        )
+
+    def _build_call_kwargs(
+        self,
+        args: dict[str, object],
+        auth_ctx: FederatedToolCallContext,
+    ) -> dict[str, object]:
+        """Build keyword arguments for the wrapped function."""
+        call_kwargs: dict[str, object] = {}
+        for key, value in args.items():
+            if key in self.sig_params:
+                call_kwargs[key] = value
+
+        if "ctx" in self.sig_params:
+            call_kwargs["ctx"] = auth_ctx
+
+        # Pass through extra kwargs if the function accepts **kwargs
+        has_var_keyword = any(
+            p.kind == inspect.Parameter.VAR_KEYWORD
+            for p in inspect.signature(self.fn, follow_wrapped=False).parameters.values()
+        )
+        if has_var_keyword:
+            for key, value in args.items():
+                if key not in call_kwargs:
+                    call_kwargs[key] = value
+
+        return call_kwargs
+
+    @staticmethod
+    def _normalize_result(result: object) -> dict[str, object]:
+        if not isinstance(result, dict):
+            return {"result": result}
+        return dict(result)
+
+    async def execute(
+        self,
+        args: dict[str, object],
+        auth_ctx: FederatedToolCallContext,
+    ) -> dict[str, object]:
+        call_kwargs = self._build_call_kwargs(args, auth_ctx)
+        result = self.fn(**call_kwargs)
+        if inspect.isawaitable(result):
+            result = await result
+        return self._normalize_result(result)
+
+    def execute_sync(
+        self,
+        args: dict[str, object],
+        auth_ctx: FederatedToolCallContext,
+    ) -> dict[str, object]:
+        """Sync path — sync tools run directly, async tools via ``asyncio.run()``.
+
+        This avoids creating an event loop for sync Django ORM tools,
+        which would trigger Django's ``async_unsafe`` guard.
+        """
+        call_kwargs = self._build_call_kwargs(args, auth_ctx)
+        if self.is_async:
+            coro = cast(Coroutine[Any, Any, object], self.fn(**call_kwargs))
+            return self._normalize_result(asyncio.run(coro))
+        return self._normalize_result(self.fn(**call_kwargs))
+
+
+# ---------------------------------------------------------------------------
+# Registry
+# ---------------------------------------------------------------------------
 
 
 class ToolRegistry:
-    """Singleton registry of ``@federated_tool`` decorated functions.
+    """Singleton registry of ``BaseTool`` objects.
 
     Thread-safe for registration (decoration happens at import time).
     The built handler is called from a single BiDi stream thread.
     """
 
-    _tools: dict[str, _ToolEntry] = {}
+    _tools: dict[str, BaseTool] = {}
 
     @classmethod
-    def register(cls, name: str, fn: Callable) -> None:
-        """Register a tool function. Called by the ``@federated_tool`` decorator."""
-        if name in cls._tools:
-            raise ValueError(
-                f"Federated tool '{name}' already registered "
-                f"(existing: {cls._tools[name].fn.__module__}.{cls._tools[name].fn.__qualname__})"
-            )
-        is_async = inspect.iscoroutinefunction(fn)
-        cls._tools[name] = _ToolEntry(name, fn, is_async)
-        logger.debug("Registered federated tool: %s (async=%s)", name, is_async)
+    def register(cls, tool: BaseTool) -> None:
+        """Register a tool instance. Called by the ``@federated_tool`` decorator."""
+        if tool.name in cls._tools:
+            existing = cls._tools[tool.name]
+            raise ValueError(f"Federated tool '{tool.name}' already registered (existing: {type(existing).__name__})")
+        cls._tools[tool.name] = tool
+        logger.debug("Registered federated tool: %s", tool.name)
 
     @classmethod
     def has_tools(cls) -> bool:
@@ -88,58 +193,30 @@ class ToolRegistry:
         return list(cls._tools.keys())
 
     @classmethod
-    def _build_call_kwargs(
-        cls,
-        entry: _ToolEntry,
-        args: dict[str, Any],
-        auth_ctx: "FederatedToolCallContext",
-    ) -> dict[str, Any]:
-        """Build keyword arguments for a registered tool call."""
-        call_kwargs: dict[str, Any] = {}
-        for key, value in args.items():
-            if key in entry.sig_params:
-                call_kwargs[key] = value
-
-        if "ctx" in entry.sig_params:
-            call_kwargs["ctx"] = auth_ctx
-
-        has_var_keyword = any(
-            p.kind == inspect.Parameter.VAR_KEYWORD
-            for p in inspect.signature(entry.fn, follow_wrapped=False).parameters.values()
-        )
-        if has_var_keyword:
-            for key, value in args.items():
-                if key not in call_kwargs:
-                    call_kwargs[key] = value
-
-        return call_kwargs
-
-    @classmethod
     async def execute(
         cls,
         tool_name: str,
-        args: dict[str, Any],
-        auth_ctx: "FederatedToolCallContext",
-    ) -> dict[str, Any]:
+        args: dict[str, object],
+        auth_ctx: FederatedToolCallContext,
+    ) -> dict[str, object]:
         """Execute a registered tool inside an existing event loop."""
-        entry = cls._tools.get(tool_name)
-        if entry is None:
+        tool = cls._tools.get(tool_name)
+        if tool is None:
             registered = ", ".join(sorted(cls._tools.keys()))
             raise ValueError(f"Unknown federated tool: '{tool_name}'. Registered: [{registered}]")
 
-        call_kwargs = cls._build_call_kwargs(entry, args, auth_ctx)
-        if entry.is_async:
-            return await entry.fn(**call_kwargs)
-
-        return entry.fn(**call_kwargs)
+        return await tool.execute(args, auth_ctx)
 
     @classmethod
-    def build_handler(cls) -> ToolHandlerFn | None:
+    def build_handler(cls) -> ToolHandler | None:
         """Build a unified tool_handler callback from all registered tools.
 
         Returns None if no tools are registered.
         The returned handler has the standard SDK signature:
             (tool_name: str, args: dict, auth_ctx: FederatedToolCallContext) -> dict
+
+        Uses ``tool.execute_sync()`` — each tool subclass controls whether
+        it runs directly or through ``asyncio.run()``.
         """
         if not cls._tools:
             return None
@@ -149,20 +226,15 @@ class ToolRegistry:
 
         def handler(
             tool_name: str,
-            args: dict[str, Any],
+            args: dict[str, object],
             auth_ctx: FederatedToolCallContext,
-        ) -> dict[str, Any]:
-            entry = tools.get(tool_name)
-            if entry is None:
+        ) -> dict[str, object]:
+            tool = tools.get(tool_name)
+            if tool is None:
                 registered = ", ".join(sorted(tools.keys()))
                 raise ValueError(f"Unknown federated tool: '{tool_name}'. Registered: [{registered}]")
 
-            call_kwargs = cls._build_call_kwargs(entry, args, auth_ctx)
-
-            if entry.is_async:
-                return asyncio.run(entry.fn(**call_kwargs))
-
-            return entry.fn(**call_kwargs)
+            return tool.execute_sync(args, auth_ctx)
 
         return handler
 
@@ -172,7 +244,14 @@ class ToolRegistry:
         cls._tools.clear()
 
 
-def federated_tool(name: str) -> Callable:
+# ---------------------------------------------------------------------------
+# @federated_tool decorator
+# ---------------------------------------------------------------------------
+
+_F = TypeVar("_F", bound=Callable[..., object])
+
+
+def federated_tool(name: str) -> Callable[[_F], _F]:
     """Decorator to register a project-side federated tool.
 
     The decorated function receives **typed keyword arguments** extracted
@@ -205,14 +284,17 @@ def federated_tool(name: str) -> Callable:
             return {"status": "published"}
     """
 
-    def decorator(fn: Callable) -> Callable:
-        ToolRegistry.register(name, fn)
+    def decorator(fn: _F) -> _F:
+        tool = FunctionTool(name, fn)
+        ToolRegistry.register(tool)
         return fn
 
     return decorator
 
 
 __all__ = [
+    "BaseTool",
+    "FunctionTool",
     "ToolRegistry",
     "federated_tool",
 ]

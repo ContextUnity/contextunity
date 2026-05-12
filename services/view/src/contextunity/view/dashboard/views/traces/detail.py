@@ -64,7 +64,30 @@ def trace_detail(request, trace_id):
 
         # contextunity.zero / Shield status from security_flags
         sf = trace.get("security_flags") or {}
+
+        # Provenance — ContextUnit data journey labels
+        # Stored in metadata.provenance or _inner_provenance (list of strings like
+        # "node:planner", "shield:secrets:read:...", "zero:pii_applied")
+        provenance = (
+            meta.get("provenance") or meta.get("_inner_provenance") or trace.get("provenance")
+        )
+        if isinstance(provenance, list) and provenance:
+            trace["provenance"] = provenance
+        else:
+            trace["provenance"] = None
+
+        # Derive security state from security_flags (set by Router)
+        prov_list = trace.get("provenance") or []
         trace["shield_enabled"] = bool(sf.get("shield_enabled", False))
+        trace["shield_mode"] = sf.get("shield_mode", "passthrough")
+        # Zero: security_flags is authoritative, provenance fallback for older traces
+        trace["zero_enabled"] = bool(
+            sf.get("zero_enabled") or any(p.startswith("zero:") for p in prov_list)
+        )
+        # Redis checkpoint/cache infrastructure
+        trace["redis_enabled"] = bool(sf.get("redis_enabled", False))
+        trace["redis_tls"] = bool(sf.get("redis_tls", False))
+        trace["redis_encrypted"] = bool(sf.get("redis_encrypted", False))
 
         # Agent display name
         agent_id = trace.get("agent_id", "")
@@ -76,15 +99,6 @@ def trace_detail(request, trace_id):
         # Graph shorter display name
         graph_name = trace.get("graph_name", "")
         trace["graph_display"] = graph_name.split(":")[-1] if ":" in graph_name else graph_name
-
-        # Provenance — ContextUnit data journey labels
-        # Stored in metadata.provenance or trace.provenance (list of strings like
-        # "contextmed:chat", "router:router:execute", "sdk:brain_client:log_trace")
-        provenance = meta.get("provenance") or trace.get("provenance")
-        if isinstance(provenance, list) and provenance:
-            trace["provenance"] = provenance
-        else:
-            trace["provenance"] = None
 
         # ── Walk auto_tracer Steps Tree ──
         nested_steps = meta.get("steps", [])
@@ -278,20 +292,17 @@ def trace_detail(request, trace_id):
         # ── Short-term Memory (Redis State) ──
         sid = trace.get("session_id")
         tid = trace.get("tenant_id", "default")
-        if sid and tid:
+        redis_url = getattr(settings, "REDIS_URL", "")
+        if sid and tid and redis_url:
             try:
                 import redis as _redis
 
-                r = _redis.from_url(settings.REDIS_URL)
-                # RedisCheckpointSaver prefix is "checkpoint:dispatcher:"
-                # Key format: {prefix}{thread_id}:{checkpoint_ns}
-                # thread_id: {tenant_id}:{session_id}
+                r = _redis.from_url(redis_url)
                 thread_id = f"{tid}:{sid}"
                 key = f"checkpoint:dispatcher:{thread_id}:default"
                 raw_state = r.get(key)
                 if raw_state:
                     state_data = _json.loads(raw_state)
-                    # Extract the checkpoint (contains the 'values' which is our state)
                     checkpoint = state_data.get("checkpoint", {})
                     redis_state = checkpoint.get("channel_values", {})
             except Exception as e:
@@ -436,6 +447,10 @@ def trace_detail(request, trace_id):
             "tokens_total": tu["total_tokens"],
             "graph_flow": graph_flow,
             "shield_enabled": trace.get("shield_enabled", False),
+            "zero_enabled": trace.get("zero_enabled", False),
+            "redis_enabled": trace.get("redis_enabled", False),
+            "redis_tls": trace.get("redis_tls", False),
+            "redis_encrypted": trace.get("redis_encrypted", False),
         }
         graph_info_json = _json.dumps(graph_info, ensure_ascii=False, default=str)
 

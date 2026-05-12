@@ -10,7 +10,7 @@ Module structure::
     ├── models.py     ← LogLevel, SharedSecurityConfig, SharedConfig, ServiceConfig
     ├── env.py        ← get_env, get_bool_env, set_env_default, _read_credential
     ├── loader.py     ← _read_service_file, _load_config_file (YAML + TOML)
-    └── factory.py    ← load_shared_config_from_env, load_service_config, get_core_config
+    └── factory.py    ← get_core_config, load_service_config, ServiceConfigRegistry
 """
 
 from .env import _read_credential, get_bool_env, get_env, set_env_default
@@ -19,7 +19,6 @@ from .factory import (
     _shared_env_kwargs,
     get_core_config,
     load_service_config,
-    load_shared_config_from_env,
     reset_core_config,
 )
 from .loader import (
@@ -38,7 +37,6 @@ __all__ = [
     "ServiceConfig",
     "LogLevel",
     # Factory
-    "load_shared_config_from_env",
     "load_service_config",
     "get_core_config",
     "reset_core_config",

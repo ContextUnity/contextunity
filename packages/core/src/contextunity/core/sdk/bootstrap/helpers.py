@@ -12,16 +12,16 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
-from typing import Any
 
 from contextunity.core.logging import get_contextunit_logger
 
-from . import api as _bootstrap_api
+from ..types import PromptMap
+from .api import register_and_start
 
 logger = get_contextunit_logger(__name__)
 
 _BOOTSTRAP_LOCK = threading.Lock()
-_BOOTSTRAPPED = False
+_is_bootstrapped = False
 
 
 def _find_manifest_path(hint: str = "") -> str:
@@ -53,9 +53,9 @@ def _find_manifest_path(hint: str = "") -> str:
 
 
 def _build_prompt_map(
-    prompts: dict[str, Any] | None,
+    prompts: PromptMap | None,
     manifest_path: str,
-) -> dict[str, Any] | None:
+) -> PromptMap | None:
     """Build the full prompt_map from simplified short-key notation.
 
     Accepts either:
@@ -90,7 +90,7 @@ def _build_prompt_map(
     graph = router.get("graph", {})
     nodes = graph.get("nodes", [])
 
-    full_map: dict[str, Any] = {}
+    full_map: dict[str, object] = {}
 
     for node in nodes:
         node_name = node.get("name", "")
@@ -118,7 +118,7 @@ def _build_prompt_map(
 
 def bootstrap_django(
     *,
-    prompts: dict[str, Any] | None = None,
+    prompts: PromptMap | None = None,
     manifest_path: str = "",
 ) -> None:
     """Bootstrap ContextUnity from a Django ``AppConfig.ready()`` call.
@@ -143,9 +143,11 @@ def bootstrap_django(
     # Auto-resolve manifest path from Django settings if not given
     if not manifest_path:
         try:
-            from django.conf import settings as django_settings
+            from django.conf import settings as django_settings  # type: ignore[import-untyped]
 
-            manifest_path = str(Path(django_settings.BASE_DIR) / "contextunity.project.yaml")
+            base_dir = getattr(django_settings, "BASE_DIR", None)
+            if base_dir is not None:
+                manifest_path = str(Path(base_dir) / "contextunity.project.yaml")
         except Exception:
             pass
 
@@ -156,7 +158,7 @@ def bootstrap_django(
 
     tool_handler = ToolRegistry.build_handler()
 
-    _bootstrap_api.register_and_start(
+    register_and_start(
         manifest_path=resolved_path,
         prompt_map=prompt_map,
         tool_handler=tool_handler,
@@ -165,7 +167,7 @@ def bootstrap_django(
 
 def bootstrap_standalone(
     *,
-    prompts: dict[str, Any] | None = None,
+    prompts: PromptMap | None = None,
     manifest_path: str = "",
     background: bool = True,
 ) -> None:
@@ -188,12 +190,12 @@ def bootstrap_standalone(
             bootstrap_standalone(prompts=load_prompts())
             asyncio.run(run_bot())
     """
-    global _BOOTSTRAPPED
-    if _BOOTSTRAPPED:
+    global _is_bootstrapped
+    if _is_bootstrapped:
         return
 
     with _BOOTSTRAP_LOCK:
-        if _BOOTSTRAPPED:
+        if _is_bootstrapped:
             return
 
         resolved_path = _find_manifest_path(manifest_path)
@@ -203,13 +205,13 @@ def bootstrap_standalone(
 
         tool_handler = ToolRegistry.build_handler()
 
-        _bootstrap_api.register_and_start(
+        register_and_start(
             manifest_path=resolved_path,
             prompt_map=prompt_map,
             tool_handler=tool_handler,
             background=background,
         )
-        _BOOTSTRAPPED = True
+        _is_bootstrapped = True
 
 
 __all__ = [

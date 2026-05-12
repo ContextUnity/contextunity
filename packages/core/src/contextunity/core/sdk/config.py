@@ -45,7 +45,7 @@ _SERVICE_ENV: dict[str, tuple[str, str]] = {
     "router": ("CU_ROUTER_GRPC_URL", "localhost:50050"),
     "brain": ("CU_BRAIN_GRPC_URL", "localhost:50051"),
     "worker": ("CU_WORKER_GRPC_URL", "localhost:50052"),
-    "shield": ("CU_SHIELD_GRPC_URL", "localhost:50054"),
+    "shield": ("CU_SHIELD_GRPC_URL", ""),
     "zero": ("CU_ZERO_GRPC_URL", "localhost:50055"),
     "commerce": ("CU_COMMERCE_GRPC_URL", "localhost:50056"),
 }
@@ -85,18 +85,19 @@ class ProjectBootstrapConfig(BaseModel):
     zero_url: str = Field(default="", description="contextunity.zero gRPC URL")
     commerce_url: str = Field(default="", description="contextunity.commerce gRPC URL")
 
-    def get_auth_backend(self, shield_enabled: bool = True) -> AuthBackend:
+    def get_auth_backend(self, shield_enabled: bool = False) -> AuthBackend:
         """Get the authentication backend based on config.
 
-        Uses Shield if shield_url is set AND shield_enabled is True.
-        Otherwise falls back to HMAC.
-        project_id comes from manifest (via this config), CU_PROJECT_SECRET from env.
+        Enterprise mode (Shield Session Tokens) is activated ONLY when
+        shield_enabled=True — controlled by the project manifest.
+        Having CU_SHIELD_GRPC_URL in env is just a connection detail.
         """
         from contextunity.core.signing import get_signing_backend
 
         return get_signing_backend(
             project_id=self.project_id,
-            shield_url=self.shield_url if shield_enabled else "",
+            shield_url=self.shield_url,
+            shield_enabled=shield_enabled,
         )
 
     @classmethod
@@ -179,11 +180,12 @@ class ProjectBootstrapConfig(BaseModel):
                     if not graph_def.nodes:
                         continue
                     for node in graph_def.nodes:
-                        if not getattr(node, "model_secret_ref", None):
+                        secret_ref = getattr(node, "model_secret_ref", None)
+                        if not isinstance(secret_ref, str) or not secret_ref:
                             continue
-                        value = os.environ.get(node.model_secret_ref, "")
+                        value = os.environ.get(secret_ref, "")
                         if not value:
-                            missing.append(f"{node.model_secret_ref} (graph={graph_name}, node={node.name})")
+                            missing.append(f"{secret_ref} (graph={graph_name}, node={node.name})")
                         else:
                             key = f"{node.name}/model_secret_ref"
                             previous = secrets.get(key)
@@ -196,19 +198,20 @@ class ProjectBootstrapConfig(BaseModel):
                                 )
                             secrets[key] = value
 
-            # 3. Default model secret: path = {provider}/{model} (= default_ai_model)
+            # 3. Default model secret: path = {provider}/{model} (= models.llm.default)
             policy = manifest.router.policy
-            ai = policy.ai_model_policy if policy else None
-            if ai and ai.default_model_secret_ref:
-                value = os.environ.get(ai.default_model_secret_ref, "")
+            models_pol = policy.models if policy else None
+            llm = models_pol.llm if models_pol else None
+            if llm and llm.secret_ref:
+                value = os.environ.get(llm.secret_ref, "")
                 if not value:
-                    missing.append(f"{ai.default_model_secret_ref} (policy default)")
+                    missing.append(f"{llm.secret_ref} (policy default)")
                 else:
-                    secrets[ai.default_ai_model] = value
+                    secrets[llm.default] = value
 
-            # 4. Fallback model secrets: path = {provider}/{model} (= fallback_ai_models[i])
-            if ai and ai.fallback_ai_models and ai.fallback_model_secret_refs:
-                for model, ref in zip(ai.fallback_ai_models, ai.fallback_model_secret_refs):
+            # 4. Fallback model secrets: path = {provider}/{model} (= models.llm.fallback[i])
+            if llm and llm.fallback and llm.fallback_secret_refs:
+                for model, ref in zip(llm.fallback, llm.fallback_secret_refs):
                     value = os.environ.get(ref, "")
                     if not value:
                         missing.append(f"{ref} (fallback {model})")
@@ -270,7 +273,12 @@ class ProjectBootstrapConfig(BaseModel):
                 missing.append(f"{service_name} (set {env_var})")
 
         if missing:
-            raise ValueError("Services enabled in manifest but missing URL config: " + ", ".join(missing))
+            from contextunity.core.exceptions import ConfigurationError
+
+            raise ConfigurationError(
+                message="Services enabled in manifest but missing URL config: " + ", ".join(missing),
+                code="MISSING_SERVICE_URL",
+            )
 
 
 __all__ = ["ProjectBootstrapConfig"]

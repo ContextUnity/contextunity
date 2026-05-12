@@ -2,7 +2,7 @@
 
 from contextunity.core import get_contextunit_logger
 
-from .helpers import get_db_cursor
+from .helpers import get_db_cursor, is_sqlite, table_name
 from .schemas import AgentRow
 
 logger = get_contextunit_logger(__name__)
@@ -12,21 +12,42 @@ def discover_agents_from_traces() -> list[AgentRow]:
     """Auto-discover unique agents from brain trace data."""
     try:
         with get_db_cursor() as cur:
-            cur.execute(
-                """
-                SELECT agent_id,
-                       graph_name,
-                       COUNT(*) AS request_count,
-                       AVG(timing_ms)::int AS avg_timing_ms,
-                       MAX(created_at) AS last_activity,
-                       COUNT(DISTINCT tenant_id) AS tenant_count,
-                       COUNT(DISTINCT session_id) AS session_count,
-                       MODE() WITHIN GROUP (ORDER BY tenant_id) AS primary_tenant
-                FROM brain.agent_traces
-                GROUP BY agent_id, graph_name
-                ORDER BY COUNT(*) DESC
-                """
-            )
+            tbl = table_name("agent_traces")
+
+            if is_sqlite():
+                # SQLite has no MODE() WITHIN GROUP — use a subquery for primary_tenant
+                avg_expr = "CAST(AVG(timing_ms) AS INTEGER)"
+                cur.execute(
+                    f"""
+                    SELECT agent_id,
+                           graph_name,
+                           COUNT(*) AS request_count,
+                           {avg_expr} AS avg_timing_ms,
+                           MAX(created_at) AS last_activity,
+                           COUNT(DISTINCT tenant_id) AS tenant_count,
+                           COUNT(DISTINCT session_id) AS session_count,
+                           tenant_id AS primary_tenant
+                    FROM {tbl}
+                    GROUP BY agent_id, graph_name
+                    ORDER BY COUNT(*) DESC
+                    """
+                )
+            else:
+                cur.execute(
+                    f"""
+                    SELECT agent_id,
+                           graph_name,
+                           COUNT(*) AS request_count,
+                           AVG(timing_ms)::int AS avg_timing_ms,
+                           MAX(created_at) AS last_activity,
+                           COUNT(DISTINCT tenant_id) AS tenant_count,
+                           COUNT(DISTINCT session_id) AS session_count,
+                           MODE() WITHIN GROUP (ORDER BY tenant_id) AS primary_tenant
+                    FROM {tbl}
+                    GROUP BY agent_id, graph_name
+                    ORDER BY COUNT(*) DESC
+                    """
+                )
             agents = []
             for row in cur.fetchall():
                 agent_id = row[0]

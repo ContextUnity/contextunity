@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING
 
 from contextunity.core.logging import get_contextunit_logger
 
+from ..types import ToolHandler, ToolPayload
 from .client import _do_register, _put_secrets_to_shield
 
 if TYPE_CHECKING:
-    from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
-    from contextunity.core.security.protocols import AuthBackend
+    from contextunity.core.signing import AuthBackend
 
 logger = get_contextunit_logger(__name__)
 
@@ -16,16 +16,59 @@ logger = get_contextunit_logger(__name__)
 def _bootstrap_loop(
     router_url: str,
     project_id: str,
-    payload: dict[str, Any],
+    payload: ToolPayload,
     tool_names: list[str],
-    tool_handler: Callable[[str, dict[str, Any], FederatedToolCallContext], dict[str, Any]] | None,
+    tool_handler: ToolHandler | None,
     resolved_secrets: dict[str, str] | None = None,
     shield_enabled: bool = False,
     shield_url: str = "",
     backend: AuthBackend | None = None,
 ) -> None:
-    """Main bootstrap: [Shield sync] → register → stream loop."""
-    from contextunity.core.sdk.streaming.bidi import format_grpc_error, run_stream_loop
+    """Main bootstrap: [Shield token] → [Shield sync] → register → stream loop."""
+    import time
+
+    from contextunity.core.sdk.streaming.bidi import format_grpc_error
+
+    # ── Shield session token acquisition (with retry) ─────────
+    if shield_enabled and shield_url and backend is not None:
+        from contextunity.core.signing import (
+            HmacBackend,
+            SessionTokenBackend,
+            _request_session_token,
+            set_signing_backend,
+        )
+
+        if isinstance(backend, HmacBackend):
+            hmac_backend = backend
+            while True:
+                try:
+                    from contextunity.core.sdk.identity import get_required_services
+
+                    required_services = get_required_services()
+                    token, kid, expires_at = _request_session_token(
+                        project_id, shield_url, hmac_backend, required_services=required_services
+                    )
+                    backend = SessionTokenBackend(
+                        project_id=project_id,
+                        session_token=token,
+                        kid=kid,
+                        expires_at=expires_at,
+                        shield_url=shield_url,
+                        hmac_backend=hmac_backend,
+                    )
+                    set_signing_backend(backend)
+                    logger.info("Shield session token acquired for project '%s'", project_id)
+                    break
+                except Exception as e:
+                    logger.warning(
+                        "Shield unavailable for '%s': %s. Retrying in 15s...",
+                        project_id,
+                        format_grpc_error(e),
+                    )
+                    time.sleep(15)
+
+    # ── Shield secrets sync (with retry) ──────────────────────
+    from contextunity.core.sdk.streaming.bidi import run_stream_loop
 
     if resolved_secrets and shield_enabled:
         if not shield_url:
@@ -46,11 +89,7 @@ def _bootstrap_loop(
                     project_id,
                     format_grpc_error(e),
                 )
-                import time
-
                 time.sleep(15)
-
-    import time
 
     logger.info("Registering with Router at %s...", router_url)
     stream_secret: str | None = None

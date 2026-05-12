@@ -1,0 +1,164 @@
+# ContextUnity — Local Development Docker Compose
+# ============================================================
+# Usage:
+#   docker compose up -d          # Start all services
+#   docker compose down           # Stop all
+#   docker compose up -d brain     # Start specific service
+#   ./scripts/cu-docker.sh start  # With management script
+
+services:
+  # ── Infrastructure ──────────────────────────────────────────
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: cu-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-contextunity}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-contextunity_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-contextunity}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-contextunity}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: cu-redis
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-}
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-}", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── gRPC Services ────────────────────────────────────────────
+
+  brain:
+    build:
+      context: .
+      dockerfile: services/brain/Dockerfile
+    container_name: cu-brain
+    environment:
+      BRAIN_PORT: ${BRAIN_PORT:-50051}
+      BRAIN_DATABASE_URL: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@postgres:5432/${POSTGRES_DB:-contextunity}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${BRAIN_PORT:-50051}:50051"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  router:
+    build:
+      context: .
+      dockerfile: services/router/Dockerfile
+    container_name: cu-router
+    environment:
+      ROUTER_PORT: ${ROUTER_PORT:-50050}
+      CU_BRAIN_GRPC_URL: brain:50051
+      CU_WORKER_GRPC_URL: worker:50052
+      CU_SHIELD_GRPC_URL: shield:50054
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${ROUTER_PORT:-50050}:50050"
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: services/worker/Dockerfile
+    container_name: cu-worker
+    environment:
+      WORKER_PORT: ${WORKER_PORT:-50052}
+      CU_BRAIN_GRPC_URL: brain:50051
+      TEMPORAL_HOST: temporal:7233
+      TEMPORAL_NAMESPACE: default
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      DATABASE_URL: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@postgres:5432/${POSTGRES_DB:-contextunity}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${WORKER_PORT:-50052}:50052"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Optional Services ─────────────────────────────────────────
+
+  shield:
+    build:
+      context: .
+      dockerfile: services/shield/Dockerfile
+    container_name: cu-shield
+    environment:
+      SHIELD_PORT: ${SHIELD_PORT:-50054}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@postgres:5432/${POSTGRES_DB:-contextunity}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${SHIELD_PORT:-50054}:50054"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  zero:
+    build:
+      context: .
+      dockerfile: services/zero/Dockerfile
+    container_name: cu-zero
+    environment:
+      ZERO_PORT: ${ZERO_PORT:-50053}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${ZERO_PORT:-50053}:50053"
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  view:
+    build:
+      context: .
+      dockerfile: services/view/Dockerfile
+    container_name: cu-view
+    environment:
+      DEBUG: ${DEBUG:-true}
+      SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-insecure-key-change-in-production}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@postgres:5432/${POSTGRES_DB:-contextunity}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      CU_BRAIN_GRPC_URL: brain:50051
+      CU_ROUTER_GRPC_URL: router:50050
+      CU_SHIELD_GRPC_URL: shield:50054
+      ADMIN_PORT: ${ADMIN_PORT:-8000}
+    ports:
+      - "${ADMIN_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:

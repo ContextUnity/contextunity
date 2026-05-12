@@ -4,10 +4,22 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
-from .helpers import _estimate_cost, _format_row, _hours_to_interval, get_db_cursor
+from .helpers import (
+    _estimate_cost,
+    _format_row,
+    _hours_to_interval,
+    get_db_cursor,
+    is_sqlite,
+    limit_clause,
+    param_placeholder,
+    table_name,
+    time_filter,
+)
 from .schemas import TraceRow, TraceStats
 
 logger = get_contextunit_logger(__name__)
+
+_P = param_placeholder
 
 
 def get_traces(
@@ -22,49 +34,62 @@ def get_traces(
     """Read agent traces from brain.agent_traces with rich filtering."""
     try:
         with get_db_cursor() as cur:
+            p = _P()
+            tbl = table_name("agent_traces")
             conditions = []
             params: list[Any] = []
 
             if tenant_id:
-                conditions.append("tenant_id = %s")
+                conditions.append(f"tenant_id = {p}")
                 params.append(tenant_id)
             if agent_id:
-                conditions.append("agent_id = %s")
+                conditions.append(f"agent_id = {p}")
                 params.append(agent_id)
             if session_id:
-                conditions.append("session_id = %s")
+                conditions.append(f"session_id = {p}")
                 params.append(session_id)
             if user_id:
-                conditions.append("user_id = %s")
+                conditions.append(f"user_id = {p}")
                 params.append(user_id)
             if graph_name:
-                conditions.append("graph_name = %s")
+                conditions.append(f"graph_name = {p}")
                 params.append(graph_name)
 
             interval = _hours_to_interval(time_range) if time_range else None
             if interval:
-                conditions.append(f"created_at > now() - interval '{interval}'")
+                conditions.append(time_filter("created_at", interval))
 
             where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-            params.append(limit)
+            lim = limit_clause(limit, params)
 
-            query = [
-                "SELECT id, tenant_id, agent_id, session_id, user_id,",
-                "       graph_name, tool_calls, token_usage, timing_ms,",
-                "       security_flags,",
-                "       jsonb_build_object(",
-                "           'platform', metadata->'platform',",
-                "           'model_key', metadata->'model_key',",
-                "           'iterations', metadata->'iterations'",
-                "       ) as metadata,",
-                "       created_at",
-                "FROM brain.agent_traces",
-                where,
-                "ORDER BY created_at DESC",
-                "LIMIT %s",
-            ]
+            if is_sqlite():
+                query = [
+                    "SELECT id, tenant_id, agent_id, session_id, user_id,",
+                    "       graph_name, tool_calls, token_usage, timing_ms,",
+                    "       security_flags, metadata, created_at",
+                    f"FROM {tbl}",
+                    where,
+                    "ORDER BY created_at DESC",
+                    lim,
+                ]
+            else:
+                query = [
+                    "SELECT id, tenant_id, agent_id, session_id, user_id,",
+                    "       graph_name, tool_calls, token_usage, timing_ms,",
+                    "       security_flags,",
+                    "       jsonb_build_object(",
+                    "           'platform', metadata->'platform',",
+                    "           'model_key', metadata->'model_key',",
+                    "           'iterations', metadata->'iterations'",
+                    "       ) as metadata,",
+                    "       created_at",
+                    f"FROM {tbl}",
+                    where,
+                    "ORDER BY created_at DESC",
+                    lim,
+                ]
             cur.execute("\n".join(query), params)
-            columns = [col.name for col in cur.description]
+            columns = [col[0] for col in cur.description]
             return [_format_row(row, columns) for row in cur.fetchall()]
     except Exception as e:
         logger.warning("Failed to read brain.agent_traces: %s", e)
@@ -75,17 +100,24 @@ def get_trace_by_id(trace_id: str) -> TraceRow | None:
     """Read a single trace by ID."""
     try:
         with get_db_cursor() as cur:
+            p = _P()
+            tbl = table_name("agent_traces")
+            if is_sqlite():
+                id_filter = f"CAST(id AS TEXT) = {p}"
+            else:
+                id_filter = f"id::text = {p}"
+
             cur.execute(
-                """
+                f"""
                 SELECT id, tenant_id, agent_id, session_id, user_id,
                        graph_name, tool_calls, token_usage, timing_ms,
-                       security_flags, metadata, provenance, created_at
-                FROM brain.agent_traces
-                WHERE id::text = %s
+                       security_flags, metadata, created_at
+                FROM {tbl}
+                WHERE {id_filter}
                 """,
                 [trace_id],
             )
-            columns = [col.name for col in cur.description]
+            columns = [col[0] for col in cur.description]
             row = cur.fetchone()
             if not row:
                 return None
@@ -104,11 +136,12 @@ def get_filter_options() -> dict[str, list[str]]:
     """Get unique values for filter dropdowns (agent_ids, tenants, graphs)."""
     try:
         with get_db_cursor() as cur:
+            tbl = table_name("agent_traces")
             result: dict[str, list[str]] = {}
             for col in ("agent_id", "tenant_id", "graph_name", "user_id"):
                 query = [
                     "SELECT DISTINCT " + col,
-                    "FROM brain.agent_traces",
+                    f"FROM {tbl}",
                     "WHERE " + col + " IS NOT NULL AND " + col + " != ''",
                     "ORDER BY " + col,
                     "LIMIT 100",
@@ -125,14 +158,16 @@ def get_trace_stats() -> TraceStats:
     """Get aggregate trace statistics."""
     try:
         with get_db_cursor() as cur:
-            cur.execute("SELECT COUNT(*) FROM brain.agent_traces")
+            tbl = table_name("agent_traces")
+            cur.execute(f"SELECT COUNT(*) FROM {tbl}")
             total = cur.fetchone()[0]
 
-            # By agent
+            # By agent — use CAST for SQLite compat
+            avg_expr = "CAST(AVG(timing_ms) AS INTEGER)" if is_sqlite() else "AVG(timing_ms)::int"
             cur.execute(
-                """
-                SELECT agent_id, COUNT(*), AVG(timing_ms)::int
-                FROM brain.agent_traces
+                f"""
+                SELECT agent_id, COUNT(*), {avg_expr}
+                FROM {tbl}
                 GROUP BY agent_id
                 ORDER BY COUNT(*) DESC
                 """
@@ -143,9 +178,9 @@ def get_trace_stats() -> TraceStats:
 
             # By graph
             cur.execute(
-                """
+                f"""
                 SELECT graph_name, COUNT(*)
-                FROM brain.agent_traces
+                FROM {tbl}
                 GROUP BY graph_name
                 ORDER BY COUNT(*) DESC
                 """
@@ -171,29 +206,43 @@ def estimate_trace_cost(trace: dict[str, Any]) -> float:
 
 
 def get_related_episodes(trace_id: str) -> list[TraceRow]:
-    """Find episodic events linked to a trace by timestamp proximity.
-
-    Brain creates episodes at the same moment as traces, but with
-    different UUIDs.  We match by tenant + timestamp (< 2 seconds).
-    """
+    """Find episodic events linked to a trace by timestamp proximity."""
     try:
         with get_db_cursor() as cur:
-            cur.execute(
-                """
-                SELECT e.id, e.tenant_id, e.user_id, e.session_id,
-                       e.content, e.metadata, e.created_at
-                FROM brain.episodic_events e
-                JOIN brain.agent_traces t ON t.tenant_id = e.tenant_id
-                WHERE t.id::text = %s
-                  AND (
-                    e.metadata->>'trace_id' = %s
-                    OR ABS(EXTRACT(EPOCH FROM (t.created_at - e.created_at))) < 2
-                  )
-                ORDER BY e.created_at DESC
-                """,
-                [trace_id, trace_id],
-            )
-            columns = [col.name for col in cur.description]
+            p = _P()
+            tbl_ep = table_name("episodic_events")
+            tbl_tr = table_name("agent_traces")
+
+            if is_sqlite():
+                cur.execute(
+                    f"""
+                    SELECT e.id, e.tenant_id, e.user_id, e.session_id,
+                           e.content, e.metadata, e.created_at
+                    FROM {tbl_ep} e
+                    JOIN {tbl_tr} t ON t.tenant_id = e.tenant_id
+                    WHERE CAST(t.id AS TEXT) = {p}
+                      AND ABS(julianday(t.created_at) - julianday(e.created_at)) * 86400 < 2
+                    ORDER BY e.created_at DESC
+                    """,
+                    [trace_id],
+                )
+            else:
+                cur.execute(
+                    f"""
+                    SELECT e.id, e.tenant_id, e.user_id, e.session_id,
+                           e.content, e.metadata, e.created_at
+                    FROM {tbl_ep} e
+                    JOIN {tbl_tr} t ON t.tenant_id = e.tenant_id
+                    WHERE t.id::text = {p}
+                      AND (
+                        e.metadata->>'trace_id' = {p}
+                        OR ABS(EXTRACT(EPOCH FROM (t.created_at - e.created_at))) < 2
+                      )
+                    ORDER BY e.created_at DESC
+                    """,
+                    [trace_id, trace_id],
+                )
+            columns = [col[0] for col in cur.description]
             rows = cur.fetchall()
             episodes = []
             for row in rows:

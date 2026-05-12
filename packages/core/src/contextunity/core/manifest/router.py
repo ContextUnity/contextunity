@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -56,7 +56,8 @@ class RouterNodeMeta(BaseModel):
     )
 
 
-RouterNodeType = Literal["llm", "agent", "tool"]
+RouterNodeType = Literal["llm", "embeddings", "agent", "tool"]
+RouterNodeMode = Literal["default", "sql_visualizer", "parallel"]
 RouterGraphBuiltin = Literal["dispatcher"]
 
 
@@ -72,6 +73,14 @@ class RouterNode(BaseModel):
     prompt_version: str | None = None
     prompt_variants_versions: dict[str, str] | None = None
     pii_masking: bool | None = None
+    mode: RouterNodeMode | None = Field(
+        default=None,
+        description=(
+            "Execution mode for LLM nodes. "
+            "'sql_visualizer': SQL-specific visualization with parallel sub-prompts. "
+            "'parallel': generic parallel sub-prompt execution (reserved)."
+        ),
+    )
     tool_binding: str | list[str] | None = None
     tools: list[str] | None = Field(
         None,
@@ -83,7 +92,7 @@ class RouterNode(BaseModel):
     )
     toolkits: list[str | ToolkitRef] | None = None
     meta: RouterNodeMeta | None = None
-    config: dict | None = None
+    config: dict[str, Any] | None = None
     description: str | None = None
 
     @field_validator("tool_binding", mode="before")
@@ -134,17 +143,19 @@ class RouterNode(BaseModel):
 
 class RouterEdge(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    source: str = Field(alias="from")
-    target: str | None = Field(default=None, alias="to")
+    from_node: str
+    to_node: str | None = None
     condition_key: str | None = None
     condition_map: dict[str, str] | None = None
 
     @model_validator(mode="after")
     def validate_edge(self) -> Self:
-        if not self.target and not self.condition_key:
-            raise ValueError("Edge must have either 'to' or 'condition_key'")
+        if not self.to_node and not self.condition_key:
+            raise ValueError(
+                "Edge must specify either 'to_node' (for static routing) or 'condition_key' (for dynamic routing)"
+            )
         if self.condition_key and not self.condition_map:
-            raise ValueError("Edge with 'condition_key' must provide 'condition_map'")
+            raise ValueError("Edge specifying 'condition_key' must also provide a 'condition_map' dict")
         return self
 
 
@@ -161,14 +172,14 @@ class RouterGraph(BaseModel):
         None,
         description="Platform-owned graph source, e.g. dispatcher.",
     )
-    overrides: dict[str, dict] | None = Field(
+    overrides: dict[str, dict[str, Any]] | None = Field(
         None,
         description="Per-node override map for yaml templates. Keys must reference template nodes.",
     )
     nodes: list[RouterNode] | None = None
     edges: list[RouterEdge] | None = None
     config_ref: str | None = None
-    config: dict | None = None
+    config: dict[str, Any] | None = None
     toolkits: list[str | ToolkitRef] | None = Field(
         None, description="List of Toolkit class names attached to this graph"
     )
@@ -193,23 +204,95 @@ class RouterGraph(BaseModel):
         return self
 
 
-class AiModelPolicy(BaseModel):
-    """AI model selection policy."""
+# ---- Retry Policy ----
+
+RetryTrigger = Literal["rate_limit", "timeout", "network", "response_format"]
+"""Error categories eligible for retry.
+
+- ``rate_limit``  — ``ModelRateLimitError`` (429 from provider)
+- ``timeout``     — ``ModelTimeoutError``
+- ``network``     — ``ConnectionError``, 5xx from provider
+- ``response_format`` — ``ModelResponseFormatError`` (invalid JSON etc.)
+"""
+
+_DEFAULT_RETRY_TRIGGERS: list[RetryTrigger] = ["rate_limit", "timeout", "network"]
+
+
+class RetryPolicy(BaseModel):
+    """Retry policy for model generation.
+
+    Controls how many times and how long a single model candidate
+    is retried before handing off to the next fallback candidate.
+
+    Example YAML::
+
+        retry:
+          max_attempts: 3
+          backoff: exponential
+          retry_on: [rate_limit, timeout, network, response_format]
+          timeout_sec: 30
+    """
 
     model_config = ConfigDict(extra="forbid")
-    default_ai_model: str
-    default_model_secret_ref: str | None = None
-    fallback_ai_models: list[str] | None = None
-    fallback_model_secret_refs: list[str] | None = None
 
-    @field_validator("default_ai_model", mode="after")
+    max_attempts: int = Field(
+        default=2,
+        ge=1,
+        le=10,
+        description="Total attempts including the first call (1 = no retry).",
+    )
+    backoff: Literal["none", "fixed", "exponential"] = Field(
+        default="exponential",
+        description="Delay strategy between retry attempts.",
+    )
+    base_delay_ms: int = Field(
+        default=500,
+        ge=0,
+        le=30000,
+        description="Initial delay in milliseconds (for fixed/exponential).",
+    )
+    max_delay_ms: int = Field(
+        default=8000,
+        ge=0,
+        le=60000,
+        description="Cap on backoff delay (exponential only).",
+    )
+    retry_on: list[RetryTrigger] = Field(
+        default_factory=lambda: list(_DEFAULT_RETRY_TRIGGERS),
+        description="Error categories that trigger a retry.",
+    )
+    timeout_sec: float = Field(
+        default=30.0,
+        ge=1.0,
+        le=300.0,
+        description="Hard time limit for all retry attempts of a single candidate.",
+    )
+
+    @model_validator(mode="after")
+    def validate_delay_bounds(self) -> Self:
+        if self.max_delay_ms < self.base_delay_ms:
+            raise ValueError(f"max_delay_ms ({self.max_delay_ms}) must be >= base_delay_ms ({self.base_delay_ms})")
+        return self
+
+
+class ModelsLLMPolicy(BaseModel):
+    """LLM model selection policy."""
+
+    model_config = ConfigDict(extra="forbid")
+    default: str
+    secret_ref: str | None = None
+    fallback: list[str] | None = None
+    fallback_secret_refs: list[str] | None = None
+    retry: RetryPolicy | None = None
+
+    @field_validator("default", mode="after")
     @classmethod
-    def val_default_ai_model(cls, value: str) -> str:
+    def val_default(cls, value: str) -> str:
         return _validate_provider_qualified(value)
 
-    @field_validator("fallback_ai_models", mode="after")
+    @field_validator("fallback", mode="after")
     @classmethod
-    def val_fallback_ai_models(cls, value: list[str] | None) -> list[str] | None:
+    def val_fallback(cls, value: list[str] | None) -> list[str] | None:
         if value:
             for item in value:
                 _validate_provider_qualified(item)
@@ -217,14 +300,66 @@ class AiModelPolicy(BaseModel):
 
     @model_validator(mode="after")
     def validate_fallback_refs_length(self) -> Self:
-        if self.fallback_ai_models and self.fallback_model_secret_refs:
-            if len(self.fallback_ai_models) != len(self.fallback_model_secret_refs):
+        if self.fallback and self.fallback_secret_refs:
+            if len(self.fallback) != len(self.fallback_secret_refs):
                 raise ValueError(
-                    f"fallback_ai_models ({len(self.fallback_ai_models)}) and "
-                    f"fallback_model_secret_refs ({len(self.fallback_model_secret_refs)}) "
+                    f"fallback ({len(self.fallback)}) and "
+                    f"fallback_secret_refs ({len(self.fallback_secret_refs)}) "
                     f"must have equal length"
                 )
         return self
+
+
+class ModelsEmbeddingsPolicy(BaseModel):
+    """Embeddings model selection policy."""
+
+    model_config = ConfigDict(extra="forbid")
+    default: str
+    secret_ref: str | None = None
+    retry: RetryPolicy | None = None
+
+    @field_validator("default", mode="after")
+    @classmethod
+    def val_default(cls, value: str) -> str:
+        return _validate_provider_qualified(value)
+
+
+class ModelsPolicy(BaseModel):
+    """Per-type model selection policy.
+
+    Groups model configuration by type (``llm``, ``embeddings``)
+    with node-level cost budget and global retry defaults.
+
+    Example YAML::
+
+        models:
+          budget_usd: 0.50        # Per-node cost cap (hard stop)
+          retry:                  # Global defaults for all model types
+            max_attempts: 2
+            backoff: exponential
+          llm:
+            default: openai/gpt-5-mini
+            fallback: [vertex/gemini-2.5-flash]
+            retry:                # Per-type override (extends global)
+              retry_on: [rate_limit, timeout, network, response_format]
+          embeddings:
+            default: vertex/text-embedding-005
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    budget_usd: float | None = Field(
+        default=None,
+        ge=0.0,
+        description=(
+            "Per-node cost cap in USD.  Cumulative total_cost is tracked "
+            "across ALL model candidates (primary + fallbacks + retries).  "
+            "When exceeded, generation stops completely with "
+            "ModelBudgetExceededError — no further fallback is attempted."
+        ),
+    )
+    retry: RetryPolicy | None = None
+    llm: ModelsLLMPolicy
+    embeddings: ModelsEmbeddingsPolicy | None = None
 
 
 class RouterLangfusePolicy(BaseModel):
@@ -240,17 +375,17 @@ class RouterLangfusePolicy(BaseModel):
 class RouterPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid")
     allowed_tools: list[str] | None = None
-    ai_model_policy_ref: str | None = None
-    ai_model_policy: AiModelPolicy | None = None
+    models_ref: str | None = None
+    models: ModelsPolicy | None = None
     prompts_ref: str | None = None
     langfuse: RouterLangfusePolicy | None = None
 
     @model_validator(mode="after")
-    def check_ai_policy_mutually_exclusive(self) -> Self:
-        if self.ai_model_policy_ref and self.ai_model_policy:
-            raise ValueError("ai_model_policy_ref and ai_model_policy are mutually exclusive")
-        if not self.ai_model_policy_ref and not self.ai_model_policy:
-            raise ValueError("One of ai_model_policy_ref or ai_model_policy is required")
+    def check_models_policy_mutually_exclusive(self) -> Self:
+        if self.models_ref and self.models:
+            raise ValueError("models_ref and models are mutually exclusive")
+        if not self.models_ref and not self.models:
+            raise ValueError("One of models_ref or models is required")
         return self
 
 

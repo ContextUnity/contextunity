@@ -1,8 +1,8 @@
 """Config file discovery and loading — YAML and TOML.
 
-Discovers ``{service}.yml`` or ``{service}.toml`` files across the
-standard resolution chain (env dir → project → user → system).
-Secret-like keys are automatically stripped from loaded files.
+Single factory for config file resolution shared by services and CLI.
+Each caller supplies its own ``fallback_dirs``; ``CU_CONFIG_DIR``
+overrides them all.  Secret-like keys are stripped automatically.
 """
 
 from __future__ import annotations
@@ -33,26 +33,39 @@ _SECRET_KEYS = frozenset(
 )
 
 
-def _read_service_file(service_name: str) -> dict[str, Any]:
+def _read_service_file(
+    service_name: str,
+    *,
+    fallback_dirs: list[Path] | None = None,
+) -> dict[str, Any]:
     """Load config file for a service (YAML or TOML).
 
     Files are always named ``{service_name}.yml`` or ``{service_name}.toml``
-    (e.g. ``brain.yml``, ``router.toml``).
+    (e.g. ``brain.yml``, ``router.toml``, ``contextunity.yml``).
 
     **SECURITY**: Secret-like keys are stripped automatically.
     Secrets MUST use ``_read_credential()`` (systemd-creds) or env vars.
 
     Resolution order (first existing file wins)::
 
-        1. CU_{SERVICE}_CONFIG_FILE env          (explicit file override)
-        2. CONTEXTUNITY_CONFIG_DIR / CU_CONFIG_DIR env  (directory override)
-        3. .contextunity/{service}.yml|toml       (project-local)
-        4. ~/.contextunity/{service}.yml|toml     (user-local)
-        5. /etc/contextunity/{service}.yml|toml   (system / Ansible)
+        1. CU_{SERVICE}_CONFIG_FILE env             (explicit file)
+        2. CU_CONFIG_DIR/{service}.yml|toml          (explicit directory)
+        3. fallback_dirs/{service}.yml|toml           (default: [CWD])
+        4. /etc/contextunity/{service}.yml|toml      (system / Ansible)
+
+    ``CU_CONFIG_DIR`` overrides ``fallback_dirs`` when set.
+    ``.env`` is loaded separately by ``load_service_config`` and is
+    always resolved from CWD regardless of config directory.
+
+    Args:
+        service_name: Lowercase identifier (e.g. ``"brain"``, ``"contextunity"``).
+        fallback_dirs: Directories to search when ``CU_CONFIG_DIR`` is not set.
+            Defaults to ``[CWD]``.  CLI passes
+            ``[CWD/.contextunity, ~/.contextunity]``.
 
     Returns an empty dict when no file is found.
     """
-    # 1. Explicit file override (any format — full path to a specific file)
+    # 1. Explicit file override
     env_key = f"CU_{service_name.upper()}_CONFIG_FILE"
     env_path = os.environ.get(env_key)
     if env_path:
@@ -60,21 +73,14 @@ def _read_service_file(service_name: str) -> dict[str, Any]:
         if p.is_file():
             return _load_config_file(p)
 
-    # 2. Directory-based search (env → project → user → system)
-    search_dirs: list[Path] = []
+    # 2–3. Directory search: CU_CONFIG_DIR overrides fallback_dirs
+    cu_config_dir = os.environ.get("CU_CONFIG_DIR")
+    if cu_config_dir:
+        search_dirs = [Path(cu_config_dir)]
+    else:
+        search_dirs = list(fallback_dirs) if fallback_dirs else [Path.cwd()]
 
-    # env: CONTEXTUNITY_CONFIG_DIR or CU_CONFIG_DIR
-    config_dir_env = os.environ.get("CONTEXTUNITY_CONFIG_DIR") or os.environ.get("CU_CONFIG_DIR")
-    if config_dir_env:
-        search_dirs.append(Path(config_dir_env))
-
-    # project-local: {CWD}/.contextunity/
-    search_dirs.append(Path.cwd() / ".contextunity")
-
-    # user-local: ~/.contextunity/
-    search_dirs.append(Path.home() / ".contextunity")
-
-    # system: /etc/contextunity/
+    # 4. System config always searched last
     search_dirs.append(_SYSTEM_CONFIG_DIR)
 
     for directory in search_dirs:

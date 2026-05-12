@@ -10,8 +10,8 @@ from contextunity.core.exceptions import (
     LLMExecutionError,
     PlatformServiceError,
     error_registry,
-    get_grpc_status_code,
 )
+from contextunity.core.grpc_errors import get_grpc_status_code
 
 
 class TestLLMExecutionError:

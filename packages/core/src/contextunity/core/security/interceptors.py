@@ -4,14 +4,14 @@ Provides:
 - ``check_permission`` — standalone permission + tenant check.
 - ``ServicePermissionInterceptor`` — unified, parameterised server interceptor.
 - ``_extract_rpc_name``, ``_should_skip`` — helper utilities.
+
+Backend resolution (HMAC / Ed25519 / Shield key fetch) and token
+revocation are delegated to ``backend_resolver``.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Awaitable, Callable
-
-if TYPE_CHECKING:
-    from contextunity.core.signing import AuthBackend
+from collections.abc import Awaitable, Callable
 
 import grpc
 from contextunity.core.logging import get_contextunit_logger
@@ -86,7 +86,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
     1. Logs caller identity
     2. Extracts ContextToken string from gRPC metadata
     3. Infers project_id from composite kid
-    4. Dynamically builds the verification backend (from Redis/Shield)
+    4. Dynamically builds the verification backend (from ProjectStore/Shield)
     5. Validates the token cryptographically
     6. Checks permissions
     7. Aborts with ``UNAUTHENTICATED`` / ``PERMISSION_DENIED`` if any check fails
@@ -105,201 +105,26 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         logger.info("%s interceptor initialized (enforce mode, shield_url=%s)", self._service_name, self._shield_url)
 
     async def _is_token_revoked(self, token: ContextToken) -> bool:
-        """Check token revocation against the shared Redis revocation store.
+        """Delegate to ``backend_resolver.is_token_revoked``."""
+        from .backend_resolver import is_token_revoked
 
-        **Fail-closed semantics.** When the token declares a
-        ``revocation_id``, the revocation store *must* be reachable. Any
-        failure — Redis not configured, client library missing,
-        connection refused, timeout, or transport error — causes the
-        token to be treated as revoked. This trades availability for
-        security: during a Redis outage the service denies requests with
-        revocable tokens rather than silently honouring them.
+        return await is_token_revoked(token, service_name=self._service_name)
 
-        Tokens without ``revocation_id`` are non-revocable by design and
-        always pass this check.
-        """
-        if not token.revocation_id:
-            return False
+    async def _build_verifier_backend(self, token_str: str):
+        """Delegate to ``backend_resolver.build_verifier_backend``."""
+        from .backend_resolver import build_verifier_backend
 
-        import asyncio
-
-        from ..config import get_core_config
-
-        redis_url = get_core_config().redis_url
-        if not redis_url:
-            logger.error(
-                "%s: token '%s' has revocation_id=%s but redis_url is not "
-                "configured; failing closed (treating as revoked). Configure "
-                "redis_url in the shared core config to enable revocation.",
-                self._service_name,
-                token.token_id,
-                token.revocation_id,
-            )
-            return True
-
-        try:
-            import redis.asyncio as aioredis
-        except ImportError:
-            logger.error(
-                "%s: redis[async] is not installed; cannot enforce revocation "
-                "for token '%s' (revocation_id=%s); failing closed. Install "
-                "with: pip install 'redis[async]'",
-                self._service_name,
-                token.token_id,
-                token.revocation_id,
-            )
-            return True
-
-        client = aioredis.from_url(
-            redis_url,
-            decode_responses=True,
-            socket_connect_timeout=2,
-            socket_timeout=2,
+        return await build_verifier_backend(
+            token_str,
+            shield_url=self._shield_url,
+            service_name=self._service_name,
         )
-        try:
-            key = f"contextunity:revoked:{token.revocation_id}"
-            exists = await asyncio.wait_for(client.exists(key), timeout=3.0)
-            return exists > 0
-        except (asyncio.TimeoutError, asyncio.CancelledError):
-            logger.error(
-                "%s: revocation check timed out for token '%s' "
-                "(revocation_id=%s); failing closed (treating as revoked)",
-                self._service_name,
-                token.token_id,
-                token.revocation_id,
-            )
-            return True
-        except Exception as exc:
-            logger.error(
-                "%s: revocation check failed for token '%s' "
-                "(revocation_id=%s): %s; failing closed (treating as revoked)",
-                self._service_name,
-                token.token_id,
-                token.revocation_id,
-                exc,
-            )
-            return True
-        finally:
-            try:
-                await client.aclose()
-            except Exception:
-                pass
-
-    async def _build_verifier_backend(self, token_str: str) -> "AuthBackend | None":
-        """Parse the kid and build the appropriate verifier backend.
-
-        Loads project_secret or public key from Redis via discovery.py.
-        If kid points to a Shield session token and we don't have it,
-        fetches it from Shield.
-        """
-        parts = token_str.rsplit(".", 2)
-        if len(parts) != 3:
-            return None
-
-        kid = parts[0]
-        if ":" not in kid:
-            logger.warning("Rejecting token with legacy non-composite kid: %s", kid)
-            return None
-
-        project_id, key_version = kid.split(":", 1)
-
-        # We need to fetch the key material from Redis
-        try:
-            import asyncio
-
-            from ..discovery import get_project_key
-
-            if asyncio.iscoroutinefunction(get_project_key):
-                key_data = await get_project_key(project_id)
-            else:
-                key_data = get_project_key(project_id)
-        except (ImportError, AttributeError):
-            key_data = None
-
-        if not key_data:
-            if "session" in key_version and self._shield_url:
-                try:
-                    from ..discovery import update_project_public_key
-                    from ..token_utils import fetch_project_public_key_async
-
-                    pub_key_b64, returned_kid = await fetch_project_public_key_async(
-                        project_id,
-                        kid,
-                        self._shield_url,
-                        provenance=f"{self._service_name.lower()}:fetch_public_key",
-                    )
-                    update_project_public_key(project_id, pub_key_b64, returned_kid)
-                    try:
-                        from contextunity.core.ed25519 import Ed25519Backend
-
-                        return Ed25519Backend(public_key_b64=pub_key_b64, kid=returned_kid)
-                    except ImportError:
-                        logger.error("contextunity.shield not installed, cannot verify Ed25519 tokens")
-                        return None
-                except Exception as e:
-                    logger.warning(
-                        "Failed bootstrap public-key fetch from Shield for %s: %s",
-                        kid,
-                        e,
-                    )
-                    return None
-            # Fallback: CU_PROJECT_SECRET env var (dev/testing, or single-project setup)
-
-            from ..config import get_core_config
-
-            secret = get_core_config().security.project_secret
-            if secret:
-                from ..signing import HmacBackend
-
-                return HmacBackend(project_id, project_secret=secret)
-            logger.warning("No key material found in Redis for project %s", project_id)
-            return None
-
-        # Determine Algorithm
-        if "session" in key_version:
-            # Ed25519 Session Token
-            pub_key_b64 = key_data.get("public_key_b64")
-            if not pub_key_b64 and self._shield_url:
-                try:
-                    from ..discovery import update_project_public_key
-                    from ..token_utils import fetch_project_public_key_async
-
-                    pub_key_b64, returned_kid = await fetch_project_public_key_async(
-                        project_id,
-                        kid,
-                        self._shield_url,
-                        provenance=f"{self._service_name.lower()}:fetch_public_key",
-                    )
-                    update_project_public_key(project_id, pub_key_b64, returned_kid)
-                except Exception as e:
-                    logger.warning("Failed to fetch public key from Shield for %s: %s", kid, e)
-                    return None
-
-            if pub_key_b64:
-                try:
-                    from contextunity.core.ed25519 import Ed25519Backend
-
-                    return Ed25519Backend(public_key_b64=pub_key_b64, kid=kid)
-                except ImportError:
-                    logger.error("contextunity.shield not installed, cannot verify Ed25519 tokens")
-        else:
-            # HMAC Token
-            secret = key_data.get("project_secret")
-            if not secret:
-                logger.warning(
-                    "No HMAC secret found for project %s (kid=%s, key_version=%s)", project_id, kid, key_version
-                )
-                return None
-
-            from ..signing import HmacBackend
-
-            return HmacBackend(project_id, project_secret=secret)
 
     async def intercept_service(
         self,
-        continuation: Callable[[grpc.HandlerCallDetails], Awaitable[grpc.RpcMethodHandler]],
+        continuation: Callable[[grpc.HandlerCallDetails], Awaitable[grpc.RpcMethodHandler[object, object]]],
         handler_call_details: grpc.HandlerCallDetails,
-    ) -> grpc.RpcMethodHandler:
+    ) -> grpc.RpcMethodHandler[object, object]:
         """Intercept incoming gRPC calls for permission validation.
 
         Enterprise Shield flow:
@@ -311,23 +136,27 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         The verified ``authorization`` token is the single source of identity,
         tenant scope, and permissions.
         """
-        method = handler_call_details.method or ""
+        method: str = getattr(handler_call_details, "method", "") or ""
 
         # Skip health checks / reflection
         if _should_skip(method):
             return await continuation(handler_call_details)
 
         rpc_name = _extract_rpc_name(method)
-        metadata = dict(handler_call_details.invocation_metadata or [])
+        raw_metadata = getattr(handler_call_details, "invocation_metadata", None) or []
+        metadata = dict(raw_metadata)
 
         # ── Extract token strings ─────────────────────────────────
         # Primary: authorization header (project auth / single-header)
-        auth_token_str = ""
+        auth_token_str: str = ""
         auth = metadata.get("authorization", "")
-        if auth.startswith("Bearer "):
+        if isinstance(auth, bytes):
+            auth = auth.decode("utf-8")
+
+        if isinstance(auth, str) and auth.startswith("Bearer "):
             auth_token_str = auth[7:].strip()
 
-        token_str = auth_token_str
+        token_str: str = auth_token_str
 
         # Build Verifier Backend & Verify Token
         token: ContextToken | None = None
@@ -361,41 +190,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
                 # may be stale (e.g. Shield was restarted with a new keypair).
                 # Fetch a fresh key from Shield and retry exactly once.
                 if token is None and self._shield_url:
-                    parts = token_str.rsplit(".", 2)
-                    if len(parts) == 3:
-                        kid = parts[0]
-                        if ":" in kid:
-                            _proj_id, key_ver = kid.split(":", 1)
-                            if "session" in key_ver:
-                                try:
-                                    from ..discovery import update_project_public_key
-                                    from ..token_utils import fetch_project_public_key_async
-
-                                    pub_b64, ret_kid = await fetch_project_public_key_async(
-                                        _proj_id,
-                                        kid,
-                                        self._shield_url,
-                                        provenance=f"{self._service_name.lower()}:key_refresh_retry",
-                                    )
-                                    update_project_public_key(_proj_id, pub_b64, ret_kid)
-
-                                    from contextunity.core.ed25519 import Ed25519Backend as _Ed
-
-                                    fresh_backend = _Ed(public_key_b64=pub_b64, kid=ret_kid)
-                                    token = verify_token_string(token_str, fresh_backend)
-                                    if token:
-                                        logger.info(
-                                            "%s key-refresh retry succeeded for %s (stale Redis cache)",
-                                            self._service_name,
-                                            kid,
-                                        )
-                                except Exception as retry_exc:
-                                    logger.debug(
-                                        "%s key-refresh retry failed for %s: %s",
-                                        self._service_name,
-                                        kid,
-                                        retry_exc,
-                                    )
+                    token = await self._retry_with_fresh_key(token_str)
         else:
             logger.info(
                 "%s RPC %s | caller=anonymous",
@@ -435,46 +230,9 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
                 deny_code = grpc.StatusCode.PERMISSION_DENIED
 
         if deny_reason:
-            # ── ENFORCE mode: actually block ──────────────────────
-            logger.warning(
-                "%s DENIED '%s' — %s",
-                self._service_name,
-                rpc_name,
-                deny_reason,
+            return await self._build_denial_handler(
+                rpc_name, deny_reason, deny_code, continuation, handler_call_details
             )
-
-            _deny_msg = f"{self._service_name}: {rpc_name} denied — {deny_reason}"
-            _deny_status = deny_code
-
-            async def _denied_unary_unary(request, context):
-                await context.abort(_deny_status, _deny_msg)
-
-            async def _denied_unary_stream(request, context):
-                await context.abort(_deny_status, _deny_msg)
-                yield
-
-            async def _denied_stream_unary(request_iterator, context):
-                await context.abort(_deny_status, _deny_msg)
-
-            async def _denied_stream_stream(request_iterator, context):
-                await context.abort(_deny_status, _deny_msg)
-                yield
-
-            handler = await continuation(handler_call_details)
-            if not handler:
-                return grpc.unary_unary_rpc_method_handler(_denied_unary_unary)
-
-            req_stream = getattr(handler, "request_streaming", False)
-            res_stream = getattr(handler, "response_streaming", False)
-
-            if req_stream and res_stream:
-                return grpc.stream_stream_rpc_method_handler(_denied_stream_stream)
-            elif req_stream:
-                return grpc.stream_unary_rpc_method_handler(_denied_stream_unary)
-            elif res_stream:
-                return grpc.unary_stream_rpc_method_handler(_denied_unary_stream)
-            else:
-                return grpc.unary_unary_rpc_method_handler(_denied_unary_unary)
 
         logger.debug(
             "%s ALLOWED '%s' for token '%s'",
@@ -501,6 +259,106 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             set_auth_context(auth_ctx)
 
         return await continuation(handler_call_details)
+
+    async def _retry_with_fresh_key(self, token_str: str) -> ContextToken | None:
+        """Re-fetch Ed25519 key from Shield and retry verification once."""
+        from ..token_utils import verify_token_string
+
+        if not self._shield_url:
+            return None
+
+        parts = token_str.rsplit(".", 2)
+        if len(parts) != 3:
+            return None
+
+        kid = parts[0]
+        if ":" not in kid:
+            return None
+
+        _proj_id, key_ver = kid.split(":", 1)
+        if "session" not in key_ver:
+            return None
+
+        try:
+            from ..discovery import update_project_public_key
+            from ..token_utils import fetch_project_public_key_async
+
+            pub_b64, ret_kid = await fetch_project_public_key_async(
+                _proj_id,
+                kid,
+                self._shield_url,
+                provenance=f"{self._service_name.lower()}:key_refresh_retry",
+            )
+            update_project_public_key(_proj_id, pub_b64, ret_kid)
+
+            from contextunity.core.ed25519 import Ed25519Backend as _Ed
+
+            fresh_backend = _Ed(public_key_b64=pub_b64, kid=ret_kid)
+            token = verify_token_string(token_str, fresh_backend)
+            if token:
+                logger.info(
+                    "%s key-refresh retry succeeded for %s (stale Redis cache)",
+                    self._service_name,
+                    kid,
+                )
+            return token
+        except Exception as retry_exc:
+            logger.debug(
+                "%s key-refresh retry failed for %s: %s",
+                self._service_name,
+                kid,
+                retry_exc,
+            )
+            return None
+
+    async def _build_denial_handler(
+        self,
+        rpc_name: str,
+        deny_reason: str,
+        deny_code: grpc.StatusCode,
+        continuation,
+        handler_call_details,
+    ):
+        """Construct the appropriate denial handler based on stream type."""
+        logger.warning(
+            "%s DENIED '%s' — %s",
+            self._service_name,
+            rpc_name,
+            deny_reason,
+        )
+
+        _deny_msg = f"{self._service_name}: {rpc_name} denied — {deny_reason}"
+        _deny_status = deny_code
+
+        async def _denied_unary_unary(request, context):
+            await context.abort(_deny_status, _deny_msg)
+
+        async def _denied_unary_stream(request, context):
+            await context.abort(_deny_status, _deny_msg)
+            yield
+
+        async def _denied_stream_unary(request_iterator, context):
+            await context.abort(_deny_status, _deny_msg)
+
+        async def _denied_stream_stream(request_iterator, context):
+            await context.abort(_deny_status, _deny_msg)
+            yield
+
+        handler = await continuation(handler_call_details)
+        if not handler:
+            return grpc.unary_unary_rpc_method_handler(_denied_unary_unary)
+
+        req_stream = getattr(handler, "request_streaming", False)
+        res_stream = getattr(handler, "response_streaming", False)
+
+        if req_stream and res_stream:
+            return grpc.stream_stream_rpc_method_handler(_denied_stream_stream)
+        elif req_stream:
+            return grpc.stream_unary_rpc_method_handler(_denied_stream_unary)
+        elif res_stream:
+            return grpc.unary_stream_rpc_method_handler(_denied_unary_stream)
+        else:
+            return grpc.unary_unary_rpc_method_handler(_denied_unary_unary)
 
 
 __all__ = [

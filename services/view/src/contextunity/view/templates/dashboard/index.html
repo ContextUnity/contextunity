@@ -7,6 +7,7 @@
 <div class="animate-in" style="margin-bottom:1.25rem">
   <h1 style="font-size:1.6rem; font-weight:800; letter-spacing:-0.02em; margin-bottom:0.15rem">
     <span class="text-gradient">ContextUnity</span> Dashboard
+    {% if is_local_mode %}<span class="cu-badge" style="font-size:0.65rem; vertical-align:middle; margin-left:0.5rem; background:rgba(251,191,36,0.15); color:#fbbf24; border:1px solid rgba(251,191,36,0.3)">⚡ Local Mode</span>{% endif %}
   </h1>
   <p style="font-size:0.82rem; color:var(--cm-muted)">Real-time observability for your AI agent ecosystem</p>
 </div>
@@ -254,7 +255,7 @@
     {% if services_state %}
     <div class="cu-card animate-in animate-in-delay-4" style="margin-bottom:1rem; overflow:hidden">
       <div class="cu-card-header">
-        <h2>🔌 Active Services</h2>
+        <h2>🔌 Active Services{% if is_local_mode %} <span class="cu-badge" style="font-size:0.65rem; background:rgba(251,191,36,0.15); color:#fbbf24; border:1px solid rgba(251,191,36,0.3)">Local</span>{% endif %}</h2>
       </div>
       <div class="cu-table-container">
           <table class="cu-table">

@@ -69,11 +69,29 @@
             </div>
             
             <div style="display:flex; gap:0.3rem; align-items:center; margin-left:auto">
-                <span style="color:var(--cm-muted)">Signature Backend:</span>
+                <span style="color:var(--cm-muted)">Infrastructure:</span>
                 {% if trace.shield_enabled %}
                 <span class="cu-badge cu-badge-emerald" title="Managed by cu.shield">🛡️ Shield</span>
                 {% else %}
-                <span class="cu-badge cu-badge-amber" title="HMAC Legacy Signature">🔑 HMAC</span>
+                <span class="cu-badge cu-badge-amber" title="Self-signed tokens (HMAC). Secrets resolved from project config.">🔑 HMAC (Self-Signed)</span>
+                {% endif %}
+                
+                {% if trace.zero_enabled %}
+                <span class="cu-badge cu-badge-violet" title="PII anonymization applied">🔒 Zero</span>
+                {% endif %}
+                
+                {% if trace.redis_enabled %}
+                    {% if trace.redis_tls and trace.redis_encrypted %}
+                    <span class="cu-badge cu-badge-emerald" title="Redis — TLS transport + data encrypted at rest (AES-256)">📡 Redis (TLS + encrypted)</span>
+                    {% elif trace.redis_tls %}
+                    <span class="cu-badge cu-badge-sky" title="Redis — TLS transport, data unencrypted at rest">📡 Redis (TLS)</span>
+                    {% elif trace.redis_encrypted %}
+                    <span class="cu-badge cu-badge-sky" title="Redis — plain transport, data encrypted at rest (AES-256)">🔐 Redis (encrypted)</span>
+                    {% else %}
+                    <span class="cu-badge cu-badge-amber" title="Redis — unencrypted transport and data (set REDIS_SECRET_KEY + rediss:// to secure)">📡 Redis (plain)</span>
+                    {% endif %}
+                {% else %}
+                <span class="cu-badge" style="background:rgba(128,128,128,0.08); color:#888; border:1px dashed rgba(128,128,128,0.3); padding:0.1rem 0.3rem; font-size:0.7rem" title="Ephemeral state — secrets and checkpoints stored unencrypted in process memory. Lost on restart.">💾 In-Memory (unencrypted)</span>
                 {% endif %}
                 
                 {% if trace.provenances or trace.provenance %}

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import queue
-from typing import Callable, Generator, Iterator, TypeVar
+from typing import Callable, Generator, Iterator, TypeVar, cast
 
 T = TypeVar("T")
 
@@ -35,7 +35,7 @@ def stream_with_heartbeat(
     Yields:
         Items yielded by the generator, or `None` if `timeout` is reached.
     """
-    q: queue.Queue = queue.Queue()
+    q: queue.Queue[tuple[str, object]] = queue.Queue()
 
     def _worker():
         try:
@@ -55,8 +55,8 @@ def stream_with_heartbeat(
             continue
 
         if msg_type == "data":
-            yield payload
+            yield cast(T, payload)
         elif msg_type == "error":
-            raise payload
+            raise cast(Exception, payload)
         elif msg_type == "done":
             break

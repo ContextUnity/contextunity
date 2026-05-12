@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import MutableMapping
 from typing import Any, Optional
 from uuid import UUID
 
@@ -219,7 +220,7 @@ class ContextUnitFormatter(logging.Formatter):
             return base
 
 
-class ContextUnitLoggerAdapter(logging.LoggerAdapter):
+class ContextUnitLoggerAdapter(logging.LoggerAdapter[logging.Logger]):
     """Logger adapter that automatically adds trace_id and unit_id to log records.
 
     Error Logging Guide
@@ -297,7 +298,7 @@ class ContextUnitLoggerAdapter(logging.LoggerAdapter):
         self.trace_id = trace_id
         self.unit_id = unit_id
 
-    def process(self, msg: str, kwargs: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    def process(self, msg: Any, kwargs: MutableMapping[str, Any]) -> tuple[Any, MutableMapping[str, Any]]:
         """Process log message and add trace context."""
         # Extract trace_id and unit_id from kwargs if provided
         trace_id = kwargs.pop("trace_id", self.trace_id)
@@ -367,9 +368,9 @@ def setup_logging(
         service_name: Optional service name for logger identification
     """
     if config is None:
-        from .config import load_shared_config_from_env
+        from .config import get_core_config
 
-        config = load_shared_config_from_env()
+        config = get_core_config()
 
     # Resolve json_format: explicit arg > config > default (False)
     if json_format is None:
@@ -400,7 +401,7 @@ def setup_logging(
     # Create formatter
     formatter = ContextUnitFormatter(
         include_trace_id=True,
-        json_format=json_format,
+        json_format=bool(json_format),
         redact_secrets=redact_secrets,
     )
     console_handler.setFormatter(formatter)

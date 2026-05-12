@@ -90,14 +90,14 @@ class TestRedisKey:
         assert key == "contextunity:services:brain:shared"
 
     def test_custom_prefix(self):
-        """Custom prefix via SERVICE_DISCOVERY_PREFIX env var (via load_shared_config_from_env)."""
+        """Custom prefix via SERVICE_DISCOVERY_PREFIX env var."""
         from unittest.mock import MagicMock
 
         mock_config = MagicMock()
         mock_config.service_discovery_prefix = "myapp:svc"
         mock_config.redis_url = None
 
-        with patch("contextunity.core.discovery.load_shared_config_from_env", return_value=mock_config):
+        with patch("contextunity.core.discovery.config.get_core_config", return_value=mock_config):
             key = _redis_key("router", "default")
         assert key == "myapp:svc:router:default"
 

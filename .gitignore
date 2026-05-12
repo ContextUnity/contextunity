@@ -60,4 +60,6 @@ build/
 
 staticfiles/
 
-.pi-lens
+# Agent tooling caches
+.lean-ctx/
+scratch.py

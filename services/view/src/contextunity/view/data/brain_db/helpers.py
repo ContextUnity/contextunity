@@ -4,7 +4,10 @@ import json
 from contextlib import contextmanager
 from typing import Any, Iterator
 
-from django.db import connection
+from contextunity.core import get_contextunit_logger
+from django.db import connections
+
+logger = get_contextunit_logger(__name__)
 
 # JSONB columns that Django's cursor returns as raw strings
 _JSONB_FIELDS = frozenset(
@@ -16,6 +19,51 @@ _JSONB_FIELDS = frozenset(
         "struct_data",
     }
 )
+
+
+def _brain_conn():
+    """Get the brain database connection."""
+    return connections["brain"]
+
+
+def is_sqlite() -> bool:
+    """Check if the brain database backend is SQLite."""
+    return _brain_conn().vendor == "sqlite"
+
+
+def table_name(name: str) -> str:
+    """Return the qualified table name — schema-prefixed for PG, plain for SQLite."""
+    if is_sqlite():
+        return name
+    return f"brain.{name}"
+
+
+def param_placeholder() -> str:
+    """Return the parameter placeholder for the current backend.
+
+    Always ``%s`` — Django's cursor converts to ``?`` for SQLite internally.
+    Using native ``?`` breaks Django's ``debug_sql`` which does ``sql % params``.
+    """
+    return "%s"
+
+
+def limit_clause(limit: int, params: list) -> str:
+    """Return a safe LIMIT clause, appending the value to *params*."""
+    params.append(int(limit))
+    return f"LIMIT {param_placeholder()}"
+
+
+def time_filter(column: str, interval: str) -> str:
+    """Return a time-range filter clause for the current backend.
+
+    Args:
+        column: Column name (e.g. 'created_at')
+        interval: Human-readable interval (e.g. '1 hour', '7 days')
+    """
+    if is_sqlite():
+        return f"{column} > datetime('now', '-{interval}')"
+    return f"{column} > now() - interval '{interval}'"
+
 
 # ── Cost estimation (USD per 1M tokens, Feb 2026) ──
 _COST_TABLE: dict[str, dict[str, float]] = {
@@ -36,10 +84,16 @@ _COST_TABLE: dict[str, dict[str, float]] = {
 
 @contextmanager
 def get_db_cursor() -> Iterator[Any]:
-    """Get DB cursor and bypass RLS to see all tenants/users in the dashboard admin view."""
-    with connection.cursor() as cur:
-        cur.execute("SELECT set_config('app.current_tenant', '*', false);")
-        cur.execute("SELECT set_config('app.current_user', '*', false);")
+    """Get DB cursor from the 'brain' database alias.
+
+    Bypasses RLS on PostgreSQL to see all tenants/users in the admin view.
+    """
+    conn = _brain_conn()
+    with conn.cursor() as cur:
+        # set_config is PostgreSQL-only (RLS bypass). Skip for SQLite.
+        if conn.vendor == "postgresql":
+            cur.execute("SELECT set_config('app.current_tenant', '*', false);")
+            cur.execute("SELECT set_config('app.current_user', '*', false);")
         yield cur
 
 
@@ -77,7 +131,7 @@ def _estimate_cost(model_key: str, input_tokens: int, output_tokens: int) -> flo
 
 
 def _hours_to_interval(time_range: str) -> str | None:
-    """Convert time range string to Postgres interval."""
+    """Convert time range string to interval."""
     mapping = {"1h": "1 hour", "6h": "6 hours", "24h": "1 day", "7d": "7 days", "30d": "30 days"}
     return mapping.get(time_range)
 
@@ -88,6 +142,8 @@ def _format_row(row: tuple, columns: list[str]) -> dict[str, Any]:
     if "id" in d:
         d["id"] = str(d["id"])
     if d.get("created_at"):
-        d["created_at"] = d["created_at"].isoformat()
+        ca = d["created_at"]
+        # PG returns datetime objects; SQLite returns strings
+        d["created_at"] = ca.isoformat() if hasattr(ca, "isoformat") else str(ca)
     _parse_jsonb(d)
     return d

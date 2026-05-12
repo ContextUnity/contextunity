@@ -4,22 +4,37 @@ from __future__ import annotations
 
 import base64
 import json
-from typing import Optional
+from typing import Optional, Protocol, runtime_checkable
 
+from ..exceptions import ConfigurationError
 from ..logging import get_contextunit_logger
-from ..signing import AuthBackend
 from ..tokens import ContextToken
 
 logger = get_contextunit_logger(__name__)
 
 
+@runtime_checkable
+class _SerializedToken(Protocol):
+    def serialize(self) -> str: ...
+
+
+@runtime_checkable
+class LocalSigningBackend(Protocol):
+    def sign(self, payload: bytes) -> _SerializedToken: ...
+
+
+@runtime_checkable
+class TokenVerifier(Protocol):
+    def verify(self, token_str: str) -> bytes | None: ...
+
+
 def serialize_token(
     token: ContextToken,
     *,
-    backend: AuthBackend,
+    backend: LocalSigningBackend,
 ) -> str:
     """Serialize ContextToken to string for network transmission."""
-    data = {
+    data: dict[str, str | list[str] | float | None] = {
         "token_id": token.token_id,
         "permissions": list(token.permissions),
         "provenance": list(token.provenance),
@@ -38,15 +53,15 @@ def serialize_token(
         data["user_namespace"] = token.user_namespace
 
     payload = json.dumps(data, sort_keys=True).encode()
-    if not hasattr(backend, "sign"):
-        raise RuntimeError(f"Backend {backend.__class__.__name__} does not support local signing")
+    if not isinstance(backend, LocalSigningBackend):
+        raise ConfigurationError(f"Backend {backend.__class__.__name__} does not support local signing")
     signed = backend.sign(payload)
     return signed.serialize()
 
 
 def verify_token_string(
     token_str: str,
-    verifier_backend: AuthBackend,
+    verifier_backend: TokenVerifier,
 ) -> Optional[ContextToken]:
     """Securely verify token string and parse it."""
     if not token_str or not token_str.strip():
@@ -60,8 +75,6 @@ def verify_token_string(
     if verified_payload is None:
         token_preview = None
         try:
-            from .serialization import parse_token_string  # local import to avoid issues, though we are in it
-
             parsed = parse_token_string(token_str)
             if parsed:
                 token_preview = f"tenant={parsed.allowed_tenants}, id={parsed.token_id}"

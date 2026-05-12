@@ -28,7 +28,6 @@ from .config import (
     get_core_config,
     get_env,
     load_service_config,
-    load_shared_config_from_env,
     set_env_default,
 )
 
@@ -56,16 +55,19 @@ from .exceptions import (
     IntentDetectionError,
     ModelError,
     ProviderError,
+    RedisConnectionError,
     RetrievalError,
     SecurityError,
     StorageError,
     TamperDetectedError,
     TransformerError,
     error_registry,
+    register_error,
+)
+from .grpc_errors import (
     get_grpc_status_code,
     grpc_error_handler,
     grpc_stream_error_handler,
-    register_error,
 )
 from .grpc_utils import (
     bind_server_port,
@@ -155,7 +157,6 @@ __all__ = [
     "ContextUnitFormatter",
     "ContextUnitLoggerAdapter",
     # Config
-    "load_shared_config_from_env",
     "load_service_config",
     "get_core_config",
     "SharedConfig",
@@ -192,6 +193,7 @@ __all__ = [
     "TransformerError",
     "StorageError",
     "DatabaseConnectionError",
+    "RedisConnectionError",
     "ErrorRegistry",
     "error_registry",
     "register_error",

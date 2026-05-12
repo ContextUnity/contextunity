@@ -17,10 +17,12 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING
 
 from contextunity.core.logging import get_contextunit_logger
+from contextunity.core.sdk.types import ToolHandler
 
 if TYPE_CHECKING:
     from contextunity.core.signing import AuthBackend
@@ -50,10 +52,6 @@ class FederatedToolCallContext:
     user_id: str | None = None
 
 
-# Type alias for tool handler: (tool_name, args_dict, auth_context) -> result_dict
-ToolHandler = Callable[[str, dict[str, Any], FederatedToolCallContext], dict[str, Any]]
-
-
 def _next_session() -> int:
     global _session_counter
     with _session_lock:
@@ -72,9 +70,15 @@ def format_grpc_error(e: Exception) -> str:
         import grpc
 
         if isinstance(e, grpc.RpcError):
-            code = e.code().name if hasattr(e.code(), "name") else str(e.code())
-            details = e.details() or "no details"
-            return f"gRPC {code}: {details}"
+            code_fn = getattr(e, "code", None)
+            details_fn = getattr(e, "details", None)
+            if code_fn is not None:
+                code_val = code_fn()
+                code = code_val.name if hasattr(code_val, "name") else str(code_val)
+            else:
+                code = "UNKNOWN"
+            details = details_fn() if details_fn is not None else "no details"
+            return f"gRPC {code}: {details or 'no details'}"
     except ImportError:
         pass
     return str(e)[:120]
@@ -213,7 +217,7 @@ def _run_stream(
         logger.info("Connected (session #%d) | channel ready", session)
         stub = router_pb2_grpc.RouterServiceStub(channel)
 
-        response_queue: queue.Queue = queue.Queue()
+        response_queue: queue.Queue[object] = queue.Queue()
         heartbeat_count = 0
 
         def request_generator():
@@ -299,29 +303,35 @@ def _run_stream(
 
 
 def _handle_execute(
-    payload: dict,
+    payload: dict[str, object],
     tool_handler: ToolHandler,
     project_id: str,
-    response_queue: queue.Queue,
+    response_queue: queue.Queue[object],
     session: int,
 ) -> None:
     """Route tool execute request to the project-provided handler."""
     from contextunity.core import ContextUnit, contextunit_pb2
 
-    request_id = payload.get("request_id", "")
-    tool_name = payload.get("tool", "")
-    args = dict(payload.get("args", {}) or {})
+    request_id = str(payload.get("request_id", ""))
+    tool_name = str(payload.get("tool", ""))
+    raw_args = payload.get("args", {})
+    args: dict[str, object]
+    if isinstance(raw_args, dict):
+        args = dict(raw_args)
+    else:
+        args = {}
 
-    caller_tenant = payload.get("caller_tenant", "")
+    caller_tenant = str(payload.get("caller_tenant", ""))
+    user_id_raw = payload.get("user_id", payload.get("caller_user"))
     auth_context = FederatedToolCallContext(
         project_id=project_id,
         tool_name=tool_name,
         request_id=request_id,
         caller_tenant=caller_tenant,
-        user_id=payload.get("user_id", payload.get("caller_user")) or None,
+        user_id=str(user_id_raw) if user_id_raw else None,
     )
 
-    sql_preview = args.get("sql", "").replace("\n", " ")[:100]
+    sql_preview = str(args.get("sql", "")).replace("\n", " ")[:100]
     logger.info(
         "Execute (session #%d) | tool=%s req=%s... sql=%s...",
         session,
@@ -337,7 +347,13 @@ def _handle_execute(
         elapsed_ms = int((time.time() - start) * 1000)
         result["action"] = "result"
         result["request_id"] = request_id
-        row_count = result.get("row_count", 0)
+        row_count_raw = result.get("row_count", 0)
+        if isinstance(row_count_raw, (int, float)):
+            row_count = int(row_count_raw)
+        elif isinstance(row_count_raw, str) and row_count_raw.isdigit():
+            row_count = int(row_count_raw)
+        else:
+            row_count = 0
         logger.info(
             "Result (session #%d) | req=%s... rows=%d time=%dms",
             session,

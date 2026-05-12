@@ -114,4 +114,27 @@ service RouterService {
     //
     // Security: Requires ContextToken with "router:execute_node" permission.
     rpc ExecuteNode(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+
+    // =========================================
+    // Introspection — Registered Manifest Query
+    // =========================================
+
+    // Inspect registered project manifests (sanitized, read-only).
+    // Used by TUI, admin dashboards, and observability tooling.
+    //
+    // Request payload: {
+    //   project_id?: string  // Optional — omit to list all visible projects
+    // }
+    //
+    // Response payload: {
+    //   projects: [{
+    //     project_id, owner_tenant, security_mode,
+    //     services, tools, graphs, policy
+    //   }]
+    // }
+    //
+    // Secrets are NEVER included in the response (sanitized server-side).
+    // Security: Requires "router:introspect" permission.
+    // In CU_LOCAL_MODE, HMAC tokens are accepted even when Shield is primary.
+    rpc IntrospectRegistrations(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 }

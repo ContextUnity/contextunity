@@ -1,81 +1,167 @@
 """Analytics and dashboard summary layer."""
 
+import json
+
 from contextunity.core import get_contextunit_logger
 
-from .helpers import get_db_cursor
+from .helpers import get_db_cursor, is_sqlite, table_name
 from .schemas import DbAnalyticsDict
 
 logger = get_contextunit_logger(__name__)
 
 
+def _empty_analytics() -> DbAnalyticsDict:
+    return {
+        "total_traces": 0,
+        "traces_24h": 0,
+        "traces_1h": 0,
+        "avg_timing_ms": 0,
+        "p95_timing_ms": 0,
+        "total_input_tokens": 0,
+        "total_output_tokens": 0,
+        "total_tokens": 0,
+        "tokens_24h_in": 0,
+        "tokens_24h_out": 0,
+        "tokens_24h_total": 0,
+        "unique_sessions": 0,
+        "unique_users": 0,
+        "tool_usage": {},
+        "traces_per_hour": [],
+        "security_event_count": 0,
+        "total_cost": 0.0,
+        "cost_24h_total": 0.0,
+    }
+
+
+def _extract_json_int(val: str | None, key: str) -> int:
+    """Extract an integer from a JSON string (for SQLite where there's no ->>)."""
+    if not val:
+        return 0
+    try:
+        data = json.loads(val) if isinstance(val, str) else val
+        return int(data.get(key, 0) or 0)
+    except (json.JSONDecodeError, TypeError, ValueError, AttributeError):
+        return 0
+
+
 def get_analytics_summary() -> DbAnalyticsDict:
     """Get rich analytics summary for the dashboard index."""
     try:
+        tbl = table_name("agent_traces")
+        sqlite = is_sqlite()
+
         with get_db_cursor() as cur:
             # Total traces
-            cur.execute("SELECT COUNT(*) FROM brain.agent_traces")
+            cur.execute(f"SELECT COUNT(*) FROM {tbl}")
             total_traces = cur.fetchone()[0]
 
+            if total_traces == 0:
+                return _empty_analytics()
+
             # Traces in last 24h
-            cur.execute(
-                "SELECT COUNT(*) FROM brain.agent_traces"
-                " WHERE created_at > now() - interval '1 day'"
-            )
+            if sqlite:
+                cur.execute(
+                    f"SELECT COUNT(*) FROM {tbl} WHERE created_at > datetime('now', '-1 day')"
+                )
+            else:
+                cur.execute(
+                    f"SELECT COUNT(*) FROM {tbl} WHERE created_at > now() - interval '1 day'"
+                )
             traces_24h = cur.fetchone()[0]
 
             # Traces in last 1h
-            cur.execute(
-                "SELECT COUNT(*) FROM brain.agent_traces"
-                " WHERE created_at > now() - interval '1 hour'"
-            )
+            if sqlite:
+                cur.execute(
+                    f"SELECT COUNT(*) FROM {tbl} WHERE created_at > datetime('now', '-1 hour')"
+                )
+            else:
+                cur.execute(
+                    f"SELECT COUNT(*) FROM {tbl} WHERE created_at > now() - interval '1 hour'"
+                )
             traces_1h = cur.fetchone()[0]
 
             # Average timing
-            cur.execute("SELECT AVG(timing_ms)::int FROM brain.agent_traces")
+            if sqlite:
+                cur.execute(f"SELECT CAST(AVG(timing_ms) AS INTEGER) FROM {tbl}")
+            else:
+                cur.execute(f"SELECT AVG(timing_ms)::int FROM {tbl}")
             avg_timing = cur.fetchone()[0] or 0
 
-            # P95 timing
-            cur.execute(
-                """
-                SELECT PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY timing_ms)::int
-                FROM brain.agent_traces
-                WHERE timing_ms IS NOT NULL
-                """
-            )
-            p95_timing = cur.fetchone()[0] or 0
+            # P95 timing — SQLite doesn't have PERCENTILE_CONT
+            if sqlite:
+                # Approximate P95: skip top 5% of rows ordered by timing
+                cur.execute(
+                    f"""
+                    SELECT timing_ms FROM {tbl}
+                    WHERE timing_ms IS NOT NULL
+                    ORDER BY timing_ms ASC
+                    LIMIT 1
+                    OFFSET (SELECT CAST(COUNT(*) * 0.95 AS INTEGER)
+                            FROM {tbl} WHERE timing_ms IS NOT NULL)
+                    """
+                )
+                row = cur.fetchone()
+                p95_timing = row[0] if row else 0
+            else:
+                cur.execute(
+                    f"""
+                    SELECT PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY timing_ms)::int
+                    FROM {tbl}
+                    WHERE timing_ms IS NOT NULL
+                    """
+                )
+                p95_timing = cur.fetchone()[0] or 0
 
-            # Total tokens (sum from jsonb)
-            cur.execute(
-                """
-                SELECT
-                    COALESCE(SUM((token_usage->>'input_tokens')::numeric::int), 0),
-                    COALESCE(SUM((token_usage->>'output_tokens')::numeric::int), 0)
-                FROM brain.agent_traces
-                """
-            )
-            tok_row = cur.fetchone()
-            total_input_tokens = tok_row[0]
-            total_output_tokens = tok_row[1]
+            # Total tokens
+            if sqlite:
+                cur.execute(f"SELECT token_usage FROM {tbl}")
+                total_input_tokens = 0
+                total_output_tokens = 0
+                for row in cur.fetchall():
+                    total_input_tokens += _extract_json_int(row[0], "input_tokens")
+                    total_output_tokens += _extract_json_int(row[0], "output_tokens")
+            else:
+                cur.execute(
+                    f"""
+                    SELECT
+                        COALESCE(SUM((token_usage->>'input_tokens')::numeric::int), 0),
+                        COALESCE(SUM((token_usage->>'output_tokens')::numeric::int), 0)
+                    FROM {tbl}
+                    """
+                )
+                tok_row = cur.fetchone()
+                total_input_tokens = tok_row[0]
+                total_output_tokens = tok_row[1]
 
             # Tokens in last 24h
-            cur.execute(
-                """
-                SELECT
-                    COALESCE(SUM((token_usage->>'input_tokens')::numeric::int), 0),
-                    COALESCE(SUM((token_usage->>'output_tokens')::numeric::int), 0)
-                FROM brain.agent_traces
-                WHERE created_at > now() - interval '1 day'
-                """
-            )
-            tok24 = cur.fetchone()
-            tokens_24h_in = tok24[0]
-            tokens_24h_out = tok24[1]
+            if sqlite:
+                cur.execute(
+                    f"SELECT token_usage FROM {tbl} WHERE created_at > datetime('now', '-1 day')"
+                )
+                tokens_24h_in = 0
+                tokens_24h_out = 0
+                for row in cur.fetchall():
+                    tokens_24h_in += _extract_json_int(row[0], "input_tokens")
+                    tokens_24h_out += _extract_json_int(row[0], "output_tokens")
+            else:
+                cur.execute(
+                    f"""
+                    SELECT
+                        COALESCE(SUM((token_usage->>'input_tokens')::numeric::int), 0),
+                        COALESCE(SUM((token_usage->>'output_tokens')::numeric::int), 0)
+                    FROM {tbl}
+                    WHERE created_at > now() - interval '1 day'
+                    """
+                )
+                tok24 = cur.fetchone()
+                tokens_24h_in = tok24[0]
+                tokens_24h_out = tok24[1]
 
             # Unique sessions
             cur.execute(
-                """
+                f"""
                 SELECT COUNT(DISTINCT session_id)
-                FROM brain.agent_traces
+                FROM {tbl}
                 WHERE session_id IS NOT NULL AND session_id != ''
                 """
             )
@@ -83,74 +169,128 @@ def get_analytics_summary() -> DbAnalyticsDict:
 
             # Unique users
             cur.execute(
-                """
+                f"""
                 SELECT COUNT(DISTINCT user_id)
-                FROM brain.agent_traces
+                FROM {tbl}
                 WHERE user_id IS NOT NULL AND user_id != ''
                 """
             )
             unique_users = cur.fetchone()[0]
 
             # Tool usage breakdown (top 10)
-            cur.execute(
-                """
-                SELECT tool->>'tool' AS tool_name, COUNT(*)
-                FROM brain.agent_traces,
-                     jsonb_array_elements(tool_calls) AS tool
-                WHERE tool->>'tool' IS NOT NULL AND tool->>'tool' != ''
-                GROUP BY tool_name
-                ORDER BY COUNT(*) DESC
-                LIMIT 10
-                """
-            )
-            tool_usage = {row[0]: row[1] for row in cur.fetchall()}
+            if sqlite:
+                # SQLite has no jsonb_array_elements — parse in Python
+                cur.execute(f"SELECT tool_calls FROM {tbl} WHERE tool_calls IS NOT NULL")
+                tool_counts: dict[str, int] = {}
+                for row in cur.fetchall():
+                    try:
+                        tools = json.loads(row[0]) if isinstance(row[0], str) else row[0]
+                        if isinstance(tools, list):
+                            for tool in tools:
+                                name = tool.get("tool", "") if isinstance(tool, dict) else ""
+                                if name:
+                                    tool_counts[name] = tool_counts.get(name, 0) + 1
+                    except (json.JSONDecodeError, TypeError):
+                        pass
+                tool_usage = dict(sorted(tool_counts.items(), key=lambda x: -x[1])[:10])
+            else:
+                cur.execute(
+                    f"""
+                    SELECT tool->>'tool' AS tool_name, COUNT(*)
+                    FROM {tbl},
+                         jsonb_array_elements(tool_calls) AS tool
+                    WHERE tool->>'tool' IS NOT NULL AND tool->>'tool' != ''
+                    GROUP BY tool_name
+                    ORDER BY COUNT(*) DESC
+                    LIMIT 10
+                    """
+                )
+                tool_usage = {row[0]: row[1] for row in cur.fetchall()}
 
             # Traces per hour (last 24h, for sparkline)
-            cur.execute(
-                """
-                SELECT date_trunc('hour', created_at) AS hour, COUNT(*)
-                FROM brain.agent_traces
-                WHERE created_at > now() - interval '1 day'
-                GROUP BY hour
-                ORDER BY hour
-                """
-            )
-            traces_per_hour = [
-                {"hour": row[0].strftime("%H:%M"), "count": row[1]} for row in cur.fetchall()
-            ]
+            if sqlite:
+                cur.execute(
+                    f"""
+                    SELECT strftime('%H:00', created_at) AS hour, COUNT(*)
+                    FROM {tbl}
+                    WHERE created_at > datetime('now', '-1 day')
+                    GROUP BY hour
+                    ORDER BY hour
+                    """
+                )
+                traces_per_hour = [{"hour": row[0], "count": row[1]} for row in cur.fetchall()]
+            else:
+                cur.execute(
+                    f"""
+                    SELECT date_trunc('hour', created_at) AS hour, COUNT(*)
+                    FROM {tbl}
+                    WHERE created_at > now() - interval '1 day'
+                    GROUP BY hour
+                    ORDER BY hour
+                    """
+                )
+                traces_per_hour = [
+                    {"hour": row[0].strftime("%H:%M"), "count": row[1]} for row in cur.fetchall()
+                ]
 
             # Error rate (security flags with events)
-            cur.execute(
-                """
-                SELECT COUNT(*)
-                FROM brain.agent_traces
-                WHERE jsonb_array_length(
-                    COALESCE(security_flags->'events', '[]'::jsonb)
-                ) > 0
-                """
-            )
-            traces_with_security_events = cur.fetchone()[0]
+            if sqlite:
+                # Parse JSON in Python since SQLite has no jsonb_array_length
+                cur.execute(f"SELECT security_flags FROM {tbl} WHERE security_flags IS NOT NULL")
+                traces_with_security_events = 0
+                for row in cur.fetchall():
+                    try:
+                        flags = json.loads(row[0]) if isinstance(row[0], str) else row[0]
+                        if isinstance(flags, dict) and len(flags.get("events", [])) > 0:
+                            traces_with_security_events += 1
+                    except (json.JSONDecodeError, TypeError):
+                        pass
+            else:
+                cur.execute(
+                    f"""
+                    SELECT COUNT(*)
+                    FROM {tbl}
+                    WHERE jsonb_array_length(
+                        COALESCE(security_flags->'events', '[]'::jsonb)
+                    ) > 0
+                    """
+                )
+                traces_with_security_events = cur.fetchone()[0]
 
             # Total cost
-            cur.execute(
-                """
-                SELECT
-                    COALESCE(SUM((token_usage->>'total_cost')::numeric), 0)
-                FROM brain.agent_traces
-                """
-            )
-            total_cost = float(cur.fetchone()[0])
+            if sqlite:
+                cur.execute(f"SELECT token_usage FROM {tbl}")
+                total_cost = 0.0
+                for row in cur.fetchall():
+                    total_cost += float(_extract_json_int(row[0], "total_cost") or 0)
+            else:
+                cur.execute(
+                    f"""
+                    SELECT
+                        COALESCE(SUM((token_usage->>'total_cost')::numeric), 0)
+                    FROM {tbl}
+                    """
+                )
+                total_cost = float(cur.fetchone()[0])
 
             # Cost in last 24h
-            cur.execute(
-                """
-                SELECT
-                    COALESCE(SUM((token_usage->>'total_cost')::numeric), 0)
-                FROM brain.agent_traces
-                WHERE created_at > now() - interval '1 day'
-                """
-            )
-            cost_24h_total = float(cur.fetchone()[0])
+            if sqlite:
+                cur.execute(
+                    f"SELECT token_usage FROM {tbl} WHERE created_at > datetime('now', '-1 day')"
+                )
+                cost_24h_total = 0.0
+                for row in cur.fetchall():
+                    cost_24h_total += float(_extract_json_int(row[0], "total_cost") or 0)
+            else:
+                cur.execute(
+                    f"""
+                    SELECT
+                        COALESCE(SUM((token_usage->>'total_cost')::numeric), 0)
+                    FROM {tbl}
+                    WHERE created_at > now() - interval '1 day'
+                    """
+                )
+                cost_24h_total = float(cur.fetchone()[0])
 
             return {
                 "total_traces": total_traces,
@@ -174,23 +314,4 @@ def get_analytics_summary() -> DbAnalyticsDict:
             }
     except Exception as e:
         logger.warning("Failed to get analytics summary: %s", e)
-        return {
-            "total_traces": 0,
-            "traces_24h": 0,
-            "traces_1h": 0,
-            "avg_timing_ms": 0,
-            "p95_timing_ms": 0,
-            "total_input_tokens": 0,
-            "total_output_tokens": 0,
-            "total_tokens": 0,
-            "tokens_24h_in": 0,
-            "tokens_24h_out": 0,
-            "tokens_24h_total": 0,
-            "unique_sessions": 0,
-            "unique_users": 0,
-            "tool_usage": {},
-            "traces_per_hour": [],
-            "security_event_count": 0,
-            "total_cost": 0.0,
-            "cost_24h_total": 0.0,
-        }
+        return _empty_analytics()

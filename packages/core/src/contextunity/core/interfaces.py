@@ -22,7 +22,7 @@ class BaseTransformer(ABC):
         raise NotImplementedError
 
 
-class Transformer(BaseTransformer):
+class Transformer(BaseTransformer, ABC):
     """Convenience base class for transformers."""
 
     name: str = "transformer"

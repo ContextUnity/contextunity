@@ -1,10 +1,17 @@
 """Episodic events layer."""
 
-from typing import Any
+from typing import Any, cast
 
 from contextunity.core import get_contextunit_logger
 
-from .helpers import _format_row, get_db_cursor
+from .helpers import (
+    _format_row,
+    get_db_cursor,
+    is_sqlite,
+    limit_clause,
+    param_placeholder,
+    table_name,
+)
 from .schemas import EpisodeRow, EpisodeStats
 
 logger = get_contextunit_logger(__name__)
@@ -18,28 +25,30 @@ def get_episodic_events(
     """Read episodic events from brain.episodic_events."""
     try:
         with get_db_cursor() as cur:
+            p = param_placeholder()
+            tbl = table_name("episodic_events")
             conditions = []
             params: list[Any] = []
             if tenant_id:
-                conditions.append("tenant_id = %s")
+                conditions.append(f"tenant_id = {p}")
                 params.append(tenant_id)
             if user_id:
-                conditions.append("user_id = %s")
+                conditions.append(f"user_id = {p}")
                 params.append(user_id)
             where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-            params.append(limit)
+            lim = limit_clause(limit, params)
 
             query = [
                 "SELECT id, tenant_id, user_id, session_id,",
                 "       content, metadata, created_at",
-                "FROM brain.episodic_events",
+                f"FROM {tbl}",
                 where,
                 "ORDER BY created_at DESC",
-                "LIMIT %s",
+                lim,
             ]
             cur.execute("\n".join(query), params)
-            columns = [col.name for col in cur.description]
-            return [_format_row(row, columns) for row in cur.fetchall()]
+            columns = [col[0] for col in cur.description]
+            return [cast(EpisodeRow, _format_row(row, columns)) for row in cur.fetchall()]
     except Exception as e:
         logger.warning("Failed to read brain.episodic_events: %s", e)
         return []
@@ -49,20 +58,27 @@ def get_episode_by_id(episode_id: str) -> EpisodeRow | None:
     """Read a single episodic event by ID with full content."""
     try:
         with get_db_cursor() as cur:
+            p = param_placeholder()
+            tbl = table_name("episodic_events")
+            if is_sqlite():
+                id_filter = f"CAST(id AS TEXT) = {p}"
+            else:
+                id_filter = f"id::text = {p}"
+
             cur.execute(
-                """
+                f"""
                 SELECT id, tenant_id, user_id, session_id,
                        content, metadata, created_at
-                FROM brain.episodic_events
-                WHERE id::text = %s
+                FROM {tbl}
+                WHERE {id_filter}
                 """,
                 [episode_id],
             )
-            columns = [col.name for col in cur.description]
+            columns = [col[0] for col in cur.description]
             row = cur.fetchone()
             if not row:
                 return None
-            return _format_row(row, columns)
+            return cast(EpisodeRow, _format_row(row, columns))
     except Exception as e:
         logger.warning("Failed to read episode %s: %s", episode_id, e)
         return None
@@ -72,23 +88,42 @@ def get_episode_stats(tenant_id: str | None = None) -> EpisodeStats:
     """Get episodic event statistics."""
     try:
         with get_db_cursor() as cur:
-            where = "WHERE tenant_id = %s" if tenant_id else ""
+            p = param_placeholder()
+            tbl = table_name("episodic_events")
+            where = f"WHERE tenant_id = {p}" if tenant_id else ""
             params = [tenant_id] if tenant_id else []
 
-            query = ["SELECT COUNT(*) FROM brain.episodic_events", where]
+            query = [f"SELECT COUNT(*) FROM {tbl}", where]
             cur.execute("\n".join(query), params)
             total = cur.fetchone()[0]
 
             query_bounds = [
-                "SELECT MIN(created_at), MAX(created_at) FROM brain.episodic_events",
+                f"SELECT MIN(created_at), MAX(created_at) FROM {tbl}",
                 where,
             ]
             cur.execute("\n".join(query_bounds), params)
             row = cur.fetchone()
-            oldest = row[0].isoformat() if row[0] else None
-            newest = row[1].isoformat() if row[1] else None
+            oldest_raw, newest_raw = row
+            oldest = (
+                oldest_raw.isoformat()
+                if oldest_raw and hasattr(oldest_raw, "isoformat")
+                else str(oldest_raw)
+                if oldest_raw
+                else None
+            )
+            newest = (
+                newest_raw.isoformat()
+                if newest_raw and hasattr(newest_raw, "isoformat")
+                else str(newest_raw)
+                if newest_raw
+                else None
+            )
 
-            return {"total": total, "oldest": oldest, "newest": newest}
+            return {
+                "total_episodes": int(total),
+                "oldest": oldest,
+                "newest": newest,
+            }
     except Exception as e:
         logger.warning("Failed to get episode stats: %s", e)
-        return {"total": 0, "oldest": None, "newest": None}
+        return {"total_episodes": 0, "oldest": None, "newest": None}

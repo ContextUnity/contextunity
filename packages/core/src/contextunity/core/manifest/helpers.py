@@ -7,6 +7,7 @@ to keep tool-ref parsing and graph validation DRY.
 from __future__ import annotations
 
 import re
+from typing import Any
 
 # ── Tool ref format ──────────────────────────────────────────────
 # Explicit refs (used by agent tool allowlists):
@@ -53,9 +54,9 @@ def validate_graph_source_shape(
     has_template: bool,
     has_builtin: bool,
     template: str | None = None,
-    overrides: dict | None = None,
-    nodes: list | None = None,
-    edges: list | None = None,
+    overrides: dict[str, Any] | None = None,
+    nodes: list[Any] | None = None,
+    edges: list[Any] | None = None,
     label: str = "graph",
 ) -> None:
     """Validate that a graph definition has exactly one source.
@@ -82,7 +83,7 @@ def validate_graph_source_shape(
 
     if has_template:
         if template == "local":
-            raise ValueError("template='local' was removed in contextunity/v1alpha5; omit template for inline graphs")
+            raise ValueError("template='local' was removed in contextunity/v1alpha6; omit template for inline graphs")
         if not template or not template.startswith("yaml:"):
             raise ValueError(f"{label} template must use yaml:<template_name>")
         return

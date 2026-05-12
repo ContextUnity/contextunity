@@ -364,7 +364,7 @@ class TestServicePermissionInterceptor:
         from contextunity.core.config import get_core_config
 
         config = get_core_config()
-        monkeypatch.setattr(config, "redis_url", "redis://localhost:6379/0")
+        monkeypatch.setattr(config.redis, "url", "redis://localhost:6379/0")
 
         token = ContextToken(
             token_id="revoked",
@@ -396,7 +396,7 @@ class TestServicePermissionInterceptor:
         from contextunity.core.config import get_core_config
 
         config = get_core_config()
-        monkeypatch.setattr(config, "redis_url", None)
+        monkeypatch.setattr(config.redis, "url", "")
 
         token = ContextToken(
             token_id="revocable",
@@ -427,7 +427,7 @@ class TestServicePermissionInterceptor:
         from contextunity.core.config import get_core_config
 
         config = get_core_config()
-        monkeypatch.setattr(config, "redis_url", "redis://localhost:6379/0")
+        monkeypatch.setattr(config.redis, "url", "redis://localhost:6379/0")
 
         token = ContextToken(
             token_id="revocable",
@@ -461,7 +461,7 @@ class TestServicePermissionInterceptor:
         from contextunity.core.config import get_core_config
 
         config = get_core_config()
-        monkeypatch.setattr(config, "redis_url", "redis://localhost:6379/0")
+        monkeypatch.setattr(config.redis, "url", "redis://localhost:6379/0")
 
         token = ContextToken(
             token_id="revocable",
@@ -489,7 +489,7 @@ class TestServicePermissionInterceptor:
         from contextunity.core.config import get_core_config
 
         config = get_core_config()
-        monkeypatch.setattr(config, "redis_url", None)
+        monkeypatch.setattr(config.redis, "url", "")
 
         token = ContextToken(
             token_id="non-revocable",
@@ -497,3 +497,98 @@ class TestServicePermissionInterceptor:
             revocation_id=None,
         )
         assert await interceptor._is_token_revoked(token) is False
+
+
+# ── HMAC Fallback Semantics (ProjectStore Unification Phase 6) ──
+
+
+class TestHmacFallbackSemantics:
+    """Verify HMAC secret resolution in _build_verifier_backend.
+
+    After ProjectStore unification, the contract is:
+      - No key_data at all → CU_PROJECT_SECRET dev fallback (single env escape hatch)
+      - key_data exists with project_secret → use it (ProjectStore is source of truth)
+      - key_data exists WITHOUT project_secret → reject (no silent env fallback)
+    """
+
+    @pytest.mark.asyncio
+    async def test_no_project_record_falls_back_to_env_secret(self, monkeypatch):
+        """Unregistered project → CU_PROJECT_SECRET dev fallback still works."""
+        interceptor = ServicePermissionInterceptor(
+            _TEST_RPC_MAP,
+            service_name="Test",
+        )
+
+        # get_project_key returns None (project not registered)
+        monkeypatch.setattr(
+            "contextunity.core.discovery.get_project_key",
+            lambda project_id, **kwargs: None,
+        )
+
+        # CU_PROJECT_SECRET is set
+        from contextunity.core.config import get_core_config
+
+        config = get_core_config()
+        monkeypatch.setattr(config.security, "project_secret", "dev-secret-123")
+
+        # kid format: project_id:key_version
+        token_str = "unregistered-proj:hmac-v1.fakepayload.fakesig"
+        backend = await interceptor._build_verifier_backend(token_str)
+
+        assert backend is not None
+        from contextunity.core.signing import HmacBackend
+
+        assert isinstance(backend, HmacBackend)
+
+    @pytest.mark.asyncio
+    async def test_registered_project_uses_stored_secret(self, monkeypatch):
+        """Registered project with project_secret → verifies through ProjectStore."""
+        interceptor = ServicePermissionInterceptor(
+            _TEST_RPC_MAP,
+            service_name="Test",
+        )
+
+        monkeypatch.setattr(
+            "contextunity.core.discovery.get_project_key",
+            lambda project_id, **kwargs: {"project_secret": "stored-secret-abc"},
+        )
+
+        token_str = "my-project:hmac-v1.fakepayload.fakesig"
+        backend = await interceptor._build_verifier_backend(token_str)
+
+        assert backend is not None
+        from contextunity.core.signing import HmacBackend
+
+        assert isinstance(backend, HmacBackend)
+
+    @pytest.mark.asyncio
+    async def test_registered_project_without_secret_does_not_fallback_to_env(self, monkeypatch):
+        """Registered project WITHOUT project_secret → reject, no env fallback.
+
+        This is the key behavioral change from Phase 6: when the ProjectStore
+        has the project registered but it has no HMAC secret (e.g. Ed25519-only
+        project), the interceptor must NOT silently fall back to CU_PROJECT_SECRET.
+        """
+        interceptor = ServicePermissionInterceptor(
+            _TEST_RPC_MAP,
+            service_name="Test",
+        )
+
+        # ProjectStore returns key_data but WITHOUT project_secret
+        monkeypatch.setattr(
+            "contextunity.core.discovery.get_project_key",
+            lambda project_id, **kwargs: {"public_key_b64": "some-pub-key"},
+        )
+
+        # CU_PROJECT_SECRET IS set — but should NOT be used
+        from contextunity.core.config import get_core_config
+
+        config = get_core_config()
+        monkeypatch.setattr(config.security, "project_secret", "should-not-be-used")
+
+        # HMAC token for a registered project that has no HMAC secret
+        token_str = "registered-proj:hmac-v1.fakepayload.fakesig"
+        backend = await interceptor._build_verifier_backend(token_str)
+
+        # Must be None — no silent fallback
+        assert backend is None

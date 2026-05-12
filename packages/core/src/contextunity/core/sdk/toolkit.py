@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from typing import Callable, ClassVar, Literal
+import functools
+from collections.abc import Callable
+from typing import TYPE_CHECKING, ClassVar, Literal
+
+if TYPE_CHECKING:
+    from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
 
 from contextunity.core.exceptions import ContextUnityError, register_error
 from pydantic import BaseModel, ConfigDict, Field
@@ -26,7 +31,7 @@ class ToolConfig(BaseModel, frozen=True):
 class ToolDefinition(BaseModel, arbitrary_types_allowed=True):
     model_config = ConfigDict(extra="forbid")
     name: str
-    fn: Callable
+    fn: Callable[..., object]
     config: ToolConfig
 
 
@@ -40,9 +45,12 @@ def tool(
     """Mark a method as a federated tool."""
     config = ToolConfig(timeout=timeout, retries=retries, retry_policy=retry_policy)
 
-    def decorator(fn):
-        fn._tool_name = name or fn.__name__
-        fn._tool_config = config
+    def decorator(fn: Callable[..., object]) -> Callable[..., object]:
+        tool_name = name or getattr(fn, "__name__", None)
+        if tool_name is None:
+            raise TypeError("@tool() requires an explicit name= argument for callables without __name__")
+        setattr(fn, "_tool_name", tool_name)
+        setattr(fn, "_tool_config", config)
         return fn
 
     return decorator
@@ -52,6 +60,7 @@ class FederatedToolkit:
     """Base class for federated tool groups."""
 
     _registry: ClassVar[dict[str, type[FederatedToolkit]]] = {}
+    ctx: FederatedToolCallContext | None = None
 
     def __init_subclass__(cls, stateful: bool = False, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -69,14 +78,13 @@ class FederatedToolkit:
         return cls._registry[name]
 
     @classmethod
-    def discover_tools(cls, *args, **kwargs) -> dict[str, ToolDefinition]:
+    def discover_tools(cls, *args: object, **kwargs: object) -> dict[str, ToolDefinition]:
         tools = {}
         _shared_instance = cls(*args, **kwargs) if getattr(cls, "_stateful", False) else None
 
         for attr_name in dir(cls):
             method = getattr(cls, attr_name)
             if hasattr(method, "_tool_config"):
-                import functools
 
                 def create_wrapper(m=method, tk_cls=cls, tk_instance=_shared_instance):
                     @functools.wraps(m)
