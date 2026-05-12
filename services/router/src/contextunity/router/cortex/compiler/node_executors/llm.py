@@ -100,6 +100,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
         "model",
         "prompt_ref",
         "retry",
+        "prompt_version",
     }
     provider_config = {k: v for k, v in node_config.items() if k not in _EXECUTOR_KEYS}
 
@@ -119,6 +120,9 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
     # Pre-compute Shield key path if model_secret_ref is declared.
     # Matches SecureNode scope pattern: {node_name}/model_secret_ref
     _shield_key_name = f"{node_name}/model_secret_ref" if model_secret_ref else None
+
+    # Resolve static prompt_version from manifest for this node.
+    _node_prompt_version: str | None = node_config.get("prompt_version")
 
     from langchain_core.runnables.config import RunnableConfig
 
@@ -229,25 +233,33 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
         # PII anonymization is handled by secure_node wrapper — state
         # arrives with messages already anonymized.
 
-        # Build prompt_text for tracing
-        prompt_text = ""
-        if system_prompt:
-            prompt_text += f"System: {system_prompt}\n\n"
-        for p in parts:
-            if isinstance(p, TextPart):
-                prompt_text += p.text + "\n"
-
         model_request = ModelRequest(
             parts=parts,
             system=system_prompt,
             provider_config=provider_config,
         )
 
+        # ── Traced LLM call ──────────────────────────────────────────
+        # All callback tracing (model name, prompt_version, tokens, cost)
+        # is handled by model_telemetry() — the single entry point for
+        # traced LLM invocations. Nodes never manage callbacks directly.
+        # prompt_version is auto-resolved from state's project_config
+        # when _node_prompt_version is None.
+        from contextunity.router.cortex.compiler.node_executors.telemetry import (
+            model_telemetry,
+        )
+
         try:
-            generate_kwargs: dict[str, object] = {}
-            if node_retry_policy is not None:
-                generate_kwargs["retry_policy"] = node_retry_policy
-            response = await llm.generate(model_request, **generate_kwargs)
+            response = await model_telemetry(
+                llm,
+                model_request,
+                config,
+                prompt_version=_node_prompt_version,
+                node_name=node_name,
+                state=state,
+                fallback_model_name=model_name,
+                retry_policy=node_retry_policy,
+            )
         except (ModelError, Exception) as e:
             error_kind = "model_error" if isinstance(e, ModelError) else "unexpected_error"
             _emit_brain_event(

@@ -41,7 +41,7 @@ from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
     needs_table,
 )
 from contextunity.router.cortex.compiler.state_routing import read_state_input
-from contextunity.router.cortex.config_resolution import get_node_attr, get_node_config
+from contextunity.router.cortex.config_resolution import get_node_config
 from contextunity.router.cortex.types import GraphState, NodeFunc, StateUpdate
 from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.models.base import BaseLLM as LLMBaseModel
@@ -190,7 +190,7 @@ def make_visualizer_node(
                     data_context,
                     rows,
                     config=config,
-                    prompt_version=get_node_attr(project_config, "visualizer", "prompt_version"),
+                    state=state,
                 )
 
             result_payload = {"components": comps}
@@ -220,12 +220,12 @@ async def _single_path(
     data_context: str,
     rows: RowList,
     config: RunnableConfig,
-    prompt_version: str | None = None,
+    state: GraphState | None = None,
 ) -> tuple[list[ParsedComponent], TokenUsageDict]:
     """Single LLM call path."""
     messages = [SystemMessage(content=prompt), HumanMessage(content=data_context)]
     response, usage = await invoke_model(
-        llm, messages, config=config, prompt_version=prompt_version
+        llm, messages, config=config, node_name="visualizer", state=state
     )
     raw_content = response.content if isinstance(response.content, str) else str(response.content)
     data = extract_json(raw_content)

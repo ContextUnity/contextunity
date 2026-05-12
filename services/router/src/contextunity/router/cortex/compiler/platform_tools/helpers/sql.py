@@ -110,12 +110,22 @@ async def invoke_model(
     *,
     config: RunnableConfig | None = None,
     prompt_version: str | None = None,
+    node_name: str | None = None,
+    state: Mapping[str, Any] | None = None,
 ) -> tuple[AIMessage, TokenUsageDict]:
     """Bridge LangChain messages to Router model.generate() API.
 
     Token is resolved from the context var set by ``secure_node``.
     Extracts system prompt from SystemMessage, concatenates remaining
     messages into a single TextPart, and returns result as AIMessage.
+
+    All callback tracing (model name, prompt_version, tokens, cost)
+    is handled by :func:`model_telemetry` — the single entry point
+    for traced LLM invocations.
+
+    If *prompt_version* is ``None`` and *node_name* + *state* are
+    provided, prompt_version is resolved automatically from the
+    manifest ``project_config`` in state.
     """
     system_parts: list[str] = []
     parts_text: list[str] = []
@@ -149,59 +159,22 @@ async def invoke_model(
     )
     logger.info("invoke_model: request.system len=%s", len(request.system) if request.system else 0)
 
-    # Standard LangChain LLM tracing via config callbacks
-    # This automatically notifies Langfuse, BrainAutoTracer, and any other handlers
-    from langchain_core.runnables.config import get_async_callback_manager_for_config
-
-    cb_manager = get_async_callback_manager_for_config(config or RunnableConfig())
-
-    # Extract actual model name instead of FallbackModel wrapper class
-    llm_name = getattr(model, "name", None)
-    if not llm_name:
-        candidates = getattr(model, "_candidate_keys", None)
-        if candidates and isinstance(candidates, list) and candidates:
-            llm_name = candidates[0]
-    llm_name = llm_name or getattr(model.__class__, "__name__", "LLM")
-
-    invocation_params = {"prompt_version": prompt_version} if prompt_version else None
-    rms = await cb_manager.on_chat_model_start(
-        serialized={"name": llm_name},
-        messages=[list(messages)],
-        invocation_params=invocation_params,
+    # ── Traced LLM call ──────────────────────────────────────────────
+    # Delegate all callback tracing to the centralized utility.
+    # Pass original LangChain messages for rich trace display.
+    from contextunity.router.cortex.compiler.node_executors.telemetry import (
+        model_telemetry,
     )
 
-    run_manager = rms[0] if rms else None
-
-    response = await model.generate(request)
-
-    if run_manager:
-        try:
-            from langchain_core.outputs import ChatGeneration, LLMResult
-
-            gen = ChatGeneration(message=AIMessage(content=response.text), text=response.text)
-
-            usage = response.usage
-            llm_output = {}
-            if usage:
-                llm_output["token_usage"] = {
-                    "prompt_tokens": usage.input_tokens or 0,
-                    "completion_tokens": usage.output_tokens or 0,
-                    "total_tokens": (usage.input_tokens or 0) + (usage.output_tokens or 0),
-                    "total_cost": usage.total_cost or 0.0,
-                }
-
-            # Use actual model name from response (what the provider returned)
-            if response.raw_provider:
-                llm_output["model_name"] = response.raw_provider.model_name
-            else:
-                candidate_keys = getattr(model, "_candidate_keys", None)
-                if candidate_keys:
-                    llm_output["model_name"] = candidate_keys[0]
-
-            res = LLMResult(generations=[[gen]], llm_output=llm_output)
-            await run_manager.on_llm_end(res)
-        except Exception as e:
-            logger.warning("Failed to end callback manager run: %s", e)
+    response = await model_telemetry(
+        model,
+        request,
+        config,
+        prompt_version=prompt_version,
+        node_name=node_name,
+        state=state,
+        trace_messages=list(messages),
+    )
 
     usage = response.usage
     usage_dict: TokenUsageDict

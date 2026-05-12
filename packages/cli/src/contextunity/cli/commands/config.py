@@ -32,7 +32,7 @@ def _display_value(field_name: str, value: str, *, show_secrets: bool) -> str:
         return value
     lowered = field_name.lower()
     if lowered.endswith("_url") or lowered == "url":
-        from contextunity.cli.local_supervisor import redact_endpoint_for_display
+        from contextunity.cli.local import redact_endpoint_for_display
 
         return redact_endpoint_for_display(value)
     if any(p in lowered for p in _SECRET_PATTERNS):
@@ -186,7 +186,7 @@ def config_show(
 ) -> None:
     """Show resolved profiles and configuration status."""
     from contextunity.cli.config import get_cli_config
-    from contextunity.cli.local_supervisor import LocalSupervisor
+    from contextunity.cli.local import LocalSupervisor
     from contextunity.core.config import get_env
 
     config_dir_env = get_env("CU_CONFIG_DIR")

@@ -70,7 +70,7 @@ async def test_invoke_model_passes_prompt_version_to_callbacks():
     class _Model:
         name = "test/model"
 
-        async def generate(self, request):
+        async def generate(self, request, **kwargs):
             return ModelResponse(
                 text='{"ok": true}',
                 usage=UsageStats(input_tokens=3, output_tokens=4, total_tokens=7),

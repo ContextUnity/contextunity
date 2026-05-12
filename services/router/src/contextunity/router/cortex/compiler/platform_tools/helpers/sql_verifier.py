@@ -8,7 +8,6 @@ by make_secure_node at the graph compilation layer.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import LLMExecutionError, ModelError
@@ -23,7 +22,6 @@ from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
     invoke_model,
 )
 from contextunity.router.cortex.compiler.state_routing import read_state_input, read_state_str
-from contextunity.router.cortex.config_resolution import get_node_attr
 from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.modules.models import model_registry
 
@@ -85,14 +83,9 @@ async def verify_sql(state: GraphState, config: RunnableConfig) -> StateUpdate:
     llm = model_registry.get_llm_with_fallback(model_key)
 
     try:
-        metadata = state.get("metadata") or {}
-        project_config_raw = metadata.get("project_config", {})
-        project_config = project_config_raw if isinstance(project_config_raw, Mapping) else {}
-        prompt_version = get_node_attr(project_config, "verifier", "prompt_version")
-
         messages = [SystemMessage(content=verifier_prompt), HumanMessage(content=prompt)]
         response, usage = await invoke_model(
-            llm, messages, config=config, prompt_version=prompt_version
+            llm, messages, config=config, node_name="verifier", state=state
         )
         response_content = (
             response.content if isinstance(response.content, str) else str(response.content)

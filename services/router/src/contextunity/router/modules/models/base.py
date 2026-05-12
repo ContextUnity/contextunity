@@ -16,8 +16,6 @@ from typing import TYPE_CHECKING, AsyncIterator, ClassVar
 
 from contextunity.core.manifest.router import RetryPolicy
 
-from contextunity.router.cortex.events import BrainEventType
-
 from .types import (
     ModelCapabilities,
     ModelRequest,
@@ -28,37 +26,10 @@ from .types import (
     ProviderInfo,
     ResponseFormat,
     UsageEvent,
-    UsageStats,
 )
 
 if TYPE_CHECKING:
     from contextunity.core.tokens import ContextToken
-
-
-def _emit_brain_event(event_type: BrainEventType, model_key: str, data: dict[str, object]) -> None:
-    """Emit a BrainEvent; silently swallow if no callback manager is active."""
-    try:
-        from langchain_core.callbacks import dispatch_custom_event
-
-        from contextunity.router.cortex.events import BrainEvent
-
-        dispatch_custom_event(
-            "brain_event",
-            {"event": BrainEvent(type=event_type, node=model_key, data=data)},
-        )
-    except RuntimeError:
-        # No callback manager context (e.g. unit tests, CLI tools)
-        pass
-
-
-def _emit_usage_event(model_key: str, usage: UsageStats | None) -> None:
-    """Emit an ``llm_end`` brain event with token usage data."""
-    data: dict[str, object] = {"model": model_key}
-    if usage:
-        data["input_tokens"] = usage.input_tokens or 0
-        data["output_tokens"] = usage.output_tokens or 0
-        data["total_cost"] = usage.total_cost or 0.0
-    _emit_brain_event("llm_end", model_key, data)
 
 
 # ---------------------------------------------------------------------------
@@ -229,9 +200,12 @@ class BaseLLM(BaseModel):
     ) -> ModelResponse:
         """Generate a response with automatic retry.
 
-        Emits ``llm_start`` / ``llm_end`` brain events automatically.
         Applies cost estimation, response-format validation, and
         retries according to *retry_policy*.
+
+        Note: observability tracing is handled by ``model_telemetry``
+        (LangChain callbacks).  This method only manages infrastructure
+        concerns: retries, cost enrichment, and format validation.
 
         Cost budget (``budget_usd``) is enforced at the ``FallbackModel``
         level — it tracks cumulative cost across ALL candidates
@@ -246,21 +220,15 @@ class BaseLLM(BaseModel):
 
         for attempt in range(policy.max_attempts):
             try:
-                _emit_brain_event("llm_start", self.model_key, {})
                 response = await self._generate(request, **kwargs)
 
                 # Auto-enrich cost if the provider didn't set it
                 if response.usage and response.usage.total_cost is None:
                     response.usage.estimate_cost(self._model_name)
 
-                # Auto-attach ProviderInfo if provider omitted it
-                if response.raw_provider is None:  # type: ignore[comparison-overlap]
-                    response = response.model_copy(update={"raw_provider": self._provider_info})
-
                 # Validate response format
                 self._validate_response_format(request, response)
 
-                _emit_usage_event(self.model_key, response.usage)
                 return response
 
             except Exception as e:
@@ -304,30 +272,22 @@ class BaseLLM(BaseModel):
     async def stream(
         self,
         request: ModelRequest,
-        *,
-        token: ContextToken | None = None,
     ) -> AsyncIterator[ModelStreamEvent]:
         """Stream tokens. Token auto-resolved from context if omitted.
 
-        Emits ``llm_start`` brain event before streaming, and ``llm_end``
-        after the stream completes (capturing the ``UsageEvent`` if yielded).
+        Note: observability tracing is handled by callers via
+        ``model_telemetry`` or streaming-specific tracers.
         """
-        _emit_brain_event("llm_start", self.model_key, {})
-        usage_stats: UsageStats | None = None
         async for event in self._stream(request):
             if isinstance(event, UsageEvent):
-                usage_stats = event.usage
                 # Auto-enrich cost for stream too
-                if usage_stats and usage_stats.total_cost is None:
-                    usage_stats.estimate_cost(self._model_name)
+                if event.usage and event.usage.total_cost is None:
+                    event.usage.estimate_cost(self._model_name)
             yield event
-        _emit_usage_event(self.model_key, usage_stats)
 
     async def generate_batch(
         self,
         requests: list[ModelRequest],
-        *,
-        token: ContextToken | None = None,
     ) -> list[ModelResponse]:
         """Generate responses for multiple requests.
 

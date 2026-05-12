@@ -1,0 +1,103 @@
+"""TUI subprocess lifecycle — start, stop, restart managed services."""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+from typing import TYPE_CHECKING
+
+from contextunity.cli.local import build_service_command, build_service_env
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+
+class ServiceProcessManager:
+    """Owns subprocess lifecycle for TUI-managed services.
+
+    Decoupled from Textual — communicates via ``on_log`` / ``on_service_output``
+    callbacks so the App can route messages to the correct RichLog widget.
+    """
+
+    def __init__(
+        self,
+        *,
+        on_log: Callable[[str], None],
+    ) -> None:
+        self._procs: dict[str, subprocess.Popen[bytes]] = {}
+        self._killed_pids: set[int] = set()
+        self._on_log = on_log
+
+    # ── Single-service operations ─────────────────────────────
+
+    def start_one(self, name: str) -> subprocess.Popen[bytes]:
+        """Start a single service and return the Popen handle."""
+        cmd, cwd = build_service_command(name)
+        env = build_service_env()
+        proc = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        self._procs[name] = proc
+        self._on_log(f"[cyan]Started {name} (pid={proc.pid})[/cyan]")
+        return proc
+
+    def stop_one(self, name: str) -> None:
+        """Stop a single service subprocess."""
+        proc = self._procs.get(name)
+        if not proc or proc.poll() is not None:
+            return
+        self._killed_pids.add(proc.pid)
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+            proc.wait(timeout=5)
+        except (ProcessLookupError, OSError, subprocess.TimeoutExpired):
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+    def restart_one(self, name: str) -> subprocess.Popen[bytes]:
+        """Stop then start a single service.  Returns the new Popen."""
+        self.stop_one(name)
+        return self.start_one(name)
+
+    # ── Bulk operations ───────────────────────────────────────
+
+    def start_all(self, services: tuple[str, ...]) -> dict[str, subprocess.Popen[bytes]]:
+        """Start every service.  Returns {name: proc} map for reader setup."""
+        return {name: self.start_one(name) for name in services}
+
+    def stop_all(self) -> None:
+        """Two-phase bulk shutdown: SIGTERM all, then wait with SIGKILL fallback."""
+        for proc in self._procs.values():
+            if proc.poll() is None:
+                self._killed_pids.add(proc.pid)
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+                except (ProcessLookupError, OSError):
+                    proc.terminate()
+        for name, proc in self._procs.items():
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self._on_log(f"[yellow]{name} didn't stop in 5s, sending SIGKILL[/yellow]")
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except (ProcessLookupError, OSError):
+                    proc.kill()
+        self._procs.clear()
+
+    # ── Queries ───────────────────────────────────────────────
+
+    def is_intentionally_killed(self, pid: int) -> bool:
+        """Check if a PID was killed by us (suppress crash log)."""
+        return pid in self._killed_pids
+
+    def clear_killed(self) -> None:
+        self._killed_pids.clear()

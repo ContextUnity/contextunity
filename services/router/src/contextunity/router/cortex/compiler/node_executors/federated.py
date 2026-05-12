@@ -17,7 +17,7 @@ from contextunity.core.exceptions import (
 from contextunity.core.manifest.helpers import parse_tool_ref
 from langchain_core.runnables import RunnableConfig
 
-from contextunity.router.cortex.compiler.node_executors.telemetry import with_tool_telemetry
+from contextunity.router.cortex.compiler.node_executors.telemetry import tool_telemetry
 from contextunity.router.cortex.compiler.state_routing import read_state_input
 from contextunity.router.cortex.compiler.types import NodeMeta
 
@@ -209,7 +209,7 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
                 )
 
         try:
-            result = await with_tool_telemetry(
+            result = await tool_telemetry(
                 node_name=node_name,
                 tool_binding=tool_binding,
                 tool_kind=tool_kind,

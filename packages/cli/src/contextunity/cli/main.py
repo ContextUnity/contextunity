@@ -131,12 +131,13 @@ def _local_up(*, reload: bool = False, tui: bool = False) -> None:
     if tui:
         from contextunity.cli.tui import run_tui
 
-        run_tui(reload=reload)
+        # TUI always watches for changes — it's a dev dashboard
+        run_tui(reload=True)
         return
 
     import asyncio
 
-    from contextunity.cli.local_supervisor import LocalSupervisor
+    from contextunity.cli.local import LocalSupervisor
 
     supervisor = LocalSupervisor(reload=reload)
     try:
@@ -257,7 +258,7 @@ def local_create_view_admin() -> None:
 @app.command()
 def status() -> None:
     """Check running services and external integrations."""
-    from contextunity.cli.local_supervisor import LocalSupervisor, redact_endpoint_for_display
+    from contextunity.cli.local import LocalSupervisor, redact_endpoint_for_display
     from contextunity.core.discovery import discover_services
 
     services = discover_services()

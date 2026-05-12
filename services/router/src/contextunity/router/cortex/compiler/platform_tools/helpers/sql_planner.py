@@ -8,7 +8,6 @@ make_secure_node at the graph compilation layer.
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
 
 from contextunity.core import get_contextunit_logger
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -21,7 +20,6 @@ from contextunity.router.cortex.compiler.state_routing import (
     read_state_int,
     read_state_str,
 )
-from contextunity.router.cortex.config_resolution import get_node_attr
 from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.modules.models import model_registry
 
@@ -92,12 +90,8 @@ async def plan_sql(state: GraphState, config: RunnableConfig) -> StateUpdate:
         )
 
     try:
-        metadata = state.get("metadata") or {}
-        project_config_raw = metadata.get("project_config", {})
-        project_config = project_config_raw if isinstance(project_config_raw, Mapping) else {}
-        prompt_version = get_node_attr(project_config, "planner", "prompt_version")
         response, usage = await invoke_model(
-            llm, [sys_msg, *history], config=config, prompt_version=prompt_version
+            llm, [sys_msg, *history], config=config, node_name="planner", state=state
         )
 
         raw_content = (

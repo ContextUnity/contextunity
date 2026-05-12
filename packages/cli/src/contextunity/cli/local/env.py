@@ -1,0 +1,198 @@
+"""Local platform utilities — service commands, env, and network probes."""
+
+from __future__ import annotations
+
+import os
+import socket
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+from rich.console import Console
+
+console = Console()
+
+
+# Services that are managed by local supervisor
+MANAGED_SERVICES = ["router", "brain", "worker", "view"]
+
+# Services affected when core changes
+CORE_AFFECTED_SERVICES = ["router", "brain", "worker", "view"]
+
+# Single source of truth for subprocess module + gRPC ports.
+# (Services themselves still bind fixed ports internally; this keeps CLI/TUI behavior/logs consistent.)
+GRPC_SERVICE_SPECS: dict[str, tuple[str, int]] = {
+    "router": ("contextunity.router.service.local", 50050),
+    "brain": ("contextunity.brain.service.local", 50051),
+    "worker": ("contextunity.worker.local", 50052),
+}
+
+VIEW_PORT = 8300
+
+# Per-service log colors (Rich markup)
+SERVICE_COLORS: dict[str, str] = {
+    "router": "cyan",
+    "brain": "magenta",
+    "worker": "yellow",
+    "view": "green",
+}
+
+# Lines containing these substrings are suppressed from output
+SUPPRESSED_PATTERNS = (
+    "WARNING: This is a development server",
+    "Do not use it in a production setting",
+    "For more information on production servers",
+    "https://docs.djangoproject.com",
+)
+
+
+# ── Service commands ──────────────────────────────────────────────
+
+
+def build_service_command(name: str) -> tuple[list[str], str | None]:
+    """Return (cmd, cwd) for launching a managed service as a subprocess.
+
+    Single source of truth for every service launch command.
+    Used by both LocalSupervisor and SupervisorTUI.
+    """
+    if name == "view":
+        view_cwd = Path.cwd() / "services" / "view"
+        cwd = str(view_cwd) if view_cwd.exists() else None
+        python_cmd = (
+            "import os; "
+            "os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings'); "
+            "from django.core.management import execute_from_command_line; "
+            f"execute_from_command_line(['django-admin', 'runserver', '{VIEW_PORT}', '--noreload'])"
+        )
+        return [sys.executable, "-c", python_cmd], cwd
+
+    module = GRPC_SERVICE_SPECS[name][0]
+    return [sys.executable, "-m", module], None
+
+
+def build_service_env() -> dict[str, str]:
+    """Build canonical subprocess environment for managed services.
+
+    Single source of truth — used by both LocalSupervisor and SupervisorTUI.
+    """
+    from contextunity.cli.local.supervisor import LocalSupervisor
+
+    env = os.environ.copy()
+    env.update(LocalSupervisor._build_runtime_env_overrides())
+    env["CU_EMBEDDED"] = "0"
+    return env
+
+
+# ── Network probes ────────────────────────────────────────────────
+
+
+def _parse_host_port(endpoint: str) -> tuple[str, int] | None:
+    """Parse ``host:port`` endpoint into tuple."""
+    raw = endpoint.strip()
+    if not raw or ":" not in raw:
+        return None
+    host, port_s = raw.rsplit(":", 1)
+    host = host.strip()
+    if not host:
+        return None
+    try:
+        port = int(port_s)
+    except ValueError:
+        return None
+    if not (1 <= port <= 65535):
+        return None
+    return host, port
+
+
+def check_endpoint_reachable(endpoint: str, *, timeout_s: float = 0.8) -> tuple[bool, str]:
+    """Best-effort TCP reachability probe for external service endpoint."""
+    parsed = _parse_host_port(endpoint)
+    if not parsed:
+        return False, "invalid endpoint format (expected host:port)"
+    host, port = parsed
+    try:
+        with socket.create_connection((host, port), timeout=timeout_s):
+            return True, "reachable"
+    except OSError as exc:
+        return False, str(exc)
+
+
+def redact_endpoint_for_display(endpoint: str) -> str:
+    """Redact credentials from endpoint-like values while preserving host:port."""
+    value = endpoint.strip()
+    if not value:
+        return value
+
+    # URL form: scheme://user:pass@host:port/path?query
+    if "://" in value:
+        try:
+            parts = urlsplit(value)
+            netloc = parts.netloc
+            if "@" in netloc:
+                _userinfo, hostport = netloc.rsplit("@", 1)
+                netloc = f"***@{hostport}"
+            query = "***" if parts.query else ""
+            fragment = "***" if parts.fragment else ""
+            return urlunsplit((parts.scheme, netloc, parts.path, query, fragment))
+        except Exception:
+            return "***"
+
+    # host-style with embedded credentials: user:pass@host:port
+    if "@" in value:
+        _userinfo, hostport = value.rsplit("@", 1)
+        return f"***@{hostport}"
+
+    return value
+
+
+# ── Logging setup ─────────────────────────────────────────────────
+
+
+def setup_cli_logging() -> None:
+    """Configure colored CLI logs once per process."""
+    import logging
+
+    from contextunity.core.logging import ContextUnitFormatter, setup_logging
+
+    setup_logging(json_format=False, redact_secrets=True)
+
+    class CLIColoredFormatter(ContextUnitFormatter):
+        _SVC_NAMES = ("router", "brain", "worker", "shield", "zero", "view")
+        COLORS = {
+            "router": "\033[94m",  # blue
+            "brain": "\033[95m",  # magenta
+            "worker": "\033[92m",  # green
+            "shield": "\033[91m",  # red
+            "zero": "\033[96m",  # cyan
+            "view": "\033[93m",  # yellow
+        }
+        RESET = "\033[0m"
+
+        def format(self, record: logging.LogRecord) -> str:
+            msg = super().format(record)
+            if self.json_format:
+                return msg
+
+            svc = "core"
+            for name in self._SVC_NAMES:
+                if name in record.name:
+                    svc = name
+                    break
+
+            color = self.COLORS.get(svc, "\033[97m")
+            return f"{color}[{svc}]{self.RESET} {msg}"
+
+    root_logger = logging.getLogger()
+    for handler in root_logger.handlers:
+        if not isinstance(handler, logging.StreamHandler):
+            continue
+        if getattr(handler, "_contextunity_cli_colored", False):
+            continue
+        old_fmt = handler.formatter
+        new_fmt = CLIColoredFormatter(
+            include_trace_id=getattr(old_fmt, "include_trace_id", True),
+            json_format=getattr(old_fmt, "json_format", False),
+            redact_secrets=getattr(old_fmt, "redact_secrets", True),
+        )
+        handler.setFormatter(new_fmt)
+        setattr(handler, "_contextunity_cli_colored", True)

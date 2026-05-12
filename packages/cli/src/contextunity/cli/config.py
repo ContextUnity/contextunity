@@ -46,6 +46,20 @@ def get_project_root() -> Path:
 # ── CLI Config Model ────────────────────────────────────────────────
 
 
+class TuiSection(BaseModel):
+    """TUI-specific settings from ``contextunity.yml → cli.tui:`` section."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_log_lines: int = Field(
+        default=1000,
+        description="Maximum number of log lines kept per service tab (ring buffer). "
+        "Older lines are evicted when the limit is reached.",
+        ge=100,
+        le=50000,
+    )
+
+
 class CliSection(BaseModel):
     """CLI-specific settings from ``contextunity.yml → cli:`` section."""
 
@@ -55,6 +69,7 @@ class CliSection(BaseModel):
         default="local",
         description="Default deployment target for 'contextunity up'",
     )
+    tui: TuiSection = Field(default_factory=TuiSection)
 
 
 class ExternalServiceSection(BaseModel):

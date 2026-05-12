@@ -20,7 +20,7 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.manifest.helpers import parse_tool_ref
 from langchain_core.runnables import RunnableConfig
 
-from contextunity.router.cortex.compiler.node_executors.telemetry import with_tool_telemetry
+from contextunity.router.cortex.compiler.node_executors.telemetry import tool_telemetry
 
 from ...compiler.types import CompilerNodeSpec, NodeMeta, ProjectManifest
 from ...types import GraphState, NodeFunc, StateUpdate
@@ -120,7 +120,7 @@ def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> 
             return await registration.executor(state, validated_config)
 
         try:
-            result = await with_tool_telemetry(
+            result = await tool_telemetry(
                 node_name=node_name,
                 tool_binding=tool_binding,
                 tool_kind=tool_kind,

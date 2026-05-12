@@ -1,0 +1,287 @@
+"""TUI mode for LocalSupervisor — Textual app with per-service log tabs."""
+
+from __future__ import annotations
+
+import asyncio
+import subprocess
+
+from contextunity.cli.local import (
+    LocalSupervisor,
+    redact_endpoint_for_display,
+)
+from contextunity.cli.project_registry_schema import ProjectRegistration
+from contextunity.cli.tui.config import render_config_tab
+from contextunity.cli.tui.projects import (
+    ProjectCard,
+    introspect_registrations,
+    render_project_content,
+)
+from contextunity.cli.tui.services import ServiceProcessManager
+from contextunity.cli.tui.widgets import BufferedRichLog
+from textual import work
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, ScrollableContainer
+from textual.widgets import (
+    Footer,
+    Header,
+    RichLog,
+    TabbedContent,
+    TabPane,
+)
+
+SERVICES = ("router", "brain", "worker", "view")
+
+_SUPPRESSED = (
+    "WARNING: This is a development server",
+    "Do not use it in a production setting",
+    "For more information on production servers",
+    "https://docs.djangoproject.com",
+)
+
+
+class SupervisorTUI(App[None]):
+    """ContextUnity Local Platform — TUI."""
+
+    TITLE = "ContextUnity Local Platform"
+    CSS = """
+    TabbedContent { height: 1fr; }
+    TabPane { padding: 0; }
+    RichLog { height: 1fr; scrollbar-size: 1 1; }
+    #projects-scroll { height: 1fr; }
+    #projects-row { height: 1fr; }
+    """
+
+    BINDINGS = [
+        Binding("q", "quit", "Quit", priority=True),
+        Binding("R", "restart_all", "Restart"),
+        Binding("m", "switch_tab('main')", "Main"),
+        Binding("r", "switch_tab('router')", "Router"),
+        Binding("b", "switch_tab('brain')", "Brain"),
+        Binding("w", "switch_tab('worker')", "Worker"),
+        Binding("v", "switch_tab('view')", "View"),
+        Binding("c", "switch_tab('config')", "Config"),
+        Binding("p", "show_projects", "Projects"),
+    ]
+
+    def __init__(self, reload: bool = False) -> None:
+        super().__init__()
+        self.reload = reload
+        self._svc = ServiceProcessManager(on_log=self._log_main)
+        self._stopping = False
+        self._known_projects: set[str] = set()
+        self._watcher_task: asyncio.Task[None] | None = None
+
+        from contextunity.cli.config import get_cli_config
+
+        self._max_log_lines = get_cli_config().cli.tui.max_log_lines
+
+    # ── Layout ────────────────────────────────────────────────
+
+    def compose(self) -> ComposeResult:
+        ml = self._max_log_lines
+        yield Header()
+        with TabbedContent(id="tabs"):
+            with TabPane("Main", id="main"):
+                yield BufferedRichLog(
+                    id="log-main",
+                    highlight=True,
+                    markup=True,
+                    wrap=True,
+                    max_lines=ml,
+                    max_buffer=ml,
+                )
+            for svc in SERVICES:
+                with TabPane(svc.capitalize(), id=svc):
+                    yield BufferedRichLog(
+                        id=f"log-{svc}",
+                        highlight=True,
+                        markup=True,
+                        wrap=True,
+                        max_lines=ml,
+                        max_buffer=ml,
+                    )
+            with TabPane("Config", id="config"):
+                yield RichLog(id="config-log", highlight=True, markup=True, wrap=True, max_lines=ml)
+            with TabPane("Projects", id="projects"):
+                with ScrollableContainer(id="projects-scroll"):
+                    yield Horizontal(id="projects-row")
+        yield Footer()
+
+    # ── Lifecycle ─────────────────────────────────────────────
+
+    async def on_mount(self) -> None:
+        self._log_main("ContextUnity Local Platform starting...")
+        render_config_tab(self.query_one("#config-log", RichLog))
+        self._log_external_services()
+        for name, proc in self._svc.start_all(SERVICES).items():
+            self._read_subprocess(name, proc)
+        self._log_main("[green]All services started.[/green]")
+        if self.reload:
+            self._start_watcher()
+
+    async def on_unmount(self) -> None:
+        self._stopping = True
+        if self._watcher_task and not self._watcher_task.done():
+            self._watcher_task.cancel()
+            try:
+                await self._watcher_task
+            except asyncio.CancelledError:
+                pass
+        self._svc.stop_all()
+
+    # ── Actions ───────────────────────────────────────────────
+
+    def action_switch_tab(self, tab_id: str) -> None:
+        self.query_one("#tabs", TabbedContent).active = tab_id
+
+    def action_show_projects(self) -> None:
+        """Switch to Projects tab and refresh."""
+        self.query_one("#tabs", TabbedContent).active = "projects"
+
+    def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
+        """Refresh projects whenever the Projects tab is activated."""
+        if event.pane and event.pane.id == "projects":
+            self._load_projects()
+
+    def action_restart_all(self) -> None:
+        self._do_restart("core")
+
+    # ── File watcher ──────────────────────────────────────────
+
+    def _start_watcher(self) -> None:
+        """Start async file watcher that restarts services on source changes."""
+        from contextunity.cli.watcher import watch_and_reload
+
+        self._watcher_task = asyncio.create_task(
+            watch_and_reload(
+                on_change=self._on_file_change,
+            )
+        )
+        self._log_main("[cyan]👁 File watcher enabled (reload mode)[/cyan]")
+
+    def _on_file_change(self, service: str) -> None:
+        """Handle file change event from watcher.
+
+        Called from the async watcher task (event loop) — schedules
+        blocking restart work into a @work thread.
+        """
+        if self._stopping:
+            return
+        self._do_restart(service)
+
+    @work(thread=True, exclusive=True, group="restarter")
+    def _do_restart(self, service: str) -> None:
+        """Execute blocking restart in a worker thread."""
+        targets = SERVICES if service == "core" else (service,)
+        label = "Core" if service == "core" else service
+        self.call_from_thread(self._log_main, f"[yellow]🔄 {label} changed — restarting...[/yellow]")
+        for svc in targets:
+            proc = self._svc.restart_one(svc)
+            self._read_subprocess(svc, proc)
+
+    # ── Subprocess I/O ────────────────────────────────────────
+
+    @work(thread=True, exclusive=False, group="readers")
+    def _read_subprocess(self, name: str, proc: subprocess.Popen[bytes]) -> None:
+        """Stream subprocess stdout into the service RichLog tab."""
+        if proc.stdout is None:
+            return
+        try:
+            for raw_line in iter(proc.stdout.readline, b""):
+                if self._stopping:
+                    break
+                text = raw_line.decode("utf-8", errors="replace").rstrip()
+                if not text or any(p in text for p in _SUPPRESSED):
+                    continue
+                self.call_from_thread(self._write_service_log, name, text)
+        except (ValueError, OSError):
+            pass
+        finally:
+            exit_code = proc.poll()
+            if exit_code is None or self._stopping:
+                return
+            if self._svc.is_intentionally_killed(proc.pid):
+                return
+            if exit_code > 0:
+                reason = self._summarize_crash_reason(name)
+                self.call_from_thread(
+                    self._log_main,
+                    f"[red]{name} crashed (exit {exit_code})[/red]{reason}",
+                )
+
+    # ── Log helpers ───────────────────────────────────────────
+
+    def _log_main(self, text: str) -> None:
+        try:
+            self.query_one("#log-main", BufferedRichLog).write(text)
+        except Exception:
+            pass
+
+    def _write_service_log(self, name: str, text: str) -> None:
+        try:
+            self.query_one(f"#log-{name}", BufferedRichLog).write(text)
+        except Exception:
+            pass
+
+    def _summarize_crash_reason(self, name: str) -> str:
+        """Return user-facing crash hint using recent service output."""
+        try:
+            widget = self.query_one(f"#log-{name}", BufferedRichLog)
+            buf = widget._buffer
+        except Exception:
+            return ""
+        if not buf:
+            return ""
+        for line in buf:
+            low = line.lower()
+            if "port is already in use" in low or "address already in use" in low:
+                return " [yellow](Port already in use)[/yellow]"
+        for raw in reversed(buf):
+            if raw.strip():
+                return f" [yellow](last log: {raw})[/yellow]"
+        return ""
+
+    def _log_external_services(self) -> None:
+        statuses = LocalSupervisor.get_external_services_status()
+        if not statuses:
+            return
+        self._log_main("[cyan]External services:[/cyan]")
+        for name, endpoint, ok, detail in statuses:
+            display_endpoint = redact_endpoint_for_display(endpoint)
+            if ok:
+                self._log_main(f"[green]✓ {name}[/green] {display_endpoint} ({detail})")
+            else:
+                self._log_main(f"[yellow]⚠ {name}[/yellow] {display_endpoint} ({detail})")
+
+    # ── Projects tab ──────────────────────────────────────────
+
+    @work(thread=True, exclusive=True, group="projects")
+    def _load_projects(self) -> None:
+        """Introspect Router registrations (blocking gRPC) in a worker thread."""
+        registrations = introspect_registrations()
+        if not registrations:
+            return
+        self.call_from_thread(self._apply_projects, registrations)
+
+    def _apply_projects(self, registrations: list[ProjectRegistration]) -> None:
+        """Mount/update project cards (must run on the event loop)."""
+        for proj in registrations:
+            pid = proj.get("project_id", "")
+            if not pid:
+                continue
+            if pid not in self._known_projects:
+                self._known_projects.add(pid)
+                card = ProjectCard(
+                    render_project_content(pid, proj),
+                    id=f"proj-{pid}",
+                )
+                self.query_one("#projects-row", Horizontal).mount(card)
+                self._log_main(f"[green]Project registered: {pid}[/green]")
+            else:
+                try:
+                    self.query_one(f"#proj-{pid}", ProjectCard).update(
+                        render_project_content(pid, proj),
+                    )
+                except Exception:
+                    pass

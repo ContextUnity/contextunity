@@ -283,11 +283,14 @@ def _run_stream(
             elif action == "_registered":
                 logger.info("Stream authenticated by Router (session #%d)", session)
             elif action == "error":
+                error_msg = payload_dict.get("error", "unknown")
                 logger.warning(
                     "Router error (session #%d): %s",
                     session,
-                    payload_dict.get("error", "unknown"),
+                    error_msg,
                 )
+                # Break stream so reconnect loop re-registers with Router.
+                break
             else:
                 logger.warning("Unknown action '%s' (session #%d)", action, session)
 

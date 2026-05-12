@@ -1,7 +1,5 @@
 """Tests for multimodal fallback logic."""
 
-from unittest.mock import patch
-
 import pytest
 
 from contextunity.router.core.config import RouterConfig
@@ -15,16 +13,6 @@ from contextunity.router.modules.models.types import (
     ProviderInfo,
     TextPart,
 )
-
-
-@pytest.fixture(autouse=True)
-def _mock_base_model_infra():
-    """Mock brain events for unit tests."""
-    with (
-        patch("contextunity.router.modules.models.base._emit_brain_event"),
-        patch("contextunity.router.modules.models.base._emit_usage_event"),
-    ):
-        yield
 
 
 class MockModel(BaseLLM):
