@@ -219,3 +219,39 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 [PROCESS] 2026-05-03: Harvester Normalization Schema Strictness:  top-level  is now correctly propagated into  by . Custom transformers must use  to ensure  Enum keys are serialized to strings before normalization, or FX conversions will silently fail.
 
 [PROCESS] 2026-05-03: Harvester Normalization Schema Strictness: `HarvesterProduct` top-level `price_currencies` is now correctly propagated into `mapped['params']['price_currencies']` by `normalizer.py`. Custom transformers must use `model_dump(mode="json")` to ensure `PriceType` Enum keys are serialized to strings before normalization, or FX conversions will silently fail.
+
+[PROCESS] 2026-05-07: Added Brain local SQLite/`sqlite-vec` parity/export plan at `docs/plans/brain/high_sqlite_vec_backend_parity_export.md`. Future Brain local backend work must prefer contract-level parity plus portable archive v1 over a Postgres SQL clone; split `sqlite_vec_store.py` before expanding because it is already over the 400-line rule.
+
+[LOGIC] 2026-05-07: Brain blackboard handler contract uses `write_blackboard`/`read_blackboard` with UUID records (`scope_path`, `content`, `metadata`, `ttl_seconds`, `created_by`), not legacy SQLite `blackboard_write`/`blackboard_read` key-value helpers. Any local Brain backend must match `services/brain/src/contextunity/brain/service/handlers/blackboard.py` and Postgres `store/blackboard.py` method names/signatures.
+- [PROCESS] 2026-05-08: Replaced Redis manifest discovery in TUI with Router 'IntrospectRegistrations' gRPC RPC (HMAC fallback for local mode).
+
+- [PROCESS] 2026-05-08: CLI local reload cleanup + doc drift sync
+  - Added `GRPC_SERVICE_SPECS` + `VIEW_PORT` SSOT in `LocalSupervisor` and used it from `tui.py`.
+  - Prevented reload-mode stdout reader task accumulation by keying reader tasks per service.
+  - TUI now reads `contextunity.yml` via `get_cli_config()` (not `cli.yml`).
+  - `docs/plans/_platform/mid_local_execution_mode.md` corrected to match current implementation (removed `inject_cli_env()` claims).
+  - Deleted unused `services/shield/.../service/local.py` factory.
+
+- [PROCESS] 2026-05-08: TUI/Watcher hardening follow-up
+  - Split TUI project card rendering into `tui_projects.py` to keep `tui.py` under 400 lines.
+  - Watcher path matching now uses path-relative checks (no substring matching) and dead helpers were removed.
+  - RedisProvider URL mode now uses explicit constructor path (no `__new__` bypass).
+
+- [PROCESS] 2026-05-08: CLI config UX + external service wiring hardening
+  - `contextunity config init` now asks per-file overwrite confirmation (`Y/n`) and supports non-interactive `--yes`.
+  - `contextunity.yml` external sections (`shield`, `zero`) drive runtime env injection for local services via `CU_SHIELD_GRPC_URL` / `CU_ZERO_GRPC_URL`.
+  - CLI/TUI status now probes external endpoint reachability and masks credentials by default; `config show --show-secrets` enables explicit full-value debug output.
+
+- [PROCESS] 2026-05-08: ProjectStore unification phase 1
+  - Project registry/key-material APIs now proxy through `ProjectStore` ABC with `InMemoryProjectStore`, `RedisProjectStore`, and explicit `set_project_store`/`reset_project_store` test hooks.
+  - Do not remove the interceptor HMAC env fallback without RED tests covering no-record fallback, partial registered records, and stored `project_secret` verification.
+
+### [ARCH] Config isolation: contextunity.yml is CLI-only
+- **Date**: 2026-05-08
+- **Context**: `~/.contextunity/contextunity.yml` with `redis.enabled: false` poisoned brain service startup — Brain couldn't join service mesh.
+- **Root Cause**: Core's `_read_service_file` searched `~/.contextunity/` and loaded `contextunity.yml` for ALL callers including standalone services. The platform config leaked CLI defaults into services.
+- **Rule**: `contextunity.yml` is **CLI-only**. Core's config loader has zero knowledge of it — it's just another `service_name="contextunity"` for the CLI. Services and CLI use the same `_read_service_file` factory, differing only in `fallback_dirs`. Services default to `[CWD]`, CLI passes `[CWD/.contextunity, ~/.contextunity]`. `CU_CONFIG_DIR` overrides both.
+- **Precedence**: `ENV > .env (CWD) > service.yml > contextunity.yml > defaults`. More specific always wins.
+- **Affected**: `packages/core/src/contextunity/core/config/loader.py`, `packages/core/src/contextunity/core/config/factory.py`, `packages/cli/src/contextunity/cli/config.py`
+
+- [PROCESS] 2026-05-10: Router manifest hardened to v1alpha6 nested schema. Tool-specific config keys must live under `tool_config:` in node `config:` blocks — `platform.py` reads strictly from `node_config.get("tool_config", {})`, no flat fallback. `config_resolver.py` deep-merges `tool_config` across layers via `_merge_layer()`. All 5 YAML templates + 7 project manifests migrated. Edges use `from_node`/`to_node`. Plan moved to `docs/plans/router/done/high_nested_node_configs.md`.

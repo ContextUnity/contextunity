@@ -50,12 +50,12 @@ Consumer projects define `router.graph` as a **map of named graph entries** in t
 Manifests declare their schema version via `apiVersion`:
 
 ```yaml
-apiVersion: "contextunity/v1alpha5"
+apiVersion: "contextunity/v1alpha6"
 kind: "ContextUnityProject"
 ```
 
 **Current state:**
-- **`v1alpha5`** — current schema. Multi-graph map format. `router.graph` is `dict[str, RouterGraph]`. Graph `id` auto-populated from map key.
+- **`v1alpha6`** — current schema. Multi-graph map format. `router.graph` is `dict[str, RouterGraph]`. Graph `id` auto-populated from map key.
 - **`v1beta1`** — next milestone: schema stabilization. Backward-compatible additions only.
 - **`v1`** — GA. No breaking changes. New fields additive only.
 
@@ -256,7 +256,7 @@ graph TD
 | **5e** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 5e | Platform tools restructuring — self-contained files, domain separation | ✅ |
 | **6** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 6 | Unified `retrieval_augmented` template (RAG + SQL aliases) | ✅ |
 | **7** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 7 | Documentation (AGENTS.md, README.md, docs/website) | ✅ |
-| **8** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graph` map, per-graph federated tools, v1alpha5) | ✅ |
+| **8** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graph` map, per-graph federated tools, v1alpha6) | ✅ |
 | **EXT** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news/done/high_manifest_integration.md) | Domain extensions → manifest-driven | ⭕ |
 | **9** | [Autonomous Generation](./high_autonomous_graph_generation.md) | Meta-planner, task DAG, swarm | Planned |
 | **⊥** | [Drop LangChain](./high_drop_langchain.md) | Deferred, independent track | Deferred |
@@ -311,12 +311,12 @@ This architecture is fully aligned with the [Unified Project Manifest](../_platf
 | `worker.mode: durable-orchestrator` | Batch API → Worker workflows (not graph nodes) |
 | SDK `register_and_start()` | Manifest compilation → bundle → RegisterManifest gRPC |
 
-### Project Integration Example (v1alpha5 Multi-Graph)
+### Project Integration Example (v1alpha6 Multi-Graph)
 
 A commerce project using multiple graph templates:
 
 ```yaml
-apiVersion: "contextunity/v1alpha5"
+apiVersion: "contextunity/v1alpha6"
 kind: "ContextUnityProject"
 project:
   id: "my_commerce"

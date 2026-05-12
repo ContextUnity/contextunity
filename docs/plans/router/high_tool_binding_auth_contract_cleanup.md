@@ -5,7 +5,7 @@
 
 ## 1. Context & Goal
 
-Clean up the v1alpha5 Router graph/tool/auth contract after the current refactor drifted from the agreed design.
+Clean up the v1alpha6 Router graph/tool/auth contract after the current refactor drifted from the agreed design.
 
 **Rationale & Impact**:
 - Prevent graph execution failures caused by treating platform tools as a fourth node type.

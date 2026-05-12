@@ -73,20 +73,19 @@ To prevent "hidden" environmental variables spread across the codebase, contextu
 If a required variable is missing or malformed, the application fails fast during boot rather than crashing later in production.
 
 ```python
-from contextunity.core.config import SharedConfig, load_shared_config_from_env
+from contextunity.core.config import get_core_config
 
-# Load from environment variables
-config = load_shared_config_from_env()
+# Load from environment variables + YAML config
+config = get_core_config()
 
 # Access validated settings
 print(config.log_level)       # LogLevel.INFO
-print(config.redis_url)       # None or "redis://..."
-print(config.otel_enabled)    # False
-print(config.security.enabled) # False
+print(config.redis.url)       # "redis://localhost:6379/0"
+print(config.redis.enabled)   # True
 ```
 
 :::note
-Never use `os.environ.get()` directly. Use `load_shared_config_from_env()` or extend `SharedConfig` — it provides validation and documentation.
+Never use `os.environ.get()` directly. Use `get_core_config()` or extend `SharedConfig` — it provides validation, YAML overlay, and type safety.
 :::
 
 ## Logging

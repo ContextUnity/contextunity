@@ -1,16 +1,107 @@
 ---
 title: Configuration
-description: SharedConfig reference and environment variables for contextunity.core.
+description: Config resolution architecture, precedence rules, and environment variables.
 ---
 
-contextunity.core uses Pydantic `BaseModel` as the configuration contract. Values are loaded from environment variables via `load_shared_config_from_env()`.
+## Architecture
+
+ContextUnity uses a **single config factory** (`load_service_config`) shared by all services and the CLI. The factory merges config files, `.env`, and environment variables with strict precedence rules.
+
+### Precedence (highest wins)
+
+```
+ENV vars (shell)         ← always wins
+└── .env file (CWD)     ← load_dotenv(override=False)
+    └── service.yml      ← service-specific config
+        └── contextunity.yml  ← platform defaults (CLI only)
+            └── class defaults   ← Pydantic model
+```
+
+### Config File Resolution
+
+When `load_service_config` looks for `{service}.yml`:
+
+```
+1. CU_{SERVICE}_CONFIG_FILE    ← explicit file path (highest)
+2. CU_CONFIG_DIR/{service}.yml ← explicit directory
+3. fallback_dirs/{service}.yml ← CWD for services, CLI dirs for CLI
+4. /etc/contextunity/{service}.yml  ← Ansible production
+```
+
+`CU_CONFIG_DIR` overrides `fallback_dirs` when set. `.env` is always loaded from CWD regardless of config directory.
+
+## Two Execution Contexts
+
+### Service (standalone)
+
+Services run independently from their own directory. Config is local:
+
+```bash
+# From services/brain/
+uv run contextbrain serve
+```
+
+Resolution: `ENV > .env (CWD) > brain.yml (CWD) > /etc/contextunity/brain.yml > defaults`
+
+The service has **no knowledge** of `contextunity.yml` — that file belongs exclusively to the CLI.
+
+### CLI
+
+The CLI reads `contextunity.yml` (platform config) via its own fallback chain:
+
+```bash
+contextunity up
+contextunity brain status
+```
+
+Resolution for CLI config: `ENV > .env > contextunity.yml`
+
+CLI helpers:
+- `contextunity config init` creates a baseline `contextunity.yml` and `.env`
+- `contextunity config init --yes` overwrites existing files non-interactively
+- `contextunity config show` prints resolved config and external probe status (masked by default)
+- `contextunity config show --show-secrets` reveals full security values for local debugging
+
+CLI searches for `contextunity.yml` in:
+1. `CU_CONFIG_DIR/` (if set)
+2. `CWD/.contextunity/` → `~/.contextunity/` (fallback)
+3. `/etc/contextunity/` (system)
+
+Both contexts can run simultaneously without conflicts — they read different config sources.
+
+### External Services from CLI Config
+
+`contextunity.yml` may define optional external integrations:
+
+```yaml
+shield:
+  enabled: false
+  url: localhost:50054
+
+zero:
+  enabled: false
+  url: localhost:50053
+```
+
+When configured, CLI forwards:
+- `CU_SHIELD_GRPC_URL`
+- `CU_ZERO_GRPC_URL`
+
+to local Router/Brain/Worker runtime env, and prints startup/status reachability probes.
+
+### CI / Production
+
+Set `CU_CONFIG_DIR=/etc/contextunity` — both CLI and services find their configs in one place:
+- CLI → `/etc/contextunity/contextunity.yml`
+- Brain → `/etc/contextunity/brain.yml`
+- Router → `/etc/contextunity/router.yml`
 
 ## SharedConfig
 
 ```python
-from contextunity.core.config import SharedConfig, load_shared_config_from_env
+from contextunity.core.config import get_core_config
 
-config = load_shared_config_from_env()
+config = get_core_config()
 ```
 
 ### Environment Variables
@@ -18,93 +109,70 @@ config = load_shared_config_from_env()
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `LOG_LEVEL` | `INFO` | Logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`) |
-| `LOG_JSON` | `false` | Use JSON log format (`true`/`false`) |
+| `LOG_JSON` | `false` | Use JSON log format |
+| `REDIS_ENABLED` | `true` | Enable Redis for service mesh and caching |
 | `REDIS_URL` | — | Redis connection URL (e.g., `redis://localhost:6379/0`) |
-| `OTEL_ENABLED` | `false` | Enable OpenTelemetry tracing |
-| `OTEL_ENDPOINT` | — | OpenTelemetry collector endpoint |
 | `SERVICE_NAME` | — | Service name for observability |
 | `SERVICE_VERSION` | — | Service version for observability |
-| `TENANT_ID` | — | Default tenant ID for multi-tenant deployments |
+| `CU_LOCAL_MODE` | `false` | Local mode — embedded SQLite, Huey task runner |
+| `CU_BRAIN_MODE` | `grpc` | Brain mode: `grpc` (remote) or `local` (SQLite) |
+| `CU_CONFIG_DIR` | CWD | Override config file search directory |
 
 ### Security Environment Variables
 
-Security is **always on** — no toggle needed. The signing backend is auto-detected from environment:
-
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CU_PROJECT_SECRET` | — | HMAC secret for Open Source mode. Generate with `python -m contextunity.core.cli.mint hmac` |
-| `CU_SHIELD_GRPC_URL` | — | Shield gRPC endpoint for Enterprise mode (alternative to `CU_PROJECT_SECRET`) |
-| `REDIS_SECRET_KEY` | `false` | Encryption key for Redis-stored secrets. Set `false` to disable |
+| `CU_PROJECT_SECRET` | — | HMAC secret for Open Source mode |
+| `CU_SHIELD_GRPC_URL` | — | Shield gRPC endpoint for Enterprise mode |
+| `REDIS_SECRET_KEY` | `false` | Encryption key for Redis-stored secrets |
+| `SHIELD_MASTER_KEY` | — | Shield PKI master key |
 
 :::tip[Backend Auto-Detection]
 - `CU_PROJECT_SECRET` set → `HmacBackend` (Open Source, stdlib only)
 - `CU_SHIELD_GRPC_URL` set → `SessionTokenBackend` (Enterprise, Shield-signed)
-- `set_signing_backend()` at bootstrap → `get_signing_backend()` everywhere (singleton)
 :::
 
-### SharedConfig Fields
+### Config File Override Variables
 
-```python
-class SharedConfig(BaseModel):
-    log_level: LogLevel                    # DEBUG, INFO, WARNING, ERROR, CRITICAL
-    log_json: bool                         # JSON vs plain text logs
-    redis_url: str | None                  # Redis connection
-    otel_enabled: bool                     # OpenTelemetry tracing
-    otel_endpoint: str | None              # OTEL collector endpoint
-    service_name: str | None               # Service name for observability
-    service_version: str | None            # Service version
-    tenant_id: str | None                  # Default tenant ID
-    security: SharedSecurityConfig         # Nested security config
-```
-
-:::note[Service-Specific Configuration]
-`SharedConfig` contains only **common** settings. Service-specific variables like `BRAIN_DATABASE_URL`, `ROUTER_PORT`, and `TEMPORAL_HOST` are defined in each service's own configuration module:
-- Brain → `contextunity.brain/config.py`
-- Router → `contextunity.router/core/config/`
-- Worker → `contextunity.worker/config.py`
-:::
+| Variable | Scope | Description |
+|----------|-------|-------------|
+| `CU_CONFIG_DIR` | All | Directory for `{service}.yml` files. Overrides CWD and fallback dirs |
+| `CU_BRAIN_CONFIG_FILE` | Brain | Explicit path to brain config file |
+| `CU_ROUTER_CONFIG_FILE` | Router | Explicit path to router config file |
+| `CU_CONTEXTUNITY_CONFIG_FILE` | CLI | Explicit path to `contextunity.yml` |
+| `CU_{SERVICE}_CONFIG_FILE` | Any | Pattern: uppercase service name |
 
 ### Adding New Config Options
 
-1. Add field to `SharedConfig` in `config.py`:
+1. Add field to `SharedConfig` in `models.py`:
 ```python
 class SharedConfig(BaseModel):
     my_new_option: str = Field(default="", description="My new option")
 ```
 
-2. Add env loading in `load_shared_config_from_env()`:
+2. Add env mapping in `_shared_env_kwargs()` inside `factory.py`:
 ```python
-my_new_option=os.getenv("MY_NEW_OPTION", ""),
+"MY_NEW_OPTION": "my_new_option",
 ```
 
-3. Document in README
+3. Document in this page
 4. Add tests
 
-## Systemd Credentials (Production Hardening)
+## Systemd Credentials (Production)
 
-In production, secrets can be provisioned via `systemd-creds` instead of `.env` files. The `_read_credential()` helper in `contextunity.core.config` checks for systemd-managed credentials first, then falls back to environment variables:
+In production, secrets can be provisioned via `systemd-creds` instead of `.env` files:
 
 ```python
 from contextunity.core.config import _read_credential
 
-# Returns credential value from CREDENTIALS_DIRECTORY if available,
-# otherwise returns the fallback (env var value)
 secret = _read_credential("shield_master_key", os.getenv("SHIELD_MASTER_KEY", ""))
 ```
 
-### How it works
-
-1. **systemd sets `CREDENTIALS_DIRECTORY`** when `LoadCredentialEncrypted` is configured in the unit file
-2. **`_read_credential(name)`** reads `$CREDENTIALS_DIRECTORY/{name}` if it exists
-3. **Falls back to env var** (from `.env`) if no credential file is found
-
-### Configuration priority
+### Priority
 
 ```
-systemd-creds → .env → defaults
+systemd-creds → ENV vars → .env → defaults
 ```
-
-This is **optional** — `.env` files remain the default for development. No code changes needed in services that read through `SharedSecurityConfig`.
 
 :::tip[Managed Secrets]
 The following secrets are automatically handled via `_read_credential()`:
@@ -114,4 +182,3 @@ The following secrets are automatically handled via `_read_credential()`:
 - `redis_secret_key` — Redis encryption
 - `django_secret_key` — View (Django) session key
 :::
-

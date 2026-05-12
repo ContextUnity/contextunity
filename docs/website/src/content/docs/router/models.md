@@ -1,6 +1,6 @@
 ---
 title: Model Registry & Providers
-description: Unified LLM registry, multimodal interface, fallback strategies, and provider details.
+description: Unified LLM registry, multimodal interface, retry policies, cost budgets, fallback strategies, and provider details.
 ---
 
 ContextRouter **never** instantiates LLM provider SDKs directly. All AI generation is routed through the unified **Model Registry**.
@@ -76,6 +76,89 @@ except ModelRateLimitError:
 - **Global**: `CU_ROUTER_ALLOW_GLOBAL_FALLBACK=true` + `CU_ROUTER_FALLBACK_LLMS` — safety net
 
 If a node exhausts its `fallback_keys` and no global fallback is configured, the request fails gracefully.
+
+## Model Type Hierarchy
+
+```
+BaseModel (Identity: provider, model_name, model_key, _provider_info)
+├── BaseLLM (Text generation: generate(), stream(), retry loop)
+│   ├── OpenAILLM, AnthropicLLM, VertexLLM, GroqLLM, ...
+│   └── FallbackModel (orchestrator: budget_usd, candidate sequencing)
+└── BaseEmbeddings (Vector: embed_text(), embed_batch())
+```
+
+`BaseLLM` centralises:
+- **Auto cost estimation** — calls `estimate_cost()` when provider returns `total_cost=None`
+- **ProviderInfo auto-attach** — no per-provider boilerplate
+- **Retry loop** — backoff, trigger classification, timeout budget
+
+## Retry & Cost Governance
+
+### Three-tier retry hierarchy
+
+| Tier | Source | Example |
+|------|--------|---------|
+| **Global** | `policy.models.retry` | Default for all model types |
+| **Per-type** | `policy.models.llm.retry` | Override for LLMs specifically |
+| **Per-node** | `node.config.retry` | Highest priority, e.g. JSON-output nodes |
+
+```yaml
+policy:
+  models:
+    retry:
+      max_attempts: 2
+      backoff: exponential
+      timeout_sec: 30
+    llm:
+      retry:
+        retry_on: [rate_limit, timeout, network, response_format]
+        max_attempts: 3
+
+nodes:
+  - name: planner
+    config:
+      output_format: "json"
+      retry:
+        max_attempts: 3
+        retry_on: [rate_limit, timeout, network, response_format]
+```
+
+### Error taxonomy
+
+| Error | Retryable | Fallbackable | Trigger key |
+|-------|-----------|--------------|-------------|
+| `ConnectionError` / 5xx | ✅ | ✅ | `network` |
+| `ModelTimeoutError` | ✅ | ✅ | `timeout` |
+| `ModelRateLimitError` | ✅ | ✅ | `rate_limit` |
+| `ModelResponseFormatError` | ✅ (opt-in) | ✅ | `response_format` |
+| `ModelQuotaExhaustedError` | ❌ | ✅ | — |
+| `ModelBudgetExceededError` | ❌ | ❌ (hard stop) | — |
+
+### Per-node cost budget
+
+Set `budget_usd` in `ModelsPolicy` to cap total cost across **all model candidates** (primary + fallbacks + retries). Exceeding the budget triggers `ModelBudgetExceededError` — a hard stop with no fallback.
+
+```yaml
+policy:
+  models:
+    budget_usd: 0.50
+    llm:
+      default: openai/gpt-5-mini
+      fallback: [vertex/gemini-2.5-flash]
+```
+
+### Retry vs Fallback flow
+
+```
+FallbackModel.generate(request, budget_usd=0.50)
+  └── for each candidate:
+        ├── model.generate(request, retry_policy=...)
+        │     └── BaseLLM retry loop (backoff, trigger check)
+        ├── success → track cumulative cost → check budget_usd
+        ├── ModelBudgetExceededError → HARD STOP
+        ├── catch ModelError → next candidate
+        └── all exhausted → ModelExhaustedError
+```
 
 ## Reasoning Models (gpt-5, o1, o3)
 

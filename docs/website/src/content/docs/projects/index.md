@@ -20,7 +20,7 @@ ContextUnity separates **shared services** (the platform) from **projects** (dom
 Every project starts with `contextunity.project.yaml` at the project root:
 
 ```yaml
-apiVersion: "contextunity/v1alpha5"
+apiVersion: "contextunity/v1alpha6"
 kind: "ContextUnityProject"
 
 project:
