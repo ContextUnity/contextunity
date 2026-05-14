@@ -203,9 +203,9 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 
 ### [PROCESS] RAG/commerce/spatial out of root workspace + CI gate
 - **Date**: 2026-04-19
-- **Context**: Root `pyproject.toml` workspace no longer lists `extensions/rag`, `extensions/commerce`, or `services/spatial`; CI build jobs and pre-push pytest exclude their test trees; those packages use `contextunity-core = { path = "../../packages/core" }` in their own `pyproject.toml`.
+- **Context**: Root `pyproject.toml` workspace no longer lists `extensions/rag`, `extensions/commerce`, or `extensions/spatial`; CI build jobs and pre-push pytest exclude their test trees; those packages use `contextunity-core = { path = "../../packages/core" }` in their own `pyproject.toml`.
 - **Rule**: Run RAG/commerce/spatial tests from their package directory (`uv sync` + `uv run pytest`) when working on them; default monorepo gate uses `--ignore=extensions/rag/tests` (and commerce/spatial).
-- **Affected**: `pyproject.toml`, `.github/workflows/ci.yml`, `scripts/hooks/pre-push`, `extensions/rag/pyproject.toml`, `extensions/commerce/pyproject.toml`, `services/spatial/pyproject.toml`
+- **Affected**: `pyproject.toml`, `.github/workflows/ci.yml`, `scripts/hooks/pre-push`, `extensions/rag/pyproject.toml`, `extensions/commerce/pyproject.toml`, `extensions/spatial/pyproject.toml`
 ### [PROCESS] Local graph tool contract migration must be end-to-end
 - **Date**: 2026-04-20
 - **Context**: Migrating to namespaced `tool_binding` (`federated:` / `platform:`), removing graph-level `federated_tools`, and renaming template mode to `local`.

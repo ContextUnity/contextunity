@@ -24,7 +24,7 @@ KNOWN_SERVICES = [
     "contextunity.core",
     "contextunity.router",
     "contextunity.shield",
-    "contextunity.spatial",
+    "contextunity.spatial",  # extensions/spatial
     "contextunity.view",
     "contextunity.worker",
     "contextunity.workshop",

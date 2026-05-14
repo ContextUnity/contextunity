@@ -279,7 +279,7 @@ jobs:
             extensions/*/tests/ \
             --ignore=extensions/rag/tests \
             --ignore=extensions/commerce/tests \
-            --ignore=services/spatial/tests \
+            --ignore=extensions/spatial/tests \
             -v --tb=short
 
   # ═══════════════════════════════════════════════

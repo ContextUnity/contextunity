@@ -10,7 +10,8 @@ contextunity/
 │   └── core/               # The Kernel — shared types, ContextUnit protocol, tokens
 ├── extensions/             # Domain-specific modules
 │   ├── commerce/           # E-Commerce PIM, harvester pipelines, matching
-│   └── django-grid/        # AG Grid extensions for Django
+│   ├── django-grid/        # AG Grid extensions for Django
+│   └── spatial/            # Outer-world interactions (Voice, Geo, VR) [Planned]
 ├── services/               # Core services (uv workspace members)
 │   ├── brain/              # Knowledge — vector store, taxonomy, entity memory
 │   ├── router/             # Reasoning — AI gateway, agent orchestrator, RAG
@@ -18,7 +19,6 @@ contextunity/
 │   ├── shield/             # Security — AI Firewall, policy engine, PII masking
 │   ├── zero/               # Privacy — anonymization, dynamic personas
 │   ├── view/               # Frontend — observability dashboard, Langfuse tracing
-│   ├── spatial/            # Outer-world interactions (Voice, Geo, VR) [Planned]
 │   └── workshop/           # DevOps and deployment pipelines [Planned]
 ├── docs/                   # Canonical documentation (Astro framework)
 │   └── plans/              # Implementation plans (single source of truth)

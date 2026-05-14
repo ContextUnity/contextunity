@@ -23,7 +23,7 @@ ContextUnity is a modular AI service mesh built on the **Mind / Memory / Hands**
 | **Security** | `contextunity.shield` | AI Firewall, policy engine, compliance, audit trail, signing backends |
 | **Privacy** | `contextunity.zero` | PII anonymization, persona engine, privacy proxy |
 | **Dashboard** | `contextunity.view` | Admin UI, MCP server (20+ tools), agent config, observability |
-| **Geo** | `contextunity.spatial` | Geospatial intelligence (planned) |
+| **Geo** | `contextunity.spatial` | Geospatial intelligence (planned) — `extensions/spatial/` |
 | **DevOps** | `contextunity.workshop` | CI/CD pipelines, deployment automation (planned) |
 
 ## Communication

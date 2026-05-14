@@ -4811,7 +4811,7 @@ contextshield serve
 
 
 # ==========================================================================
-# FILE: services/spatial/AGENTS.md
+# FILE: extensions/spatial/AGENTS.md
 # ==========================================================================
 
 # ContextSpatial — Agent Instructions
@@ -4821,7 +4821,7 @@ Outer-world interaction layer: voice/telephony, geospatial intelligence, vision 
 **Status**: Scaffold — package structure created, implementation planned.
 
 ## Entry & Execution
-- **Workspace**: `services/spatial/`
+- **Workspace**: `extensions/spatial/`
 - **Tests**: `uv run --package contextunity-spatial pytest`
 - **Lint**: `uv run ruff check .`
 

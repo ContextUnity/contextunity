@@ -3840,7 +3840,7 @@ This is not a cap on all tests. It is a cap on the tests that run in every defau
 - Do not require live Postgres, Redis, Docker, Temporal, external APIs, or real service daemons in `core`.
 - Do not weaken existing security guarantees around ContextToken, service permission interceptors, tenant isolation, mTLS/PKI posture, or no-direct-env guards.
 - Preserve the existing `contract`, `inproc`, `integration`, and `integration_live` markers during migration. Add budget markers beside them; do not replace semantic markers in one pass.
-- Keep `extensions/commerce`, `extensions/rag`, and `services/spatial` out of the default root workspace gate unless their workspace membership changes.
+- Keep `extensions/commerce`, `extensions/rag`, and `extensions/spatial` out of the default root workspace gate unless their workspace membership changes.
 - Any `.proto` test migration that touches `packages/core/protos/` must still run `uv run scripts/build_protos.py`.
 
 ## 3. Target Test Taxonomy
@@ -4034,7 +4034,7 @@ Suggested first core candidates:
 - [ ] For `services/brain/tests/`, keep pgvector/Postgres behavior out of `core`; use `integration_live` for storage semantics.
 - [ ] For `services/shield/tests/`, split pure token/PKI/interceptor invariants from Redis-backed revocation or policy-store paths.
 - [ ] For `services/zero`, `worker`, `view`, and `workshop`, promote only representative service-boundary smokes if they are fast and deterministic.
-- [ ] Leave optional non-workspace suites (`extensions/commerce`, `extensions/rag`, `services/spatial`) under their package-local commands unless their workspace status changes.
+- [ ] Leave optional non-workspace suites (`extensions/commerce`, `extensions/rag`, `extensions/spatial`) under their package-local commands unless their workspace status changes.
 
 ### Phase 5: Enforce the Budget Culture
 - [ ] Add a short "Adding a Core Test" checklist to `tests/README.md`.
