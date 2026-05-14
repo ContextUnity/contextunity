@@ -292,3 +292,61 @@ class TestRouterGraphLocalContract:
         assert meta.handler == "nszu.chat.tools.execute_safe_query"
         assert meta.source == "toolkit"
         assert meta.toolkit == "MedSqlToolkit"
+
+    def test_router_graph_accepts_goal_persona_contract(self):
+        from contextunity.core.manifest.models import RouterGraph
+
+        graph = RouterGraph.model_validate(
+            {
+                "goal": "Graph-wide agent objective",
+                "persona": "graph-persona",
+                "nodes": [
+                    {
+                        "name": "planner",
+                        "type": "agent",
+                        "goal": "Node-specific objective",
+                        "tools": ["federated:medical_sql"],
+                    },
+                    {
+                        "name": "explainer",
+                        "type": "llm",
+                        "persona": "node-persona",
+                    },
+                ],
+                "edges": [{"from_node": "__start__", "to_node": "planner"}],
+            }
+        )
+
+        assert graph.goal == "Graph-wide agent objective"
+        assert graph.persona == "graph-persona"
+        assert graph.nodes[0].goal == "Node-specific objective"
+        assert graph.nodes[1].persona == "node-persona"
+
+    def test_router_bundle_projects_graph_goal_persona_into_runtime_config(self):
+        from contextunity.core.manifest.generators import ArtifactGenerator
+        from contextunity.core.manifest.models import ContextUnityProject
+
+        manifest = ContextUnityProject.model_validate(
+            {
+                "apiVersion": "contextunity/v1alpha6",
+                "kind": "ContextUnityProject",
+                "project": {"id": "test", "name": "Test", "tenant": "test"},
+                "services": {"router": {"enabled": True}},
+                "router": {
+                    "graph": {
+                        "main": {
+                            "goal": "Graph goal",
+                            "persona": "Graph persona",
+                            "nodes": [{"name": "agent", "type": "agent", "tools": ["federated:t"]}],
+                            "edges": [{"from_node": "__start__", "to_node": "agent"}],
+                        }
+                    },
+                    "policy": {"models": {"llm": {"default": "vertex/gemini-2.5-flash"}}},
+                },
+            }
+        )
+
+        bundle = ArtifactGenerator(manifest).generate_router_registration_bundle()
+        graph_config = bundle["graph"]["main"]["config"]
+        assert graph_config["goal"] == "Graph goal"
+        assert graph_config["persona"] == "Graph persona"

@@ -24,9 +24,14 @@ import yaml
 from contextunity.core.exceptions import ConfigurationError
 from pydantic import BaseModel, Field, field_validator
 
+from contextunity.router.cortex.compiler.node_config import (
+    NodeConfig,
+    merge_node_config_dicts,
+)
 from contextunity.router.cortex.compiler.types import (
     CompilerEdgeSpec,
     CompilerNodeSpec,
+    TemplateBuildOverrides,
 )
 
 logger = logging.getLogger(__name__)
@@ -63,7 +68,8 @@ class TemplateNode(BaseModel, frozen=True):
     - type is restricted to known executor types via Literal
     - name validated against ^[_a-z][a-z0-9_]{0,63}$
     - response_format restricted to text/json
-    - config keys are opaque dict — validated downstream by executor
+    - config validated via :class:`NodeConfig` (``extra="forbid"``; provider
+      knobs under ``provider_config``)
     - tool_binding required for tool nodes (validated downstream)
     """
 
@@ -76,7 +82,7 @@ class TemplateNode(BaseModel, frozen=True):
     tool_binding: str | None = None
     pii_masking: bool = False
     response_format: ResponseFormat | None = None
-    config: dict[str, Any] = Field(default_factory=dict)
+    config: NodeConfig = Field(default_factory=NodeConfig)
 
     @field_validator("name")
     @classmethod
@@ -95,8 +101,9 @@ class TemplateNode(BaseModel, frozen=True):
             spec["prompt_ref"] = self.prompt_ref
         if self.tool_binding is not None:
             spec["tool_binding"] = self.tool_binding
-        if self.config:
-            spec["config"] = self.config
+        cfg = self.config.as_manifest_dict()
+        if cfg:
+            spec["config"] = cfg
         return spec
 
 
@@ -303,7 +310,7 @@ def load_template(template_name: str) -> TemplateDefinition:
 
 def merge_overrides(
     template: TemplateDefinition,
-    overrides: dict[str, Any],
+    overrides: TemplateBuildOverrides,
 ) -> TemplateDefinition:
     """Deep-merge consumer overrides onto a template.
 
@@ -375,10 +382,12 @@ def merge_overrides(
             if key == "type":
                 continue  # already validated, skip
             if key == "config" and isinstance(value, dict):
-                # Deep merge config: override keys replace, missing preserved
-                merged_config = dict(node_dict.get("config", {}))
-                merged_config.update(value)
-                node_dict["config"] = merged_config
+                base_cfg = NodeConfig.from_mapping(node_dict.get("config"))
+                merged = merge_node_config_dicts(
+                    base_cfg.as_manifest_dict(),
+                    {str(k): v for k, v in value.items()},
+                )
+                node_dict["config"] = NodeConfig.model_validate(merged)
             else:
                 node_dict[key] = value
 

@@ -1,7 +1,7 @@
 """Compiler-specific types and schemas.
 
 Defines the structural contracts for the graph compilation pipeline:
-- ``NodeConfig`` / ``PlatformToolConfig`` — per-node configuration hierarchy
+- ``NodeConfig`` (Pydantic, see ``node_config.py``) / ``PlatformToolConfig`` — per-node configuration hierarchy
 - ``CompilerNodeSpec`` / ``CompilerEdgeSpec`` — graph topology specs
 - ``CompilerManifestConfig`` — graph-level manifest settings
 - Telemetry event schemas (LLM, Tool, Node)
@@ -9,7 +9,7 @@ Defines the structural contracts for the graph compilation pipeline:
 
 from __future__ import annotations
 
-from typing import Any, Literal, NamedTuple, TypedDict
+from typing import Literal, NamedTuple, TypeAlias, TypedDict
 
 # ── Tool Binding Configuration Registry ──────────────────────────
 #
@@ -136,53 +136,37 @@ class NodeMeta(TypedDict, total=False):
     toolkit: str
 
 
-class NodeConfig(TypedDict, total=False):
-    """Per-node executor configuration (resolved at compile time).
+class TemplateNodeOverride(TypedDict, total=False):
+    """Per-node keys allowed in ``build_from_template(..., overrides=...)``.
 
-    Contains executor-agnostic keys (routing, LLM, memory) and
-    a nested ``tool_config`` for platform-tool-specific settings.
+    Mirrors the merge allowlist in ``template_loader`` (``name`` / other unsafe
+    keys are rejected at runtime). ``config`` is a partial mapping merged into
+    the node's :class:`~contextunity.router.cortex.compiler.node_config.NodeConfig`.
     """
 
-    # ── Routing ──
-    state_input_key: str
-    state_output_key: str
-    state_input_fields: list[str]
-    output_mode: str
-    output_format: str
+    model: str
+    prompt_ref: str
+    tool_binding: str
+    pii_masking: bool
+    response_format: str
+    type: Literal["llm", "embeddings", "agent", "tool"]
+    config: dict[str, object]
 
-    # ── LLM ──
-    model: str | None
-    prompt_ref: str | None
-    temperature: float
-    max_tokens: int
-    tool_choice: str
-    max_tool_calls: int
 
-    # ── Memory / Brain (executor-agnostic) ──
-    experience_lookup: bool
-    experience_min_q: float
-    experience_limit: int
-
-    # ── Federated ──
-    timeout: int
-
-    # ── Graph-level defaults (used in CompilerManifestConfig.config) ──
-    default_model: str
-    default_model_secret_ref: str
-    data_sources: list[dict[str, str]]
-
-    # ── Tool binding settings (composition) ──
-    tool_config: ToolBindingConfig
-
-    # ── Retry (per-node override for RetryPolicy) ──
-    retry: dict[str, Any]
+TemplateBuildOverrides: TypeAlias = dict[str, TemplateNodeOverride]
 
 
 # ── Compiler Specs ───────────────────────────────────────────────
 
 
 class CompilerNodeSpec(TypedDict, total=False):
-    """Schema for node specification dictionaries used during compilation."""
+    """Schema for node specification dictionaries used during compilation.
+
+    ``config`` is a plain ``dict`` at runtime (YAML/JSON, in-place mutation during
+    compile). The canonical validated shape is :class:`~contextunity.router.cortex.compiler.node_config.NodeConfig`;
+    use :meth:`NodeConfig.model_validate` at execution boundaries — do not type
+    this field as ``NodeConfig`` here or static analysis will assume a model instance.
+    """
 
     name: str
     type: Literal["llm", "embeddings", "agent", "tool"]
@@ -191,7 +175,9 @@ class CompilerNodeSpec(TypedDict, total=False):
     prompt_ref: str
     prompt_version: str
     model_secret_ref: str
-    config: NodeConfig | dict[str, Any]
+    goal: str
+    persona: str
+    config: dict[str, object]
     meta: NodeMeta
     tools: list[str]
     toolkits: list[str]
@@ -210,21 +196,28 @@ class CompilerManifestConfig(TypedDict, total=False):
     Attributes:
         model: Default LLM model key for all nodes that don't specify their own.
         model_secret_ref: Default Shield lookup path for the LLM API key.
-        config: Graph-wide default node config merged into every node.
+        config: Free-form graph ``config`` map. May mix graph-only keys
+            (``{node}_prompt``, ``visualizer_*``, tool-binding maps, …) with
+            node-default knobs. Only fields declared on
+            :class:`~contextunity.router.cortex.compiler.node_config.NodeConfig`
+            are merged into each node by ``config_resolver``; the rest is consumed
+            by executors directly from this manifest.
         federated_tool_map: Maps logical tool names used in ``tool_binding``
             to actual registered tool names. Enables manifest portability.
     """
 
     model: str
     model_secret_ref: str
-    config: NodeConfig | dict[str, Any]
+    goal: str
+    persona: str
+    config: dict[str, object]
     federated_tool_map: dict[str, str]
 
 
 class ServiceDependencyConfig(TypedDict, total=False):
     """Per-service dependency declaration in the project manifest.
 
-    Each service (brain, shield, zero, worker) requires at minimum
+    Each service (brain, shield, worker) requires at minimum
     ``enabled: true`` to activate the corresponding platform tools.
     """
 
@@ -243,7 +236,7 @@ class ProjectManifest(CompilerManifestConfig, total=False):
     Attributes:
         nodes: List of node specifications in the graph.
         edges: List of edge specifications connecting nodes.
-        services: Service dependency declarations (brain, shield, zero, worker).
+        services: Service dependency declarations (brain, shield, worker).
         max_retries: Maximum retries for cyclic graphs.
         timeout: Graph execution timeout in seconds.
     """
@@ -279,3 +272,6 @@ class TopologyInfo(NamedTuple):
     """Nodes reachable from __start__."""
     json_required_nodes: set[str]
     """Nodes whose conditional edges require JSON output format."""
+
+
+# Re-export: single import path ``from ...compiler.types import NodeConfig``.

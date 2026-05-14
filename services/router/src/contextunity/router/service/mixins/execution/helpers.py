@@ -48,7 +48,7 @@ def build_execution_token(
     Pure attenuation — NO permission augmentation.
     The root token (minted by SDK's `mint_client_token`) carries
     scopes needed by SecureNode/SecureTool (tool:*, shield:secrets:read,
-    zero:*, graph:*). This function only sets the agent_id for
+    privacy:*, graph:*). This function only sets the agent_id for
     provenance tracking.
     """
     if token is None:
@@ -359,7 +359,15 @@ def _build_security_flags(
         flags["shield_enabled"] = guard_result.mode == "shield"
         flags["shield_mode"] = guard_result.mode
 
-    flags["zero_enabled"] = any(isinstance(s, str) and s.startswith("zero:") for s in provenance)
+    def _provenance_indicates_pii(s: str) -> bool:
+        if not isinstance(s, str):
+            return False
+        if s.startswith("pii:"):
+            return True
+        # secure_node records router privacy scope as privacy:pii_applied
+        return s == "privacy:pii_applied" or s.startswith("privacy:pii")
+
+    flags["pii_masking_enabled"] = any(_provenance_indicates_pii(s) for s in provenance)
 
     try:
         from contextunity.core.config import get_core_config as _get_shared_cfg

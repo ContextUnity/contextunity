@@ -46,7 +46,6 @@ def populated_service() -> DummyIntrospectionService:
         "services": {
             "router": {"enabled": True},
             "brain": {"enabled": True},
-            "zero": {"enabled": True, "pii_masking": True},
         },
         "graph": {
             "analytics": {
@@ -329,4 +328,4 @@ async def test_introspect_contains_services(populated_service):
     services = project["services"]
     assert services["router"]["enabled"] is True
     assert services["brain"]["enabled"] is True
-    assert services["zero"]["enabled"] is True
+    assert "zero" not in services

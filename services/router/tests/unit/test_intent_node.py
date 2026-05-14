@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 
+from contextunity.core.manifest.router import RetryPolicy
 from langchain_core.messages import HumanMessage
 
 from contextunity.router.cortex.compiler.platform_tools.intent import detect_intent
@@ -21,15 +22,17 @@ class _StubLLM:
     def capabilities(self):
         return ModelCapabilities(supports_text=True, supports_image=False, supports_audio=False)
 
-    async def generate(self, request: ModelRequest, *, token=None) -> ModelResponse:
-        _ = request, token
+    async def generate(
+        self, request: ModelRequest, *, retry_policy: RetryPolicy | None = None, **kwargs: object
+    ) -> ModelResponse:
+        _ = request, retry_policy, kwargs
         return ModelResponse(
             text=json.dumps(self._payload),
             raw_provider=ProviderInfo(provider="test", model_name="stub", model_key="test/stub"),
         )
 
-    async def stream(self, request: ModelRequest, *, token=None):
-        _ = request, token
+    async def stream(self, request: ModelRequest, **kwargs: object):
+        _ = request, kwargs
         raise NotImplementedError
 
     def get_token_count(self, text: str) -> int:
@@ -75,8 +78,14 @@ def test_detect_intent_handles_json_fenced_output(monkeypatch) -> None:
         def capabilities(self):
             return ModelCapabilities(supports_text=True, supports_image=False, supports_audio=False)
 
-        async def generate(self, request: ModelRequest, *, token=None) -> ModelResponse:
-            _ = request, token
+        async def generate(
+            self,
+            request: ModelRequest,
+            *,
+            retry_policy: RetryPolicy | None = None,
+            **kwargs: object,
+        ) -> ModelResponse:
+            _ = request, retry_policy, kwargs
             return ModelResponse(
                 text=fenced,
                 raw_provider=ProviderInfo(
@@ -84,8 +93,8 @@ def test_detect_intent_handles_json_fenced_output(monkeypatch) -> None:
                 ),
             )
 
-        async def stream(self, request: ModelRequest, *, token=None):
-            _ = request, token
+        async def stream(self, request: ModelRequest, **kwargs: object):
+            _ = request, kwargs
             raise NotImplementedError
 
         def get_token_count(self, text: str) -> int:
@@ -111,8 +120,14 @@ def test_detect_intent_routes_to_sql_analytics(monkeypatch) -> None:
         def capabilities(self):
             return ModelCapabilities(supports_text=True, supports_image=False, supports_audio=False)
 
-        async def generate(self, request: ModelRequest, *, token=None) -> ModelResponse:
-            _ = request, token
+        async def generate(
+            self,
+            request: ModelRequest,
+            *,
+            retry_policy: RetryPolicy | None = None,
+            **kwargs: object,
+        ) -> ModelResponse:
+            _ = request, retry_policy, kwargs
             return ModelResponse(
                 text=fenced,
                 raw_provider=ProviderInfo(
@@ -120,8 +135,8 @@ def test_detect_intent_routes_to_sql_analytics(monkeypatch) -> None:
                 ),
             )
 
-        async def stream(self, request: ModelRequest, *, token=None):
-            _ = request, token
+        async def stream(self, request: ModelRequest, **kwargs: object):
+            _ = request, kwargs
             raise NotImplementedError
 
         def get_token_count(self, text: str) -> int:

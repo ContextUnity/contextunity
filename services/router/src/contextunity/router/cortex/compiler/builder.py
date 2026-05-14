@@ -28,6 +28,7 @@ from contextunity.router.cortex.compiler.types import (
     CompilerNodeSpec,
     NodeConfig,
     ProjectManifest,
+    TemplateBuildOverrides,
 )
 from contextunity.router.cortex.compiler.validation import (
     MAX_NODES_DEFAULT,
@@ -151,7 +152,7 @@ def build_local_graph(
 
 def build_from_template(
     template_name: str,
-    overrides: dict[str, NodeConfig] | None = None,
+    overrides: TemplateBuildOverrides | None = None,
     config: ProjectManifest | None = None,
     *,
     max_nodes: int = MAX_NODES_DEFAULT,

@@ -7,7 +7,7 @@ Tests cover:
   - extract_answer: message content extraction, truncation, empty
   - _redact_sensitive_keys: key suffix matching, nested dict/list
   - merge_token_usage: max() aggregation, empty/missing
-  - _build_security_flags: shield mode, zero detection, error flag
+  - _build_security_flags: shield mode, pii masking detection, error flag
 """
 
 from __future__ import annotations
@@ -194,9 +194,17 @@ class TestBuildSecurityFlags:
         flags = _build_security_flags(guard, [], "")
         assert flags["shield_enabled"] is False
 
-    def test_zero_enabled_when_provenance_has_zero(self):
-        flags = _build_security_flags(None, ["node:planner", "zero:pii_applied"], "")
-        assert flags["zero_enabled"] is True
+    def test_pii_masking_enabled_when_provenance_has_pii(self):
+        flags = _build_security_flags(None, ["node:planner", "pii:applied"], "")
+        assert flags["pii_masking_enabled"] is True
+
+    def test_pii_masking_enabled_when_provenance_has_privacy_pii_applied(self):
+        flags = _build_security_flags(None, ["node:planner", "privacy:pii_applied"], "")
+        assert flags["pii_masking_enabled"] is True
+
+    def test_pii_masking_disabled_without_pii_provenance(self):
+        flags = _build_security_flags(None, ["node:planner"], "")
+        assert flags["pii_masking_enabled"] is False
 
     def test_error_flag_set(self):
         flags = _build_security_flags(None, [], "graph crashed")

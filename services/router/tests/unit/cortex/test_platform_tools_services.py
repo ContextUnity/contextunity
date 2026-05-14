@@ -38,11 +38,6 @@ class TestRegisterAllPlatformToolsWiring:
         "worker_get_status",
         "worker_execute_code",
         "worker_register_schedules",
-        # Zero
-        "zero_anonymize",
-        "zero_deanonymize",
-        "zero_scan_pii",
-        "zero_process_prompt",
         # Language
         "language_tool",
     ]

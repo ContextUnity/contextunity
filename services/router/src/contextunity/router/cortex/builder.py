@@ -105,14 +105,6 @@ def build_graph(graph_name: str | None = None) -> StateGraph:
         "dispatcher": build_dispatcher_graph,
     }
 
-    # Optional: contextunity.zero privacy proxy graph
-    try:
-        from contextunity.zero.graph import build_zero_graph
-
-        builtin_graphs["privacy_proxy"] = build_zero_graph
-    except ImportError:
-        pass
-
     if key not in builtin_graphs:
         known = sorted(set(graph_registry.list_keys()) | set(builtin_graphs.keys()))
         raise GraphBuilderError(f"Unknown graph='{key}'. Known: {known}")

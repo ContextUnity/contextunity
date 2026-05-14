@@ -31,6 +31,7 @@ from .helpers import (
     build_execution_token,
     extract_last_user_msg,
     log_execution_trace,
+    merge_token_usage,
     prepare_execution,
     resolve_graph,
     serialize_messages,
@@ -143,7 +144,7 @@ class AgentExecutionMixin:
             reset_current_access_token(token_ref)
             reset_provenance_accumulator(accum_ref)
 
-            # Phase 1.6: Destroy Zero Proxy Session if pii_masking was active
+            # PII Session cleanup: destroy ephemeral keys if pii_masking was active
             try:
                 any_pii = False
                 project_cfg = metadata.get("project_config", {})
@@ -155,12 +156,13 @@ class AgentExecutionMixin:
                                 any_pii = True
                                 break
                 if any_pii:
-                    from contextunity.router.modules.tools.privacy_tools import cleanup_zero_session
+                    from contextunity.router.cortex.utils.pii import PiiSession
 
-                    await cleanup_zero_session(str(metadata.get("session_id", "default")))
+                    session_id = str(metadata.get("session_id", "default"))
+                    pii_session = PiiSession(session_id)
+                    pii_session.destroy()
             except Exception as cleanup_e:
-                _details = getattr(cleanup_e, "details", lambda: None)() or str(cleanup_e)
-                logger.warning("Failed to destroy zero session in cleanup: %s", _details)
+                logger.warning("Failed to destroy PII session in cleanup: %s", cleanup_e)
 
             # Pass the aggregated inner provenances out to trace logger
             metadata["_inner_provenance"] = final_accum
@@ -213,6 +215,27 @@ class AgentExecutionMixin:
         Yields ContextUnit events:
           - event_type="progress": {node, step} for each completed node
           - event_type="result":   full graph state (same as ExecuteAgent response)
+
+        Token usage on the final ``result`` event
+        ----------------------------------------
+        Project UIs read ``_token_usage`` from this payload. It is computed the
+        same way as Brain trace logging: ``merge_token_usage(auto_tracer, result)``.
+
+        **Two inputs (one published dict):**
+
+        1. **Graph state** — nodes merge cumulative usage into ``_token_usage``
+           (e.g. ``acc_tokens`` in SQL / visualizer). ``astream_events`` copies the
+           latest node output into ``final_state`` on each ``on_chain_end``.
+
+        2. **LangChain callbacks** — ``BrainAutoTracer`` on ``run_config["callbacks"]``;
+           ``model_telemetry`` ends with ``on_llm_end`` so spans carry tokens/cost.
+           ``merge_token_usage`` takes the per-field max of (1) and tracer totals.
+
+        **Historical bug (commit ``2d366484``):** the stream path assigned
+        ``final_state["_token_usage"]`` from a separate sum of custom
+        ``brain_event`` ``llm_end`` payloads. Nothing in this codebase emits those
+        events for model calls today, so that sum was usually zero and **erased**
+        (1) while ``wall_ms`` still showed — tokens disappeared in streamed clients.
         """
         unit = parse_unit(request)
 
@@ -293,7 +316,6 @@ class AgentExecutionMixin:
 
                 # astream_events: lifecycle visibility per node
                 graph_nodes = set(graph.nodes.keys()) if hasattr(graph, "nodes") else set()
-                token_usage_accum = {"input_tokens": 0, "output_tokens": 0, "total_cost": 0.0}
                 async for event in graph.astream_events(
                     execution_input, config=run_config, version="v2"
                 ):
@@ -304,24 +326,6 @@ class AgentExecutionMixin:
                         brain_event = event.get("data", {}).get("event")
                         if brain_event:
                             from dataclasses import asdict
-
-                            # Accumulate token usage from llm_end events
-                            if brain_event.type == "llm_end" and brain_event.data:
-                                in_t = brain_event.data.get("input_tokens", 0)
-                                out_t = brain_event.data.get("output_tokens", 0)
-                                cost = brain_event.data.get("total_cost", 0.0)
-                                token_usage_accum["input_tokens"] += in_t
-                                token_usage_accum["output_tokens"] += out_t
-                                token_usage_accum["total_cost"] += cost
-                                logger.debug(
-                                    "Token accum: node=%s +%d/%d (cost=%.4f) → total=%d/%d",
-                                    brain_event.node,
-                                    in_t,
-                                    out_t,
-                                    cost,
-                                    token_usage_accum["input_tokens"],
-                                    token_usage_accum["output_tokens"],
-                                )
 
                             def _to_dict(obj: object) -> dict[str, object]:
                                 return (
@@ -395,7 +399,7 @@ class AgentExecutionMixin:
             reset_current_access_token(token_ref)
             reset_provenance_accumulator(accum_ref)
 
-            # Phase 1.6: Destroy Zero Proxy Session if pii_masking was active
+            # PII Session cleanup: destroy ephemeral keys if pii_masking was active
             try:
                 any_pii = False
                 project_cfg = metadata.get("project_config", {})
@@ -407,12 +411,13 @@ class AgentExecutionMixin:
                                 any_pii = True
                                 break
                 if any_pii:
-                    from contextunity.router.modules.tools.privacy_tools import cleanup_zero_session
+                    from contextunity.router.cortex.utils.pii import PiiSession
 
-                    await cleanup_zero_session(str(metadata.get("session_id", "default")))
+                    session_id = str(metadata.get("session_id", "default"))
+                    pii_session = PiiSession(session_id)
+                    pii_session.destroy()
             except Exception as cleanup_e:
-                _details = getattr(cleanup_e, "details", lambda: None)() or str(cleanup_e)
-                logger.warning("Failed to destroy zero session in cleanup: %s", _details)
+                logger.warning("Failed to destroy PII session in cleanup: %s", cleanup_e)
 
             metadata["_inner_provenance"] = final_accum
 
@@ -445,7 +450,7 @@ class AgentExecutionMixin:
                 final_state["langfuse_trace_id"] = langfuse_trace_id
                 final_state["langfuse_trace_url"] = langfuse_trace_url
             final_state["wall_ms"] = wall_ms
-            final_state["_token_usage"] = token_usage_accum
+            final_state["_token_usage"] = merge_token_usage(auto_tracer, final_state)
             final_state = sanitize_for_struct(final_state)
 
         def _to_dict(obj: object) -> dict[str, object]:

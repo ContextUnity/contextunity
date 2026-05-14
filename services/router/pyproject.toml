@@ -104,9 +104,9 @@ hf-transformers = [
 hf-embeddings = [
     "sentence-transformers>=3.0.0",
 ]
-# Privacy proxy (cu.zero)
+# Privacy (absorbed into router — cortex/privacy)
 privacy = [
-    "contextunity-zero>=0.2.2",
+    "cryptography>=43.0.0",  # AES-256-GCM ephemeral encryption for PII
 ]
 # Security framework (cu.shield)
 security = [
@@ -189,7 +189,6 @@ markers = [
 [tool.uv.sources]
 # Local workspace development overrides (comment out for PyPI release)
 contextunity-core = { workspace = true }
-contextunity-zero = { workspace = true }
 contextunity-shield = { workspace = true }
 # rlms is now on PyPI, no git override needed
 

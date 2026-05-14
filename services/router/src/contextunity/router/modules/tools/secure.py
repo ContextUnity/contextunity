@@ -134,7 +134,7 @@ class SecureTool(BaseTool):
         effective_perm = self._effective_permission()
 
         # If a tool has an explicit permission in a non-tool namespace
-        # (e.g. zero:anonymize for privacy tools), use permission-only check.
+        # (e.g. privacy:anonymize for privacy tools), use permission-only check.
         # tool_name-based check would incorrectly look for tool:{name}.
         use_tool_name = effective_perm.startswith("tool:")
 
@@ -217,8 +217,8 @@ class SecureTool(BaseTool):
             return "federated_tool"
 
         eff_perm = self._effective_permission()
-        if eff_perm.startswith("zero:"):
-            return "zero_tool"
+        if eff_perm.startswith("privacy:"):
+            return "privacy_tool"
         if eff_perm.startswith("shield:"):
             return "shield_tool"
 
@@ -266,9 +266,9 @@ class SecureTool(BaseTool):
                 logger.warning("Failed to attenuate token for tool '%s': %s", self.name, e)
 
         # Record tool execution step (flat string for accumulator).
-        # Skip zero_tool:* — PII tools are internal infrastructure; the node-level
-        # "zero:pii_applied" marker (from make_secure_node) provides one clean indicator.
-        if prefix != "zero_tool":
+        # Skip privacy_tool:* — PII tools are internal infrastructure; the node-level
+        # "privacy:pii_applied" marker (from make_secure_node) provides one clean indicator.
+        if prefix != "privacy_tool":
             append_provenance(f"{prefix}:{self.name}:{mode}")
 
         return secure_kwargs, token_ref

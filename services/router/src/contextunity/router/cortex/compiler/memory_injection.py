@@ -22,10 +22,10 @@ from typing import Any, Literal
 from contextunity.core.exceptions import ConfigurationError
 from pydantic import BaseModel, Field
 
+from contextunity.router.cortex.compiler.node_config import NodeConfig
 from contextunity.router.cortex.compiler.types import (
     CompilerEdgeSpec,
     CompilerNodeSpec,
-    NodeConfig,
     ProjectManifest,
 )
 
@@ -151,23 +151,25 @@ def _make_memory_load_node(graph_config: ProjectManifest) -> CompilerNodeSpec:
     depth = pipeline.get("memory_depth")
     retrieval_params = get_retrieval_params(depth)
 
-    node_config: NodeConfig = {
-        "state_output_key": "memory",
-        "tool_config": {
-            "include_facts": bool(retrieval_params.get("include_facts", True)),
-            "include_episodes": bool(retrieval_params.get("include_episodes", True)),
-            "include_experiences": bool(retrieval_params.get("include_experiences", False)),
-            "facts_limit": int(retrieval_params.get("facts_limit", 20)),
-        },
+    tool_cfg: dict[str, object] = {
+        "include_facts": bool(retrieval_params.get("include_facts", True)),
+        "include_episodes": bool(retrieval_params.get("include_episodes", True)),
+        "include_experiences": bool(retrieval_params.get("include_experiences", False)),
+        "facts_limit": int(retrieval_params.get("facts_limit", 20)),
     }
     if depth:
-        node_config["tool_config"]["search_depth"] = depth
+        tool_cfg["search_depth"] = depth
+
+    mem_cfg = NodeConfig(
+        state_output_key="memory",
+        tool_config=tool_cfg,
+    )
 
     return {
         "name": "_memory_load",
         "type": "tool",
         "tool_binding": "brain_memory_read",
-        "config": node_config,
+        "config": mem_cfg.as_manifest_dict(),
     }
 
 
@@ -177,16 +179,15 @@ def _make_memory_save_node() -> CompilerNodeSpec:
     PII scanning is handled internally by the brain_memory_write
     executor via Zero — not exposed as a separate graph node.
     """
+    save_cfg = NodeConfig(
+        state_input_key="messages",
+        tool_config={"pii_scan": True},
+    )
     return {
         "name": "_memory_save",
         "type": "tool",
         "tool_binding": "brain_memory_write",
-        "config": {
-            "state_input_key": "messages",
-            "tool_config": {
-                "pii_scan": True,
-            },
-        },
+        "config": save_cfg.as_manifest_dict(),
     }
 
 

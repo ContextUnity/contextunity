@@ -183,28 +183,6 @@ def register_tool(
     _index_tool_in_brain(tool_instance)
 
 
-_privacy_tools_loaded = False
-
-
-def ensure_privacy_tools() -> None:
-    """Ensure contextunity.zero privacy tools are registered.
-
-    Idempotent — safe to call from any code path that needs PII tools.
-    The compiled graph path calls this when pii_masking=True, since
-    discover_all_tools() is only invoked by the dispatcher agent.
-    """
-    global _privacy_tools_loaded
-    if _privacy_tools_loaded:
-        return
-    try:
-        from contextunity.router.modules.tools import privacy_tools  # noqa: F401
-
-        logger.debug("Privacy tools registered (ensure_privacy_tools)")
-    except ImportError:
-        logger.warning("contextunity.zero not available — PII masking will be skipped")
-    _privacy_tools_loaded = True
-
-
 def discover_all_tools() -> list[SecureTool]:
     """Discover all available tools from various sources.
 
@@ -309,9 +287,6 @@ def discover_all_tools() -> list[SecureTool]:
     except ImportError as e:
         logger.debug("Could not import SQL tools: %s", e)
 
-    # Discover contextunity.zero privacy tools (reuses ensure_privacy_tools for idempotency)
-    ensure_privacy_tools()
-
     # Discover contextunity.shield security tools (optional — requires contextunity.shield package)
     try:
         from contextunity.router.modules.tools import security_tools  # noqa: F401
@@ -339,7 +314,7 @@ def discover_all_tools() -> list[SecureTool]:
         logger.debug("Could not import Brain trace tools: %s", e)
 
     # Add all tools that were registered via register_tool()
-    # (by module imports above: privacy_tools, security_tools, etc.)
+    # (by module imports above: security_tools, etc.)
     tools.extend(_tool_registry.values())
 
     # Deduplicate by tool name (some tools may appear in both registry and explicit imports)
@@ -413,7 +388,6 @@ __all__ = [
     "register_tool",
     "deregister_tool",
     "discover_all_tools",
-    "ensure_privacy_tools",
     "get_tool",
     "list_tools",
     "SecureTool",

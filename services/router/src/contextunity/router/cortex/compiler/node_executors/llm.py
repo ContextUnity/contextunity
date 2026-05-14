@@ -2,22 +2,36 @@
 
 Creates a LangGraph node function that invokes model_registry.create_llm()
 for real LLM calls. Reads/writes from state keys specified in manifest config.
+
+Persona resolution (node > global > default):
+    1. node_spec["persona"] — explicit per-node persona template name
+    2. manifest_config["persona"] — project-wide default
+    3. DEFAULT_PERSONA ("contextunity-harmless-agent")
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.exceptions import LLMExecutionError, ModelError
 from langchain_core.callbacks import dispatch_custom_event
 
+from ...compiler.node_config import NodeConfig
 from ...compiler.state_routing import read_state_input
 from ...compiler.types import CompilerNodeSpec, ProjectManifest
 from ...events import BrainEvent, BrainEventPayload, BrainEventType
 from ...types import GraphState, NodeFunc, StateUpdate
 
 logger = get_contextunit_logger(__name__)
+
+
+def _system_for_model_request(system_prompt: str | None) -> str | None:
+    """``ModelRequest.system`` must be a real string or ``None`` — never whitespace-only."""
+    if system_prompt is None:
+        return None
+    stripped = system_prompt.strip()
+    return stripped or None
 
 
 def _emit_brain_event(event_type: BrainEventType, node_name: str, data: BrainEventPayload) -> None:
@@ -44,16 +58,16 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
     Uses model_registry.create_llm() to call a language model.
 
     Executor-level keys (``state_input_key``, ``state_output_key``,
-    ``output_format``, ``output_mode``, ``tool_config``) are consumed
-    by the executor. Everything else from ``node_config`` is forwarded
-    to the LLM provider as ``provider_config`` on :class:`ModelRequest`.
-    Each provider validates accepted keys via its own Pydantic model
-    (see ``modules/models/llm/types.py``).
+    ``output_format``, ``tool_config``, …) are read from :class:`NodeConfig`.
+    ``ModelRequest.provider_config`` is taken only from ``NodeConfig.provider_config``,
+    plus ``tool_choice`` / ``max_tool_calls`` when set (provider payload).
     """
     node_name = node_spec.get("name", "unnamed_llm")
     model_name = node_spec.get("model", "")
     model_secret_ref = node_spec.get("model_secret_ref")
-    node_config = node_spec.get("config", {})
+    _raw_cfg = node_spec.get("config")
+    _cfg_dict = dict(_raw_cfg) if isinstance(_raw_cfg, dict) else {}
+    nc = NodeConfig.model_validate(_cfg_dict)
 
     # Mode dispatch: explicit execution mode set at node level.
     #   "sql_visualizer" — SQL-specific visualization (report + table + chart components)
@@ -62,18 +76,26 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
     mode = node_spec.get("mode")
 
     if mode == "sql_visualizer":
+        from contextunity.router.cortex.compiler.node_executors.llm_invocation import (
+            invoke_messages_with_node_privacy,
+        )
         from contextunity.router.cortex.compiler.platform_tools.sql_visualizer import (
             make_visualizer_node,
         )
 
         inner_config = manifest_config.get("config", manifest_config)
         prompt = inner_config.get(f"{node_name}_prompt")
-        sub_prompts = inner_config.get(f"{node_name}_sub_prompts")
+        sub_raw = inner_config.get(f"{node_name}_sub_prompts")
+        visualizer_sub: dict[str, str] | None = None
+        if isinstance(sub_raw, dict):
+            visualizer_sub = {str(k): str(v) for k, v in sub_raw.items()}
         return make_visualizer_node(
+            node_name=node_name,
             visualizer_prompt=str(prompt) if prompt else None,
-            visualizer_sub_prompts=sub_prompts if isinstance(sub_prompts, dict) else None,
+            visualizer_sub_prompts=visualizer_sub,
             default_model_key=model_name or None,
             shield_key_name=f"{node_name}/model_secret_ref" if model_secret_ref else None,
+            invoke_model_fn=invoke_messages_with_node_privacy,
         )
 
     if mode == "parallel":
@@ -83,35 +105,17 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
             "SQL analytics visualization."
         )
 
-    state_input_key = node_config.get("state_input_key", "messages")
-    state_output_key = node_config.get("state_output_key", "final_output")
-
-    # Keys consumed by the executor — everything else goes to the provider.
-    _EXECUTOR_KEYS = {
-        "state_input_key",
-        "state_output_key",
-        "state_input_fields",
-        "output_mode",
-        "output_format",
-        "tool_config",
-        "default_model",
-        "default_model_secret_ref",
-        "data_sources",
-        "model",
-        "prompt_ref",
-        "retry",
-        "prompt_version",
-    }
-    provider_config = {k: v for k, v in node_config.items() if k not in _EXECUTOR_KEYS}
+    state_input_key = nc.state_input_key or "messages"
+    state_output_key = nc.state_output_key or "final_output"
 
     # Resolve per-node retry policy (3rd tier: node_config overrides global/per-type).
     node_retry_policy = None
-    retry_raw = node_config.get("retry")
+    retry_raw = nc.retry
     if isinstance(retry_raw, dict):
         from contextunity.core.manifest.router import RetryPolicy
 
         try:
-            node_retry_policy = RetryPolicy(**retry_raw)
+            node_retry_policy = RetryPolicy.model_validate(retry_raw)
         except Exception as exc:
             logger.warning(
                 "Node '%s': invalid retry config %r, ignoring: %s", node_name, retry_raw, exc
@@ -122,7 +126,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
     _shield_key_name = f"{node_name}/model_secret_ref" if model_secret_ref else None
 
     # Resolve static prompt_version from manifest for this node.
-    _node_prompt_version: str | None = node_config.get("prompt_version")
+    _node_prompt_version: str | None = nc.prompt_version
 
     from langchain_core.runnables.config import RunnableConfig
 
@@ -161,13 +165,42 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
                 model=model_name,
             ) from exc
 
-        # Resolve prompt from config.
-        # _resolve_prompt_refs writes prompt text to entry["config"]["{node_name}_prompt"],
-        # which arrives here wrapped as manifest_config = {"config": {"{node_name}_prompt": text, ...}}
-        system_prompt = None
+        # ── Persona resolution: node > global > default ─────────────
+        # Persona provides the base system prompt for every LLM call.
+        # prompt_ref extends it (appended), not replaces.
+        from contextunity.router.cortex.privacy.persona import (
+            DEFAULT_PERSONA,
+            PersonaEngine,
+        )
+
+        _persona_engine = PersonaEngine()
+        persona_name = (
+            node_spec.get("persona")
+            or nc.persona
+            or manifest_config.get("persona")
+            or DEFAULT_PERSONA
+        )
+        persona_template = _persona_engine.get_template(persona_name)
+        persona_system_prompt = persona_template.system_prompt if persona_template else ""
+
+        # Node-level system_prompt (from config) overrides persona completely
+        explicit_system_prompt = nc.system_prompt
+        system_prompt: str | None
+        if explicit_system_prompt:
+            system_prompt = str(explicit_system_prompt)
+        elif persona_system_prompt:
+            system_prompt = persona_system_prompt
+        else:
+            system_prompt = None
+
+        # prompt_ref extends the base (persona or explicit), not replaces
         if node_spec.get("prompt_ref"):
             inner_config = manifest_config.get("config", manifest_config)
-            system_prompt = inner_config.get(f"{node_name}_prompt")
+            ref_prompt = inner_config.get(f"{node_name}_prompt")
+            if ref_prompt is not None:
+                ref_text = str(ref_prompt).strip()
+                if ref_text:
+                    system_prompt = f"{system_prompt}\n\n{ref_text}" if system_prompt else ref_text
 
         # Read input from state (resolves dynamic → top-level → default)
         input_data = read_state_input(state, state_input_key, default=[])
@@ -183,7 +216,9 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
                 role = msg.get("role", "user") if isinstance(msg, dict) else "user"
                 content = msg.get("content", "") if isinstance(msg, dict) else str(msg)
                 if role == "system":
-                    system_prompt = f"{system_prompt}\n\n{content}" if system_prompt else content
+                    text = str(content).strip()
+                    if text:
+                        system_prompt = f"{system_prompt}\n\n{text}" if system_prompt else text
                 else:
                     if content:
                         parts.append(TextPart(text=content))
@@ -233,10 +268,24 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
         # PII anonymization is handled by secure_node wrapper — state
         # arrives with messages already anonymized.
 
+        prov: dict[str, Any] = dict(nc.provider_config)
+        if nc.tool_choice is not None:
+            prov["tool_choice"] = nc.tool_choice
+        if nc.max_tool_calls is not None:
+            prov["max_tool_calls"] = nc.max_tool_calls
+
+        out_fmt = nc.output_format or "text"
+        resp_fmt: Literal["text", "json_object"] | None = (
+            "json_object" if out_fmt == "json" else None
+        )
+
         model_request = ModelRequest(
             parts=parts,
-            system=system_prompt,
-            provider_config=provider_config,
+            system=_system_for_model_request(system_prompt),
+            provider_config=prov,
+            temperature=nc.temperature,
+            max_output_tokens=nc.max_tokens,
+            response_format=resp_fmt,
         )
 
         # ── Traced LLM call ──────────────────────────────────────────
@@ -245,12 +294,12 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
         # traced LLM invocations. Nodes never manage callbacks directly.
         # prompt_version is auto-resolved from state's project_config
         # when _node_prompt_version is None.
-        from contextunity.router.cortex.compiler.node_executors.telemetry import (
-            model_telemetry,
+        from contextunity.router.cortex.compiler.node_executors.llm_invocation import (
+            generate_with_node_privacy,
         )
 
         try:
-            response = await model_telemetry(
+            response = await generate_with_node_privacy(
                 llm,
                 model_request,
                 config,
@@ -299,7 +348,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
         # This way data flows forward through the pipeline — each node
         # enriches it. Condition routing reads verdict keys (e.g. "valid"),
         # downstream nodes read data keys (e.g. "rows").
-        output_format = node_config.get("output_format", "text")
+        output_format = nc.output_format or "text"
         if output_format == "json":
             from contextunity.router.cortex.compiler.platform_tools.helpers.sql import extract_json
 

@@ -1,215 +1,188 @@
-"""Behavioral tests for cortex.utils.pii — anonymize/deanonymize wrappers + PiiSession.
+"""Behavioral tests for cortex.utils.pii — PiiSession with direct Anonymizer calls.
 
 Tests cover:
-  - pii_anonymize: dict result, str result, no tool, no text, error handling
-  - pii_deanonymize: str result, empty str, dict result, error handling
-  - PiiSession: hide_text, reveal_text, no-tool passthrough, hide_messages
-  - _grpc_error_summary: details extraction
+  - PiiSession: hide_text, reveal_text, hide_messages, hide_dict, reveal_dict
+  - Infrastructure key exclusion (__token__, metadata, non-serializable objects)
+  - Session lifecycle (destroy)
 """
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
+from langchain_core.messages import AIMessage, HumanMessage
 
-import pytest
-from contextunity.core.exceptions import PlatformServiceError
-
-from contextunity.router.cortex.utils.pii import (
-    PiiSession,
-    _grpc_error_summary,
-    pii_anonymize,
-    pii_deanonymize,
-)
-
-# ── Fake Tool ─────────────────────────────────────────────────────────────
-
-
-def _make_tool(return_value):
-    """Create a fake LangChain tool with ainvoke."""
-    tool = AsyncMock()
-    tool.ainvoke = AsyncMock(return_value=return_value)
-    return tool
-
-
-# ── _grpc_error_summary ──────────────────────────────────────────────────
-
-
-class TestGrpcErrorSummary:
-    def test_extracts_details(self):
-        exc = Exception("raw")
-        exc.details = lambda: "gRPC details string"
-        assert _grpc_error_summary(exc) == "gRPC details string"
-
-    def test_falls_back_to_str(self):
-        exc = RuntimeError("fallback message")
-        assert _grpc_error_summary(exc) == "fallback message"
-
-    def test_none_details_falls_back(self):
-        exc = Exception("raw")
-        exc.details = lambda: None
-        assert _grpc_error_summary(exc) == "raw"
-
-    def test_dict_details_extracts_message(self):
-        """PlatformServiceError has dict .details — must not crash."""
-        exc = PlatformServiceError("error msg", service="zero")
-        result = _grpc_error_summary(exc)
-        assert isinstance(result, str)
-        assert len(result) > 0
-
-
-# ── pii_anonymize ─────────────────────────────────────────────────────────
-
-
-class TestPiiAnonymize:
-    @pytest.mark.asyncio
-    async def test_dict_result_returns_anonymized_text(self):
-        tool = _make_tool({"anonymized_text": "masked", "entities_masked": 2})
-        result = await pii_anonymize("hello John", tool=tool, session_id="s1")
-        assert result == "masked"
-
-    @pytest.mark.asyncio
-    async def test_str_result_returned(self):
-        tool = _make_tool("direct-string")
-        result = await pii_anonymize("text", tool=tool, session_id="s1")
-        assert result == "direct-string"
-
-    @pytest.mark.asyncio
-    async def test_no_tool_returns_original(self):
-        result = await pii_anonymize("text", tool=None, session_id="s1")
-        assert result == "text"
-
-    @pytest.mark.asyncio
-    async def test_empty_text_returns_original(self):
-        tool = _make_tool("should not be called")
-        result = await pii_anonymize("", tool=tool, session_id="s1")
-        assert result == ""
-
-    @pytest.mark.asyncio
-    async def test_no_session_returns_original(self):
-        tool = _make_tool("should not be called")
-        result = await pii_anonymize("text", tool=tool, session_id="")
-        assert result == "text"
-
-    @pytest.mark.asyncio
-    async def test_os_error_wrapped_as_platform_error(self):
-        """OSError from tool → wrapped in PlatformServiceError."""
-        tool = _make_tool(None)
-        tool.ainvoke.side_effect = OSError("connection refused")
-        with pytest.raises(PlatformServiceError):
-            await pii_anonymize("text", tool=tool, session_id="s1")
-
-    @pytest.mark.asyncio
-    async def test_unexpected_format_raises(self):
-        """Tool returns unexpected type → PlatformServiceError."""
-        tool = _make_tool(42)  # Not dict or str
-        with pytest.raises(PlatformServiceError, match="unexpected format"):
-            await pii_anonymize("text", tool=tool, session_id="s1")
-
-
-# ── pii_deanonymize ──────────────────────────────────────────────────────
-
-
-class TestPiiDeanonymize:
-    @pytest.mark.asyncio
-    async def test_str_result_returned(self):
-        tool = _make_tool("restored text")
-        result = await pii_deanonymize("masked", tool=tool, session_id="s1")
-        assert result == "restored text"
-
-    @pytest.mark.asyncio
-    async def test_empty_str_returns_original(self):
-        """Empty string from tool → return original text."""
-        tool = _make_tool("   ")
-        result = await pii_deanonymize("original", tool=tool, session_id="s1")
-        assert result == "original"
-
-    @pytest.mark.asyncio
-    async def test_no_tool_returns_original(self):
-        result = await pii_deanonymize("masked", tool=None, session_id="s1")
-        assert result == "masked"
-
-    @pytest.mark.asyncio
-    async def test_unexpected_format_raises(self):
-        """Non-str result → PlatformServiceError."""
-        tool = _make_tool(42)
-        with pytest.raises(PlatformServiceError, match="unexpected format"):
-            await pii_deanonymize("text", tool=tool, session_id="s1")
-
-    @pytest.mark.asyncio
-    async def test_os_error_wrapped_as_platform_error(self):
-        """OSError from tool → wrapped in PlatformServiceError."""
-        tool = _make_tool(None)
-        tool.ainvoke.side_effect = OSError("connection refused")
-        with pytest.raises(PlatformServiceError):
-            await pii_deanonymize("text", tool=tool, session_id="s1")
-
+from contextunity.router.cortex.utils.pii import PiiSession
+from contextunity.router.modules.models.types import ModelRequest, TextPart
 
 # ── PiiSession ────────────────────────────────────────────────────────────
 
 
 class TestPiiSession:
-    @pytest.mark.asyncio
-    async def test_hide_text(self):
-        anon_tool = _make_tool({"anonymized_text": "hidden", "entities_masked": 1})
-        session = PiiSession([], "s1", anon_tool, None)
-        result = await session.hide_text("hello John")
-        assert result == "hidden"
+    def test_session_creation(self):
+        session = PiiSession(session_id="test-session")
+        assert session.session_id == "test-session"
+        assert session._anonymizer is not None
 
-    @pytest.mark.asyncio
-    async def test_reveal_text(self):
-        deanon_tool = _make_tool("revealed")
-        session = PiiSession([], "s1", None, deanon_tool)
-        result = await session.reveal_text("[PII_TOKEN]")
-        assert result == "revealed"
+    def test_hide_text_passthrough(self):
+        """Text without PII passes through unchanged."""
+        session = PiiSession(session_id="s1")
+        result = session.hide_text("hello world")
+        assert result == "hello world"
 
-    @pytest.mark.asyncio
-    async def test_no_tool_passthrough(self):
-        session = PiiSession([], "s1", None, None)
-        assert await session.hide_text("text") == "text"
-        assert await session.reveal_text("text") == "text"
+    def test_reveal_text_passthrough(self):
+        """Text without PII tokens passes through unchanged."""
+        session = PiiSession(session_id="s1")
+        result = session.reveal_text("hello world")
+        assert result == "hello world"
 
-    @pytest.mark.asyncio
-    async def test_hide_messages_masks_human_only(self):
-        from langchain_core.messages import AIMessage, HumanMessage
+    def test_hide_reveal_roundtrip(self):
+        """Anonymize then deanonymize — original text restored."""
+        session = PiiSession(session_id="roundtrip-1")
+        hidden = session.hide_text("Contact john@example.com for info")
+        assert "john@example.com" not in hidden
+        revealed = session.reveal_text(hidden)
+        assert "john@example.com" in revealed
 
-        anon_tool = _make_tool({"anonymized_text": "MASKED", "entities_masked": 1})
-        session = PiiSession([], "s1", anon_tool, None)
+    def test_hide_messages_masks_human_only(self):
+        session = PiiSession(session_id="msg-1")
 
         msgs = [
-            HumanMessage(content="my name is John"),
-            AIMessage(content="assistant reply"),
+            HumanMessage(content="my email is john@example.com"),
+            AIMessage(content="assistant reply with john@example.com"),
         ]
-        result = await session.hide_messages(msgs)
+        result = session.hide_messages(msgs)
 
-        assert result[0].content == "MASKED"
-        assert result[1].content == "assistant reply"  # Unchanged
+        # Human message should be masked
+        assert "john@example.com" not in result[0].content
+        # AI message passes through unchanged
+        assert result[1].content == "assistant reply with john@example.com"
 
-    @pytest.mark.asyncio
-    async def test_context_manager(self):
-        session = PiiSession([], "s1", None, None)
-        async with session as s:
-            assert s is session
+    def test_hide_messages_dict_user_masks_email(self):
+        session = PiiSession(session_id="dict-msg-1")
+        msgs = [{"role": "user", "content": "reach me at john@example.com"}]
+        result = session.hide_messages(msgs)
+        assert isinstance(result[0], dict)
+        assert "john@example.com" not in result[0]["content"]
 
-    @pytest.mark.asyncio
-    async def test_hide_dict(self):
-        anon_tool = _make_tool({"anonymized_text": '{"name":"[REDACTED]"}', "entities_masked": 1})
-        session = PiiSession([], "s1", anon_tool, None)
-        result = await session.hide_dict({"name": "John"})
-        assert result == {"name": "[REDACTED]"}
+    def test_hide_messages_dict_non_user_passthrough(self):
+        session = PiiSession(session_id="dict-msg-2")
+        msgs = [{"role": "assistant", "content": "john@example.com echoed"}]
+        result = session.hide_messages(msgs)
+        assert result[0]["content"] == "john@example.com echoed"
 
-    @pytest.mark.asyncio
-    async def test_reveal_dict(self):
-        deanon_tool = _make_tool('{"name":"John"}')
-        session = PiiSession([], "s1", None, deanon_tool)
-        result = await session.reveal_dict({"name": "[PII_TOKEN]"})
-        assert result == {"name": "John"}
+    def test_reveal_dict_preserves_message_types(self):
+        """Deanonymize must not JSON-round-trip LangChain messages (type loss)."""
+        session = PiiSession(session_id="msg-types-1")
+        human = HumanMessage(content="john@example.com")
+        ai = AIMessage(content="reply about john@example.com")
+        hidden_msgs = session.hide_messages([human, ai])
+        assert isinstance(hidden_msgs[0], HumanMessage)
+        assert "john@example.com" not in (hidden_msgs[0].content or "")
+        data = {"messages": hidden_msgs, "final_output": "ok"}
+        revealed = session.reveal_dict(data)
+        out_msgs = revealed["messages"]
+        assert isinstance(out_msgs[0], HumanMessage)
+        assert isinstance(out_msgs[1], AIMessage)
+        assert "john@example.com" in (out_msgs[0].content or "")
 
-    @pytest.mark.asyncio
-    async def test_reveal_dict_platform_error_returns_original(self):
-        """PlatformServiceError during reveal_dict → graceful fallback."""
-        deanon_tool = _make_tool(None)
-        deanon_tool.ainvoke.side_effect = PlatformServiceError("zero down", service="zero")
-        session = PiiSession([], "s1", None, deanon_tool)
-        original = {"name": "[PII_TOKEN]"}
-        result = await session.reveal_dict(original)
-        assert result == original
+
+class TestPiiDict:
+    def test_hide_dict(self):
+        session = PiiSession(session_id="dict-1")
+        data = {"name": "John", "count": 42}
+        result = session.hide_dict(data)
+        assert "count" in result
+        assert result["count"] == 42  # Non-PII preserved
+
+    def test_reveal_dict_roundtrip(self):
+        session = PiiSession(session_id="dict-2")
+        original = {"greeting": "Hello john@example.com"}
+        hidden = session.hide_dict(original)
+        revealed = session.reveal_dict(hidden)
+        assert "john@example.com" in revealed["greeting"]
+
+    def test_hide_dict_masks_nested_json_payloads(self):
+        session = PiiSession(session_id="nested-1")
+        original = {
+            "rows": [
+                {
+                    "doctor_name": "Іван Петренко",
+                    "contact": "john@example.com",
+                }
+            ]
+        }
+
+        hidden = session.hide_dict(original)
+        hidden_row = hidden["rows"][0]
+
+        assert isinstance(hidden_row, dict)
+        assert "Іван Петренко" not in str(hidden_row["doctor_name"])
+        assert "john@example.com" not in str(hidden_row["contact"])
+        revealed = session.reveal_dict(hidden)
+        assert revealed == original
+
+    def test_hide_model_request_masks_prompt_parts_and_system(self):
+        session = PiiSession(session_id="request-1")
+        request = ModelRequest(
+            system="Ти допомагаєш лікарю Іван Петренко",
+            parts=[TextPart(text="Contact john@example.com")],
+        )
+
+        hidden = session.hide_model_request(request)
+
+        assert hidden is not request
+        assert "Іван Петренко" not in (hidden.system or "")
+        text_part = hidden.parts[0]
+        assert isinstance(text_part, TextPart)
+        assert "john@example.com" not in text_part.text
+        response = session.reveal_text(f"{hidden.system}\n{text_part.text}")
+        assert "Іван Петренко" in response
+        assert "john@example.com" in response
+
+    def test_infra_keys_excluded(self):
+        """__token__ and metadata must be preserved unchanged."""
+        session = PiiSession(session_id="infra-1")
+        token_obj = object()  # Simulates a ContextToken
+        data = {
+            "__token__": token_obj,
+            "metadata": {"session_id": "s1"},
+            "text": "john@example.com",
+        }
+        result = session.hide_dict(data)
+        assert result["__token__"] is token_obj
+        assert result["metadata"] == {"session_id": "s1"}
+
+    def test_non_serializable_values_excluded(self):
+        """Non-JSON-serializable values (objects, sets) are preserved as-is."""
+        session = PiiSession(session_id="non-serial-1")
+        custom_obj = object()
+        data = {"custom": custom_obj, "text": "hello"}
+        result = session.hide_dict(data)
+        assert result["custom"] is custom_obj
+        assert result["text"] == "hello"
+
+    def test_empty_dict_passthrough(self):
+        session = PiiSession(session_id="empty-1")
+        assert session.hide_dict({}) == {}
+        assert session.reveal_dict({}) == {}
+
+    def test_reveal_dict_infra_keys_excluded(self):
+        """reveal_dict also preserves infrastructure keys."""
+        session = PiiSession(session_id="reveal-infra-1")
+        token_obj = object()
+        data = {"__token__": token_obj, "text": "hello"}
+        result = session.reveal_dict(data)
+        assert result["__token__"] is token_obj
+
+
+class TestPiiSessionLifecycle:
+    def test_destroy_clears_mappings(self):
+        session = PiiSession(session_id="lifecycle-1")
+        # Create a mapping
+        hidden = session.hide_text("john@example.com")
+        assert "john@example.com" not in hidden
+        # Destroy session
+        session.destroy()
+        # After destroy, deanonymize can't restore (mappings cleared)
+        revealed = session.reveal_text(hidden)
+        # The token will remain because mappings are gone
+        assert hidden in revealed or "john@example.com" not in revealed

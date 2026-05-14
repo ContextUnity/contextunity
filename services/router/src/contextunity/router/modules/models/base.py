@@ -12,7 +12,7 @@ import json
 import logging
 import time
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, AsyncIterator, ClassVar
+from typing import AsyncIterator, ClassVar
 
 from contextunity.core.manifest.router import RetryPolicy
 
@@ -27,10 +27,6 @@ from .types import (
     ResponseFormat,
     UsageEvent,
 )
-
-if TYPE_CHECKING:
-    from contextunity.core.tokens import ContextToken
-
 
 # ---------------------------------------------------------------------------
 # BaseModel — type-agnostic model identity & observability
@@ -194,7 +190,6 @@ class BaseLLM(BaseModel):
         self,
         request: ModelRequest,
         *,
-        token: ContextToken | None = None,
         retry_policy: RetryPolicy | None = None,
         **kwargs: object,
     ) -> ModelResponse:
@@ -273,7 +268,11 @@ class BaseLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-        """Stream tokens. Token auto-resolved from context if omitted.
+        """Stream tokens from the model.
+
+        ``ContextToken`` for downstream calls must already be installed on
+        the current task via ``set_current_access_token`` (dispatcher,
+        ``secure_node``, CLI harness, or tests).
 
         Note: observability tracing is handled by callers via
         ``model_telemetry`` or streaming-specific tracers.

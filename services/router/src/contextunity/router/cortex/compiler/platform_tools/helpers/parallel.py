@@ -8,12 +8,14 @@ implementations.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from typing import TypedDict
 
 from contextunity.core import get_contextunit_logger
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.runnables.config import RunnableConfig
 
+from contextunity.router.cortex.types import GraphState
 from contextunity.router.modules.models.base import BaseLLM as LLMBaseModel
 
 from .sql import TokenUsageDict, extract_json, invoke_model
@@ -40,6 +42,7 @@ class ParsedComponent(TypedDict, total=False):
 
 # Result of a single parallel sub-call: (parsed_components, token_usage)
 ParallelCallResult = tuple[list[ParsedComponent], TokenUsageDict]
+ModelInvokeFunc = Callable[..., Awaitable[tuple[AIMessage, TokenUsageDict]]]
 
 
 async def run_parallel_llm_calls(
@@ -47,6 +50,10 @@ async def run_parallel_llm_calls(
     tasks: dict[str, tuple[str, str | None]],
     data_context: str,
     config: RunnableConfig,
+    *,
+    invoke_model_fn: ModelInvokeFunc = invoke_model,
+    state: GraphState | None = None,
+    node_name: str | None = None,
 ) -> dict[str, ParallelCallResult]:
     """Run multiple LLM calls in parallel via asyncio.gather.
 
@@ -65,8 +72,13 @@ async def run_parallel_llm_calls(
         name: str, system_prompt: str, prompt_version: str | None
     ) -> tuple[str, list[ParsedComponent], TokenUsageDict]:
         messages = [SystemMessage(content=system_prompt), HumanMessage(content=data_context)]
-        response, usage = await invoke_model(
-            llm, messages, config=config, prompt_version=prompt_version
+        response, usage = await invoke_model_fn(
+            llm,
+            messages,
+            config=config,
+            prompt_version=prompt_version,
+            node_name=node_name,
+            state=state,
         )
         raw_content = (
             response.content if isinstance(response.content, str) else str(response.content)

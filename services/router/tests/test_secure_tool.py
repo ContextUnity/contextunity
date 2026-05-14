@@ -588,11 +588,11 @@ class TestProvenancePrefix:
         secure = SecureTool.wrap(raw_tool)
         assert secure._resolve_provenance_prefix() == "federated_tool"
 
-    def test_zero_tool_prefix(self):
+    def test_privacy_tool_prefix(self):
         secure = SecureTool(
-            name="anonymize", description="anon", required_permission="zero:anonymize"
+            name="anonymize", description="anon", required_permission="privacy:anonymize"
         )
-        assert secure._resolve_provenance_prefix() == "zero_tool"
+        assert secure._resolve_provenance_prefix() == "privacy_tool"
 
     def test_shield_tool_prefix(self):
         secure = SecureTool(name="scan", description="scan", required_permission="shield:scan")

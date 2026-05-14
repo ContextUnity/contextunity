@@ -83,6 +83,7 @@ class TestOverrideMerge:
 
     def _make_template(self):
         """Helper: minimal TemplateDefinition for override tests."""
+        from contextunity.router.cortex.compiler.node_config import NodeConfig
         from contextunity.router.cortex.compiler.template_loader import (
             TemplateConfig,
             TemplateDefaults,
@@ -101,7 +102,7 @@ class TestOverrideMerge:
                     name="search",
                     type="tool",
                     tool_binding="brain_search",
-                    config={"top_k": 10, "rerank": True},
+                    config=NodeConfig(tool_config={"top_k": 10, "rerank": True}),
                 ),
             ],
             edges=[
@@ -127,9 +128,9 @@ class TestOverrideMerge:
         intent = next(n for n in result.nodes if n.name == "intent")
         assert intent.model == "anthropic/claude-sonnet-4-20250514"
 
-        # Search untouched
+        # Search untouched (tool knobs live under tool_config)
         search = next(n for n in result.nodes if n.name == "search")
-        assert search.config == {"top_k": 10, "rerank": True}
+        assert search.config.as_manifest_dict() == {"tool_config": {"top_k": 10, "rerank": True}}
 
     def test_override_deep_merges_config(self):
         """Override config.top_k without losing config.rerank."""
@@ -138,12 +139,13 @@ class TestOverrideMerge:
         )
 
         tpl = self._make_template()
-        overrides = {"search": {"config": {"top_k": 20}}}
+        overrides = {"search": {"config": {"tool_config": {"top_k": 20}}}}
         result = merge_overrides(tpl, overrides)
 
         search = next(n for n in result.nodes if n.name == "search")
-        assert search.config["top_k"] == 20
-        assert search.config["rerank"] is True  # preserved
+        merged_cfg = search.config.as_manifest_dict()
+        assert merged_cfg["tool_config"]["top_k"] == 20
+        assert merged_cfg["tool_config"]["rerank"] is True  # preserved
 
     def test_override_nonexistent_node_raises(self):
         """Override for node not in template → ConfigurationError."""

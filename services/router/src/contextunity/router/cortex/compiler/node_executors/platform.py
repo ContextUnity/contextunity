@@ -1,6 +1,6 @@
 """Platform Node Executor for the Graph Compiler.
 
-Creates a LangGraph node function that dispatches to Brain/Shield/Zero/Worker
+Creates a LangGraph node function that dispatches to Brain/Shield/Worker/Privacy
 platform services via PlatformToolRegistry. Registry-based dispatch replaces
 the Phase 1 stubs.
 
@@ -35,7 +35,7 @@ def _get_platform_registry():
     """Get the module-level PlatformToolRegistry singleton.
 
     Lazy-initializes platform tools on first access. This ensures all
-    platform tools (brain_*, shield_*, zero_*, worker_*, router_*) are
+    platform tools (brain_*, shield_*, worker_*, router_*, privacy_*) are
     registered before any platform node attempts to use them.
 
     Separate function enables test patching without import-time side effects.
@@ -138,12 +138,12 @@ def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> 
             ) from exc
 
         # 5. Route output — direct mode for router_* tools (state field updates),
-        #    wrapped mode (default) for brain/shield/worker/zero tools.
+        #    wrapped mode (default) for brain/shield/worker/privacy tools.
         if output_mode == "direct":
             if isinstance(result, dict):
                 result["_last_node"] = node_name
             return result
-        return {state_output_key: result, "_last_node": node_name}
+        return {str(state_output_key): result, "_last_node": node_name}
 
     return platform_executor
 

@@ -7,16 +7,24 @@ binding remain enforced by the existing tool security layer.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, LLMExecutionError
 from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_ref
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables.config import RunnableConfig
 
+from ...compiler.node_config import NodeConfig
 from ...compiler.types import CompilerNodeSpec, ProjectManifest
 from ...types import GraphState, NodeFunc, StateUpdate
 
 logger = get_contextunit_logger(__name__)
+
+DEFAULT_AGENT_GOAL = (
+    "Help the user accomplish their task using the approved tools available to this agent. "
+    "Prefer concrete, verifiable progress and clearly report blockers."
+)
 
 
 def _message_from_item(item: object) -> BaseMessage:
@@ -65,16 +73,46 @@ def _resolve_allowed_tool_names(
     return names
 
 
+def _resolve_goal_prompt(
+    node_spec: CompilerNodeSpec,
+    node_config: Mapping[str, object],
+    manifest_config: ProjectManifest,
+) -> str:
+    """Resolve goal instructions for agent mode.
+
+    Minimal contract: a goal is a system prompt injected into every agent.
+    Resolution order: node.goal > node.config.goal > graph.goal > graph.config.goal
+    > default.
+    """
+    inner_config = manifest_config.get("config", manifest_config)
+    if not isinstance(inner_config, dict):
+        inner_config = {}
+
+    candidates = (
+        node_spec.get("goal"),
+        node_config.get("goal"),
+        manifest_config.get("goal"),
+        inner_config.get("goal"),
+    )
+    for candidate in candidates:
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return DEFAULT_AGENT_GOAL
+
+
 def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest) -> NodeFunc:
     """Create an LLM agent node with explicit tool-calling support."""
     node_name = node_spec.get("name", "unnamed_agent")
     model_name = node_spec.get("model", "")
     prompt_ref = node_spec.get("prompt_ref")
-    node_config = node_spec.get("config", {})
-    input_key = node_config.get("state_input_key", "messages")
-    output_key = node_config.get("state_output_key", "final_output")
-    tool_choice = node_config.get("tool_choice")
-    max_tool_calls = int(node_config.get("max_tool_calls", 5))
+    _raw_cfg = node_spec.get("config")
+    _cfg_dict = dict(_raw_cfg) if isinstance(_raw_cfg, dict) else {}
+    nc = NodeConfig.model_validate(_cfg_dict)
+    node_cfg_map: dict[str, object] = nc.model_dump(mode="python", exclude_none=False)
+    input_key = nc.state_input_key or "messages"
+    output_key = nc.state_output_key or "final_output"
+    tool_choice = nc.tool_choice
+    max_tool_calls = int(nc.max_tool_calls if nc.max_tool_calls is not None else 5)
     max_tool_calls = min(max(max_tool_calls, 0), 20)
 
     allowed_tool_names = _resolve_allowed_tool_names(node_spec, manifest_config)
@@ -107,10 +145,24 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
             )
 
         messages = _messages_from_state(state, input_key)
-        system_prompt = None
+
+        # ── Goal injection: agent mode uses task goal, not persona identity ──
+        goal_prompt = _resolve_goal_prompt(node_spec, node_cfg_map, manifest_config)
+        system_sections = [f"Goal:\n{goal_prompt}"]
+
+        explicit_system_prompt = nc.system_prompt
+        if explicit_system_prompt:
+            system_sections.append(str(explicit_system_prompt))
+
+        system_prompt = "\n\n".join(system_sections)
+
+        # prompt_ref extends the base (goal or explicit)
         if prompt_ref:
             inner_config = manifest_config.get("config", manifest_config)
-            system_prompt = inner_config.get(f"{node_name}_prompt")
+            ref_prompt = inner_config.get(f"{node_name}_prompt")
+            if ref_prompt:
+                system_prompt = f"{system_prompt}\n\n{ref_prompt}" if system_prompt else ref_prompt
+
         if system_prompt:
             messages = [SystemMessage(content=system_prompt), *messages]
 
@@ -123,7 +175,9 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
                 model=model_name,
             )
 
-        bind_kwargs = {"tool_choice": tool_choice} if tool_choice is not None else {}
+        bind_kwargs: dict[str, str] = {}
+        if isinstance(tool_choice, str) and tool_choice:
+            bind_kwargs["tool_choice"] = tool_choice
         llm_with_tools = llm.bind_tools(selected_tools, **bind_kwargs)
         tool_map = {tool.name: tool for tool in selected_tools}
         response = await llm_with_tools.ainvoke(messages)
@@ -167,7 +221,10 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
             response = await llm_with_tools.ainvoke(messages)
             messages.append(response)
 
-        return {output_key: getattr(response, "content", response), "messages": messages}
+        return {
+            str(output_key): getattr(response, "content", response),
+            "messages": messages,
+        }
 
     return agent_executor
 
