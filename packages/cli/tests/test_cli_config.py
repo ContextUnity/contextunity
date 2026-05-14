@@ -31,8 +31,6 @@ class TestCliConfig:
         assert config.cli.default_target == "local"
         assert config.shield.enabled is False
         assert config.shield.url == ""
-        assert config.zero.enabled is False
-        assert config.zero.url == ""
 
     def test_cli_section_override(self) -> None:
         """CliConfig accepts nested cli: section."""
@@ -43,9 +41,7 @@ class TestCliConfig:
         """CliConfig inherits platform fields from ServiceConfig."""
         config = CliConfig(local_mode=True)
         assert config.local_mode is True
-        # ServiceConfig-level endpoint defaults are preserved.
         assert config.shield_url == "localhost:50054"
-        assert config.zero_url == "localhost:50053"
 
     def test_extra_fields_ignored(self) -> None:
         """CliConfig ignores unknown service sections (brain:, router:, etc.)."""
@@ -116,12 +112,11 @@ class TestCliConfigFromYaml:
         config = get_cli_config()
         assert config.cli.default_target == "local"
         assert config.shield.enabled is False
-        assert config.zero.enabled is False
 
         reset_cli_config()
 
     def test_external_service_sections(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """CliConfig reads shield/zero external service flags from YAML."""
+        """CliConfig reads shield external service flags from YAML."""
         config_file = tmp_path / "contextunity.yml"
         config_file.write_text(
             textwrap.dedent(
@@ -129,9 +124,6 @@ class TestCliConfigFromYaml:
                 shield:
                   enabled: true
                   url: shield.remote:50054
-                zero:
-                  enabled: true
-                  url: zero.remote:50053
                 """
             )
         )
@@ -142,14 +134,12 @@ class TestCliConfigFromYaml:
         config = get_cli_config()
         assert config.shield.enabled is True
         assert config.shield.url == "shield.remote:50054"
-        assert config.zero.enabled is True
-        assert config.zero.url == "zero.remote:50053"
 
         reset_cli_config()
 
 
 class TestExternalServiceSection:
-    """Strict shield/zero integration rules."""
+    """Strict shield integration rules."""
 
     def test_url_without_explicit_enabled_stays_off(self) -> None:
         """Omitting enabled defaults to false; URL alone does not enable wiring."""

@@ -80,6 +80,7 @@ def trace_detail(request, trace_id):
         prov_list = trace.get("provenance") or []
         trace["shield_enabled"] = bool(sf.get("shield_enabled", False))
         trace["shield_mode"] = sf.get("shield_mode", "passthrough")
+
         # PII masking: security_flags is authoritative, provenance fallback
         def _prov_pii(p: str) -> bool:
             return isinstance(p, str) and (

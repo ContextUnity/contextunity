@@ -23,7 +23,7 @@ Production environments focus on Zero-Trust, high availability, and horizontal s
 
 ## 2. Horizontal Scaling
 
-Every Python service (`contextunity.router`, `contextunity.brain`, `contextunity.worker`, `cu.zero`) is designed to be **stateless**.
+Every Python service (`contextunity.router`, `contextunity.brain`, `contextunity.worker`) is designed to be **stateless**.
 
 ### The Flow of Scaling
 1. **Spin Up**: A new container of `contextunity.brain` starts up.

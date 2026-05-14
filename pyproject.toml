@@ -18,7 +18,6 @@ members = [
   "services/router",
   "services/worker",
   "services/shield",
-  "services/zero",
   "services/view",
   "services/workshop",
 ]
@@ -29,7 +28,6 @@ contextunity-brain = { workspace = true }
 contextunity-router = { workspace = true }
 contextunity-worker = { workspace = true }
 contextunity-shield = { workspace = true }
-contextunity-zero = { workspace = true }
 contextunity-view = { workspace = true }
 contextunity-workshop = { workspace = true }
 
@@ -40,7 +38,6 @@ dev = [
   "contextunity-router",
   "contextunity-worker",
   "contextunity-shield",
-  "contextunity-zero",
   "contextunity-view",
   "contextunity-workshop",
   "pytest>=8.0",

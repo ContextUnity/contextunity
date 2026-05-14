@@ -17,6 +17,7 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import GraphBuilderError
 from langgraph.graph import END, START, StateGraph
 
+from contextunity.router.cortex.compiler.node_config import NodeConfig
 from contextunity.router.cortex.compiler.node_factory import add_compiled_node
 from contextunity.router.cortex.compiler.state import create_condition
 from contextunity.router.cortex.compiler.topology import (
@@ -26,7 +27,6 @@ from contextunity.router.cortex.compiler.topology import (
 from contextunity.router.cortex.compiler.types import (
     CompilerEdgeSpec,
     CompilerNodeSpec,
-    NodeConfig,
     ProjectManifest,
     TemplateBuildOverrides,
 )

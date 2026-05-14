@@ -28,7 +28,6 @@ jobs:
       contextrouter: ${{ steps.filter.outputs.contextrouter }}
       contextworker: ${{ steps.filter.outputs.contextworker }}
       contextshield: ${{ steps.filter.outputs.contextshield }}
-      contextzero: ${{ steps.filter.outputs.contextzero }}
       contextview: ${{ steps.filter.outputs.contextview }}
       contextworkshop: ${{ steps.filter.outputs.contextworkshop }}
       any_service: ${{ steps.aggregate.outputs.any_service }}
@@ -57,9 +56,6 @@ jobs:
             contextshield:
               - 'services/shield/**'
               - 'packages/core/**'
-            contextzero:
-              - 'services/zero/**'
-              - 'packages/core/**'
             contextview:
               - 'services/view/**'
               - 'packages/core/**'
@@ -77,7 +73,6 @@ jobs:
                 "${{ steps.filter.outputs.contextrouter }}" == "true" || \
                 "${{ steps.filter.outputs.contextworker }}" == "true" || \
                 "${{ steps.filter.outputs.contextshield }}" == "true" || \
-                "${{ steps.filter.outputs.contextzero }}" == "true" || \
                 "${{ steps.filter.outputs.contextview }}" == "true" || \
                 "${{ steps.filter.outputs.contextworkshop }}" == "true" ]]; then
             echo "any_service=true" >> "$GITHUB_OUTPUT"
@@ -189,17 +184,6 @@ jobs:
       - run: uv build --package contextunity-shield
       - run: uv run pytest services/shield/tests/ -v --tb=short
 
-  build-contextzero:
-    name: build (contextzero)
-    needs: [changes, lint]
-    if: needs.changes.outputs.contextzero == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-env
-      - run: uv build --package contextunity-zero
-      - run: uv run pytest services/zero/tests/ -v --tb=short
-
   build-contextview:
     name: build (contextview)
     needs: [changes, lint]
@@ -250,7 +234,6 @@ jobs:
       - build-contextrouter
       - build-contextworker
       - build-contextshield
-      - build-contextzero
       - build-contextview
       - build-contextworkshop
     if: >-

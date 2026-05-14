@@ -51,7 +51,7 @@
   tags: [sync]
 
 # Remove workspace source entries for packages NOT deployed locally
-# (contextzero, contextshield are gRPC services, not local packages)
+# (contextshield is a gRPC service, not a local package)
 - name: "{{ svc }} - Remove workspace source entries"
   lineinfile:
     path: "{{ svc_install_dir }}/pyproject.toml"
@@ -65,7 +65,7 @@
 - name: "{{ svc }} - Remove workspace-only dependency lines"
   lineinfile:
     path: "{{ svc_install_dir }}/pyproject.toml"
-    regexp: '^\s*"?contextunity-(zero|shield)"?[^"]*",?\s*$'
+    regexp: '^\s*"?contextunity-(shield)"?[^"]*",?\s*$'
     state: absent
   tags: [sync]
 

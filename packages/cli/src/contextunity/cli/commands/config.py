@@ -77,7 +77,7 @@ def config_init(
             pass
         return 0
 
-    # Skeleton: CLI + runnable services first; optional wiring (shield/zero/redis) last.
+    # Skeleton: CLI + runnable services first; optional wiring (shield/redis) last.
     unified_config = {
         "cli": {
             "default_target": "local",
@@ -104,10 +104,6 @@ def config_init(
             "enabled": False,
             "url": "localhost:50054",
         },
-        "zero": {
-            "enabled": False,
-            "url": "localhost:50053",
-        },
         "redis": {
             "enabled": False,
         },
@@ -128,9 +124,9 @@ def config_init(
         with open(config_file, "w", encoding="utf-8") as f:
             f.write("# ContextUnity Platform Configuration\n")
             f.write("# Each section maps to a service. Per-service files (brain.yml, etc.) override these.\n\n")
-            f.write("# Optional wiring (shield, zero, redis) — kept at the bottom of this file.\n")
+            f.write("# Optional wiring (shield, redis) — kept at the bottom of this file.\n")
             f.write("# Strict rule: integrations are OFF unless enabled: true.\n")
-            f.write("# If enabled: true for shield/zero, url must be non-empty (host:port).\n")
+            f.write("# If enabled: true for shield, url must be non-empty (host:port).\n")
             f.write("# A url alone never enables wiring; omit extra keys — unknown keys are rejected.\n\n")
             yaml_text = yaml.dump(unified_config, default_flow_style=False, sort_keys=False)
             yaml_text = yaml_text.replace(
@@ -203,7 +199,6 @@ def config_show(
         import json as json_lib
 
         shield_url = _display_value("url", cli_config.shield.url, show_secrets=show_secrets)
-        zero_url = _display_value("url", cli_config.zero.url, show_secrets=show_secrets)
         console.print(
             json_lib.dumps(
                 {
@@ -214,10 +209,6 @@ def config_show(
                     "shield": {
                         "enabled": cli_config.shield.enabled,
                         "url": shield_url or "",
-                    },
-                    "zero": {
-                        "enabled": cli_config.zero.enabled,
-                        "url": zero_url or "",
                     },
                     "external_services": [
                         {
@@ -242,9 +233,7 @@ def config_show(
             f"Found Configs: [cyan]{', '.join(found_files) if found_files else 'None'}[/cyan]\n"
             f"Redis: [cyan]{'enabled' if cli_config.redis.enabled else 'disabled'}[/cyan]\n"
             f"Shield (external): [cyan]{'enabled' if cli_config.shield.enabled else 'disabled'}[/cyan], "
-            f"url=[green]{_display_value('url', cli_config.shield.url, show_secrets=show_secrets) or '(empty)'}[/green]\n"
-            f"Zero (external): [cyan]{'enabled' if cli_config.zero.enabled else 'disabled'}[/cyan], "
-            f"url=[green]{_display_value('url', cli_config.zero.url, show_secrets=show_secrets) or '(empty)'}[/green]\n",
+            f"url=[green]{_display_value('url', cli_config.shield.url, show_secrets=show_secrets) or '(empty)'}[/green]\n",
             title="ContextUnity Config",
         )
     )

@@ -157,13 +157,12 @@ def setup_cli_logging() -> None:
     setup_logging(json_format=False, redact_secrets=True)
 
     class CLIColoredFormatter(ContextUnitFormatter):
-        _SVC_NAMES = ("router", "brain", "worker", "shield", "zero", "view")
+        _SVC_NAMES = ("router", "brain", "worker", "shield", "view")
         COLORS = {
             "router": "\033[94m",  # blue
             "brain": "\033[95m",  # magenta
             "worker": "\033[92m",  # green
             "shield": "\033[91m",  # red
-            "zero": "\033[96m",  # cyan
             "view": "\033[93m",  # yellow
         }
         RESET = "\033[0m"

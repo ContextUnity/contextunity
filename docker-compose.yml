@@ -120,22 +120,6 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  zero:
-    build:
-      context: .
-      dockerfile: services/zero/Dockerfile
-    container_name: cu-zero
-    environment:
-      ZERO_PORT: ${ZERO_PORT:-50053}
-      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-    ports:
-      - "${ZERO_PORT:-50053}:50053"
-    depends_on:
-      redis:
-        condition: service_healthy
-    restart: unless-stopped
-
   view:
     build:
       context: .
