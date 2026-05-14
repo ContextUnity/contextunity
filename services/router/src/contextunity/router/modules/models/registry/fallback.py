@@ -6,6 +6,7 @@ import asyncio
 from typing import TYPE_CHECKING, AsyncIterator
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.manifest.router import RetryPolicy
 
 try:
     # Python 3.10+ has builtin anext, no need to import from asyncio
@@ -135,20 +136,19 @@ class FallbackModel(BaseLLM):
         self,
         request: ModelRequest,
         *,
-        token: object = None,
+        retry_policy: RetryPolicy | None = None,
         **kwargs: object,
     ) -> ModelResponse:
         """Delegate to inner models without emitting wrapper-level brain events."""
+        _ = retry_policy, kwargs
         return await self._generate(request)
 
     async def stream(
         self,
         request: ModelRequest,
-        *,
-        token: object = None,
     ) -> AsyncIterator[ModelStreamEvent]:
-        """Delegate to inner models without emitting wrapper-level brain events."""
-        async for event in self._stream(request):
+        """Apply usage enrichment, then inner fallback stream (token via context var)."""
+        async for event in super().stream(request):
             yield event
 
     async def _generate(
@@ -254,7 +254,7 @@ class FallbackModel(BaseLLM):
             provider_info=None,
         )
 
-    async def _stream(  # type: ignore[override]
+    async def _stream(
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:

@@ -71,7 +71,7 @@ def _get_shield_db():
 @app.command("project-create")
 def project_create(
     project_id: str,
-    services: str = typer.Option(None, help="Comma-separated list of services (brain,router,zero...)"),
+    services: str = typer.Option(None, help="Comma-separated list of services (brain,router,worker,shield...)"),
     hmac_secret: str = typer.Option(None, help="Exact HMAC secret to use"),
 ):
     """Create project and generate PKI keys"""
@@ -81,9 +81,8 @@ def project_create(
 
     SERVICE_PERMISSIONS_MAP = {
         "brain": ["brain:read", "brain:write", "trace:read", "trace:write", "memory:read", "memory:write"],
-        "router": ["router:execute", "tools:register"],
+        "router": ["router:execute", "tools:register", "privacy:*"],
         "worker": ["worker:execute", "worker:schedule"],
-        "zero": ["zero:*"],
         "shield": ["shield:secrets:read", "shield:secrets:write"],
     }
 
@@ -292,7 +291,6 @@ def create_view(hmac_secret: str = typer.Option(None, help="Exact HMAC secret to
         "memory:read",
         "admin:read",
         "admin:write",
-        "zero:*",
         "worker:*",
     ]
 

@@ -21,8 +21,6 @@
 #   ├── worker.key      # Worker server private key
 #   ├── view.crt        # View server certificate
 #   ├── view.key        # View server private key
-#   ├── zero.crt        # Zero server certificate
-#   ├── zero.key        # Zero server private key
 #   └── client.crt/key  # Generic client cert for projects (NSZU, etc.)
 #
 # After running, encrypt ca.key:
@@ -53,7 +51,7 @@ echo "   ✅ CA certificate generated"
 
 # ── 2. Generate service certificates ──────────────────────────────
 
-SERVICES=("brain" "router" "shield" "worker" "view" "zero" "workshop" "nszu" "client")
+SERVICES=("brain" "router" "shield" "worker" "view" "workshop" "nszu" "client")
 
 # Map services to their host IPs for SAN
 declare -A SERVICE_IPS=(
@@ -62,7 +60,6 @@ declare -A SERVICE_IPS=(
     [shield]="192.168.77.122"
     [worker]="192.168.77.125"
     [view]="192.168.77.126"
-    [zero]="192.168.77.127"
     [workshop]="192.168.77.127"
     [nszu]="192.168.77.128"
     [client]=""

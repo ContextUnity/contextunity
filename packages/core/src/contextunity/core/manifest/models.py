@@ -55,11 +55,10 @@ class ServicesSection(BaseModel):
     worker: ServiceEnablement | None = None
     commerce: ServiceEnablement | None = None
     shield: ServiceEnablement | None = None
-    zero: ServiceEnablement | None = None
 
 
 # -----------------------------------------------------------------------------
-# Brain, Shield, Zero, Observability
+# Brain, Shield, Observability
 # -----------------------------------------------------------------------------
 
 
@@ -86,12 +85,6 @@ class ShieldSection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     secret_resolution: bool | None = None
     compliance_mode: Literal["standard", "strict"] | None = None
-
-
-class ZeroSection(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    pii_pipeline: bool | None = None
-    anonymization_ref: str | None = None
 
 
 class ObservabilitySection(BaseModel):
@@ -265,7 +258,6 @@ class ContextUnityProject(BaseModel):
     router: RouterSection | None = None
     brain: BrainSection | None = None
     shield: ShieldSection | None = None
-    zero: ZeroSection | None = None
     worker: WorkerSection | None = None
     commerce: CommerceSection | None = None
     observability: ObservabilitySection | None = None

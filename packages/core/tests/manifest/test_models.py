@@ -20,7 +20,6 @@ def minimal_nszu_payload() -> dict:
             "worker": {"enabled": False},
             "commerce": {"enabled": False},
             "shield": {"enabled": True},
-            "zero": {"enabled": True},
         },
         "router": {
             "default_graph": "main",
@@ -44,7 +43,6 @@ def minimal_nszu_payload() -> dict:
             "knowledge_domains": ["medical_reports"],
         },
         "shield": {"secret_resolution": True, "compliance_mode": "strict"},
-        "zero": {"pii_pipeline": True},
         "integration": {
             "registration": {"mode": "generated_bundle", "output": "build/router-registration.json"},
             "env": {"output": "build/.env.example"},

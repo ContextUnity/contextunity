@@ -4,7 +4,7 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.config import ServiceConfig, get_env, set_env_default
 from pydantic import Field
 
-from .models import LLMConfig, ModelsConfig, RouterSection
+from .models import LLMConfig, ModelsConfig, PrivacyConfig, RouterSection
 from .providers import (
     AnthropicConfig,
     GoogleCSEConfig,
@@ -38,6 +38,7 @@ class RouterConfig(ServiceConfig):
     models: ModelsConfig = Field(default_factory=ModelsConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
     router: RouterSection = Field(default_factory=RouterSection)
+    privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
 
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
     security: SecurityConfig = Field(default_factory=SecurityConfig)
@@ -79,9 +80,6 @@ def _resolve_service_endpoints(config: RouterConfig) -> RouterConfig:
     worker_endpoint = resolve_service_endpoint(
         "worker", configured_host=config.worker_url, default_host="localhost:50052"
     )
-    zero_endpoint = resolve_service_endpoint(
-        "zero", configured_host=config.zero_url, default_host="localhost:50053"
-    )
     shield_endpoint = resolve_service_endpoint(
         "shield", configured_host=config.shield_url, default_host="localhost:50054"
     )
@@ -90,14 +88,12 @@ def _resolve_service_endpoints(config: RouterConfig) -> RouterConfig:
 
     data["brain_url"] = brain_endpoint
     data["worker_url"] = worker_endpoint
-    data["zero_url"] = zero_endpoint
     data["shield_url"] = shield_endpoint
 
     logger.info(
-        "Service endpoints resolved: brain=%s, worker=%s, zero=%s, shield=%s",
+        "Service endpoints resolved: brain=%s, worker=%s, shield=%s",
         brain_endpoint or "(none)",
         worker_endpoint or "(none)",
-        zero_endpoint or "(disabled)",
         shield_endpoint or "(disabled)",
     )
     return RouterConfig.model_validate(data)
@@ -118,6 +114,7 @@ def load_config(config_path: str | None = None) -> RouterConfig:
         "DEBUG_GRAPH_MESSAGES": "debug_graph_messages",
         "DEBUG_TOOLS_MESSAGES": "debug_tools_messages",
         "CU_ROUTER_DEBUG": "debug",
+        "CU_ROUTER_PII_ENCRYPTION_TTL_SEC": "privacy.pii_encryption_ttl_seconds",
         # Model configuration
         "CU_ROUTER_DEFAULT_LLM": "models.default_llm",
         "CU_ROUTER_ALLOW_GLOBAL_FALLBACK": "models.allow_global_fallback",

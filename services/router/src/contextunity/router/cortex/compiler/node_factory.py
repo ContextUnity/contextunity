@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
 
+from .node_config import NodeConfig
 from .node_executors.agent import make_agent_node
 from .node_executors.llm import make_llm_node
 from .node_executors.platform import make_platform_node
 from .topology import normalize_tool_ref, parse_binding
-from .types import CompilerNodeSpec, NodeConfig, ProjectManifest
+from .types import CompilerNodeSpec, ProjectManifest
 
 logger = get_contextunit_logger(__name__)
 

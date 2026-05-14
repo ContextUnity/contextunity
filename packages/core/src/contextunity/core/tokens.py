@@ -380,7 +380,6 @@ _BRAIN_PERMISSION_MAP: dict[str, tuple[str, ...]] = {
         Permissions.WORKER_EXECUTE,
         Permissions.ROUTER_EXECUTE,
     ),
-    "zero": (Permissions.TRACE_WRITE,),
 }
 
 
@@ -392,7 +391,7 @@ def get_brain_service_token(caller: str) -> ContextToken:
 
     Args:
         caller: Service name (``"router"``, ``"worker"``, ``"view"``,
-                ``"commerce"``, ``"zero"``).
+                ``"commerce"``).
 
     Example::
 

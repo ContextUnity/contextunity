@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build wheel and sdist for one or all workspace services.
 # Usage: ./build-wheel.sh [service_name]
-#   service_name: core, brain, router, worker, shield, zero (default: all)
+#   service_name: core, brain, router, worker, shield (default: all)
 
 set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,7 +20,7 @@ if [ -n "$SERVICE" ]; then
   uv build
   echo "Done: dist/ in $(pwd)"
 else
-  for dir in packages/core services/brain services/router services/worker services/shield services/zero; do
+  for dir in packages/core services/brain services/router services/worker services/shield; do
     if [ -f "$dir/pyproject.toml" ]; then
       echo "Building $dir..."
       (cd "$dir" && uv build) || true

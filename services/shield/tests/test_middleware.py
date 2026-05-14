@@ -13,7 +13,6 @@ class TestMiddlewareConfig:
     def test_defaults(self):
         config = MiddlewareConfig()
         assert config.shield_enabled is True
-        assert config.zero_enabled is True
         assert config.pii_detection is True
         assert config.rag_validation is True
         assert config.fail_open is False

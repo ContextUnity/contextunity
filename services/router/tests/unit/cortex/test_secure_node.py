@@ -41,9 +41,9 @@ def root_token():
             "brain:search",
             "tool:medical_sql",
             "tool:medical_sql:execute",
-            "zero:anonymize",
-            "zero:deanonymize",
-            "zero:check_pii",
+            "privacy:anonymize",
+            "privacy:deanonymize",
+            "privacy:check_pii",
         ],
         ttl_s=3600,
         allowed_tenants=["default"],
@@ -144,6 +144,7 @@ async def test_pass_through_preserves_full_token(_set_token, root_token):
     secure = make_secure_node(
         "infra_node",
         _sync_node,
+        {"pii_masking": False},
         requires_llm=False,
         pass_through_token=True,
     )
@@ -162,7 +163,7 @@ async def test_pass_through_preserves_full_token(_set_token, root_token):
 
 @pytest.mark.asyncio
 async def test_pii_masking_adds_zero_scopes(_set_token):
-    """Node with pii_masking=True gets zero:anonymize, zero:deanonymize, zero:check_pii."""
+    """Node with pii_masking=True gets privacy:anonymize, privacy:deanonymize, privacy:check_pii."""
     from unittest.mock import patch
 
     secure = make_secure_node(
@@ -172,33 +173,33 @@ async def test_pii_masking_adds_zero_scopes(_set_token):
         requires_llm=False,
     )
 
-    # Mock PII tools — we only need to verify token scopes, not run real pipeline
+    # Mock PII session — we only need to verify token scopes, not run real pipeline
     with (
         patch("contextunity.router.cortex.secure_node.dispatch_custom_event"),
-        patch("contextunity.router.modules.tools.ensure_privacy_tools"),
-        patch("contextunity.router.modules.tools.get_tool", return_value=None),
+        patch("contextunity.router.cortex.utils.pii.PiiSession._create_anonymizer"),
     ):
         result = await secure({"state": "init"}, {})
 
     captured: ContextToken = result["__captured_token__"]
-    assert captured.has_permission("zero:anonymize")
-    assert captured.has_permission("zero:deanonymize")
-    assert captured.has_permission("zero:check_pii")
+    assert captured.has_permission("privacy:anonymize")
+    assert captured.has_permission("privacy:deanonymize")
+    assert captured.has_permission("privacy:check_pii")
 
 
 @pytest.mark.asyncio
-async def test_no_pii_no_zero_scopes(_set_token):
-    """Node without pii_masking does NOT get zero:* scopes."""
+async def test_no_pii_no_privacy_scopes(_set_token):
+    """Node with explicit pii_masking=False does NOT get privacy:* scopes."""
     secure = make_secure_node(
         "clean_node",
         _sync_node,
+        {"pii_masking": False},
         requires_llm=False,
     )
 
     result = await secure({"state": "init"}, {})
 
     captured: ContextToken = result["__captured_token__"]
-    assert not captured.has_permission("zero:anonymize")
+    assert not captured.has_permission("privacy:anonymize")
 
 
 # ── 6. Provenance Recording ──────────────────────────────────────────────
@@ -401,10 +402,10 @@ async def test_default_pass_through_false_does_attenuation(_set_token, root_toke
 
 
 @pytest.mark.asyncio
-async def test_provenance_zero_pii_applied_when_enabled(_set_token):
-    """zero:pii_applied provenance recorded when zero service enabled + pii scopes requested.
+async def test_provenance_privacy_pii_applied(_set_token):
+    """privacy:pii_applied provenance recorded when PII masking is active.
 
-    Kills mutant: _zero_on flag inversion.
+    PII masking is always-on by default in Router privacy.
     """
     from unittest.mock import patch
 
@@ -417,50 +418,39 @@ async def test_provenance_zero_pii_applied_when_enabled(_set_token):
 
     state = {
         "state": "init",
-        "metadata": {"project_config": {"services": {"zero": {"enabled": True}}}},
+        "metadata": {"project_config": {}},
     }
 
     with (
         patch("contextunity.router.cortex.secure_node.dispatch_custom_event"),
-        patch("contextunity.router.modules.tools.ensure_privacy_tools"),
-        patch("contextunity.router.modules.tools.get_tool", return_value=None),
+        patch("contextunity.router.cortex.utils.pii.PiiSession._create_anonymizer"),
     ):
         await secure(state, {})
 
     history = get_accumulated_provenance()
-    assert "zero:pii_applied" in history, (
-        "PII provenance must be recorded when zero service is enabled"
+    assert "privacy:pii_applied" in history, (
+        "PII provenance must always be recorded when pii_masking=True"
     )
 
 
 @pytest.mark.asyncio
-async def test_provenance_no_zero_when_disabled(_set_token):
-    """zero:pii_applied NOT recorded when zero service is disabled.
-
-    Kills mutant: _zero_on flag check removal/inversion.
-    """
-    from unittest.mock import patch
-
+async def test_provenance_no_pii_when_explicitly_disabled(_set_token):
+    """privacy:pii_applied NOT recorded when pii_masking explicitly False."""
     secure = make_secure_node(
         "no_pii_prov",
         _sync_node,
-        {"pii_masking": True},
+        {"pii_masking": False},
         requires_llm=False,
     )
 
     state = {
         "state": "init",
-        "metadata": {"project_config": {"services": {"zero": {"enabled": False}}}},
+        "metadata": {"project_config": {}},
     }
 
-    with (
-        patch("contextunity.router.cortex.secure_node.dispatch_custom_event"),
-        patch("contextunity.router.modules.tools.ensure_privacy_tools"),
-        patch("contextunity.router.modules.tools.get_tool", return_value=None),
-    ):
-        await secure(state, {})
+    await secure(state, {})
 
     history = get_accumulated_provenance()
-    assert "zero:pii_applied" not in history, (
-        "PII provenance must NOT appear when zero service is disabled"
+    assert "privacy:pii_applied" not in history, (
+        "PII provenance must NOT appear when pii_masking is explicitly disabled"
     )

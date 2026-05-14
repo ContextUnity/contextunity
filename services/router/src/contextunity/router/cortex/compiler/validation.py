@@ -29,7 +29,7 @@ RESERVED_NODE_NAMES: frozenset[str] = frozenset(
         "root",
         "shield",
         "brain",
-        "zero",
+        "privacy",
         "worker",
         "router",
         "dispatcher",
@@ -54,7 +54,6 @@ _NODE_NAME_RE = re.compile(r"^[_a-z][a-z0-9_]{0,63}$")
 _SERVICE_PREFIX_MAP: dict[str, str] = {
     "brain_": "brain",
     "shield_": "shield",
-    "zero_": "zero",
     "worker_": "worker",
 }
 

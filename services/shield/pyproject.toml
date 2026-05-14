@@ -9,7 +9,6 @@ description = "AI Firewall for ContextUnity — request signing, policy enforcem
 requires-python = "==3.13.*"
 dependencies = [
     "contextunity-core>=0.7.0",
-    "contextunity-zero>=0.2.2",
     "cryptography>=42.0",
     "grpcio>=1.60.0",
     "protobuf>=4.25.0",
@@ -44,7 +43,6 @@ packages = ["src/contextunity"]
 
 [tool.uv.sources]
 contextunity-core = { workspace = true }
-contextunity-zero = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -7,7 +7,7 @@
       prompt: "Enter Tenant/Project ID (e.g. nszu, myproject)"
       private: no
     - name: granted_services
-      prompt: "Enter comma-separated services (e.g. brain,router,zero,commerce,medical)"
+      prompt: "Enter comma-separated services (e.g. brain,router,commerce,medical)"
       private: no
       default: "brain,router"
     - name: hmac_secret

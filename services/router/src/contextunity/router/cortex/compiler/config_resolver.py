@@ -3,71 +3,90 @@
 Implements 3-level config hierarchy:
     Per-node config → Graph-wide config → Router defaults
 
-Each node executor receives a fully-resolved config dict, eliminating
-the need for verbose per-node definitions in manifests.
+Two layers with different rules:
+
+- **Per-node** ``node_spec["config"]`` — validated as :class:`NodeConfig`
+  (``extra="forbid"``); unknown keys are author errors.
+- **Graph-wide** manifest ``config`` — free-form blob that intentionally mixes
+  graph-only keys (``{node}_prompt``, ``visualizer_*``, tool-binding maps, …)
+  with node-default knobs. Only the subset matching :class:`NodeConfig` fields
+  is merged into each node; the rest is consumed elsewhere (executors read
+  it from :class:`~contextunity.router.cortex.compiler.types.ProjectManifest`).
 """
 
 from __future__ import annotations
 
 import logging
-from typing import TypeGuard
 
+from contextunity.router.cortex.compiler.node_config import (
+    NODE_CONFIG_FIELD_NAMES,
+    NodeConfig,
+    merge_node_config_dicts,
+)
 from contextunity.router.cortex.compiler.types import (
     CompilerNodeSpec,
-    NodeConfig,
     ProjectManifest,
 )
 
 logger = logging.getLogger(__name__)
 
 
-def _is_node_config(val: object) -> TypeGuard[NodeConfig]:
-    return isinstance(val, dict)
+def _graph_wide_node_defaults(graph_config: ProjectManifest) -> dict[str, object] | None:
+    """Return graph-wide *node defaults* (subset of :class:`NodeConfig` fields).
 
+    Accepts either:
 
-def _merge_layer(base: NodeConfig, layer: NodeConfig) -> None:
-    """Merge a config layer into *base*, deep-merging ``tool_config``."""
-    tool_cfg = layer.get("tool_config")
-    base_tool_cfg = base.get("tool_config")
+    - A full :class:`ProjectManifest` (``nodes`` / ``edges`` present): the
+      relevant blob is ``graph_config["config"]``.
+    - A flat dict (tests / callers that already unwrapped graph defaults): the
+      dict itself is the blob.
 
-    # Shallow-merge all keys first
-    base.update(layer)
+    Graph-only keys in the blob (prompts, visualizer, …) are intentionally
+    ignored here — they're consumed by executors via ``ProjectManifest``.
+    """
+    if not isinstance(graph_config, dict):
+        return None
+    if graph_config.get("nodes") is not None or graph_config.get("edges") is not None:
+        blob = graph_config.get("config")
+        if not isinstance(blob, dict):
+            return None
+    else:
+        blob = graph_config
 
-    # Deep-merge tool_config if both layers had it
-    if isinstance(tool_cfg, dict) and isinstance(base_tool_cfg, dict):
-        base["tool_config"] = {**base_tool_cfg, **tool_cfg}
+    return {str(k): v for k, v in blob.items() if str(k) in NODE_CONFIG_FIELD_NAMES} or None
 
 
 def resolve_node_config(
     node_spec: CompilerNodeSpec,
     graph_config: ProjectManifest,
     router_defaults: NodeConfig,
-) -> NodeConfig:
+) -> dict[str, object]:
     """Merge config from 3 levels: per-node → graph-wide → Router defaults.
 
     Priority (highest first):
-        1. node_spec["config"] — per-node settings
-        2. graph_config["config"] — graph-wide defaults
-        3. router_defaults — Router-level defaults from RouterConfig
+        1. ``node_spec["config"]`` — per-node settings (strict :class:`NodeConfig`).
+        2. Graph-wide defaults — see :func:`_graph_wide_node_defaults`.
+        3. ``router_defaults`` — Router-level defaults from :class:`RouterSection`.
 
-    ``tool_config`` dicts are deep-merged across layers so that
-    graph-wide tool defaults survive per-node overrides.
-
-    Returns:
-        Merged config dict. Per-node keys take absolute priority.
+    ``tool_config`` and ``provider_config`` dicts are deep-merged across layers.
     """
-    base: NodeConfig = {**router_defaults}
+    merged: dict[str, object] = dict(router_defaults.as_manifest_dict())
 
-    # Layer 2: graph-wide config overrides router defaults.
-    if _is_node_config(graph_config):
-        _merge_layer(base, graph_config)
+    graph_layer = _graph_wide_node_defaults(graph_config)
+    if graph_layer:
+        merged = merge_node_config_dicts(
+            merged,
+            NodeConfig.from_mapping(graph_layer).as_manifest_dict(),
+        )
 
-    # Layer 1: per-node config overrides everything
     node_level = node_spec.get("config")
-    if _is_node_config(node_level):
-        _merge_layer(base, node_level)
+    if isinstance(node_level, dict) and node_level:
+        merged = merge_node_config_dicts(
+            merged,
+            NodeConfig.from_mapping(node_level).as_manifest_dict(),
+        )
 
-    return base
+    return NodeConfig.model_validate(merged).as_manifest_dict()
 
 
 def resolve_model(
@@ -78,26 +97,23 @@ def resolve_model(
     """Resolve model with fallback chain.
 
     Priority:
-        1. node_spec["model"]
-        2. graph_config["config"]["default_model"]
-        3. router_defaults["default_model"]
-        4. "" (empty — caller decides how to handle)
+        1. ``node_spec["model"]``
+        2. ``graph_config["default_model"]`` (top-level manifest field)
+        3. ``router_defaults.default_model``
+        4. ``""`` when nothing is configured
     """
-    # 1. Node-level model
     model = node_spec.get("model")
     if model:
         return model
 
-    # 2. Graph-wide default_model
     graph_level = graph_config or {}
     model = graph_level.get("default_model")
     if model:
         return model
 
-    # 3. Router default
-    model = router_defaults.get("default_model")
-    if model:
-        return model
+    dm = router_defaults.default_model
+    if dm:
+        return dm
 
     return ""
 
@@ -110,10 +126,10 @@ def resolve_model_secret_ref(
     """Resolve model secret reference with fallback chain.
 
     Priority:
-        1. node_spec["model_secret_ref"]
-        2. graph_config["config"]["default_model_secret_ref"]
-        3. router_defaults["default_model_secret_ref"]
-        4. None
+        1. ``node_spec["model_secret_ref"]``
+        2. ``graph_config["default_model_secret_ref"]``
+        3. ``router_defaults.default_model_secret_ref``
+        4. ``None``
     """
     ref = node_spec.get("model_secret_ref")
     if ref:
@@ -124,33 +140,28 @@ def resolve_model_secret_ref(
     if ref:
         return ref
 
-    ref = router_defaults.get("default_model_secret_ref")
-    if ref:
-        return ref
+    dsr = router_defaults.default_model_secret_ref
+    if dsr:
+        return dsr
 
     return None
 
 
 def get_router_defaults() -> NodeConfig:
-    """Extract Router-level defaults from RouterSection.
-
-    Returns a flat dict of default config values that serve as the
-    lowest-priority fallback in the 3-level hierarchy.
-    """
-    defaults: NodeConfig = {}
+    """Extract Router-level defaults from :class:`RouterSection`."""
+    raw: dict[str, object] = {}
     try:
         from contextunity.router.core.config.models import RouterSection
 
         config = RouterSection()
-        # Extract known default fields if they exist on the config
         for attr in ("default_model", "default_model_secret_ref"):
             val = getattr(config, attr, None)
             if val:
-                defaults[attr] = val
+                raw[attr] = val
     except (ImportError, AttributeError):
         logger.debug("RouterSection not available — using empty defaults")
 
-    return defaults
+    return NodeConfig.model_validate(raw)
 
 
 __all__ = [

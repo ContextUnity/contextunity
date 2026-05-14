@@ -39,11 +39,13 @@ class Permissions:
     SHIELD_POLICY_WRITE = "shield:policy:write"
     SHIELD_SECRETS_READ = "shield:secrets:read"
     SHIELD_SECRETS_WRITE = "shield:secrets:write"
-    ZERO_ALL = "zero:*"  # Wildcard — access to all Zero operations
-    ZERO_ANONYMIZE = "zero:anonymize"
-    ZERO_DEANONYMIZE = "zero:deanonymize"
-    ZERO_CHECK_PII = "zero:check_pii"
-    ZERO_AUDIT = "zero:audit"
+    # Privacy is in-Router. ``secure_node`` attenuates request tokens down to
+    # these scopes when manifest nodes enable PII masking.
+    PRIVACY_ALL = "privacy:*"
+    PRIVACY_ANONYMIZE = "privacy:anonymize"
+    PRIVACY_DEANONYMIZE = "privacy:deanonymize"
+    PRIVACY_CHECK_PII = "privacy:check_pii"
+    PRIVACY_AUDIT = "privacy:audit"
     WORKER_SCHEDULE = "worker:schedule"
     WORKER_EXECUTE = "worker:execute"
     WORKER_READ = "worker:read"

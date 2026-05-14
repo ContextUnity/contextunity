@@ -57,14 +57,12 @@ class LocalSupervisor:
 
         cli_config = get_cli_config()
         shield_url = cli_config.shield.url.strip() if cli_config.shield.enabled else ""
-        zero_url = cli_config.zero.url.strip() if cli_config.zero.enabled else ""
         return {
             "CU_LOCAL_MODE": "1",
             "PYTHONUNBUFFERED": "1",
             "REDIS_ENABLED": "1" if cli_config.redis.enabled else "0",
             "REDIS_URL": cli_config.redis.url if cli_config.redis.enabled else "",
             "CU_SHIELD_GRPC_URL": shield_url,
-            "CU_ZERO_GRPC_URL": zero_url,
         }
 
     def _apply_runtime_env_from_cli(self) -> None:
@@ -91,7 +89,7 @@ class LocalSupervisor:
 
         cli_config = get_cli_config()
         services: list[tuple[str, str, bool, str]] = []
-        for name, cfg in (("shield", cli_config.shield), ("zero", cli_config.zero)):
+        for name, cfg in (("shield", cli_config.shield),):
             if not cfg.enabled:
                 continue
             endpoint = cfg.url.strip()

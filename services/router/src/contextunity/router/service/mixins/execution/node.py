@@ -178,7 +178,7 @@ class NodeExecutionMixin:
             reset_current_access_token(token_ref)
             reset_provenance_accumulator(accum_ref)
 
-            # Phase 1.6: Destroy Zero Proxy Session if pii_masking was active
+            # PII Session cleanup: destroy ephemeral keys if pii_masking was active
             try:
                 any_pii = False
                 project_cfg = metadata.get("project_config", {})
@@ -190,11 +190,13 @@ class NodeExecutionMixin:
                         if isinstance(node_cfg, dict) and node_cfg.get("pii_masking"):
                             any_pii = True
                 if any_pii:
-                    from contextunity.router.modules.tools.privacy_tools import cleanup_zero_session
+                    from contextunity.router.cortex.utils.pii import PiiSession
 
-                    await cleanup_zero_session(str(metadata.get("session_id", "default")))
+                    session_id = str(metadata.get("session_id", "default"))
+                    pii_session = PiiSession(session_id)
+                    pii_session.destroy()
             except Exception as cleanup_e:
-                logger.warning("Failed to destroy zero session in cleanup: %s", cleanup_e)
+                logger.warning("Failed to destroy PII session in cleanup: %s", cleanup_e)
 
             metadata["_inner_provenance"] = final_accum
 

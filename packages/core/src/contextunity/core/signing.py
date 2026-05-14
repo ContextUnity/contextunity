@@ -362,7 +362,7 @@ def _request_session_token(
             }
         if required_services:
             # Validate: only known service names allowed (defense against compromised SDK)
-            _KNOWN_SERVICES = {"router", "brain", "worker", "shield", "zero"}
+            _KNOWN_SERVICES = {"router", "brain", "worker", "shield"}
             unknown = set(required_services.keys()) - _KNOWN_SERVICES
             if unknown:
                 logger.warning(

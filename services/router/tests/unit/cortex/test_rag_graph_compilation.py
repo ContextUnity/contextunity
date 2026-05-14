@@ -57,7 +57,13 @@ class TestRetrievalAugmentedCompilation:
     def test_compiles_with_sql_disabled_config(self):
         """Graph compiles when consumer provides custom config."""
         config = {
-            "data_sources": ["brain_knowledge"],
+            "data_sources": [
+                {
+                    "binding": "brain_knowledge",
+                    "type": "vector",
+                    "description": "Brain knowledge store",
+                },
+            ],
             "model": "openai/gpt-5-mini",
         }
         graph = build_from_template("retrieval_augmented", config=config)

@@ -154,7 +154,6 @@ class SharedConfig(BaseModel):
     router_url: str = Field(default="localhost:50050", description="contextunity.router gRPC endpoint")
     brain_url: str = Field(default="localhost:50051", description="contextunity.brain gRPC endpoint")
     worker_url: str = Field(default="localhost:50052", description="contextunity.worker gRPC endpoint")
-    zero_url: str = Field(default="localhost:50053", description="contextunity.zero gRPC endpoint")
     shield_url: str = Field(default="localhost:50054", description="contextunity.shield gRPC endpoint")
     temporal_host: str = Field(default="localhost:7233", description="Temporal server endpoint")
 
@@ -198,7 +197,7 @@ class ServiceConfig(SharedConfig):
     Extends SharedConfig with ``extra = "ignore"`` so services can
     freely add their own fields via subclassing.
 
-    All services (Shield, Zero, Worker, Workshop, etc.) SHOULD inherit
+    All services (Shield, Worker, Workshop, etc.) SHOULD inherit
     from this class rather than from SharedConfig directly.
     """
 

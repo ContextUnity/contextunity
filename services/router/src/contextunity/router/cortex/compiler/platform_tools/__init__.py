@@ -197,12 +197,6 @@ def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
 
     register_worker_tools(registry)
 
-    # ── Zero (PII) service tools ────────────────────────────────────
-    # zero_anonymize, zero_deanonymize, zero_scan_pii, zero_process_prompt
-    from .zero import register_zero_tools
-
-    register_zero_tools(registry)
-
     # ── Ingest / file download tools ────────────────────────────────
     # router_file_download — generic HTTP file download for LangGraph agents
     from .ingest import register_ingest_tools

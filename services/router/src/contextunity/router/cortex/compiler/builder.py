@@ -17,6 +17,7 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import GraphBuilderError
 from langgraph.graph import END, START, StateGraph
 
+from contextunity.router.cortex.compiler.node_config import NodeConfig
 from contextunity.router.cortex.compiler.node_factory import add_compiled_node
 from contextunity.router.cortex.compiler.state import create_condition
 from contextunity.router.cortex.compiler.topology import (
@@ -26,8 +27,8 @@ from contextunity.router.cortex.compiler.topology import (
 from contextunity.router.cortex.compiler.types import (
     CompilerEdgeSpec,
     CompilerNodeSpec,
-    NodeConfig,
     ProjectManifest,
+    TemplateBuildOverrides,
 )
 from contextunity.router.cortex.compiler.validation import (
     MAX_NODES_DEFAULT,
@@ -151,7 +152,7 @@ def build_local_graph(
 
 def build_from_template(
     template_name: str,
-    overrides: dict[str, NodeConfig] | None = None,
+    overrides: TemplateBuildOverrides | None = None,
     config: ProjectManifest | None = None,
     *,
     max_nodes: int = MAX_NODES_DEFAULT,

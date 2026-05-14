@@ -1,6 +1,6 @@
 """PII detection validator — detect PII in prompts before LLM processing.
 
-Unlike contextunity.zero.masking (which masks/replaces PII), this validator
+Unlike contextunity.router's cortex/privacy (which masks/replaces PII), this validator
 DETECTS PII and produces a block/allow decision. It answers the question:
 "Should this request be allowed to proceed?"
 
@@ -8,8 +8,8 @@ Two strategies:
 1. Pattern-based: fast regex matching (~0.1ms)
 2. Presidio-based: ML entity recognition (requires presidio, ~5ms)
 
-Integration with contextunity.zero:
-    Shield DETECTS → Zero MASKS → LLM processes → Zero UNMASKS
+Integration with Router privacy:
+    Shield DETECTS → Router MASKS → LLM processes → Router UNMASKS
 
 Usage:
     from contextunity.shield.firewall.pii import PIIValidator
@@ -82,7 +82,7 @@ class PIIValidator:
     """Detect PII in user input.
 
     This is a firewall validator that blocks requests containing PII.
-    For PII masking (replacement), use contextunity.zero.masking.
+    For PII masking (replacement), use contextunity.router.cortex.privacy.
 
     Args:
         strategy: Detection strategy — "pattern" (fast) or "presidio" (ML).

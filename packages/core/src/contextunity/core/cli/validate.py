@@ -47,9 +47,8 @@ def _derive_permissions(manifest_dict: Mapping[str, object]) -> list[str]:
 
     SERVICE_PERMISSIONS_MAP = {
         "brain": ["brain:read", "brain:write", "trace:read", "trace:write", "memory:read", "memory:write"],
-        "router": ["router:execute", "tools:register"],
+        "router": ["router:execute", "tools:register", "privacy:*"],
         "worker": ["worker:execute", "worker:schedule"],
-        "zero": ["zero:*"],
         "shield": ["shield:secrets:read", "shield:secrets:write"],
     }
 
@@ -135,27 +134,21 @@ def cmd_validate(args: argparse.Namespace) -> int:
         return 0
 
     try:
-        config.validate_service_urls(manifest)
-        print("✅ 2. Service URLs validation: PASS")
-    except ValueError as e:
-        print(f"⚠️ 2. Service URLs validation WARNING: {e}")
-
-    try:
         resolved_secrets = config.resolve_secrets(manifest)
-        print(f"✅ 3. Secrets resolver: PASS ({len(resolved_secrets)} resolved)")
+        print(f"✅ 2. Secrets resolver: PASS ({len(resolved_secrets)} resolved)")
     except Exception as e:
-        print(f"❌ 3. Secrets resolver: FAIL\n{e}", file=sys.stderr)
+        print(f"❌ 2. Secrets resolver: FAIL\n{e}", file=sys.stderr)
         return 1
 
     try:
         generator = ArtifactGenerator(manifest)
         bundle = generator.generate_router_registration_bundle(resolved_secrets=resolved_secrets)
-        print(f"✅ 4. Router Artifact Generator: PASS (Payload proxy size: {len(str(bundle))} bytes)")
+        print(f"✅ 3. Router Artifact Generator: PASS (Payload proxy size: {len(str(bundle))} bytes)")
 
         worker_bindings = generator.generate_worker_bindings()
-        print(f"✅ 5. Worker Bindings Generator: PASS ({len(worker_bindings)} bindings)")
+        print(f"✅ 4. Worker Bindings Generator: PASS ({len(worker_bindings)} bindings)")
     except Exception as e:
-        print(f"❌ 4. Artifact Generator compilation: FAIL\n{e}", file=sys.stderr)
+        print(f"❌ 3. Artifact Generator compilation: FAIL\n{e}", file=sys.stderr)
         return 1
 
     print("=" * 50)

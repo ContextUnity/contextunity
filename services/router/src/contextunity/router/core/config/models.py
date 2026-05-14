@@ -59,6 +59,15 @@ class LLMConfig(BaseModel):
     merge_system_prompt: bool = False
 
 
+class PrivacyConfig(BaseModel):
+    """Router-local privacy controls (PII session, encryption TTL)."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    # Ephemeral AES key rotation for in-process PII mapping store (seconds).
+    pii_encryption_ttl_seconds: int = Field(default=60, ge=10, le=86400)
+
+
 class RouterSection(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

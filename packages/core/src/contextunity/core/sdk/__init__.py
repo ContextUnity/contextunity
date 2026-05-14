@@ -10,7 +10,7 @@ from __future__ import annotations
 
 # Re-export all public API
 from .bootstrap import bootstrap_django, bootstrap_standalone, register_and_start
-from .clients import RouterClient, ShieldClient, WorkerClient, ZeroClient
+from .clients import RouterClient, ShieldClient, WorkerClient
 from .clients.brain import BrainClient
 from .contextunit import ContextUnit
 from .models import CotStep, SearchResult, SecurityScopes, UnitMetrics
@@ -31,7 +31,6 @@ __all__ = [
     "RouterClient",
     "ShieldClient",
     "WorkerClient",
-    "ZeroClient",
     # Bootstrap
     "register_and_start",
     "bootstrap_django",

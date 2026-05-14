@@ -14,7 +14,6 @@ service_ports:
   brain: 50051
   router: 50050
   worker: 50052
-  zero: 50053
   shield: 50054
   view: 8300
 
@@ -59,8 +58,6 @@ cu_service_extras:
     - redis
   worker:
     - redis
-  zero:
-    - redis
 
 # -- Service config (drives the generic cu_service role) --
 cu_service_config:
@@ -93,12 +90,6 @@ cu_service_config:
     port: "{{ service_ports.view }}"
     env_template: view.env.j2
     stop_timeout: 15
-
-  zero:
-    description: "ContextZero -- PII Privacy Proxy"
-    exec: "contextzero serve --port {{ service_ports.zero }}"
-    port: "{{ service_ports.zero }}"
-    env_template: zero.env.j2
 
   shield:
     description: "ContextShield -- Security Authority"

@@ -67,7 +67,7 @@ def make_secure_node(
     """
     # Read manifest-driven settings from node_spec (built-in graphs pass None)
     spec = node_spec or {}
-    pii_masking: bool = bool(spec.get("pii_masking", False))
+    pii_masking: bool = bool(spec.get("pii_masking", True))
     model_secret_ref: str | None = spec.get("model_secret_ref")
 
     def execute_with_token(
@@ -183,9 +183,9 @@ def make_secure_node(
         if actual_pii_masking:
             required_scopes.extend(
                 [
-                    "zero:anonymize",
-                    "zero:deanonymize",
-                    "zero:check_pii",
+                    "privacy:anonymize",
+                    "privacy:deanonymize",
+                    "privacy:check_pii",
                 ]
             )
 
@@ -259,13 +259,12 @@ def make_secure_node(
         )
         _services = _project_cfg.get("services", {}) or {}
         _shield_on = bool((_services.get("shield") or {}).get("enabled"))
-        _zero_on = bool((_services.get("zero") or {}).get("enabled"))
         for req in required_scopes:
             if req.startswith("shield:secrets:read:") and req.count(":") >= 3:
                 if _shield_on:
                     append_provenance(req)
-            elif req == "zero:anonymize" and _zero_on:
-                append_provenance("zero:pii_applied")
+            elif req == "privacy:anonymize":
+                append_provenance("privacy:pii_applied")
 
         # Prompt integrity: verify signature before execution
         _check_prompt_integrity(state)
@@ -301,57 +300,7 @@ def make_secure_node(
     ) -> StateUpdate:
         token_ref, effective_state, actual_pii = _prepare_execution(state)
 
-        pii_session = None
         try:
-            # ── PII: anonymize state before node execution ────────────
-            if actual_pii and isinstance(effective_state, dict):
-                from contextunity.router.cortex.utils.pii import PiiSession
-                from contextunity.router.modules.tools import ensure_privacy_tools, get_tool
-
-                ensure_privacy_tools()
-                anon_tool = get_tool("anonymize_text")
-                deanon_tool = get_tool("deanonymize_text")
-
-                metadata = effective_state.get("metadata", {})
-                session_id = metadata.get("session_id", "")
-                if not session_id:
-                    import uuid
-
-                    session_id = f"pii-{uuid.uuid4().hex[:12]}"
-
-                pii_session = PiiSession(
-                    sub_steps=[],
-                    session_id=session_id,
-                    anonymize_tool=anon_tool,
-                    deanonymize_tool=deanon_tool,
-                    config=config,
-                )
-
-                if anon_tool:
-                    # Copy state to avoid mutating the graph's input state.
-                    effective_state = effective_state.copy()
-                    # Anonymize messages (user input — primary PII vector)
-                    messages = effective_state.get("messages")
-                    if messages:
-                        effective_state["messages"] = await pii_session.hide_messages(
-                            list(messages)
-                        )
-                    # Anonymize dynamic bucket (node I/O payload)
-                    dynamic = effective_state.get("dynamic")
-                    if isinstance(dynamic, dict) and dynamic:
-                        effective_state["dynamic"] = await pii_session.hide_dict(dynamic)
-                    # Anonymize intermediate_results (cross-node data)
-                    intermediate = effective_state.get("intermediate_results")
-                    if isinstance(intermediate, dict) and intermediate:
-                        effective_state["intermediate_results"] = await pii_session.hide_dict(
-                            intermediate
-                        )
-                else:
-                    logger.warning(
-                        "Node '%s': pii_masking=True but Zero tools not available",
-                        node_name,
-                    )
-
             # ── Execute inner node ────────────────────────────────────
             raw_result = node_func(effective_state, config)
             result: StateUpdate = (
@@ -385,10 +334,6 @@ def make_secure_node(
                         node_name,
                         leaked_keys,
                     )
-
-            # ── PII: deanonymize result after node execution ──────────
-            if pii_session and pii_session.deanonymize_tool and isinstance(result, dict):
-                result = await pii_session.reveal_dict(result)
 
             return result
         finally:

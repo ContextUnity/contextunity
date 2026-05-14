@@ -35,12 +35,12 @@ Each service deploys to its own isolated directory:
 │  │  :50050      │  │  :50052      │  │              │              │
 │  └─────────────┘  └─────────────┘  └─────────────┘              │
 │                                                                  │
-│  ┌─────────────┐  ┌─────────────┐                                │
-│  │  cu-shield   │  │  cu-zero     │                                │
-│  │  .77.122     │  │  .77.127     │                                │
-│  │  Shield gRPC │  │  Zero + MCP  │                                │
-│  │  :50054      │  │  :50053/:8302│                                │
-│  └─────────────┘  └─────────────┘                                │
+│  ┌─────────────┐                                                    │
+│  │  cu-shield   │                                                    │
+│  │  .77.122     │                                                    │
+│  │  Shield gRPC │                                                    │
+│  │  :50054      │                                                    │
+│  └─────────────┘                                                    │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -123,7 +123,6 @@ ssh cu-infra systemctl status temporal
 | Worker | `/opt/cu/worker/` | contextcore + contextworker |
 | View | `/opt/cu/view/` | contextcore + contextview |
 | Shield | `/opt/cu/shield/` | contextcore + contextshield |
-| Zero | `/opt/cu/zero/` | contextcore + contextzero |
 | Workshop | `/opt/cu/workshop/` | contextcore + contextworkshop |
 
 Each directory contains:
@@ -184,9 +183,7 @@ The `cu_service` role generates `.env` files with correct host addresses:
 | Router | **Brain**, Redis, **Langfuse** |
 | Worker | **Brain**, **Router**, Temporal, Redis |
 | View | **Brain**, **Router**, Redis |
-| Zero | **Brain**, **Router**, Redis |
 | Shield | (standalone, Redis optional) |
-| Workshop | **Brain** |
 
 All `.env` files are deployed to `/etc/contextunity/<svc>.env` with mode `0600`.
 
@@ -260,7 +257,7 @@ This creates in `roles/cu_service/files/certs/`:
 ca.crt, ca.key
 brain.crt, brain.key, router.crt, router.key,
 shield.crt, shield.key, worker.crt, worker.key,
-view.crt, view.key, zero.crt, zero.key,
+view.crt, view.key,
 workshop.crt, workshop.key, client.crt, client.key
 ```
 
@@ -314,7 +311,6 @@ ssh cu-router    # Router service
 ssh cu-worker    # Worker service
 ssh cu-view      # View dashboard
 ssh cu-shield    # Shield service
-ssh cu-zero      # Zero + Workshop
 ```
 
 ## Troubleshooting

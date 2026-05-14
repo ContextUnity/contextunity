@@ -76,8 +76,8 @@
                 <span class="cu-badge cu-badge-amber" title="Self-signed tokens (HMAC). Secrets resolved from project config.">🔑 HMAC (Self-Signed)</span>
                 {% endif %}
                 
-                {% if trace.zero_enabled %}
-                <span class="cu-badge cu-badge-violet" title="PII anonymization applied">🔒 Zero</span>
+                {% if trace.pii_masking_enabled %}
+                <span class="cu-badge cu-badge-violet" title="PII anonymization applied">🔒 PII Masking</span>
                 {% endif %}
                 
                 {% if trace.redis_enabled %}
@@ -193,10 +193,10 @@
                             if (step.startsWith('federated_tool:')) {
                                 bClass = 'cu-badge-indigo';
                                 icon = '🌐 ';
-                            } else if (step.startsWith('zero_tool:')) {
+                            } else if (step.startsWith('internal_tool:')) {
                                 bClass = 'cu-badge-violet'; // Distinct color for internal execution
                                 icon = '⚡ ';
-                                displayStep = step.replace('zero_tool:', 'zero_tool:'); // Optional formatting
+                                displayStep = step;
                             } else if (step.startsWith('prompt:')) {
                                 bClass = 'cu-badge-teal';
                                 icon = '📝 ';
@@ -208,8 +208,8 @@
                                 bClass = 'cu-badge-sky';
                                 icon = '🔐 ';
                                 displayStep = step.replace('scope:', '');
-                            } else if (step.startsWith('scope:zero:')) {
-                                bClass = 'cu-badge-emerald'; // Authorization boundary shield (legacy traces)
+                            } else if (step.startsWith('scope:pii:')) {
+                                bClass = 'cu-badge-emerald';
                                 icon = '🛡️ ';
                                 displayStep = step.replace('scope:', '');
                             } else if (step.startsWith('scope:')) {

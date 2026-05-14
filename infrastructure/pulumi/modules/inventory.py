@@ -15,7 +15,7 @@ from .config import InfraConfig
 
 # Map service names to Ansible roles
 _DATA_SERVICES = {"postgresql", "redis", "temporal"}
-_APP_SERVICES = {"brain", "router", "worker", "view", "zero", "workshop", "shield"}
+_APP_SERVICES = {"brain", "router", "worker", "view", "workshop", "shield"}
 
 
 def _build_inventory(config: InfraConfig) -> dict:

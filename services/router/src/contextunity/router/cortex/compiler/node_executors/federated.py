@@ -21,6 +21,7 @@ from contextunity.router.cortex.compiler.node_executors.telemetry import tool_te
 from contextunity.router.cortex.compiler.state_routing import read_state_input
 from contextunity.router.cortex.compiler.types import NodeMeta
 
+from ...compiler.node_config import NodeConfig
 from ...compiler.types import CompilerNodeSpec, ProjectManifest
 from ...types import GraphState, NodeFunc, StateUpdate
 
@@ -90,18 +91,21 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
 
     tool_name = node_spec.get("tool_name", parsed_tool_name)
     tool_kind = node_spec.get("tool_kind", "federated")
-    node_config = node_spec.get("config", {})
     node_meta: NodeMeta = node_spec.get("meta") or {}
     if isinstance(tool_name, str) and tool_name.startswith("federated:"):
         tool_name = tool_name[len("federated:") :]
     elif isinstance(tool_name, str) and tool_name.startswith("platform:"):
         tool_name = tool_name[len("platform:") :]
 
-    raw_timeout = node_config.get("timeout", 60)
+    node_config_raw = node_spec.get("config")
+    _cfg_dict = dict(node_config_raw) if isinstance(node_config_raw, dict) else {}
+    nc = NodeConfig.model_validate(_cfg_dict)
+
+    raw_timeout = nc.timeout if nc.timeout is not None else 60
     timeout = min(max(int(raw_timeout), 1), _MAX_FEDERATED_TIMEOUT)
-    state_input_key = node_config.get("state_input_key", "messages")
-    state_input_fields = node_config.get("state_input_fields")
-    state_output_key = node_config.get("state_output_key", "final_output")
+    state_input_key = nc.state_input_key or "messages"
+    state_input_fields = nc.state_input_fields
+    state_output_key = nc.state_output_key or "final_output"
 
     async def federated_executor(state: GraphState, config: RunnableConfig) -> StateUpdate:
         logger.debug(
@@ -150,7 +154,7 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
                 node_name,
                 str(upstream_error)[:200],
             )
-            return {state_output_key: {"error": upstream_error, "__skipped__": True}}
+            return {str(state_output_key): {"error": upstream_error, "__skipped__": True}}
 
         logger.debug(
             "Federated %s: sending args keys=%s to %s",
@@ -242,7 +246,7 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
         # Write to both output key and intermediate_results (accumulated).
         # Only node_name as key — no project-specific aliases in platform code.
         return {
-            state_output_key: tagged_result,
+            str(state_output_key): tagged_result,
             "intermediate_results": {node_name: tagged_result},
             "_last_node": node_name,
         }

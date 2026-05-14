@@ -30,12 +30,6 @@
     state: restarted
     daemon_reload: true
 
-- name: restart zero
-  systemd:
-    name: contextunity-zero
-    state: restarted
-    daemon_reload: true
-
 - name: restart shield
   systemd:
     name: contextunity-shield

@@ -16,8 +16,6 @@ from . import (  # isort:skip
     shield_pb2_grpc,
     worker_pb2,
     worker_pb2_grpc,
-    zero_pb2,
-    zero_pb2_grpc,
 )
 from .config import (
     LogLevel,
@@ -116,7 +114,6 @@ from .sdk import (
     ShieldClient,
     UnitMetrics,
     WorkerClient,
-    ZeroClient,
 )
 from .sdk.prompt_integrity import (
     compute_prompt_version,
@@ -172,7 +169,6 @@ __all__ = [
     "RouterClient",
     "ShieldClient",
     "WorkerClient",
-    "ZeroClient",
     "SecurityScopes",
     "CotStep",
     "UnitMetrics",
@@ -250,7 +246,7 @@ __all__ = [
     # Security integration
     "check_permission",
     "ServicePermissionInterceptor",
-    # Proto modules (gRPC) — all 8 services
+    # Proto modules (gRPC)
     "contextunit_pb2",
     "admin_pb2",
     "admin_pb2_grpc",
@@ -262,8 +258,6 @@ __all__ = [
     "shield_pb2_grpc",
     "worker_pb2",
     "worker_pb2_grpc",
-    "zero_pb2",
-    "zero_pb2_grpc",
     # gRPC TLS utilities
     "tls_enabled",
     "create_channel",

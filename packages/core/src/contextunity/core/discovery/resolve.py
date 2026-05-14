@@ -25,7 +25,7 @@ def resolve_service_endpoint(
     Logs the resolution path so that "service not found" is NEVER silent.
 
     Args:
-        service_type: Service type key (``"brain"``, ``"worker"``, ``"zero"``, ``"shield"``)
+        service_type: Service type key (``"brain"``, ``"worker"``, ``"shield"``)
         configured_host: Pre-configured host from env / config.  If non-empty, used directly.
         default_host: Last-resort fallback.  If empty, means the service is optional.
         tenant_id: Optional tenant filter for Redis discovery.

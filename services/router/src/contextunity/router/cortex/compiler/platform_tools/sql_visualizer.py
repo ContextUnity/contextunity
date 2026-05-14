@@ -16,7 +16,7 @@ registration config, never hardcoded here.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Literal
 
 from contextunity.core import get_contextunit_logger
@@ -49,6 +49,7 @@ from contextunity.router.modules.models.base import BaseLLM as LLMBaseModel
 # Reusable row/column types for narrowing
 RowList = list[JsonMap]
 ColList = list[str]
+ModelInvokeFunc = Callable[..., Awaitable[tuple[AIMessage, TokenUsageDict]]]
 
 
 def _narrow_dict(obj: object) -> JsonMap:
@@ -78,17 +79,18 @@ logger = get_contextunit_logger(__name__)
 
 def make_visualizer_node(
     *,
+    node_name: str = "visualizer",
     visualizer_prompt: str | None,
     visualizer_sub_prompts: dict[str, str] | None = None,
     default_model_key: str | None,
     fallback_keys: list[str] | None = None,
     shield_key_name: str | None = None,
+    invoke_model_fn: ModelInvokeFunc = invoke_model,
 ) -> NodeFunc:
     """Create the SQL visualizer node closure.
 
-    PII anonymization is handled by the ``make_secure_node`` wrapper —
-    this node receives already-anonymized state and its result is
-    deanonymized after execution.
+    When compiled as an LLM node, ``make_llm_node`` injects an invoker that
+    applies the atomic prompt privacy flow around each model call.
 
     Args:
         visualizer_prompt: Single system prompt (fallback / single mode).
@@ -141,7 +143,7 @@ def make_visualizer_node(
 
         data_context = build_data_context(user_q, columns, rows, data_rows, data_note, summary)
 
-        # PII is handled by secure_node wrapper — state arrives anonymized.
+        # PII is applied by the injected LLM-node invoker, after prompt assembly.
 
         # Token is always injected into state by secure_node — guaranteed non-None.
         from contextunity.router.cortex.compiler.platform_tools.helpers.base import (
@@ -178,6 +180,9 @@ def make_visualizer_node(
                     config=config,
                     project_config=project_config,
                     planner_intent=planner_intent,
+                    invoke_model_fn=invoke_model_fn,
+                    state=state,
+                    node_name=node_name,
                 )
             else:
                 if visualizer_prompt is None:
@@ -191,6 +196,8 @@ def make_visualizer_node(
                     rows,
                     config=config,
                     state=state,
+                    invoke_model_fn=invoke_model_fn,
+                    node_name=node_name,
                 )
 
             result_payload = {"components": comps}
@@ -205,6 +212,10 @@ def make_visualizer_node(
                 "_token_usage": acc_tokens(state, usage),
             }
         except Exception as e:
+            from contextunity.core.exceptions import ContextUnityError
+
+            if isinstance(e, ContextUnityError):
+                raise
             logger.error("Visualizer failed: %s", e)
             return _make_table_fallback(columns, rows)
 
@@ -221,11 +232,13 @@ async def _single_path(
     rows: RowList,
     config: RunnableConfig,
     state: GraphState | None = None,
+    invoke_model_fn: ModelInvokeFunc = invoke_model,
+    node_name: str = "visualizer",
 ) -> tuple[list[ParsedComponent], TokenUsageDict]:
     """Single LLM call path."""
     messages = [SystemMessage(content=prompt), HumanMessage(content=data_context)]
-    response, usage = await invoke_model(
-        llm, messages, config=config, node_name="visualizer", state=state
+    response, usage = await invoke_model_fn(
+        llm, messages, config=config, node_name=node_name, state=state
     )
     raw_content = response.content if isinstance(response.content, str) else str(response.content)
     data = extract_json(raw_content)
@@ -247,6 +260,9 @@ async def _parallel_path(
     config: RunnableConfig,
     project_config: Mapping[str, object],
     planner_intent: str = "",
+    invoke_model_fn: ModelInvokeFunc = invoke_model,
+    state: GraphState | None = None,
+    node_name: str = "visualizer",
 ) -> tuple[list[ParsedComponent], TokenUsageDict]:
     """Parallel LLM calls path — runs report/table/chart concurrently.
 
@@ -293,7 +309,15 @@ async def _parallel_path(
         list(tasks.keys()),
     )
 
-    results = await run_parallel_llm_calls(llm, tasks, data_context, config)
+    results = await run_parallel_llm_calls(
+        llm,
+        tasks,
+        data_context,
+        config,
+        invoke_model_fn=invoke_model_fn,
+        state=state,
+        node_name=node_name,
+    )
 
     logger.info(
         "Visualizer parallel results: dispatched=%s, returned=%s",

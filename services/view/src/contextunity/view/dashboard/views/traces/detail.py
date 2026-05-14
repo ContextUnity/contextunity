@@ -62,12 +62,12 @@ def trace_detail(request, trace_id):
         trace["denied_tools_list"] = meta.get("denied_tools", [])
         trace["langfuse_enabled"] = meta.get("langfuse_enabled", True)
 
-        # contextunity.zero / Shield status from security_flags
+        # Shield / PII status from security_flags
         sf = trace.get("security_flags") or {}
 
         # Provenance — ContextUnit data journey labels
         # Stored in metadata.provenance or _inner_provenance (list of strings like
-        # "node:planner", "shield:secrets:read:...", "zero:pii_applied")
+        # "node:planner", "shield:secrets:read:...", "pii:applied")
         provenance = (
             meta.get("provenance") or meta.get("_inner_provenance") or trace.get("provenance")
         )
@@ -80,9 +80,15 @@ def trace_detail(request, trace_id):
         prov_list = trace.get("provenance") or []
         trace["shield_enabled"] = bool(sf.get("shield_enabled", False))
         trace["shield_mode"] = sf.get("shield_mode", "passthrough")
-        # Zero: security_flags is authoritative, provenance fallback for older traces
-        trace["zero_enabled"] = bool(
-            sf.get("zero_enabled") or any(p.startswith("zero:") for p in prov_list)
+
+        # PII masking: security_flags is authoritative, provenance fallback
+        def _prov_pii(p: str) -> bool:
+            return isinstance(p, str) and (
+                p.startswith("pii:") or p == "privacy:pii_applied" or p.startswith("privacy:pii")
+            )
+
+        trace["pii_masking_enabled"] = bool(
+            sf.get("pii_masking_enabled") or any(_prov_pii(p) for p in prov_list)
         )
         # Redis checkpoint/cache infrastructure
         trace["redis_enabled"] = bool(sf.get("redis_enabled", False))
@@ -447,7 +453,7 @@ def trace_detail(request, trace_id):
             "tokens_total": tu["total_tokens"],
             "graph_flow": graph_flow,
             "shield_enabled": trace.get("shield_enabled", False),
-            "zero_enabled": trace.get("zero_enabled", False),
+            "pii_masking_enabled": trace.get("pii_masking_enabled", False),
             "redis_enabled": trace.get("redis_enabled", False),
             "redis_tls": trace.get("redis_tls", False),
             "redis_encrypted": trace.get("redis_encrypted", False),

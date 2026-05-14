@@ -10,7 +10,7 @@ cd "$SCRIPT_DIR"
 VAULT_ARGS=(--ask-vault-pass)
 
 # ── Hosts ────────────────────────────────────────────────
-ALL_APP_HOSTS="cu-brain,cu-router,cu-zero,cu-shield,cu-view,cu-worker"
+ALL_APP_HOSTS="cu-brain,cu-router,cu-shield,cu-view,cu-worker"
 
 # ── Colors ───────────────────────────────────────────────
 RED=$'\033[0;31m'
@@ -36,20 +36,20 @@ ${CYAN}Commands:${NC}
   ${GREEN}help${NC}                 Show this help
 
 ${CYAN}Hosts:${NC}
-  cu-brain, cu-router, cu-zero, cu-shield, cu-view, cu-worker, cu-data, cu-infra
-  Comma-separated for multiple: cu-zero,cu-router,cu-brain
+  cu-brain, cu-router, cu-shield, cu-view, cu-worker, cu-data, cu-infra
+  Comma-separated for multiple: cu-router,cu-brain
   Omit to target all app hosts.
 
 ${CYAN}Examples:${NC}
-  ./deploy.sh deploy cu-zero                         # Deploy Zero only
-  ./deploy.sh deploy cu-zero,cu-router               # Deploy Zero + Router
+  ./deploy.sh deploy cu-router                       # Deploy Router only
+  ./deploy.sh deploy cu-router,cu-brain              # Deploy Router + Brain
   ./deploy.sh deploy                                 # Deploy all app hosts
-  ./deploy.sh site cu-zero -e cu_force_install=true   # Rebuild venv (new deps)
+  ./deploy.sh site cu-router -e cu_force_install=true # Rebuild venv (new deps)
   ./deploy.sh status                                 # Check all services
-  ./deploy.sh logs cu-zero                           # Zero logs (all services)
-  ./deploy.sh logs cu-zero zero                      # Zero service logs only
+  ./deploy.sh logs cu-router                         # Router logs (all services)
+  ./deploy.sh logs cu-router router                  # Router service logs only
   ./deploy.sh sync cu-router                         # Sync code without restart
-  ./deploy.sh restart cu-zero                        # Restart without syncing
+  ./deploy.sh restart cu-router                      # Restart without syncing
 EOF
 }
 

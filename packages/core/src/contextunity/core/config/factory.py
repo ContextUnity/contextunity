@@ -57,7 +57,6 @@ def _shared_env_kwargs() -> dict[str, Any]:
         "CU_ROUTER_GRPC_URL": "router_url",
         "CU_BRAIN_GRPC_URL": "brain_url",
         "CU_SHIELD_GRPC_URL": "shield_url",
-        "CU_ZERO_GRPC_URL": "zero_url",
         "CU_WORKER_GRPC_URL": "worker_url",
         "TEMPORAL_HOST": "temporal_host",
         "CU_MANIFEST_PATH": "manifest_path",

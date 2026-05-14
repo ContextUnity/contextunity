@@ -13,8 +13,7 @@
 #     cu-brain (.183):   ContextBrain (Knowledge/RAG) check
 #     cu-router (.184):  ContextRouter (LangGraph Agent) check
 #     cu-worker (.185):  ContextWorker (Temporal Workers) check
-#     cu-view (.186):    ContextView (Dashboard) check
-#     cu-zero (.187):    ContextZero (Privacy Proxy) + Workshop (MCP) check
+#     cu-view (.186):    ContextView (Dashboard) + Workshop (MCP) check
 #
 # Scale:
 #   Apps are stateless. Add cu-router-2, cu-worker-2 etc as needed.
@@ -87,7 +86,7 @@ config:
       description: "ContextShield — Security Authority & Key Master"
 
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    # APP LAYER (.183 - .187)
+    # APP LAYER (.183 - .186)
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
     cu-brain:
@@ -132,16 +131,4 @@ config:
       role: services
       services:
         - view
-      description: "ContextView — Admin Dashboard"
-
-    cu-zero:
-      vmid: 187
-      ip: "192.168.77.187"
-      cores: 1
-      memory_mb: 1024
-      disk_gb: 5
-      role: services
-      services:
-        - zero
-        - workshop
-      description: "ContextZero (Privacy) + Workshop (MCP)"
+      description: "ContextView — Admin Dashboard + Workshop (MCP)"

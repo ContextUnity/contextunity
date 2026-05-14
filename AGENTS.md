@@ -18,10 +18,9 @@ The monorepo uses a strict three-tier taxonomy based on **how** a component is u
   - `commerce` — E-commerce Platform: Django-based PIM, harvester, product matching.
 - **`services/`** — Autonomous processes that run as daemons (gRPC servers, workers).
   - `brain` — Memory: vector storage, knowledge graph, gRPC service.
-  - `router` — Reasoning: LangGraph agents, LLM routing, RAG.
+  - `router` — Reasoning: LangGraph agents, LLM routing, RAG, privacy (PII masking via cortex/privacy).
   - `worker` — Executor: Temporal/Huey workflows, agent registry.
   - `shield` — Security: AI Firewall, compliance, policy engine.
-  - `zero` — Privacy: PII anonymization, proxy service.
   - `view` — Observability Dashboard: Django admin UI, MCP server.
 - **`docs/`** — Canonical documentation site (Astro), including implementation plans under `docs/plans/`.
 - **`docs/plans/`** — Single source of truth for features and execution logic.

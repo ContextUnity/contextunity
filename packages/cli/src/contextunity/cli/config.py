@@ -104,7 +104,6 @@ class CliConfig(ServiceConfig):
 
     cli: CliSection = Field(default_factory=CliSection)
     shield: ExternalServiceSection = Field(default_factory=ExternalServiceSection)
-    zero: ExternalServiceSection = Field(default_factory=ExternalServiceSection)
 
 
 # ── Singleton ───────────────────────────────────────────────────────

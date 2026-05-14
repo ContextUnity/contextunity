@@ -19,7 +19,6 @@ members = [
     "contextunity-view",
     "contextunity-worker",
     "contextunity-workshop",
-    "contextunity-zero",
 ]
 
 [[package]]
@@ -453,7 +452,6 @@ dev = [
     { name = "contextunity-view" },
     { name = "contextunity-worker" },
     { name = "contextunity-workshop" },
-    { name = "contextunity-zero" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-gremlins" },
@@ -472,7 +470,6 @@ dev = [
     { name = "contextunity-view", editable = "services/view" },
     { name = "contextunity-worker", editable = "services/worker" },
     { name = "contextunity-workshop", editable = "services/workshop" },
-    { name = "contextunity-zero", editable = "services/zero" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-asyncio", specifier = ">=0.23" },
     { name = "pytest-gremlins", specifier = ">=1.8.0" },
@@ -845,7 +842,7 @@ dependencies = [
 [package.optional-dependencies]
 all = [
     { name = "contextunity-shield" },
-    { name = "contextunity-zero" },
+    { name = "cryptography" },
     { name = "google-api-python-client" },
     { name = "google-auth" },
     { name = "google-auth-oauthlib" },
@@ -862,7 +859,7 @@ all = [
 ]
 all-experimental = [
     { name = "contextunity-shield" },
-    { name = "contextunity-zero" },
+    { name = "cryptography" },
     { name = "google-api-python-client" },
     { name = "google-auth" },
     { name = "google-auth-oauthlib" },
@@ -911,7 +908,7 @@ observability = [
     { name = "opentelemetry-instrumentation-threading" },
 ]
 privacy = [
-    { name = "contextunity-zero" },
+    { name = "cryptography" },
 ]
 rlm = [
     { name = "rlms" },
@@ -962,7 +959,7 @@ requires-dist = [
     { name = "contextunity-router", extras = ["models-hf-hub"], marker = "extra == 'models'", editable = "services/router" },
     { name = "contextunity-router", extras = ["vertex", "integrations", "observability", "privacy", "security"], marker = "extra == 'all'", editable = "services/router" },
     { name = "contextunity-shield", marker = "extra == 'security'", editable = "services/shield" },
-    { name = "contextunity-zero", marker = "extra == 'privacy'", editable = "services/zero" },
+    { name = "cryptography", marker = "extra == 'privacy'", specifier = ">=43.0.0" },
     { name = "duckduckgo-search", specifier = "==7.2.1" },
     { name = "google-api-python-client", specifier = ">=2.191.0" },
     { name = "google-api-python-client", marker = "extra == 'integrations'", specifier = ">=2.100.0,<3.0.0" },
@@ -1039,7 +1036,6 @@ version = "0.5.1"
 source = { editable = "services/shield" }
 dependencies = [
     { name = "contextunity-core" },
-    { name = "contextunity-zero" },
     { name = "cryptography" },
     { name = "grpcio" },
     { name = "protobuf" },
@@ -1069,7 +1065,6 @@ telemetry = [
 [package.metadata]
 requires-dist = [
     { name = "contextunity-core", editable = "packages/core" },
-    { name = "contextunity-zero", editable = "services/zero" },
     { name = "cryptography", specifier = ">=42.0" },
     { name = "google-cloud-kms", marker = "extra == 'kms'", specifier = ">=2.0" },
     { name = "grpcio", specifier = ">=1.60.0" },
@@ -1216,58 +1211,6 @@ dev = [
     { name = "pytest-asyncio", specifier = ">=0.25.0" },
     { name = "ruff", specifier = ">=0.14.0" },
 ]
-
-[[package]]
-name = "contextunity-zero"
-version = "0.4.1"
-source = { editable = "services/zero" }
-dependencies = [
-    { name = "contextunity-core" },
-    { name = "cryptography" },
-    { name = "grpcio" },
-    { name = "pydantic" },
-    { name = "pydantic-settings" },
-]
-
-[package.optional-dependencies]
-dev = [
-    { name = "contextunity-core" },
-    { name = "cryptography" },
-    { name = "grpcio" },
-    { name = "langgraph" },
-    { name = "pytest" },
-    { name = "pytest-asyncio" },
-]
-graph = [
-    { name = "langgraph" },
-]
-presidio = [
-    { name = "presidio-analyzer" },
-    { name = "presidio-anonymizer" },
-]
-redis = [
-    { name = "redis" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "contextunity-core", editable = "packages/core" },
-    { name = "contextunity-core", marker = "extra == 'dev'", editable = "packages/core" },
-    { name = "cryptography", specifier = ">=42.0" },
-    { name = "cryptography", marker = "extra == 'dev'", specifier = ">=42.0" },
-    { name = "grpcio", specifier = ">=1.60.0" },
-    { name = "grpcio", marker = "extra == 'dev'", specifier = ">=1.60.0" },
-    { name = "langgraph", marker = "extra == 'dev'", specifier = ">=0.2.0" },
-    { name = "langgraph", marker = "extra == 'graph'", specifier = ">=0.2.0" },
-    { name = "presidio-analyzer", marker = "extra == 'presidio'", specifier = ">=2.2" },
-    { name = "presidio-anonymizer", marker = "extra == 'presidio'", specifier = ">=2.2" },
-    { name = "pydantic", specifier = ">=2.0" },
-    { name = "pydantic-settings", specifier = ">=2.0" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
-    { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.21.0" },
-    { name = "redis", marker = "extra == 'redis'", specifier = ">=5.0" },
-]
-provides-extras = ["redis", "presidio", "graph", "dev"]
 
 [[package]]
 name = "courlan"

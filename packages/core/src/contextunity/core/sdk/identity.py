@@ -107,7 +107,7 @@ def mint_client_token(
 
     Automatically grants sensible defaults for a project backend making
     requests on behalf of a user within the project's own tenant boundary:
-    (ROUTER_EXECUTE, GRAPH_ALL, TOOL_ALL, MEMORY_WRITE, TRACE_WRITE, ZERO_ALL,
+    (ROUTER_EXECUTE, GRAPH_ALL, TOOL_ALL, MEMORY_WRITE, TRACE_WRITE, PRIVACY_ALL,
     SHIELD_SECRETS_READ).
 
     Args:
@@ -139,8 +139,9 @@ def mint_client_token(
         Permissions.TOOL_ALL,
         # SecureNode: LLM key access via shield:secrets:read
         Permissions.SHIELD_SECRETS_READ,
-        # SecureNode: PII masking (zero:anonymize, zero:deanonymize)
-        Permissions.ZERO_ALL,
+        # SecureNode: PII masking is performed in-Router under ``privacy:*``.
+        # ``secure_node`` requests ``privacy:anonymize|deanonymize|check_pii``.
+        Permissions.PRIVACY_ALL,
         # Subagent spawning
         Permissions.GRAPH_ALL,
     }

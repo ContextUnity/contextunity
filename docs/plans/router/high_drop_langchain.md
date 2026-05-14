@@ -1,4 +1,7 @@
 ## Task: Dropping LangChain-Core (Native SDK Migration)
+
+**See also**: `docs/plans/router/high_router_graph_native_telemetry.md` — graph-native telemetry, `_token_usage` canonicalization, and replacing `BrainAutoTracer`’s LangChain callback dependency.
+
 Date: 2026-04-12
 Status: 📋 Planning
 Complexity: Critical

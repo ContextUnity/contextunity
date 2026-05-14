@@ -70,7 +70,7 @@ src/contextunity/shield/
 - **Token-Centric**: ALL authorization flows through `ContextToken`. No payload identity.
 - **Declarative Policies**: Rules in YAML/config, not hardcoded logic.
 - **Audit Everything**: Every shield check, policy decision, and compliance scan is recorded.
-- **Shield DETECTS, Zero MASKS**: PII detection → Shield. PII masking → `contextunity.zero`.
+- **Shield DETECTS, Router MASKS**: PII detection → Shield. PII masking → `contextunity.router.cortex.privacy`.
 - **Sub-millisecond Regex**: Any change to validators must preserve <1ms latency for regex fallback.
 - **PII Rules from YAML**: `firewall/rules/pii.yaml` — no Python deploy needed for rule updates.
 - **Project ID Format**: `[a-z0-9][a-z0-9_-]{0,62}` — no colons (admin token delimiter).

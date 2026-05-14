@@ -112,9 +112,9 @@ class TestPlatformToolRegistryCore:
         reg = registry.get("shield_scan")
         assert reg.service_prefix == "shield"
 
-        registry.register("zero_anonymize", noop, SampleToolConfig, ["zero:anonymize"])
-        reg = registry.get("zero_anonymize")
-        assert reg.service_prefix == "zero"
+        registry.register("worker_start_workflow", noop, SampleToolConfig, ["worker:execute"])
+        reg = registry.get("worker_start_workflow")
+        assert reg.service_prefix == "worker"
 
 
 # ── Config Validation ───────────────────────────────────────────────
