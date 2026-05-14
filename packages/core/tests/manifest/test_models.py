@@ -394,3 +394,6 @@ def test_reject_blocking_gap_no_phases():
         ContextUnityMigrationOverlay(**payload)
 
     assert "but no migration phases are defined" in str(exc.value)
+
+
+pytestmark = pytest.mark.unit

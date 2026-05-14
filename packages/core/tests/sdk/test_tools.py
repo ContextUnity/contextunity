@@ -213,3 +213,6 @@ class TestToolRegistryMeta:
 
         names = ToolRegistry.tool_names()
         assert set(names) == {"alpha", "beta"}
+
+
+pytestmark = pytest.mark.unit

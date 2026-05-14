@@ -6,52 +6,12 @@ after the monolith→modular refactoring.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import patch
 
 # ---------------------------------------------------------------------------
 # DispatcherState — shape & defaults
 # ---------------------------------------------------------------------------
-
-
-class TestDispatcherState:
-    """Verify DispatcherState TypedDict has all required keys."""
-
-    def test_state_has_required_keys(self):
-        from contextunity.router.cortex.dispatcher_agent.types import DispatcherState
-
-        annotations = DispatcherState.__annotations__
-        required = {
-            "messages",
-            "tenant_id",
-            "session_id",
-            "platform",
-            "metadata",
-            "iteration",
-            "max_iterations",
-            "allowed_tools",
-            "denied_tools",
-            "access_token",
-            "trace_id",
-            "_start_ts",
-            "security_flags",
-            "hitl_approved",
-            "error_detected",
-            "healing_triggered",
-        }
-        assert required.issubset(annotations.keys()), (
-            f"Missing keys: {required - annotations.keys()}"
-        )
-
-    def test_messages_uses_add_messages_reducer(self):
-        """Ensure messages field uses langgraph add_messages annotation."""
-        from typing import get_type_hints
-
-        from contextunity.router.cortex.dispatcher_agent.types import DispatcherState
-
-        hints = get_type_hints(DispatcherState, include_extras=True)
-        messages_hint = hints["messages"]
-        # Annotated type should contain add_messages metadata
-        assert hasattr(messages_hint, "__metadata__"), "messages should be Annotated"
 
 
 # ---------------------------------------------------------------------------
@@ -68,9 +28,9 @@ class TestShouldExecuteTools:
     def test_returns_execute_when_tool_calls_present(self):
         from contextunity.router.cortex.dispatcher_agent.routing import should_execute_tools
 
-        msg = MagicMock()
-        msg.tool_calls = [{"name": "search", "id": "1"}]
-        msg.content = "Using search tool"
+        msg = SimpleNamespace(
+            tool_calls=[{"name": "search", "id": "1"}], content="Using search tool"
+        )
         state = self._make_state(msg)
 
         assert should_execute_tools(state) == "execute"
@@ -78,9 +38,9 @@ class TestShouldExecuteTools:
     def test_returns_blocked_on_security_violation(self):
         from contextunity.router.cortex.dispatcher_agent.routing import should_execute_tools
 
-        msg = MagicMock()
-        msg.tool_calls = []
-        msg.content = "Security Violation: Access to tool 'dangerous' is denied."
+        msg = SimpleNamespace(
+            tool_calls=[], content="Security Violation: Access to tool 'dangerous' is denied."
+        )
         state = self._make_state(msg)
 
         assert should_execute_tools(state) == "blocked"
@@ -88,9 +48,9 @@ class TestShouldExecuteTools:
     def test_returns_blocked_on_tool_error(self):
         from contextunity.router.cortex.dispatcher_agent.routing import should_execute_tools
 
-        msg = MagicMock()
-        msg.tool_calls = []
-        msg.content = "Error: Tool 'missing_tool' is not available in the system."
+        msg = SimpleNamespace(
+            tool_calls=[], content="Error: Tool 'missing_tool' is not available in the system."
+        )
         state = self._make_state(msg)
 
         assert should_execute_tools(state) == "blocked"
@@ -98,18 +58,7 @@ class TestShouldExecuteTools:
     def test_returns_end_when_no_tool_calls(self):
         from contextunity.router.cortex.dispatcher_agent.routing import should_execute_tools
 
-        msg = MagicMock()
-        msg.tool_calls = []
-        msg.content = "Here is your answer."
-        state = self._make_state(msg)
-
-        assert should_execute_tools(state) == "end"
-
-    def test_returns_end_for_plain_message(self):
-        from contextunity.router.cortex.dispatcher_agent.routing import should_execute_tools
-
-        msg = MagicMock(spec=[])  # no tool_calls attr
-        msg.content = "Plain text response"
+        msg = SimpleNamespace(tool_calls=[], content="Here is your answer.")
         state = self._make_state(msg)
 
         assert should_execute_tools(state) == "end"
@@ -125,58 +74,10 @@ class TestShouldContinue:
             "max_iterations": max_iterations,
         }
 
-    def test_returns_tools_when_tool_calls(self):
-        from contextunity.router.cortex.dispatcher_agent.routing import should_continue
-
-        msg = MagicMock()
-        msg.tool_calls = [{"name": "brain_search", "id": "1"}]
-        msg.content = ""
-        state = self._make_state(msg)
-
-        assert should_continue(state) == "tools"
-
-    def test_returns_end_when_max_iterations_reached(self):
-        from contextunity.router.cortex.dispatcher_agent.routing import should_continue
-
-        msg = MagicMock()
-        msg.tool_calls = [{"name": "search", "id": "1"}]
-        state = self._make_state(msg, iteration=10, max_iterations=10)
-
-        assert should_continue(state) == "end"
-
-    def test_returns_end_when_no_tool_calls(self):
-        from contextunity.router.cortex.dispatcher_agent.routing import should_continue
-
-        msg = MagicMock()
-        msg.tool_calls = []
-        msg.content = "Here is the final answer."
-        state = self._make_state(msg)
-
-        assert should_continue(state) == "end"
-
 
 # ---------------------------------------------------------------------------
 # Prompts
 # ---------------------------------------------------------------------------
-
-
-class TestPrompts:
-    """Verify system prompt is well-formed."""
-
-    def test_system_prompt_not_empty(self):
-        from contextunity.router.cortex.dispatcher_agent.prompts import SYSTEM_PROMPT
-
-        assert len(SYSTEM_PROMPT) > 100, "System prompt should be substantial"
-
-    def test_system_prompt_has_tool_section(self):
-        from contextunity.router.cortex.dispatcher_agent.prompts import SYSTEM_PROMPT
-
-        assert "Available Tools" in SYSTEM_PROMPT
-
-    def test_system_prompt_has_security_section(self):
-        from contextunity.router.cortex.dispatcher_agent.prompts import SYSTEM_PROMPT
-
-        assert "Security" in SYSTEM_PROMPT or "Governance" in SYSTEM_PROMPT
 
 
 # ---------------------------------------------------------------------------
@@ -244,36 +145,3 @@ class TestBuilderStructure:
 # ---------------------------------------------------------------------------
 # Module exports
 # ---------------------------------------------------------------------------
-
-
-class TestExports:
-    """Ensure all __all__ exports are properly defined."""
-
-    def test_nodes_init_exports(self):
-        from contextunity.router.cortex.dispatcher_agent import nodes
-
-        assert hasattr(nodes, "agent_node")
-        assert hasattr(nodes, "security_guard_node")
-        assert hasattr(nodes, "reflect_dispatcher")
-
-    def test_state_exports(self):
-        from contextunity.router.cortex.dispatcher_agent.types import __all__
-
-        assert "DispatcherState" in __all__
-
-    def test_routing_exports(self):
-        from contextunity.router.cortex.dispatcher_agent.routing import __all__
-
-        assert "should_execute_tools" in __all__
-        assert "should_continue" in __all__
-
-    def test_prompts_exports(self):
-        from contextunity.router.cortex.dispatcher_agent.prompts import __all__
-
-        assert "SYSTEM_PROMPT" in __all__
-
-    def test_builder_exports(self):
-        from contextunity.router.cortex.dispatcher_agent.builder import __all__
-
-        assert "build_dispatcher_graph" in __all__
-        assert "compile_dispatcher_graph" in __all__

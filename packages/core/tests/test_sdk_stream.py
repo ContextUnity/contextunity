@@ -3,6 +3,7 @@ from __future__ import annotations
 import queue
 from unittest.mock import patch
 
+import pytest
 from contextunity.core.sdk.streaming.bidi import (
     FederatedToolCallContext,
     _create_stream_metadata,
@@ -91,3 +92,6 @@ class TestFederatedToolStream:
         assert verified is not None
         assert verified.token_id == "nszu-executor"
         assert verified.allowed_tenants == ("nszu",)
+
+
+pytestmark = pytest.mark.unit

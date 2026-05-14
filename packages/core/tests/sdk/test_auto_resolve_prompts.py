@@ -161,3 +161,6 @@ class TestResolveYamlPrompt:
         d.mkdir(parents=True)
         (d / "bot.yaml").write_text(yaml.dump({"system_prompt": "I am bot."}))
         assert _resolve_yaml_prompt("bot", tmp_path) == "I am bot."
+
+
+pytestmark = pytest.mark.unit

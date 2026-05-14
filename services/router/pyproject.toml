@@ -159,6 +159,9 @@ dev = [
     "pytest>=8.0.0",
     "pytest-asyncio>=0.21.0",
     "pytest-cov>=4.0.0",
+    "pytest-randomly>=3.15.0",
+    "pytest-testmon>=2.1.0",
+    "pytest-timeout>=2.3.0",
     "ruff>=0.14.0",
     "alembic>=1.13.0",
     "joblib>=1.4.0",
@@ -189,3 +192,4 @@ contextunity-core = { workspace = true }
 contextunity-zero = { workspace = true }
 contextunity-shield = { workspace = true }
 # rlms is now on PyPI, no git override needed
+

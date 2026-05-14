@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
 
+import pytest
 from contextunity.core import ContextUnit, CotStep, SecurityScopes, UnitMetrics, contextunit_pb2
 from google.protobuf.struct_pb2 import Struct
 from google.protobuf.timestamp_pb2 import Timestamp
@@ -274,3 +275,6 @@ class TestProtobufConversion:
         # Must also fully serialize to wire bytes
         wire = unit_pb.SerializeToString()
         assert len(wire) > 0
+
+
+pytestmark = pytest.mark.unit

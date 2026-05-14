@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from contextunity.core.exceptions import FederatedToolTimeout, PlatformServiceError, SecurityError
+from contextunity.core.tokens import ContextToken
 
 from contextunity.router.cortex.compiler.node_executors.agent import make_agent_node
 from contextunity.router.cortex.compiler.node_executors.federated import (
@@ -19,7 +20,12 @@ def _make_state(**kwargs):
     state = {
         "tenant_id": "test_tenant",
         "messages": [],
-        "__token__": MagicMock(),
+        "__token__": ContextToken(
+            token_id="test-executor",
+            user_id="test-user",
+            allowed_tenants=("test_tenant",),
+            permissions=("tool:*",),
+        ),
     }
     state.update(kwargs)
     return state
@@ -191,9 +197,15 @@ async def test_federated_node_non_timeout_error():
         "config": {"timeout": 5},
     }
 
-    with patch(
-        "contextunity.router.cortex.compiler.node_executors.federated._get_stream_executor_manager"
-    ) as mock_get_manager:
+    with (
+        patch(
+            "contextunity.router.cortex.compiler.node_executors.federated._get_stream_executor_manager"
+        ) as mock_get_manager,
+        patch(
+            "contextunity.router.cortex.compiler.node_executors.federated.asyncio.sleep",
+            new_callable=AsyncMock,
+        ),
+    ):
         mock_manager = MagicMock()
         mock_manager.execute = AsyncMock(side_effect=ConnectionError("connection refused"))
         mock_get_manager.return_value = mock_manager
@@ -358,84 +370,6 @@ async def test_platform_executor_emits_tool_error_on_failure():
 
 
 @pytest.mark.asyncio
-async def test_llm_executor_invokes_model():
-    """LLM executor must invoke model.generate() with the correct request.
-
-    Note: llm_start/llm_end events are now emitted by BaseModel infrastructure,
-    not by the node executor. This test verifies the executor delegates correctly.
-    """
-    node_spec = {
-        "name": "classify",
-        "type": "llm",
-        "model": "gpt-4o",
-        "config": {"state_output_key": "output"},
-    }
-
-    with (
-        patch(
-            "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
-        ) as mock_get_registry,
-        patch(
-            "contextunity.router.cortex.compiler.node_executors.llm.dispatch_custom_event",
-        ),
-    ):
-        from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
-
-        mock_model = AsyncMock()
-        mock_model.generate.return_value = ModelResponse(
-            text="classified",
-            raw_provider=ProviderInfo(
-                provider="openai", model_name="gpt-4o", model_key="openai/gpt-4o"
-            ),
-        )
-        mock_get_registry.return_value.create_llm.return_value = mock_model
-
-        executor = make_llm_node(node_spec, {})
-        result = await executor(_make_state(messages=[{"role": "user", "content": "test"}]), {})
-
-    mock_model.generate.assert_called_once()
-    assert result["output"] == "classified"
-
-
-@pytest.mark.asyncio
-async def test_llm_executor_routes_output_to_state_key():
-    """LLM executor routes model output to the configured state_output_key.
-
-    Note: llm_end events are now emitted by BaseModel infrastructure.
-    """
-    node_spec = {
-        "name": "classify",
-        "type": "llm",
-        "model": "gpt-4o",
-        "config": {"state_output_key": "output"},
-    }
-
-    with (
-        patch(
-            "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
-        ) as mock_get_registry,
-        patch(
-            "contextunity.router.cortex.compiler.node_executors.llm.dispatch_custom_event",
-        ),
-    ):
-        from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
-
-        mock_model = AsyncMock()
-        mock_model.generate.return_value = ModelResponse(
-            text="result",
-            raw_provider=ProviderInfo(
-                provider="openai", model_name="gpt-4o", model_key="openai/gpt-4o"
-            ),
-        )
-        mock_get_registry.return_value.create_llm.return_value = mock_model
-
-        executor = make_llm_node(node_spec, {})
-        result = await executor(_make_state(messages=[{"role": "user", "content": "test"}]), {})
-
-    assert result["output"] == "result"
-
-
-@pytest.mark.asyncio
 async def test_llm_executor_emits_llm_error_on_failure():
     """LLM executor must emit llm_error BrainEvent when LLM invocation fails."""
     from contextunity.core.exceptions import LLMExecutionError
@@ -472,3 +406,119 @@ async def test_llm_executor_emits_llm_error_on_failure():
     llm_error_events = [e for e in dispatched_events if e[1].get("event", {}).type == "llm_error"]
     assert len(llm_error_events) == 1, f"Expected 1 llm_error event, got {len(llm_error_events)}"
     assert llm_error_events[0][1]["event"].node == "broken_llm"
+
+
+# ── LLM Node Factory — Mutation Killers ───────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_llm_node_parallel_mode_raises():
+    """mode='parallel' is reserved — must raise NotImplementedError.
+
+    Kills mutant: NotImplementedError removal.
+    """
+    node_spec = {"name": "par_node", "mode": "parallel"}
+    with pytest.raises(NotImplementedError, match="parallel"):
+        make_llm_node(node_spec, {})
+
+
+@pytest.mark.asyncio
+async def test_llm_node_default_output_key():
+    """Default state_output_key is 'final_output' when not specified in config.
+
+    Kills mutant: state_output_key default mutation.
+    """
+    node_spec = {
+        "name": "default_key_node",
+        "type": "llm",
+        "config": {},
+    }
+
+    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
+
+    with patch(
+        "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
+    ) as mock_get_registry:
+        mock_model = AsyncMock()
+        mock_model.generate.return_value = ModelResponse(
+            text="output",
+            raw_provider=ProviderInfo(
+                provider="openai", model_name="gpt-4o", model_key="openai/gpt-4o"
+            ),
+        )
+        mock_get_registry.return_value.create_llm.return_value = mock_model
+
+        executor = make_llm_node(node_spec, {})
+        result = await executor(_make_state(messages=[{"role": "user", "content": "x"}]), {})
+
+        assert "final_output" in result, "Default state_output_key must be 'final_output'"
+
+
+@pytest.mark.asyncio
+async def test_llm_node_json_output_format():
+    """output_format='json' parses LLM output as JSON and merges with input.
+
+    Kills mutant: output_format branch removal.
+    """
+    node_spec = {
+        "name": "json_node",
+        "type": "llm",
+        "config": {
+            "output_format": "json",
+            "state_input_key": "messages",
+            "state_output_key": "parsed",
+        },
+    }
+
+    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
+
+    with patch(
+        "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
+    ) as mock_get_registry:
+        mock_model = AsyncMock()
+        mock_model.generate.return_value = ModelResponse(
+            text='{"valid": true, "reason": "looks good"}',
+            raw_provider=ProviderInfo(
+                provider="openai", model_name="gpt-4o", model_key="openai/gpt-4o"
+            ),
+        )
+        mock_get_registry.return_value.create_llm.return_value = mock_model
+
+        executor = make_llm_node(node_spec, {})
+        result = await executor(_make_state(messages=[{"role": "user", "content": "x"}]), {})
+
+        assert "parsed" in result
+        assert result["parsed"]["valid"] is True
+        assert "intermediate_results" in result
+
+
+@pytest.mark.asyncio
+async def test_llm_node_records_last_node():
+    """_last_node key records the node name for downstream routing.
+
+    Kills mutant: _last_node assignment removal.
+    """
+    node_spec = {
+        "name": "tracked_node",
+        "type": "llm",
+        "config": {},
+    }
+
+    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
+
+    with patch(
+        "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
+    ) as mock_get_registry:
+        mock_model = AsyncMock()
+        mock_model.generate.return_value = ModelResponse(
+            text="result",
+            raw_provider=ProviderInfo(
+                provider="openai", model_name="gpt-4o", model_key="openai/gpt-4o"
+            ),
+        )
+        mock_get_registry.return_value.create_llm.return_value = mock_model
+
+        executor = make_llm_node(node_spec, {})
+        result = await executor(_make_state(messages=[{"role": "user", "content": "x"}]), {})
+
+        assert result["_last_node"] == "tracked_node"

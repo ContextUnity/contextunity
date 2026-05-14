@@ -1,15 +1,21 @@
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from contextunity.core import ContextUnit
+from contextunity.core.tokens import ContextToken
 
 
 def _state(**overrides):
     state = {
         "tenant_id": "state-tenant",
-        "__token__": MagicMock(allowed_tenants=["token-tenant"]),
+        "__token__": ContextToken(
+            token_id="runtime-test",
+            user_id="test-user",
+            allowed_tenants=("token-tenant",),
+            permissions=("worker:execute", "shield:scan"),
+        ),
     }
     state.update(overrides)
     return state

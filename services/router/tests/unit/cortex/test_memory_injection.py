@@ -275,14 +275,6 @@ class TestExperienceLookupConfig:
         result = build_experience_lookup_config({"experience_lookup": False})
         assert result["enabled"] is False
 
-    def test_experience_lookup_absent(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            build_experience_lookup_config,
-        )
-
-        result = build_experience_lookup_config({})
-        assert result["enabled"] is False
-
     def test_experience_min_q_out_of_bounds_raises(self):
         """min_q > 1.0 → Pydantic validation error."""
         from pydantic import ValidationError

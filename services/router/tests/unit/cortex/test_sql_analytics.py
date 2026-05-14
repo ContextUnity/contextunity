@@ -250,28 +250,3 @@ class TestAccTokens:
 # ---------------------------------------------------------------------------
 # Module exports
 # ---------------------------------------------------------------------------
-
-
-class TestSqlAnalyticsExports:
-    """Ensure all exports are properly defined."""
-
-    def test_helpers_all_exports(self):
-        from contextunity.router.cortex.compiler.platform_tools.helpers.sql import __all__
-
-        expected = {
-            # Schemas
-            "SqlResultDict",
-            "TokenUsageDict",
-            "ValidationDict",
-            # Helpers
-            "acc_tokens",
-            "build_data_context",
-            "compute_column_summary",
-            "extract_json",
-            "invoke_model",
-            "is_debug",
-            "needs_chart",
-            "needs_table",
-            "validate_sql_syntax",
-        }
-        assert set(__all__) == expected

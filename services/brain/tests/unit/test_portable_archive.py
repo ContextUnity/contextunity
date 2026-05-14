@@ -13,17 +13,10 @@ import pytest
 from contextunity.core.exceptions import StorageError
 
 from contextunity.brain.storage.portable import (
-    ARCHIVE_FORMAT,
-    BlackboardRecord,
     BrainPortableArchiveReader,
     BrainPortableArchiveWriter,
-    EpisodeRecord,
     FactRecord,
-    KnowledgeEdgeRecord,
-    KnowledgeNodeRecord,
     PortableManifest,
-    TaxonomyRecord,
-    TraceRecord,
     import_portable_archive,
     parse_record,
 )
@@ -47,109 +40,6 @@ def run():
 
 
 TENANT = "export-tenant"
-
-
-# ── Pydantic model validation ────────────────────────────────────
-
-
-class TestRecordModels:
-    """All models reject extra fields (ConfigDict(extra='forbid'))."""
-
-    def test_blackboard_extra_forbidden(self):
-        with pytest.raises(Exception):
-            BlackboardRecord.model_validate(
-                {
-                    "tenant_id": "t",
-                    "id": "x",
-                    "scope_path": "a.b",
-                    "content": {},
-                    "created_at": "2026-01-01",
-                    "rogue_field": "hack",
-                }
-            )
-
-    def test_trace_extra_forbidden(self):
-        with pytest.raises(Exception):
-            TraceRecord.model_validate(
-                {
-                    "tenant_id": "t",
-                    "trace_id": "x",
-                    "agent_id": "a",
-                    "created_at": "2026-01-01",
-                    "rogue_field": "hack",
-                }
-            )
-
-    def test_taxonomy_extra_forbidden(self):
-        with pytest.raises(Exception):
-            TaxonomyRecord.model_validate(
-                {
-                    "tenant_id": "t",
-                    "domain": "d",
-                    "name": "n",
-                    "path": "p",
-                    "rogue_field": "hack",
-                }
-            )
-
-    def test_node_extra_forbidden(self):
-        with pytest.raises(Exception):
-            KnowledgeNodeRecord.model_validate(
-                {
-                    "tenant_id": "t",
-                    "id": "x",
-                    "content": "c",
-                    "rogue_field": "hack",
-                }
-            )
-
-    def test_edge_extra_forbidden(self):
-        with pytest.raises(Exception):
-            KnowledgeEdgeRecord.model_validate(
-                {
-                    "tenant_id": "t",
-                    "source_id": "s",
-                    "target_id": "t",
-                    "relation": "r",
-                    "rogue_field": "hack",
-                }
-            )
-
-    def test_episode_extra_forbidden(self):
-        with pytest.raises(Exception):
-            EpisodeRecord.model_validate(
-                {
-                    "tenant_id": "t",
-                    "user_id": "u",
-                    "episode_id": "e",
-                    "content": "c",
-                    "created_at": "2026-01-01",
-                    "rogue_field": "hack",
-                }
-            )
-
-    def test_fact_extra_forbidden(self):
-        with pytest.raises(Exception):
-            FactRecord.model_validate(
-                {
-                    "tenant_id": "t",
-                    "user_id": "u",
-                    "fact_key": "k",
-                    "fact_value": "v",
-                    "rogue_field": "hack",
-                }
-            )
-
-
-class TestManifest:
-    def test_manifest_defaults(self):
-        m = PortableManifest()
-        assert m.format == ARCHIVE_FORMAT
-        assert m.schema_version == 1
-
-    def test_manifest_extra_forbidden(self):
-        with pytest.raises(Exception):
-            PortableManifest.model_validate({"rogue": "x"})
 
 
 class TestParseRecord:

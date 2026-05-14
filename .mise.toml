@@ -29,3 +29,18 @@ run = "uv run --directory packages/core python -m contextunity.core.cli.mint rot
 [tasks.validate-manifest]
 description = "Validate a project manifest and extract its required Shield permissions"
 run = "uv run --directory packages/core python -m contextunity.core.cli.validate"
+
+[tasks.mutate]
+description = "Run mutation testing on changed services (or all with --all)"
+run = "scripts/gremlins-changed.sh"
+
+[tasks."mutate:all"]
+description = "Run mutation testing on all services"
+run = """
+for svc in packages/core services/brain services/router services/worker services/shield; do
+  echo "──── gremlins: ${svc} ────"
+  uv run pytest --gremlins --gremlin-cache --gremlin-parallel --gremlin-workers=4 \
+    --gremlin-batch --gremlin-executor=fork --gremlin-report=console \
+    -o "addopts=" -q "${svc}/tests/"
+done
+"""

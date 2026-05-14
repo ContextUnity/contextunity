@@ -157,6 +157,9 @@ dev = [
     "pytest-cov>=4.0.0",
     "ruff>=0.14.0",
     "alembic>=1.13.0",
+
+    "pytest-timeout>=2.4.0",
+    "pytest-randomly>=4.1.0",
 ]
 
 [tool.pytest.ini_options]

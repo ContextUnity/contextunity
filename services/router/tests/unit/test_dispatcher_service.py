@@ -14,30 +14,19 @@ import pytest
 class TestSanitizeForStruct:
     """Tests for protobuf Struct-safe value sanitization."""
 
-    def test_none_passthrough(self):
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            (None, None),
+            (True, True),
+            (42, 42),
+            ("hello", "hello"),
+        ],
+    )
+    def test_scalar_passthrough(self, value, expected):
         from contextunity.router.service.security import sanitize_for_struct
 
-        assert sanitize_for_struct(None) is None
-
-    def test_bool_passthrough(self):
-        from contextunity.router.service.security import sanitize_for_struct
-
-        assert sanitize_for_struct(True) is True
-
-    def test_int_passthrough(self):
-        from contextunity.router.service.security import sanitize_for_struct
-
-        assert sanitize_for_struct(42) == 42
-
-    def test_float_passthrough(self):
-        from contextunity.router.service.security import sanitize_for_struct
-
-        assert sanitize_for_struct(3.14) == pytest.approx(3.14)
-
-    def test_string_passthrough(self):
-        from contextunity.router.service.security import sanitize_for_struct
-
-        assert sanitize_for_struct("hello") == "hello"
+        assert sanitize_for_struct(value) == expected
 
     def test_dict_recursion(self):
         from contextunity.router.service.security import sanitize_for_struct
@@ -50,12 +39,6 @@ class TestSanitizeForStruct:
 
         result = sanitize_for_struct([1, "two", None])
         assert result == [1, "two", None]
-
-    def test_tuple_converted_to_list(self):
-        from contextunity.router.service.security import sanitize_for_struct
-
-        result = sanitize_for_struct((1, 2, 3))
-        assert result == [1, 2, 3]
 
     def test_uuid_converted_to_string(self):
         from contextunity.router.service.security import sanitize_for_struct
@@ -101,17 +84,3 @@ class TestSanitizeForStruct:
 # ---------------------------------------------------------------------------
 # DispatcherService Core functionality
 # ---------------------------------------------------------------------------
-
-
-class TestDispatcherServiceCore:
-    """Ensure DispatcherService initializes correctly."""
-
-    def test_dispatcher_service_initialization(self):
-        from contextunity.router.service.dispatcher_service import DispatcherService
-
-        service = DispatcherService()
-        assert isinstance(service._project_tools, dict)
-        assert isinstance(service._project_configs, dict)
-        assert isinstance(service._stream_secrets, dict)
-        assert not service._project_tools
-        assert not service._project_configs

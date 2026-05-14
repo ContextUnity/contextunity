@@ -1,9 +1,15 @@
-"""Test new exception types for Graph Compiler Phase 1.
+"""Test exception types for Graph Compiler — contract verification.
 
-RED phase: These tests define the contract for new exception types
-needed by the compiler's node executors.
+Each ContextUnityError subclass must:
+1. Inherit from ContextUnityError
+2. Have the correct error code
+3. Preserve arbitrary **details
+4. Be registered in the ErrorRegistry
+5. Map to the correct gRPC status code
 """
 
+import grpc
+import pytest
 from contextunity.core.exceptions import (
     ContextUnityError,
     FederatedToolTimeout,
@@ -14,76 +20,52 @@ from contextunity.core.exceptions import (
 from contextunity.core.grpc_errors import get_grpc_status_code
 
 
-class TestLLMExecutionError:
-    def test_inherits_context_unity_error(self):
-        err = LLMExecutionError(message="model unavailable")
+@pytest.mark.parametrize(
+    ("exc_cls", "code", "grpc_status", "detail_kwargs"),
+    [
+        (
+            LLMExecutionError,
+            "LLM_EXECUTION_ERROR",
+            grpc.StatusCode.INTERNAL,
+            {"model": "gpt-5-mini", "node_name": "classifier"},
+        ),
+        (
+            FederatedToolTimeout,
+            "FEDERATED_TIMEOUT",
+            grpc.StatusCode.DEADLINE_EXCEEDED,
+            {"tool_binding": "export_products", "timeout_seconds": 60},
+        ),
+        (
+            PlatformServiceError,
+            "PLATFORM_SERVICE_ERROR",
+            grpc.StatusCode.UNAVAILABLE,
+            {"service": "brain", "tool_binding": "brain_search"},
+        ),
+    ],
+    ids=["LLMExecutionError", "FederatedToolTimeout", "PlatformServiceError"],
+)
+class TestExceptionContract:
+    """Unified contract tests for all compiler exception types."""
+
+    def test_inherits_context_unity_error(self, exc_cls, code, grpc_status, detail_kwargs):
+        err = exc_cls(message="test")
         assert isinstance(err, ContextUnityError)
 
-    def test_has_correct_code(self):
-        err = LLMExecutionError(message="rate limited")
-        assert err.code == "LLM_EXECUTION_ERROR"
+    def test_has_correct_code(self, exc_cls, code, grpc_status, detail_kwargs):
+        err = exc_cls(message="test")
+        assert err.code == code
 
-    def test_preserves_details(self):
-        err = LLMExecutionError(message="timeout", model="gpt-5-mini", node_name="classifier")
-        assert err.details["model"] == "gpt-5-mini"
-        assert err.details["node_name"] == "classifier"
+    def test_preserves_details(self, exc_cls, code, grpc_status, detail_kwargs):
+        err = exc_cls(message="test", **detail_kwargs)
+        for key, value in detail_kwargs.items():
+            assert err.details[key] == value
 
-    def test_registered_in_error_registry(self):
-        assert error_registry.get("LLM_EXECUTION_ERROR") is LLMExecutionError
+    def test_registered_in_error_registry(self, exc_cls, code, grpc_status, detail_kwargs):
+        assert error_registry.get(code) is exc_cls
 
-    def test_maps_to_grpc_internal(self):
-        err = LLMExecutionError(message="fail")
-        status = get_grpc_status_code(err)
-        import grpc
-
-        assert status == grpc.StatusCode.INTERNAL
+    def test_maps_to_grpc_status(self, exc_cls, code, grpc_status, detail_kwargs):
+        err = exc_cls(message="fail")
+        assert get_grpc_status_code(err) == grpc_status
 
 
-class TestFederatedToolTimeout:
-    def test_inherits_context_unity_error(self):
-        err = FederatedToolTimeout(message="deadline exceeded")
-        assert isinstance(err, ContextUnityError)
-
-    def test_has_correct_code(self):
-        err = FederatedToolTimeout(message="timeout")
-        assert err.code == "FEDERATED_TIMEOUT"
-
-    def test_preserves_details(self):
-        err = FederatedToolTimeout(message="tool timeout", tool_binding="export_products", timeout_seconds=60)
-        assert err.details["tool_binding"] == "export_products"
-        assert err.details["timeout_seconds"] == 60
-
-    def test_registered_in_error_registry(self):
-        assert error_registry.get("FEDERATED_TIMEOUT") is FederatedToolTimeout
-
-    def test_maps_to_grpc_deadline_exceeded(self):
-        err = FederatedToolTimeout(message="fail")
-        status = get_grpc_status_code(err)
-        import grpc
-
-        assert status == grpc.StatusCode.DEADLINE_EXCEEDED
-
-
-class TestPlatformServiceError:
-    def test_inherits_context_unity_error(self):
-        err = PlatformServiceError(message="brain unavailable")
-        assert isinstance(err, ContextUnityError)
-
-    def test_has_correct_code(self):
-        err = PlatformServiceError(message="unavailable")
-        assert err.code == "PLATFORM_SERVICE_ERROR"
-
-    def test_preserves_details(self):
-        err = PlatformServiceError(message="brain down", service="brain", tool_binding="brain_search")
-        assert err.details["service"] == "brain"
-        assert err.details["tool_binding"] == "brain_search"
-
-    def test_registered_in_error_registry(self):
-        assert error_registry.get("PLATFORM_SERVICE_ERROR") is PlatformServiceError
-
-    def test_maps_to_grpc_unavailable(self):
-        err = PlatformServiceError(message="fail")
-        status = get_grpc_status_code(err)
-        import grpc
-
-        assert status == grpc.StatusCode.UNAVAILABLE
+pytestmark = pytest.mark.unit

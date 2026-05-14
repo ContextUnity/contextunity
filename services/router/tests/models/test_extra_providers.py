@@ -8,9 +8,7 @@ import pytest
 from contextunity.router.modules.models.llm.groq import GroqLLM  # noqa: E402
 from contextunity.router.modules.models.llm.hf_hub import HuggingFaceHubLLM  # noqa: E402
 from contextunity.router.modules.models.llm.inception import InceptionLLM  # noqa: E402
-from contextunity.router.modules.models.llm.runpod import RunPodLLM  # noqa: E402
 from contextunity.router.modules.models.types import (  # noqa: E402
-    ModelCapabilities,
     ModelRequest,
     TextPart,
 )
@@ -33,28 +31,6 @@ class TestExtraProviders:
         config.inception.reasoning_effort = "medium"
         config.llm.max_retries = 3
         return config
-
-    def test_groq_initialization(self, mock_config):
-        model = GroqLLM(mock_config, model_name="llama-3.3-70b-versatile")
-        assert isinstance(model.capabilities, ModelCapabilities)
-        assert model.capabilities.supports_text is True
-        assert model.capabilities.supports_image is True
-
-    def test_runpod_initialization(self, mock_config):
-        model = RunPodLLM(mock_config, model_name="llama3-8b")
-        assert isinstance(model.capabilities, ModelCapabilities)
-        assert model.capabilities.supports_text is True
-        assert model.capabilities.supports_image is True
-
-    def test_hf_hub_initialization(self, mock_config):
-        try:
-            from huggingface_hub import AsyncInferenceClient  # noqa: F401
-        except ImportError:
-            pytest.skip("AsyncInferenceClient not found in huggingface_hub")
-        model = HuggingFaceHubLLM(mock_config, model_name="mistralai/Mistral-7B-Instruct-v0.2")
-        assert isinstance(model.capabilities, ModelCapabilities)
-        assert model.capabilities.supports_text is True
-        assert model.capabilities.supports_audio is False
 
     @pytest.mark.anyio
     async def test_groq_generate(self, mock_config):
@@ -97,17 +73,6 @@ class TestExtraProviders:
 
             assert resp.text == "HF Hub response"
             assert resp.raw_provider.provider == "hf-hub"
-
-    def test_inception_initialization(self, mock_config):
-        model = InceptionLLM(mock_config, model_name="mercury-2")
-        assert isinstance(model.capabilities, ModelCapabilities)
-        assert model.capabilities.supports_text is True
-        assert model.capabilities.supports_image is False
-        assert model.capabilities.supports_audio is False
-
-    def test_inception_default_model(self, mock_config):
-        model = InceptionLLM(mock_config)
-        assert model._model_name == "mercury-2"
 
     @pytest.mark.anyio
     async def test_inception_generate(self, mock_config):

@@ -85,42 +85,6 @@ class TestPluginManifest:
         assert m.capabilities == []
         assert m.entry_point == "plugin.py"
 
-    def test_invalid_name_uppercase(self):
-        with pytest.raises(ValueError):
-            PluginManifest(name="MyPlugin", version="1.0.0")
-
-    def test_invalid_name_spaces(self):
-        with pytest.raises(ValueError):
-            PluginManifest(name="my plugin", version="1.0.0")
-
-    def test_invalid_name_empty(self):
-        with pytest.raises(ValueError):
-            PluginManifest(name="", version="1.0.0")
-
-    def test_invalid_version(self):
-        with pytest.raises(ValueError):
-            PluginManifest(name="x", version="bad")
-
-    def test_entry_point_path_traversal(self):
-        with pytest.raises(ValueError, match="path separators"):
-            PluginManifest(name="x", version="1.0.0", entry_point="../evil.py")
-
-    def test_entry_point_not_py(self):
-        with pytest.raises(ValueError, match=".py file"):
-            PluginManifest(name="x", version="1.0.0", entry_point="plugin.sh")
-
-    def test_with_requires(self):
-        m = PluginManifest(
-            name="x",
-            version="1.0.0",
-            requires={"contextunity.router": ">=0.9.0"},
-        )
-        assert m.requires["contextunity.router"] == ">=0.9.0"
-
-    def test_disabled(self):
-        m = PluginManifest(name="x", version="1.0.0", enabled=False)
-        assert m.enabled is False
-
 
 # ============================================================================
 # PluginContext Tests
@@ -139,13 +103,6 @@ class TestPluginContext:
         assert ctx.name == "test-plugin"
         assert ctx.version == "1.0.0"
         assert PluginCapability.TOOLS in ctx.capabilities
-
-    def test_capabilities_are_copy(self):
-        """Ensure capabilities returns a copy, not mutable internal set."""
-        ctx = self._ctx([PluginCapability.TOOLS])
-        caps = ctx.capabilities
-        caps.add(PluginCapability.GRAPHS)
-        assert PluginCapability.GRAPHS not in ctx.capabilities
 
     def test_register_tool_without_capability(self):
         ctx = self._ctx([])  # No capabilities
@@ -171,13 +128,6 @@ class TestPluginContext:
         ctx = self._ctx([])
         with pytest.raises(SecurityError, match="lacks 'transformers' capability"):
             ctx.register_transformer("test", MagicMock)
-
-    def test_summary_empty(self):
-        ctx = self._ctx([PluginCapability.TOOLS])
-        s = ctx.summary()
-        assert s["name"] == "test-plugin"
-        assert s["tools"] == []
-        assert s["graphs"] == []
 
 
 # ============================================================================

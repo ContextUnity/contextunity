@@ -13,8 +13,9 @@ from contextunity.worker.service import WorkerService
 class TestWorkerServiceInit:
     """Test WorkerService initialization."""
 
-    def test_default_temporal_host(self):
+    def test_default_temporal_host(self, monkeypatch):
         """Verify default Temporal host."""
+        monkeypatch.delenv("WORKER_TEMPORAL_HOST", raising=False)
         service = WorkerService()
         assert service.temporal_host == "localhost:7233"
 

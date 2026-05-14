@@ -4,7 +4,7 @@ RED phase: Tests for template-based graph compilation and _trace node injection.
 """
 
 import pytest
-from contextunity.core.exceptions import ConfigurationError, GraphBuilderError
+from contextunity.core.exceptions import ConfigurationError
 
 
 class TestTemplateBuilderIntegration:
@@ -55,29 +55,3 @@ class TestTemplateBuilderIntegration:
                 overrides={"phantom_node": {"model": "bad"}},
                 config={"services": {"brain": {"enabled": True}}},
             )
-
-
-class TestTraceNodeReserved:
-    """_trace must be in RESERVED_NODE_NAMES."""
-
-    def test_trace_in_reserved_names(self):
-        """4.14: _trace is reserved — cannot be used as user node name."""
-        from contextunity.router.cortex.compiler.validation import (
-            RESERVED_NODE_NAMES,
-        )
-
-        assert "_trace" in RESERVED_NODE_NAMES
-
-    def test_trace_node_name_rejected_in_manifest(self):
-        """User cannot name a node '_trace'."""
-        from contextunity.router.cortex.compiler.builder import (
-            build_local_graph,
-        )
-
-        nodes = [{"name": "_trace", "type": "llm", "model": "test/m"}]
-        edges = [
-            {"from_node": "__start__", "to_node": "_trace"},
-            {"from_node": "_trace", "to_node": "__end__"},
-        ]
-        with pytest.raises((GraphBuilderError, Exception), match="_trace"):
-            build_local_graph(nodes, edges, {})

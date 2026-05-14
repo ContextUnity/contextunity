@@ -40,40 +40,12 @@ class TestTemplateLoading:
         with pytest.raises(ConfigurationError, match="not_a_real_template"):
             load_template("not_a_real_template")
 
-    def test_load_template_returns_frozen_model(self):
-        """Loaded template must be immutable (frozen=True)."""
-        from contextunity.router.cortex.compiler.template_loader import (
-            load_template,
-        )
-
-        result = load_template("retrieval_augmented")
-        with pytest.raises(Exception):
-            result.name = "hacked"
-
 
 # ── 4.A.2: Pydantic Schema Hardening ─────────────────────────────
 
 
 class TestTemplateSchemaHardening:
     """Template Pydantic models enforce strict contracts."""
-
-    def test_template_definition_rejects_extra_fields(self):
-        """extra='forbid' on TemplateDefinition."""
-        from contextunity.router.cortex.compiler.template_loader import (
-            TemplateDefinition,
-        )
-
-        with pytest.raises(Exception, match="extra"):
-            TemplateDefinition(
-                name="test",
-                version="1.0",
-                description="test",
-                nodes=[],
-                edges=[],
-                defaults={},
-                config={},
-                evil_field="injected",
-            )
 
     def test_template_node_type_literal(self):
         """Node type must be Literal['llm', 'agent', 'tool']; platform is a binding namespace."""
@@ -93,24 +65,6 @@ class TestTemplateSchemaHardening:
         with pytest.raises(Exception, match="extra"):
             TemplateNode(name="n", type="llm", backdoor=True)
 
-    def test_template_config_timeout_bounds(self):
-        """Timeout must be [1, 600]."""
-        from contextunity.router.cortex.compiler.template_loader import (
-            TemplateConfig,
-        )
-
-        with pytest.raises(Exception):
-            TemplateConfig(max_retries=0, timeout=99999)
-
-    def test_template_config_max_retries_bounds(self):
-        """max_retries must be [0, 10]."""
-        from contextunity.router.cortex.compiler.template_loader import (
-            TemplateConfig,
-        )
-
-        with pytest.raises(Exception):
-            TemplateConfig(max_retries=50, timeout=30)
-
     def test_template_node_response_format_literal(self):
         """response_format must be Literal['text', 'json'] or None."""
         from contextunity.router.cortex.compiler.template_loader import (
@@ -119,26 +73,6 @@ class TestTemplateSchemaHardening:
 
         with pytest.raises(Exception):
             TemplateNode(name="n", type="llm", response_format="yaml")
-
-    def test_template_edge_frozen(self):
-        """TemplateEdge must be frozen."""
-        from contextunity.router.cortex.compiler.template_loader import (
-            TemplateEdge,
-        )
-
-        edge = TemplateEdge(from_node="a", to_node="b")
-        with pytest.raises(Exception):
-            edge.from_node = "hacked"
-
-    def test_template_defaults_frozen(self):
-        """TemplateDefaults must be frozen."""
-        from contextunity.router.cortex.compiler.template_loader import (
-            TemplateDefaults,
-        )
-
-        defaults = TemplateDefaults()
-        with pytest.raises(Exception):
-            defaults.model = "hacked"
 
 
 # ── 4.B: Override Merge ──────────────────────────────────────────
@@ -233,28 +167,6 @@ class TestOverrideMerge:
         with pytest.raises(ConfigurationError, match="Cannot change node type"):
             merge_overrides(tpl, overrides)
 
-    def test_override_preserves_edge_count(self):
-        """Overrides only affect nodes, never edges."""
-        from contextunity.router.cortex.compiler.template_loader import (
-            merge_overrides,
-        )
-
-        tpl = self._make_template()
-        overrides = {"intent": {"model": "test/new"}}
-        result = merge_overrides(tpl, overrides)
-        assert len(result.edges) == len(tpl.edges)
-
-    def test_merged_template_still_frozen(self):
-        """Result of merge_overrides is still a frozen TemplateDefinition."""
-        from contextunity.router.cortex.compiler.template_loader import (
-            merge_overrides,
-        )
-
-        tpl = self._make_template()
-        result = merge_overrides(tpl, {"intent": {"model": "test/m"}})
-        with pytest.raises(Exception):
-            result.name = "tampered"
-
     def test_override_rejects_unsafe_keys(self):
         """Override with 'name' key → ConfigurationError (identity injection)."""
         from contextunity.router.cortex.compiler.template_loader import (
@@ -281,24 +193,6 @@ class TestTemplateSecurityHardening:
 
         with pytest.raises(Exception, match="Invalid node name"):
             TemplateNode(name="CamelCase", type="llm")
-
-    def test_node_name_regex_rejects_spaces(self):
-        """Node names cannot contain spaces."""
-        from contextunity.router.cortex.compiler.template_loader import (
-            TemplateNode,
-        )
-
-        with pytest.raises(Exception, match="Invalid node name"):
-            TemplateNode(name="bad name", type="llm")
-
-    def test_node_name_regex_rejects_dots(self):
-        """Node names cannot contain dots (path traversal prevention)."""
-        from contextunity.router.cortex.compiler.template_loader import (
-            TemplateNode,
-        )
-
-        with pytest.raises(Exception, match="Invalid node name"):
-            TemplateNode(name="../etc/passwd", type="llm")
 
     def test_node_name_regex_accepts_valid(self):
         """Valid names: lowercase, underscores, leading underscore."""

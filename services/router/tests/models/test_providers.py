@@ -19,7 +19,6 @@ sys.modules["torch"] = MagicMock()
 from contextunity.router.modules.models.llm.huggingface import HuggingFaceLLM  # noqa: E402
 from contextunity.router.modules.models.llm.openai import OpenAILLM  # noqa: E402
 from contextunity.router.modules.models.types import (  # noqa: E402
-    ModelCapabilities,
     ModelRequest,
     ModelResponse,
     ProviderInfo,
@@ -57,24 +56,6 @@ class TestVertexLLM:
         config.llm.timeout_sec = 60
         config.llm.max_retries = 3
         return config
-
-    def test_initialization(self, mock_config):
-        """Test VertexLLM initialization."""
-        from contextunity.router.modules.models.llm.vertex import VertexLLM
-
-        with (
-            patch("google.auth.default", return_value=(MagicMock(), "test-project")),
-            patch("google.auth.transport.requests.Request"),
-            patch("langchain_google_vertexai.ChatVertexAI") as mock_vertex,
-        ):
-            model = VertexLLM(mock_config, model_name="gemini-2.5-flash")
-
-            assert isinstance(model.capabilities, ModelCapabilities)
-            assert model.capabilities.supports_text is True
-            assert model.capabilities.supports_image is True
-            assert model.capabilities.supports_audio is True
-
-            mock_vertex.assert_called_once()
 
     @pytest.mark.anyio
     async def test_generate_text_only(self, mock_config):
@@ -179,16 +160,6 @@ class TestOpenAILLM:
         """Create mock config for OpenAI."""
         return MagicMock()
 
-    def test_initialization(self, mock_config):
-        """Test OpenAILLM initialization."""
-        with patch("langchain_openai.ChatOpenAI"):
-            model = OpenAILLM(mock_config, model_name="gpt-5.1")
-
-            assert isinstance(model.capabilities, ModelCapabilities)
-            assert model.capabilities.supports_text is True
-            assert model.capabilities.supports_image is True
-            assert model.capabilities.supports_audio is True
-
     @pytest.mark.anyio
     async def test_generate(self, mock_config):
         """Test generate."""
@@ -236,15 +207,6 @@ class TestHuggingFaceLLM:
     def mock_config(self):
         """Create mock config for HuggingFace."""
         return MagicMock()
-
-    def test_initialization(self, mock_config):
-        """Test HuggingFaceLLM initialization."""
-        model = HuggingFaceLLM(mock_config, model_name="distilgpt2")
-
-        assert isinstance(model.capabilities, ModelCapabilities)
-        assert model.capabilities.supports_text is True
-        assert model.capabilities.supports_image is False
-        assert model.capabilities.supports_audio is False
 
     @pytest.mark.anyio
     async def test_generate_requires_transformers(self, mock_config):

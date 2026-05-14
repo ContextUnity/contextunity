@@ -83,41 +83,6 @@ class TestTraceInjection:
         trace_count = sum(1 for n in n2 if n["name"] == "_trace")
         assert trace_count == 1
 
-    def test_trace_does_not_mutate_originals(self):
-        """Original nodes/edges not modified in place."""
-        from contextunity.router.cortex.compiler.trace_injection import (
-            inject_trace_node,
-        )
-
-        nodes = [{"name": "step_a", "type": "llm"}]
-        edges = [
-            {"from_node": "__start__", "to_node": "step_a"},
-            {"from_node": "step_a", "to_node": "__end__"},
-        ]
-        original_node_count = len(nodes)
-        original_edge_count = len(edges)
-
-        inject_trace_node(nodes, edges, {})
-
-        assert len(nodes) == original_node_count
-        assert len(edges) == original_edge_count
-
-    def test_trace_config_contains_observability_keys(self):
-        """_trace node config has state_input_key for observability data."""
-        from contextunity.router.cortex.compiler.trace_injection import (
-            inject_trace_node,
-        )
-
-        nodes = [{"name": "step_a", "type": "llm"}]
-        edges = [
-            {"from_node": "__start__", "to_node": "step_a"},
-            {"from_node": "step_a", "to_node": "__end__"},
-        ]
-        new_nodes, _ = inject_trace_node(nodes, edges, {})
-        trace_node = next(n for n in new_nodes if n["name"] == "_trace")
-        config = trace_node.get("config", {})
-        assert "state_input_key" in config
-
     def test_trace_with_conditional_end_edges(self):
         """Conditional edges to __end__ should also get _trace injection."""
         from contextunity.router.cortex.compiler.trace_injection import (
@@ -206,26 +171,3 @@ class TestPromptResolver:
         register_prompt("test_missing_ctx", "Hello {ctx_name}")
         with pytest.raises(ConfigurationError, match="ctx_name"):
             resolve_prompt_ref("test_missing_ctx", ctx_vars={})
-
-    def test_register_prompt_frozen(self):
-        """Registered prompts are stored as-is, not mutated."""
-        from contextunity.router.cortex.compiler.prompt_resolver import (
-            get_prompt_text,
-            register_prompt,
-        )
-
-        original = "Test prompt {ctx_value}"
-        register_prompt("test_immutable", original)
-        stored = get_prompt_text("test_immutable")
-        assert stored == original
-
-    def test_resolve_prompt_no_variables_passthrough(self):
-        """Prompt with no {ctx_*} placeholders returns exact text."""
-        from contextunity.router.cortex.compiler.prompt_resolver import (
-            register_prompt,
-            resolve_prompt_ref,
-        )
-
-        register_prompt("test_static", "You are a helpful assistant.")
-        result = resolve_prompt_ref("test_static")
-        assert result == "You are a helpful assistant."

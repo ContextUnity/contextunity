@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 import yaml
 from contextunity.core.sdk.bootstrap.helpers import (
     _build_prompt_map,
@@ -155,3 +156,6 @@ class TestBootstrapStandalone:
             mock_reg.assert_called_once()
 
         helpers_mod._BOOTSTRAPPED = False
+
+
+pytestmark = pytest.mark.unit

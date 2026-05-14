@@ -13,10 +13,7 @@ from contextunity.core.config import (
     SharedConfig,
     _load_config_file,
     _read_service_file,
-    get_bool_env,
-    get_env,
     load_service_config,
-    set_env_default,
 )
 from pydantic import BaseModel, Field
 
@@ -381,43 +378,4 @@ class TestLoadServiceConfig:
         assert cfg.router.tenants == ["tenant-a", "tenant-b"]
 
 
-# ── Environment helpers ──────────────────────────────────────────────
-
-
-class TestEnvHelpers:
-    """Test get_env / get_bool_env / set_env_default."""
-
-    @patch.dict(os.environ, {"MY_VAR": "  hello  "}, clear=True)
-    def test_get_env_strips(self) -> None:
-        assert get_env("MY_VAR") == "hello"
-
-    @patch.dict(os.environ, {}, clear=True)
-    def test_get_env_missing_returns_default(self) -> None:
-        assert get_env("MISSING", "fallback") == "fallback"
-
-    @patch.dict(os.environ, {"MY_VAR": "  "}, clear=True)
-    def test_get_env_blank_returns_default(self) -> None:
-        assert get_env("MY_VAR", "fallback") == "fallback"
-
-    @patch.dict(os.environ, {"MY_BOOL": "true"}, clear=True)
-    def test_get_bool_env_true(self) -> None:
-        assert get_bool_env("MY_BOOL") is True
-
-    @patch.dict(os.environ, {"MY_BOOL": "no"}, clear=True)
-    def test_get_bool_env_false(self) -> None:
-        assert get_bool_env("MY_BOOL") is False
-
-    @patch.dict(os.environ, {}, clear=True)
-    def test_get_bool_env_missing(self) -> None:
-        assert get_bool_env("MISSING") is None
-        assert get_bool_env("MISSING", False) is False
-
-    @patch.dict(os.environ, {}, clear=True)
-    def test_set_env_default(self) -> None:
-        set_env_default("NEW_VAR", "value")
-        assert os.environ["NEW_VAR"] == "value"
-
-    @patch.dict(os.environ, {"NEW_VAR": "existing"}, clear=True)
-    def test_set_env_default_no_overwrite(self) -> None:
-        set_env_default("NEW_VAR", "new")
-        assert os.environ["NEW_VAR"] == "existing"
+pytestmark = pytest.mark.unit

@@ -6,6 +6,7 @@ import os
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import grpc
 import pytest
 
 os.environ["CU_PROJECT_SECRET"] = "test_secret"
@@ -189,41 +190,59 @@ class TestServicePermissionInterceptor:
         assert result == "handler"
 
     @pytest.mark.asyncio
-    async def test_unmapped_rpc_denied(self):
-        """Unknown/unmapped RPC → PERMISSION_DENIED (fail-closed)."""
+    @pytest.mark.parametrize(
+        ("method", "token_factory", "expected_reason", "expected_code"),
+        [
+            (
+                "/test.Service/UnknownRPC",
+                lambda: ContextToken(token_id="t1", permissions=(Permissions.BRAIN_READ,)),
+                "RPC not mapped to permission",
+                grpc.StatusCode.PERMISSION_DENIED,
+            ),
+            (
+                "/test.Service/Search",
+                lambda: None,  # No token
+                "no token",
+                grpc.StatusCode.UNAUTHENTICATED,
+            ),
+            (
+                "/test.Service/Search",
+                lambda: ContextToken(token_id="wrong", permissions=(Permissions.TRACE_WRITE,)),
+                "missing permission: brain:read",
+                grpc.StatusCode.PERMISSION_DENIED,
+            ),
+        ],
+        ids=["unmapped-rpc", "no-token", "wrong-permission"],
+    )
+    async def test_denial_returns_grpc_handler(self, method, token_factory, expected_reason, expected_code):
+        """Denied requests return a gRPC method handler with exact reason/code."""
+        from unittest.mock import AsyncMock
+
         interceptor = ServicePermissionInterceptor(
             _TEST_RPC_MAP,
             service_name="Test",
         )
 
-        token = ContextToken(token_id="t1", permissions=(Permissions.BRAIN_READ,))
-        metadata = _make_token_metadata(token)
+        token = token_factory()
+        metadata = _make_token_metadata(token) if token else []
 
         async def _continuation(details):
             return "handler"
 
-        details = _make_handler_call_details("/test.Service/UnknownRPC", metadata)
+        # Mock _build_denial_handler to inspect exactly what was denied
+        interceptor._build_denial_handler = AsyncMock(return_value="mock_denial_handler")
+
+        details = _make_handler_call_details(method, metadata)
         result = await interceptor.intercept_service(_continuation, details)
-        # Returns a handler that will abort with PERMISSION_DENIED
-        assert result is not None
-        assert result != "handler"
 
-    @pytest.mark.asyncio
-    async def test_no_token_unauthenticated(self):
-        """No token in metadata → UNAUTHENTICATED."""
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
-        )
+        assert result == "mock_denial_handler", "Expected intercept_service to return the denial handler"
 
-        async def _continuation(details):
-            return "handler"
-
-        details = _make_handler_call_details("/test.Service/Search", [])
-        result = await interceptor.intercept_service(_continuation, details)
-        # Returns handler that will abort
-        assert result is not None
-        assert result != "handler"
+        # Verify the exact reason and code
+        interceptor._build_denial_handler.assert_called_once()
+        call_args = interceptor._build_denial_handler.call_args.args
+        assert call_args[0] == method.split("/")[-1], "Should pass RPC name"
+        assert expected_reason in call_args[1], f"Expected reason to contain '{expected_reason}', got '{call_args[1]}'"
+        assert call_args[2] == expected_code, f"Expected gRPC status code {expected_code}, got {call_args[2]}"
 
     @pytest.mark.asyncio
     async def test_valid_token_allowed(self):
@@ -244,36 +263,14 @@ class TestServicePermissionInterceptor:
         assert result == "handler"
 
     @pytest.mark.asyncio
-    async def test_wrong_permission_denied(self):
-        """Token with wrong permission → PERMISSION_DENIED."""
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
-        )
-
-        # Token has only trace:write, but Search requires brain:read
-        token = ContextToken(token_id="wrong", permissions=(Permissions.TRACE_WRITE,))
-        metadata = _make_token_metadata(token)
-
-        async def _continuation(details):
-            return "handler"
-
-        details = _make_handler_call_details("/test.Service/Search", metadata)
-        result = await interceptor.intercept_service(_continuation, details)
-        assert result is not None
-        assert result != "handler"
-
-    @pytest.mark.asyncio
     async def test_inherited_permission_allowed(self):
         """Token with zero:anonymize → allowed for zero:deanonymize via inheritance."""
-        # Use a Zero RPC map for this test
         zero_rpc_map = {"Deanonymize": Permissions.ZERO_DEANONYMIZE}
         interceptor = ServicePermissionInterceptor(
             zero_rpc_map,
             service_name="Test",
         )
 
-        # Token has zero:anonymize which implies zero:deanonymize
         token = ContextToken(token_id="inherited", permissions=(Permissions.ZERO_ANONYMIZE,))
         metadata = _make_token_metadata(token)
 
@@ -284,23 +281,19 @@ class TestServicePermissionInterceptor:
         result = await interceptor.intercept_service(_continuation, details)
         assert result == "handler"
 
-    def test_constructor_defaults(self):
-        """Default constructor values."""
-        interceptor = ServicePermissionInterceptor({})
-        assert interceptor._service_name == "Service"
-        assert interceptor._rpc_map == {}
-
     @pytest.mark.asyncio
     async def test_expired_token_denied(self):
-        """Token with exp_unix in the past → UNAUTHENTICATED."""
+        """Token with exp_unix in the past → denied with grpc handler."""
         import time
+        from unittest.mock import AsyncMock
+
+        import grpc
 
         interceptor = ServicePermissionInterceptor(
             _TEST_RPC_MAP,
             service_name="Test",
         )
 
-        # Create a token that expired 10 seconds ago
         token = ContextToken(
             token_id="expired",
             permissions=(Permissions.BRAIN_READ,),
@@ -311,11 +304,16 @@ class TestServicePermissionInterceptor:
         async def _continuation(details):
             return "handler"
 
+        interceptor._build_denial_handler = AsyncMock(return_value="mock_denial_handler")
+
         details = _make_handler_call_details("/test.Service/Search", metadata)
         result = await interceptor.intercept_service(_continuation, details)
-        # Should be denied — expired token
-        assert result is not None
-        assert result != "handler"
+
+        assert result == "mock_denial_handler"
+        interceptor._build_denial_handler.assert_called_once()
+        args = interceptor._build_denial_handler.call_args.args
+        assert "token expired" in args[1]
+        assert args[2] == grpc.StatusCode.UNAUTHENTICATED
 
     @pytest.mark.asyncio
     async def test_valid_ttl_token_allowed(self):
@@ -327,7 +325,6 @@ class TestServicePermissionInterceptor:
             service_name="Test",
         )
 
-        # Create a token that expires in 1 hour
         token = ContextToken(
             token_id="valid-ttl",
             permissions=(Permissions.BRAIN_READ,),
@@ -343,23 +340,38 @@ class TestServicePermissionInterceptor:
         assert result == "handler"
 
     @pytest.mark.asyncio
-    async def test_revoked_token_denied(self, monkeypatch):
-        """Revoked tokens must be rejected before permission checks."""
+    @pytest.mark.parametrize(
+        ("token_id", "revocation_id", "is_revoked", "expected_result"),
+        [
+            ("token-1", "rev-123", True, "mock_denial_handler"),
+            ("token-2", "rev-456", False, "handler"),
+        ],
+    )
+    async def test_token_revocation_checks(self, monkeypatch, token_id, revocation_id, is_revoked, expected_result):
+        """Revoked tokens must be rejected exactly based on revocation_id."""
+        from unittest.mock import AsyncMock
+
+        import grpc
+
         interceptor = ServicePermissionInterceptor(
             _TEST_RPC_MAP,
             service_name="Test",
         )
+        interceptor._build_denial_handler = AsyncMock(return_value="mock_denial_handler")
 
-        class _FakeRedis:
+        class _AsyncFakeRedis:
             async def exists(self, key: str):
-                return 1
+                # Only rev-123 is in the "database"
+                if "rev-123" in key:
+                    return 1
+                return 0
 
             async def aclose(self):
                 return None
 
         monkeypatch.setattr(
             "redis.asyncio.from_url",
-            lambda *args, **kwargs: _FakeRedis(),
+            lambda *args, **kwargs: _AsyncFakeRedis(),
         )
         from contextunity.core.config import get_core_config
 
@@ -367,9 +379,9 @@ class TestServicePermissionInterceptor:
         monkeypatch.setattr(config.redis, "url", "redis://localhost:6379/0")
 
         token = ContextToken(
-            token_id="revoked",
+            token_id=token_id,
             permissions=(Permissions.BRAIN_READ,),
-            revocation_id="rev-123",
+            revocation_id=revocation_id,
         )
         metadata = _make_token_metadata(token)
 
@@ -378,8 +390,15 @@ class TestServicePermissionInterceptor:
 
         details = _make_handler_call_details("/test.Service/Search", metadata)
         result = await interceptor.intercept_service(_continuation, details)
-        assert result is not None
-        assert result != "handler"
+
+        assert result == expected_result
+        if is_revoked:
+            interceptor._build_denial_handler.assert_called_once()
+            args = interceptor._build_denial_handler.call_args.args
+            assert "token revoked" in args[1]
+            assert args[2] == grpc.StatusCode.UNAUTHENTICATED
+        else:
+            interceptor._build_denial_handler.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_revocation_fails_closed_without_redis_url(self, monkeypatch):
@@ -592,3 +611,6 @@ class TestHmacFallbackSemantics:
 
         # Must be None — no silent fallback
         assert backend is None
+
+
+pytestmark = pytest.mark.unit

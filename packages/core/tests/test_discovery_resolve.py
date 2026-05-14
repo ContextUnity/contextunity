@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
 from contextunity.core.discovery.resolve import resolve_service_endpoint
 
 
@@ -51,3 +52,6 @@ def test_uses_discovery_when_redis_enabled() -> None:
         )
         assert endpoint == "redis-shield:50054"
         discover.assert_called_once()
+
+
+pytestmark = pytest.mark.unit

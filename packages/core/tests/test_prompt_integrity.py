@@ -99,3 +99,6 @@ class TestSignAndVerify:
         # And both should be compact (under 200 chars)
         assert len(sig_short) < 200
         assert len(sig_long) < 200
+
+
+pytestmark = pytest.mark.unit

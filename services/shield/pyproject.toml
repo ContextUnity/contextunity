@@ -45,3 +45,8 @@ packages = ["src/contextunity"]
 [tool.uv.sources]
 contextunity-core = { workspace = true }
 contextunity-zero = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+

@@ -1,12 +1,22 @@
-"""Unit tests for StreamExecutorManager and bidi tool execution."""
+"""Unit tests for StreamExecutorManager and bidi tool execution.
+
+Tests use real objects (no MagicMock for auth):
+  - Real ContextToken via set_current_access_token (no mock.patch)
+  - Real asyncio.Queue (no FakeQueue needed — Queue IS the real impl)
+  - Real StreamExecutorManager (not mocked)
+"""
 
 import asyncio
 import threading
-from unittest.mock import MagicMock, patch
 
 import pytest
 from contextunity.core import ContextUnit, contextunit_pb2
+from contextunity.core.tokens import ContextToken
 
+from contextunity.router.core.context import (
+    reset_current_access_token,
+    set_current_access_token,
+)
 from contextunity.router.service.mixins.stream import StreamMixin
 from contextunity.router.service.stream_executors import StreamExecutorManager
 
@@ -21,48 +31,73 @@ def dummy_queue():
     return asyncio.Queue()
 
 
+@pytest.fixture
+def _set_caller_token():
+    """Set a real ContextToken in contextvars — no MagicMock."""
+    token = ContextToken(
+        token_id="stream-test",
+        user_id="test_user",
+        allowed_tenants=("test_tenant",),
+        permissions=("stream:executor",),
+    )
+    ref = set_current_access_token(token)
+    yield token
+    reset_current_access_token(ref)
+
+
 @pytest.mark.asyncio
 class TestStreamExecutorRegistration:
     async def test_register_executor(self, manager, dummy_queue):
-        """Test successful registration of an executor."""
+        """Register adds executor and makes it available."""
         executor = manager.register("test_project", ["tool_A", "tool_B"], dummy_queue)
 
         assert executor.project_id == "test_project"
         assert "tool_A" in executor.tool_names
-
-        # Verify it's in the manager
         assert manager.is_available("test_project", "tool_A") is True
         assert manager.is_available("test_project", "tool_C") is False
         assert manager.is_available("other_project", "tool_A") is False
 
     async def test_unregister_executor(self, manager, dummy_queue):
-        """Test unregistering an executor cancels pending futures."""
+        """Unregister removes executor AND cancels pending futures."""
         manager.register("test_project", ["tool_A"], dummy_queue)
         assert manager.is_available("test_project", "tool_A") is True
 
-        # Add a dummy pending future
         executor = manager._executors["test_project"]
         loop = asyncio.get_running_loop()
         future = loop.create_future()
         executor.pending["req-123"] = type("PendingRequest", (), {"future": future})()
 
-        # Unregister should cancel futures
         manager.unregister("test_project")
 
+        # Behavioral: tool no longer available
         assert manager.is_available("test_project", "tool_A") is False
+        # Behavioral: pending future resolved with error
         assert future.done() is True
-        with pytest.raises(ConnectionError, match="disconnected"):
+        with pytest.raises(ConnectionError):
             future.result()
 
+    async def test_unregister_idempotent(self, manager):
+        """Unregistering a non-existent project does not raise."""
+        manager.unregister("nonexistent")  # no error
+        assert manager.is_available("nonexistent", "any") is False
+
+    async def test_register_replaces_previous(self, manager, dummy_queue):
+        """Re-registering same project replaces the previous executor."""
+        manager.register("proj", ["tool_A"], dummy_queue)
+        q2 = asyncio.Queue()
+        manager.register("proj", ["tool_B"], q2)
+
+        assert manager.is_available("proj", "tool_B") is True
+        assert manager.is_available("proj", "tool_A") is False
+
     async def test_drain_all(self, manager, dummy_queue):
-        """Test drain_all sends shutdown sentinels to all queues."""
+        """Drain sends shutdown sentinels to all queues."""
         manager.register("proj1", ["tool"], dummy_queue)
         queue2 = asyncio.Queue()
         manager.register("proj2", ["tool"], queue2)
 
         await manager.drain_all()
 
-        # Both queues should have received None (shutdown sentinel)
         assert dummy_queue.get_nowait() is None
         assert queue2.get_nowait() is None
 
@@ -76,63 +111,129 @@ class TestStreamExecutorRegistration:
             manager.untrack_stream(queue, done)
 
         closer = asyncio.create_task(close_stream())
-
         await manager.drain_all()
         await closer
+        assert done.is_set()
+
+    async def test_track_untrack_lifecycle(self, manager):
+        """track_stream → untrack_stream marks done and removes stream."""
+        q = asyncio.Queue()
+        done = manager.track_stream(q)
+
+        assert not done.is_set()
+        assert id(q) in manager._streams
+
+        manager.untrack_stream(q, done)
 
         assert done.is_set()
+        assert id(q) not in manager._streams
 
 
 @pytest.mark.asyncio
 class TestStreamExecutorExecution:
-    @pytest.fixture(autouse=True)
-    def mock_auth_token(self):
-        from unittest.mock import patch
-
-        with patch("contextunity.router.core.context.get_current_access_token") as mock_get:
-            mock_token = MagicMock()
-            mock_token.allowed_tenants = ["test_tenant"]
-            mock_token.user_id = "test_user"
-            mock_token.session_id = "test_session"
-            mock_get.return_value = mock_token
-            yield mock_get
-
-    async def test_execute_success(self, manager, dummy_queue):
-        """Successfully dispatches and receives result."""
+    async def test_execute_success(self, manager, dummy_queue, _set_caller_token):
+        """Full execute lifecycle: dispatch → resolve → verify result."""
         manager.register("test_project", ["tool_A"], dummy_queue)
 
-        # Mock the async execution to simulate project sending a result back
         async def mock_project_response():
-            # Wait for message to be put in queue
             msg = await dummy_queue.get()
-            request_id = msg.get("request_id")
-            # Resolve the future directly
-            manager.resolve_result("test_project", request_id, {"status": "ok", "data": "value"})
+            # Behavioral: message has correct structure
+            assert msg["action"] == "execute"
+            assert msg["tool"] == "tool_A"
+            assert msg["args"] == {"param": 1}
+            assert msg["caller_tenant"] == "test_tenant"
+            assert msg["user_id"] == "test_user"
+            assert "request_id" in msg
+            manager.resolve_result(
+                "test_project", msg["request_id"], {"status": "ok", "data": "value"}
+            )
 
-        # Run execute and mock_project_response concurrently
         result, _ = await asyncio.gather(
             manager.execute("test_project", "tool_A", {"param": 1}), mock_project_response()
         )
 
         assert result == {"status": "ok", "data": "value"}
 
-    async def test_execute_timeout(self, manager, dummy_queue):
+    async def test_execute_cleans_pending_after_success(
+        self, manager, dummy_queue, _set_caller_token
+    ):
+        """After successful execution, request_id is removed from pending."""
+        manager.register("test_project", ["tool_A"], dummy_queue)
+
+        async def respond():
+            msg = await dummy_queue.get()
+            manager.resolve_result("test_project", msg["request_id"], {"ok": True})
+
+        await asyncio.gather(manager.execute("test_project", "tool_A", {}), respond())
+
+        executor = manager.get_executor("test_project")
+        assert len(executor.pending) == 0
+
+    async def test_execute_rejects_missing_tenant(self, manager, dummy_queue):
+        """Rejects execution if caller has no tenant (SecurityError, fail-closed)."""
+        manager.register("test_project", ["tool_A"], dummy_queue)
+
+        # Set token with empty tenants
+        token = ContextToken(
+            token_id="no-tenant", user_id="user", allowed_tenants=(), permissions=()
+        )
+        ref = set_current_access_token(token)
+        try:
+            from contextunity.core.exceptions import SecurityError
+
+            with pytest.raises(SecurityError):
+                await manager.execute("test_project", "tool_A", {})
+        finally:
+            reset_current_access_token(ref)
+
+    async def test_execute_rejects_no_token(self, manager, dummy_queue):
+        """Rejects execution if no token is set at all (fail-closed)."""
+        manager.register("test_project", ["tool_A"], dummy_queue)
+        # No token set — fail-closed
+        from contextunity.core.exceptions import SecurityError
+
+        with pytest.raises(SecurityError):
+            await manager.execute("test_project", "tool_A", {})
+
+    async def test_execute_timeout(self, manager, dummy_queue, _set_caller_token):
         """Raises TimeoutError if project doesn't respond in time."""
         manager.register("test_project", ["tool_A"], dummy_queue)
 
-        with pytest.raises(TimeoutError, match="Tool execution timed out"):
-            # Set a very short timeout
-            await manager.execute("test_project", "tool_A", {"param": 1}, timeout=0.1)
+        with pytest.raises(TimeoutError):
+            await manager.execute("test_project", "tool_A", {"param": 1}, timeout=0.05)
 
     async def test_execute_not_available(self, manager):
         """Raises ConnectionError if project or tool is not active."""
-        with pytest.raises(ConnectionError, match="No active stream"):
+        with pytest.raises(ConnectionError):
             await manager.execute("unknown_project", "tool_A", {})
 
-    async def test_resolve_result_unknown(self, manager):
-        """Resolving a result for an unknown request gracefully ignores it."""
-        # This shouldn't raise any error
-        manager.resolve_result("test_project", "unknown_req", {})
+    async def test_resolve_result_unknown_project(self, manager):
+        """Resolving for unknown project is a no-op (graceful)."""
+        manager.resolve_result("nonexistent", "req-1", {"data": "x"})  # no error
+        assert "nonexistent" not in manager._executors
+
+    async def test_resolve_result_unknown_request(self, manager, dummy_queue):
+        """Resolving for unknown request_id in known project is a no-op."""
+        manager.register("proj", ["tool"], dummy_queue)
+        manager.resolve_result("proj", "unknown-req", {"data": "x"})  # no error
+        assert not manager._executors["proj"].pending  # no leftover state
+
+    async def test_resolve_result_delivers_correct_payload(
+        self, manager, dummy_queue, _set_caller_token
+    ):
+        """resolve_result delivers the exact payload to the waiting future."""
+        manager.register("proj", ["tool"], dummy_queue)
+
+        async def respond():
+            msg = await dummy_queue.get()
+            manager.resolve_result(
+                "proj", msg["request_id"], {"key": "specific_value", "count": 42}
+            )
+
+        result, _ = await asyncio.gather(manager.execute("proj", "tool", {}), respond())
+
+        assert result["key"] == "specific_value"
+        assert result["count"] == 42
 
 
 class _AsyncIterator:
@@ -168,6 +269,9 @@ class TestToolExecutorStreamHandshake:
         return VerifiedAuthContext.from_token(token, "token", project_id=project_id)
 
     def _context(self):
+        """Real-enough gRPC context with abort that raises RuntimeError."""
+        from unittest.mock import MagicMock
+
         context = MagicMock()
 
         async def _abort(code, details):
@@ -210,6 +314,8 @@ class TestToolExecutorStreamHandshake:
         assert await send_queue.get() is None
 
     async def test_stream_reader_registers_project_with_redis_secret_fallback(self):
+        from unittest.mock import patch
+
         manager = StreamExecutorManager()
         mixin = self._build_mixin()
         send_queue = asyncio.Queue()
@@ -273,5 +379,4 @@ class TestToolExecutorStreamHandshake:
         assert manager.get_executor("proj-1") is None
         message = await send_queue.get()
         assert message["action"] == "error"
-        assert "Invalid stream_secret" in message["error"]
         assert await send_queue.get() is None

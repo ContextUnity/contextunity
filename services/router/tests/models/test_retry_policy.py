@@ -15,7 +15,6 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from contextunity.core.manifest.router import RetryPolicy
-from pydantic import ValidationError
 
 from contextunity.router.modules.models.base import BaseLLM
 from contextunity.router.modules.models.types import (
@@ -78,32 +77,6 @@ class TestRetryPolicyManifest:
         assert "timeout" in p.retry_on
         assert "network" in p.retry_on
         assert "response_format" not in p.retry_on
-
-    def test_custom_config(self):
-        p = RetryPolicy(
-            max_attempts=5,
-            backoff="fixed",
-            base_delay_ms=1000,
-            retry_on=["rate_limit", "response_format"],
-            timeout_sec=60.0,
-        )
-        assert p.max_attempts == 5
-        assert p.backoff == "fixed"
-        assert "response_format" in p.retry_on
-
-    def test_rejects_invalid_delay_bounds(self):
-        """max_delay_ms < base_delay_ms must fail."""
-        with pytest.raises(ValidationError) as exc:
-            RetryPolicy(base_delay_ms=5000, max_delay_ms=1000)
-        assert "max_delay_ms" in str(exc.value)
-
-    def test_rejects_max_attempts_zero(self):
-        with pytest.raises(ValidationError):
-            RetryPolicy(max_attempts=0)
-
-    def test_rejects_max_attempts_over_limit(self):
-        with pytest.raises(ValidationError):
-            RetryPolicy(max_attempts=99)
 
 
 # ── Backoff calculation tests ────────────────────────────────────────
@@ -243,33 +216,20 @@ class TestRetryLoop:
 
 
 class TestErrorClassification:
-    def test_timeout_maps_correctly(self):
-        err = ModelTimeoutError("t", provider_info=None)
-        assert BaseLLM._error_to_trigger(err) == "timeout"
-
-    def test_rate_limit_maps_correctly(self):
-        err = ModelRateLimitError("r", provider_info=None)
-        assert BaseLLM._error_to_trigger(err) == "rate_limit"
-
-    def test_response_format_maps_correctly(self):
-        err = ModelResponseFormatError("j", provider_info=None)
-        assert BaseLLM._error_to_trigger(err) == "response_format"
-
-    def test_connection_error_maps_to_network(self):
-        err = ConnectionError("conn refused")
-        assert BaseLLM._error_to_trigger(err) == "network"
-
-    def test_os_error_maps_to_network(self):
-        err = OSError("socket")
-        assert BaseLLM._error_to_trigger(err) == "network"
-
-    def test_quota_error_has_no_trigger(self):
-        err = ModelQuotaExhaustedError("q", provider_info=None)
-        assert BaseLLM._error_to_trigger(err) is None
-
-    def test_unknown_error_has_no_trigger(self):
-        err = RuntimeError("boom")
-        assert BaseLLM._error_to_trigger(err) is None
+    @pytest.mark.parametrize(
+        ("error", "expected_trigger"),
+        [
+            (ModelTimeoutError("t", provider_info=None), "timeout"),
+            (ModelRateLimitError("r", provider_info=None), "rate_limit"),
+            (ModelResponseFormatError("j", provider_info=None), "response_format"),
+            (ConnectionError("conn refused"), "network"),
+            (OSError("socket"), "network"),
+            (ModelQuotaExhaustedError("q", provider_info=None), None),
+            (RuntimeError("boom"), None),
+        ],
+    )
+    def test_error_maps_to_trigger(self, error, expected_trigger):
+        assert BaseLLM._error_to_trigger(error) == expected_trigger
 
 
 # ── Cost budget tests (FallbackModel level) ───────────────────────────

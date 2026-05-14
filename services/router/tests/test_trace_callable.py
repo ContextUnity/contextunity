@@ -1,8 +1,10 @@
 """Unit tests for brain_trace_tools and log_execution_trace fallback logic."""
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from contextunity.core.tokens import ContextToken
 
 from contextunity.router.modules.tools.brain_trace_tools import (
     _get_auth_token,
@@ -29,11 +31,11 @@ def dummy_auto_tracer():
 class TestBrainTraceToolsTokenExtraction:
     def test_get_auth_token_success(self):
         """Should resolve the token correctly from the runtime context."""
-        mock_token = MagicMock()
+        real_token = ContextToken(token_id="trace-test", permissions=("brain:write",))
         with patch("contextunity.core.authz.context.get_auth_context") as mock_ctx:
-            mock_ctx.return_value = MagicMock(token=mock_token)
+            mock_ctx.return_value = SimpleNamespace(token=real_token)
             token = _get_auth_token()
-            assert token is mock_token
+            assert token is real_token
 
     def test_get_auth_token_none(self):
         """Should return None if get_auth_context returns None."""

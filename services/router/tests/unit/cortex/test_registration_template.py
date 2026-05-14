@@ -141,3 +141,32 @@ class TestRegistrationAtomicSafety:
 
         mock_registry.register.assert_not_called()
         assert "test_project" not in mixin._project_graphs
+
+
+class TestRegistrationDeregister:
+    """Deregistration cleans up all multi-graph entries."""
+
+    def _make_mixin(self):
+        from contextunity.router.service.mixins.registration import RegistrationMixin
+
+        mixin = RegistrationMixin.__new__(RegistrationMixin)
+        mixin._project_graphs = {}
+        mixin._project_configs = {}
+        mixin._project_tools = {}
+        return mixin
+
+    @patch("contextunity.router.modules.tools.deregister_tool")
+    def test_deregister_multi_graph(self, _mock_deregister):
+        """8.10: Deregister supports multiple graphs correctly."""
+        mixin = self._make_mixin()
+        mixin._project_graphs["test_project"] = {
+            "default": "project:test_project:matcher",
+            "matcher": "project:test_project:matcher",
+            "chat": "project:test_project:chat",
+        }
+
+        deregistered = mixin._deregister_project("test_project")
+
+        assert "test_project" not in mixin._project_graphs
+        assert "graph:project:test_project:matcher" in deregistered
+        assert "graph:project:test_project:chat" in deregistered

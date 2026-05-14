@@ -288,3 +288,6 @@ class TestProjectBootstrapConfig:
         secrets = ProjectBootstrapConfig().resolve_secrets(manifest)
 
         assert "LF_PUB" not in secrets
+
+
+pytestmark = pytest.mark.unit

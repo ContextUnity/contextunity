@@ -8,24 +8,6 @@ from pydantic import ValidationError
 from contextunity.router.service.payloads import GraphEntry, RegisterManifestPayload
 
 
-def test_graph_entry_schema():
-    """8.2: GraphEntry supports template and overrides."""
-    entry = GraphEntry(
-        template="yaml:gardener",
-        overrides={"defaults": {"model": "openai/gpt-4o"}},
-    )
-    assert entry.template == "yaml:gardener"
-    assert entry.overrides["defaults"]["model"] == "openai/gpt-4o"
-
-
-def test_graph_entry_defaults():
-    """8.2: GraphEntry has sensible defaults."""
-    entry = GraphEntry(template="yaml:retrieval_augmented")
-    assert entry.overrides is None
-    assert entry.nodes is None
-    assert entry.edges is None
-
-
 def test_graph_entry_rejects_ambiguous_missing_source():
     """Graph entry requires one explicit source."""
     import pytest

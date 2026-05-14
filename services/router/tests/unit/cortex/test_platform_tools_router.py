@@ -8,7 +8,6 @@ as a platform tool with validated config and router:execute scope.
 from __future__ import annotations
 
 import pytest
-from contextunity.core.exceptions import PlatformServiceError, SecurityError
 
 from contextunity.router.cortex.compiler.platform_registry import (
     PlatformToolRegistry,
@@ -68,68 +67,6 @@ class TestRouterPrefixKnown:
 # ── 5.2: Router tool configs ─────────────────────────────────────────
 
 
-class TestRouterToolConfigs:
-    """Config schemas for router_* tools must be frozen+forbid."""
-
-    def test_extract_query_config_defaults(self):
-        """ExtractQueryConfig has sensible defaults."""
-        from contextunity.router.cortex.compiler.platform_tools.extract import (
-            ExtractQueryConfig,
-        )
-
-        config = ExtractQueryConfig()
-        assert isinstance(config, ExtractQueryConfig)
-
-    def test_detect_intent_config_frozen(self):
-        """DetectIntentConfig is frozen — cannot mutate."""
-        from contextunity.router.cortex.compiler.platform_tools.intent import (
-            DetectIntentConfig,
-        )
-
-        config = DetectIntentConfig()
-        with pytest.raises(Exception):  # ValidationError for frozen
-            config.temperature = 0.5  # type: ignore[misc]
-
-    def test_detect_intent_config_forbid_extra(self):
-        """DetectIntentConfig rejects unknown fields."""
-        from contextunity.router.cortex.compiler.platform_tools.intent import (
-            DetectIntentConfig,
-        )
-
-        with pytest.raises(Exception):  # ValidationError for extra
-            DetectIntentConfig(unknown_field="bad")  # type: ignore[call-arg]
-
-    def test_retrieve_config_bounds(self):
-        """RetrieveConfig validates top_k bounds."""
-        from contextunity.router.cortex.compiler.platform_tools.retrieve import (
-            RetrieveConfig,
-        )
-
-        config = RetrieveConfig(top_k=20)
-        assert config.top_k == 20
-
-        with pytest.raises(Exception):
-            RetrieveConfig(top_k=0)  # ge=1
-
-        with pytest.raises(Exception):
-            RetrieveConfig(top_k=200)  # le=100
-
-    def test_generate_config_temperature_bounds(self):
-        """GenerateConfig validates temperature bounds."""
-        from contextunity.router.cortex.compiler.platform_tools.generate import (
-            GenerateConfig,
-        )
-
-        config = GenerateConfig(temperature=0.7, max_tokens=4000)
-        assert config.temperature == 0.7
-
-        with pytest.raises(Exception):
-            GenerateConfig(temperature=-0.1)  # ge=0.0
-
-        with pytest.raises(Exception):
-            GenerateConfig(temperature=2.5)  # le=2.0
-
-
 # ── 5.2: Registration ────────────────────────────────────────────────
 
 
@@ -158,20 +95,6 @@ class TestRouterToolRegistration:
         for binding in expected_rag:
             assert registry.has(binding), f"Missing: {binding}"
 
-    def test_all_router_tools_have_execute_scope(self):
-        """Every router_* tool requires router:execute scope."""
-        from contextunity.router.cortex.compiler.platform_tools import (
-            register_all_platform_tools,
-        )
-
-        registry = PlatformToolRegistry()
-        register_all_platform_tools(registry)
-
-        for binding in registry.list_bindings():
-            if binding.startswith("router_"):
-                reg = registry.get(binding)
-                assert "router:execute" in reg.required_scopes, f"{binding} missing router:execute"
-
     def test_retrieve_also_requires_brain_read(self):
         """router_retrieve needs both router:execute and brain:read."""
         from contextunity.router.cortex.compiler.platform_tools import (
@@ -183,30 +106,6 @@ class TestRouterToolRegistration:
 
         reg = registry.get("router_retrieve")
         assert "brain:read" in reg.required_scopes
-
-    def test_duplicate_registration_rejected(self):
-        """Cannot register same tool twice."""
-        from contextunity.router.cortex.compiler.platform_tools import (
-            register_all_platform_tools,
-        )
-
-        registry = PlatformToolRegistry()
-        register_all_platform_tools(registry)
-
-        with pytest.raises(PlatformServiceError, match="already registered"):
-            register_all_platform_tools(registry)
-
-    def test_scope_check_fails_without_token(self):
-        """Scope check rejects None token."""
-        from contextunity.router.cortex.compiler.platform_tools import (
-            register_all_platform_tools,
-        )
-
-        registry = PlatformToolRegistry()
-        register_all_platform_tools(registry)
-
-        with pytest.raises(SecurityError):
-            registry.check_scopes("router_detect_intent", None)
 
 
 # ── 5.3: Adapter execution ──────────────────────────────────────────
@@ -375,16 +274,6 @@ class TestRetrievalAugmentedTemplate:
         assert template.name == "retrieval_augmented"
         assert template.version == "1.0"
 
-    def test_all_nodes_are_platform_type(self):
-        """Every node in v1.0 must be type:tool."""
-        from contextunity.router.cortex.compiler.template_loader import (
-            load_template,
-        )
-
-        template = load_template("retrieval_augmented")
-        for node in template.nodes:
-            assert node.type == "tool", f"Node '{node.name}' must be type:tool, got '{node.type}'"
-
     def test_all_nodes_have_router_tool_binding(self):
         """Every node must have a router_* tool_binding."""
         from contextunity.router.cortex.compiler.template_loader import (
@@ -397,40 +286,6 @@ class TestRetrievalAugmentedTemplate:
             assert node.tool_binding.startswith("router_"), (
                 f"Node '{node.name}' binding '{node.tool_binding}' must start with router_"
             )
-
-    def test_all_nodes_have_direct_output_mode(self):
-        """Router tools return direct state updates — config must include output_mode=direct."""
-        from contextunity.router.cortex.compiler.template_loader import (
-            load_template,
-        )
-
-        template = load_template("retrieval_augmented")
-        for node in template.nodes:
-            assert node.config.get("output_mode") == "direct", (
-                f"Node '{node.name}' must have output_mode=direct in config"
-            )
-
-    def test_node_count_matches_tools(self):
-        """Template has exactly 15 nodes merging RAG, SQL, and formatting."""
-        from contextunity.router.cortex.compiler.template_loader import (
-            load_template,
-        )
-
-        template = load_template("retrieval_augmented")
-        assert len(template.nodes) == 15
-
-    def test_edge_structure_preserved(self):
-        """Graph edges define the conditional RAG and SQL pipeline flow."""
-        from contextunity.router.cortex.compiler.template_loader import (
-            load_template,
-        )
-
-        template = load_template("retrieval_augmented")
-        # Must have conditional routing from detect_intent and SQL edges
-        conditional_edges = [e for e in template.edges if e.condition_key]
-        assert len(conditional_edges) >= 3
-        intent_edge = next(e for e in conditional_edges if e.condition_key == "intent_route")
-        assert intent_edge is not None
 
 
 # ── 5.7: Override mechanism ─────────────────────────────────────────

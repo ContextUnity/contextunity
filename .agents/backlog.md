@@ -9,4 +9,5 @@
 - [ ] `builder.py`: LangGraph `StateGraph[BaseGraphState]` doesn't satisfy `TypedDictLikeV1` bound — investigate
 - [ ] `dispatcher.py`: `RedisCheckpointSaver` assigned None
 - [ ] `federated.py:90`: random `from typing import Any` inside function body
-- [ ] `vertex_search.py` (Phase 3): Decouple RAG domain logic from storage I/O — extract `_parse_search_result` → `retrieval/rag/vertex_parser.py`, storage returns raw dicts, RAG pipeline converts to `RetrievedDoc`
+- [ ] `vertex_search.py` (Phase 3): Decouple RAG domain logic from storage I/O — extract `_parse_search_result` → `retrieval/rag/vertex_parser.py`, storage returns raw dicts, RAG pipeline converts to `RetrievedDoc`- [ ] Core Tests Refactoring (tracked in docs/plans/_system/high_refactor_tests.md)
+- [ ] `permissions/constants.py`: Rename `GRAPH_MEDICAL` to a neutral name — it's project-scoped (NSZU) and doesn't belong in core constants.

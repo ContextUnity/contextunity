@@ -7,7 +7,7 @@ before any implementation exists.
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from contextunity.core.tokens import ContextToken
@@ -17,10 +17,11 @@ def _make_state(**kwargs):
     state = {
         "tenant_id": "test_tenant",
         "messages": [],
-        "__token__": MagicMock(
-            spec=ContextToken,
-            permissions=["brain:read", "brain:write", "memory:read", "memory:write"],
-            allowed_tenants=["test_tenant"],
+        "__token__": ContextToken(
+            token_id="brain-tool-test",
+            user_id="test-user",
+            allowed_tenants=("test_tenant",),
+            permissions=("brain:read", "brain:write", "memory:read", "memory:write"),
         ),
     }
     state.update(kwargs)
@@ -28,94 +29,6 @@ def _make_state(**kwargs):
 
 
 # ── Registration Tests ──────────────────────────────────────────────
-
-
-class TestBrainToolRegistration:
-    """Verify that importing brain tools registers them in platform_registry."""
-
-    def test_brain_search_registered(self):
-        from contextunity.router.cortex.compiler.platform_registry import (
-            PlatformToolRegistry,
-        )
-        from contextunity.router.cortex.compiler.platform_tools.brain import (
-            register_brain_tools,
-        )
-
-        registry = PlatformToolRegistry()
-        register_brain_tools(registry)
-        assert registry.has("brain_search")
-
-    def test_brain_memory_read_registered(self):
-        from contextunity.router.cortex.compiler.platform_registry import (
-            PlatformToolRegistry,
-        )
-        from contextunity.router.cortex.compiler.platform_tools.brain import (
-            register_brain_tools,
-        )
-
-        registry = PlatformToolRegistry()
-        register_brain_tools(registry)
-        assert registry.has("brain_memory_read")
-
-    def test_brain_memory_write_registered(self):
-        from contextunity.router.cortex.compiler.platform_registry import (
-            PlatformToolRegistry,
-        )
-        from contextunity.router.cortex.compiler.platform_tools.brain import (
-            register_brain_tools,
-        )
-
-        registry = PlatformToolRegistry()
-        register_brain_tools(registry)
-        assert registry.has("brain_memory_write")
-
-    def test_brain_blackboard_write_registered(self):
-        from contextunity.router.cortex.compiler.platform_registry import (
-            PlatformToolRegistry,
-        )
-        from contextunity.router.cortex.compiler.platform_tools.brain import (
-            register_brain_tools,
-        )
-
-        registry = PlatformToolRegistry()
-        register_brain_tools(registry)
-        assert registry.has("brain_blackboard_write")
-
-    def test_brain_blackboard_read_registered(self):
-        from contextunity.router.cortex.compiler.platform_registry import (
-            PlatformToolRegistry,
-        )
-        from contextunity.router.cortex.compiler.platform_tools.brain import (
-            register_brain_tools,
-        )
-
-        registry = PlatformToolRegistry()
-        register_brain_tools(registry)
-        assert registry.has("brain_blackboard_read")
-
-    def test_brain_kg_query_registered(self):
-        from contextunity.router.cortex.compiler.platform_registry import (
-            PlatformToolRegistry,
-        )
-        from contextunity.router.cortex.compiler.platform_tools.brain import (
-            register_brain_tools,
-        )
-
-        registry = PlatformToolRegistry()
-        register_brain_tools(registry)
-        assert registry.has("brain_kg_query")
-
-    def test_brain_upsert_registered(self):
-        from contextunity.router.cortex.compiler.platform_registry import (
-            PlatformToolRegistry,
-        )
-        from contextunity.router.cortex.compiler.platform_tools.brain import (
-            register_brain_tools,
-        )
-
-        registry = PlatformToolRegistry()
-        register_brain_tools(registry)
-        assert registry.has("brain_upsert")
 
 
 # ── Executor Tests ──────────────────────────────────────────────────

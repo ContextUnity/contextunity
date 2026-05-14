@@ -4,6 +4,18 @@ from __future__ import annotations
 
 import time
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _reset_store():
+    """Ensure each test gets a fresh singleton state."""
+    from contextunity.core.discovery.store import reset_project_store
+
+    reset_project_store()
+    yield
+    reset_project_store()
+
 
 def test_inmemory_register_and_retrieve_key_material() -> None:
     from contextunity.core.discovery.store import InMemoryProjectStore
@@ -183,3 +195,6 @@ def test_redis_store_encrypt_decrypt(monkeypatch) -> None:
 
     # Cleanup cached crypto status
     _log_crypto_status_once.cache_clear()
+
+
+pytestmark = pytest.mark.unit

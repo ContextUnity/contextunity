@@ -193,3 +193,62 @@ class TestToolBindingNamespace:
         ]
         graph = self._build(nodes, edges)
         assert graph is not None
+
+
+# ── build_graph (top-level orchestrator) ──────────────────────────
+
+
+class TestBuildGraphOrchestrator:
+    """build_graph resolves template names and rejects legacy aliases."""
+
+    def _config(self):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(router=SimpleNamespace(override_path="", graph=""))
+
+    def test_resolves_rlm_bulk_matcher_template(self):
+        from unittest.mock import patch
+
+        from contextunity.router.cortex.builder import build_graph
+
+        with (
+            patch(
+                "contextunity.router.cortex.builder.get_core_config", return_value=self._config()
+            ),
+            patch("contextunity.router.cortex.builder.graph_registry.has", return_value=False),
+            patch(
+                "contextunity.router.cortex.compiler.builder.build_from_template",
+                return_value="compiled-graph",
+            ) as mock_build,
+        ):
+            graph = build_graph("rlm_bulk_matcher")
+        assert graph == "compiled-graph"
+        mock_build.assert_called_once_with("rlm_bulk_matcher")
+
+    def test_rejects_legacy_matcher_alias(self):
+        from unittest.mock import patch
+
+        from contextunity.router.cortex.builder import build_graph
+
+        with (
+            patch(
+                "contextunity.router.cortex.builder.get_core_config", return_value=self._config()
+            ),
+            patch("contextunity.router.cortex.builder.graph_registry.has", return_value=False),
+        ):
+            with pytest.raises(GraphBuilderError, match="matcher"):
+                build_graph("matcher")
+
+    def test_rejects_removed_commerce_builtin(self):
+        from unittest.mock import patch
+
+        from contextunity.router.cortex.builder import build_graph
+
+        with (
+            patch(
+                "contextunity.router.cortex.builder.get_core_config", return_value=self._config()
+            ),
+            patch("contextunity.router.cortex.builder.graph_registry.has", return_value=False),
+        ):
+            with pytest.raises(GraphBuilderError, match="commerce"):
+                build_graph("commerce")

@@ -18,10 +18,16 @@ logger = get_contextunit_logger(__name__)
 
 
 def _grpc_error_summary(exc: Exception) -> str:
-    """Extract a clean one-line summary from a gRPC AioRpcError."""
-    details = getattr(exc, "details", lambda: None)()
-    if details:
-        return details
+    """Extract a clean one-line summary from a gRPC AioRpcError or PlatformServiceError."""
+    raw_details = getattr(exc, "details", None)
+    if callable(raw_details):
+        details = raw_details()
+        if details:
+            return details
+    elif isinstance(raw_details, dict):
+        msg = raw_details.get("message") or raw_details.get("error")
+        if msg:
+            return str(msg)
     return str(exc)
 
 
@@ -52,7 +58,7 @@ async def pii_anonymize(
         # Tool might return str directly (unlikely for anonymize)
         if isinstance(result, str):
             return result
-    except (PlatformServiceError, OSError) as e:
+    except OSError as e:
         msg = _grpc_error_summary(e)
         logger.error("pii_anonymize FAILED: %s", msg)
         raise PlatformServiceError(
@@ -78,7 +84,6 @@ async def pii_deanonymize(
         return text
     try:
         restored = await tool.ainvoke({"text": text, "session_id": session_id}, config=config)
-        # Tool returns str (local and RPC modes)
         if isinstance(restored, str):
             if restored.strip():
                 return restored
@@ -87,27 +92,7 @@ async def pii_deanonymize(
                 session_id,
             )
             return text
-        # Unexpected: tool returned dict (error response from gRPC wrapper?)
-        if isinstance(restored, dict):
-            logger.warning(
-                "pii_deanonymize: got dict instead of str: %s (session=%s)",
-                {k: str(v)[:80] for k, v in restored.items()},
-                session_id,
-            )
-            # Try to extract restored text from a dict response
-            if "restored_text" in restored:
-                return restored["restored_text"]
-            if "error" in restored:
-                logger.exception(
-                    "pii_deanonymize: Zero returned error: %s (session=%s)",
-                    restored["error"],
-                    session_id,
-                )
-            raise PlatformServiceError(
-                message=f"contextunity.zero deanonymization failed: {restored.get('error', 'unknown error')}",
-                service="zero",
-            )
-    except (PlatformServiceError, OSError) as e:
+    except OSError as e:
         msg = _grpc_error_summary(e)
         logger.error("pii_deanonymize FAILED: %s", msg)
         raise PlatformServiceError(

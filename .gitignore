@@ -63,3 +63,9 @@ staticfiles/
 # Agent tooling caches
 .lean-ctx/
 scratch.py
+# Mutation testing
+# Mutation testing
+.gremlin-cache/
+.gremlins/
+.gremlins_cache/
+.coverage.nano.*

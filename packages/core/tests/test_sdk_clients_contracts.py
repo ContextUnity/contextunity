@@ -179,3 +179,6 @@ def test_toolkit_resolution_preserves_bidi_tool_path():
     finally:
         ToolRegistry.clear()
         FederatedToolkit._registry.pop("ContractToolkit", None)
+
+
+pytestmark = pytest.mark.unit
