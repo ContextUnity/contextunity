@@ -28,7 +28,6 @@ KNOWN_SERVICES = [
     "contextunity.view",
     "contextunity.worker",
     "contextunity.workshop",
-    "contextunity.zero",
 ]
 
 

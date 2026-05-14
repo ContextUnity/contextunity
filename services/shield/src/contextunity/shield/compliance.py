@@ -184,8 +184,8 @@ class ComplianceChecker:
                 check_id="GDPR-2",
                 standard=ComplianceStandard.GDPR,
                 description="PII masking/anonymization available",
-                severity=self._check_module_available("contextunity.zero.masking"),
-                remediation="Install contextunity.zero for PII masking",
+                severity=self._check_module_available("contextunity.router.cortex.privacy"),
+                remediation="Install contextunity-router[privacy] for PII masking",
             )
         )
 

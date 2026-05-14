@@ -35,8 +35,8 @@ gRPC TLS (Secure Channels):
 CLI (contextctl):
     python -m contextunity.shield.cli project-create|project-list|project-policy|project-rotate
 
-PII Masking (provided by contextunity.zero):
-    from contextunity.zero.masking import PIIMasker, PIIUnmasker, MappingStore
+PII Masking (provided by contextunity.router):
+    from contextunity.router.cortex.privacy.masking import Anonymizer, MappingStore
 """
 
 from contextunity.shield.audit import (

@@ -59,7 +59,6 @@ def index(request):
         "router": ("localhost", 50050),
         "worker": ("localhost", 50052),
         "shield": ("localhost", 50054),
-        "zero": ("localhost", 50055),
     }
 
     # Determine which services are expected based on config
@@ -67,8 +66,6 @@ def index(request):
     expected_services = ["brain", "router", "worker"]
     if config.shield_url:
         expected_services.append("shield")
-    if config.zero_url:
-        expected_services.append("zero")
 
     _instance_label = "local" if _is_local else "standalone"
 
@@ -100,9 +97,8 @@ def index(request):
             services_state[svc] = []
 
     # Services disabled by config shown as offline
-    for svc in ("shield", "zero"):
-        if svc not in services_state:
-            services_state[svc] = []
+    if "shield" not in services_state:
+        services_state["shield"] = []
 
     try:
         registered_projects = get_registered_projects()

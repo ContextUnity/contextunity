@@ -27,7 +27,6 @@ SERVICES = {
     "contextunity.view": ("services/view", "AGENTS.md"),
     "contextunity.worker": ("services/worker", "AGENTS.md"),
     "contextunity.shield": ("services/shield", "AGENTS.md"),
-    "contextunity.zero": ("services/zero", "AGENTS.md"),
 }
 
 SOURCE_TYPE = "documentation"

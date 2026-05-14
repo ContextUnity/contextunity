@@ -37,7 +37,6 @@ APPLICATION_SERVICES = {
     "shield": SERVICES_DIR / "shield",
     "view": SERVICES_DIR / "view",
     "worker": SERVICES_DIR / "worker",
-    "zero": SERVICES_DIR / "zero",
     "workshop": SERVICES_DIR / "workshop",
 }
 
@@ -265,7 +264,6 @@ class TestAllServicesHaveInterceptors:
         "brain": "BrainPermissionInterceptor",
         "router": "RouterPermissionInterceptor",
         "worker": "WorkerPermissionInterceptor",
-        "zero": "ZeroPermissionInterceptor",
     }
 
     @pytest.mark.parametrize(
@@ -308,7 +306,6 @@ class TestInterceptorsAlwaysEnforce:
             "brain",
             "router",
             "worker",
-            "zero",
         ]
 
         for service in service_interceptor_services:
@@ -345,7 +342,6 @@ class TestInterceptorsAlwaysEnforce:
             "brain",
             "router",
             "worker",
-            "zero",
         ]
 
         for service in service_interceptor_services:
@@ -376,7 +372,7 @@ class TestInterceptorsAlwaysEnforce:
         violations = []
         server_filenames = {"server.py", "service.py"}
 
-        for service in ["brain", "router", "worker", "zero"]:
+        for service in ["brain", "router", "worker"]:
             for filepath in _get_src_files(service):
                 if filepath.name not in server_filenames:
                     continue
@@ -413,7 +409,6 @@ class TestServiceBrainTokenModules:
         "commerce",
         "worker",
         "view",
-        "zero",
     ]
 
     @pytest.mark.parametrize("service", SERVICES_USING_BRAIN)
@@ -500,35 +495,17 @@ class TestRPCPermissionMapCompleteness:
         missing = expected - mapped
         assert not missing, f"Worker RPCs missing from RPC_PERMISSION_MAP: {missing}"
 
-    def test_zero_rpc_map_covers_all_known_rpcs(self):
-        """Zero RPC map must cover all known Zero RPCs."""
-        from contextunity.zero.service.interceptors import RPC_PERMISSION_MAP
-
-        expected = {
-            "Anonymize",
-            "Deanonymize",
-            "ScanPII",
-            "ProcessPrompt",
-            "DestroySession",
-            "GetStats",
-        }
-        mapped = set(RPC_PERMISSION_MAP.keys())
-        missing = expected - mapped
-        assert not missing, f"Zero RPCs missing from RPC_PERMISSION_MAP: {missing}"
-
     def test_all_rpc_maps_have_valid_permissions(self):
         """All RPC permission values must be non-empty and namespaced."""
         pytest.importorskip("contextunity.brain")
         from contextunity.brain.service.interceptors import RPC_PERMISSION_MAP as brain_map
         from contextunity.router.service.interceptors import RPC_PERMISSION_MAP as router_map
         from contextunity.worker.interceptors import RPC_PERMISSION_MAP as worker_map
-        from contextunity.zero.service.interceptors import RPC_PERMISSION_MAP as zero_map
 
         for label, rpc_map in [
             ("Brain", brain_map),
             ("Router", router_map),
             ("Worker", worker_map),
-            ("Zero", zero_map),
         ]:
             for rpc, perm in rpc_map.items():
                 if label == "Router" and rpc in {"RegisterManifest", "ToolExecutorStream"}:

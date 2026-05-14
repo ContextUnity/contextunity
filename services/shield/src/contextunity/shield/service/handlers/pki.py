@@ -92,9 +92,8 @@ class PKIHandler:
     # Only these permissions can be auto-provisioned via manifest services.
     _SERVICE_PERMISSIONS_MAP: dict[str, list[str]] = {
         "brain": ["brain:read", "brain:write", "trace:read", "trace:write", "memory:read", "memory:write"],
-        "router": ["router:execute", "tool:*", "graph:*", "shield:secrets:read"],
+        "router": ["router:execute", "tool:*", "graph:*", "shield:secrets:read", "privacy:*"],
         "worker": ["worker:execute", "worker:schedule"],
-        "zero": ["zero:*"],
         "shield": ["shield:secrets:read", "shield:secrets:write", "shield:session_token:issue"],
     }
 

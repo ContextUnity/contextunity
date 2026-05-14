@@ -34,7 +34,6 @@ class MiddlewareConfig:
 
     Attributes:
         shield_enabled: Master toggle for Shield checks.
-        zero_enabled: Master toggle for contextunity.zero PII masking.
         pii_detection: Enable PII detection validator.
         rag_validation: Enable RAG context validation.
         fail_open: If True, allow on Shield errors (dev mode).
@@ -43,7 +42,6 @@ class MiddlewareConfig:
     """
 
     shield_enabled: bool = True
-    zero_enabled: bool = True
     pii_detection: bool = True
     rag_validation: bool = True
     fail_open: bool = False

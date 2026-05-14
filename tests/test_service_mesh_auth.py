@@ -318,56 +318,10 @@ class TestCrossServiceScenarios:
         result, continuation = await _intercept(interceptor, details)
         assert result != "handler_ok"
 
-    @pytest.mark.asyncio
-    async def test_zero_brain_minimal_token(self):
-        """Zero → Brain: Only trace:write, cannot read brain."""
-        pytest.importorskip("contextbrain")
-        from contextunity.brain.service.interceptors import (
-            BrainPermissionInterceptor,
-        )
-
-        interceptor = BrainPermissionInterceptor()
-        token = ContextToken(
-            token_id="zero-brain-service",
-            permissions=("trace:write",),
-        )
-        # Should PASS for LogTrace
-        details = _make_details("LogTrace", token=token)
-        result, continuation = await _intercept(interceptor, details)
-        continuation.assert_awaited_once()
-
         # Should FAIL for Search (no brain:read)
         details = _make_details("Search", token=token)
         result, continuation = await _intercept(interceptor, details)
         assert result != "handler_ok"
-
-    @pytest.mark.asyncio
-    async def test_router_to_zero_anonymize(self):
-        """Router → Zero: zero:* wildcard allows Anonymize."""
-        from contextunity.zero.service.interceptors import ZeroPermissionInterceptor
-
-        interceptor = ZeroPermissionInterceptor()
-        token = ContextToken(
-            token_id="router-zero",
-            permissions=("zero:*",),
-        )
-        details = _make_details("Anonymize", token=token)
-        result, continuation = await _intercept(interceptor, details)
-        continuation.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_router_to_zero_deanonymize(self):
-        """Router → Zero: zero:* wildcard allows Deanonymize."""
-        from contextunity.zero.service.interceptors import ZeroPermissionInterceptor
-
-        interceptor = ZeroPermissionInterceptor()
-        token = ContextToken(
-            token_id="router-zero",
-            permissions=("zero:*",),
-        )
-        details = _make_details("Deanonymize", token=token)
-        result, continuation = await _intercept(interceptor, details)
-        continuation.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_nszu_to_router_execute(self):
@@ -463,16 +417,6 @@ class TestServiceTokenPermissions:
         assert "trace:read" in token.permissions
         assert "brain:write" not in token.permissions
         assert "memory:write" not in token.permissions
-
-    def test_zero_brain_token_is_minimal(self):
-        """Zero's brain token should only have trace:write."""
-        from contextunity.zero.brain_token import get_brain_service_token
-
-        token = get_brain_service_token()
-        assert "trace:write" in token.permissions
-        # Should NOT have brain:read/write (Zero only logs audit trails)
-        assert "brain:read" not in token.permissions
-        assert "brain:write" not in token.permissions
 
     def test_worker_brain_token_has_write_access(self):
         """Worker's brain token needs write access for batch jobs."""
