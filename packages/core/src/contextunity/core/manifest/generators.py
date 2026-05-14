@@ -64,6 +64,10 @@ class ArtifactGenerator:
         federated_tool_names: set[str] = set()
         for graph_key, graph_model in router.graph.items():
             graph_config = dict(graph_model.config or {})
+            if graph_model.goal is not None:
+                graph_config["goal"] = graph_model.goal
+            if graph_model.persona is not None:
+                graph_config["persona"] = graph_model.persona
 
             if graph_model.nodes:
                 for node in graph_model.nodes:

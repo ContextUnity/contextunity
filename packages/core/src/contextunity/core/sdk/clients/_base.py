@@ -35,7 +35,7 @@ def _load_protos(service_name: str) -> tuple[types.ModuleType, types.ModuleType]
     client instances) don't re-import.
 
     Args:
-        service_name: One of "brain", "router", "shield", "worker", "zero".
+        service_name: One of "brain", "router", "shield", "worker".
 
     Returns:
         (contextunit_pb2, <service>_pb2_grpc) module tuple.

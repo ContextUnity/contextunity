@@ -2,7 +2,6 @@ from .brain import BrainClient
 from .router import RouterClient, SyncRouterClient
 from .shield import ShieldClient
 from .worker import WorkerClient
-from .zero import ZeroClient
 
 __all__ = [
     "BrainClient",
@@ -10,5 +9,4 @@ __all__ = [
     "SyncRouterClient",
     "ShieldClient",
     "WorkerClient",
-    "ZeroClient",
 ]

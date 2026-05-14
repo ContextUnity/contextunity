@@ -145,7 +145,7 @@ def _register_and_start_impl(
     # Cache enabled services for Shield auto-provisioning of session token permissions
     if manifest.services:
         svc_flags: dict[str, bool] = {}
-        for svc_name in ("router", "brain", "worker", "shield", "zero"):
+        for svc_name in ("router", "brain", "worker", "shield"):
             svc = getattr(manifest.services, svc_name, None)
             if svc and svc.enabled:
                 svc_flags[svc_name] = True

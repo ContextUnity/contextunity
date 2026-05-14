@@ -46,7 +46,6 @@ _SERVICE_ENV: dict[str, tuple[str, str]] = {
     "brain": ("CU_BRAIN_GRPC_URL", "localhost:50051"),
     "worker": ("CU_WORKER_GRPC_URL", "localhost:50052"),
     "shield": ("CU_SHIELD_GRPC_URL", ""),
-    "zero": ("CU_ZERO_GRPC_URL", "localhost:50055"),
     "commerce": ("CU_COMMERCE_GRPC_URL", "localhost:50056"),
 }
 
@@ -82,7 +81,6 @@ class ProjectBootstrapConfig(BaseModel):
     brain_url: str = Field(default="", description="contextunity.brain gRPC URL")
     worker_url: str = Field(default="", description="contextunity.worker gRPC URL")
     shield_url: str = Field(default="", description="contextunity.shield gRPC URL")
-    zero_url: str = Field(default="", description="contextunity.zero gRPC URL")
     commerce_url: str = Field(default="", description="contextunity.commerce gRPC URL")
 
     def get_auth_backend(self, shield_enabled: bool = False) -> AuthBackend:
@@ -262,7 +260,6 @@ class ProjectBootstrapConfig(BaseModel):
             "brain": self.brain_url,
             "worker": self.worker_url,
             "shield": self.shield_url,
-            "zero": self.zero_url,
             "commerce": self.commerce_url,
         }
 

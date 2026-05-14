@@ -66,6 +66,16 @@ class RouterNode(BaseModel):
     name: str
     type: RouterNodeType | None = None
     model: str | None = None
+    goal: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Node-level agent goal. Overrides graph.goal for agent nodes.",
+    )
+    persona: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Node-level LLM persona. Overrides graph.persona for LLM nodes.",
+    )
     model_secret_ref: str | None = None
     prompt_ref: str | None = None
     prompt_variants_ref: str | None = None
@@ -162,6 +172,16 @@ class RouterEdge(BaseModel):
 class RouterGraph(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str | None = None
+    goal: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Graph-wide default goal for agent nodes.",
+    )
+    persona: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Graph-wide default persona for LLM nodes.",
+    )
     template: str | None = Field(
         None,
         min_length=1,

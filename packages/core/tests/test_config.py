@@ -24,14 +24,12 @@ class TestSharedConfig:
         assert config.brain_url == "localhost:50051"
         assert config.worker_url == "localhost:50052"
         assert config.shield_url == "localhost:50054"
-        assert config.zero_url == "localhost:50053"
 
     def test_local_mode_preserves_config(self) -> None:
         """Test that local_mode does not override explicit config values."""
         config = SharedConfig(local_mode=True)
-        # shield/zero keep their defaults — local_mode does not force anything
+        # shield keeps default — local_mode does not force anything
         assert config.shield_url == "localhost:50054"
-        assert config.zero_url == "localhost:50053"
         # Redis keeps its default (enabled=True) unless explicitly disabled
         assert config.redis.enabled is True
 

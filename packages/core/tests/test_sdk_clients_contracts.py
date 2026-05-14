@@ -5,13 +5,12 @@ from unittest.mock import AsyncMock
 import pytest
 from contextunity.core import contextunit_pb2
 from contextunity.core.manifest.models import ContextUnityProject
-from contextunity.core.sdk import ShieldClient, ZeroClient
+from contextunity.core.sdk import ShieldClient
 from contextunity.core.sdk.bootstrap.api import _resolve_toolkits
 from contextunity.core.sdk.clients import BrainClient
 from contextunity.core.sdk.clients import RouterClient as ExportedRouterClient
 from contextunity.core.sdk.clients import ShieldClient as ExportedShieldClient
 from contextunity.core.sdk.clients import WorkerClient as ExportedWorkerClient
-from contextunity.core.sdk.clients import ZeroClient as ExportedZeroClient
 from contextunity.core.sdk.clients import router as router_module
 from contextunity.core.sdk.clients.worker import WorkerClient
 from contextunity.core.sdk.contextunit import ContextUnit
@@ -25,7 +24,6 @@ def test_sdk_exports_include_live_service_clients():
     assert ExportedRouterClient is not None
     assert ExportedWorkerClient is not None
     assert ExportedShieldClient is ShieldClient
-    assert ExportedZeroClient is ZeroClient
 
 
 @pytest.mark.asyncio

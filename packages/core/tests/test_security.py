@@ -46,13 +46,13 @@ class TestCheckPermission:
         assert "missing permission" in result
 
     def test_inheritance_expansion_allowed(self):
-        """zero:anonymize should imply zero:deanonymize via inheritance."""
+        """privacy:anonymize should imply privacy:deanonymize via inheritance."""
         token = ContextToken(
             token_id="t3",
-            permissions=(Permissions.ZERO_ANONYMIZE,),
+            permissions=(Permissions.PRIVACY_ANONYMIZE,),
         )
-        assert check_permission(token, Permissions.ZERO_ANONYMIZE) is None
-        assert check_permission(token, Permissions.ZERO_DEANONYMIZE) is None
+        assert check_permission(token, Permissions.PRIVACY_ANONYMIZE) is None
+        assert check_permission(token, Permissions.PRIVACY_DEANONYMIZE) is None
 
     def test_tenant_allowed(self):
         token = ContextToken(
@@ -264,14 +264,14 @@ class TestServicePermissionInterceptor:
 
     @pytest.mark.asyncio
     async def test_inherited_permission_allowed(self):
-        """Token with zero:anonymize → allowed for zero:deanonymize via inheritance."""
-        zero_rpc_map = {"Deanonymize": Permissions.ZERO_DEANONYMIZE}
+        """Token with privacy:anonymize → allowed for privacy:deanonymize via inheritance."""
+        privacy_rpc_map = {"Deanonymize": Permissions.PRIVACY_DEANONYMIZE}
         interceptor = ServicePermissionInterceptor(
-            zero_rpc_map,
+            privacy_rpc_map,
             service_name="Test",
         )
 
-        token = ContextToken(token_id="inherited", permissions=(Permissions.ZERO_ANONYMIZE,))
+        token = ContextToken(token_id="inherited", permissions=(Permissions.PRIVACY_ANONYMIZE,))
         metadata = _make_token_metadata(token)
 
         async def _continuation(details):
