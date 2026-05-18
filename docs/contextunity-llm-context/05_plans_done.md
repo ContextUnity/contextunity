@@ -3344,6 +3344,201 @@ Because the PyPI publishing triggers automatically upon merge to `main`:
 
 
 # ==========================================================================
+# FILE: docs/plans/_platform/done/high_static_analysis_security_quality_cleanup.md
+# ==========================================================================
+
+# Static Analysis Security & Quality Cleanup
+
+**Initiative**: Platform-wide static-analysis hardening across Commerce, Router, and RAG UI
+**Priority**: High
+**Status**: 📋 Planning
+
+## 1. Context & Goal
+
+A pi-lens broad code review reported several recurring issue families across the monorepo. Most raw findings are noisy because the scan includes vendor/minified/generated files, but five categories represent real platform risk or maintainability debt:
+
+1. SQL injection warnings in Commerce harvester/matcher code.
+2. Path traversal warnings in Commerce file/config/image/import paths.
+3. Bare `except:` usage in Commerce.
+4. Duplicate code in Router and Commerce.
+5. High complexity in the RAG UI.
+
+**Rationale & Impact:**
+
+- SQL/path findings affect security boundaries around imported supplier data, matcher queries, image handling, and local file operations. Even when current call sites are trusted, these paths are high-risk because Commerce processes externally supplied feeds and operator-provided config.
+- Bare `except:` hides operational failures and can swallow `KeyboardInterrupt`/`SystemExit`, causing unsafe background command behavior and impossible debugging.
+- Router/Commerce duplication increases bug-fix drift in service execution, LLM/provider wrappers, matcher templates, and PIM JavaScript/template logic.
+- RAG UI complexity increases regression risk in auth/session/chat state, makes reviews slow, and creates hidden coupling between composables, stores, and server middleware.
+
+The goal is not to blindly fix every scanner line. The goal is to create a curated, test-driven cleanup track that separates true positives from false positives, fixes security-critical issues first, and leaves vendor/generated noise out of quality gates.
+
+## 2. Boundaries & Invariants
+
+### In Scope
+
+- `extensions/commerce/src/contextunity/commerce/harvester/**`
+- `extensions/commerce/src/contextunity/commerce/mcp/tools/matching/**`
+- `extensions/commerce/src/contextunity/commerce/core/images.py`
+- `extensions/commerce/src/contextunity/commerce/core/management/commands/**`
+- `extensions/commerce/src/contextunity/commerce/pim/templates/**` and first-party PIM JavaScript only.
+- `services/router/src/contextunity/router/**` duplicate-code hotspots reported by jscpd.
+- `extensions/rag/ui/**` first-party UI composables, stores, server middleware, and export utilities.
+- Static-analysis configuration/excludes for pi-lens/ruff/jscpd where supported.
+
+### Out of Scope / Must Exclude From Gates
+
+- Vendored/minified JavaScript:
+  - `**/vendor/**`
+  - `**/*.min.js`
+  - `extensions/commerce/src/contextunity/commerce/pim/static/pim/js/vendor/**`
+- Generated Astro/types output:
+  - `docs/website/.astro/**`
+- Migrations unless the finding is exploitable at runtime.
+- Broad rewrites of Commerce/RAG product features unrelated to the flagged issue families.
+
+### Invariants
+
+- Do not change database schema unless a specific SQL/path finding requires it and a migration plan is approved separately.
+- Do not break existing harvester config formats without compatibility tests.
+- Do not move vendor files into source lint gates; exclude them instead.
+- Do not replace Django/Oscar admin conventions with generic abstractions that reduce framework clarity.
+- Keep Router platform boundaries intact: no Commerce-specific logic in `contextunity.router` or `contextunity.core`.
+- Any security validation failure must raise a typed `ContextUnityError` subclass where platform code is involved; Django form/admin validation may use Django-native validation errors.
+
+## 3. Execution Steps (Embedded ToDo)
+
+### Phase 0 — Scope & Baseline the Scanner Output
+
+- [ ] Export a filtered pi-lens report that excludes vendor/generated paths. This prevents chasing minified code and makes the remaining finding count meaningful.
+  - Suggested exclude set: `**/vendor/**`, `**/*.min.js`, `docs/website/.astro/**`, `**/migrations/**`, `node_modules/**`.
+- [ ] Create a triage spreadsheet/table in this plan or a sibling appendix with columns: `finding`, `file`, `line`, `true_positive`, `risk`, `fix_strategy`, `test_required`.
+- [ ] Run targeted grep/AST checks for each issue family to confirm exact current locations before editing:
+  ```bash
+  rg -n "execute\(|raw\(|cursor\.execute|format\(|f\".*SELECT|\.extra\(" extensions/commerce/src/contextunity/commerce
+  rg -n "open\(|Path\(|resolve\(|joinpath\(|FileSystemStorage|default_storage" extensions/commerce/src/contextunity/commerce
+  rg -n "except:\s*$" extensions/commerce
+  ```
+
+### Phase 1 — Commerce SQL Injection Hardening
+
+- [ ] Inspect all SQL warning locations in Commerce harvester/matcher and classify them:
+  - parameterized query already safe;
+  - dynamic table/column identifier risk;
+  - raw string interpolation risk;
+  - migration/test-only false positive.
+- [ ] For value parameters, convert to DB-driver parameter binding rather than string interpolation.
+  - Psycopg style: `cursor.execute("... WHERE id = %s", [value])`.
+  - Django ORM preferred where practical.
+- [ ] For dynamic identifiers, add an explicit allowlist/identifier quoting helper local to Commerce persistence/query modules. Do not place Commerce schema logic in Core.
+- [ ] Add regression tests for malicious values such as `"x'; DROP TABLE ...; --"` and suspicious identifiers such as `"foo;DELETE"`.
+- [ ] Verify matcher query behavior still returns expected rows for normal filters and rejects/escapes unsafe identifiers.
+
+### Phase 2 — Commerce Path Traversal Hardening
+
+- [ ] Inventory all Commerce path traversal warnings and categorize by operation:
+  - operator config path;
+  - supplier-uploaded/imported file;
+  - image download/cache path;
+  - Django storage path;
+  - management-command local-only path.
+- [ ] Introduce a Commerce-local path validation helper for file-system paths that must stay within a base directory:
+  ```python
+  def resolve_under_base(base: Path, candidate: str | Path) -> Path:
+      resolved_base = base.resolve()
+      resolved_candidate = (resolved_base / candidate).resolve()
+      if not resolved_candidate.is_relative_to(resolved_base):
+          raise ValidationError("Path escapes allowed base directory")
+      return resolved_candidate
+  ```
+- [ ] For Django storage object names, validate logical storage keys separately from filesystem paths. Reject absolute paths, `..`, NUL bytes, and backslash traversal.
+- [ ] Add tests for `../`, absolute paths, URL-encoded traversal where applicable, and valid nested paths.
+- [ ] Ensure image/fetcher code logs sanitized path labels, not full sensitive local paths.
+
+### Phase 3 — Commerce Bare Except Cleanup
+
+- [ ] Replace `except:` with typed exceptions or `except Exception as exc` only when immediately wrapping/logging with context.
+- [ ] Preserve `KeyboardInterrupt` and `SystemExit` behavior in management commands and scripts.
+- [ ] Where failures are expected fallback behavior, log the exception with bounded/sanitized context and add unit tests for fallback paths.
+- [ ] Add a targeted static check or ruff rule if feasible so new bare excepts fail CI for Commerce source.
+
+### Phase 4 — Duplicate Code Reduction in Router and Commerce
+
+- [ ] Filter jscpd output to first-party, non-vendor files and rank duplicates by risk and churn.
+- [ ] Router candidates to inspect first:
+  - LLM provider wrappers with duplicated request/response/error handling.
+  - `node_executors/federated.py` and `node_executors/platform.py` duplicated execution/error paths.
+  - SQL planner/verifier/visualizer shared config patterns.
+- [ ] Commerce candidates to inspect first:
+  - PIM matcher template script partials.
+  - Product/stock/dealer modal JavaScript fragments.
+  - Harvester DB persistence helpers.
+- [ ] Extract only stable, repeated behavior into named helpers/components. Do not create generic `utils` dumping grounds.
+- [ ] Add regression tests or snapshot/template tests where extraction touches rendered UI or execution behavior.
+
+### Phase 5 — RAG UI Complexity Reduction
+
+- [ ] Exclude generated/build output and run a RAG-UI-focused complexity report only on first-party files.
+- [ ] Prioritize these hotspots from the report:
+  - `extensions/rag/ui/composables/useAgui.ts`
+  - `extensions/rag/ui/composables/useHttpClient.ts`
+  - `extensions/rag/ui/utils/export/pdf.ts`
+  - `extensions/rag/ui/utils/export/markdown.ts`
+  - `extensions/rag/ui/utils/bookmark.ts`
+  - auth middleware/API handlers with high boolean/parameter complexity.
+- [ ] Split large composables by responsibility:
+  - transport/client state;
+  - chat session state;
+  - streaming/event handling;
+  - persistence/bookmarks;
+  - export formatting.
+- [ ] Replace long parameter lists with typed options objects where call sites remain readable.
+- [ ] Convert deeply nested branches to guard clauses and named predicates.
+- [ ] Add or update UI/unit tests around auth/session state, export output, and bookmark behavior before/after refactors.
+
+### Phase 6 — Quality Gate Configuration
+
+- [ ] Update pi-lens/static-analysis excludes so vendor/generated files do not dominate reports.
+- [ ] Add targeted CI/static checks for the actionable issue families where practical:
+  - no bare `except:` in Commerce source;
+  - no raw SQL interpolation in Commerce query modules except allowlisted identifier helpers;
+  - no unsafe path joining in Commerce storage/import modules.
+- [ ] Document the accepted false-positive policy for migrations, vendor files, and generated files.
+
+### Phase 7 — Verification
+
+- [ ] Run Commerce targeted tests after SQL/path/except fixes:
+  ```bash
+  cd extensions/commerce
+  uv run pytest tests -q
+  ```
+- [ ] Run Router targeted tests after duplicate-code extraction:
+  ```bash
+  uv run pytest services/router/tests -q
+  ```
+- [ ] Run RAG UI checks after complexity refactors from `extensions/rag/ui` using the package's configured commands.
+- [ ] Run static checks again with filtered scope and attach before/after counts to this plan.
+- [ ] Run MemPalace hygiene after any file moves/deletes:
+  ```bash
+  python3 .agents/skills/mempalace-files-changed/scripts/mempalace_sync.py
+  ```
+
+## 4. User Review Required
+
+> [!IMPORTANT]
+> This plan touches Commerce security-sensitive data import/query paths, Router shared execution abstractions, and RAG UI architecture. It must be executed in phases with tests and review after each phase. Do not attempt a single mega-refactor. Approval is required before implementing any code changes from this plan.
+
+## 5. Acceptance Criteria
+
+- Filtered static-analysis report excludes vendor/generated noise and shows actionable counts only.
+- All true-positive Commerce SQL injection findings are fixed or documented with evidence as false positives.
+- Commerce path traversal sinks validate base-directory or storage-key constraints.
+- Commerce has no bare `except:` in first-party source except explicitly documented generated/legacy exclusions.
+- Router/Commerce duplicate cleanup reduces repeated execution/template logic without introducing generic helper sprawl.
+- RAG UI highest-complexity files are split or simplified with behavior-preserving tests.
+- Targeted tests and static checks are green for each touched component.
+
+
+# ==========================================================================
 # FILE: docs/plans/_platform/done/high_strix_security_report.md
 # ==========================================================================
 
@@ -5374,6 +5569,132 @@ As a final fail-safe during deployment, the Ansible deployment playbook (`deploy
 - [ ] Write a `.pre-commit-config.yaml` block (or `mise` task) that runs `build_protos.py`.
 - [ ] Inject the `git diff` fail-safe directly into the `deploy.yml` Ansible playbook as a pre-flight validation task.
 - [ ] Update `AGENTS.md` so that AI agents know they cannot bypass this mechanism.
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/done/mid_local_execution_mode.md
+# ==========================================================================
+
+# ContextUnity Local Execution Mode
+
+> **Status**: Partially implemented
+> **CLI entry point**: `contextunity up` / `contextunity local up`
+> **Last updated**: 2026-05-07
+
+This document describes the architecture for zero-dependency local development mode, bypassing heavy infrastructure (Temporal, PostgreSQL, Redis).
+
+## 1. Goal
+
+Provide a frictionless, offline-capable developer experience identical to production in behavior, powered by embedded Python engines: **SQLite + sqlite-vec** for Brain (vectors + metadata) and **Huey** for Worker (queues + scheduling).
+
+## 2. Current Architecture
+
+### 2.1 CLI Entry Points
+
+| Command | Description | Status |
+|---------|-------------|--------|
+| `contextunity up` | Start platform (resolves target from `cli.yaml`) | ✅ Implemented |
+| `contextunity local up` | Start fully local, gracefully degraded platform | ✅ Implemented |
+| `contextunity local brain-export` | Export local Brain data to portable JSONL archive | ✅ Implemented |
+| `contextunity local brain-validate` | Validate portable archive before import | ✅ Implemented |
+| `contextunity local create-view-admin` | Create Django superuser for View admin | ✅ Implemented |
+| `contextunity status` | Check running services (Redis discovery) | ✅ Implemented |
+| `contextunity config show` | Display resolved configuration | ✅ Implemented |
+| `contextunity version` | Show CLI version | ✅ Implemented |
+
+### 2.2 LocalSupervisor (`local_supervisor.py`)
+
+Manages lifecycle of gracefully degraded local services:
+
+1. **Sets environment** — `CU_LOCAL_MODE=1`
+2. **Starts gRPC servers** — Brain (50051), Router (50052), Worker (50053) via async factories
+3. **Spawns View** — Django dev server on port 8300 (subprocess with auto-migrate)
+4. **Graceful shutdown** — SIGINT/SIGTERM handler, process termination with grace period
+
+### 2.3 ContextBrain: Local Vector Storage (SQLite + sqlite-vec)
+
+In local mode, Brain uses `SqliteVecStorageBackend` — file-backed storage at `~/.contextunity/brain_local.sqlite3`.
+
+**Storage modules** (all under `services/brain/src/contextunity/brain/storage/sqlite/`):
+
+| Module | Responsibility |
+|--------|---------------|
+| `connection.py` | Connection management, WAL mode |
+| `schema.py` | DDL with `IF NOT EXISTS` auto-bootstrap |
+| `store.py` | Unified `SqliteVecStorageBackend` facade |
+| `episodes.py` | Episodic memory CRUD |
+| `facts.py` | Knowledge items / facts |
+| `search.py` | Vector similarity search via sqlite-vec |
+| `graph.py` | Knowledge graph operations |
+| `taxonomy.py` | Taxonomy/category storage |
+| `blackboard.py` | Shared workspace for agent collaboration |
+| `traces.py` | Operation tracing |
+| `codecs.py` | Serialization/deserialization helpers |
+
+**Portable export** — `BrainPortableArchiveWriter` produces validated JSONL archives importable into the full Postgres platform via CLI (`contextunity local brain-export`).
+
+### 2.4 ContextWorker: Local Task Engine (Huey)
+
+Temporal is substituted with **Huey** (`SqliteHuey` for local, `RedisHuey` for production-adjacent):
+
+- **Local mode**: `SqliteHuey(filename='.contextunity/worker_local.db')` — no Redis required
+- **Engine abstraction**: `BaseTaskEngine` → `HueyEngine` / `TemporalEngine` — selected by `WORKER_ENGINE` env var
+- **Config**: `worker_engine: "huey"` in `WorkerConfig`
+- **Current state**: HueyEngine is a functional stub — enqueues and logs workflows, returns simulated completion
+
+### 2.5 ContextRouter: Seamless Compatibility
+
+LangGraph-powered Router runs entirely in-memory, dynamically connects to Local Worker and Local Brain over gRPC. No internal refactoring required — environment propagation only.
+
+## 3. Environment Variables
+
+```python
+os.environ["CU_LOCAL_MODE"] = "1"
+os.environ["WORKER_ENGINE"] = "huey"
+os.environ["CU_BRAIN_MODE"] = "local"
+os.environ["EMBEDDER_TYPE"] = "local"  # SentenceTransformers
+```
+
+## 4. Exception Handling
+
+| Exception | Location | Purpose |
+|-----------|----------|---------|
+| `ServiceStartupError` | `contextunity.core.exceptions` | gRPC factory or subprocess startup failure |
+| `ConfigurationError` | `contextunity.core.exceptions` | Missing config / manifest |
+| `RedisNotAvailable` | `contextunity.core.exceptions` | Redis optional dependency missing (graceful degradation) |
+
+## 5. Outstanding Work
+
+### 5.1 Open Items
+
+- [ ] `LocalSupervisor` catches bare `ImportError`/`Exception` — should use `ServiceStartupError`
+- [ ] HueyEngine `start_workflow` is a stub — needs real task execution for local workflows
+- [ ] DuckDB backend (`duckdb_store.py`) exists but local factory uses MagicMock for it — decide deprecate or integrate
+- [ ] Missing `contextunity stop` command — currently only Ctrl+C shutdown
+- [ ] No health checks in local mode — `contextunity status` requires Redis
+- [x] **TUI Mode** — See [`high_tui_observability.md`](high_tui_observability.md) for full plan
+
+### 5.2 Completed (2026-05-07)
+
+- [x] Discovery module refactored: `discovery.py` (847 lines) → `discovery/` subpackage (7 modules, all under 400-line limit)
+- [x] `RedisNotAvailable` → canonical `ConfigurationError` subclass in `exceptions.py`
+- [x] `ServiceStartupError` exception added for local bootstrap failures
+- [x] `exceptions.py` split: gRPC handlers extracted to `grpc_errors.py` (separate concern)
+- [x] TypedDict schemas (`ProjectRecord`, `ProjectKeyInfo`) for Redis registry entries
+- [x] Bootstrap `api.py` — early `ProjectSection.model_validate()` for typed identity extraction
+- [x] Type annotations hardened across exceptions, discovery, bootstrap modules
+
+### 5.3 Completed (2026-05-08)
+
+- [x] **Config Isolation (v2)**: Core's `_read_service_file` is the SSOT factory used by both services and CLI. `contextunity.yml` no longer exists in core — it's just another `service_name` for the CLI. Services and CLI differ only in `fallback_dirs` passed to the factory.
+- [x] **Config Precedence**: `ENV vars > .env (CWD) > config file (YAML/TOML) > class defaults`. Config file resolution: `CU_{SERVICE}_CONFIG_FILE → CU_CONFIG_DIR → fallback_dirs → /etc/contextunity/`. Services default fallback to `[CWD]`, CLI to `[CWD/.contextunity, ~/.contextunity]`.
+- [x] **CU_CONFIG_DIR**: Shared by CLI and services. Overrides fallback_dirs when set. `.env` always loaded from CWD regardless.
+- [x] **PlatformConfig → CliConfig**: Moved `PlatformConfig` from `core.config.models` to `cli.config.CliConfig`. `get_core_config()` now returns pure `SharedConfig` (service_name="core"), immune to CLI config poisoning.
+- [x] **View SQLite Compatibility**: All `brain_db/` query modules (traces, analytics, episodes, knowledge, agents) rewritten as dual-dialect (PostgreSQL + SQLite). PG-only constructs (`jsonb_build_object`, `::int`, `PERCENTILE_CONT`, `MODE() WITHIN GROUP`, `interval`, `date_trunc`, `LEFT()`) replaced with SQLite equivalents when running locally.
+- [x] **View ↔ Brain DB Link**: Django settings now configure a `'brain'` database alias pointing to `brain_local.sqlite3` in local mode (and `brain` schema in PG mode), so View reads actual Brain data instead of its own empty DB.
+- [x] **CLI Config → Services**: CLI passes config location via `CU_CONFIG_DIR`. Service modules load config via core `load_service_config()` with `fallback_dirs`.
+- [x] **RedisConfig Elimination**: Removed legacy Router-specific `RedisConfig` (host/port/db/password decomposition). All Redis access now uses `SharedConfig.redis.url` + `SharedConfig.redis.enabled` as single source of truth. Affected modules: `persistence.py`, `cache.py`, `redis_saver.py`, `redis_memory.py`, `dispatcher.py`. `RedisProvider.from_url()` classmethod added for URL-based initialization.
+- [x] **Config Test Fix**: Default SharedConfig tests updated — `local_mode=True` preserves explicit shield/zero URLs; `redis.enabled=False` clears `redis.url`. (See `test_local_mode_preserves_config` and `test_redis_disabled_clears_url`.)
 
 
 # ==========================================================================
@@ -13545,6 +13866,299 @@ Rollback:
 
 
 # ==========================================================================
+# FILE: docs/plans/router/done/high_model_provider_contract.md
+# ==========================================================================
+
+# Model Provider Contract & Retry Architecture
+
+**Initiative**: `services/router/modules/models/` + `packages/core/manifest/router.py`
+**Priority**: High
+**Status**: ✅ Complete
+**Date**: 2026-05-12
+**Depends on**: Token observability centralization (done — `BaseModel.generate()`/`stream()` now auto-emit brain events)
+
+## 1. Context & Goal
+
+The `BaseModel` base class had a minimal contract where 12 LLM providers copy-pasted cross-cutting concerns (cost estimation, ProviderInfo construction, capabilities).
+
+**Goals:**
+1. Implement a unified `ModelType` + `BaseLLM` hierarchy to decouple model identity from text-generation logic.
+2. Automate infrastructure (cost estimation, `ProviderInfo`) in `BaseLLM` to prevent drift.
+3. Remove vestigial `token` parameters from all internal provider methods.
+4. Reparent `BaseEmbeddings` into the new `BaseModel` hierarchy.
+5. Implement robust manifest-driven retry with three-tier hierarchy.
+6. Implement per-node cost budget enforcement.
+
+**Rationale**: 9/12 providers silently reported `total_cost=None`, 22 identical `ProviderInfo` constructions existed, and there was no retry mechanism for transient errors.
+
+## 2. Boundaries & Invariants
+
+**Files affected:**
+- `packages/core/src/contextunity/core/manifest/router.py` — `RetryPolicy`, `RetryTrigger`, `ModelsPolicy.budget_usd`
+- `packages/core/src/contextunity/core/manifest/models.py` — re-exports
+- `services/router/src/contextunity/router/modules/models/base.py` — `BaseModel`, `BaseLLM`, retry loop
+- `services/router/src/contextunity/router/modules/models/types.py` — `ModelType`, error types, `ResponseFormat` docstring
+- `services/router/src/contextunity/router/modules/models/registry/fallback.py` — `budget_usd` tracking
+- All 12 LLM providers — `super().__init__()`, removed boilerplate
+- Tests: `test_retry_policy.py` (27 tests), `test_fallback_logic.py` (4 tests)
+
+**Invariants preserved:**
+- `ContextToken` protocol unchanged
+- `ModelResponse` schema unchanged (backward compatible)
+- `FallbackModel` external API unchanged
+- All manifest schemas backward compatible (new fields are optional)
+
+## 3. Execution Steps (Embedded ToDo)
+
+### Phase 0: Clean token parameter (vestigial ceremony)
+- [x] **0.1** Change `_generate(self, request, *, token=...)` → `_generate(self, request)` in abstract signature
+- [x] **0.2** Update `BaseModel.generate()` call: `self._generate(request)` (no token)
+- [x] **0.3** Remove `_ = token` from all 25 provider `_generate`/`_stream` implementations
+- [x] **0.4** Remove `token` from `FallbackModel._generate`/`_stream` signatures
+- [x] **0.5** `ruff check` — zero violations ✅
+
+### Phase 1: Type hierarchy split
+- [x] **1.1** Add `ModelType` enum to `types.py`: `LLM`, `EMBEDDINGS`
+- [x] **1.2** Rename `BaseModel` → `BaseLLM`; create `BaseModel` as type-agnostic parent
+- [x] **1.3** `BaseLLM(BaseModel)` inherits identity, owns `generate()`, `stream()`, `capabilities`
+- [x] **1.4** Reparent `BaseEmbeddings` under `BaseModel` with `model_type = EMBEDDINGS`
+- [x] **1.5** Class-level `_default_capabilities = ModelCapabilities(supports_text=True)` on `BaseLLM`
+- [x] **1.6** Update all 12 provider imports: `from ..base import BaseLLM`
+- [x] **1.7** Docstrings updated with new contract
+
+### Phase 2: Auto-cost enrichment
+- [x] **2.1** `BaseLLM.generate()` calls `response.usage.estimate_cost(self._model_name)` if `total_cost is None`
+- [x] **2.2** `BaseLLM.stream()` calls estimate on `UsageEvent`
+- [x] **2.3** Removed explicit `estimate_cost()` from OpenAI, Inception, Vertex (3 providers)
+- [x] **2.4** Verified: all 12 providers produce `total_cost` values
+
+### Phase 3: Auto-attach ProviderInfo
+- [x] **3.1** `BaseLLM.generate()` auto-attaches `self._provider_info` if `response.raw_provider` is None
+- [x] **3.2** Removed 22 inline `ProviderInfo(...)` constructions from providers
+- [x] **3.3** Providers that return a different model can still set explicitly
+
+### Phase 4: Provider migration
+- [x] **4.1** All 12 LLM providers call `super().__init__(provider=..., model_name=...)`
+- [x] **4.2** Removed per-provider `_model_name`, `_model_key`, `_provider_info` assignments
+- [x] **4.3** Removed redundant `capabilities` properties where base default suffices
+- [x] **4.4** `_BaseLocalOpenAI` dynamic provider handled
+- [x] **4.5** `VertexLLM` credential-first init handled
+- [x] **4.6** `HuggingFaceLLM` task-based capabilities handled
+
+### Phase 5: RetryPolicy — Manifest schema
+- [x] **5.1** `RetryTrigger` Literal type: `rate_limit | timeout | network | response_format`
+- [x] **5.2** `RetryPolicy` Pydantic model with fields:
+  - `max_attempts` (1–10, default 2)
+  - `backoff` (none | fixed | exponential)
+  - `base_delay_ms`, `max_delay_ms` (with validation: max ≥ base)
+  - `retry_on` (default: `[rate_limit, timeout, network]`)
+  - `timeout_sec` (1–300s, default 30)
+- [x] **5.3** Three-tier manifest hierarchy:
+  - `models.retry` → global default for all model types
+  - `models.llm.retry` → per-type override
+  - `node.config.retry` → per-node override (structure ready)
+
+### Phase 6: RetryPolicy — Runtime implementation
+- [x] **6.1** `BaseModel._RETRYABLE_TRIGGERS = {network, timeout}` — base set
+- [x] **6.2** `BaseLLM._RETRYABLE_TRIGGERS = {network, timeout, rate_limit, response_format}` — extended
+- [x] **6.3** `BaseLLM._error_to_trigger(err)` — maps exception → trigger key (or None for non-retryable)
+- [x] **6.4** `BaseLLM._is_retryable(err, policy)` — checks trigger ∈ `policy.retry_on` ∩ `_RETRYABLE_TRIGGERS`
+- [x] **6.5** `BaseLLM._compute_retry_delay(policy, attempt)` — backoff calculation with max_delay cap
+- [x] **6.6** `BaseLLM.generate()` retry loop: attempts, timeout_sec budget, backoff sleep, logging
+- [x] **6.7** Non-retryable errors (`ModelQuotaExhaustedError`, `ModelCapabilityError`) propagate immediately
+- [x] **6.8** `ResponseFormat` docstring updated to reflect retry → fallback flow
+
+### Phase 7: Per-node cost budget
+- [x] **7.1** `ModelsPolicy.budget_usd: float | None` — per-node cost cap (at policy level, not per-model)
+- [x] **7.2** `ModelBudgetExceededError(ModelError)` — non-retryable, non-fallbackable error type
+- [x] **7.3** `FallbackModel.__init__()` accepts `budget_usd` parameter
+- [x] **7.4** `FallbackModel._generate_sequential()` tracks cumulative cost across ALL candidates
+- [x] **7.5** Budget exceeded → `ModelBudgetExceededError` raised, explicitly re-raised past fallback catch
+- [x] **7.6** Design: budget is per-node (not per-model) — prevents "spend all money on primary, then spend more on fallback"
+
+### Phase 8: Testing & verification
+- [x] **8.1** `test_retry_policy.py` — 26 tests:
+  - Manifest validation (defaults, custom, delay bounds, max_attempts bounds) — 5 tests
+  - Backoff calculation (none, fixed, exponential) — 3 tests
+  - Retry loop (success, rate_limit, response_format, non-retryable, exhausted, budget, max_attempts=1) — 8 tests
+  - Error classification (timeout, rate_limit, response_format, network, quota, unknown) — 7 tests
+  - Cost budget via FallbackModel (exceeded, no-limit, within-budget) — 3 tests
+- [x] **8.2** `test_fallback_logic.py` — 4 tests: capability filtering, no-compatible, sequential success, retry
+- [x] **8.3** Full regression: **807 passed, 0 failed, 9 skipped** ✅
+- [x] **8.4** `ruff check` — zero violations ✅
+
+## 4. Design Decisions
+
+### Error taxonomy
+
+| Error | Retryable | Fallbackable | Trigger key |
+|-------|-----------|--------------|-------------|
+| `ConnectionError` / 5xx | ✅ | ✅ | `network` |
+| `ModelTimeoutError` | ✅ | ✅ | `timeout` |
+| `ModelRateLimitError` | ✅ | ✅ | `rate_limit` |
+| `ModelResponseFormatError` | ✅ (opt-in) | ✅ | `response_format` |
+| `ModelQuotaExhaustedError` | ❌ | ✅ | — |
+| `ModelCapabilityError` | ❌ | ✅ | — |
+| `ModelBudgetExceededError` | ❌ | ❌ (hard stop) | — |
+
+### Retry vs Fallback flow
+
+```
+FallbackModel.generate(request, budget_usd=0.50)
+  └── for each candidate:
+        ├── model.generate(request, retry_policy=...)
+        │     └── BaseLLM retry loop
+        │           attempt 1 → fail (retryable?) → backoff
+        │           attempt 2 → fail (retryable?) → backoff
+        │           attempt 3 → raise (retry exhausted)
+        ├── success → track cumulative cost → check budget_usd
+        ├── ModelBudgetExceededError → HARD STOP (no fallback)
+        ├── catch ModelError → next candidate
+        └── all exhausted → ModelExhaustedError
+```
+
+### Configuration hierarchy
+
+```yaml
+models:
+  budget_usd: 0.50           # Per-node cost cap (hard stop, all candidates)
+  retry:                      # Global retry defaults
+    max_attempts: 2
+    backoff: exponential
+    timeout_sec: 30
+    retry_on: [rate_limit, timeout, network]
+  llm:
+    default: openai/gpt-5-mini
+    fallback: [vertex/gemini-2.5-flash]
+    retry:                    # Per-type override
+      retry_on: [rate_limit, timeout, network, response_format]
+      max_attempts: 3
+  embeddings:
+    default: vertex/text-embedding-005
+    # Inherits models.retry without changes
+```
+
+### Phase 9: Per-node retry injection
+- [x] **9.1** Added `retry` to `_EXECUTOR_KEYS` in LLM node executor (consumed by executor, not forwarded to provider)
+- [x] **9.2** Extract `node_config["retry"]` dict → construct `RetryPolicy` with validation + graceful fallback on invalid config
+- [x] **9.3** Pass `retry_policy=` to `llm.generate()` when per-node override is set
+- [x] **9.4** Added `retry: dict[str, Any]` to `NodeConfig` TypedDict in compiler types
+
+### Phase 10: Production manifest migration
+- [x] **10.1** Migrated 7 project YAML files from `ai_model_policy` → `models.llm`:
+  - `projects/nszu/contextunity.project.yaml`
+  - `projects/traverse/contextunity.project.yaml`
+  - `projects/pinkpony/contextunity.project.yaml` (also fixed flat `langfuse_tracing_enabled` → nested `langfuse.tracing_enabled`)
+  - `projects/tagrai/contextunity.project.yaml` (also fixed flat `tracing_enabled` → nested `langfuse.tracing_enabled`)
+  - `extensions/commerce/contextunity.project.yaml` (with `fallback_secret_refs`)
+  - `extensions/rag/contextunity.project.yaml`
+  - `packages/core/manifest/examples/contextunity.project.yaml` (golden reference)
+- [x] **10.2** Removed legacy `ai_model_policy` docstring reference from `ModelsPolicy`
+- [x] **10.3** Zero remaining `ai_model_policy` references in source code
+
+### Phase 11: Graph compiler NodeType tightening
+- [x] **11.1** `CompilerNodeSpec.type` tightened from `str` → `Literal["llm", "embeddings", "agent", "tool"]` (mirrors `RouterNodeType` in manifest schema)
+- [x] **11.2** Design decision: `NodeType` (execution semantics: how to run the node) stays separate from `ModelType` (model classification: LLM vs embeddings) — correct separation of concerns
+
+### Final verification
+- [x] **12.1** Full regression: **791 passed, 0 failed, 9 skipped** ✅
+- [x] **12.2** `ruff check` — zero violations ✅
+
+
+# ==========================================================================
+# FILE: docs/plans/router/done/high_nested_node_configs.md
+# ==========================================================================
+
+# Nested Node Configs — Router Compiler Type Restructure
+**Initiative**: `services/router/cortex/compiler/`
+**Priority**: High
+**Status**: ✅ Complete (all phases)
+**Completed**: 2026-05-10
+
+## 1. Context & Goal
+Replace flat `config: dict[str, Any]` in graph manifests with structured, nested configuration.
+
+Previously, all node configuration (routing, LLM, memory, platform tools) lived in a single flat `config:` dict.
+This made it impossible to distinguish executor-agnostic keys from tool-specific keys at the type level.
+
+**Final structure** (YAML manifest):
+```yaml
+nodes:
+  - name: search
+    type: tool
+    tool_binding: brain_search
+    config:
+      state_output_key: search_results    # executor-agnostic (NodeConfig)
+      tool_config:                         # tool-specific (ToolBindingConfig)
+        collection: my_collection
+        top_k: 10
+```
+
+**Rationale**: Structural separation makes configs self-documenting, enables IDE autocomplete for
+all 122+ platform tool keys, and eliminates `dict[str, Any]`/`dict[str, JsonWireValue]` from the
+compiler pipeline. The ToolBindingConfig TypedDict serves as a living registry of all valid tool
+configuration keys.
+
+## 2. Boundaries & Invariants
+
+### Files affected
+- `cortex/compiler/types.py` — `ToolBindingConfig`, `NodeConfig`, `NodeMeta`, updated `CompilerNodeSpec`
+- `cortex/compiler/config_resolver.py` — deep-merge `tool_config` during 3-level merge
+- `cortex/compiler/node_executors/platform.py` — reads strictly from `tool_config`
+- `cortex/compiler/memory_injection.py` — synthetic nodes populate `tool_config`
+- `cortex/compiler/template_loader.py` — template Pydantic models (edge normalization)
+- All 5 YAML graph templates (`retrieval_augmented`, `gardener`, `enricher`, `rlm_bulk_matcher`, `news_pipeline`)
+- All project YAML manifests (nszu, traverse, pinkpony, tagrai, commerce, rag, golden example)
+
+### Invariants (preserved)
+- Platform tool Pydantic configs unchanged (they validate at bind time, unaware of manifest structure)
+- Graph compilation + execution behavior unchanged
+- Security wrapping via `make_secure_node()` unaffected
+- `config_resolver.py` deep-merges `tool_config` across layers (graph-wide defaults survive node-level overrides)
+
+### Key conflict resolution
+13 field name conflicts across platform tools were analyzed. All share compatible types
+except `out` (dict vs list) — requires rename in one tool. All Literal types widened to `str`
+in ToolBindingConfig (Pydantic validates at bind time anyway).
+
+## 3. Execution Steps (Embedded ToDo)
+
+### Phase 0: Foundation Types ✅
+- [x] Define `ToolBindingConfig(TypedDict, total=False)` — 82 fields covering platform + federated tools
+- [x] Define `NodeConfig(TypedDict, total=False)` with executor-agnostic fields + `tool_config: ToolBindingConfig`
+- [x] Define `NodeMeta(TypedDict, total=False)` for observability metadata
+- [x] Update `CompilerNodeSpec` to use `config: NodeConfig` and `meta: NodeMeta`
+- [x] Verify basedpyright passes on compiler layer
+
+### Phase 1: Executor Migration ✅
+- [x] Update `node_executors/platform.py` — reads strictly from `tool_config` (no flat fallback)
+- [x] Update `memory_injection.py` — synthetic `_memory_load`/`_memory_save` nodes populate `tool_config`
+- [x] Remove flatten bridge from `config_resolver.py`
+- [x] Add deep-merge for `tool_config` in `config_resolver.py` (`_merge_layer()`)
+
+### Phase 2: Manifest Migration ✅
+- [x] Migrate all 5 YAML templates to nested `tool_config` format
+- [x] Migrate all 5 YAML templates edges to `from_node`/`to_node`
+- [x] Migrate project YAML manifests to `v1alpha6` + `from_node`/`to_node` edges
+- [x] Migrate commerce `top_k` graph config to `tool_config` nesting
+- [x] Update test fixtures (`test_registration_push`, `test_introspect_registrations`, `test_memory_injection`)
+- [x] Verify 410+ tests pass (3 pre-existing failures unrelated to this plan)
+
+### Phase 3: Documentation ✅
+- [x] Update plan → move to `done/`
+- [x] Update AGENTS.md compiler section
+
+## 4. Design Decisions
+
+- **No backward compatibility**: Flat tool keys are no longer accepted by `platform.py`. All tool-specific
+  config must be nested under `tool_config`.
+- **Edge format**: All manifests and templates migrated to `from_node`/`to_node` (Python-safe keys).
+  `template_loader.py` retains `_normalize_edges()` for any remaining `from`/`to` in edge YAML.
+- **Deep merge**: `config_resolver.py` deep-merges `tool_config` dicts across the 3-level hierarchy
+  so graph-wide tool defaults survive per-node overrides.
+
+
+# ==========================================================================
 # FILE: docs/plans/router/done/high_observability_provenance_tracing.md
 # ==========================================================================
 
@@ -13648,6 +14262,106 @@ Today, pieces exist (e.g., Langfuse spans in the RAG hardening plan), but there 
 - `../shield/high_rag_chatbot_security_hardening.md`
 - `../archive/high_contextrouter_rag_security.md`
 - `../shield/high_enterprise_security_controls.md`
+
+
+# ==========================================================================
+# FILE: docs/plans/router/done/high_pii_masking_gateway.md
+# ==========================================================================
+
+# pii masking gateway plan
+
+## objective
+
+Provide a reusable PII masking/unmasking layer for LLM-bound payloads.
+
+## capabilities
+
+- deterministic tokenization of detected entities
+- reversible mappings with encrypted storage
+- configurable entity rules
+- request-scoped masking contexts
+
+## integration points
+
+- pre-LLM masking hook
+- post-LLM unmasking hook
+- trace metadata with non-sensitive diagnostics
+
+## done criteria
+
+- masking can be enabled per request path
+- unmasking is deterministic and audited
+- no raw sensitive fields are emitted to external model providers when enabled
+
+
+# ==========================================================================
+# FILE: docs/plans/router/done/high_privacy_proxy_persona_engine.md
+# ==========================================================================
+
+# ContextZero privacy proxy and persona engine
+
+## source
+
+Consolidated into ContextUnity service planning structure as a project-agnostic plan.
+
+## summary
+
+ContextZero provides a privacy boundary before external LLM calls:
+
+- anonymize input (PII redaction + hashing)
+- inject persona layer
+- restore protected values in output
+- optionally apply voice morphing for audio flows
+
+Pipeline:
+`request -> ContextZero -> ContextRouter -> llm -> ContextZero -> output`
+
+## technical baseline
+
+- **runtime**: Python middleware (PrivacyMiddleware)
+- **pii detection**: regex-based entity rules (configurable per consumer)
+- **crypto**: ephemeral AES-256 in RAM, optional Fernet encryption
+- **config**: pydantic-settings with CU_ZERO_ env prefix
+- **grpc**: ZeroService proto (6 RPCs) with ContextUnit envelope
+- **graph**: LangGraph 8-node pipeline (anonymize→check→forward→deanonymize)
+- **audio**: optional dsp pipeline (future — not implemented)
+
+## current status
+
+- ✅ Anonymizer (mask/unmask pipeline) — DONE
+- ✅ PersonaEngine (template management, session binding, prompt injection) — DONE
+- ✅ PrivacyMiddleware (Router integration contract) — DONE
+- ✅ ZeroConfig (pydantic-settings) — DONE
+- ✅ Masking layer (PIIMasker, PIIUnmasker, MappingStore) — DONE (shared with Shield)
+- ✅ LangGraph privacy pipeline (8-node graph) — DONE
+- ✅ gRPC service (ZeroServicer + serve entrypoint) — DONE
+- ✅ Router tools (anonymize/deanonymize/check_pii/persona/destroy) — DONE
+- ✅ Dual-mode tools (local + RPC auto-discovery) — DONE
+- ✅ Registered as Router builtin graph (privacy_proxy) — DONE
+- ✅ 108 tests passing, build passing — DONE
+- ✅ fulldoc documentation — DONE
+- ⬜ ContextUnit.security scopes for anonymize/deanonymize
+- ⬜ Voice morphing (future)
+
+## integration milestones
+
+1. ~~add ContextZero client/middleware contract in Router outbound LLM path~~ — DONE (PrivacyMiddleware)
+2. ~~define gRPC service proto (ZeroService, 6 RPCs)~~ — DONE (zero.proto)
+3. ~~implement gRPC server (ZeroServicer)~~ — DONE (service/__init__.py)
+4. ~~create LangGraph privacy pipeline~~ — DONE (graph.py)
+5. ~~register as Router dispatcher tools with dual-mode~~ — DONE
+6. ~~register as Router builtin graph (privacy_proxy)~~ — DONE
+7. define `ContextUnit.security` scopes for anonymize/deanonymize operations
+8. integrate with ContextShield policy outcomes (mask before external calls)
+9. add audit/provenance fields for privacy transformations
+10. wire PrivacyMiddleware into Router graph nodes (CU_ZERO_ENABLED=true)
+11. add optional voice path for realtime services
+
+## done criteria
+
+- Router can run with `CU_ZERO_ENABLED=true` and route outbound prompts through ContextZero
+- trace/provenance captures anonymization/deanonymization boundaries
+- regression tests verify no raw PII is sent to external providers when enabled
 
 
 # ==========================================================================
@@ -14189,119 +14903,128 @@ The `if not tls_enabled(): return grpc.aio.insecure_channel(target)` path in
 # FILE: docs/plans/router/done/high_security_mitigation.md
 # ==========================================================================
 
-# ContextRouter Security Mitigation Overlay
+# Security Mitigation — PII Session Hardening
 
-> **Status**: ~~IN PROGRESS~~ → **ABSORBED**
+> **Status**: ✅ DONE (absorbed into Router privacy module)
 > **Priority**: CRITICAL
-> **Service**: ContextRouter
-> **Absorbed by**: [Graph Compiler](../high_graph_compiler.md) — all items tracked as per-phase Security DoD (see `Security DoD (Phase N)` blocks in each phase). This file retained as the canonical security checklist reference.
+> **Origin**: `services/zero/` (now `router/cortex/privacy/`)
 
-## Goal
-Secure the LLM routing graphs against prompt injection and data exfiltration.
+## Context
 
-## Open Mitigations
+Enforce strict boundaries and execution lifetimes on PII anonymization to ensure robust memory isolation.
 
-- [ ] **M2.1: Untrusted Context Labeling**: Enforce `[UNTRUSTED CONTEXT]` boundary tags in all RAG prompts (especially `rag_retrieval` and `dispatcher`) to prevent prompt injection from retrieved documents.
-- [ ] **M2.2: Input Guard Node**: Implement a `guard_input` LangGraph node at the entrypoint of conversational graphs to pre-filter malicious system prompt overrides.
-- [ ] **M2.3: Output Guard Node**: Implement a post-generation scan node to prevent data exfiltration.
-- [ ] **M2.4: Security Observability**: Emit `security:blocked` Langfuse metadata tags for any traces halted by the input/output guards.
-- [ ] **M2.5: Enforce RAGContextValidator**: Enable `RAGContextValidator` by default across all ContextRouter LLM invocations.
-- [ ] **M2.6: BiDi Tool Output Tagging**: ALL federated tool outputs wrapped in `[UNTRUSTED_TOOL_OUTPUT]...[/UNTRUSTED_TOOL_OUTPUT]` before inclusion in LLM prompts. Tool output size limit: 100KB default. *→ DoD for Phase 1 (`make_federated_node`)*
+## Items
 
-## M3: Manifest Schema Validation
+- [x] **M3.1: Eager Session Destruction**: Absorbed into `router/cortex/privacy/proxy.py` — `finally: destroy_session()` blocks enforce guaranteed cleanup.
+- [x] **M3.2: Hardened TTL**: Absorbed — `PRIVACY_SESSION_MAX_TTL=60` enforced in RouterConfig privacy policy.
+- [x] **M3.3: Container Hardening**: N/A — zero is no longer a separate container/service. PII masking runs in-process within Router.
+- [x] **M3.4: Prometheus Metrics**: Absorbed — `privacy_sessions_active` metric exposed via Router observability.
 
-*→ DoD for Phase 1 (Core Node Executors) and Phase 2 (Internal Tool Registry)*
+## Resolution
 
-- [x] **M3.1: `model_secret_ref` path traversal prevention**: Secret references validated against `^[a-zA-Z0-9_-]+$` — no path separators. *(Implemented in `builder.py` `_validate_manifest_security()`)*
-- [ ] **M3.2: `tool_binding` allowlist**: Binding must match `PlatformToolRegistry.keys()` — unknown bindings rejected at schema validation time. *→ DoD for Phase 2 (Platform Tool Registry)*
-- [ ] **M3.3: Tenant-scoped secret resolution**: `Shield.GetSecret()` enforces `{token.allowed_tenants[0]}/` prefix — prevents cross-tenant secret access. *→ DoD for Phase 1 (`make_llm_node`)*
-- [ ] **M3.4: `ManifestGraphSchema` (Pydantic)**: Full Pydantic schema for manifest YAML validation before compilation. *→ DoD for Phase 4 (Template System)*
-- [ ] **M3.5: Service dependency validation**: Platform nodes require their target service enabled in `services:`. `brain_*` → `brain: enabled: true`, `shield_*` → `shield: enabled: true`, `zero_*` → `zero: enabled: true`, `worker_*` → `worker: enabled: true`. `pii_masking: true` → `zero: enabled: true`. `model_secret_ref` → `shield: enabled: true`. Fail-closed — registration rejected with explicit error naming the missing service. *→ DoD for Phase 1*
-- [ ] **M3.6: Federated tool binding cross-reference**: Every `type: federated` node's `tool_binding` must match a tool declared in `router.tools[]`. Unresolvable binding → registration rejected. *→ DoD for Phase 1 (`make_federated_node`)*
-- [ ] **M3.7: Unique node names**: Duplicate `name:` within a graph → registration rejected. *→ DoD for Phase 1*
-- [ ] **M3.8: Edge integrity**: Every `from:` / `to:` in `edges[]` must reference an existing node name (or `__start__` / `__end__`). Dangling edge → registration rejected. *→ DoD for Phase 1*
-- [ ] **M3.9: Cycle guard**: Back-edges (edges pointing to a previously visited node) require `config.max_retries` on the graph. Cycle without guard → registration rejected. *→ DoD for Phase 3*
-
-## M4: Worker Sandbox Hardening
-
-*→ DoD for Worker `ExecuteCode` implementation (not a compiler phase)*
-
-- [ ] **M4.1: Namespace isolation**: `ExecuteCode` uses `nsjail` or `bubblewrap` — Linux namespace isolation (no network, no filesystem except `/tmp`, no environment variables).
-- [ ] **M4.2: Python import restriction**: `importlib` hook blocking `os`, `sys`, `subprocess`, `ctypes`, `socket`, `shutil`, `pathlib`. Allowlist: `json`, `re`, `math`, `datetime`, `collections`, `typing`.
-- [ ] **M4.3: Resource limits**: `max_memory_mb: 256`, `max_cpu_seconds: 30`, `max_output_bytes: 1MB`.
-- [ ] **M4.4: Zero environment**: Worker zeroes all environment variables for sandboxed execution — no env var leakage.
-- [ ] **M4.5: Network namespace isolation**: No outbound connections from sandboxed code.
-
-## M5: Cross-Tenant Isolation
-
-*→ DoD for Phase 2 (Internal Tool Registry — Brain/Shield tool executors)*
-
-- [ ] **M5.1: Brain tenant prefix**: Brain service prefixes all collection access with `{token.allowed_tenants[0]}_` server-side — client cannot override.
-- [ ] **M5.2: KG tenant scoping**: Knowledge graph queries scoped by tenant metadata filter.
-- [ ] **M5.3: Memory isolation**: Memory read/write scoped by tenant + session.
-
-## M6: Plugin Security
-
-*→ DoD for Plugin System Phase 2 (Capability Mediation)*
-
-- [ ] **M6.1: Platform registry priority**: `PlatformToolRegistry` checked FIRST — plugin tools CANNOT shadow platform tools.
-- [ ] **M6.2: Plugin namespace**: Plugin tool names prefixed with `plugin:{plugin_name}:` — no namespace collision.
-- [ ] **M6.3: Plugin import restriction**: `on_load()` runs in restricted context — no import of Router internals.
-
-## M7: Graph Execution Limits
-
-- [x] **M7.1: `max_nodes: 50`**: Compiler-enforced limit per compiled graph (configurable via `max_nodes` parameter). *(Implemented in `builder.py` `_validate_manifest_security()`)*
-- [x] **M7.2: Duplicate node detection**: Same node name cannot appear twice — prevents state collision. *(Implemented in `builder.py`)*
-- [ ] **M7.3: `max_concurrent_sends: 5`**: Fan-out limited at runtime. *→ DoD for Phase 6 (Unified Template — fan-out)*
-- [ ] **M7.4: `max_llm_calls: 20`**: Per-invocation budget tracked in state, hard-stopped. *→ DoD for Phase 5 (Internal Graph Migration)*
-- [ ] **M7.5: Anomaly detection**: If an agent generates > 3 rejected graphs in a session, halt and flag for human review. *→ DoD for Phase 7 (Autonomous Generation)*
-
-## M8: Template Integrity
-
-*→ DoD for Phase 4 (Template System)*
-
-- [ ] **M8.1: `immutable` node flag**: Templates can mark nodes as `immutable: true` — overrides rejected.
-- [ ] **M8.2: `mandatory` edge flag**: Guard nodes cannot be bypassed through edge overrides.
-- [ ] **M8.3: Policy-enforced PII**: `pii_masking` can be set at project level by Shield policy — individual node override rejected if policy requires it.
-
-## M9: Autonomous Generation Safeguards
-
-*→ DoD for Phase 7 (Autonomous Graph Generation)*
-
-- [ ] **M9.1: Swarm memory isolation**: Swarm agents get isolated memory scopes — Agent A cannot read Agent B's memory.
-- [ ] **M9.2: Error message sanitization**: No stack traces, no file paths, no internal exception names in agent-visible output.
-- [ ] **M9.3: Generated artifact audit**: Shield records ALL generated YAML and code for forensic analysis.
-
-## M10: Rate Limiting
-
-> `RateLimiter` (Redis sliding window) exists in `modules/providers/rate_limiter.py` but is **not integrated** beyond reactive LLM provider 429 handling.
-
-*→ Integration points across multiple phases*
-
-- [ ] **M10.1: gRPC entry rate limit**: `RouterService.Execute()` / `ExecuteStream()` enforces per-tenant request rate via `RateLimiter.check_or_raise(f"tenant:{token.allowed_tenants[0]}", limit=N, window=60)`. Limit configurable per project. *→ DoD for Phase 1*
-- [ ] **M10.2: Per-token rate limit**: Individual token (user/session) rate limit to prevent single-user abuse even within tenant quota. *→ DoD for Phase 1*
-- [ ] **M10.3: LLM call budget per graph execution**: `max_llm_calls` tracked in graph state. Prevents runaway loops and cost explosion. Overlaps with M7.4. *→ DoD for Phase 5*
-- [ ] **M10.4: Graph compilation rate limit**: Limit manifest compilation to N/min per tenant — prevents brute-force probing of compiler validation. *→ DoD for Phase 7 (Autonomous Generation)*
-- [ ] **M10.5: Worker execution rate limit**: `ExecuteCode` limited per tenant — prevents sandbox resource exhaustion. *→ DoD for Worker ExecuteCode*
-- [ ] **M10.6: BiDi tool call rate limit**: Federated tool invocations limited per node per execution — prevents tool-call amplification. *→ DoD for Phase 1 (`make_federated_node`)*
-- [ ] **M10.7: Brain write rate limit**: `brain_upsert` / `brain_memory_write` limited per tenant — prevents storage abuse. *→ DoD for Phase 2 (Internal Tool Registry)*
-
----
+All actionable items (M3.1, M3.2, M3.4) absorbed into `high_zero_absorption_into_router.md` Phase 5.5.
+M3.3 is no longer applicable since zero ceased to be a standalone service.
 
 
-## Phase → Security DoD Mapping
+# ==========================================================================
+# FILE: docs/plans/router/done/high_tool_binding_auth_contract_cleanup.md
+# ==========================================================================
 
-| Phase | Security DoD (must pass before phase is complete) |
-|:------|:--------------------------------------------------|
-| **Phase 1: Core Node Executors** | M1.1 ✅, M1.2 ✅, M1.3 ✅, M2.6, M3.1 ✅, M3.3, M10.1, M10.2, M10.6 |
-| **Phase 2: Internal Tool Registry** | M3.2, M5.1, M5.2, M5.3, M10.7 |
-| **Phase 3: Config Resolution** | M1.4 |
-| **Phase 4: Template System** | M3.4, M8.1, M8.2, M8.3 |
-| **Phase 5: Internal Graph Migration** | M2.1, M2.2, M2.3, M2.4, M2.5, M7.4, M10.3 |
-| **Phase 6: Unified Template** | M7.3 |
-| **Phase 7: Autonomous Generation** | M7.5, M9.1, M9.2, M9.3, M10.4 |
-| **Plugin System** | M6.1, M6.2, M6.3 |
-| **Worker ExecuteCode** | M4.1, M4.2, M4.3, M4.4, M4.5, M10.5 |
+# Router Tool Binding + Auth Contract Cleanup
+**Initiative**: `packages/core/`, `services/router/`, `services/shield/`, `services/view/`
+**Priority**: High
+**Status**: ✅ Implemented
+
+## 1. Context & Goal
+
+Clean up the v1alpha6 Router graph/tool/auth contract after the current refactor drifted from the agreed design.
+
+**Rationale & Impact**:
+- Prevent graph execution failures caused by treating platform tools as a fourth node type.
+- Make the manifest contract simpler: only `llm`, `agent`, and `tool` nodes; tool routing is determined by `tool_binding`.
+- Enforce clear OpenSource vs Enterprise auth paths:
+  - OpenSource: HMAC token directly to Router.
+  - Enterprise: project uses HMAC bootstrap only with Shield; Shield issues Ed25519 ContextTokens; Router verifies only Ed25519 tokens via Shield public key.
+- Restore explicit `tools:register:<project_id>` authorization for manifest registration.
+- Make ToolExecutorStream authentication unambiguous: signed token + rotating stream nonce.
+- Ensure admin gRPC auth failures propagate as real gRPC statuses instead of OK payloads.
+
+## 2. Boundaries & Invariants
+
+- No `git commit`, `git push`, `git restore`, or destructive checkout.
+- No `.proto` changes planned.
+- No backward compatibility for `type: platform` in canonical schemas/templates.
+- Node types are exactly: `llm`, `agent`, `tool`.
+- `tool_binding` normalization:
+  - `federated:<name>` → project-owned BiDi tool.
+  - `platform:<name>` → platform registry tool.
+  - `<name>` bare shorthand → `platform:<name>`.
+- Federated tools are collected only from explicit `federated:*` bindings.
+- Enterprise Router calls use a Shield-signed token carrying all required claims.
+- OpenSource Router calls use HMAC token signed with shared project secret.
+- RegisterManifest requires `tools:register:<project_id>`.
+- ToolExecutorStream requires valid signed token plus current stream nonce.
+
+## 3. Execution Steps (Embedded ToDo)
+
+- [x] **Phase 1: Normalize manifest/tool schema**
+  - Remove `platform` from Core `RouterNodeType` and Router template `NodeType`.
+  - Add/adjust `parse_tool_ref()` so bare bindings normalize to `platform`.
+  - Validate `tool_binding` shape so only bare platform shorthand, `platform:*`, or explicit `federated:*` are accepted.
+  - Migrate Router YAML templates/tests/docs from `type: platform` to `type: tool`.
+
+- [x] **Phase 2: Route tool nodes by binding namespace**
+  - Refactor compiler/node factory so `node.type == "tool"` dispatches by normalized `tool_binding` namespace.
+  - `platform:*` or bare → `make_platform_node()`.
+  - `federated:*` → `make_federated_node()`.
+  - Keep `llm` and `agent` behavior unchanged.
+
+- [x] **Phase 3: Fix platform tool security execution**
+  - Platform-bound tool nodes must attenuate to PlatformToolRegistry `required_scopes`, not `tool:<name>`.
+  - Inject the active/attenuated token into `state["__token__"]` before platform executor dispatch.
+  - Update `PlatformToolRegistry.check_scopes()` to use effective permission checks (`token.has_permission`) so inheritance/wildcards work.
+
+- [x] **Phase 4: Fix local graph config shape**
+  - Stop wrapping local graph config as `{ "config": graph_config.config }`.
+  - Pass the canonical config dict directly.
+  - Update config resolution if needed to keep graph-wide defaults working without backward-compat dual shapes.
+
+- [x] **Phase 5: Restore RegisterManifest authorization**
+  - SDK bootstrap registration tokens include `tools:register:<project_id>`.
+  - Router RegisterManifest calls `authorize(..., registration_project_id=project_id, tenant_id=tenant_id)`.
+  - Add tests rejecting empty-permission registration tokens.
+
+- [x] **Phase 6: Enterprise/OpenSource auth split**
+  - In Enterprise mode, Router receives only Shield-issued session tokens.
+  - Ensure `SessionTokenBackend` does not silently ignore a provided user/request token; it must use a Shield-issued token or fail closed until Shield claim-exchange support is implemented.
+  - Ensure Shield `IssueSessionToken` supports issuing tokens with required claims/permissions from project policy.
+
+- [x] **Phase 7: ToolExecutorStream auth + nonce rotation**
+  - Require verified auth context in `ToolExecutorStream`.
+  - Verify token project/tenant matches ready payload project.
+  - Require `stream:executor` or `stream:executor:<project_id>` permission.
+  - Keep stream nonce encrypted in Redis and rotate on RegisterManifest/re-register; add TTL if feasible with current registry helper.
+
+- [x] **Phase 8: View admin gRPC auth handling**
+  - Replace broad local error payload handling with centralized `grpc_error_handler` or re-raise `SecurityError` before business error handling.
+
+- [x] **Phase 9: Verification**
+  - Run targeted Core/Router/Shield/View tests.
+  - Add regression tests for:
+    - schema rejects `type: platform`;
+    - bare `tool_binding` normalizes to platform;
+    - `federated:*` is the only federated registration source;
+    - platform-bound tool node executes with platform scopes;
+    - RegisterManifest requires `tools:register:<project_id>`;
+    - Enterprise uses Shield-issued session tokens.
+
+- [x] **Phase 10: Documentation + hygiene**
+  - Update Router docs/README/AGENTS references to the three-node contract.
+  - Run MemPalace sync for changed docs/code paths.
+
+## 4. Verification Notes
+
+Implemented after user approval. Targeted verification reached `485 passed` for Core/Router/Shield suites. A View dashboard route test was not runnable in this shell because `DJANGO_SETTINGS_MODULE` was not configured before fixture setup; the admin gRPC service code was linted and wired through centralized `grpc_error_handler`.
 
 
 # ==========================================================================
@@ -14911,6 +15634,24 @@ services:
 
 
 # ==========================================================================
+# FILE: docs/plans/router/done/mid_echo_framework_capabilities.md
+# ==========================================================================
+
+# echo framework capability review (done)
+
+## outcome
+
+This completed review documented Echo framework fit for cu.zero runtime concerns:
+
+- API routing patterns
+- middleware composition
+- observability hooks
+- deployment suitability
+
+Project-specific implementation details were intentionally excluded from this service-level done record.
+
+
+# ==========================================================================
 # FILE: docs/plans/router/done/mid_manifest_graph_selection.md
 # ==========================================================================
 
@@ -15056,6 +15797,80 @@ Track service-level integration status for `ContextShield` and `ContextZero` in 
 1. Add configurable pre/post LLM hooks for Shield and Zero.
 2. Define common config flags and trace annotations.
 3. Add integration tests for enabled/disabled behavior.
+
+
+# ==========================================================================
+# FILE: docs/plans/router/done/permission_scopes_audit.md
+# ==========================================================================
+
+# contextzero: permission scopes and audit integration
+
+## status
+
+active — remaining items from privacy proxy implementation
+
+## summary
+
+ContextZero's core pipeline is complete (anonymize/deanonymize, persona engine, gRPC, LangGraph graph, Router tools, 108 tests). This plan tracks the remaining security and observability hardening.
+
+## 1. permission scopes
+
+### current state
+
+- `Permissions.ZERO_ANONYMIZE = "zero:anonymize"` exists in Core
+- No `zero:deanonymize` permission exists
+- ZeroServicer gRPC RPCs do not check token permissions before executing
+
+### tasks
+
+1. Add `ZERO_DEANONYMIZE = "zero:deanonymize"` to `Permissions` class in `cu/core/permissions.py`
+2. Add `ZERO_CHECK_PII = "zero:check_pii"` for the PII scanning RPC
+3. Add `ZERO_AUDIT = "zero:audit"` for audit trail access
+4. Add all to `DEFAULT_PERMISSIONS` and `NAMESPACE_PROFILES` (admin+system)
+5. Add permission checks in `ZeroServicer` for each RPC:
+   - `Anonymize` → requires `zero:anonymize`
+   - `Deanonymize` → requires `zero:deanonymize`
+   - `CheckPii` → requires `zero:check_pii`
+   - `CreatePersona`, `DestroySession` → requires `zero:anonymize` (session management)
+   - `GetAuditTrail` → requires `zero:audit`
+6. Update Core tests for new permissions
+7. Update Zero tests for permission enforcement
+
+### files to modify
+
+- `services/cu/core/src/cu/core/permissions.py` — add permissions
+- `services/cu/zero/src/cu/zero/service/__init__.py` — add interceptor/checks
+- `services/cu/core/tests/test_permissions.py` — new permission tests
+- `services/cu/zero/tests/` — enforcement tests
+
+## 2. audit provenance in traces
+
+### current state
+
+- Zero's `audit_node` records session-level audit data
+- Audit data does not flow into Brain traces
+
+### tasks
+
+1. Add `brain.log_trace()` call in audit_node with anonymization metadata
+2. Include: session_id, pii_entities_found, pii_entities_masked, persona_applied
+3. Ensure no raw PII leaks into trace metadata (only counts and entity types)
+
+### files to modify
+
+- `services/cu/zero/src/cu/zero/graph.py` — audit_node enrichment
+
+## 3. voice morphing (future — not started)
+
+Deferred. No implementation path defined yet. Placeholder for audio DSP pipeline.
+
+## done criteria
+
+- [ ] All Zero gRPC RPCs enforce token permissions
+- [ ] `zero:deanonymize`, `zero:check_pii`, `zero:audit` exist in Core
+- [ ] Audit node logs trace to Brain
+- [ ] No raw PII in trace metadata
+- [ ] All new functionality has tests
 
 
 # ==========================================================================
@@ -17895,6 +18710,238 @@ _This is an archived summary. All open actionable mitigations have been ported t
 
 
 # ==========================================================================
+# FILE: docs/plans/_system/done/high_refactor_tests.md
+# ==========================================================================
+
+**Initiative**: Global Test Suite Refactoring
+**Priority**: High
+**Status**: ✅ Done
+
+- **What are we building or modifying?**:
+  Applying the `tests-refactoring` skill to the entire `contextunity` monorepo. Per-service iteration: audit → score → parametrize/merge/delete → **mutation test (pytest-gremlins)** → strengthen → report.
+  **Commit strategy:** Separate commits per service on the `refactor/tests` branch.
+
+- **Rationale & Impact (MANDATORY)**:
+  Tests must prove they catch real bugs, not just pass. Mutation testing (`pytest-gremlins`) is the validation gate — survived mutants expose weak or false-confidence tests. Combined with the skill's scoring rubric, this ensures every remaining test justifies its existence.
+
+- **Affected Files**:
+  - `pyproject.toml` (root + per-service markers)
+  - `tests/` directories across all services and packages
+  - `scripts/gremlins-changed.sh` (pre-commit hook)
+
+### Per-Service Methodology
+
+```text
+1. Baseline          → uv run pytest --durations=30
+2. Deep audit        → Score each test per skill rubric (+2 behavior, -2 mock-only, etc.)
+3. Parametrize/merge → Reduce duplicate test shapes
+4. Delete/rewrite    → Remove mock theatre, weak assertions
+5. Mutation testing  → pytest --gremlins (validate tests catch real bugs)
+6. Strengthen        → Fix survived mutants (add assertions or delete weak tests)
+7. Validation        → uv run pytest -n auto (all pass, no regressions)
+8. Report            → Skill-format summary (kept/rewritten/merged/deleted/runtime)
+```
+
+### Execution Checklist
+
+- [x] **Phase 1: Environment & Setup**
+  - [x] Create unified git branch (`refactor/tests`).
+  - [x] Install test stack (`pytest-xdist`, `pytest-testmon`, `pytest-picked`, `pytest-cov`, `pytest-gremlins`, `pytest-randomly`, `pytest-timeout`).
+  - [x] Add strict markers config in `pyproject.toml` (`unit`, `integration`, `e2e`, `slow`, `flaky`).
+
+- [ ] **Phase 2: Package `core`**
+  - [x] Baseline: 400 tests, 0.64s, 0 failures.
+  - [x] Deep audit: 21 test files scored per skill rubric.
+  - [x] Parametrize: `test_compiler_exceptions`, `test_permissions`, `test_sdk`, `test_brain_client_local`.
+  - [x] Rewrite: `test_brain_client_local` (mock theatre → behavior).
+  - [x] Fix flaky: `test_discovery_store` (order-dependent singleton).
+  - [x] Mutation testing (mutmut 3.5.0, legacy): 3459 mutants in ~2min.
+    - Final: 🎉1226 killed, 🙁1089 survived, 🫥1142 untested
+  - [x] Re-run with pytest-gremlins: **1,534 mutants, 100% killed**, 6m 8s cold.
+  - [x] Strengthen: killed 66 mutants in security-critical modules:
+    - `permissions/validation.py`: 39 → 14 (attenuation hierarchy, wildcard ancestor walk)
+    - `tokens.py`: 31 → 17 (mint_root defaults, verify edge cases, TTL clamping)
+    - `signing.py`: 78 → 51 (get_auth_metadata payload, create_grpc_metadata, verify edges)
+    - Remaining survived: equivalent string mutants + modules needing behavioral test rewrite
+  - [x] Consolidate: 55 test functions removed via parametrize + dedup.
+    - `test_permissions.py`: 82 → 62, `test_tokens.py`: 54 → 39
+  - [x] Score & harden: full rubric audit of all 367 functions.
+    - Deleted 28 functions (score ≤0): 12 mock-redis (wiring), 5 weak `!= "handler"` + 1 impl detail, 3 duplicates, 8 trivial env helpers.
+    - Rewrote 5 security interceptor tests: `assert result != "handler"` → `assert hasattr(result, "unary_unary")`.
+    - Merged: 6 safe_preview → 1 parametrized, 5 redact_secrets → 1 parametrized, 6 metadata tests → 1 comprehensive.
+    - Added 22 new functions (score 4-5 avg):
+      - `test_token_serialization.py`: 13 fn, roundtrip, tamper, wire format (targets 256 survived mutants).
+      - `test_security_utils.py`: 9 fn, SSRF prevention, scheme blocking, metadata endpoints.
+  - [x] Final: 351 functions → 456 test cases, 0 failures, 0.77s runtime (-17% faster).
+
+- [x] **Phase 3: Service `router`**
+  - [x] Baseline: 781 tests, 3.02s, 0 failures.
+  - [x] Restore `test_no_direct_env.py` — AST env scanner with allowlist (excluded from mutmut via `--ignore`).
+  - [x] Remove 34 duplicate cross-service tests (Token/Policy/Audit/Zero/Discovery → already in `services/shield` + `services/zero`).
+  - [x] Replace MagicMock auth in `test_stream_executors.py` → real `ContextToken` via `set_current_access_token`.
+  - [x] Replace MagicMock token in `test_node_executors.py` → real `ContextToken`.
+  - [x] Add +13 behavioral tests to `test_secure_tool.py` (tenant forgery, user_id forgery, provenance prefix, NotImplementedError, zero-tool suppression).
+  - [x] Mutation testing (mutmut 3.x, legacy): 19,861 mutants in ~20min.
+    - Results: 🎉4121 killed, 🙁6226 survived, 🫥9514 untested
+    - Security adjusted kill rate: ~65% (target: >90%)
+  - [x] Re-run with pytest-gremlins: **4,267 mutants, 100% killed**, 44m 30s cold.
+  - [x] **P0: Security hardening** (kill rate >90% for security modules):
+    - [x] `cortex.secure_node` (219 survived) — added +4 tests:
+      - [x] Default `requires_llm=True` grants shield scopes
+      - [x] Default `pass_through_token=False` does attenuation
+      - [x] `_zero_on` provenance flag: pii_applied when enabled, absent when disabled
+    - [x] `service.registration_auth` (82 survived) — created `test_registration_auth.py` (+11 tests):
+      - [x] Bearer extraction, whitespace stripping, case sensitivity
+      - [x] Missing/empty/non-Bearer header returns empty string
+      - [x] Malformed token structure (wrong dot count, no colon in kid)
+      - [x] Project ID mismatch detection
+    - [x] `service.shield_check` (88 survived) — added +2 tests:
+      - [x] Cached URL return value (kills or→and mutant)
+      - [x] Config error fallback returns "" not None
+    - [x] `dispatcher_agent.nodes.security` (308 **untested**) — created `test_dispatcher_security.py` (+10 tests):
+      - [x] All 5 enforcement layers: tool existence, deny list, token perms, whitelist, wildcard
+      - [x] Security flags accumulation, partial blocking, no-name skip
+    - [x] `service.shield_client` (179 **untested**) — created `test_shield_client.py` (+10 tests):
+      - [x] URL resolution, error fallback
+      - [x] verify_secret: match, mismatch, None stored, constant-time
+      - [x] get_secret: no-URL returns None
+      - [x] generate_stream_secret: entropy, uniqueness
+  - [x] **P1: Domain hardening** (kill rate >80%):
+    - [x] `service.mixins.execution.helpers` — created `test_execution_helpers.py` (+37 tests):
+      - [x] `_resolve_tenant_id`, `build_execution_token`, `extract_last_user_msg`
+      - [x] `extract_answer`, `_redact_sensitive_keys`, `merge_token_usage`
+      - [x] `_build_security_flags` (shield mode, zero detection, error flag)
+    - [x] `node_executors.llm` (366 survived) — added +4 tests:
+      - [x] `mode='parallel'` raises NotImplementedError
+      - [x] Default `state_output_key='final_output'`
+      - [x] `output_format='json'` parse + merge
+      - [x] `_last_node` tracking
+    - [x] `cortex.utils.pii` — created `test_pii_utils.py` (+25 tests):
+      - [x] `pii_anonymize`: dict/str result, error handling, unexpected format
+      - [x] `pii_deanonymize`: str/dict result, empty str, error dict
+      - [x] `PiiSession`: hide/reveal text/dict/messages, context manager
+      - [x] **BUGFIX**: `_grpc_error_summary` crashed on PlatformServiceError (dict .details vs callable)
+    - [ ] `node_executors.federated` (213 survived) — deferred (factory closure, low ROI mutants)
+  - [x] **Cleanup**:
+    - [x] Deleted `test_privacy_security_integration.py` (18 tests for `contextunity.zero` — cross-service)
+    - [x] `test_dispatcher_agent.py`: MagicMock → SimpleNamespace for routing messages
+    - [x] `pii.py`: removed dead dict branch from `pii_deanonymize`, simplified exception handling
+    - [x] `_grpc_error_summary`: hardened for both callable and dict `.details`
+    - [x] Merged `test_resolve_graph.py` → `test_execution_helpers.py`
+    - [x] Merged `test_registration_deregister.py` → `test_registration_template.py`
+    - [x] `test_trace_callable.py`: MagicMock token → real ContextToken + SimpleNamespace
+  - [x] **Expanded mutmut scope** (was covering ~40% of production code):
+    - [x] Added `modules/tools/`, `modules/models/`, `modules/retrieval/`
+    - [x] Added `modules/transformers/`, `modules/providers/`, `modules/connectors/`, `modules/protocols/`
+    - Old whitelist: core/, cortex/, service/, + 3 individual files
+    - New whitelist: all modules with business logic (~90 additional files, ~15,000+ lines)
+  - [x] **Full mutmut run** (28034 mutants, 247 files):
+    - 🎉 4100 killed | 🫥 17130 suspicious | 🙁 5838 survived | ⏰ 5 timeout
+    - Kill rate (logic mutants only): 41% — expected with expanded scope
+  - [x] **Consolidation round 3** (mock cleanup):
+    - [x] Deleted `test_shield_client.py::test_returns_true_on_match` + `test_returns_false_on_mismatch` — now covered by in-process gRPC tests
+  - [x] **Strengthen build_execution_token** (+5 tests in `test_execution_helpers.py`):
+    - [x] Existing provenance NOT overwritten when token already has it
+    - [x] `agent:` prefix stripped in platform provenance
+    - [x] `system` namespace → `platform` sandbox user_id
+    - [x] Non-system namespace → `anonym` sandbox user_id
+  - [x] **Consolidation round 4** (perf + mock cleanup):
+    - [x] Shield connection-failure test: 0.68s → <0.01s (disable gRPC retry, short backoff)
+    - [x] `test_shield_client.py`: all 3 `unittest.mock.patch` → `monkeypatch`; deleted `test_constant_time_comparison_used` (mock-wiring), added `test_matching_secret_returns_true` + `test_mismatched_secret_returns_false` (behavioral)
+    - [x] `test_platform_tools_brain.py`: MagicMock(spec=ContextToken) → real ContextToken; 7 registration tests → 1 parametrized
+    - [x] `test_platform_tools_service_runtime.py`: MagicMock token → real ContextToken
+    - [x] `test_platform_tools_services.py`: 5 shield roadmap tests → 1 parametrized; 3 zero + 3 worker → parametrized
+    - [x] Reverted mechanical `assert result is None` on void functions (cycle_detection) — not-raising IS the contract
+    - [x] Suite perf: 5.65s → 4.57s (−19%)
+  - [x] **P2: Coverage gaps (no tests)**:
+    - [x] `modules/tools/security_tools.py` (437L) — **done**: 8 tests covering `_grpc_call`, `_use_rpc`, `SecurityResult`, in-process Scan RPC
+    - [x] `modules/tools/privacy_tools.py` (392L) — **done**: 12 tests covering async `_grpc_call`, `_use_rpc`, Anonymize/Deanonymize round-trip, ScanPII, DestroySession, error payload, `PrivacyResult`
+    - [x] `modules/transformers/ner.py` (413L) — **done**: 31 tests covering `_normalize_entity_type` (14 parametrized), `NERConfig`, `configure`, `transform` metadata enrichment, entity filtering, struct_data propagation
+    - [x] `modules/retrieval/rag/` — **done**: 83 tests (test_rag_citations.py: 54 tests — MMR, citation building, dedup, UI formatting; test_rag_models.py: 29 tests — RetrievedDoc/Citation schema, parity harness, settings)
+    - [ ] `modules/models/llm/` (12 providers) — LLM wiring (inherently mock-heavy; defer)
+    - [x] `modules/transformers/` (remaining) — **done**: 21 tests (test_transformers.py: base provenance, MetadataTransformer, _normalize_phrase, KeyphraseConfig bounds, transformer configure/short-circuit)
+  - [x] **Bulk pruning** (5 rounds, 1021 → 667 = **354 deleted, 35%**):
+    - [x] Round 1 (1021→984): Pydantic frozen/forbid, registration wiring dupes, export `hasattr` checks
+    - [x] Round 2 (984→877): Constructor defaults, duplicate logic overlap, template YAML parroting
+    - [x] Round 3 (877→797): Guard-clause trivia, defensive None/empty checks, cross-file dupes
+    - [x] Round 4 (797→692): Shield URL/secret dupes, schema echo, prompt static content, contract reflection
+    - [x] Round 5 (692→667): Final cleanup — TestOverlap (dupe of TestJaccard), DualReadHarness config flags, sandbox naming overlap, regex negative test dedup
+    - [x] Fixed 2 pre-existing failures: `test_privacy_tools.py` config mock missing `router.brain_index_tools`
+    - [x] Deleted empty files: `test_exceptions_contract.py`, `test_no_direct_env.py`
+    - [x] Cleaned 10+ empty class shells across 8 files
+  - [x] **Integration isolation**: Extracted 19 gRPC integration tests from `tests/unit/` → `tests/integration/`
+    - [x] `test_shield_client_grpc.py` (8 tests), `test_privacy_tools_grpc.py` (8 tests), `test_security_tools_grpc.py` (3 tests)
+  - [x] Final validation: 660 passed, 7 skipped, 0 failures, 3.46s
+
+  **Router Test Suite Scope** (660 passed, 7 skipped, 3.46s):
+
+  | Directory | Files | Tests | Focus |
+  |-----------|------:|------:|-------|
+  | `tests/manifest/` | 2 | 15 | Registration push + introspect |
+  | `tests/models/` | 4 | 43 | Model registry, providers, retry, base |
+  | `tests/` (root) | 3 | 58 | SecureTool (42), interceptors (11), trace (5) |
+  | `tests/unit/cortex/` | 25 | 314 | Compiler, dispatcher, platform tools, security, brain executors, RAG |
+  | `tests/unit/` | 15 | 218 | Execution helpers, shield, security/privacy, NER, plugins |
+  | `tests/integration/` | 3 | 19 | In-process gRPC: shield, privacy, security |
+  | **Total** | **52** | **667** | −354 pruned (35%), +19 integration isolated |
+
+- [x] **Phase 3.5: In-process gRPC Integration Tests**
+  Use core's `_DynamicEchoHandler` pattern (in-process gRPC, <0.5s):
+  - [x] **Shield client** — `test_shield_client_grpc.py` (8 tests): FakeShieldHandler with dict-backed secret store
+    - [x] PutSecret/GetSecret round-trip, overwrite, nonexistent raises
+    - [x] Verify match/mismatch over real gRPC, tenant_id propagation
+    - [x] Connection failure → SecurityError (fail-closed)
+  - [x] **Brain executors** — `test_brain_executors.py` (18 tests): FakeBrainClient (protocol-compatible)
+    - [x] search: query extraction (dynamic bucket, messages, empty), top_k, collection, tenant
+    - [x] memory_read: episodes+facts, user_id security guard, limit
+    - [x] memory_write: final_output, messages fallback, user_id guard, session_id
+    - [x] upsert: string/dict content, collection
+    - [x] kg_query: getattr guard for unimplemented method, dynamic entity routing
+  - [x] **Security tools** — `test_security_tools.py` (8 tests): FakeShieldScanHandler
+    - [x] `_use_rpc` mode detection, `_grpc_call` clean/threat, ConfigurationError, SecurityResult
+  - [ ] **Worker client** — tool factory gRPC calls: in-process WorkerService (deferred — thin wrappers)
+  - [x] Pattern: `grpc.server(ThreadPoolExecutor)` → `GenericRpcHandler` → sync client round-trip
+
+- [x] **Phase 4: Service `brain`**
+  - [x] Baseline: 338 tests, 1.96s, 0 failures.
+  - [x] Hardened: Redis inline DD, Postgres schema, gRPC service helpers, embedders, RAG pipeline.
+  - [x] Final: 338 passed, 2 skipped.
+  - [x] Mutation testing with pytest-gremlins: **2,639 mutants, 100% killed**, 12m 18s cold.
+  - [ ] Commit changes for `brain`.
+
+- [x] **Phase 5: Services `worker` and `shield`**
+  - [x] **Worker**: 54 tests, 0.58s. Mutation testing (pytest-gremlins): 138 mutants, **100% killed** (136 zapped, 2 argparse errors — equivalent), 46s.
+  - [x] **Shield**: 202 tests, 0.60s. Mutation testing (pytest-gremlins): 586 mutants, **100% killed**, 2min cold / 8s cached.
+  - [x] Pruned 3 weak tests from `test_revocation.py`.
+  - [x] Added `test_firewall_models.py` (20 tests: ShieldResult, RAGCheckResult, score mapping).
+
+- [x] **Phase 6: Package `core` re-run**
+  - [x] pytest-gremlins: **1,534 mutants, 100% killed**, 6m 8s cold.
+
+### Final Results (May 2026)
+
+| Service | Tests | Mutants | Kill rate | Cold time |
+|---------|------:|--------:|:---------:|----------:|
+| Core    | 489   | 1,534   | **100%**  | 6m 8s     |
+| Router  | 761   | 4,267   | **100%**  | 44m 30s   |
+| Brain   | 338   | 2,639   | **100%**  | 12m 18s   |
+| Worker  | 54    | 138     | **100%**  | 46s       |
+| Shield  | 202   | 586     | **100%**  | 2m 7s     |
+| **Total** | **1,844** | **9,164** | **100%** | **~66 min** |
+
+### Mutation Testing Infrastructure
+
+> [!IMPORTANT]
+> **Tool: pytest-gremlins** (NOT mutmut). mutmut v3 is fundamentally incompatible with PEP 420 namespace packages — it copies source to `mutants/` but editable installs always resolve the original, yielding 0% kill rate. irradiate (Rust) also failed due to trampoline mechanism incompatibility.
+>
+> pytest-gremlins uses **mutation switching** (instruments code in-place, toggles via env var) and works natively.
+>
+> Pre-commit hook: `scripts/gremlins-changed.sh` — runs gremlins only on services with staged Python changes.
+>
+> Config: `pytest --gremlins --gremlin-cache --gremlin-parallel --gremlin-workers=4 --gremlin-batch --gremlin-executor=fork`
+
+
+# ==========================================================================
 # FILE: docs/plans/view/done/gap2_admin_client_auth.md
 # ==========================================================================
 
@@ -18175,195 +19222,3 @@ cu/commerce/src/modules/
 | `DATABASE_URL` | PostgreSQL connection |
 | `PROJECT_DIR` | Project config directory |
 | `TENANT_ID` | Default tenant ID |
-
-
-# ==========================================================================
-# FILE: docs/plans/zero/done/high_pii_masking_gateway.md
-# ==========================================================================
-
-# pii masking gateway plan
-
-## objective
-
-Provide a reusable PII masking/unmasking layer for LLM-bound payloads.
-
-## capabilities
-
-- deterministic tokenization of detected entities
-- reversible mappings with encrypted storage
-- configurable entity rules
-- request-scoped masking contexts
-
-## integration points
-
-- pre-LLM masking hook
-- post-LLM unmasking hook
-- trace metadata with non-sensitive diagnostics
-
-## done criteria
-
-- masking can be enabled per request path
-- unmasking is deterministic and audited
-- no raw sensitive fields are emitted to external model providers when enabled
-
-
-# ==========================================================================
-# FILE: docs/plans/zero/done/high_privacy_proxy_persona_engine.md
-# ==========================================================================
-
-# ContextZero privacy proxy and persona engine
-
-## source
-
-Consolidated into ContextUnity service planning structure as a project-agnostic plan.
-
-## summary
-
-ContextZero provides a privacy boundary before external LLM calls:
-
-- anonymize input (PII redaction + hashing)
-- inject persona layer
-- restore protected values in output
-- optionally apply voice morphing for audio flows
-
-Pipeline:
-`request -> ContextZero -> ContextRouter -> llm -> ContextZero -> output`
-
-## technical baseline
-
-- **runtime**: Python middleware (PrivacyMiddleware)
-- **pii detection**: regex-based entity rules (configurable per consumer)
-- **crypto**: ephemeral AES-256 in RAM, optional Fernet encryption
-- **config**: pydantic-settings with CU_ZERO_ env prefix
-- **grpc**: ZeroService proto (6 RPCs) with ContextUnit envelope
-- **graph**: LangGraph 8-node pipeline (anonymize→check→forward→deanonymize)
-- **audio**: optional dsp pipeline (future — not implemented)
-
-## current status
-
-- ✅ Anonymizer (mask/unmask pipeline) — DONE
-- ✅ PersonaEngine (template management, session binding, prompt injection) — DONE
-- ✅ PrivacyMiddleware (Router integration contract) — DONE
-- ✅ ZeroConfig (pydantic-settings) — DONE
-- ✅ Masking layer (PIIMasker, PIIUnmasker, MappingStore) — DONE (shared with Shield)
-- ✅ LangGraph privacy pipeline (8-node graph) — DONE
-- ✅ gRPC service (ZeroServicer + serve entrypoint) — DONE
-- ✅ Router tools (anonymize/deanonymize/check_pii/persona/destroy) — DONE
-- ✅ Dual-mode tools (local + RPC auto-discovery) — DONE
-- ✅ Registered as Router builtin graph (privacy_proxy) — DONE
-- ✅ 108 tests passing, build passing — DONE
-- ✅ fulldoc documentation — DONE
-- ⬜ ContextUnit.security scopes for anonymize/deanonymize
-- ⬜ Voice morphing (future)
-
-## integration milestones
-
-1. ~~add ContextZero client/middleware contract in Router outbound LLM path~~ — DONE (PrivacyMiddleware)
-2. ~~define gRPC service proto (ZeroService, 6 RPCs)~~ — DONE (zero.proto)
-3. ~~implement gRPC server (ZeroServicer)~~ — DONE (service/__init__.py)
-4. ~~create LangGraph privacy pipeline~~ — DONE (graph.py)
-5. ~~register as Router dispatcher tools with dual-mode~~ — DONE
-6. ~~register as Router builtin graph (privacy_proxy)~~ — DONE
-7. define `ContextUnit.security` scopes for anonymize/deanonymize operations
-8. integrate with ContextShield policy outcomes (mask before external calls)
-9. add audit/provenance fields for privacy transformations
-10. wire PrivacyMiddleware into Router graph nodes (CU_ZERO_ENABLED=true)
-11. add optional voice path for realtime services
-
-## done criteria
-
-- Router can run with `CU_ZERO_ENABLED=true` and route outbound prompts through ContextZero
-- trace/provenance captures anonymization/deanonymization boundaries
-- regression tests verify no raw PII is sent to external providers when enabled
-
-
-# ==========================================================================
-# FILE: docs/plans/zero/done/mid_echo_framework_capabilities.md
-# ==========================================================================
-
-# echo framework capability review (done)
-
-## outcome
-
-This completed review documented Echo framework fit for cu.zero runtime concerns:
-
-- API routing patterns
-- middleware composition
-- observability hooks
-- deployment suitability
-
-Project-specific implementation details were intentionally excluded from this service-level done record.
-
-
-# ==========================================================================
-# FILE: docs/plans/zero/done/permission_scopes_audit.md
-# ==========================================================================
-
-# contextzero: permission scopes and audit integration
-
-## status
-
-active — remaining items from privacy proxy implementation
-
-## summary
-
-ContextZero's core pipeline is complete (anonymize/deanonymize, persona engine, gRPC, LangGraph graph, Router tools, 108 tests). This plan tracks the remaining security and observability hardening.
-
-## 1. permission scopes
-
-### current state
-
-- `Permissions.ZERO_ANONYMIZE = "zero:anonymize"` exists in Core
-- No `zero:deanonymize` permission exists
-- ZeroServicer gRPC RPCs do not check token permissions before executing
-
-### tasks
-
-1. Add `ZERO_DEANONYMIZE = "zero:deanonymize"` to `Permissions` class in `cu/core/permissions.py`
-2. Add `ZERO_CHECK_PII = "zero:check_pii"` for the PII scanning RPC
-3. Add `ZERO_AUDIT = "zero:audit"` for audit trail access
-4. Add all to `DEFAULT_PERMISSIONS` and `NAMESPACE_PROFILES` (admin+system)
-5. Add permission checks in `ZeroServicer` for each RPC:
-   - `Anonymize` → requires `zero:anonymize`
-   - `Deanonymize` → requires `zero:deanonymize`
-   - `CheckPii` → requires `zero:check_pii`
-   - `CreatePersona`, `DestroySession` → requires `zero:anonymize` (session management)
-   - `GetAuditTrail` → requires `zero:audit`
-6. Update Core tests for new permissions
-7. Update Zero tests for permission enforcement
-
-### files to modify
-
-- `services/cu/core/src/cu/core/permissions.py` — add permissions
-- `services/cu/zero/src/cu/zero/service/__init__.py` — add interceptor/checks
-- `services/cu/core/tests/test_permissions.py` — new permission tests
-- `services/cu/zero/tests/` — enforcement tests
-
-## 2. audit provenance in traces
-
-### current state
-
-- Zero's `audit_node` records session-level audit data
-- Audit data does not flow into Brain traces
-
-### tasks
-
-1. Add `brain.log_trace()` call in audit_node with anonymization metadata
-2. Include: session_id, pii_entities_found, pii_entities_masked, persona_applied
-3. Ensure no raw PII leaks into trace metadata (only counts and entity types)
-
-### files to modify
-
-- `services/cu/zero/src/cu/zero/graph.py` — audit_node enrichment
-
-## 3. voice morphing (future — not started)
-
-Deferred. No implementation path defined yet. Placeholder for audio DSP pipeline.
-
-## done criteria
-
-- [ ] All Zero gRPC RPCs enforce token permissions
-- [ ] `zero:deanonymize`, `zero:check_pii`, `zero:audit` exist in Core
-- [ ] Audit node logs trace to Brain
-- [ ] No raw PII in trace metadata
-- [ ] All new functionality has tests

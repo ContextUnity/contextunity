@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import grpc
 import pytest
 from contextunity.core import ContextToken, ContextUnit
 
@@ -39,7 +38,9 @@ async def test_start_workflow_permission_denied(worker_grpc_addr: str, deny_toke
             "args": [],
         },
     )
-    with pytest.raises(grpc.RpcError) as exc:
+    from contextunity.core.exceptions import PlatformServiceError
+
+    with pytest.raises(PlatformServiceError) as exc:
         await client.start_workflow(unit)
-    assert exc.value.code() == grpc.StatusCode.PERMISSION_DENIED
+    assert "PERMISSION_DENIED" in str(exc.value)
     await client.channel.close()

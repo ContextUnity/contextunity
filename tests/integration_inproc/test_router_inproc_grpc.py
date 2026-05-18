@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextunity.router.service.mixins.execution.node as node_module
-import grpc
 import pytest
 from contextunity.core import ContextToken
 
@@ -88,9 +87,11 @@ async def test_execute_node_permission_denied(
     from contextunity.core import RouterClient
 
     client = RouterClient(host=router_grpc_addr, token=deny_token_no_service_perms)
+    from contextunity.core.exceptions import PlatformServiceError
+
     try:
-        with pytest.raises(grpc.RpcError) as exc:
+        with pytest.raises(PlatformServiceError) as exc:
             await client.execute_node("test_graph", "allowed_node", state={"val": "x"})
-        assert exc.value.code() == grpc.StatusCode.PERMISSION_DENIED
+        assert "PERMISSION_DENIED" in str(exc.value)
     finally:
         await client.close()

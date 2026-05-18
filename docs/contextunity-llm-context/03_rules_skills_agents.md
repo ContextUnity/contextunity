@@ -16,7 +16,8 @@ contextunity/
 │   └── core/               # The Kernel — shared types, ContextUnit protocol, tokens
 ├── extensions/             # Domain-specific modules
 │   ├── commerce/           # E-Commerce PIM, harvester pipelines, matching
-│   └── django-grid/        # AG Grid extensions for Django
+│   ├── django-grid/        # AG Grid extensions for Django
+│   └── spatial/            # Outer-world interactions (Voice, Geo, VR) [Planned]
 ├── services/               # Core services (uv workspace members)
 │   ├── brain/              # Knowledge — vector store, taxonomy, entity memory
 │   ├── router/             # Reasoning — AI gateway, agent orchestrator, RAG
@@ -24,7 +25,6 @@ contextunity/
 │   ├── shield/             # Security — AI Firewall, policy engine, PII masking
 │   ├── zero/               # Privacy — anonymization, dynamic personas
 │   ├── view/               # Frontend — observability dashboard, Langfuse tracing
-│   ├── spatial/            # Outer-world interactions (Voice, Geo, VR) [Planned]
 │   └── workshop/           # DevOps and deployment pipelines [Planned]
 ├── docs/                   # Canonical documentation (Astro framework)
 │   └── plans/              # Implementation plans (single source of truth)
@@ -105,10 +105,9 @@ The monorepo uses a strict three-tier taxonomy based on **how** a component is u
   - `commerce` — E-commerce Platform: Django-based PIM, harvester, product matching.
 - **`services/`** — Autonomous processes that run as daemons (gRPC servers, workers).
   - `brain` — Memory: vector storage, knowledge graph, gRPC service.
-  - `router` — Reasoning: LangGraph agents, LLM routing, RAG.
+  - `router` — Reasoning: LangGraph agents, LLM routing, RAG, privacy (PII masking via cortex/privacy).
   - `worker` — Executor: Temporal/Huey workflows, agent registry.
   - `shield` — Security: AI Firewall, compliance, policy engine.
-  - `zero` — Privacy: PII anonymization, proxy service.
   - `view` — Observability Dashboard: Django admin UI, MCP server.
 - **`docs/`** — Canonical documentation site (Astro), including implementation plans under `docs/plans/`.
 - **`docs/plans/`** — Single source of truth for features and execution logic.
@@ -1636,8 +1635,10 @@ services/router/src/contextunity.router/
 │
 ├── modules/
 │   ├── models/                    # LLM registry + providers
-│   │   ├── registry.py            # model_registry (MANDATORY)
-│   │   └── llm/                   # OpenAI, Anthropic, Vertex, Perplexity, Groq, RLM
+│   │   ├── base.py                # BaseModel → BaseLLM hierarchy + retry loop
+│   │   ├── types.py               # ModelRequest, ModelType, error types
+│   │   ├── registry/              # ModelRegistry, FallbackModel (budget_usd)
+│   │   └── llm/                   # 12 providers: openai, anthropic, vertex, groq, perplexity, rlm, ...
 │   ├── retrieval/rag/             # RAG pipeline (3 modules)
 │   ├── providers/storage/         # BrainProvider
 │   └── tools/                     # Tool registry
@@ -1892,10 +1893,16 @@ else:
     bind_kwargs = {"max_tokens": 2000, "temperature": 0.7}
 ```
 
-## Error Handling for Fallback
-Providers MUST convert SDK errors to proper types so fallback orchestrator handles them correctly:
+## Error Handling for Fallback & Retry
+Providers MUST convert SDK errors to proper types so fallback orchestrator and retry loop handle them correctly:
 ```python
-from ..types import ModelQuotaExhaustedError, ModelRateLimitError
+from ..types import (
+    ModelQuotaExhaustedError,    # → immediate fallback (no retry)
+    ModelRateLimitError,         # → retryable (rate_limit trigger)
+    ModelTimeoutError,           # → retryable (timeout trigger)
+    ModelResponseFormatError,    # → retryable if opt-in (response_format trigger)
+    ModelBudgetExceededError,    # → hard stop (no retry, no fallback)
+)
 
 try:
     response = await sdk.generate(...)
@@ -1908,15 +1915,30 @@ except SdkError as e:
     raise
 ```
 
+### Retry vs Fallback flow
+```
+FallbackModel.generate(request, budget_usd=0.50)
+  └── for each candidate:
+        ├── model.generate(request, retry_policy=...)
+        │     └── BaseLLM retry loop
+        │           attempt 1 → fail (retryable?) → backoff
+        │           attempt 2 → fail (retryable?) → backoff
+        │           attempt 3 → raise (retry exhausted)
+        ├── success → track cumulative cost → check budget_usd
+        ├── ModelBudgetExceededError → HARD STOP (no fallback)
+        ├── catch ModelError → next candidate
+        └── all exhausted → ModelExhaustedError
+```
+
 ## Agent Wrapper Contract
 - **Return type**: Node functions MUST return `dict` (partial state update).
 - **Async steps**: If calling an async step, you MUST `await` it. Returning a coroutine object will crash LangGraph synchronization.
 
 ## Golden Path: Adding a New LLM Provider
 1. **Create module**: `modules/models/llm/newprovider.py`
-   - Implement `BaseModel` with `generate()` and `stream()` methods
-   - Convert SDK errors to `ModelQuotaExhaustedError`/`ModelRateLimitError`
-   - Use `@model_registry.register_llm("newprovider", "*")` decorator
+   - Subclass `BaseLLM`, implement `_generate()` and `_stream()`
+   - Call `super().__init__(provider="newprovider", model_name=name)` — auto-wires identity, cost estimation, ProviderInfo
+   - Convert SDK errors to `ModelRateLimitError`/`ModelQuotaExhaustedError`
 2. **⚠️ CRITICAL: Add to BUILTIN_LLMS** in `modules/models/registry.py`:
    ```python
    BUILTIN_LLMS: dict[str, str] = {
@@ -1925,7 +1947,7 @@ except SdkError as e:
    ```
    **Without this, the provider won't be found at runtime!**
 3. **Add config**: Create settings in `core/config/sections/`
-4. **Disable SDK retries**: Set `max_retries=0` in SDK — FallbackModel handles it natively.
+4. **Disable SDK retries**: Set `max_retries=0` in SDK — `BaseLLM.generate()` handles retries natively.
 5. **Add tests**: `tests/unit/test_newprovider_llm.py`
 
 ## LLM JSON Parsing Constraint
@@ -2286,70 +2308,158 @@ ContextWorkshop is the visual development environment, control plane, and real-t
 
 ---
 name: create-contextunity-plan
-description: "MANDATORY: Use for complex tasks. Defines the strict boundaries for storing plans in docs/plans/ and enforces embedding actionable, detail-rich ToDo checklists directly into the plan rather than in external trackers."
+description: "MANDATORY: Use for complex tasks, architectural decisions, and cross-service work. Creates plans in planner/plans/ — active/ for near-term, backlog/ for deferred. Plans embed actionable checklists and must reference phase docs and Linear milestones."
 ---
 
-# Structured Planning & Execution
+# Structured Planning & Execution for ContextUnity
 
 ## Overview
-This skill defines the mandatory lifecycle for multi-step tasks, refactoring, or cross-service integrations. All planning must be transparent, detail-rich, and contain the execution ToDo checklist directly inside the Master Plan document.
-**No external `.agent/todo.md` files are allowed.**
+
+This skill defines the mandatory lifecycle for creating plans in the ContextUnity Planner.
+
+**All plans live in `planner/plans/`**, not in `.agents/` or `services/`.
+Plans contain the full context, rationale, and embedded execution checklist.
+**No external `.agent/todo.md` files.**
 
 ## When to Activate
-1. You identify a task requiring 3+ steps spanning multiple components.
-2. The user explicitly requests a plan.
-3. You are refactoring structural architecture (e.g. gRPC payloads).
 
-## 1. Directory Structure Boundaries (Where to save plans)
-Plans are saved strictly inside the `docs/plans/` directory taxonomy. Under no circumstances should plans be saved in `.agents/` or `services/`.
-- `docs/plans/_infra/` (Deployment, Git Hooks, GitHub Actions, DB init)
-- `docs/plans/_system/` (Cross-cutting concerns, Monorepo rules, Agent capabilities)
-- `docs/plans/<service_name>/` (e.g. `core`, `router`, `brain`, `commerce`, `view`)
-- **Archiving**: Once completed, the plan MUST be moved into the `done/` folder inside its respective directory (e.g. `docs/plans/router/done/high_mcp_integration.md`).
-- **Naming**: `[priority]_[action_or_domain].md` (e.g., `high_add_vector_retrieval.md`).
+1. Task requires 3+ steps spanning multiple services or phases
+2. User explicitly requests a plan
+3. Architectural decision with cross-service impact
+4. Refactoring structural contracts (gRPC, protocols, data models)
+5. Feature that spans Phase 0–10 roadmap
 
-## 2. Generate Master Plan (The Contract)
-Write the Master Plan into the correct path. The plan MUST contain explicit context, dependencies, and an actionable execution checklist.
+## 1. Directory Structure — Where Plans Live
 
-**Mandatory Plan Blueprint:**
+```
+planner/plans/
+├── active/                         ← Near-term work (may become Linear)
+│   ├── H-platform-...md           ← High priority platform plans
+│   ├── H-router-...md
+│   ├── H-brain-...md
+│   └── extensions/                 ← Extension plans (do not obscure core path)
+├── backlog/
+│   ├── deferred/                   ← Formed plans, not current
+│   ├── ideas/                      ← Early sketches
+│   └── research/                   ← Investigations
+└── complete/                       ← Archived plans by area
+    └── <area>/                     ← e.g. router, brain, platform
+```
+
+**Choose the right location:**
+- `active/` — near-term, user wants execution soon, or needs Linear conversion
+- `backlog/deferred/` — valid plan but not current focus
+- `backlog/ideas/` — early stage, design sketches
+- `backlog/research/` — investigation, comparison, review
+
+## 2. Filename Convention
+
+```
+{priority}-{area}-{short-name}.md
+```
+
+Priority: `U-` (urgent), `H-` (high), `M-` (medium), `L-` (low), `R-` (research)
+
+Example: `H-platform-contextunity-master-roadmap.md`
+
+## 3. Required Frontmatter
+
+```yaml
+---
+title: "Readable title"
+priority: high          # urgent | high | medium | low | research | none
+area: router            # router | platform | brain | shield | worker | forge | extensions | commerce
+status: active          # active | backlog | complete
+kind: plan              # plan | idea | research
+source_path: ...        # original source if migrated (optional)
+---
+```
+
+## 4. Master Plan Blueprint
+
 ```markdown
 # [Feature Name]
 **Initiative**: [Scope / Directory]
 **Priority**: [High/Med/Low]
 **Status**: 📋 Planning
+**Phase**: [Phase 0–10 or cross-phase]
 
 ## 1. Context & Goal
-- What are we building or modifying? Example: "Migrate the database to PostgreSQL 16."
-- **Rationale & Impact (MANDATORY)**: WHY are we doing this? Describe the specific value, performance gains, stability improvements, or technical debt removal. Do not just state *what*, explain *why*.
+- What are we building or modifying?
+- **Rationale & Impact (MANDATORY)**: WHY? Value, performance, stability, debt removal.
+  Explain *why*, not just *what*.
 
 ## 2. Boundaries & Invariants
-- Which files are affected? What existing contracts (e.g., tokens, protocols) must not be broken?
+- Which files and services are affected?
+- What existing contracts (tokens, gRPC, protocols) must not break?
+- Link relevant phase doc: `roadmap/phase-XX/phase-XX.md`
 
 ## 3. Execution Steps (Embedded ToDo)
-Write the actionable checklist directly here. Include precise commands and code snippets where possible. Ensure you detail *why* each step is performed. Use checkboxes `[ ]`. Update them to `[x]` as you progress.
-- [ ] **Phase 1: Configure Environment** (Modifying `config.toml` because it standardizes connection pools).
-- [ ] **Phase 2: Database Migration** (Running `alembic upgrade head`).
-- [ ] **Phase 3: Documentation** (Update Astro docs, README.md, AGENTS.md, and skills to reflect changes).
+Checklist with precise commands and code snippets. Use `[ ]` unchecked.
+- [ ] **Phase 1: ...** (reasoning)
+- [ ] **Phase 2: ...** (reasoning)
 
-## 4. User Review Required
+## 4. Related Tasks
+Link Linear tasks or planner task docs:
+- `roadmap/phase-00/tasks/cu-XXX-*.md`
+- Linear issues
+
+## 5. User Review Required
 > [!IMPORTANT]
-> Summarize any high-risk changes or boundary crossings here. Ask the user for explicit approval on this plan.
+> Summarize high-risk changes or boundary crossings.
+> Ask for explicit approval before writing code.
 ```
 
-## 3. Present & Wait
-Show the plan path and summary to the user.
-**Stop and explicitly ask for approval.** Do not write application code until the user approves the plan.
+## 5. Present & Wait
 
-## 4. Execute
-Follow the embedded checklist in your plan file. Check off the boxes `[x]` step-by-step. Use TDD strictly. Run verifications. 
+Show the plan path and summary. **Stop and ask for approval.**
+Do not write implementation code until the plan is approved.
 
-## 5. Close
-Upon completion:
-1. Ensure all `[x]` are logged in the plan.
-2. Provide a Walkthrough summary to the user.
-3. **Update Documentation**: Ensure all relevant documentation artifacts (Astro site, README.md, AGENTS.md, skills) accurately reflect the completed work.
-4. Use file move (e.g. Git or Bash) to move the plan to its `/done/` subfolder.
-5. **MemPalace Hygiene (MANDATORY)**: Because you just moved the plan file to `/done/` (and potentially reorganized code files during execution), you MUST run `python3 .agents/skills/mempalace-files-changed/scripts/mempalace_sync.py` to purge dead paths. Then use `mcp_mempalace_mempalace_add_drawer` to index the relocated plan and any newly created documentation.
+## 6. Execute
+
+Follow the embedded checklist. Check off `[x]` as you progress.
+Use TDD. Run verifications. Reference phase and Linear docs as you go.
+
+## 7. Promote to Linear (if needed)
+
+Only from `plans/active/`:
+
+1. Split plan into concrete phase tasks
+2. Create Linear issues under the current phase project
+3. Link Linear issue IDs in the plan's `# Related Tasks` section
+4. Update plan status to `complete` when done
+
+## 8. Close
+
+1. All `[x]` checked — execution complete
+2. Provide walkthrough summary to user
+3. **Update docs**: phase doc, milestone, relevant reference
+4. **Move to archive**: `planner/plans/complete/<area>/`
+5. **MemPalace sync** (if paths changed):
+   ```bash
+   python3 .agents/skills/mempalace-files-changed/scripts/mempalace_sync.py
+   ```
+
+---
+
+## Quick Reference
+
+| Plan Type        | Location                                      |
+|------------------|-----------------------------------------------|
+| Near-term        | `planner/plans/active/`                       |
+| Deferred         | `planner/plans/backlog/deferred/`             |
+| Ideas            | `planner/plans/backlog/ideas/`                 |
+| Research         | `planner/plans/backlog/research/`              |
+| Completed        | `planner/plans/complete/<area>/`              |
+
+| URL Route        | Pattern                                       |
+|------------------|-----------------------------------------------|
+| Active plan      | `/plans/active/<area>/H-*-*.md`              |
+| Phase doc        | `/phase-00/phase-00.md`                       |
+| Milestones       | `/phase-00/milestones.md`                     |
+| Tasks            | `/phase-00/tasks/cu-XXX-*.md`                |
+
+For full routing and structure details, see `planner/AGENTS.md`.
 
 # ==========================================================================
 # FILE: .agents/skills/django-template-debug/SKILL.md
@@ -3533,11 +3643,9 @@ name: test-driven-development
 description: Test-Driven Development (TDD) rules for ContextUnity.
 ---
 
-# Test-Driven Development (TDD) in ContextUnity
-
 When developing or modifying `contextunity.*` packages or robust project integrations, you must adopt a strict Test-Driven Development workflow. Writing tests *after* the fact is forbidden unless explicitly approved by the human partner.
 
-## The TDD Cycle
+## TDD Cycle
 
 1. **RED - Write a Failing Test First**
    - Write the exact behavior you want to see.
@@ -3552,12 +3660,9 @@ When developing or modifying `contextunity.*` packages or robust project integra
 3. **REFACTOR - Clean Up**
    - Only refactor while the tests remain green.
 
-## Good vs. Bad Tests in ContextUnity
-
 <Good>
 ```python
 async def test_tool_binding_requires_capability():
-    # Write the expected constraint
     with pytest.raises(ContextUnityError, match="Missing runtime execute capability"):
         await executor.invoke_tool("my_sql_tool", payload, token_with_schema_only)
 ```
@@ -3567,22 +3672,518 @@ async def test_tool_binding_requires_capability():
 <Bad>
 ```python
 async def test_router_flow():
-    # Giant monolithic test that tests nothing specifically
     result = await router.execute(payload)
     assert result is not None
 ```
 *Vague, brittle, doesn't test edge cases.*
 </Bad>
 
-## Red Flags - STOP AND DELETE CODE
 If you do any of the following, delete the code and start over:
+
 - Writing implementation code before writing the test.
 - "I'll test after implementation." (Tests-after answer "what does this do?", tests-first answer "what should this do?").
 - The test passes immediately on the first run (you are testing existing behavior or testing a mock).
 - The test fails but you don't know why.
 
-## Integration with Verification
 This skill strictly augments `verification_before_completion`. You cannot mark any code change as verified if you did not write a failing test for it first.
+
+## Mutation Testing (pytest-gremlins)
+
+Mutation testing is the **quality gate** for all services. No test hardening task is complete until gremlins results are analyzed.
+
+### Tool: pytest-gremlins
+
+### Running
+
+```bash
+# Single service — full run with caching + parallel
+pytest --gremlins --gremlin-cache --gremlin-parallel --gremlin-workers=4 \
+       --gremlin-batch --gremlin-executor=fork --gremlin-report=console \
+       -o "addopts=" -q services/shield/tests/
+
+# Changed services only (pre-commit hook)
+scripts/gremlins-changed.sh
+
+# With HTML report
+pytest --gremlins --gremlin-cache --gremlin-parallel --gremlin-workers=4 \
+       --gremlin-batch --gremlin-executor=fork --gremlin-report=html \
+       -o "addopts=" -q services/shield/tests/
+```
+
+### Interpreting Results
+
+| Status | Meaning | Action |
+|--------|---------|--------|
+| **Zapped** (killed) | Test detected the mutation | ✅ Good |
+| **Survived** | Mutation didn't break any test | Write test or classify as equivalent |
+| **Error** | Mutation caused import/runtime error | Usually equivalent — verify manually |
+
+### Performance
+
+- Cold run: ~2 min per 500 mutants (4 workers)
+- Cached (no code changes): ~8 seconds
+- Coverage-guided: only runs relevant tests per mutant (1/N vs N/N)
+
+### Configuration
+
+pytest-gremlins is installed workspace-wide via root `pyproject.toml`. No per-service config needed.
+
+Key flags:
+- `--gremlin-cache` — skip unchanged code on re-runs
+- `--gremlin-parallel` + `--gremlin-workers=N` — parallel execution
+- `--gremlin-batch` — batch mode (reduces subprocess overhead)
+- `--gremlin-executor=fork` — fork-based execution (fastest on Linux)
+
+
+# ==========================================================================
+# FILE: .agents/skills/tests-refactoring/SKILL.md
+# ==========================================================================
+
+---
+name: test-refactoring
+description: Test Refactoring rules for ContextUnity.
+---
+
+> Fewer strong tests over many shallow tests.
+> Test **behavior**, never test **messages**.
+
+## Setup
+
+```bash
+uv add --dev pytest pytest-xdist pytest-testmon pytest-picked pytest-cov pytest-gremlins pytest-randomly pytest-timeout
+```
+
+```toml
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-q", "--strict-markers", "--strict-config"]
+markers = [
+  "unit: fast isolated tests",
+  "integration: database/filesystem/network tests",
+  "e2e: full user/system flow tests",
+  "slow: slow tests",
+  "flaky: unstable tests that need investigation",
+]
+```
+
+## Workflow
+
+### 1. Baseline
+
+```bash
+uv run pytest --durations=30
+```
+
+Record: test count, failures, runtime, slowest tests. Never refactor blind.
+
+### 2. Score each test
+
+```text
++2 protects important behavior (denied/allowed, data integrity, state transition)
++2 fails when production code is meaningfully broken
++1 fast / covers edge case / documents behavior
+-2 weak assertion (not None, status 200, len > 0) — but ONLY if stronger behavioral assert exists
+-2 tests mock wiring instead of behavior
+-2 duplicates another test / flaky / slow without reason
+-1 tests implementation detail (error message text, log output, internal method name)
+```
+
+Decision: `3+` keep · `1-2` simplify/merge · `≤0` delete/rewrite · flaky → fix or quarantine
+
+### 3. Classify assertions
+
+**Behavioral assertions** — test what the system DOES:
+
+```python
+# Good: tests that permission is denied
+assert result is not None              # denied (returned reason string)
+assert result is None                  # allowed
+assert result == "handler"             # request passed through
+assert args[2] == grpc.StatusCode.UNAUTHENTICATED  # correct denial code
+with pytest.raises(PermissionError):   # raises correct exception type
+```
+
+**Message assertions** — test what the system SAYS:
+
+```python
+# Bad: brittle, breaks on any text change, kills "equivalent" mutants
+assert result == "missing permission: brain:write"
+assert "token expired" in args[1]
+with pytest.raises(SecurityError, match="targeting protected/local hostname"):
+```
+
+**Rule: never strengthen a behavioral assert into a message assert to chase kill rate.**
+A mutant that changes `"missing permission: {perm}"` to `"XXmissing permission: {perm}XX"` is an *equivalent mutant* — it doesn't break security. Killing it makes tests brittle.
+
+**Exception: `match=` in `pytest.raises` is acceptable** when the same exception type is raised for multiple distinct reasons and you need to verify the test triggers the *correct* code path (not just *any* exception). Even then, use a short keyword, not the full message.
+
+### 4. Refactor
+
+**Delete** tests that: only assert mock was called, only check `not None` when a stronger behavioral assert is possible, duplicate another test, test private details, pass when behavior is broken.
+
+**Merge** repetitive cases:
+
+```python
+# Bad: test_slug_1(), test_slug_2(), test_slug_3() doing same thing
+# Good:
+@pytest.mark.parametrize(("value", "expected"), [
+    ("Hello World", "hello-world"),
+    ("Hello  World", "hello-world"),
+])
+def test_slugify(value, expected):
+    assert slugify(value) == expected
+```
+
+**Replace MagicMock with high-fidelity fakes** for stateful dependencies:
+
+```python
+# Bad: MagicMock pretends to be Redis — any call "succeeds"
+mock_redis = MagicMock()
+mock_redis.get.return_value = b'{"key": "value"}'
+
+# Good: FakeRedisDict enforces real JSON serialization and key patterns
+class FakeRedisDict:
+    def __init__(self):
+        self._data = {}
+    def set(self, key, value):
+        self._data[key] = value
+    def get(self, key):
+        return self._data.get(key)
+    def keys(self, pattern="*"):
+        import fnmatch
+        return [k for k in self._data if fnmatch.fnmatch(k, pattern)]
+    def close(self):
+        pass
+```
+
+FakeRedisDict catches mutations that MagicMock silently swallows: wrong key prefixes, broken JSON serialization, incorrect pattern matching.
+
+**Use in-process servers for boundary tests:**
+
+```python
+# gRPC channel options test — runs in ~0.03s, no real network
+@pytest_asyncio.fixture
+async def echo_server(unused_tcp_port):
+    server = grpc.aio.server()
+    server.add_generic_rpc_handlers([EchoHandler()])
+    server.add_insecure_port(f"127.0.0.1:{unused_tcp_port}")
+    await server.start()
+    yield f"127.0.0.1:{unused_tcp_port}"
+    await server.stop(grace=0)
+
+async def test_channel_accepts_large_payload(echo_server):
+    channel = create_channel(echo_server)
+    # 5MB payload exceeds default 4MB limit — proves options are applied
+    response = await call(channel, b"x" * 5_000_000)
+    assert response == b"x" * 5_000_000
+```
+
+If it runs under 0.5s in-memory, it's a unit test — keep it in the package. Don't exile fast tests to a separate integration suite.
+
+### 5. Mutation testing (quality gate)
+
+Mutation testing validates that tests catch real bugs. pytest-gremlins creates small source changes (mutants) and checks if tests fail.
+
+> **NOT mutmut.** mutmut v3 is incompatible with PEP 420 namespace packages — it copies source to `mutants/` but editable installs always resolve the original, yielding 0% kill rate. pytest-gremlins uses **mutation switching** (instruments code in-place, toggles via env var) and works natively.
+
+#### Running
+
+```bash
+# Single service — full run with caching + parallel
+pytest --gremlins --gremlin-cache --gremlin-parallel --gremlin-workers=4 \
+       --gremlin-batch --gremlin-executor=fork --gremlin-report=console \
+       -o "addopts=" -q services/shield/tests/
+
+# Changed services only (pre-commit hook)
+scripts/gremlins-changed.sh
+```
+
+No per-service `pyproject.toml` config needed — pytest-gremlins is installed workspace-wide via root `pyproject.toml`.
+
+Key flags:
+- `--gremlin-cache` — skip unchanged code on re-runs (cold → cached: 44min → 10s)
+- `--gremlin-parallel` + `--gremlin-workers=N` — parallel execution
+- `--gremlin-batch` — batch mode (reduces subprocess overhead)
+- `--gremlin-executor=fork` — fork-based execution (fastest on Linux)
+- `-o "addopts="` — override default addopts to avoid flag conflicts
+
+#### Interpreting results
+
+| Status | Meaning | Action |
+|--------|---------|--------|
+| **Zapped** (killed) | Test detected the mutation | ✅ Good |
+| **Survived** | Mutation didn't break any test | Write test or classify as equivalent |
+| **Error** | Mutation caused import/runtime error | Usually equivalent — verify manually |
+
+**Equivalent mutants (skip — do NOT write tests for these):**
+
+```text
+string constant ("foo" → "XXfooXX")        — error message text, nobody parses it
+logger.info → logger.debug                  — log level is not behavior
+decorator mutation (@staticmethod removed)  — usually equivalent
+defensive code (except gaierror: pass)      — failsafe for impossible states
+gRPC channel options (keepalive_time_ms)    — unless you have in-process boundary test
+argparse CLI blocks (__main__)              — subprocess runner artifact, not logic gap
+```
+
+**Real mutants (strengthen test):**
+
+```text
+logic mutation (> → >=, True → False)       — fix: add boundary-value parametrized case
+deleted return                               — fix: assert on return value
+swapped function args                        — fix: use keyword args in test
+condition negation (if x → if not x)         — fix: test both branches
+```
+
+**The trap: do NOT chase equivalent mutants to inflate kill rate.** A test that asserts `result == "missing permission: brain:write"` kills more mutants than `result is not None`, but it's testing the error message — not security. When someone refactors the message, the test breaks for no reason. That's brittleness, not strength.
+
+Kill rate targets: security `>90%` (logic mutants only), domain `>80%`, infra `>60%`.
+
+#### Baseline results (May 2026)
+
+| Service | Tests | Mutants | Kill rate | Cold time |
+|---------|------:|--------:|:---------:|----------:|
+| Core    | 489   | 1,534   | **100%**  | 6m 8s     |
+| Router  | 761   | 4,267   | **100%**  | 44m 30s   |
+| Brain   | 338   | 2,639   | **100%**  | 12m 18s   |
+| Worker  | 54    | 138     | **100%**  | 46s       |
+| Shield  | 202   | 586     | **100%**  | 2m 7s     |
+
+### 6. Validate
+
+Run cheapest to most expensive:
+
+```bash
+uv run pytest --picked          # changed files only
+uv run pytest --testmon         # affected tests only
+uv run pytest -m unit -n auto   # all unit tests parallel
+uv run pytest -n auto           # everything
+scripts/gremlins-changed.sh     # mutation gate (last)
+```
+
+## Test Suite Shape
+
+```text
+70-85% unit/domain    — fast, isolated, behavior-focused
+10-25% integration    — real boundaries (DB, filesystem, gRPC)
+ 1-5%  e2e            — critical user flows
+```
+
+**Integration ≠ slow.** In-process gRPC servers, FakeRedisDict, SQLite in-memory — these are all sub-second "integration" tests that belong in the package alongside unit tests. Only tests requiring real external services (actual Redis, real network, Docker) go in the root `tests/integration/` directory.
+
+Rules:
+
+```text
+one behavior  → one test
+one invariant → one parametrized test
+one bug       → one regression test
+one boundary  → one in-process integration test (if <0.5s, keep in package)
+```
+
+Avoid:
+
+```text
+one method → many shallow tests
+one field  → separate trivial test
+one mock   → separate test
+coverage-driven test spam
+kill-rate-driven message assertions
+```
+
+## Deletion Cases
+
+Proven categories of tests safe to delete. Derived from 5 rounds of bulk pruning (354 tests removed, 35% reduction, zero regressions).
+
+### Always delete
+
+```text
+Pydantic echo          — `test_frozen`, `test_rejects_extra_fields`, `test_forbid_extra`
+                         Pydantic enforces these; not router logic.
+Constructor defaults   — `Config()` then assert field == default_value.
+                         Usage tests catch default changes.
+Import/export audits   — `hasattr(module, "X")`, `assert "func" in __all__`.
+                         Import sites and ruff catch missing exports.
+Schema echo            — `ModelPart(text="x"); assert part.text == "x"`.
+                         Re-states the model definition.
+```
+
+### Delete when duplicate exists
+
+```text
+Registration wiring    — `test_tool_registered`, `test_no_duplicate`, `test_requires_scope`
+                         when `test_all_bindings_registered` already covers them.
+Cross-file overlap     — `_resolve_tenant_id` tested in both helpers + contracts.
+                         Keep behavioral version, delete reflection version.
+Parametrized same-path — 5 tests with different inputs exercising the same branch.
+                         Keep 2 boundary values, delete the rest.
+Regex negative tests   — 3 reject tests where 1 + the accept test suffice.
+```
+
+### Delete with care (verify no coverage gap)
+
+```text
+Template YAML parroting — `test_has_3_nodes`, `test_edge_count`.
+                          Mirrors the YAML file, not logic.
+Prompt static content   — `assert "security" in system_prompt`.
+                          Testing a string constant, not behavior.
+Reflection contracts    — `hasattr(service, "check")`, `inspect.signature`.
+                          Coupling to API shape, not behavior.
+Config flag echo        — `DualReadHarness.should_run(enabled=False) == False`.
+                          Tests the config model, not the harness logic.
+Stdlib echo             — Testing `lru_cache`, `hmac.compare_digest`, `re.sub`.
+                          The stdlib is not under test.
+```
+
+
+## Agent Protocol
+
+```text
+1. Baseline before editing (pytest --durations=30)
+2. Score every suspicious test before touching it
+3. Classify assertions: behavioral vs message — never promote message to behavioral
+4. Prefer small diffs — never rewrite whole suite blindly
+5. Delete weak tests, merge duplicates with parametrize
+6. Replace MagicMock with high-fidelity fakes (FakeRedisDict, in-process servers)
+7. Mark slow/integration/flaky explicitly
+8. Run mutation testing as quality gate (pytest --gremlins)
+9. Triage survived mutants: equivalent (skip) vs real (fix) — never chase kill rate
+10. Validate cheapest first
+12. Report results in format below
+```
+
+## Report Format
+
+```markdown
+## Summary
+- Kept / Rewritten / Merged / Deleted:
+- Marked slow/integration/flaky:
+- Runtime before / after:
+- Mutation kill rate (logic mutants only):
+
+## Survived mutants
+### Equivalent (skipped — not action items)
+### Real (action items — need stronger tests)
+## Why these tests remain
+## Deleted / rewritten because
+## Risks
+```
+
+# ==========================================================================
+# FILE: .agents/skills/type-validation/SKILL.md
+# ==========================================================================
+
+---
+name: type-validation
+description: Enforces strict type-safety and contract integrity in ContextUnity code. Use when adding or refactoring Python code, fixing ty errors, replacing Any, hardening data models, or standardizing exception handling to core platform exceptions.
+disable-model-invocation: true
+---
+
+# Type Validation
+
+Apply this skill whenever code is changed in `packages/`, `services/`, `extensions/`, or shared project boundaries.
+
+## Core Rules
+
+1. Use platform contracts first.
+2. Strengthen types at boundaries before touching internals.
+3. Remove `Any` unless strictly unavoidable.
+4. Validate dynamic inputs explicitly.
+5. Use semantic `contextunity.core.exceptions` subclasses, never generic built-ins for platform failures.
+6. Avoid abstraction leaks and cyclic imports; use contract modules (`Protocol`/`TypedDict`/interfaces) at boundaries.
+7. Treat schema/helper extraction as default optimization: if 2+ files share shape/cast/bridge logic, extract a reusable contract/helper module.
+
+## Mandatory Workflow
+
+1. Run type-checker and capture errors.
+2. Group fixes by boundary/domain (not random single-line edits).
+3. For each fix:
+   - select the narrowest correct type;
+   - add runtime narrowing (`isinstance`, guards) for dynamic input;
+   - replace generic exceptions with platform exceptions;
+   - prefer existing contracts/models; create new ones only when needed.
+   - check if repeated schema/cast/normalization logic should be extracted to `contracts.py`, `types.py`, or `bridges.py`.
+4. Re-run lint + type-check.
+5. Confirm no new suppressions were introduced (`type: ignore`, `pyright ignore`) unless unavoidable and justified inline.
+
+## Typing Standards
+
+- Prefer:
+  - `TypedDict` for JSON-like payload shapes;
+  - `Protocol` for behavior contracts;
+  - `Mapping[...]` over `dict[...]` in read-only/covariant APIs;
+  - `TypeAlias` for repeated semantic structures.
+- Avoid:
+  - untyped `dict`, `list`, `tuple`;
+  - broad `object` payloads without narrowing;
+  - implicit shape assumptions from external input.
+- `Any` policy:
+  - default: forbidden;
+  - exception: isolated integration seams only;
+  - every `Any` must have a short comment explaining why stronger typing is not feasible.
+
+## Data and Contract Hygiene
+
+- Reuse existing platform models/contracts where possible.
+- Do not let `ContextUnit` shape drift or leak into ad-hoc dictionaries.
+- Keep serialization/parsing contracts symmetric and explicit.
+- If dict variance is an issue, switch API params from `dict` to `Mapping` where mutation is not required.
+- At service boundaries, prefer explicit schemas (`TypedDict`/Pydantic/Protocol) over loose payload dicts.
+- Treat contract reuse as default: before adding a new model, check existing `core` contracts and aliases first.
+
+## Exception Standards
+
+- Do not raise bare `Exception`, `ValueError`, `TypeError`, `RuntimeError`, `PermissionError` for platform/domain failures.
+- Use semantically correct core exceptions (for example: configuration, security, platform service, redis connection, etc.).
+- If catching broad exceptions from third-party libs, re-wrap into a proper `ContextUnityError` subclass with clear context.
+- In gRPC handlers, always map failures through platform error handlers/registry and keep error semantics stable.
+
+## Import and Abstraction Integrity
+
+- If an import cycle appears:
+  - do not suppress first;
+  - extract shared interface/types to a boundary contract module;
+  - update consumers to depend on the boundary module.
+- Use local lazy imports only when needed for optional/heavy deps, not to hide architecture problems.
+- If a module starts accumulating multiple cycle suppressions, extract a dedicated `contracts` boundary module.
+- Repeated state-bridge casts must be centralized in helper bridges instead of copy-pasted inline casts.
+- Prefer relative imports for intra-package references up to 3 levels (`.`, `..`, `...`). Use absolute imports only when crossing package boundaries or when relative form would exceed 3 dots.
+
+## Required Architecture Checks
+
+- Validate that `ContextUnit` envelope remains the single inter-service payload contract.
+- Confirm no cross-layer leakage from `projects/*` into `contextunity.*` platform packages.
+- When touching security/auth paths, ensure token/provider contracts remain project-scoped and fail-closed.
+
+## Optimization Heuristics (While Fixing Types)
+
+- Collapse duplicate shape aliases into shared `types.py` modules.
+- Prefer one reusable narrowing helper over repeated inline `cast(...)` blocks.
+- Replace repeated runtime key checks with schema validation when the same payload shape appears in 3+ places.
+- Promote recurring cross-file conversion logic to dedicated helper bridges (e.g., `PlatformState -> AgentState/SqlState`), then reuse everywhere.
+
+## Verification Commands
+
+Run from repo root:
+
+```bash
+uv run ruff check <paths>
+uv run ruff format --check <paths>
+uvx ty check <paths>
+```
+
+For broader sweeps:
+
+```bash
+uvx ty check packages/core/src
+```
+
+## Done Criteria
+
+- Lint clean.
+- Type-check clean for touched scope.
+- No new unjustified ignores.
+- Contracts strengthened (not weakened).
+- Exception semantics aligned with platform model.
 
 
 # ==========================================================================
@@ -3880,6 +4481,198 @@ Read `.agents/skills/code-quality/SKILL.md` before coding.
 | `DB_TYPE` | `sqlite` or `postgres` | No |
 | `POSTGRES_DSN` | Connection if `postgres` is used | In Prod |
 | `TELEGRAM_BOT_TOKEN` | Enables the webhook bot handler | No |
+
+
+# ==========================================================================
+# FILE: extensions/spatial/AGENTS.md
+# ==========================================================================
+
+# ContextSpatial — Agent Instructions
+
+Outer-world interaction layer: voice/telephony, geospatial intelligence, vision recognition, and AR/VR capabilities. All features are **planned**.
+
+**Status**: Scaffold — package structure created, implementation planned.
+
+## Entry & Execution
+- **Workspace**: `extensions/spatial/`
+- **Tests**: `uv run --package contextunity-spatial pytest`
+- **Lint**: `uv run ruff check .`
+
+## Code Standards
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+
+## Architecture
+
+```
+src/contextunity/spatial/
+└── __init__.py              # Package scaffold only
+```
+
+## Planned Features
+- **Voice & Telephony** — LiveKit SFU, native voice LLMs (OpenAI Realtime, Gemini Live), semantic interrupts
+- **Geospatial** — PostGIS queries, proximity search, geocoding, GeoJSON ContextUnit extension
+- **Vision & Recognition** — Image-based search, OCR, document understanding
+- **AR/VR** — Spatial computing with ContextBrain knowledge overlays
+
+## Strict Boundaries
+- **ContextUnit Protocol**: All gRPC communication uses `ContextUnit` envelope.
+- **Config-First**: Use `SpatialConfig`. No direct `os.environ`.
+- **Infrastructure ONLY**: No business logic in this service.
+
+## Further Reading
+- [Astro Docs: Spatial Roadmap](../../docs/website/src/content/docs/roadmap/spatial.md)
+- [Spatial Operations Skill](../../.agents/skills/contextunity-spatial-internals/SKILL.md)
+
+
+# ==========================================================================
+# FILE: packages/cli/AGENTS.md
+# ==========================================================================
+
+# AGENTS.md — ContextUnity CLI
+
+## Purpose
+
+The CLI package (`packages/cli`) is the **unified developer entry point** for the ContextUnity platform. It orchestrates local services, manages configuration, and provides data migration tools.
+
+**Package**: `contextunity-cli` (`contextunity.cli` namespace)
+**Entry point**: `contextunity` binary (via `pyproject.toml [project.scripts]`)
+**Framework**: [Typer](https://typer.tiangolo.com/) + [Rich](https://rich.readthedocs.io/)
+
+## Strict Boundaries
+
+### What CLI owns
+- Command definitions and argument parsing (`main.py`)
+- Local service lifecycle orchestration (`local_supervisor.py`)
+- Configuration skeleton generation (`commands/config.py`)
+- User-facing output formatting (Rich console)
+
+### What CLI does NOT own
+- **Storage logic** — delegates to `contextunity.brain.storage.portable` and `contextunity.brain.storage.sqlite`
+- **Service implementation** — calls factory functions (`create_local_brain()`, `create_local_router()`, `create_local_worker()`)
+- **Business logic** — zero domain logic lives here
+- **Configuration parsing** — delegates to `contextunity.core.config`
+
+### Import rules
+```python
+# ✅ Correct: lazy imports inside command functions
+@app.command()
+def brain_export():
+    from contextunity.brain.storage.portable import BrainPortableArchiveWriter
+
+# ❌ Wrong: top-level imports of heavy dependencies
+from contextunity.brain.storage.portable import BrainPortableArchiveWriter  # at module level
+```
+
+All heavy imports (`brain`, `router`, `worker`, `view`) MUST be lazy (inside functions). Only `typer`, `rich`, and `contextunity.core` are imported at module level.
+
+## Module Map
+
+```
+packages/cli/src/contextunity/cli/
+├── __init__.py              # __version__ only
+├── main.py                  # Typer app + all commands
+│   ├── app                  # Root Typer app
+│   ├── local_app            # contextunity local ... sub-app
+│   ├── up()                 # Reads cli.yaml → resolves target → delegates
+│   ├── local_up_command     # Calls LocalSupervisor.run_forever()
+│   ├── local_brain_export   # Export SQLite → Portable Archive v1
+│   ├── local_brain_validate # Validate archive before import
+│   ├── local_create_view_admin  # Django createsuperuser
+│   ├── status()             # Redis service discovery
+│   └── version()            # Print __version__
+├── local_supervisor.py      # LocalSupervisor class
+│   ├── start_grpc_servers() # Brain + Router + Worker (async)
+│   ├── start_view_service() # Django subprocess on :8300
+│   └── shutdown()           # Graceful: terminate + stop(grace=3)
+└── commands/
+    └── config.py            # config init / config show
+        ├── config_init()    # Creates YAML skeleton in ~/.contextunity
+        └── config_show()    # Prints resolved paths + found configs
+```
+
+## Service Factory Paths
+
+| Service | Import path | Function |
+|---------|-------------|----------|
+| Brain | `contextunity.brain.service.local` | `create_local_brain()` |
+| Router | `contextunity.router.service.local` | `create_local_router()` |
+| Worker | `contextunity.worker.local` | `create_local_worker()` |
+
+All three factories follow the same naming pattern: `<package>.local` with a `create_local_<service>()` function.
+
+## Command Architecture
+
+### Execution flow for `contextunity up`
+
+```
+User runs: contextunity up
+  ↓
+main_callback(--config-dir) → sets CU_CONFIG_DIR env
+  ↓
+up() → reads contextunity.yml via load_service_config("contextunity", fallback_dirs=CLI_DIRS)
+  ↓ target == "local"
+local_up_command() → asyncio.run(LocalSupervisor().run_forever())
+  ↓
+LocalSupervisor:
+  1. create_local_brain()  → SQLite-backed gRPC Brain (port 50051)
+  2. create_local_router() → LangGraph-backed gRPC Router (port 50052)
+  3. create_local_worker() → Huey-backed gRPC Worker (port 50053)
+  4. subprocess: Django View on :8300 (CU_LOCAL_MODE=1)
+  5. await SIGINT/SIGTERM → graceful shutdown
+```
+
+### Execution flow for `contextunity local brain-export`
+
+```
+User runs: contextunity local brain-export -t my-tenant
+  ↓
+local_brain_export(output, tenant, db_path)
+  ↓
+SqliteVecStorageBackend(db_path) → opens SQLite file
+  ↓
+BrainPortableArchiveWriter(output_dir).export(store, tenant_ids)
+  ↓
+Writes: manifest.json + records.jsonl + embeddings.jsonl
+  ↓
+Prints summary: tenants, record counts per type
+```
+
+### Execution flow for `contextunity local brain-validate`
+
+```
+User runs: contextunity local brain-validate ./brain-export-v1
+  ↓
+BrainPortableArchiveReader(archive_path).validate()
+  ↓ errors?
+  ├── errors → prints list, exit(1)
+  └── clean  → prints manifest summary
+```
+
+## Key Dependencies
+
+| Dependency | Usage |
+|-----------|-------|
+| `contextunity.core.config` | Read YAML configs, `get_env()` |
+| `contextunity.core.exceptions` | `ConfigurationError` |
+| `contextunity.core.discovery` | `discover_services()` for `status` |
+| `contextunity.brain.storage.portable` | Archive writer/reader for `brain-export`/`brain-validate` |
+| `contextunity.brain.storage.sqlite` | `SqliteVecStorageBackend` for local DB |
+| `contextunity.brain.service.local` | `create_local_brain()` factory |
+| `contextunity.router.service.local` | `create_local_router()` factory |
+| `contextunity.worker.local` | `create_local_worker()` factory |
+
+## Agent Rules
+
+1. **No business logic in CLI** — commands are thin wrappers that call platform APIs.
+2. **Lazy imports** — heavy dependencies inside functions, not at module level. `main.py` must stay importable without Brain/Router/Worker installed.
+3. **No direct database access** — use `SqliteVecStorageBackend` or `BrainPortableArchiveWriter`, never raw SQL.
+4. **No `os.getenv()` for managed settings** — use `contextunity.core.config.get_env()`.
+5. **Error handling** — catch `ConfigurationError` explicitly; show user-friendly Rich messages, then `raise typer.Exit(1)`.
+6. **No commit/push without approval** — per global AGENTS.md rules.
+7. **400-line limit** — `main.py` must stay under 400 lines. If it grows, extract new subcommands into `commands/`.
+8. **Test with** `uv run contextunity --help` and `uv run python -c "from contextunity.cli.main import app"` for import smoke.
+9. **Target resolution is fail-closed** — unknown targets (including `stack:*`) must fail with an error, not silently fall back to local mode.
+10. **Blueprint config key wins** — use `cli.default_target` in `contextunity.yml`, not `cli.default_up_target`.
 
 
 # ==========================================================================
@@ -4215,8 +5008,9 @@ You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md):
 src/contextunity/router/
 ├── modules/
 │   ├── models/                    # LLM registry + providers
-│   │   ├── registry.py            # BUILTIN_LLMS (CRITICAL!)
-│   │   ├── types.py               # ModelRequest, error types
+│   │   ├── base.py                # BaseModel → BaseLLM hierarchy + retry loop
+│   │   ├── types.py               # ModelRequest, ModelType, error types
+│   │   ├── registry/              # ModelRegistry, FallbackModel (budget_usd)
 │   │   └── llm/                   # 12 providers: openai, anthropic, vertex, groq, perplexity, rlm, ...
 │   ├── retrieval/rag/             # RAG pipeline (3 modules)
 │   ├── providers/storage/         # BrainProvider
@@ -4238,7 +5032,7 @@ src/contextunity/router/
 │   │   │   ├── validation.py      # DAG validation, cycle detection
 │   │   │   ├── topology.py        # Edge auto-completion, tool ref parsing
 │   │   │   ├── node_factory.py    # Node compilation dispatch (type → executor)
-│   │   │   ├── state.py           # CustomGraphState TypedDict
+│   │   │   ├── state.py           # Condition routing, create_condition()
 │   │   │   ├── node_executors/    # Per-type node execution (llm, agent, platform, federated)
 │   │   │   └── platform_tools/    # 22 platform tool modules (one per capability)
 │   │   │       ├── __init__.py    # Registry init: register_all_platform_tools()
@@ -4308,7 +5102,17 @@ The Graph Compiler is the core engine for graph construction. All new graphs MUS
 3. Each node is dispatched via `PlatformToolRegistry` based on `tool_binding`
 4. Every node wrapped by `make_secure_node()` — token scope check + attenuation
 
-### Template structure
+### Node types
+```
+type: llm          # One direct model call, no tool loop
+type: agent        # Model call + tool-calling loop
+type: tool         # Deterministic tool execution
+type: embeddings   # Embeddings model call
+```
+
+Node types are validated at compile time via `Literal["llm", "embeddings", "agent", "tool"]`.
+
+### Template structure (v1alpha6)
 ```yaml
 name: template_name
 version: "1.0"
@@ -4317,18 +5121,28 @@ defaults:
 nodes:
   - name: my_node
     type: tool               # llm | agent | tool (platform via tool_binding)
-    tool_binding: router_* # registered in PlatformToolRegistry
+    tool_binding: router_*   # registered in PlatformToolRegistry
     config:
-      output_mode: direct    # direct = state passthrough
+      output_mode: direct    # executor-agnostic (NodeConfig)
+      tool_config:            # tool-specific (ToolBindingConfig)
+        top_k: 10
+        rerank: true
 edges:
-  - from: __start__
-    to: my_node
-  - from: my_node
-    to: __end__
+  - from_node: __start__
+    to_node: my_node
+  - from_node: my_node
+    to_node: __end__
 config:
   max_retries: 2
   timeout: 120
 ```
+
+### Node config architecture
+- **`NodeConfig`** — executor-agnostic keys (`output_mode`, `state_output_key`, `tool_choice`, `max_tool_calls`, `retry`)
+- **`ToolBindingConfig`** — tool-specific keys nested under `tool_config` (82 fields: `top_k`, `collection`, `search_depth`, etc.)
+- **`config_resolver.py`** — 3-level merge (node → graph → router defaults) with **deep merge for `tool_config`** — graph-wide tool defaults survive per-node overrides
+- **`platform.py`** — reads strictly from `node_config.get("tool_config", {})`. No flat fallback.
+- **`retry`** — per-node retry policy override (3rd tier: node_config → per-type → global)
 
 ### Platform Tool categories (29 registered bindings)
 | Category | Source | Bindings |
@@ -4345,6 +5159,8 @@ config:
 | Web | `web_search.py` | 1 (`router_web_search`) |
 
 ### Key files
+- **`compiler/types.py`** — `ToolBindingConfig`, `NodeConfig`, `NodeMeta`, `CompilerNodeSpec` (single source of truth for types)
+- **`compiler/config_resolver.py`** — `resolve_node_config()` with `_merge_layer()` for deep `tool_config` merge
 - **`compiler/builder.py`** — `build_from_template()`, `build_local_graph()`, override merging
 - **`compiler/template_loader.py`** — `TemplateDefinition`, `TemplateConfig` (frozen, extra=forbid), edge normalisation
 - **`compiler/platform_registry.py`** — `PlatformToolRegistry` singleton, `ToolRegistration` dataclass
@@ -4444,6 +5260,62 @@ nodes:
 
 Secret refs follow the same chain: `node.model_secret_ref` → `config.default_model_secret_ref` → `RouterConfig`.
 
+## Model Type Hierarchy
+
+```
+BaseModel (Identity: provider, model_name, model_key, _provider_info)
+├── BaseLLM (Text generation: generate(), stream(), retry loop)
+│   ├── OpenAILLM, AnthropicLLM, VertexLLM, GroqLLM, ...
+│   └── FallbackModel (orchestrator: budget_usd, candidate sequencing)
+└── BaseEmbeddings (Vector: embed_text(), embed_batch())
+```
+
+## Retry & Cost Governance
+
+### Three-tier retry hierarchy
+```yaml
+# In contextunity.project.yaml:
+policy:
+  models:
+    retry:                    # Tier 1: Global defaults
+      max_attempts: 2
+      backoff: exponential
+    llm:
+      retry:                  # Tier 2: Per-type override
+        retry_on: [rate_limit, timeout, network, response_format]
+        max_attempts: 3
+
+# Per-node (in graph nodes):
+nodes:
+  - name: planner
+    config:
+      retry:                  # Tier 3: Per-node override (highest priority)
+        max_attempts: 3
+        retry_on: [rate_limit, timeout, network, response_format]
+```
+
+### Error taxonomy
+| Error | Retryable | Fallbackable | Trigger |
+|-------|-----------|--------------|------|
+| `ConnectionError` / 5xx | ✅ | ✅ | `network` |
+| `ModelTimeoutError` | ✅ | ✅ | `timeout` |
+| `ModelRateLimitError` | ✅ | ✅ | `rate_limit` |
+| `ModelResponseFormatError` | ✅ (opt-in) | ✅ | `response_format` |
+| `ModelQuotaExhaustedError` | ❌ | ✅ | — |
+| `ModelBudgetExceededError` | ❌ | ❌ (hard stop) | — |
+
+### Per-node cost budget (`budget_usd`)
+Set `budget_usd` in `models` policy to cap total cost across all model candidates (primary + fallbacks + retries). When exceeded → `ModelBudgetExceededError` (hard stop, no fallback).
+
+```yaml
+policy:
+  models:
+    budget_usd: 0.50       # Hard cap per-node
+    llm:
+      default: openai/gpt-5-mini
+      fallback: [vertex/gemini-2.5-flash]
+```
+
 ### RLM (Recursive Language Models)
 RLM wraps any base LLM with a REPL environment for massive context (50k+ items). The `rlm/` prefix triggers the wrapper:
 - `rlm/gpt-5-mini` — GPT-5-mini with REPL recursion
@@ -4484,9 +5356,11 @@ nodes:
     tool_binding: router_rlm_process
     model: rlm/gpt-5-mini
     config:
-      rlm_environment: docker
-      max_iterations: 15
-      max_timeout: 300
+      output_mode: direct
+      tool_config:
+        rlm_environment: docker
+        max_iterations: 15
+        max_timeout: 300
 ```
 
 **In multi-graph manifest** (consumer project), attach toolkit classes and optional per-graph overrides — federated handlers come from templates + toolkits, not a graph-level map:
@@ -4555,18 +5429,21 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 ## Golden Paths
 
 ### Adding a New LLM Provider
-1. Create `modules/models/llm/newprovider.py` — implement `generate()` and `stream()`
-2. **CRITICAL**: Add to `BUILTIN_LLMS` in `modules/models/registry.py`
-3. Add config section in `core/config/sections/`
-4. Set `max_retries=0` in SDK — FallbackModel handles retries
-5. Add tests: `tests/unit/test_newprovider_llm.py`
+1. Create `modules/models/llm/newprovider.py` — subclass `BaseLLM`, implement `_generate()` and `_stream()`
+2. Call `super().__init__(provider="newprovider", model_name=name)` — auto-wires identity, cost estimation, ProviderInfo
+3. **CRITICAL**: Add to `BUILTIN_LLMS` in `modules/models/registry.py`
+4. Add config section in `core/config/sections/`
+5. Set `max_retries=0` in SDK — `BaseLLM.generate()` handles retries natively
+6. Convert SDK errors to typed exceptions (`ModelRateLimitError`, `ModelQuotaExhaustedError`)
+7. Add tests: `tests/unit/test_newprovider_llm.py`
 
 ### Adding a Graph Template
 1. Create YAML in `cortex/templates/my_template.yaml`
 2. Define nodes with `type: tool` + `tool_binding: router_*`, `type: tool` + `tool_binding: federated:*`, `type: agent`, or `type: llm`
-3. Define edges with `from`/`to` (compiler normalises to `from_node`/`to_node`)
-4. Add template name to `builtin_graphs` in `dispatcher.py`
-5. Tests: template loads via `load_template()`, graph compiles via `build_from_template()`
+3. Define edges with `from_node`/`to_node` (v1alpha6 format)
+4. Place tool-specific config under `tool_config:` in each node's `config:` block
+5. Add template name to `builtin_graphs` in `dispatcher.py`
+6. Tests: template loads via `load_template()`, graph compiles via `build_from_template()`
 
 ### Adding a Platform Tool
 1. Create executor: `async def _my_executor(state: dict[str, Any], config: MyConfig) -> dict[str, Any]`
@@ -4695,7 +5572,7 @@ src/contextunity/shield/
 - **Token-Centric**: ALL authorization flows through `ContextToken`. No payload identity.
 - **Declarative Policies**: Rules in YAML/config, not hardcoded logic.
 - **Audit Everything**: Every shield check, policy decision, and compliance scan is recorded.
-- **Shield DETECTS, Zero MASKS**: PII detection → Shield. PII masking → `contextunity.zero`.
+- **Shield DETECTS, Router MASKS**: PII detection → Shield. PII masking → `contextunity.router.cortex.privacy`.
 - **Sub-millisecond Regex**: Any change to validators must preserve <1ms latency for regex fallback.
 - **PII Rules from YAML**: `firewall/rules/pii.yaml` — no Python deploy needed for rule updates.
 - **Project ID Format**: `[a-z0-9][a-z0-9_-]{0,62}` — no colons (admin token delimiter).
@@ -4808,47 +5685,6 @@ contextshield serve
 - [Astro Docs: ContextShield](../../docs/website/src/content/docs/shield/)
 - [Shield Policy Skill](../../.agents/skills/enforce-security-model/SKILL.md)
 - [Security Model Skill](../../.agents/skills/enforce-security-model/SKILL.md)
-
-
-# ==========================================================================
-# FILE: extensions/spatial/AGENTS.md
-# ==========================================================================
-
-# ContextSpatial — Agent Instructions
-
-Outer-world interaction layer: voice/telephony, geospatial intelligence, vision recognition, and AR/VR capabilities. All features are **planned**.
-
-**Status**: Scaffold — package structure created, implementation planned.
-
-## Entry & Execution
-- **Workspace**: `extensions/spatial/`
-- **Tests**: `uv run --package contextunity-spatial pytest`
-- **Lint**: `uv run ruff check .`
-
-## Code Standards
-You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
-
-## Architecture
-
-```
-src/contextunity/spatial/
-└── __init__.py              # Package scaffold only
-```
-
-## Planned Features
-- **Voice & Telephony** — LiveKit SFU, native voice LLMs (OpenAI Realtime, Gemini Live), semantic interrupts
-- **Geospatial** — PostGIS queries, proximity search, geocoding, GeoJSON ContextUnit extension
-- **Vision & Recognition** — Image-based search, OCR, document understanding
-- **AR/VR** — Spatial computing with ContextBrain knowledge overlays
-
-## Strict Boundaries
-- **ContextUnit Protocol**: All gRPC communication uses `ContextUnit` envelope.
-- **Config-First**: Use `SpatialConfig`. No direct `os.environ`.
-- **Infrastructure ONLY**: No business logic in this service.
-
-## Further Reading
-- [Astro Docs: Spatial Roadmap](../../docs/website/src/content/docs/roadmap/spatial.md)
-- [Spatial Operations Skill](../../.agents/skills/contextunity-spatial-internals/SKILL.md)
 
 
 # ==========================================================================
@@ -5209,117 +6045,3 @@ src/contextunity/workshop/
 - [Astro Docs: Workshop Roadmap](../../docs/website/src/content/docs/roadmap/workshop.md)
 - [Workshop Operations Skill](../../.agents/skills/contextunity-workshop-internals/SKILL.md)
 - [Deploy Operations Skill](../../.agents/skills/manage-deployments/SKILL.md)
-
-
-# ==========================================================================
-# FILE: services/zero/AGENTS.md
-# ==========================================================================
-
-# ContextZero — Agent Instructions
-
-Privacy Proxy: PII anonymization, persona engine, LangGraph privacy pipeline, gRPC service, and ephemeral encryption.
-
-**License**: Paid Commercial Enterprise Service 🔒
-
-## Entry & Execution
-- **Workspace**: `services/zero/`
-- **Run**: `uv run contextzero serve` (gRPC on port 50053)
-- **Tests**: `uv run --package contextunity-zero pytest`
-- **Lint**: `uv run ruff check .`
-
-## Code Standards
-You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
-
-## Architecture
-
-```
-src/contextunity/zero/
-├── __main__.py          # Entrypoint
-├── cli.py               # CLI (Typer): `contextzero serve`
-├── config.py            # ZeroConfig (pydantic-settings, CU_ZERO_ prefix)
-├── anonymizer.py        # Anonymizer — mask/unmask pipeline
-├── persona.py           # PersonaEngine, PersonaTemplate, Persona
-├── middleware.py         # PrivacyMiddleware — Router integration contract
-├── proxy.py             # ProxyService — session management, per-call rule merging
-├── graph.py             # LangGraph privacy pipeline (8 nodes)
-├── qa.py                # QA / BulkRunner batch testing
-├── schemas.py           # Request/response schemas
-├── brain_token.py       # Brain token utilities
-│
-├── masking/             # PII masking subsystem
-│   ├── config.py        # MaskingConfig, EntityRule
-│   ├── defaults.py      # DEFAULT_MASKING_CONFIG (built-in UA + int'l rules)
-│   ├── masker.py        # PIIMasker (text + DataFrame masking)
-│   ├── unmasker.py      # PIIUnmasker (token → real value restoration)
-│   ├── store.py         # MappingStore (session-scoped token vault, SQLite)
-│   ├── scanner.py       # PostMaskScanner (leak detection)
-│   ├── encryption.py    # FernetBackend / PlaintextBackend
-│   └── tokens.py        # TokenGenerator
-│
-└── service/             # gRPC service
-    ├── server.py        # gRPC server setup
-    ├── servicer.py      # ZeroServicer (RPC implementations)
-    └── interceptors.py  # gRPC interceptors
-
-masking/rules/
-└── defaults.yaml        # YAML-driven PII detection rules (no Python deploy needed)
-```
-
-## Strict Boundaries
-- **Ephemeral by Default**: Session keys in RAM only, destroyed with `DestroySession`. Never persisted.
-- **Zero Trust**: NO PII touches external services. Shield DETECTS, Zero MASKS.
-- **Consumer-Configurable**: Each project defines its own PII rules via `entity_rules` in Anonymize payload.
-- **Pluggable Encryption**: `PlaintextBackend` for dev, `FernetBackend` (AES-256) for production.
-- **Rule Updates via YAML**: `masking/rules/defaults.yaml` — add PII patterns without Python redeploy.
-- **Fail Secure**: If anonymization fails, the request is blocked (not passed through).
-
-## gRPC RPCs
-
-| RPC | Description |
-|-----|-------------|
-| `Anonymize` | Mask PII in input (with optional per-call entity_rules) |
-| `Deanonymize` | Restore original values from tokens |
-| `ScanPII` | Scan text for PII entities (detection only) |
-| `ProcessPrompt` | Full anonymize → LLM → deanonymize pipeline |
-| `DestroySession` | Wipe session AES keys from RAM |
-| `GetStats` | Privacy metrics |
-
-## Configuration
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `CU_ZERO_ENABLED` | `false` | Enable privacy proxy globally |
-| `CU_ZERO_ANONYMIZE_OUTBOUND` | `true` | Mask PII before LLM calls |
-| `CU_ZERO_RESTORE_INBOUND` | `true` | Unmask PII in LLM responses |
-| `CU_ZERO_PERSONA_ENABLED` | `false` | Enable persona injection |
-| `CU_ZERO_DEFAULT_PERSONA` | `neutral` | Default persona template |
-| `CU_ZERO_SESSION_KEY_TTL_SECONDS` | `3600` | Ephemeral AES-256 key TTL |
-| `CU_ZERO_AUDIT_ENABLED` | `true` | Log anonymization events |
-
-## Golden Paths
-
-### Adding a PII Entity Rule
-1. Add rule to `masking/rules/defaults.yaml` with `entity_type`, `prefix`, `pattern`
-2. Rules auto-loaded into `DEFAULT_MASKING_CONFIG` at startup
-3. Add tests in `tests/test_masking.py`
-4. No Python code changes needed
-
-### Adding a Persona Template
-1. Define `PersonaTemplate` in `persona.py` with `name`, `display_name`, `system_prompt`, `traits`, `language`
-2. Register in `PersonaEngine` builtin templates
-3. Add tests in `tests/test_persona.py`
-
-### Modifying the Privacy Graph
-1. Edit `graph.py` — 8-node pipeline: session_init → anonymize → leak_check → persona_inject → forward_to_llm → deanonymize → audit → session_cleanup
-2. Maintain the node ordering (leak_check must follow anonymize)
-3. Add tests in `tests/test_graph.py`
-
-### Adding a gRPC RPC
-1. Add to `zero.proto` in `packages/core/protos/` — append only
-2. Run `uv run python scripts/build_protos.py`
-3. Implement handler in `service/servicer.py`
-4. Add conformance test
-
-## Further Reading
-- [Astro Docs: ContextZero](../../docs/website/src/content/docs/zero.mdx)
-- [Security Model Skill](../../.agents/skills/enforce-security-model/SKILL.md)

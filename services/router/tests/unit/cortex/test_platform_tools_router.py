@@ -332,13 +332,15 @@ class TestOverrideMechanism:
         )
 
         template = self._load_rag_template()
-        merged = merge_overrides(template, {"retrieve": {"config": {"top_k": 20, "rerank": False}}})
+        merged = merge_overrides(
+            template, {"retrieve": {"config": {"tool_config": {"top_k": 20, "rerank": False}}}}
+        )
 
         ret_node = next(n for n in merged.nodes if n.name == "retrieve")
-        assert ret_node.config["top_k"] == 20
-        assert ret_node.config["rerank"] is False
+        assert ret_node.config.tool_config["top_k"] == 20
+        assert ret_node.config.tool_config["rerank"] is False
         # output_mode preserved from base template
-        assert ret_node.config["output_mode"] == "direct"
+        assert ret_node.config.output_mode == "direct"
 
     def test_prompt_ref_override(self):
         """Override prompt_ref on detect_intent node."""
@@ -399,7 +401,7 @@ class TestOverrideMechanism:
             template,
             {
                 "generate": {"model": "anthropic/claude-sonnet-4-20250514"},
-                "retrieve": {"config": {"top_k": 5}},
+                "retrieve": {"config": {"tool_config": {"top_k": 5}}},
                 "reflect": {"model": "openai/gpt-4o-mini"},
             },
         )
@@ -409,7 +411,7 @@ class TestOverrideMechanism:
         ref = next(n for n in merged.nodes if n.name == "reflect")
 
         assert gen.model == "anthropic/claude-sonnet-4-20250514"
-        assert ret.config["top_k"] == 5
+        assert ret.config.tool_config["top_k"] == 5
         assert ref.model == "openai/gpt-4o-mini"
 
     def test_empty_overrides_returns_same_template(self):

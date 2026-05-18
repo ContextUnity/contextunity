@@ -30,10 +30,12 @@ Files must never exceed **400 lines**. If a file grows beyond this limit, immedi
 - **Path/reference validation**: String fields referencing file paths, secret keys, or policy IDs MUST be regex-validated (`^[a-zA-Z0-9_-]+$`) to prevent path traversal.
 
 ### Exception Handling Hardening (MANDATORY)
-- **Centralized Error Handling**: Never subclass a bare `Exception`. All service exceptions MUST inherit from `contextunity.core.exceptions.ContextUnityError`.
-- **No bare `except Exception`**: Narrow to specific typed exceptions. The only acceptable `except Exception` is when re-wrapping into a typed `ContextUnityError` subclass with `from e`.
+- **Centralized Error Contracts (Single Inheritance)**: Never subclass a bare `Exception`. All service exceptions MUST inherit directly from a service-specific base (e.g., `ContextrouterError`), which inherits from `contextunity.core.exceptions.ContextUnityError`. Do not use diamond inheritance.
+- **Error Codes & Messages**: Every sub-exception must declare a stable `code` with a service prefix (e.g., `ROUTER_PII_ERROR`). The default `message` must be safe for client exposure. Debug context belongs in `details` kwargs, which are logged server-side but NEVER sent in gRPC responses.
+- **No bare `except Exception`**: Narrow to specific typed exceptions. The only acceptable `except Exception` is when re-wrapping into a typed `ContextUnityError` subclass with `from e`, or when explicitly marked with `# graceful-degrade: <reason>`.
 - **Semantic correctness**: Exception types must match the failure mode. Do NOT wrap a connection error as a `TimeoutError`. Do NOT wrap a config error as a `SecurityError`.
-- **No `str(e)` to callers**: Error details in return values MUST be sanitized to generic indicators. Internal details stay in logs (with `exc_info=True`), not in API responses or state dicts.
+- **SDK Client Typing**: All SDK client methods MUST return strongly typed `TypedDict` or Pydantic models (e.g., `GraphSearchResult`). They MUST NOT return `dict[str, Any]` to caller services.
+- **Service Helpers Deduplication**: Do not copy-paste common RPC boilerplate. Use `core/sdk/service_helpers.py` (e.g., `parse_unit`, `make_response`, `@rpc_handler`) across all services.
 
 ### Security-by-Construction (MANDATORY)
 - **Fail-closed defaults**: Invalid config values MUST raise errors, never silently fall back to defaults. Silent fallbacks hide bugs and misconfiguration.
