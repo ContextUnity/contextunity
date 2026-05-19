@@ -29,7 +29,7 @@ python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py
 
 The script generates exactly these 5 files:
 1. `01_docs.md` — All `.md` files in `docs/` (excluding `website/` and output directories).
-2. `02_website_docs.md` — All frontend website docs from `docs/website/src/content/docs`.
+2. `02_website_docs.md` — All frontend website docs from `website/src/content/docs`.
 3. `03_rules_skills_agents.md` — Root `README.md`, `AGENTS.md`, active `rules/`, `.agent/skills/`, and service-specific `AGENTS.md`.
 4. `04_plans_active.md` — All `.md` files in `plans/` (excluding `done/` folders).
 5. `05_plans_done.md` — All `.md` files in `plans/**/done/`.

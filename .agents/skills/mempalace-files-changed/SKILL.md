@@ -30,6 +30,6 @@ If you **moved** a file, or if you **created a completely new file** (like a new
 Use the MemPalace MCP tool `mempalace_add_drawer` to insert the raw verbatim text of the new document immediately after creating or moving it. After boundary-changing work, also append `.agent/lessons.md` or call `mempalace_diary_write` so memos stay aligned with the palace.
 
 ## When to Use This Skill
-- You completely rewrote and moved an `X-fulldoc.md` into `docs/website/`.
+- You completely rewrote and moved an `X-fulldoc.md` into `website/`.
 - You refactored a Python module and moved it to a different package.
 - You merged or deleted completed plans inside `docs/plans/`.

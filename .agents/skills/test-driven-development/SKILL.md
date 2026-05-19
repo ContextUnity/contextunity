@@ -3,7 +3,15 @@ name: test-driven-development
 description: Test-Driven Development (TDD) rules for ContextUnity.
 ---
 
-When developing or modifying `contextunity.*` packages or robust project integrations, you must adopt a strict Test-Driven Development workflow. Writing tests *after* the fact is forbidden unless explicitly approved by the human partner.
+When developing or modifying `contextunity.*` packages or robust project integrations, you must adopt the **ACDD (Agentic Contract-Driven Development)** methodology. TDD is the final step of ACDD.
+
+## The ACDD Prerequisite
+Before writing code, you MUST have:
+1. **Golden Scenario**: A defined observable success criterion.
+2. **Contract**: Documented inputs, outputs, and invariants.
+3. **Interface**: The minimal API/CLI surface defined.
+4. **Agent Skill**: Instructions for how an agent uses this feature.
+5. **Development (TDD)**: Only then do you write the test and code.
 
 ## TDD Cycle
 

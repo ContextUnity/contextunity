@@ -499,7 +499,7 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 - Platform tool executors follow `(state: dict[str, Any], config: ConfigModel) -> dict[str, Any]`
 
 ## Further Reading
-- [Astro Docs: ContextRouter](../../docs/website/src/content/docs/router/)
-- [Graph Compiler & Templates](../../docs/website/src/content/docs/router/graph-compiler.md)
-- [Plugin System & PluginContext API](../../docs/website/src/content/docs/router/yaml-plugins.md)
+- [Astro Docs: ContextRouter](../../website/src/content/docs/router/)
+- [Graph Compiler & Templates](../../website/src/content/docs/router/graph-compiler.md)
+- [Plugin System & PluginContext API](../../website/src/content/docs/router/yaml-plugins.md)
 - [Router Operations Skill](../../.agents/skills/contextunity-router-internals/SKILL.md)

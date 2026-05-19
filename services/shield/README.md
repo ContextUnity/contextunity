@@ -71,7 +71,7 @@ Production: `systemd-creds` for secret provisioning (checks `CREDENTIALS_DIRECTO
 
 ## Further Reading
 
-- **Full Documentation**: [ContextShield on Astro Site](../../docs/website/src/content/docs/shield.mdx)
+- **Full Documentation**: [ContextShield on Astro Site](../../website/src/content/docs/shield.mdx)
 - **Agent Boundaries & Golden Paths**: [AGENTS.md](AGENTS.md)
 
 ## License

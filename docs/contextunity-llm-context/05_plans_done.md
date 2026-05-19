@@ -3392,7 +3392,7 @@ The goal is not to blindly fix every scanner line. The goal is to create a curat
   - `**/*.min.js`
   - `extensions/commerce/src/contextunity/commerce/pim/static/pim/js/vendor/**`
 - Generated Astro/types output:
-  - `docs/website/.astro/**`
+  - `website/.astro/**`
 - Migrations unless the finding is exploitable at runtime.
 - Broad rewrites of Commerce/RAG product features unrelated to the flagged issue families.
 
@@ -3410,7 +3410,7 @@ The goal is not to blindly fix every scanner line. The goal is to create a curat
 ### Phase 0 — Scope & Baseline the Scanner Output
 
 - [ ] Export a filtered pi-lens report that excludes vendor/generated paths. This prevents chasing minified code and makes the remaining finding count meaningful.
-  - Suggested exclude set: `**/vendor/**`, `**/*.min.js`, `docs/website/.astro/**`, `**/migrations/**`, `node_modules/**`.
+  - Suggested exclude set: `**/vendor/**`, `**/*.min.js`, `website/.astro/**`, `**/migrations/**`, `node_modules/**`.
 - [ ] Create a triage spreadsheet/table in this plan or a sibling appendix with columns: `finding`, `file`, `line`, `true_positive`, `risk`, `fix_strategy`, `test_required`.
 - [ ] Run targeted grep/AST checks for each issue family to confirm exact current locations before editing:
   ```bash
@@ -6418,13 +6418,13 @@ Every file below must be updated to reflect the new security model.
 
 #### 9.2 Website docs (Structural Rewrite)
 
-**CRITICAL REQUIREMENT:** The entire website documentation (`docs/website/`) MUST be systematically
+**CRITICAL REQUIREMENT:** The entire website documentation (`website/`) MUST be systematically
 reviewed and **restructured** to reflect the new realities of the ContextUnity ecosystem. The 
 previous model of "global security toggles" and "unsigned backends" is obsolete. The new 
 documentation must prominently feature the **HMAC (Open Source) vs Enterprise (Shield)** 
 dichotomy as the core architectural paradigm.
 
-**`docs/website/src/content/docs/core/security.md`:**
+**`website/src/content/docs/core/security.md`:**
 - **COMPLETE REWRITE REQUIRED:** Restructure to explain the new dual-model security.
 - L111: `UnsignedBackend` import → remove
 - L129: backends table → rewrite (HMAC + Shield Session Token)
@@ -6432,22 +6432,22 @@ dichotomy as the core architectural paradigm.
 - ADD: Documentation on HMAC-backed Shield Authentication (Zero-Trust).
 - ADD: Instructions on migrating from Open-Source (HMAC) to Enterprise (Shield) using `shield keygen <project_id> --secret <existing_secret>`.
 
-**`docs/website/src/content/docs/core/security-scope.md`:**
+**`website/src/content/docs/core/security-scope.md`:**
 - L16: shared secret description → per-project
 - L23: "Router assumes any service possessing..." → per-project verification
 
-**`docs/website/src/content/docs/core/configuration.md`:**
+**`website/src/content/docs/core/configuration.md`:**
 - L33: `SECURITY_ENABLED` → remove
 - L34: `SIGNING_BACKEND` → remove
 - L40: `SIGNING_SHARED_SECRET` → remove
 - ADD: `CU_PROJECT_SECRET`, `REDIS_SECRET_KEY`, `CU_SHIELD_GRPC_URL`
 
-**`docs/website/src/content/docs/concepts/contexttoken.md`:**
+**`website/src/content/docs/concepts/contexttoken.md`:**
 - L143-146: backends table → rewrite (HMAC + Shield Session Token)
 - L149: `SECURITY_ENABLED=false` → remove (security always on)
 - REMOVE: any `SECURITY_ENFORCEMENT` refs
 
-**`docs/website/src/content/docs/infra/deployment.md`:**
+**`website/src/content/docs/infra/deployment.md`:**
 - L15: `SECURITY_ENABLED=false` → remove, explain dev vs prod
 - L22: `SECURITY_ENABLED=true` → security always on, explain enforcement modes
 - ADD: `REDIS_SECRET_KEY=false` for dev
@@ -12256,7 +12256,7 @@ router:
 
 ### Phase 6: Documentation
 
-- [x] **6.1** Update Astro docs: `docs/website/src/content/docs/router/bidi-execution.md` — add Toolkit section
+- [x] **6.1** Update Astro docs: `website/src/content/docs/router/bidi-execution.md` — add Toolkit section
 - [x] **6.2** Update `services/router/AGENTS.md` — Toolkit golden path
 - [x] **6.3** Update `services/router/README.md` — mention toolkits in Tool Integration section
 - [x] **6.4** Update `.agents/skills/contextunity_router_internals/SKILL.md` — toolkit reference
@@ -12382,7 +12382,7 @@ Solid plan for Commerce scale (35+ tools, 5 graphs). Flat `@federated_tool` hand
 | `packages/core/.../manifest/models.py` | Manifest | `ToolkitRef`, `ToolkitOverride`, `RouterSection.toolkits`, `RouterGraph.toolkits` |
 | `packages/core/.../sdk/bootstrap/helpers.py` | SDK | `_resolve_toolkits()`, wire into bundle generation |
 | `packages/core/.../sdk/streaming/bidi.py` | SDK | Per-tool timeout/retry |
-| `docs/website/.../router/bidi-execution.md` | Docs | Toolkit section |
+| `website/.../router/bidi-execution.md` | Docs | Toolkit section |
 | `services/router/AGENTS.md` | Docs | Golden path |
 | Router service code | — | Zero changes |
 
@@ -13337,9 +13337,9 @@ The BiDi brand loop (`node.py`) becomes a federated tool handler that the consum
 ### Phase 7: Documentation ✅
 - [x] **7.1** `services/router/AGENTS.md` — add Graph Compiler section (mandatory knowledge), platform tool categories, template structure, dispatcher routing, SecureNode wrapping, updated golden paths (Adding a Graph Template, Adding a Platform Tool).
 - [x] **7.2** `services/router/README.md` — add Graph Compiler section with template example, platform tools table, updated architecture tree showing `compiler/` and `templates/`.
-- [x] **7.3** `docs/website/src/content/docs/router/graph-compiler.md` — **[NEW]** comprehensive page: built-in templates (retrieval_augmented, gardener, enricher, news_pipeline), platform tools reference (18 RAG + SQL + content + service tools), template authoring guide, conditional edges, consumer overrides, security model (SecureNode, config immutability, compilation safety), file layout.
-- [x] **7.4** `docs/website/src/content/docs/router/cortex.md` — rewrite: graph lifecycle, node types, RAG/SQL/content tool tables, intent routing, domain templates, debugging.
-- [x] **7.5** `docs/website/src/content/docs/router/index.mdx` — update cards (Graph Compiler, Platform Tools), architecture tree, add graph-compiler link.
+- [x] **7.3** `website/src/content/docs/router/graph-compiler.md` — **[NEW]** comprehensive page: built-in templates (retrieval_augmented, gardener, enricher, news_pipeline), platform tools reference (18 RAG + SQL + content + service tools), template authoring guide, conditional edges, consumer overrides, security model (SecureNode, config immutability, compilation safety), file layout.
+- [x] **7.4** `website/src/content/docs/router/cortex.md` — rewrite: graph lifecycle, node types, RAG/SQL/content tool tables, intent routing, domain templates, debugging.
+- [x] **7.5** `website/src/content/docs/router/index.mdx` — update cards (Graph Compiler, Platform Tools), architecture tree, add graph-compiler link.
 
 ### Phase 8: Multi-Graph Manifest ✅
 
@@ -13432,7 +13432,7 @@ router:
 - [x] **8.9** Graph isolation: federated tool bindings scoped per-graph. Each graph compiles independently → isolation by construction. `_validate_federated_bindings()` enforces per-graph binding scope.
 - [x] **8.10** Update `contextunity.project.yaml` v1alpha schema in unified_project_manifest plan.
 - [x] **8.11** Update SDK `register_and_start()` to send `graph` dict format (implemented via ArtifactGenerator).
-- [x] **8.12** Documentation: all three layers (AGENTS.md, README.md, docs/website).
+- [x] **8.12** Documentation: all three layers (AGENTS.md, README.md, website).
 
 ### Phase 8b: Legacy Graph Deletion ✅
 
@@ -13645,7 +13645,7 @@ This plan is the **single blocker** for all downstream migrations:
 | **Phase 5c** | Domain internal refactoring: commerce/news_engine node implementations delegate LLM calls to universal platform tools. `elif template ==` branches removed from registration.py. Done together with extension migration. |
 | **Phase 5d** | RLM platform tool (`router_rlm_process`) + `rlm_bulk_matcher.yaml` template. Extracts RLM from commerce into a universal capability. Commerce matcher delegates LLM calls to platform tool, keeps BiDi/staging/prompts/parsing as domain logic. Unlocks RLM for taxonomy classification, entity dedup, large-scale analysis. |
 | **Phase 6** | Universal `retrieval_augmented` template replaces separate rag/sql templates; consumer projects combine data sources in one pipeline |
-| **Phase 7** ✅ | Documentation: AGENTS.md + README.md + docs/website fully cover the compiler, templates, platform tools, and security model |
+| **Phase 7** ✅ | Documentation: AGENTS.md + README.md + website fully cover the compiler, templates, platform tools, and security model |
 | **Phase 8** ✅ | Multi-graph manifest: `router.graph` (map) replaces `router.graph` (singular object). Per-graph template + overrides + scoped federated tools. Compile-time validation of tool availability. Enables commerce/news multi-entry-point architecture. |
 
 **Unblocking order**: Phase 1-3 unblock extensions for `template: custom`. Phase 4 adds template system. Phase 5 registers domain nodes as `router_*` tools. Phase 5b provides universal content tools + domain templates. Phase 5c migrates extension internals. Phase 5d extracts RLM as universal tool + commerce matcher migration. Phase 6 is the architectural end-state. Phase 7 documents everything. Phase 8 enables multi-entry-point domain integrations. Phase 8b deletes legacy imperative graphs.

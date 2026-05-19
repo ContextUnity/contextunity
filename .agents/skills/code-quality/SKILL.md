@@ -196,6 +196,9 @@ Do NOT hardcode business constraints into ContextCore, ContextBrain, etc.
 
 ## 8. Agent Behavioral Mandates
 
+### Context Hygiene
+- **⚠️ MANDATORY**: Before starting any new task, phase, or milestone, you MUST execute the `contextunity-rescan-rule` skill to enforce the Source Authority Stack and prevent context drift.
+
 ### Git & Commits
 - **⚠️ CRITICAL**: NEVER make automatic commits.
 - **Ownership**: Suggest changes and commit messages, but the user executes the `git commit`.

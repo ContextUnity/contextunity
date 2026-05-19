@@ -29,7 +29,7 @@ ContextUnity is a modular AI service mesh built on the **Mind / Memory / Hands**
 ## Communication
 
 All inter-service communication uses **gRPC** with the **ContextUnit** protocol.
-Capability-based access control via **ContextToken** (see `docs/website/src/content/docs/core/security-scope.md`).
+Capability-based access control via **ContextToken** (see `website/src/content/docs/core/security-scope.md`).
 
 ```
 ┌──────────────┐    gRPC     ┌──────────────┐    gRPC     ┌──────────────┐
@@ -71,7 +71,7 @@ message ContextUnit {
 ### ContextToken
 
 Capability-based access token with signing, delegation chains, and instant revocation.
-Full specification: `docs/website/src/content/docs/core/security-scope.md`.
+Full specification: `website/src/content/docs/core/security-scope.md`.
 
 ## Configuration Stack
 
@@ -98,8 +98,8 @@ Each service defines its own config model extending `SharedConfig` from contextu
 
 - Deployment: `docs/deployment.md`
 - Documentation index: `docs/README.md`
-- Core security scope: `docs/website/src/content/docs/core/security-scope.md`
-- Router docs: `docs/website/src/content/docs/router/`
+- Core security scope: `website/src/content/docs/core/security-scope.md`
+- Router docs: `website/src/content/docs/router/`
 - Service quickstarts and agent contracts: `services/<name>/README.md` and `services/<name>/AGENTS.md`
 
 
@@ -171,7 +171,7 @@ See `services/<name>/.env.example` for available variables:
 
 ### Systemd Credentials (Production)
 
-In production, critical secrets can be encrypted via `systemd-creds` instead of `.env`. Services use `_read_credential()` from `cu.core.config` which checks `CREDENTIALS_DIRECTORY` first, then falls back to env vars. See `docs/website/src/content/docs/infra/systemd.md` for details.
+In production, critical secrets can be encrypted via `systemd-creds` instead of `.env`. Services use `_read_credential()` from `cu.core.config` which checks `CREDENTIALS_DIRECTORY` first, then falls back to env vars. See `website/src/content/docs/infra/systemd.md` for details.
 
 ## Infrastructure Directory
 
@@ -199,7 +199,7 @@ infrastructure/
 ## References
 
 - Architecture: `docs/architecture.md`
-- Security scope: `docs/website/src/content/docs/core/security-scope.md`
+- Security scope: `website/src/content/docs/core/security-scope.md`
 - Documentation index: `docs/README.md`
 - Plans: `docs/plans/`
 
@@ -215,7 +215,7 @@ infrastructure/
 
 | What | Where |
 |------|--------|
-| **Unified docs site** | `docs/website/` — Astro Starlight, deploys to [contextunity.com](https://contextunity.com) |
+| **Unified docs site** | `website/` — Astro Starlight, deploys to [contextunity.com](https://contextunity.com) |
 | **Root markdown** | `docs/*.md` — Architecture, deployment |
 | **Plans** | `docs/plans/` — Implementation plans |
 
@@ -224,7 +224,7 @@ infrastructure/
 - Consolidated architecture docs:
   - `docs/architecture.md` — service mesh, protocols, design principles
   - `docs/deployment.md` — local startup, endpoints, infrastructure
-  - `docs/website/` — unified docs site (Security, ContextToken, etc.)
+  - `website/` — unified docs site (Security, ContextToken, etc.)
 - Router manifest contract (local graphs, namespaced `tool_binding`, no graph-level `federated_tools`): `docs/plans/router/high_manifest_tools_contract.md`
 
 ## Documentation Sites
@@ -243,10 +243,10 @@ infrastructure/
 
 ### 📦 Unified Docs Site
 
-A single Astro Starlight site at `docs/website/` with content organized by topic:
+A single Astro Starlight site at `website/` with content organized by topic:
 
 ```
-docs/website/
+website/
 ├── src/content/docs/
 │   ├── concepts/   # Glossary, ContextUnit, ContextToken, gRPC Contracts
 │   ├── core/       # The Kernel: SDK, discovery, configuration, permissions
@@ -282,7 +282,7 @@ All documentation sites use:
 ### Development
 
 ```bash
-cd docs/website
+cd website
 pnpm install
 pnpm dev
 ```
@@ -292,7 +292,7 @@ Visit `http://localhost:4321` to view the documentation.
 ### Build
 
 ```bash
-cd docs/website
+cd website
 pnpm build
 pnpm preview
 ```
@@ -323,7 +323,7 @@ docs/{component}/
 
 ### Adding Documentation
 
-1. Navigate to `docs/website/`
+1. Navigate to `website/`
 2. Create or edit `.md` or `.mdx` files in `src/content/docs/` (e.g. `core/`, `router/`, `brain/`)
 3. Each file needs frontmatter:
    ```markdown
@@ -360,21 +360,21 @@ See [ContextCore Logging Guide](/core/guides/logging/) for details.
 The docs site is configured for Cloudflare Pages deployment:
 
 1. Connect the repository to Cloudflare Pages
-2. Set build command: `pnpm build` (from `docs/website/`)
+2. Set build command: `pnpm build` (from `website/`)
 3. Set output directory: `dist`
 4. Configure custom domain in `public/CNAME`
 
 ### Manual Deployment
 
 ```bash
-cd docs/website
+cd website
 pnpm build
 npx wrangler pages deploy dist
 ```
 
 ## Environment Variables
 
-The site may require environment variables for build-time features. Create `.env` in `docs/website/` (gitignored):
+The site may require environment variables for build-time features. Create `.env` in `website/` (gitignored):
 
 ```bash
 # .env
@@ -386,14 +386,14 @@ PUBLIC_API_URL=https://api.example.com
 ### Updating Dependencies
 
 ```bash
-cd docs/website
+cd website
 pnpm update
 pnpm add astro@latest @astrojs/starlight@latest
 ```
 
 ### Adding a New Section
 
-Add new `.md` or `.mdx` files under `docs/website/src/content/docs/` in the appropriate subdirectory (core, router, brain, etc.). Update `astro.config.mjs` sidebar if needed.
+Add new `.md` or `.mdx` files under `website/src/content/docs/` in the appropriate subdirectory (core, router, brain, etc.). Update `astro.config.mjs` sidebar if needed.
 
 ## Links
 

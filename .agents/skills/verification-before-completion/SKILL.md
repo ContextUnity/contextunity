@@ -12,7 +12,7 @@ These rules govern HOW the agent works — planning, delegation, self-improvemen
 **Rule**: Any task with **3+ steps** MUST begin with a plan before execution.
 
 ### Procedure
-1. **Analyze** the request — identify scope, affected files, services, and risks.
+1. **Analyze** the request — execute the `contextunity-rescan-rule` skill to enforce the Source Authority Stack and verify canonical context. Then identify scope, affected files, services, and risks.
 2. **Write** a plan in `.agent/todo.md` (create if missing):
    ```markdown
    ## Task: <title>

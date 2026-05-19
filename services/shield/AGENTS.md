@@ -180,6 +180,6 @@ contextshield serve
 ```
 
 ## Further Reading
-- [Astro Docs: ContextShield](../../docs/website/src/content/docs/shield/)
+- [Astro Docs: ContextShield](../../website/src/content/docs/shield/)
 - [Shield Policy Skill](../../.agents/skills/enforce-security-model/SKILL.md)
 - [Security Model Skill](../../.agents/skills/enforce-security-model/SKILL.md)

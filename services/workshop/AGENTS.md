@@ -54,6 +54,6 @@ src/contextunity/workshop/
 3. Document in README.md
 
 ## Further Reading
-- [Astro Docs: Workshop Roadmap](../../docs/website/src/content/docs/roadmap/workshop.md)
+- [Astro Docs: Workshop Roadmap](../../website/src/content/docs/roadmap/workshop.md)
 - [Workshop Operations Skill](../../.agents/skills/contextunity-workshop-internals/SKILL.md)
 - [Deploy Operations Skill](../../.agents/skills/manage-deployments/SKILL.md)

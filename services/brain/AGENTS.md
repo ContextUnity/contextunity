@@ -121,5 +121,5 @@ All config accessed via `contextunity.brain.core.get_core_config()`. No `os.gete
 - Always require and enforce `unit.payload.tenant_id` for tenant-scoped RPCs
 
 ## Further Reading
-- [Astro Docs: ContextBrain](../../docs/website/src/content/docs/brain/)
+- [Astro Docs: ContextBrain](../../website/src/content/docs/brain/)
 - [Brain Operations Skill](../../.agents/skills/contextunity-brain-internals/SKILL.md)

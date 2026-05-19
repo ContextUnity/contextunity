@@ -118,7 +118,7 @@ ContextUnity strictly enforces the **Two-File Doctrine** for module-level docume
 1. **`README.md`**: Human-readable overview, quick-start, and architecture.
 2. **`AGENTS.md`**: AI-readable instructions, strict boundaries, and execution paths.
 
-All extended architectural and technical documentation is maintained in the canonical Astro site (`docs/website/`).
+All extended architectural and technical documentation is maintained in the canonical Astro site (`website/`).
 
 ## Agent Governance & Control
 
@@ -1801,7 +1801,7 @@ Calling a method without the matching capability → `PermissionError`.
 - `reset_plugins()` — clear registry (for testing)
 - `scan(path)` — discover all plugins in a directory (via `core/registry.py`)
 
-Full documentation: [Plugin System docs](../../docs/website/src/content/docs/router/yaml-plugins.md)
+Full documentation: [Plugin System docs](../../website/src/content/docs/router/yaml-plugins.md)
 
 ## Security & Privacy Integration
 
@@ -2899,7 +2899,7 @@ LLM prompts are signed at bootstrap and verified at runtime. Content-addressable
 ## References
 
 - `plans/security_asymmetric_isolation.plan.md` — implementation plan
-- `docs/website/src/content/docs/core/security.md` — Security Integration (website source)
+- `website/src/content/docs/core/security.md` — Security Integration (website source)
 - `AGENTS.md` — Security section
 
 ---
@@ -3419,7 +3419,7 @@ If you **moved** a file, or if you **created a completely new file** (like a new
 Use the MemPalace MCP tool `mempalace_add_drawer` to insert the raw verbatim text of the new document immediately after creating or moving it. After boundary-changing work, also append `.agent/lessons.md` or call `mempalace_diary_write` so memos stay aligned with the palace.
 
 ## When to Use This Skill
-- You completely rewrote and moved an `X-fulldoc.md` into `docs/website/`.
+- You completely rewrote and moved an `X-fulldoc.md` into `website/`.
 - You refactored a Python module and moved it to a different package.
 - You merged or deleted completed plans inside `docs/plans/`.
 
@@ -4443,8 +4443,8 @@ Router (LLM node) → BiDi stream → Commerce federated tool → returns data �
 3. Add test coverage for brand iteration + delegation behavior.
 
 ## Further Reading
-- [Astro Docs: ContextCommerce](../../docs/website/src/content/docs/extensions/commerce/index.mdx)
-- [Graph Compiler & Templates](../../docs/website/src/content/docs/router/graph-compiler.md)
+- [Astro Docs: ContextCommerce](../../website/src/content/docs/extensions/commerce/index.mdx)
+- [Graph Compiler & Templates](../../website/src/content/docs/router/graph-compiler.md)
 - [Commerce Internals Skill](../../.agents/skills/contextunity-commerce-internals/SKILL.md)
 - [Commerce Image Pipeline Skill](../../.agents/skills/commerce-image-pipeline/SKILL.md)
 - [Commerce Gardener Graph Skill](../../.agents/skills/commerce-gardener-graph/SKILL.md)
@@ -4520,7 +4520,7 @@ src/contextunity/spatial/
 - **Infrastructure ONLY**: No business logic in this service.
 
 ## Further Reading
-- [Astro Docs: Spatial Roadmap](../../docs/website/src/content/docs/roadmap/spatial.md)
+- [Astro Docs: Spatial Roadmap](../../website/src/content/docs/roadmap/spatial.md)
 - [Spatial Operations Skill](../../.agents/skills/contextunity-spatial-internals/SKILL.md)
 
 
@@ -4848,7 +4848,7 @@ Auto-detected during bootstrap — no configuration toggles:
 3. Document in `mise` task runner
 
 ## Further Reading
-- [Astro Docs: ContextCore](../../docs/website/src/content/docs/core/)
+- [Astro Docs: ContextCore](../../website/src/content/docs/core/)
 - [Core Skill](../../.agents/skills/contextunity-core-architecture/SKILL.md)
 - [Namespace Vigilance Skill](../../.agents/skills/namespace-vigilance/SKILL.md)
 - [Service Contracts Skill](../../.agents/skills/contextunity-core-architecture/SKILL.md)
@@ -4981,7 +4981,7 @@ All config accessed via `contextunity.brain.core.get_core_config()`. No `os.gete
 - Always require and enforce `unit.payload.tenant_id` for tenant-scoped RPCs
 
 ## Further Reading
-- [Astro Docs: ContextBrain](../../docs/website/src/content/docs/brain/)
+- [Astro Docs: ContextBrain](../../website/src/content/docs/brain/)
 - [Brain Operations Skill](../../.agents/skills/contextunity-brain-internals/SKILL.md)
 
 
@@ -5490,9 +5490,9 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 - Platform tool executors follow `(state: dict[str, Any], config: ConfigModel) -> dict[str, Any]`
 
 ## Further Reading
-- [Astro Docs: ContextRouter](../../docs/website/src/content/docs/router/)
-- [Graph Compiler & Templates](../../docs/website/src/content/docs/router/graph-compiler.md)
-- [Plugin System & PluginContext API](../../docs/website/src/content/docs/router/yaml-plugins.md)
+- [Astro Docs: ContextRouter](../../website/src/content/docs/router/)
+- [Graph Compiler & Templates](../../website/src/content/docs/router/graph-compiler.md)
+- [Plugin System & PluginContext API](../../website/src/content/docs/router/yaml-plugins.md)
 - [Router Operations Skill](../../.agents/skills/contextunity-router-internals/SKILL.md)
 
 
@@ -5682,7 +5682,7 @@ contextshield serve
 ```
 
 ## Further Reading
-- [Astro Docs: ContextShield](../../docs/website/src/content/docs/shield/)
+- [Astro Docs: ContextShield](../../website/src/content/docs/shield/)
 - [Shield Policy Skill](../../.agents/skills/enforce-security-model/SKILL.md)
 - [Security Model Skill](../../.agents/skills/enforce-security-model/SKILL.md)
 
@@ -5844,7 +5844,7 @@ uv run python manage.py seed_agents
 ```
 
 ## Further Reading
-- [Astro Docs: ContextView](../../docs/website/src/content/docs/view.mdx)
+- [Astro Docs: ContextView](../../website/src/content/docs/view.mdx)
 - [View Operations Skill](../../.agents/skills/contextunity-view-internals/SKILL.md)
 - [View Template Debug Skill](../../.agents/skills/django-template-debug/SKILL.md)
 
@@ -5978,7 +5978,7 @@ async def test_my_workflow():
 ```
 
 ## Further Reading
-- [Astro Docs: ContextWorker](../../docs/website/src/content/docs/worker/)
+- [Astro Docs: ContextWorker](../../website/src/content/docs/worker/)
 - [Worker Operations Skill](../../.agents/skills/contextunity-worker-internals/SKILL.md)
 
 
@@ -6042,6 +6042,6 @@ src/contextunity/workshop/
 3. Document in README.md
 
 ## Further Reading
-- [Astro Docs: Workshop Roadmap](../../docs/website/src/content/docs/roadmap/workshop.md)
+- [Astro Docs: Workshop Roadmap](../../website/src/content/docs/roadmap/workshop.md)
 - [Workshop Operations Skill](../../.agents/skills/contextunity-workshop-internals/SKILL.md)
 - [Deploy Operations Skill](../../.agents/skills/manage-deployments/SKILL.md)

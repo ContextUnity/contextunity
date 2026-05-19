@@ -177,7 +177,7 @@ LLM prompts are signed at bootstrap and verified at runtime. Content-addressable
 ## References
 
 - `plans/security_asymmetric_isolation.plan.md` — implementation plan
-- `docs/website/src/content/docs/core/security.md` — Security Integration (website source)
+- `website/src/content/docs/core/security.md` — Security Integration (website source)
 - `AGENTS.md` — Security section
 
 ---

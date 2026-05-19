@@ -167,7 +167,7 @@ Auto-detected during bootstrap — no configuration toggles:
 3. Document in `mise` task runner
 
 ## Further Reading
-- [Astro Docs: ContextCore](../../docs/website/src/content/docs/core/)
+- [Astro Docs: ContextCore](../../website/src/content/docs/core/)
 - [Core Skill](../../.agents/skills/contextunity-core-architecture/SKILL.md)
 - [Namespace Vigilance Skill](../../.agents/skills/namespace-vigilance/SKILL.md)
 - [Service Contracts Skill](../../.agents/skills/contextunity-core-architecture/SKILL.md)

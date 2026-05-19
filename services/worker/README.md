@@ -81,7 +81,7 @@ src/contextunity/worker/
 
 ## Further Reading
 
-- **Full Documentation**: [ContextWorker on Astro Site](../../docs/website/src/content/docs/worker/)
+- **Full Documentation**: [ContextWorker on Astro Site](../../website/src/content/docs/worker/)
 - **Agent Boundaries & Golden Paths**: [AGENTS.md](AGENTS.md)
 - **Temporal Documentation**: [docs.temporal.io](https://docs.temporal.io/)
 

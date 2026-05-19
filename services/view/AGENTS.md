@@ -151,6 +151,6 @@ uv run python manage.py seed_agents
 ```
 
 ## Further Reading
-- [Astro Docs: ContextView](../../docs/website/src/content/docs/view.mdx)
+- [Astro Docs: ContextView](../../website/src/content/docs/view.mdx)
 - [View Operations Skill](../../.agents/skills/contextunity-view-internals/SKILL.md)
 - [View Template Debug Skill](../../.agents/skills/django-template-debug/SKILL.md)

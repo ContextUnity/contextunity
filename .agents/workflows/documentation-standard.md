@@ -19,10 +19,10 @@ services/<service>/
   src/              # Code
   tests/            # Tests
 ```
-*Service-level `*-fulldoc.md` and legacy `CONTRIBUTING.md` files are strictly DEPRECATED. Their content must be distributed to the Astro site (`docs/website/`), `README.md`, and `AGENTS.md`.*
+*Service-level `*-fulldoc.md` and legacy `CONTRIBUTING.md` files are strictly DEPRECATED. Their content must be distributed to the Astro site (`website/`), `README.md`, and `AGENTS.md`.*
 
 ### 2. Information Hierarchy & Audience Layering
-- **Global/Human**: `docs/website/src/content/docs/` (Astro site — guides, API reference, architecture)
+- **Global/Human**: `website/src/content/docs/` (Astro site — guides, API reference, architecture)
 - **Service/Human**: `services/<service>/README.md` (quickstart, what/why/how-to-run)
 - **AI Agents**: `services/<service>/AGENTS.md` (local context), `.agent/skills/` (execution playbooks)
 - **Operations**: `docs/plans/` (roadmaps, active tasks)
@@ -54,7 +54,7 @@ services/<service>/
 
 ### 5. Code-to-Docs Roadmap Synchronization
 When checking off a plan from `docs/plans/`:
-- Update `docs/website/src/content/docs/core/roadmap.md`
+- Update `website/src/content/docs/core/roadmap.md`
 - Update the target Astro component page
 - Verify no client names or hallucinated features leaked
 
@@ -78,7 +78,7 @@ Compare the output against existing docs. Document ONLY what exists.
 - **MemPalace Hygiene (MANDATORY)**: If you rename, move, or delete files during normalization, you MUST run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py` to purge the dead paths from the memory bank, and use the `mcp_mempalace_mempalace_add_drawer` tool to index the new files.
 
 **Step 2 — Normalize**:
-- Deep technical content → Astro site pages (`docs/website/src/content/docs/<service>/`)
+- Deep technical content → Astro site pages (`website/src/content/docs/<service>/`)
 - AI constraints and golden paths → `AGENTS.md`
 - Quickstart and config → `README.md`
 - Delete the legacy file

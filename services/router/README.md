@@ -179,7 +179,7 @@ def on_load(ctx):
 | `transformers` | `ctx.register_transformer()` | Processing stages |
 | `graphs` | `ctx.register_graph()` | Project graph state machines |
 
-Plugins are scanned from directories listed in `settings.toml` under `[plugins].paths`. See the [Plugin System docs](../../docs/website/src/content/docs/router/yaml-plugins.md) for the full API reference.
+Plugins are scanned from directories listed in `settings.toml` under `[plugins].paths`. See the [Plugin System docs](../../website/src/content/docs/router/yaml-plugins.md) for the full API reference.
 
 ### Model Resolution
 
@@ -290,9 +290,9 @@ ContextRouter enforces multi-layer security:
 
 ## Further Reading
 
-- **Full Documentation**: [ContextRouter on Astro Site](../../docs/website/src/content/docs/router/)
-- **Graph Compiler Deep Dive**: [Graph Compiler & Templates](../../docs/website/src/content/docs/router/graph-compiler.md)
-- **Plugin System**: [Plugin System & PluginContext API](../../docs/website/src/content/docs/router/yaml-plugins.md)
+- **Full Documentation**: [ContextRouter on Astro Site](../../website/src/content/docs/router/)
+- **Graph Compiler Deep Dive**: [Graph Compiler & Templates](../../website/src/content/docs/router/graph-compiler.md)
+- **Plugin System**: [Plugin System & PluginContext API](../../website/src/content/docs/router/yaml-plugins.md)
 - **Agent Boundaries & Golden Paths**: [AGENTS.md](AGENTS.md)
 
 ## License

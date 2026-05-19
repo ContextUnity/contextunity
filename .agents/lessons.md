@@ -167,7 +167,7 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 ### [PROCESS] Doc drift after code refactoring
 - **Date**: 2026-04-17
 - **Context**: After platform_tools modularization (22 files) and commerce dir deletion, 6 doc files still referenced `router.py`, `router_sql.py`, `services.py`, `cortex/graphs/commerce/`, `cu/router/`, and old manifest formats.
-- **Rule**: After any major refactoring, run `grep -rn` for old paths/filenames across `docs/website/`, `README.md`, and `AGENTS.md` before declaring done. Never trust existing docs — verify against `find`/`ls` first.
+- **Rule**: After any major refactoring, run `grep -rn` for old paths/filenames across `website/`, `README.md`, and `AGENTS.md` before declaring done. Never trust existing docs — verify against `find`/`ls` first.
 - **Affected**: All `AGENTS.md`, `README.md`, and Astro site pages
 
 ### [SECURITY] grpc.aio context.abort() does NOT stop execution

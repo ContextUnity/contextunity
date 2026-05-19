@@ -31,7 +31,7 @@ ContextUnity strictly enforces the **Two-File Doctrine** for module-level docume
 1. **`README.md`**: Human-readable overview, quick-start, and architecture.
 2. **`AGENTS.md`**: AI-readable instructions, strict boundaries, and execution paths.
 
-All extended architectural and technical documentation is maintained in the canonical Astro site (`docs/website/`).
+All extended architectural and technical documentation is maintained in the canonical Astro site (`website/`).
 
 ## Agent Governance & Control
 

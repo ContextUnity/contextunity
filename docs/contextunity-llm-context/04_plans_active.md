@@ -4575,7 +4575,7 @@ The goal is not to blindly fix every scanner line. The goal is to create a curat
   - `**/*.min.js`
   - `extensions/commerce/src/contextunity/commerce/pim/static/pim/js/vendor/**`
 - Generated Astro/types output:
-  - `docs/website/.astro/**`
+  - `website/.astro/**`
 - Migrations unless the finding is exploitable at runtime.
 - Broad rewrites of Commerce/RAG product features unrelated to the flagged issue families.
 
@@ -4593,7 +4593,7 @@ The goal is not to blindly fix every scanner line. The goal is to create a curat
 ### Phase 0 — Scope & Baseline the Scanner Output
 
 - [ ] Export a filtered pi-lens report that excludes vendor/generated paths. This prevents chasing minified code and makes the remaining finding count meaningful.
-  - Suggested exclude set: `**/vendor/**`, `**/*.min.js`, `docs/website/.astro/**`, `**/migrations/**`, `node_modules/**`.
+  - Suggested exclude set: `**/vendor/**`, `**/*.min.js`, `website/.astro/**`, `**/migrations/**`, `node_modules/**`.
 - [ ] Create a triage spreadsheet/table in this plan or a sibling appendix with columns: `finding`, `file`, `line`, `true_positive`, `risk`, `fix_strategy`, `test_required`.
 - [ ] Run targeted grep/AST checks for each issue family to confirm exact current locations before editing:
   ```bash
@@ -10441,7 +10441,7 @@ packages/core/tests/
 ### Phase F — Documentation & closure
 
 - [ ] **F1**: Update `services/router/AGENTS.md` (telemetry section) and cross-link from `docs/plans/router/high_drop_langchain.md` to this plan.
-- [ ] **F2**: Astro / canonical docs: add a short architecture note under `docs/website/` if there is an existing Router observability page (follow site conventions).
+- [ ] **F2**: Astro / canonical docs: add a short architecture note under `website/` if there is an existing Router observability page (follow site conventions).
 - [ ] **F3**: On completion, move this file to `docs/plans/router/done/` per repo planning rules and run MemPalace sync.
 
 ## 5. User review required
@@ -11069,7 +11069,7 @@ graph TD
 | **5d** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 5d | RLM platform tool (`router_rlm_process`) + `rlm_bulk_matcher.yaml` | ✅ |
 | **5e** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 5e | Platform tools restructuring — self-contained files, domain separation | ✅ |
 | **6** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 6 | Unified `retrieval_augmented` template (RAG + SQL aliases) | ✅ |
-| **7** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 7 | Documentation (AGENTS.md, README.md, docs/website) | ✅ |
+| **7** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 7 | Documentation (AGENTS.md, README.md, website) | ✅ |
 | **8** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graph` map, per-graph federated tools, v1alpha6) | ✅ |
 | **EXT** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news/done/high_manifest_integration.md) | Domain extensions → manifest-driven | ⭕ |
 | **9** | [Autonomous Generation](./high_autonomous_graph_generation.md) | Meta-planner, task DAG, swarm | Planned |
@@ -11389,7 +11389,7 @@ Each graph is independently compiled, secured, and registered. The `default_grap
 - [ ] Update `services/workshop/src/contextunity/workshop/mcp/tools/devtools.py` — remove `contextunity.spatial` (already done), remove `contextunity.zero`
 - [x] Archive zero plans: moved to `docs/plans/router/done/` (completed plans) and `docs/plans/router/` (egress proxy)
 - [x] Delete `docs/plans/zero/` directory
-- [ ] Update website sidebar: `docs/website/astro.config.mjs`
+- [ ] Update website sidebar: `website/astro.config.mjs`
 - [ ] Update `.agents/lessons.md` — add entry about zero absorption
 - [ ] Update `high_zero_trust_egress_proxy.md` — rewrite for Router-internal architecture (no gRPC to zero)
 - [ ] Run `python3 .agents/skills/mempalace-files-changed/scripts/mempalace_sync.py`
@@ -13432,8 +13432,8 @@ Integrate Google's Magika (an AI-powered file content type detection tool) into 
 - [ ] **Phase 4: Documentation (Documentation Standard)**
   - Update `services/shield/README.md` to mention the Magika-powered on-premise file scanning.
   - Update `services/shield/AGENTS.md` with rules for extending or modifying the scanner.
-  - Document the feature in the Astro site (`docs/website/src/content/docs/shield/`).
-  - Update roadmap in `docs/website/src/content/docs/core/roadmap.md`.
+  - Document the feature in the Astro site (`website/src/content/docs/shield/`).
+  - Update roadmap in `website/src/content/docs/core/roadmap.md`.
 
 ## 4. User Review Required
 > [!IMPORTANT]

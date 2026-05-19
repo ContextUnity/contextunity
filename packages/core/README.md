@@ -127,7 +127,7 @@ Security is always enforced — no toggle needed. Backend auto-detected at boots
 
 ## Further Reading
 
-- **Full Documentation**: [ContextCore on Astro Site](../../docs/website/src/content/docs/core/)
+- **Full Documentation**: [ContextCore on Astro Site](../../website/src/content/docs/core/)
 - **Agent Boundaries & Golden Paths**: [AGENTS.md](AGENTS.md)
 
 ## License

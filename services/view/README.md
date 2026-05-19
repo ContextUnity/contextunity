@@ -68,7 +68,7 @@ export LANGFUSE_PROJECT_ID="my-project"
 
 ## Further Reading
 
-- **Full Documentation**: [ContextView on Astro Site](../../docs/website/src/content/docs/view.mdx)
+- **Full Documentation**: [ContextView on Astro Site](../../website/src/content/docs/view.mdx)
 - **Agent Boundaries & Golden Paths**: [AGENTS.md](AGENTS.md)
 
 ## License

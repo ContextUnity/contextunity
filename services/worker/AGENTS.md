@@ -123,5 +123,5 @@ async def test_my_workflow():
 ```
 
 ## Further Reading
-- [Astro Docs: ContextWorker](../../docs/website/src/content/docs/worker/)
+- [Astro Docs: ContextWorker](../../website/src/content/docs/worker/)
 - [Worker Operations Skill](../../.agents/skills/contextunity-worker-internals/SKILL.md)

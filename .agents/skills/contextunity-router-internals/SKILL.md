@@ -198,7 +198,7 @@ Calling a method without the matching capability → `PermissionError`.
 - `reset_plugins()` — clear registry (for testing)
 - `scan(path)` — discover all plugins in a directory (via `core/registry.py`)
 
-Full documentation: [Plugin System docs](../../docs/website/src/content/docs/router/yaml-plugins.md)
+Full documentation: [Plugin System docs](../../website/src/content/docs/router/yaml-plugins.md)
 
 ## Security & Privacy Integration
 

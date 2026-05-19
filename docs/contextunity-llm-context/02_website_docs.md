@@ -1,7 +1,7 @@
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/architecture.md
+# FILE: website/src/content/docs/architecture.md
 # ==========================================================================
 
 ---
@@ -51,7 +51,7 @@ All inter-service communication uses the **ContextUnit** protocol. Every RPC cal
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/brain/configuration.md
+# FILE: website/src/content/docs/brain/configuration.md
 # ==========================================================================
 
 ---
@@ -114,7 +114,7 @@ The `brain_app` role has Row-Level Security enforced. Wildcard `'*'` tenant is a
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/brain/knowledge.md
+# FILE: website/src/content/docs/brain/knowledge.md
 # ==========================================================================
 
 ---
@@ -213,7 +213,7 @@ The `tenant_connection()` context manager:
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/brain/memory.md
+# FILE: website/src/content/docs/brain/memory.md
 # ==========================================================================
 
 ---
@@ -279,7 +279,7 @@ Entity facts persist across sessions and are automatically injected into agent c
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/brain/nlp.md
+# FILE: website/src/content/docs/brain/nlp.md
 # ==========================================================================
 
 ---
@@ -389,7 +389,7 @@ print(cache.stats)  # {'hits': 45, 'misses': 5, 'hit_rate': '90%'}
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/brain/rag.md
+# FILE: website/src/content/docs/brain/rag.md
 # ==========================================================================
 
 ---
@@ -467,7 +467,7 @@ for item_pb in stub.GetNewsItems(unit.to_protobuf(contextunit_pb2)):
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/brain/security.md
+# FILE: website/src/content/docs/brain/security.md
 # ==========================================================================
 
 ---
@@ -565,7 +565,7 @@ async def Search(self, request, context):
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/brain/taxonomy.md
+# FILE: website/src/content/docs/brain/taxonomy.md
 # ==========================================================================
 
 ---
@@ -660,7 +660,7 @@ Only relations with labels in `runtime_fact_labels` are returned as graph facts 
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/concepts/contexttoken.md
+# FILE: website/src/content/docs/concepts/contexttoken.md
 # ==========================================================================
 
 ---
@@ -816,7 +816,7 @@ There is no way to disable security. `set_signing_backend()` is called once at b
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/concepts/contextunit.md
+# FILE: website/src/content/docs/concepts/contextunit.md
 # ==========================================================================
 
 ---
@@ -930,7 +930,7 @@ As of February 2026, all services enforce **100% ContextUnit conformance**. The 
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/concepts/glossary.md
+# FILE: website/src/content/docs/concepts/glossary.md
 # ==========================================================================
 
 ---
@@ -1006,7 +1006,7 @@ The central observability and admin dashboard. It provides a visual interface fo
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/concepts/grpc.md
+# FILE: website/src/content/docs/concepts/grpc.md
 # ==========================================================================
 
 ---
@@ -1222,7 +1222,7 @@ Every service has a `ServicePermissionInterceptor` that extracts, decrypts, and 
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/core/brain-client.md
+# FILE: website/src/content/docs/core/brain-client.md
 # ==========================================================================
 
 ---
@@ -1354,7 +1354,7 @@ In local mode, calls go directly to the storage layer without network overhead.
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/core/configuration.md
+# FILE: website/src/content/docs/core/configuration.md
 # ==========================================================================
 
 ---
@@ -1544,7 +1544,7 @@ The following secrets are automatically handled via `_read_credential()`:
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/core/discovery.md
+# FILE: website/src/content/docs/core/discovery.md
 # ==========================================================================
 
 ---
@@ -1672,7 +1672,7 @@ In production deployments, you MUST install the `redis` package and define `REDI
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/core/grpc-contracts.md
+# FILE: website/src/content/docs/core/grpc-contracts.md
 # ==========================================================================
 
 ---
@@ -1784,7 +1784,7 @@ response = await stub.Upsert(unit.to_protobuf(contextunit_pb2))
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/core/permissions.md
+# FILE: website/src/content/docs/core/permissions.md
 # ==========================================================================
 
 ---
@@ -1924,7 +1924,7 @@ from contextunity.core import PROJECT_PROFILES
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/core/sdk.md
+# FILE: website/src/content/docs/core/sdk.md
 # ==========================================================================
 
 ---
@@ -2069,7 +2069,7 @@ from contextunity.core.exceptions import (
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/core/security.md
+# FILE: website/src/content/docs/core/security.md
 # ==========================================================================
 
 ---
@@ -2222,7 +2222,7 @@ channel = create_channel_sync("brain.local:50051")
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/core/security-scope.md
+# FILE: website/src/content/docs/core/security-scope.md
 # ==========================================================================
 
 ---
@@ -2376,7 +2376,7 @@ The application itself connects using the `brain_app` PostgreSQL role. This role
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/infra/deployment.md
+# FILE: website/src/content/docs/infra/deployment.md
 # ==========================================================================
 
 ---
@@ -2436,7 +2436,7 @@ WORKER_CONCURRENCY=4
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/infra/services.md
+# FILE: website/src/content/docs/infra/services.md
 # ==========================================================================
 
 ---
@@ -2543,7 +2543,7 @@ Integrates directly with HashiCorp Vault. Shield queries Vault over mTLS.
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/infra/systemd.md
+# FILE: website/src/content/docs/infra/systemd.md
 # ==========================================================================
 
 ---
@@ -2653,7 +2653,7 @@ Combined with `systemd-creds`, this ensures secrets are:
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/projects/index.md
+# FILE: website/src/content/docs/projects/index.md
 # ==========================================================================
 
 ---
@@ -2902,7 +2902,7 @@ cu-projects/<name>/
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/quickstart.md
+# FILE: website/src/content/docs/quickstart.md
 # ==========================================================================
 
 ---
@@ -3056,7 +3056,7 @@ To call Router from Python after it is running, configure **`CU_ROUTER_GRPC_URL`
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/roadmap/spatial.md
+# FILE: website/src/content/docs/roadmap/spatial.md
 # ==========================================================================
 
 ---
@@ -3095,7 +3095,7 @@ ContextSpatial will extend the ContextUnity ecosystem into the **physical world*
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/roadmap/workshop.md
+# FILE: website/src/content/docs/roadmap/workshop.md
 # ==========================================================================
 
 ---
@@ -3132,7 +3132,7 @@ Model Context Protocol server for technical documentation ingestion into Context
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/router/agents.md
+# FILE: website/src/content/docs/router/agents.md
 # ==========================================================================
 
 ---
@@ -3268,7 +3268,7 @@ Plugins are self-contained directories with a `plugin.yaml` manifest and a Pytho
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/router/bidi-execution.md
+# FILE: website/src/content/docs/router/bidi-execution.md
 # ==========================================================================
 
 ---
@@ -3334,7 +3334,7 @@ ContextUnity SDK manages singleton sharing (when `stateful=True`), transparent c
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/router/configuration.md
+# FILE: website/src/content/docs/router/configuration.md
 # ==========================================================================
 
 ---
@@ -3410,7 +3410,7 @@ ROUTER_PORT=50099 uv run python -m contextunity.router
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/router/cortex.md
+# FILE: website/src/content/docs/router/cortex.md
 # ==========================================================================
 
 ---
@@ -3560,7 +3560,7 @@ PIPELINE generate.out | assistant_chars=450 web_sources=0
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/router/dispatcher.md
+# FILE: website/src/content/docs/router/dispatcher.md
 # ==========================================================================
 
 ---
@@ -3636,7 +3636,7 @@ if scan_result.blocked:
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/router/examples.md
+# FILE: website/src/content/docs/router/examples.md
 # ==========================================================================
 
 ---
@@ -3780,7 +3780,7 @@ router:
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/router/graph-compiler.md
+# FILE: website/src/content/docs/router/graph-compiler.md
 # ==========================================================================
 
 ---
@@ -4417,7 +4417,7 @@ cortex/templates/
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/router/models.md
+# FILE: website/src/content/docs/router/models.md
 # ==========================================================================
 
 ---
@@ -4657,7 +4657,7 @@ Router **never stores** secrets in memory. Every key fetch is a direct Shield gR
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/router/security.md
+# FILE: website/src/content/docs/router/security.md
 # ==========================================================================
 
 ---
@@ -4754,7 +4754,7 @@ RAG graphs check `has_graph_access(token.permissions, "rag")` before invocation.
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/router/tools.md
+# FILE: website/src/content/docs/router/tools.md
 # ==========================================================================
 
 ---
@@ -4874,7 +4874,7 @@ The `@federated_tool` decorator registers the handler in the project `ToolRegist
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/router/yaml-plugins.md
+# FILE: website/src/content/docs/router/yaml-plugins.md
 # ==========================================================================
 
 ---
@@ -5159,7 +5159,7 @@ def test_my_plugin():
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/worker/agents.md
+# FILE: website/src/content/docs/worker/agents.md
 # ==========================================================================
 
 ---
@@ -5230,7 +5230,7 @@ Sub-agent execution (SubAgentExecutor, IsolationManager) lives in **contextunity
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/worker/configuration.md
+# FILE: website/src/content/docs/worker/configuration.md
 # ==========================================================================
 
 ---
@@ -5280,7 +5280,7 @@ temporal server start-dev
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/worker/schedules.md
+# FILE: website/src/content/docs/worker/schedules.md
 # ==========================================================================
 
 ---
@@ -5327,7 +5327,7 @@ await manager.delete_schedule("harvest-daily")
 
 
 # ==========================================================================
-# FILE: docs/website/src/content/docs/worker/workflows.md
+# FILE: website/src/content/docs/worker/workflows.md
 # ==========================================================================
 
 ---

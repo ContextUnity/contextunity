@@ -88,8 +88,12 @@ source_path: ...        # original source if migrated (optional)
 
 ## 3. Execution Steps (Embedded ToDo)
 Checklist with precise commands and code snippets. Use `[ ]` unchecked.
-- [ ] **Phase 1: ...** (reasoning)
-- [ ] **Phase 2: ...** (reasoning)
+**MANDATORY**: Every feature execution MUST follow the **ACDD Loop** (Agentic Contract-Driven Development). Include these steps for each feature:
+- [ ] **Golden Scenario**: Define observable success (test or acceptance scenario).
+- [ ] **Contract**: Document goal, inputs, outputs, invariants, and permissions.
+- [ ] **Interface**: Define CLI command, API endpoint, or UI action.
+- [ ] **Agent Skill**: Create/update a `.agents/skills/` doc for how agents should use this feature.
+- [ ] **Development**: Write code (TDD) until the golden scenario passes.
 
 ## 4. Related Tasks
 Link Linear tasks or planner task docs:
@@ -106,6 +110,7 @@ Link Linear tasks or planner task docs:
 
 Show the plan path and summary. **Stop and ask for approval.**
 Do not write implementation code until the plan is approved.
+> **MANDATORY:** Before creating any plan, you MUST execute the `contextunity-rescan-rule` skill to verify your context against the canonical architecture.
 
 ## 6. Execute
 

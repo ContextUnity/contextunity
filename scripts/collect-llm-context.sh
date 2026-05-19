@@ -36,11 +36,11 @@ compile_files() {
 }
 
 # 1. Documentation
-mapfile -t docs_files < <(find docs -path docs/website -prune -o -path docs/contextunity-llm-context -prune -o -path docs/plans -prune -o -name '*.md' -type f -print | sort || true)
+mapfile -t docs_files < <(find docs -path docs/contextunity-llm-context -prune -o -path docs/plans -prune -o -name '*.md' -type f -print | sort || true)
 compile_files "01_docs.md" "${docs_files[@]}"
 
 # 2. Website Docs
-mapfile -t website_docs < <(find docs/website/src/content/docs -name '*.md' -type f 2>/dev/null | sort || true)
+mapfile -t website_docs < <(find website/src/content/docs -name '*.md' -type f 2>/dev/null | sort || true)
 compile_files "02_website_docs.md" "${website_docs[@]}"
 
 # 3. Rules, Skills, README, AGENTS
