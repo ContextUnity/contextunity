@@ -1,4 +1,4 @@
-"""Fallback strategies for models."""
+"""Fallback strategies -- automatic provider failover on rate-limit, timeout, or model unavailability."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ except NameError:
     T = TypeVar("T")
 
     async def anext_fn(iterator: _AI[T], default: T | None = None) -> T | None:
-        """Polyfill for anext on older Python versions."""
+        """Polyfill for anext on older python versions."""
         try:
             return await iterator.__anext__()
         except StopAsyncIteration:
@@ -61,6 +61,7 @@ class FallbackModel(BaseLLM):
         budget_usd: float | None = None,
         **kwargs: object,
     ) -> None:
+        """Store candidate keys, selection strategy, and optional per-node cost budget."""
         self._registry = registry
         self._candidate_keys = candidate_keys
         self._strategy = strategy
@@ -139,7 +140,7 @@ class FallbackModel(BaseLLM):
         retry_policy: RetryPolicy | None = None,
         **kwargs: object,
     ) -> ModelResponse:
-        """Delegate to inner models without emitting wrapper-level brain events."""
+        """Bypass wrapper-level brain events — delegates directly to ``_generate``."""
         _ = retry_policy, kwargs
         return await self._generate(request)
 
@@ -147,7 +148,7 @@ class FallbackModel(BaseLLM):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-        """Apply usage enrichment, then inner fallback stream (token via context var)."""
+        """Yield stream events via ``super().stream()`` which enriches usage cost."""
         async for event in super().stream(request):
             yield event
 
@@ -155,6 +156,7 @@ class FallbackModel(BaseLLM):
         self,
         request: ModelRequest,
     ) -> ModelResponse:
+        """Route to sequential or parallel strategy depending on ``_strategy``."""
         required = request.required_modalities()
         candidates = self._filter_candidates(required)
 
@@ -168,7 +170,12 @@ class FallbackModel(BaseLLM):
         candidates: list[tuple[str, BaseLLM]],
         request: ModelRequest,
     ) -> ModelResponse:
-        """Sequential fallback: try models in order until success."""
+        """Try each candidate in order; skip on rate-limit/timeout/quota exhaustion.
+
+        Raises:
+            ModelBudgetExceededError: If cumulative cost exceeds ``_budget_usd``.
+            ModelExhaustedError: If every candidate fails.
+        """
         last_error = None
         cumulative_cost: float = 0.0
 
@@ -228,9 +235,14 @@ class FallbackModel(BaseLLM):
         candidates: list[tuple[str, BaseLLM]],
         request: ModelRequest,
     ) -> ModelResponse:
-        """Parallel fallback: try all models concurrently, return first success."""
+        """Fire all candidates concurrently and return the first successful response.
+
+        Raises:
+            ModelExhaustedError: If every candidate fails.
+        """
 
         async def try_model(key: str, model: BaseLLM) -> ModelResponse:
+            """Attempt generation on a single candidate; exceptions propagate to ``gather``."""
             try:
                 return await model.generate(request)
             except Exception:
@@ -258,6 +270,7 @@ class FallbackModel(BaseLLM):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
+        """Sequential-only stream fallback: try models in order, commit to the first that yields."""
         required = request.required_modalities()
         candidates = self._filter_candidates(required)
 
@@ -317,12 +330,7 @@ class FallbackModel(BaseLLM):
         return first_model.get_token_count(text)
 
     def bind_tools(self, tools, **kwargs):
-        """Bind tools to all candidate LangChain models with fallback chain.
-
-        Finds the underlying LangChain model from each candidate,
-        calls bind_tools on each, then chains them with with_fallbacks()
-        so ainvoke retries with the next model on failure.
-        """
+        """Bind tools to all candidate langchain models with fallback chain."""
         bound_models = []
         for key, model in self._get_candidates():
             lc_model = getattr(model, "_langchain_model", None) or getattr(model, "_model", None)

@@ -1,4 +1,4 @@
-"""Transformer base utilities."""
+"""Transformer base utilities -- shared helpers and abstract contracts for data transformation steps."""
 
 from __future__ import annotations
 
@@ -15,13 +15,14 @@ class Transformer(BaseTransformer):
     name: str = "transformer"
 
     def _with_provenance(self, unit: ContextUnit, step: str) -> ContextUnit:
-        # Single source-of-truth: append to provenance list.
+        """Append *step* to *unit.provenance* and return the unit for chaining."""
         if step.strip():
             unit.provenance.append(step.strip())
         return unit
 
     @abstractmethod
-    async def transform(self, unit: ContextUnit) -> ContextUnit: ...
+    async def transform(self, unit: ContextUnit) -> ContextUnit:
+        """Apply this transformer’s logic to *unit* and return the mutated result."""
 
 
 __all__ = ["Transformer"]

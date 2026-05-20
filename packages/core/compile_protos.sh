@@ -21,7 +21,7 @@ find $OUT_DIR -maxdepth 1 -name "*_pb2.py" -o -name "*_pb2_grpc.py" -o -name "*.
 done
 
 echo "Protos compiled to $OUT_DIR"
-echo "Stubs: brain, commerce, contextunit, router, worker, shield, zero, admin"
+echo "Stubs: brain, contextunit, router, worker, shield, admin"
 
 echo "Formatting generated python files to comply with linters..."
 uv run ruff check --fix "$OUT_DIR"/*_pb2*.py*

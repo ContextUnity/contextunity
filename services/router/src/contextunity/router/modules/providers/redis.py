@@ -1,3 +1,5 @@
+"""Redis provider — shared async Redis pool for rate limiting, checkpointing, and revocation."""
+
 from typing import Any, Optional
 
 import redis.asyncio as redis
@@ -23,6 +25,7 @@ class RedisProvider:
         *,
         url: str | None = None,
     ):
+        """Store connection parameters; lazily connect on first operation."""
         self._url = url
         self.host = host if url is None else ""
         self.port = port if url is None else 0
@@ -32,10 +35,11 @@ class RedisProvider:
 
     @classmethod
     def from_url(cls, url: str) -> "RedisProvider":
-        """Create a RedisProvider configured to connect via URL."""
+        """Construct from a ``redis://`` URL (password and db encoded in the URL)."""
         return cls(url=url)
 
     async def connect(self):
+        """Establish connection to the Redis server."""
         if not self.host and not self._url:
             return
         if not self._client:
@@ -62,28 +66,47 @@ class RedisProvider:
                 self._client = None
 
     def pipeline(self) -> Any:
+        """Return a Redis pipeline for batching commands.
+
+        Raises:
+            RuntimeError: If the client is not connected.
+        """
         if not self._client:
             raise RuntimeError("Redis client not connected")
         return self._client.pipeline()
 
     async def get(self, key: str) -> Optional[str]:
+        """Fetch a value by key, auto-connecting if needed. Returns ``None`` when unavailable."""
         if not self._client:
             await self.connect()
         return await self._client.get(key) if self._client else None
 
     async def set(self, key: str, value: str, ex: Optional[int] = None):
+        """Set a value for a key in Redis with optional expiration.
+
+        Args:
+            key (str): The database or cache lookup key.
+            value (str): The value to store or update.
+            ex (Optional[int]): The optional expiration time in seconds.
+        """
         if not self._client:
             await self.connect()
         if self._client:
             await self._client.set(key, value, ex=ex)
 
     async def delete(self, key: str):
+        """Delete a key from Redis.
+
+        Args:
+            key (str): The database or cache lookup key.
+        """
         if not self._client:
             await self.connect()
         if self._client:
             await self._client.delete(key)
 
     async def close(self):
+        """Close the Redis client connection pool."""
         if self._client:
             await self._client.close()
             self._client = None

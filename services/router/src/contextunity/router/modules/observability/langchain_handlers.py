@@ -35,7 +35,9 @@ class LangchainCallbackMixin:
         root_spans: list[SpanDict]
         _spans: dict[str, SpanDict]
 
-        def _get_active_parent_list(self, parent_run_id: UUID | None) -> list[SpanDict]: ...
+        def _get_active_parent_list(self, parent_run_id: UUID | None) -> list[SpanDict]:
+            """Resolve the active parent span's children list for nesting."""
+            ...
 
     async def on_chain_start(
         self,
@@ -47,6 +49,7 @@ class LangchainCallbackMixin:
         tags: list[str] | None = None,
         **kwargs: Any,
     ) -> None:
+        """On chain start."""
         # LangGraph nodes pass node names in kwargs["name"], serialized is often None
         name = kwargs.get("name") or (serialized.get("name") if serialized else None) or "chain"
 
@@ -95,6 +98,7 @@ class LangchainCallbackMixin:
         parent_run_id: UUID | None = None,
         **kwargs: Any,
     ) -> None:
+        """On chain end."""
         span = self._spans.get(run_key(run_id))
         if not span or span.get("ignore"):
             return
@@ -131,6 +135,7 @@ class LangchainCallbackMixin:
         parent_run_id: UUID | None = None,
         **kwargs: Any,
     ) -> None:
+        """On tool start."""
         name = serialized.get("name", "tool") if serialized else "tool"
         span = {
             "id": run_id,
@@ -151,6 +156,7 @@ class LangchainCallbackMixin:
     async def on_tool_end(
         self, output: Any, *, run_id: UUID, parent_run_id: UUID | None = None, **kwargs: Any
     ) -> None:
+        """On tool end."""
         span = self._spans.get(run_key(run_id))
         if not span:
             return
@@ -175,6 +181,7 @@ class LangchainCallbackMixin:
         parent_run_id: UUID | None = None,
         **kwargs: Any,
     ) -> None:
+        """On chat model start."""
         name = serialized.get("name", "llm") if serialized else "llm"
 
         # Format full messages (including system) for contextunity.view observability
@@ -224,10 +231,8 @@ class LangchainCallbackMixin:
     ) -> None:
         """Shared logic for LLM completion — token extraction, timing, cost.
 
-        Called by both on_chat_model_end and on_llm_end since LangChain
-        dispatches to different handler methods depending on how the run
-        was started (on_chat_model_start vs on_llm_start) while the
-        response format (LLMResult) is identical.
+        Args:
+            response (Any): The response payload containing results.
         """
         span = self._spans.get(run_key(run_id))
         if not span:
@@ -342,9 +347,11 @@ class LangchainCallbackMixin:
     async def on_chat_model_end(
         self, response: Any, *, run_id: UUID, parent_run_id: UUID | None = None, **kwargs: Any
     ) -> None:
+        """On chat model end."""
         await self._handle_model_end(response, run_id=run_id, parent_run_id=parent_run_id, **kwargs)
 
     async def on_llm_end(
         self, response: Any, *, run_id: UUID, parent_run_id: UUID | None = None, **kwargs: Any
     ) -> None:
+        """On llm end."""
         await self._handle_model_end(response, run_id=run_id, parent_run_id=parent_run_id, **kwargs)

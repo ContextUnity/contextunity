@@ -1,9 +1,7 @@
 """PlatformToolRegistry — typed dispatch for internal service tools.
-
 Maps tool_binding strings to (executor, config_schema, required_scopes).
 Used by make_platform_node() to dispatch compiled graph nodes to real
 Brain/Shield/Zero/Worker gRPC calls.
-
 Security by Construction:
 - Every tool declares required token scopes at registration time
 - Scope check runs BEFORE tool execution — fail-closed
@@ -46,6 +44,7 @@ class PlatformToolRegistry:
     """
 
     def __init__(self) -> None:
+        """Initialise an empty tool registry (populated at import time)."""
         self._tools: dict[str, ToolRegistration] = {}
 
     def register(
@@ -104,11 +103,7 @@ class PlatformToolRegistry:
         )
 
     def get(self, binding: str) -> ToolRegistration:
-        """Get a registered tool by binding name.
-
-        Raises:
-            PlatformServiceError: If binding is not registered.
-        """
+        """Get a registered tool by binding name."""
         if binding not in self._tools:
             raise PlatformServiceError(
                 message=(
@@ -124,14 +119,7 @@ class PlatformToolRegistry:
         return sorted(self._tools.keys())
 
     def validate_config(self, binding: str, config_dict: dict[str, Any]) -> BaseModel:
-        """Validate config against the tool's Pydantic schema.
-
-        Returns:
-            Validated Pydantic model instance.
-
-        Raises:
-            PlatformServiceError: If config validation fails.
-        """
+        """Validate *config_dict* against the Pydantic schema registered for *binding*."""
         registration = self.get(binding)
         try:
             return registration.config_schema(**config_dict)
@@ -142,11 +130,7 @@ class PlatformToolRegistry:
             ) from e
 
     def check_scopes(self, binding: str, token: Any) -> None:
-        """Verify token has required scopes for this tool.
-
-        Raises:
-            SecurityError: If token is missing or lacks required scopes.
-        """
+        """Verify token has required scopes for this tool."""
         registration = self.get(binding)
 
         if token is None:

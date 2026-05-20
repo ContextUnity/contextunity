@@ -14,6 +14,11 @@ class TemporalEngine(BaseTaskEngine):
     """Task engine backed by Temporal.io (Production standard)."""
 
     def __init__(self, temporal_host: str):
+        """Initialize the Temporal.io execution engine.
+
+        Args:
+            temporal_host (str): The temporal host parameter.
+        """
         self.temporal_host = temporal_host
         self._client = None
 
@@ -34,7 +39,18 @@ class TemporalEngine(BaseTaskEngine):
         workflow_args: list[Any],
         **kwargs: Any,
     ) -> dict[str, Any]:
-        """Start a durable workflow in Temporal."""
+        """Start a durable workflow in Temporal.
+
+        Args:
+            unit (ContextUnit): The unit parameter.
+            workflow_type (str): The workflow type parameter.
+            tenant_id (str): The tenant id parameter.
+            task_queue (str): The task queue parameter.
+            workflow_args (list[Any]): The workflow args parameter.
+
+        Returns:
+            dict[str, Any]: A dictionary containing the results.
+        """
         client = await self._get_client()
 
         logger.info(f"Starting workflow '{workflow_type}' on queue '{task_queue}' via Temporal")
@@ -52,7 +68,14 @@ class TemporalEngine(BaseTaskEngine):
         }
 
     async def get_task_status(self, workflow_id: str) -> dict[str, Any]:
-        """Get workflow status from Temporal."""
+        """Get workflow status from Temporal.
+
+        Args:
+            workflow_id (str): The workflow id parameter.
+
+        Returns:
+            dict[str, Any]: A dictionary containing the results.
+        """
         client = await self._get_client()
 
         # Get workflow handle
@@ -91,7 +114,16 @@ class TemporalEngine(BaseTaskEngine):
         return payload
 
     async def register_schedules(self, project_id: str, tenant_id: str, schedules: list[dict[str, Any]]) -> int:
-        """Register schedules in Temporal."""
+        """Register schedules in Temporal.
+
+        Args:
+            project_id (str): The identifier of the project.
+            tenant_id (str): The tenant id parameter.
+            schedules (list[dict[str, Any]]): The schedules parameter.
+
+        Returns:
+            int: The resulting integer value.
+        """
         client = await self._get_client()
         from contextunity.worker.schedules import ScheduleConfig, create_schedule
 

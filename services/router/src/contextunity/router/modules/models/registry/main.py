@@ -1,4 +1,4 @@
-"""Main Model Registry."""
+"""Main Model Registry -- singleton that loads provider config and exposes the unified model resolution API."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ class ModelRegistry:
     """Registry for AI models."""
 
     def __init__(self) -> None:
+        """Create empty LLM and embeddings registries with lazy builtin import maps."""
         # Lazy builtin import maps: keep startup fast and avoid importing optional deps.
         self._llms: Registry[type[BaseLLM]] = Registry(name="llms", builtin_map=BUILTIN_LLMS)
         self._embeddings: Registry[type[BaseEmbeddings]] = Registry(
@@ -27,9 +28,11 @@ class ModelRegistry:
         )
 
     def register_llm(self, provider: str, name: str) -> Callable[[type[BaseLLM]], type[BaseLLM]]:
+        """Decorator: register an LLM class under ``provider/name`` in the LLM registry."""
         key = ModelKey(provider=provider, name=name).as_str()
 
         def decorator(cls: type[BaseLLM]) -> type[BaseLLM]:
+            """Register *cls* under the composed key and return it unchanged."""
             self._llms.register(key, cls)
             return cls
 
@@ -38,15 +41,24 @@ class ModelRegistry:
     def register_embeddings(
         self, provider: str, name: str
     ) -> Callable[[type[BaseEmbeddings]], type[BaseEmbeddings]]:
+        """Decorator: register an embeddings class under ``provider/name`` in the embeddings registry."""
         key = ModelKey(provider=provider, name=name).as_str()
 
         def decorator(cls: type[BaseEmbeddings]) -> type[BaseEmbeddings]:
+            """Register *cls* under the composed key and return it unchanged."""
             self._embeddings.register(key, cls)
             return cls
 
         return decorator
 
     def get_llm(self, key: str | None = None, *, config: RouterConfig | None = None) -> BaseLLM:
+        """Resolve and instantiate an LLM by ``provider/model`` key.
+
+        Falls back to ``config.models.default_llm`` when *key* is ``None``.
+
+        Raises:
+            ValueError: If the key is not in ``provider/name`` format.
+        """
         cfg = config or get_core_config()
         k = key or cfg.models.default_llm
         if "/" not in k:
@@ -62,6 +74,15 @@ class ModelRegistry:
     def create_llm(
         self, key: str, *, config: RouterConfig | None = None, **kwargs: object
     ) -> BaseLLM:
+        """Instantiate an LLM by explicit key, resolving API credentials via Shield or inline secrets.
+
+        If ``tenant_id`` is passed in *kwargs*, the method attempts Shield-based secret
+        lookup first, then falls back to Redis-stored inline keys before constructing
+        the provider.
+
+        Raises:
+            ValueError: If the key is not in ``provider/name`` format.
+        """
         cfg = config or get_core_config()
         k = key
         if "/" not in k:
@@ -145,6 +166,10 @@ class ModelRegistry:
     def get_embeddings(
         self, key: str | None = None, *, config: RouterConfig | None = None
     ) -> BaseEmbeddings:
+        """Resolve and instantiate an embeddings model.
+
+        Falls back to ``config.models.default_embeddings`` when *key* is ``None``.
+        """
         cfg = config or get_core_config()
         k = key or cfg.models.default_embeddings
         cls = self._embeddings.get(k)
@@ -154,7 +179,7 @@ class ModelRegistry:
     def create_embeddings(
         self, key: str, *, config: RouterConfig | None = None, **kwargs: object
     ) -> BaseEmbeddings:
-        """Create embeddings model by explicit key, optionally passing provider kwargs."""
+        """Instantiate an embeddings model by explicit key with optional provider kwargs."""
         cfg = config or get_core_config()
         k = key.strip()
         cls = self._embeddings.get(k)

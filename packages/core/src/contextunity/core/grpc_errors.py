@@ -1,8 +1,8 @@
 """gRPC error handling decorators for ContextUnity services.
 
-Provides ``@grpc_error_handler`` (unary) and ``@grpc_stream_error_handler``
-(streaming) decorators that catch ``ContextUnityError`` and map them to
-appropriate gRPC status codes via the ``ErrorRegistry``.
+Provides `@grpc_error_handler` (unary) and `@grpc_stream_error_handler`
+(streaming) decorators that catch `ContextUnityError` and map them to
+appropriate gRPC status codes via the `ErrorRegistry`.
 """
 
 from __future__ import annotations
@@ -23,30 +23,43 @@ if TYPE_CHECKING:
 logger = get_contextunit_logger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Protocols
-# ---------------------------------------------------------------------------
-
-
 class _GrpcMethod(Protocol):
-    """Protocol for async gRPC service methods (unary)."""
+    """Protocol defining the interface for unary async gRPC service methods."""
 
     __name__: str
 
-    async def __call__(self, __self: object, request: object, context: object) -> object: ...
+    async def __call__(self, __self: object, request: object, context: object) -> object:
+        """Execute the unary gRPC method.
+
+        Args:
+            __self: The gRPC service instance self reference.
+            request: The incoming request protobuf message.
+            context: The gRPC servicer context object.
+
+        Returns:
+            The response protobuf message.
+        """
+        ...
 
 
 class _GrpcStreamMethod(Protocol):
-    """Protocol for async generator gRPC service methods."""
+    """Protocol defining the interface for streaming async gRPC service methods."""
 
     __name__: str
 
-    def __call__(self, __self: object, request: object, context: object) -> "AsyncIterator[object]": ...
+    def __call__(self, __self: object, request: object, context: object) -> AsyncIterator[object]:
+        """Execute the streaming gRPC method.
 
+        Args:
+            __self: The gRPC service instance self reference.
+            request: The incoming request protobuf message.
+            context: The gRPC servicer context object.
 
-# ---------------------------------------------------------------------------
-# Error classification
-# ---------------------------------------------------------------------------
+        Returns:
+            An async iterator yielding response protobuf messages.
+        """
+        ...
+
 
 #: Maps ContextUnityError codes to gRPC status codes.
 #: Kept as a module-level constant; ``grpc`` is imported lazily at first use.
@@ -73,10 +86,13 @@ _ERROR_CODE_MAP: dict[str, str] = {
 
 
 def get_grpc_status_code(error: ContextUnityError) -> grpc.StatusCode:
-    """Map ContextUnityError to gRPC status code.
+    """Map a ContextUnityError to its corresponding gRPC StatusCode.
 
-    Returns grpc.StatusCode value for the given error type.
-    Import grpc locally to avoid hard dependency at module level.
+    Args:
+        error: The ContextUnityError to extract the code from.
+
+    Returns:
+        grpc.StatusCode: The matched gRPC StatusCode instance. Defaults to grpc.StatusCode.INTERNAL.
     """
     import grpc
 
@@ -85,11 +101,15 @@ def get_grpc_status_code(error: ContextUnityError) -> grpc.StatusCode:
 
 
 def _classify_exception(exc: Exception) -> tuple[str, str]:
-    """Classify an exception into a (grpc_status_name, message) tuple.
+    """Classify an exception into a (gRPC status name, message) tuple.
 
-    For ``ContextUnityError``, uses the error code map.
-    For stdlib exceptions, maps to appropriate gRPC codes.
-    Returns string status names to avoid importing grpc at module level.
+    Handles ContextUnityError instances, ValueError, PermissionError, and generic Python exceptions.
+
+    Args:
+        exc: The raised exception instance.
+
+    Returns:
+        tuple[str, str]: A tuple of (gRPC status name string, serialized error message).
     """
     if isinstance(exc, ContextUnityError):
         status = _ERROR_CODE_MAP.get(exc.code, "INTERNAL")
@@ -109,7 +129,18 @@ def _log_and_set_metadata(
     status_code: object,
     error_message: str,
 ) -> None:
-    """Shared logging and metadata for both unary and stream error handlers."""
+    """Log the exception details and attach error codes to the gRPC trailing metadata.
+
+    Allows downstream gRPC clients (like the ContextUnity SDK client) to extract
+    the original platform-specific error code without parsing the message string.
+
+    Args:
+        method_name: Name of the gRPC method where the error occurred.
+        context: The active gRPC servicer context.
+        exc: The raised exception.
+        status_code: The mapped gRPC StatusCode.
+        error_message: The formatted error message.
+    """
     if isinstance(exc, ContextUnityError):
         logger.error(
             "%s failed: %s",
@@ -127,17 +158,14 @@ def _log_and_set_metadata(
         logger.exception("%s unexpected error: %s", method_name, exc)
 
 
-# ---------------------------------------------------------------------------
-# Unary decorator
-# ---------------------------------------------------------------------------
-
-
 @overload
 def grpc_error_handler(
     method: None = None,
     *,
     response_factory: Callable[..., object] | None = None,
-) -> Callable[[_GrpcMethod], _GrpcMethod]: ...
+) -> Callable[[_GrpcMethod], _GrpcMethod]:
+    """Overload for decorator usage without arguments (e.g. `@grpc_error_handler`)."""
+    ...
 
 
 @overload
@@ -145,7 +173,9 @@ def grpc_error_handler(
     method: _GrpcMethod,
     *,
     response_factory: Callable[..., object] | None = None,
-) -> _GrpcMethod: ...
+) -> _GrpcMethod:
+    """Overload for decorator usage with arguments (e.g. `@grpc_error_handler(...)`)."""
+    ...
 
 
 def grpc_error_handler(
@@ -153,20 +183,20 @@ def grpc_error_handler(
     *,
     response_factory: Callable[..., object] | None = None,
 ) -> _GrpcMethod | Callable[[_GrpcMethod], _GrpcMethod]:
-    """Decorator for unary gRPC service methods with proper error handling.
+    """Decorator for unary gRPC service methods to handle exceptions cleanly.
 
-    Catches ContextUnityError and maps them to appropriate gRPC status codes.
-    Also handles ``ValueError`` and ``PermissionError`` for convenience.
+    Catches raised exceptions, maps them to standard gRPC statuses, sets trailing metadata
+    headers with ContextUnity-specific error codes, and aborts the RPC context.
 
-    Usage::
+    If a `response_factory` is provided, instead of aborting the context, it sets the status
+    code and returns a fallback response object generated by the factory.
 
-        @grpc_error_handler
-        async def MyMethod(self, request, context):
-            ...
+    Args:
+        method: The async unary gRPC servicer method to wrap.
+        response_factory: Optional factory callable to return a custom fallback response.
 
-        @grpc_error_handler(response_factory=my_factory)
-        async def MyMethod(self, request, context):
-            ...
+    Returns:
+        _GrpcMethod | Callable[[_GrpcMethod], _GrpcMethod]: The wrapped gRPC servicer method or a decorator function.
     """
     if method is None:
 
@@ -200,17 +230,14 @@ def grpc_error_handler(
     return wrapper  # type: ignore[return-value]
 
 
-# ---------------------------------------------------------------------------
-# Streaming decorator
-# ---------------------------------------------------------------------------
-
-
 @overload
 def grpc_stream_error_handler(
     method: None = None,
     *,
     response_factory: Callable[..., object] | None = None,
-) -> Callable[[_GrpcStreamMethod], _GrpcStreamMethod]: ...
+) -> Callable[[_GrpcStreamMethod], _GrpcStreamMethod]:
+    """Overload for decorator usage without arguments on streaming endpoints."""
+    ...
 
 
 @overload
@@ -218,7 +245,9 @@ def grpc_stream_error_handler(
     method: _GrpcStreamMethod,
     *,
     response_factory: Callable[..., object] | None = None,
-) -> _GrpcStreamMethod: ...
+) -> _GrpcStreamMethod:
+    """Overload for decorator usage with arguments on streaming endpoints."""
+    ...
 
 
 def grpc_stream_error_handler(
@@ -226,17 +255,16 @@ def grpc_stream_error_handler(
     *,
     response_factory: Callable[..., object] | None = None,
 ) -> _GrpcStreamMethod | Callable[[_GrpcStreamMethod], _GrpcStreamMethod]:
-    """Decorator for streaming gRPC service methods with proper error handling.
+    """Decorator for streaming gRPC service methods to handle exceptions cleanly.
 
-    Works with async generator methods that use ``yield``.
-    Catches ContextUnityError and maps them to appropriate gRPC status codes.
+    Similar to `@grpc_error_handler`, but wraps async generators and yields values.
 
-    Usage::
+    Args:
+        method: The async streaming gRPC servicer method to wrap.
+        response_factory: Optional factory callable to yield a fallback response item.
 
-        @grpc_stream_error_handler
-        async def MyStreamingMethod(self, request, context):
-            yield item1
-            yield item2
+    Returns:
+        _GrpcStreamMethod | Callable[[_GrpcStreamMethod], _GrpcStreamMethod]: The wrapped streaming gRPC method or a decorator function.
     """
     if method is None:
 

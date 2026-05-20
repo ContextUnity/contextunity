@@ -1,3 +1,10 @@
+"""Manifest loading, prompt resolution, and integrity signing.
+Responsible for:
+- Loading ``contextunity.project.yaml`` from disk
+- Resolving ``prompt_ref`` values (Python module refs and YAML files)
+- Computing HMAC signatures over resolved prompts for tamper detection
+"""
+
 from __future__ import annotations
 
 import importlib
@@ -13,7 +20,14 @@ logger = get_contextunit_logger(__name__)
 
 
 def _load_manifest(manifest_path: str) -> JsonDict | None:
-    """Load and return manifest dict from YAML file."""
+    """Load and return manifest dict from YAML file.
+
+    Args:
+        manifest_path: The filesystem path to the manifest file.
+
+    Returns:
+        JsonDict | None: The loaded manifest dictionary, or None if loading fails.
+    """
     try:
         with open(manifest_path, encoding="utf-8") as f:
             loaded = yaml.safe_load(f)
@@ -34,8 +48,9 @@ def _resolve_prompt_refs(
 ) -> None:
     """Resolve prompt_ref and config refs in-place inside the manifest dict.
 
-    Supports both single-graph (router.graph.nodes) and multi-graph
-    (router.graph.{key}.nodes) manifest structures.
+    Args:
+        manifest_dict: The manifest dictionary to update in-place.
+        prompt_map: Mapping of resolved prompt references to their text values.
     """
     router = manifest_dict.get("router", {})
     if not isinstance(router, dict):
@@ -91,19 +106,12 @@ def _auto_resolve_prompt_refs(
 ) -> dict[str, object]:
     """Auto-resolve prompt_ref values from Python modules or YAML files.
 
-    Supports two formats:
+    Args:
+        manifest_dict: The manifest dictionary.
+        manifest_path: The path to the manifest file (used to resolve project root).
 
-    1. **Python module refs** (contains ``::``):
-       ``"src/chat/prompts.py::PLANNER_PROMPT"`` → imports the module,
-       reads the variable, and maps ``ref → value``.
-
-    2. **Short keys** (no ``::``):
-       ``"tech_reporter"`` → looks for ``<project_root>/prompts/agents/<key>.yaml``
-       or ``<project_root>/prompts/<key>.yaml`` and reads ``system_prompt`` or
-       ``base_prompt`` from it.
-
-    Returns a prompt_map dict suitable for ``_resolve_prompt_refs()``.
-    Falls back to empty dict on any resolution failure (non-fatal).
+    Returns:
+        dict[str, object]: A dictionary mapping prompt refs to their resolved content.
     """
     router = manifest_dict.get("router", {})
     if not isinstance(router, dict):
@@ -166,7 +174,12 @@ def _auto_resolve_prompt_refs(
 def _resolve_python_ref(ref: str, project_root: Path) -> object | None:
     """Resolve ``"path/to/module.py::VARIABLE"`` by importing the module.
 
-    Adds project_root to sys.path temporarily if needed.
+    Args:
+        ref: The Python module/variable reference string.
+        project_root: The root path of the project.
+
+    Returns:
+        object | None: The value of the referenced variable, or None if resolution fails.
     """
     try:
         file_part, var_name = ref.split("::", 1)
@@ -206,7 +219,15 @@ def _resolve_python_ref(ref: str, project_root: Path) -> object | None:
 
 
 def _file_to_module_path(file_path: Path, project_root: Path) -> str | None:
-    """Convert a .py file path to a dotted module path."""
+    """Convert a .py file path to a dotted module path.
+
+    Args:
+        file_path: The file path to the module.
+        project_root: The root path of the project.
+
+    Returns:
+        str | None: The dotted module path, or None if it cannot be determined.
+    """
     # Try relative to src/ first, then project root
     src_dir = project_root / "src"
     for base in [src_dir, project_root]:
@@ -227,12 +248,12 @@ def _file_to_module_path(file_path: Path, project_root: Path) -> str | None:
 def _resolve_yaml_prompt(key: str, project_root: Path) -> str | None:
     """Resolve a short key like ``"tech_reporter"`` from YAML prompt files.
 
-    Search order:
-      1. ``<project_root>/prompts/agents/<key>.yaml``
-      2. ``<project_root>/prompts/<key>.yaml``
-      3. ``<project_root>/src/*/prompts/<key>.yaml`` (glob)
+    Args:
+        key: The prompt key to search for.
+        project_root: The root path of the project.
 
-    Returns the ``system_prompt`` or ``base_prompt`` value from the YAML.
+    Returns:
+        str | None: The resolved system or base prompt, or None if not found.
     """
     candidates = [
         project_root / "prompts" / "agents" / f"{key}.yaml",
@@ -264,13 +285,9 @@ def _sign_prompt_integrity(
 ) -> None:
     """Sign resolved prompts and compute content-addressable versions.
 
-    Must run AFTER ``_resolve_prompt_refs`` (prompts must be resolved to text).
-    Modifies manifest_dict nodes in-place, injecting ``prompt_signature`` and
-    ``prompt_version`` so they flow through Pydantic validation → ArtifactGenerator
-    → Router bundle.
-
-    Uses ``CU_PROJECT_SECRET`` from env. If absent, signing is skipped silently
-    (open-source projects without security may not have a secret).
+    Args:
+        manifest_dict: The manifest dictionary to sign in-place.
+        project_id: The identifier of the project.
     """
     from contextunity.core.config import get_core_config
 

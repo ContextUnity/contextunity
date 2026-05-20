@@ -1,5 +1,4 @@
 """gRPC handlers for Secret Management RPCs.
-
 Implements GetSecret, PutSecret, ListSecrets, RotateSecret.
 All operations require ContextToken with "secrets:read" or "secrets:write".
 Secret values are NEVER logged.
@@ -23,10 +22,25 @@ class SecretsHandler:
     """gRPC handler for secret management RPCs."""
 
     def __init__(self, backend: SecretBackend) -> None:
+        """Initialize a new instance of SecretsHandler.
+
+        Args:
+            backend (SecretBackend): The backend parameter.
+        """
         self._backend = backend
 
     async def get_secret(self, request: ContextUnit) -> ContextUnit:
-        """GetSecret — read a secret value by path."""
+        """GetSecret — read a secret value by path.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+
+        Raises:
+            SecurityError: If security credentials fail or permissions are insufficient.
+        """
         path = request.payload.get("path", "")
         version = request.payload.get("version", 0)
         tenant_id = request.payload.get("tenant_id", "")
@@ -64,7 +78,14 @@ class SecretsHandler:
         return request
 
     async def put_secret(self, request: ContextUnit) -> ContextUnit:
-        """PutSecret — store or update a secret."""
+        """PutSecret — store or update a secret.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         path = request.payload.get("path", "")
         value = request.payload.get("value", "")
         tenant_id = request.payload.get("tenant_id", "")
@@ -108,7 +129,14 @@ class SecretsHandler:
         return request
 
     async def list_secrets(self, request: ContextUnit) -> ContextUnit:
-        """ListSecrets — list paths and metadata (NO values)."""
+        """ListSecrets — list paths and metadata (NO values).
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         prefix = request.payload.get("prefix", "")
         tenant_id = request.payload.get("tenant_id", "")
 
@@ -131,7 +159,14 @@ class SecretsHandler:
         return request
 
     async def rotate_secret(self, request: ContextUnit) -> ContextUnit:
-        """RotateSecret — create new version, optionally invalidate old."""
+        """RotateSecret — create new version, optionally invalidate old.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         path = request.payload.get("path", "")
         new_value = request.payload.get("new_value", "")
         tenant_id = request.payload.get("tenant_id", "")

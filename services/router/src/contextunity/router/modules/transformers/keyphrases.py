@@ -1,8 +1,6 @@
 """Keyphrase extraction transformer.
-
 Extracts keyphrases/keywords from text and enriches document metadata with
 structured, JSON-serializable keyphrase information.
-
 Design goals (project conventions):
 - JSON-shaped outputs use TypedDict (no leaking Any).
 - Outputs are StructData-safe (only primitives/lists/dicts).
@@ -37,7 +35,7 @@ class Keyphrase(TypedDict):
 
 
 def _normalize_phrase(s: object) -> str:
-    # Conservative normalization: keep spaces, remove leading/trailing punctuation.
+    """Collapse whitespace and strip leading/trailing punctuation from a raw keyphrase."""
     t = " ".join(str(s or "").strip().split())
     return t.strip(" \t\r\n,.;:!?'\"()[]{}")
 
@@ -68,34 +66,42 @@ class KeyphraseTransformer(Transformer):
     name = "keyphrases"
 
     def __init__(self) -> None:
+        """Initialize default ``KeyphraseConfig`` — override via ``configure()``."""
         super().__init__()
         self.config = KeyphraseConfig()
 
     @property
     def mode(self) -> str:
+        """Extraction backend (currently only ``llm`` is implemented)."""
         return self.config.mode
 
     @property
     def max_phrases(self) -> int:
+        """Maximum number of keyphrases to retain (1–50)."""
         return self.config.max_phrases
 
     @property
     def min_score(self) -> float:
+        """Score threshold below which extracted phrases are dropped."""
         return self.config.min_score
 
     @property
     def model(self) -> str:
+        """Explicit model override (empty string = use default from registry)."""
         return self.config.model
 
     @property
     def _core_cfg(self) -> RouterConfig | None:
+        """Optional ``RouterConfig`` override; resolved lazily if not set."""
         return self.config.core_cfg
 
     @_core_cfg.setter
     def _core_cfg(self, value: RouterConfig | None) -> None:
+        """Store a ``RouterConfig`` override in the underlying ``KeyphraseConfig``."""
         self.config.core_cfg = value
 
     def configure(self, params: dict[str, object] | None) -> None:
+        """Validate *params* via ``KeyphraseConfig`` and replace the active config."""
         super().configure(params)
         if not params:
             return
@@ -103,6 +109,12 @@ class KeyphraseTransformer(Transformer):
         self.config = KeyphraseConfig.model_validate(params)
 
     async def _extract_with_llm(self, text: str) -> list[Keyphrase]:
+        """Prompt the default LLM to extract keyphrases as a JSON array.
+
+        Truncates input beyond 8 000 chars. Deduplicates case-insensitively,
+        filters by ``min_score`` and 80-char sanity bound, then sorts by
+        descending score.
+        """
         if not self._core_cfg:
             from contextunity.router.core import get_core_config
 
@@ -193,6 +205,10 @@ TEXT:
             return []
 
     async def transform(self, unit: ContextUnit) -> ContextUnit:
+        """Extract keyphrases from unit content via LLM and store them in
+        ``metadata.keyphrases``, ``metadata.keyphrase_texts``, and (if present)
+        ``struct_data``.
+        """
         payload = unit.payload or {}
         if not isinstance(payload, dict):
             payload = {}

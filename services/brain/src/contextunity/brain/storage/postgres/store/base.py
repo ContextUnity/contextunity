@@ -36,6 +36,7 @@ class PostgresStoreBase(KnowledgeStoreInterface):
         pool_max_size: int = 20,
         schema: str = "brain",
     ):
+        """Initialize a new instance of PostgresStoreBase."""
         self._dsn = dsn
         self._pool_min_size = pool_min_size
         self._pool_max_size = pool_max_size
@@ -43,7 +44,11 @@ class PostgresStoreBase(KnowledgeStoreInterface):
         self._pool: AsyncConnectionPool | None = None
 
     async def _get_pool(self) -> AsyncConnectionPool:
-        """Get or create async connection pool."""
+        """Get or create async connection pool.
+
+        Returns:
+            AsyncConnectionPool: An instance of AsyncConnectionPool.
+        """
         if self._pool is None or self._pool.closed:
             self._pool = AsyncConnectionPool(
                 self._dsn,
@@ -67,12 +72,8 @@ class PostgresStoreBase(KnowledgeStoreInterface):
     async def _configure_connection(self, conn):
         """Configure each connection from the pool.
 
-        Sets the search_path to use Brain schema + public (for extensions).
-        This ensures schema isolation in unified database deployments.
-
-        NOTE: psycopg3 defaults to autocommit=False, so any SQL here opens
-        an implicit transaction. The pool expects idle connections after
-        configure — use autocommit to avoid INTRANS state.
+        Args:
+            conn (Any): The conn parameter.
         """
         await conn.set_autocommit(True)
         await conn.execute(f"SET search_path TO {self._schema}, public")
@@ -99,6 +100,7 @@ class PostgresStoreBase(KnowledgeStoreInterface):
 
         @asynccontextmanager
         async def _ctx():
+            """ctx."""
             pool = await self._get_pool()
             async with pool.connection() as conn:
                 try:
@@ -226,5 +228,9 @@ class PostgresStoreBase(KnowledgeStoreInterface):
 
     @property
     def schema(self) -> str:
-        """Current schema name."""
+        """Current schema name.
+
+        Returns:
+            str: The resulting string value.
+        """
         return self._schema

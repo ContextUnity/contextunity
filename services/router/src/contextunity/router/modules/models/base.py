@@ -1,5 +1,4 @@
 """Base interfaces for model providers (multimodal LLM + embeddings).
-
 Hierarchy:
     BaseModel (identity, observability — model-type agnostic)
     ├── BaseLLM(BaseModel)  — text generation contract
@@ -54,6 +53,7 @@ class BaseModel(ABC):
     model_type: ClassVar[ModelType]
 
     def __init__(self, *, provider: str, model_name: str) -> None:
+        """Set identity: build ``_model_key`` and ``_provider_info`` from provider/model_name."""
         self._model_name = model_name
         self._model_key = f"{provider}/{model_name}"
         self._provider_info = ProviderInfo(
@@ -78,11 +78,8 @@ class BaseModel(ABC):
     """Base-level retryable error triggers.  Subclasses extend this set."""
 
     def _is_retryable(self, error: Exception, policy: RetryPolicy) -> bool:
-        """Check if *error* qualifies for retry under *policy*.
-
-        Returns ``True`` if the error maps to a trigger listed in
-        ``policy.retry_on`` **and** that trigger is recognised by this
-        model type (``_RETRYABLE_TRIGGERS``).
+        """Return ``True`` if *error* maps to a trigger listed in *policy.retry_on*
+        and the trigger is in this model class's ``_RETRYABLE_TRIGGERS`` set.
         """
         trigger = self._error_to_trigger(error)
         if trigger is None:
@@ -112,7 +109,11 @@ class BaseModel(ABC):
 
     @staticmethod
     def _compute_retry_delay(policy: RetryPolicy, attempt: int) -> float:
-        """Compute delay in seconds for the given zero-based *attempt*."""
+        """Compute delay in seconds for the given zero-based *attempt*.
+
+        ``"fixed"`` returns ``base_delay_ms`` every time; ``"exponential"``
+        doubles per attempt and caps at ``max_delay_ms``.
+        """
         if policy.backoff == "none":
             return 0.0
         base = policy.base_delay_ms / 1000.0
@@ -163,11 +164,7 @@ class BaseLLM(BaseModel):
 
     @property
     def capabilities(self) -> ModelCapabilities:
-        """Declare what modalities this model supports.
-
-        Text-only providers inherit the default.  Multimodal providers
-        set ``self._capabilities`` in ``__init__``.
-        """
+        """Declare what modalities this model supports."""
         return getattr(self, "_capabilities", self._default_capabilities)
 
     @abstractmethod
@@ -175,7 +172,12 @@ class BaseLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> ModelResponse:
-        """Generate a response from the model (provider implementation)."""
+        """Provider-specific single-shot generation.
+
+        Called by ``generate()`` inside the retry loop.  Must translate
+        ``request.parts`` into the provider's native API call and return a
+        populated ``ModelResponse`` with at minimum ``.text`` and ``.usage``.
+        """
         raise NotImplementedError
 
     @abstractmethod
@@ -183,7 +185,12 @@ class BaseLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-        """Stream tokens from the model (provider implementation)."""
+        """Provider-specific streaming generation.
+
+        Yields ``TextDelta`` events for incremental text, followed by a
+        ``UsageEvent`` when the stream completes.  Called directly by
+        ``stream()`` which auto-enriches cost data on the final event.
+        """
         raise NotImplementedError
 
     async def generate(
@@ -193,20 +200,7 @@ class BaseLLM(BaseModel):
         retry_policy: RetryPolicy | None = None,
         **kwargs: object,
     ) -> ModelResponse:
-        """Generate a response with automatic retry.
-
-        Applies cost estimation, response-format validation, and
-        retries according to *retry_policy*.
-
-        Note: observability tracing is handled by ``model_telemetry``
-        (LangChain callbacks).  This method only manages infrastructure
-        concerns: retries, cost enrichment, and format validation.
-
-        Cost budget (``budget_usd``) is enforced at the ``FallbackModel``
-        level — it tracks cumulative cost across ALL candidates
-        (primary + fallbacks + retries) and stops generation completely
-        when exceeded.
-        """
+        """Generate a response with automatic retry."""
         import asyncio
 
         policy = retry_policy or RetryPolicy()
@@ -268,15 +262,7 @@ class BaseLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-        """Stream tokens from the model.
-
-        ``ContextToken`` for downstream calls must already be installed on
-        the current task via ``set_current_access_token`` (dispatcher,
-        ``secure_node``, CLI harness, or tests).
-
-        Note: observability tracing is handled by callers via
-        ``model_telemetry`` or streaming-specific tracers.
-        """
+        """Stream tokens from the model."""
         async for event in self._stream(request):
             if isinstance(event, UsageEvent):
                 # Auto-enrich cost for stream too
@@ -288,14 +274,7 @@ class BaseLLM(BaseModel):
         self,
         requests: list[ModelRequest],
     ) -> list[ModelResponse]:
-        """Generate responses for multiple requests.
-
-        Default implementation uses asyncio.gather for parallel execution.
-        Providers with native batch APIs (e.g., Gemini) can override for efficiency.
-
-        Note: This is still real-time generation, not async batch jobs.
-        For async batch processing (e.g., OpenAI Batch API), use separate methods.
-        """
+        """Generate responses for multiple requests."""
         import asyncio
 
         results = await asyncio.gather(
@@ -310,23 +289,14 @@ class BaseLLM(BaseModel):
         return responses
 
     def get_token_count(self, text: str) -> int:
-        """Count tokens in text.
-
-        Default implementation uses word splitting as a rough approximation.
-        Override this method if the provider has access to a real tokenizer.
-        """
+        """Count tokens in text."""
         if not text:
             return 0
         return max(1, len(text.split()))
 
     @staticmethod
     def _validate_response_format(request: ModelRequest, response: ModelResponse) -> None:
-        """Validate that the response matches the requested format.
-
-        Raises ``ModelResponseFormatError`` if ``json_object`` was requested
-        but the output is not valid JSON.  This error extends ``ModelError``,
-        so ``FallbackModel`` catches it and tries the next candidate.
-        """
+        """Validate that the response matches the requested format."""
         fmt = request.response_format
         if fmt is None or fmt == ResponseFormat.TEXT or fmt == "text":
             return
@@ -355,10 +325,12 @@ class BaseEmbeddings(BaseModel):
 
     @abstractmethod
     async def embed_query(self, text: str) -> list[float]:
+        """Return a dense embedding vector for a single query string."""
         raise NotImplementedError
 
     @abstractmethod
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        """Return embedding vectors for a batch of document strings."""
         raise NotImplementedError
 
 

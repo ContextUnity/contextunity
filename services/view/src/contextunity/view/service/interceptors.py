@@ -1,8 +1,6 @@
 """gRPC interceptor for contextunity.view admin permission enforcement.
-
 Maps each Admin RPC method to the exact permission required
 and validates the ContextToken carries that permission.
-
 Delegates to ``contextunity.core.security.ServicePermissionInterceptor``
 for unified enforcement logic. View only owns the RPC_PERMISSION_MAP.
 """
@@ -59,6 +57,7 @@ class ViewPermissionInterceptor(ServicePermissionInterceptor):
     """
 
     def __init__(self, *, shield_url: str = "") -> None:
+        """Initialize the view service permission interceptor."""
         super().__init__(
             RPC_PERMISSION_MAP,
             service_name="Admin",

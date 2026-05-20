@@ -1,7 +1,5 @@
 """contextunity.router.cortex.privacy Anonymizer — the core privacy proxy pipeline.
-
 Pipeline: request → mask PII → [LLM] → unmask PII → response
-
 This module orchestrates PIIMasker and PIIUnmasker to provide a
 transparent anonymization layer for outbound LLM calls.
 """
@@ -45,7 +43,7 @@ class AnonymizationResult:
 
     @property
     def was_modified(self) -> bool:
-        """True if any PII was found and masked."""
+        """Whether any PII entities were detected and masked."""
         return self.entities_masked > 0
 
 
@@ -70,6 +68,17 @@ class Anonymizer:
         store: MappingStore,
         config: MaskingConfig,
     ) -> None:
+        """Create a new privacy proxy.
+
+        Initializes internal ``PIIMasker`` and ``PIIUnmasker`` instances
+        and resets per-session anonymization counters.
+
+        Args:
+            store: Encrypted mapping store for consistent token generation
+                and resolution within the session.
+            config: Masking configuration defining PII entity patterns,
+                column rules, and transform specifications.
+        """
         self._store = store
         self._config = config
         self._masker = PIIMasker(store=store, config=config)
@@ -164,7 +173,12 @@ class Anonymizer:
         return self._masker.mask_dict(data)
 
     def get_stats(self) -> dict[str, int]:
-        """Return anonymization statistics."""
+        """Return cumulative anonymization statistics for this session.
+
+        Returns:
+            Mapping with keys ``"anonymize_calls"``, ``"deanonymize_calls"``,
+            and ``"entities_total"``.
+        """
         return dict(self._stats)
 
     def reset(self) -> None:

@@ -1,5 +1,4 @@
 """contextunity.shield.admin — Administrative DB operations.
-
 Contains rotate_master_key_db for re-encrypting the Shield SQLite database
 when rotating SHIELD_MASTER_KEY. Only touches private keys and HMAC secrets
 (permissions are stored in plaintext and don't need re-encryption).
@@ -103,6 +102,11 @@ class AdminClient:
     """Client for remote administration of Shield policy using gRPC."""
 
     def __init__(self, admin_token: str):
+        """Initialize a new instance of AdminClient.
+
+        Args:
+            admin_token (str): The admin token parameter.
+        """
         self.admin_token = admin_token
         from contextunity.shield.config import load_shield_config
 
@@ -111,6 +115,19 @@ class AdminClient:
         self.grpc_url = config.shield_url or "localhost:50054"
 
     def manage_policy(self, project_id: str, action: str, permissions: list[str] | None = None) -> dict[str, object]:
+        """Manage policy.
+
+        Args:
+            project_id (str): The identifier of the project.
+            action (str): The action parameter.
+            permissions (list[str] | None): The permissions parameter.
+
+        Returns:
+            dict[str, object]: A dictionary containing the results.
+
+        Raises:
+            ContextUnityError: If an ecosystem-level error occurs.
+        """
         import grpc
         from contextunity.core import contextunit_pb2, shield_pb2_grpc
         from contextunity.core.grpc_utils import create_channel_sync

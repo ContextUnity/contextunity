@@ -38,7 +38,10 @@ class DispatcherService:
     """
 
     def __init__(self) -> None:
-        """Initialize the dispatcher service."""
+        """Initialize the dispatcher service.
+
+        The underlying LangGraph graph is compiled lazily on first use.
+        """
         self._graph: (
             CompiledStateGraph[DispatcherState, None, DispatcherState, DispatcherState] | None
         ) = None
@@ -46,7 +49,11 @@ class DispatcherService:
         self._lock = threading.Lock()
 
     def _ensure_initialized(self) -> None:
-        """Ensure the graph is compiled and ready."""
+        """Lazily compile the dispatcher graph with an appropriate checkpointer.
+
+        Uses Redis-backed checkpointing if available, falling back to in-memory.
+        Thread-safe via double-checked locking.
+        """
         if self._initialized and self._graph is not None:
             return
 
@@ -96,7 +103,11 @@ class DispatcherService:
 
     @property
     def graph(self) -> CompiledStateGraph[DispatcherState, None, DispatcherState, DispatcherState]:
-        """Get the compiled graph instance."""
+        """Access the compiled LangGraph state graph, initializing if needed.
+
+        Raises:
+            ServiceStartupError: If graph compilation fails.
+        """
         self._ensure_initialized()
         if self._graph is None:
             from contextunity.core.exceptions import ServiceStartupError
@@ -189,7 +200,11 @@ class DispatcherService:
         trace_id: str,
         access_token: ContextToken,
     ) -> DispatcherState:
-        """Build the initial graph state dict."""
+        """Assemble the initial DispatcherState dict for a graph invocation.
+
+        Merges message history, token-derived permissions, and execution
+        constraints into a single state object.
+        """
         return make_dispatcher_state(
             messages=messages,
             access_token=access_token,
@@ -211,7 +226,11 @@ class DispatcherService:
         metadata: ExecutionMetadata | None,
         access_token: ContextToken,
     ) -> RunnableConfig:
-        """Build RunnableConfig with Langfuse callbacks."""
+        """Build a LangGraph RunnableConfig with Langfuse observability callbacks.
+
+        The config's thread_id is ``{tenant_id}:{session_id}`` so that the
+        checkpointer can persist per-conversation state.
+        """
         effective_user_id: str | None = getattr(access_token, "user_id", None)
         meta = metadata or ExecutionMetadata()
 
@@ -400,7 +419,10 @@ class DispatcherService:
         return []
 
     def reset(self) -> None:
-        """Reset the graph (useful for testing or config reload)."""
+        """Reset the compiled graph, forcing recompilation on next use.
+
+        Useful for testing or after configuration changes.
+        """
         with self._lock:
             self._graph = None
             self._initialized = False
@@ -429,7 +451,11 @@ def get_dispatcher_service() -> DispatcherService:
 
 
 def reset_dispatcher_service() -> None:
-    """Reset the singleton (mainly for testing)."""
+    """Reset and destroy the singleton dispatcher service.
+
+    Resets the internal graph state and clears the module-level singleton.
+    Primarily used in tests.
+    """
     global _dispatcher_instance
     with _dispatcher_lock:
         if _dispatcher_instance is not None:

@@ -1,14 +1,10 @@
 """SQL Visualizer node — formats SQL results into UI components.
-
 Supports two execution modes:
-
 1. **Parallel mode** (fast, ~10-15s) — when project provides ``visualizer_sub_prompts``
    dict with focused prompts for report / table / chart.  Each sub-call runs
    concurrently via ``asyncio.gather``, results are merged.
-
 2. **Single mode** (slower, ~30-50s) — falls back to one LLM call with
    ``visualizer_prompt`` when sub-prompts are not provided.
-
 The prompts themselves are business logic — they come from the project
 registration config, never hardcoded here.
 """
@@ -53,11 +49,7 @@ ModelInvokeFunc = Callable[..., Awaitable[tuple[AIMessage, TokenUsageDict]]]
 
 
 def _narrow_dict(obj: object) -> JsonMap:
-    """Narrow an unknown dict to JsonMap (dict[str, object]).
-
-    ty narrows isinstance(x, dict) to dict[Unknown, Unknown] which blocks
-    .get(). This helper reconstructs with explicit str keys.
-    """
+    """Coerce *obj* to a ``dict[str, object]``; return an empty dict if *obj* is not a mapping."""
     if isinstance(obj, dict):
         return {str(k): v for k, v in obj.items()}
     return {}
@@ -73,7 +65,6 @@ class SqlVisualizerConfig(BaseModel, frozen=True):
 
 logger = get_contextunit_logger(__name__)
 
-
 # ── Node factory ─────────────────────────────────────────────────────
 
 
@@ -87,17 +78,7 @@ def make_visualizer_node(
     shield_key_name: str | None = None,
     invoke_model_fn: ModelInvokeFunc = invoke_model,
 ) -> NodeFunc:
-    """Create the SQL visualizer node closure.
-
-    When compiled as an LLM node, ``make_llm_node`` injects an invoker that
-    applies the atomic prompt privacy flow around each model call.
-
-    Args:
-        visualizer_prompt: Single system prompt (fallback / single mode).
-        visualizer_sub_prompts: Optional dict ``{"report": ..., "table": ...,
-            "chart": ...}`` for parallel execution.
-        default_model_key: Fallback model key.
-    """
+    """Create the sql visualizer node closure."""
     use_parallel = bool(
         visualizer_sub_prompts
         and isinstance(visualizer_sub_prompts, dict)
@@ -105,6 +86,7 @@ def make_visualizer_node(
     )
 
     async def visualizer_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
+        """Format SQL query results into UI components (report/table/chart) via one or more LLM calls."""
         # ── Extract SQL result from state ────────────────────────────
         sql_result = _extract_sql_result(state)
         raw_rows = sql_result.get("rows", [])
@@ -235,7 +217,7 @@ async def _single_path(
     invoke_model_fn: ModelInvokeFunc = invoke_model,
     node_name: str = "visualizer",
 ) -> tuple[list[ParsedComponent], TokenUsageDict]:
-    """Single LLM call path."""
+    """Run a single LLM call with the full visualizer prompt and return parsed components."""
     messages = [SystemMessage(content=prompt), HumanMessage(content=data_context)]
     response, usage = await invoke_model_fn(
         llm, messages, config=config, node_name=node_name, state=state
@@ -264,11 +246,7 @@ async def _parallel_path(
     state: GraphState | None = None,
     node_name: str = "visualizer",
 ) -> tuple[list[ParsedComponent], TokenUsageDict]:
-    """Parallel LLM calls path — runs report/table/chart concurrently.
-
-    Dispatches sub-calls based on data heuristics (needs_chart, needs_table).
-    Only ``answer`` intent explicitly skips visual components.
-    """
+    """Fan out report/table/chart sub-prompts as concurrent LLM calls and merge results."""
     visualizer_node = get_node_config(project_config, "visualizer")
     variants_versions_raw = visualizer_node.get("prompt_variants_versions", {})
     variants_versions = variants_versions_raw if isinstance(variants_versions_raw, Mapping) else {}
@@ -338,7 +316,7 @@ def _merge_results(
     results: dict[str, ParallelCallResult],
     rows: RowList,
 ) -> tuple[list[ParsedComponent], TokenUsageDict]:
-    """Merge parallel results into ordered component list + total usage."""
+    """Merge parallel call results into an ordered component list (text → KPIs → tables → charts) plus total token usage."""
     all_components: list[ParsedComponent] = []
     total_usage: TokenUsageDict = {
         "input_tokens": 0,
@@ -380,7 +358,7 @@ def _merge_results(
 
 
 def _extract_sql_result(state: GraphState) -> JsonMap:
-    """Extract SQL result dict from state via routing layer."""
+    """Extract sql result dict from state via routing layer."""
     result = _narrow_dict(read_state_input(state, "sql_result", default={}))
     if not result:
         intermediate = _narrow_dict(state.get("intermediate_results") or {})
@@ -419,7 +397,7 @@ def _extract_planner_intent(state: GraphState) -> str:
 
 
 def _make_table_fallback(columns: ColList, rows: RowList) -> StateUpdate:
-    """Create a raw table fallback when no LLM prompts are available."""
+    """Create a raw table fallback when no llm prompts are available."""
     col_objs = [{"key": c, "label": c} for c in columns] if columns else []
     fallback: list[ParsedComponent] = [{"type": "table", "columns": col_objs, "rows": rows[:200]}]
     return {

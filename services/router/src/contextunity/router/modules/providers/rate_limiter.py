@@ -1,13 +1,9 @@
 """Rate limiter for contextunity.router.
-
 Redis-based sliding window rate limiter for API and agent request throttling.
 Supports per-token, per-tenant, and per-IP limiting.
-
 Exception handling uses contextunity.core.exceptions hierarchy.
-
 Usage:
     from contextunity.router.modules.providers.rate_limiter import RateLimiter
-
     limiter = RateLimiter(redis)
     if not await limiter.is_allowed("user:123", limit=100, window_seconds=60):
         raise RateLimitExceeded("Too many requests")
@@ -41,6 +37,7 @@ class RateLimitExceeded(ProviderError):
         *,
         retry_after: int | None = None,
     ):
+        """Store throttle context (identifier, limits) and format the error message."""
         self.identifier = identifier
         self.limit = limit
         self.window_seconds = window_seconds
@@ -66,11 +63,12 @@ class RateLimiter:
     """
 
     def __init__(self, redis: RedisProvider, *, key_prefix: str = "rl"):
+        """Bind the underlying Redis provider and key namespace."""
         self._redis = redis
         self._prefix = key_prefix
 
     def _key(self, identifier: str) -> str:
-        """Build Redis key for the given identifier."""
+        """Build redis key for the given identifier."""
         return f"{self._prefix}:{identifier}"
 
     async def is_allowed(
@@ -162,11 +160,7 @@ class RateLimiter:
         limit: int,
         window_seconds: int,
     ) -> dict[str, Any]:
-        """Get remaining quota info (for response headers).
-
-        Returns:
-            Dict with limit, remaining, and reset timestamp.
-        """
+        """Return ``{limit, remaining, reset}`` for HTTP rate-limit response headers."""
         key = self._key(identifier)
         now = time.time()
         window_start = now - window_seconds

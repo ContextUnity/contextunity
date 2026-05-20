@@ -1,9 +1,7 @@
 """Single parse boundary for per-node manifest ``config`` blocks.
-
 YAML / JSON manifests deserialize to plain dicts. :class:`NodeConfig` lists
 every router-known field explicitly. Vendor-specific generation knobs must live
 under ``provider_config``; tool executors read ``tool_config`` only.
-
 Unknown top-level keys are rejected (``extra="forbid"``).
 """
 
@@ -59,12 +57,13 @@ class NodeConfig(BaseModel):
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object] | None) -> Self:
+        """Validate *data* through Pydantic; return a default instance when *data* is falsy."""
         if not data:
             return cls()
         return cls.model_validate(dict(data))
 
     def as_manifest_dict(self) -> dict[str, object]:
-        """Wire dict for merge layers and ``CompilerNodeSpec`` ``config``."""
+        """Export non-None fields as a plain dict suitable for manifest merge layers."""
         data = self.model_dump(mode="python", exclude_none=True)
         if data.get("tool_config") == {}:
             data.pop("tool_config", None)

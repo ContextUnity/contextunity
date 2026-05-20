@@ -1,22 +1,16 @@
 """PII detection validator — detect PII in prompts before LLM processing.
-
 Unlike contextunity.router's cortex/privacy (which masks/replaces PII), this validator
 DETECTS PII and produces a block/allow decision. It answers the question:
 "Should this request be allowed to proceed?"
-
 Two strategies:
 1. Pattern-based: fast regex matching (~0.1ms)
 2. Presidio-based: ML entity recognition (requires presidio, ~5ms)
-
 Integration with Router privacy:
     Shield DETECTS → Router MASKS → LLM processes → Router UNMASKS
-
 Usage:
     from contextunity.shield.firewall.pii import PIIValidator
-
     validator = PIIValidator(strategy="pattern")
     result = validator.check("My SSN is 123-45-6789")
-    # result.passed == False, reason="PII detected: ssn"
 """
 
 from __future__ import annotations
@@ -35,16 +29,35 @@ logger = get_contextunit_logger(__name__)
 
 
 class _PresidioResultLike(Protocol):
+    """Represent and manage Presidio Result Like logic within the system."""
+
     entity_type: str
     score: float
 
 
 class _PresidioAnalyzerLike(Protocol):
-    def analyze(self, text: str, *, language: str, score_threshold: float) -> list[_PresidioResultLike]: ...
+    """Represent and manage Presidio Analyzer Like logic within the system."""
+
+    def analyze(self, text: str, *, language: str, score_threshold: float) -> list[_PresidioResultLike]:
+        """Analyze.
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            list[_PresidioResultLike]: A list of list[_PresidioResultLike].
+        """
 
 
 def load_pii_rules(yaml_path: str | Path | None = None) -> list[tuple[re.Pattern[str], str, Severity]]:
-    """Load PII patterns from a YAML file."""
+    """Load PII patterns from a YAML file.
+
+    Args:
+        yaml_path (str | Path | None): The yaml path parameter.
+
+    Returns:
+        list[tuple[re.Pattern[str], str, Severity]]: A list of list[tuple[re.Pattern[str], str, Severity]].
+    """
     if not yaml_path:
         yaml_path = Path(__file__).parent / "rules" / "pii.yaml"
 
@@ -73,7 +86,6 @@ def load_pii_rules(yaml_path: str | Path | None = None) -> list[tuple[re.Pattern
 
 
 _COMPILED_PII = load_pii_rules()
-
 
 # _PII_PATTERNS list is now dynamically loaded from rules/pii.yaml
 
@@ -107,6 +119,7 @@ class PIIValidator:
         entity_allowlist: set[str] | None = None,
         rules_path: str | Path | None = None,
     ) -> None:
+        """Initialize a new instance of PIIValidator."""
         self._strategy = strategy
         self._language = language
         self._block = block_on_detection
@@ -180,7 +193,14 @@ class PIIValidator:
         )
 
     def _check_patterns(self, text: str) -> list[dict[str, object]]:
-        """Fast regex-based PII detection."""
+        """Fast regex-based PII detection.
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            list[dict[str, object]]: A list of list[dict[str, object]].
+        """
         results = []
         for pattern, entity_name, severity in self._compiled_pii:
             matches = pattern.findall(text)
@@ -196,7 +216,14 @@ class PIIValidator:
         return results
 
     def _check_presidio(self, text: str) -> list[dict[str, object]]:
-        """ML-based PII detection via Presidio."""
+        """ML-based PII detection via Presidio.
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            list[dict[str, object]]: A list of list[dict[str, object]].
+        """
         if not self._presidio:
             return []
         try:

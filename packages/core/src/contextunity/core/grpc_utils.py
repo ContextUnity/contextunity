@@ -1,11 +1,8 @@
 """TLS-aware gRPC channel and server credential factories.
-
 Provides a single toggle (``GRPC_TLS_ENABLED``) to switch between insecure
 (development) and mTLS (production) gRPC transport.  All services and SDK
 clients use these factories so that enabling TLS is a config-only change.
-
 Environment variables (read only when ``GRPC_TLS_ENABLED=true``):
-
     GRPC_TLS_CA_CERT       — path to CA certificate (required)
     GRPC_TLS_SERVER_CERT   — path to server certificate (server side)
     GRPC_TLS_SERVER_KEY    — path to server private key (server side)
@@ -34,21 +31,34 @@ __all__ = [
 
 logger = get_contextunit_logger(__name__)
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
 
 def tls_enabled() -> bool:
-    """Check if TLS is configured via environment."""
+    """Check if TLS transport is enabled in the configuration.
+
+    Returns:
+        bool: True if TLS is configured as enabled, False otherwise.
+    """
     from .config import get_core_config
 
     return get_core_config().tls_enabled
 
 
 def _read_file(path: str) -> bytes:
-    """Read a file as bytes, raising a clear error on failure."""
+    """Read the full contents of a file as bytes.
+
+    Args:
+        path: The absolute or relative filesystem path to the file.
+
+    Returns:
+        bytes: The raw byte content of the file.
+
+    Raises:
+        FileNotFoundError: If the file does not exist at the specified path.
+    """
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"TLS file not found: {path}")
@@ -56,7 +66,18 @@ def _read_file(path: str) -> bytes:
 
 
 def _require_tls_path(field: str, env_name: str) -> str:
-    """Get a required TLS path variable or raise."""
+    """Retrieve a configured TLS file path, raising an error if it is not set.
+
+    Args:
+        field: The field name in the configuration object.
+        env_name: The environment variable name (used in the error message).
+
+    Returns:
+        str: The configured file path value.
+
+    Raises:
+        EnvironmentError: If the path is not configured.
+    """
     from .config import get_core_config
 
     value = getattr(get_core_config(), field)
@@ -68,7 +89,6 @@ def _require_tls_path(field: str, env_name: str) -> str:
 # ---------------------------------------------------------------------------
 # Client-side: channel creation
 # ---------------------------------------------------------------------------
-
 
 _SERVICE_CONFIG = json.dumps(
     {
@@ -144,9 +164,16 @@ def create_channel(target: str) -> grpc.aio.Channel:
 
 
 def create_channel_sync(target: str) -> grpc.Channel:
-    """Create a synchronous gRPC channel — TLS if configured, insecure otherwise.
+    """Create a synchronous gRPC channel, applying TLS credentials if configured.
 
-    Same logic as :func:`create_channel` but returns a blocking channel.
+    Handles root CA certificates and client cert/key for mutual TLS (mTLS)
+    if client credentials are set.
+
+    Args:
+        target: The gRPC target endpoint (e.g., "host:port").
+
+    Returns:
+        grpc.Channel: A secure or insecure synchronous gRPC channel instance.
     """
     if not tls_enabled():
         return grpc.insecure_channel(target, options=_GRPC_OPTIONS)
@@ -182,15 +209,14 @@ def create_channel_sync(target: str) -> grpc.Channel:
 
 
 def create_server_credentials() -> grpc.ServerCredentials | None:
-    """Create server TLS credentials from environment.
+    """Create gRPC server TLS credentials based on current configuration.
 
-    Returns ``None`` if TLS is not enabled — caller should fall back to
-    ``server.add_insecure_port()``.
+    Reads root CA certificate, server certificate, and private key files.
+    Supports configuring client authentication (mTLS) requirement.
 
-    When TLS is enabled, reads ``GRPC_TLS_SERVER_CERT``, ``GRPC_TLS_SERVER_KEY``,
-    and ``GRPC_TLS_CA_CERT``.  If CA cert is provided **and**
-    ``GRPC_TLS_REQUIRE_CLIENT_AUTH`` is not ``"false"``, mTLS is enforced
-    (clients must present a certificate signed by the same CA).
+    Returns:
+        grpc.ServerCredentials | None: The server TLS credentials, or None if
+        TLS is disabled.
     """
     if not tls_enabled():
         return None
@@ -363,11 +389,11 @@ async def start_grpc_server(
 # Server lifecycle: graceful shutdown
 # ---------------------------------------------------------------------------
 
-
 _shutdown_events = []
 
 
-def _global_signal_handler():
+def _global_signal_handler() -> None:
+    """Trigger all registered stop events to initiate graceful shutdown."""
     for ev in _shutdown_events:
         ev.set()
 
@@ -380,7 +406,18 @@ async def graceful_shutdown(
     before_stop=None,
     grace: float = 2,
 ) -> None:
-    # ... docstring ...
+    """Wait for SIGINT/SIGTERM, then gracefully stop the gRPC server.
+
+    Registers signal handlers and blocks until a signal is received. Once received,
+    runs the `before_stop` hook, stops the gRPC server, and cancels the heartbeat task.
+
+    Args:
+        server: The running async gRPC server instance.
+        service_name: A human-readable service name used in log messages.
+        heartbeat_task: Optional heartbeat/registration task to cancel on shutdown.
+        before_stop: Optional asynchronous callback to run before server teardown.
+        grace: Grace period in seconds allowing in-flight requests to complete.
+    """
     import asyncio
     import signal
 

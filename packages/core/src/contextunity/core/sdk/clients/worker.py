@@ -1,5 +1,4 @@
 """WorkerClient - SDK client for contextunity.worker service.
-
 Uses ContextUnit protocol for all gRPC communication.
 """
 
@@ -56,12 +55,10 @@ class WorkerClient(BaseServiceClient):
         """Register schedules via contextunity.worker.
 
         Args:
-            unit: ContextUnit with schedules data in payload
-                  - schedules: list of schedule dicts
-                  - project_id: string
+            unit (ContextUnit): The unit parameter.
 
-        Tenant identity is carried by the ``ContextToken`` — never passed
-        in payload (SPOT).
+        Returns:
+            ContextUnit: An instance of ContextUnit.
         """
         unit.provenance = list(unit.provenance) + ["sdk:worker_client:register_schedules"]
 
@@ -94,7 +91,21 @@ class WorkerClient(BaseServiceClient):
         timeout_seconds: int = 30,
         sandbox: bool = True,
     ) -> ContextUnit:
-        """Execute code via contextunity.worker."""
+        """Execute source code securely via contextunity.worker.
+
+        Args:
+            code: The source code string to execute.
+            language: The runtime language (e.g., "python").
+            timeout_seconds: Maximum allowed execution time in seconds.
+            sandbox: Whether to execute the code in an isolated sandbox environment.
+
+        Returns:
+            ContextUnit containing the execution result (stdout, stderr, exit code)
+            in its payload.
+
+        Raises:
+            PlatformServiceError: If the execution request fails.
+        """
         payload = await self._call(
             "ExecuteCode",
             {

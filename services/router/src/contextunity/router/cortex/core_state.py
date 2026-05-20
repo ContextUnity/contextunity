@@ -1,15 +1,4 @@
-"""LangGraph core state definitions.
-
-This module defines the primary state schemas used across generic graph nodes.
-
-Classes:
-    InputState: Base input schema for graph execution.
-    AgentState: Primary working state passed between graph nodes.
-    OutputState: Standardized output state from graph invocation.
-
-The state flows through the graph as:
-    InputState -> AgentState (enriched by nodes) -> OutputState
-"""
+"""LangGraph state message extraction — last-user-query lookup for node executors."""
 
 from __future__ import annotations
 
@@ -19,7 +8,7 @@ from langchain_core.messages import BaseMessage, HumanMessage
 
 
 def get_last_user_query(messages: Sequence[BaseMessage]) -> str:
-    """Extract the text of the last HumanMessage from a list of messages."""
+    """Walk *messages* in reverse and return the text of the last ``HumanMessage`` (or dict equivalent)."""
     for msg in reversed(messages):
         if isinstance(msg, HumanMessage):
             content = msg.content

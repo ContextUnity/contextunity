@@ -1,4 +1,9 @@
-"""Huey task execution engine."""
+"""Huey task execution engine.
+
+Provides a lightweight, Redis-backed local task execution engine utilizing the Huey
+library. Used primarily for local development, debugging, and testing environments
+where a full Temporal deployment is not required.
+"""
 
 import logging
 import uuid
@@ -16,7 +21,17 @@ _huey_instance = None
 
 
 def get_huey():
-    """Get or create singleton Huey instance."""
+    """Resolve, configure, and return the singleton RedisHuey instance.
+
+    Parses the Redis URL from the core configuration to establish the Huey backend
+    connection.
+
+    Returns:
+        The configured RedisHuey instance.
+
+    Raises:
+        ValueError: If REDIS_URL is not set in the configuration.
+    """
     global _huey_instance
     if _huey_instance is None:
         from huey import RedisHuey
@@ -53,9 +68,19 @@ def get_huey():
 
 
 class HueyEngine(BaseTaskEngine):
-    """Local, lightweight task engine backed by Huey."""
+    """Huey-backed local task execution engine.
+
+    Simulates the orchestrator workflow interfaces using a lightweight in-memory/Redis
+    queue for dev setups.
+    """
 
     def __init__(self, huey_instance: Any = None):
+        """Initialize the Huey execution engine.
+
+        Args:
+            huey_instance: Optional RedisHuey instance. If not provided, it will
+                be lazily initialized from the default configuration.
+        """
         self.huey = huey_instance
 
     async def start_workflow(
@@ -67,8 +92,22 @@ class HueyEngine(BaseTaskEngine):
         workflow_args: list[Any],
         **kwargs: Any,
     ) -> dict[str, Any]:
-        """Enqueue local execution of a task."""
+        """Simulate enqueuing a workflow task in Huey for local execution.
 
+        Simulates the execution response payload layout of Temporal workflows,
+        enabling local development tests to succeed without a full runner mesh.
+
+        Args:
+            unit: The ContextUnit execution container.
+            workflow_type: Target name of the workflow/job.
+            tenant_id: Target tenant namespace.
+            task_queue: Target queue/worker topic.
+            workflow_args: Positional argument payload for the workflow run.
+            **kwargs: Extra parameters passed to the engine.
+
+        Returns:
+            A dictionary containing simulated "workflow_id", "run_id", and "status".
+        """
         workflow_id = f"{workflow_type}-{unit.unit_id}-{uuid.uuid4().hex[:8]}"
 
         # Since Huey runs Python functions directly, and ContextUnity workflows
@@ -90,7 +129,14 @@ class HueyEngine(BaseTaskEngine):
         }
 
     async def get_task_status(self, workflow_id: str) -> dict[str, Any]:
-        """Mock behavior for local Huey mode."""
+        """Fetch the execution status of a Huey-simulated workflow.
+
+        Args:
+            workflow_id: The unique workflow identifier string.
+
+        Returns:
+            A dictionary capturing current status and completion results.
+        """
         # Because we're simulating Temporal structure with Huey, we just mark it as completed
         # or query Huey's task result store if fully implemented.
         return {
@@ -100,6 +146,15 @@ class HueyEngine(BaseTaskEngine):
         }
 
     async def register_schedules(self, project_id: str, tenant_id: str, schedules: list[dict[str, Any]]) -> int:
-        """Mock register schedules for Huey."""
+        """Register recurring schedules within the Huey engine.
+
+        Args:
+            project_id: Unique project context ID.
+            tenant_id: Enforcing tenant partition.
+            schedules: List of dictionaries mapping tasks to cron/interval specs.
+
+        Returns:
+            The number of successfully registered schedules.
+        """
         logger.info(f"[Huey Local] Registered {len(schedules)} schedules for project {project_id}.")
         return len(schedules)

@@ -1,4 +1,4 @@
-"""System prompt for the dispatcher agent."""
+"""System prompt for the dispatcher agent -- orchestrates multi-graph routing and tool delegation."""
 
 from __future__ import annotations
 

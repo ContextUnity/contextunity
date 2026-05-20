@@ -89,6 +89,12 @@ class ProjectBootstrapConfig(BaseModel):
         Enterprise mode (Shield Session Tokens) is activated ONLY when
         shield_enabled=True — controlled by the project manifest.
         Having CU_SHIELD_GRPC_URL in env is just a connection detail.
+
+        Args:
+            shield_enabled: Whether to enable Shield-based authentication.
+
+        Returns:
+            AuthBackend: The resolved authentication backend.
         """
         from contextunity.core.signing import get_signing_backend
 
@@ -109,7 +115,10 @@ class ProjectBootstrapConfig(BaseModel):
             **overrides: Explicit values that take precedence over env.
 
         Returns:
-            Validated ProjectBootstrapConfig instance.
+            ProjectBootstrapConfig: Validated ProjectBootstrapConfig instance.
+
+        Raises:
+            ConfigurationError: If the bootstrap configuration is invalid.
         """
         env_values: dict[str, Any] = {}
 
@@ -137,9 +146,6 @@ class ProjectBootstrapConfig(BaseModel):
     def resolve_secrets(self, manifest: "ContextUnityProject") -> dict[str, str]:
         """Resolve API key secrets from manifest into Shield path suffixes.
 
-        Returns ``{path_suffix: api_key}`` where path_suffix is appended to
-        ``{tenant}/api_keys/`` to form the full Shield storage path.
-
         Path convention:
           - Top-level (``manifest.secrets``):                         ``{env_var_name}``
           - Policy Langfuse (``public_key_ref`` / etc.):              ``{env_var_name}``
@@ -154,6 +160,14 @@ class ProjectBootstrapConfig(BaseModel):
           Per-node secrets are keyed only by ``node_name`` today because Router's
           secure-node runtime expects ``{tenant}/api_keys/{node_name}/model_secret_ref``.
           If multiple graphs reuse the same node name, the later secret wins and we log it.
+
+        Args:
+            manifest: The loaded ContextUnityProject manifest.
+
+        Returns:
+            dict[str, str]: A dictionary mapping path suffixes (appended to
+                ``{tenant}/api_keys/`` to form the full Shield storage path)
+                to their resolved API key values.
         """
         secrets: dict[str, str] = {}
         missing: list[str] = []
@@ -246,8 +260,11 @@ class ProjectBootstrapConfig(BaseModel):
 
         Call this after loading the manifest to get actionable error messages.
 
+        Args:
+            manifest: The loaded ContextUnityProject manifest.
+
         Raises:
-            ValueError with list of missing URLs.
+            ConfigurationError: If any enabled service is missing its URL configuration.
         """
         if not manifest.services:
             return

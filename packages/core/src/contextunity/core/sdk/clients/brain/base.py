@@ -38,6 +38,13 @@ class BrainClientBase(BaseServiceClient):
         token: ContextToken | TokenProviderFactory | None = None,
         tenant_id: str | None = None,
     ) -> None:
+        """Initialize the BrainClient base instance.
+
+        Args:
+            host: Optional explicit gRPC host address.
+            token: Authentication token or token factory.
+            tenant_id: Optional tenant identifier for identity scoping.
+        """
         super().__init__(host=host, token=token, tenant_id=tenant_id)
         # Expose token directly for backward compatibility —
         # some callers check ``client.token`` (legacy pattern).

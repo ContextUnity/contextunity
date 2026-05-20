@@ -1,4 +1,7 @@
-"""gRPC Token Utilities."""
+"""gRPC token utilities — extract, verify, and inject ContextTokens in gRPC metadata.
+Used by service interceptors to deserialize ``authorization`` metadata into
+validated ``ContextToken`` instances.
+"""
 
 from __future__ import annotations
 
@@ -17,11 +20,18 @@ logger = get_contextunit_logger(__name__)
 # gRPC metadata keys
 GRPC_AUTH_HEADER = "authorization"
 
-
 TokenProvider = ContextToken | str | Callable[[], ContextToken | str]
 
 
 def _normalize_auth_header(value: str | bytes | object) -> str:
+    """normalize auth header.
+
+    Args:
+        value (str | bytes | object): The value to store or update.
+
+    Returns:
+        str: The resulting string value.
+    """
     if isinstance(value, bytes):
         return value.decode(errors="ignore")
     if isinstance(value, str):
@@ -34,7 +44,11 @@ def extract_token_from_grpc_metadata(
 ) -> ContextToken | None:
     """UNSAFE: Extract ContextToken from gRPC without verification.
 
-    FOR LOGGING ONLY. Security guards MUST use extract_and_verify_token_from_grpc_metadata().
+    Args:
+        context (grpc.ServicerContext): The request context payload.
+
+    Returns:
+        ContextToken | None: An instance of ContextToken | None.
     """
     try:
         metadata = dict(context.invocation_metadata())
@@ -55,7 +69,15 @@ def extract_and_verify_token_from_grpc_metadata(
     context: grpc.ServicerContext,
     verifier_backend: AuthBackend,
 ) -> ContextToken | None:
-    """Extract and securely verify ContextToken from gRPC metadata."""
+    """Extract and securely verify ContextToken from gRPC metadata.
+
+    Args:
+        context (grpc.ServicerContext): The request context payload.
+        verifier_backend (AuthBackend): The verifier backend parameter.
+
+    Returns:
+        ContextToken | None: An instance of ContextToken | None.
+    """
     try:
         metadata = dict(context.invocation_metadata())
 
@@ -78,8 +100,16 @@ def create_grpc_metadata_with_token(
 ) -> list[tuple[str, str]]:
     """Create gRPC metadata list with token.
 
-    Delegates completely to the provided AuthBackend which handles
-    the specifics of local signing (HMAC) vs propagating pre-issued tokens (Shield).
+    Args:
+        token (ContextToken | str | None): The security token for authentication.
+        additional_metadata (list[tuple[str, str]] | None): The additional metadata parameter.
+        backend (AuthBackend | None): The backend parameter.
+
+    Returns:
+        list[tuple[str, str]]: A list of list[tuple[str, str]].
+
+    Raises:
+        ConfigurationError: If configuration parameters are invalid.
     """
     if backend is None:
         raise ConfigurationError("create_grpc_metadata_with_token requires an AuthBackend")
@@ -98,10 +128,11 @@ def create_grpc_metadata_with_token(
 def resolve_client_metadata(token_provider: TokenProvider) -> list[tuple[str, str]]:
     """Resolve a token provider into a gRPC metadata list.
 
-    Delegates to the active AuthBackend. Compatible with:
-    - Pre-serialized token strings (SPOT wrapper)
-    - Callable providers
-    - ContextToken objects
+    Args:
+        token_provider (TokenProvider): The token provider parameter.
+
+    Returns:
+        list[tuple[str, str]]: A list of list[tuple[str, str]].
     """
     actual_token: ContextToken | str
     if isinstance(token_provider, ContextToken | str):

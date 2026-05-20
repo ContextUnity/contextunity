@@ -33,10 +33,21 @@ logger = get_contextunit_logger(__name__)
 
 
 class _VertexRunnable(Protocol):
-    async def ainvoke(self, input: list[BaseMessage]) -> object: ...
-    def astream(self, input: list[BaseMessage]) -> AsyncIterator[object]: ...
-    def bind(self, **kwargs: object) -> "_VertexRunnable": ...
-    def get_num_tokens(self, text: str) -> int: ...
+    async def ainvoke(self, input: list[BaseMessage]) -> object:
+        """Forward ``ainvoke`` to the underlying Vertex model."""
+        ...
+
+    def astream(self, input: list[BaseMessage]) -> AsyncIterator[object]:
+        """Forward ``astream`` to the underlying Vertex model."""
+        ...
+
+    def bind(self, **kwargs: object) -> "_VertexRunnable":
+        """Return a copy with bound parameters."""
+        ...
+
+    def get_num_tokens(self, text: str) -> int:
+        """Count tokens in *text* using the model\u2019s tokenizer."""
+        ...
 
     model_name: str
 
@@ -63,6 +74,7 @@ class VertexLLM(BaseModel):
         streaming: bool = True,
         **_: object,
     ) -> None:
+        """Resolve Vertex project/location, load ADC credentials, and instantiate the ``ChatVertexAI`` runnable."""
         self._cfg = config
         self._credentials = None
         self._model: _VertexRunnable
@@ -154,10 +166,11 @@ class VertexLLM(BaseModel):
 
     @property
     def capabilities(self) -> ModelCapabilities:
+        """Declare modality support for the Vertex AI backend."""
         return self._capabilities
 
     def _get_capabilities(self, model_name: str) -> ModelCapabilities:
-        """Determine capabilities based on model name."""
+        """Determine capabilities based on the model name."""
         # Gemini 1.5 and 2.5 models support multimodal (text, image, audio, video)
         if "gemini-1.5" in model_name or "gemini-2.5" in model_name:
             return ModelCapabilities(
@@ -175,6 +188,7 @@ class VertexLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> ModelResponse:
+        """Call the Gemini API via langchain-google-genai and return a complete response."""
 
         if not request.parts:
             raise ModelError("Request must contain at least one part")
@@ -196,7 +210,7 @@ class VertexLLM(BaseModel):
         )
 
     def _extract_usage(self, msg: object) -> UsageStats | None:
-        """Extract token usage from LangChain Gemini response metadata."""
+        """Extract token usage from the response metadata."""
         try:
             # LangChain usage_metadata (works for Vertex AI)
             um = getattr(msg, "usage_metadata", None)
@@ -241,6 +255,11 @@ class VertexLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
+        """Return a streaming iterator of Gemini completion deltas.
+
+        Raises:
+            ConfigurationError: If request contains no parts.
+        """
 
         if not request.parts:
             raise ConfigurationError("Request must contain at least one part")
@@ -250,6 +269,7 @@ class VertexLLM(BaseModel):
         model = self._apply_request_params(request)
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            """Yield ``TextDelta`` / ``UsageEvent`` from the Gemini API via langchain-google-genai stream."""
             full = ""
             async for chunk in model.astream(messages):
                 raw_content = getattr(chunk, "content", "")
@@ -296,7 +316,7 @@ class VertexLLM(BaseModel):
         return self._model.bind(**bind_kwargs)
 
     def _get_provider_info(self) -> ProviderInfo:
-        """Get normalized provider information."""
+        """Return normalized provider info for observability."""
         model_name = getattr(self._model, "model_name", "unknown")
         return ProviderInfo(
             provider="vertex",
@@ -383,7 +403,7 @@ class VertexLLM(BaseModel):
         return messages
 
     def get_token_count(self, text: str) -> int:
-        """Count tokens using the underlying model's tokenizer."""
+        """Count tokens using the underlying model tokenizer."""
         if not text:
             return 0
         try:

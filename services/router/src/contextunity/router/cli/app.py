@@ -1,4 +1,4 @@
-"""Main Typer application root."""
+"""Main Typer application root — registers all CLI subcommands (serve, local, token, etc.)."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def cli(
         typer.Option("--config", help="Path to settings.toml", exists=True, dir_okay=False),
     ] = None,
 ) -> None:
-    """ContextRouter CLI configuration."""
+    """Bootstrap logging, suppress noisy libraries, and load layered config before any subcommand runs."""
     # Setup logging from SharedConfig (with verbose override)
     config = get_shared_config()
     if verbose:

@@ -28,6 +28,7 @@ class ContextviewConfig(AppConfig):
         from contextunity.core.signing import get_signing_backend, set_signing_backend
 
         def init_signing():
+            """Initialize the token signing backend with retries."""
             attempts = 0
             while True:
                 try:

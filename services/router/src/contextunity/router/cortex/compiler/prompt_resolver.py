@@ -1,17 +1,14 @@
 """Prompt Resolver for the Graph Compiler (Phase 4.D).
-
 Resolves ``prompt_ref`` keys from template nodes into final prompt text.
 Supports:
 - Registry-based lookup (prompts registered at boot time)
 - ``str.format_map()`` variable substitution with ``ctx_`` prefix convention
 - Discovery of existing prompts from ``cortex/prompting/`` module
-
 Security by Construction:
 - Variable names MUST start with ``ctx_`` — prevents JSON key collisions
   and limits attack surface for prompt injection via variable substitution.
 - Missing variables → ConfigurationError (fail-closed, not silent empty string).
 - Registry is module-level dict — not user-modifiable at runtime in production.
-
 This is a stepping stone: Phase 5 will migrate prompts to YAML resource files
 and deprecate the Python import path.
 """
@@ -78,14 +75,7 @@ def get_prompt_text(ref: str) -> str:
 
 
 def _validate_variable_safety(text: str, ref: str) -> None:
-    """Validate that all variables use ctx_ prefix.
-
-    Security: only {ctx_*} variables are permitted.
-    Bare {password}, {secret}, {api_key} etc. would be rejected.
-
-    Raises:
-        ConfigurationError: If non-ctx_ variables found.
-    """
+    """Validate that all variables use ctx_ prefix."""
     all_vars = set(_ANY_VAR_RE.findall(text))
     ctx_vars = set(_CTX_VAR_RE.findall(text))
     unsafe_vars = all_vars - ctx_vars
@@ -105,11 +95,7 @@ def _validate_all_variables_provided(
     ref: str,
     ctx_vars: dict[str, Any],
 ) -> None:
-    """Validate all {ctx_*} placeholders have corresponding values.
-
-    Raises:
-        ConfigurationError: If a ctx_ variable has no value.
-    """
+    """Raise ``ConfigurationError`` if any ``{ctx_*}`` placeholder in *text* has no matching key in *ctx_vars*."""
     required = set(_CTX_VAR_RE.findall(text))
     provided = set(ctx_vars.keys())
     missing = required - provided
@@ -131,10 +117,12 @@ class _SafeFormatMap(dict[str, object]):
     """
 
     def __init__(self, data: dict[str, Any], ref: str) -> None:
+        """Wrap *data* and remember the prompt *ref* name for error messages."""
         super().__init__(data)
         self._ref = ref
 
     def __missing__(self, key: str) -> str:
+        """Raise ``ConfigurationError`` instead of returning an empty string for undefined keys."""
         raise ConfigurationError(
             message=f"Prompt '{self._ref}' references {{{{key}}}} but no value provided",
         )
@@ -230,7 +218,6 @@ def _auto_discover_prompts() -> None:
 
 # Run auto-discovery on module load
 _auto_discover_prompts()
-
 
 __all__ = [
     "register_prompt",

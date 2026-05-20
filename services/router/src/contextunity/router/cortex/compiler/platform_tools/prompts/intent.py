@@ -1,4 +1,4 @@
-"""Intent detection prompt templates."""
+"""Intent detection prompt templates -- classify user messages into action categories (search, chat, tool-call)."""
 
 from __future__ import annotations
 

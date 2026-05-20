@@ -64,11 +64,12 @@ class LangfuseRequestCtx:
 
     @classmethod
     def from_metadata(cls, metadata: dict[str, object] | None) -> "LangfuseRequestCtx":
-        """Extract Langfuse settings from request execution metadata."""
+        """Extract langfuse settings from request execution metadata."""
         if not metadata:
             return cls()
 
         def _as_str(value: object | None) -> str:
+            """Safely coerce to string or return empty."""
             return value if isinstance(value, str) else ""
 
         enabled_raw = metadata.get("langfuse_enabled", True)
@@ -85,15 +86,19 @@ class LangfuseRequestCtx:
         )
 
     def effective_secret_key(self) -> str:
+        """Effective secret key."""
         return self.secret_key or get_core_config().langfuse.secret_key
 
     def effective_public_key(self) -> str:
+        """Return the instance public key, falling back to the shared config."""
         return self.public_key or get_core_config().langfuse.public_key
 
     def effective_host(self) -> str:
+        """Return the Langfuse host URL, falling back to the shared config."""
         return self.host or get_core_config().langfuse.host
 
     def effective_project_id(self) -> str:
+        """Return the Langfuse project ID, falling back to the shared config."""
         return self.project_id or get_core_config().langfuse.project_id
 
 
@@ -103,6 +108,7 @@ class LangfuseRequestCtx:
 
 
 def _langfuse_available() -> bool:
+    """Check whether the ``langfuse`` package is installed."""
     global _warned_missing_langfuse
     if importlib.util.find_spec("langfuse") is None:
         if not _warned_missing_langfuse:
@@ -116,7 +122,7 @@ def _langfuse_available() -> bool:
 
 
 def _enabled(ctx: LangfuseRequestCtx | None = None) -> bool:
-    """Return True if tracing is enabled for this request context."""
+    """Return true if tracing is enabled for this request context."""
     if ctx is not None and not ctx.enabled:
         return False
     if ctx is not None:
@@ -130,6 +136,7 @@ def _enabled(ctx: LangfuseRequestCtx | None = None) -> bool:
 
 
 def _ensure_threading_instrumented() -> None:
+    """ensure threading instrumented."""
     try:
         module = importlib.import_module("opentelemetry.instrumentation.threading")
         ThreadingInstrumentor = getattr(module, "ThreadingInstrumentor")
@@ -142,11 +149,7 @@ def _ensure_threading_instrumented() -> None:
 
 
 def _get_or_create_client(ctx: LangfuseRequestCtx | None) -> _LangfuseClient | None:
-    """Return the Langfuse client for the given request context.
-
-    Uses the global client when the project doesn't supply its own credentials.
-    Caches per (host, public_key) pair.
-    """
+    """Return the langfuse client for the given request context."""
     global _global_initialized, _global_client
 
     if ctx is None:
@@ -219,24 +222,38 @@ def _get_or_create_client(ctx: LangfuseRequestCtx | None) -> _LangfuseClient | N
 
 
 def _log_error_cleanly(context: str, exc: Exception) -> None:
+    """Log an error cleanly without propagating."""
     logger.error("%s failed: %s: %s", context, type(exc).__name__, exc)
 
 
 class _ObservationSpan(Protocol):
-    def update(self, **kwargs: object) -> object: ...
+    def update(self, **kwargs: object) -> object:
+        """Update the observation."""
+        ...
 
 
 class _ObservationContext(Protocol):
-    def __enter__(self) -> _ObservationSpan: ...
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> bool | None: ...
+    def __enter__(self) -> _ObservationSpan:
+        """Enter the observation span context."""
+        ...
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> bool | None:
+        """Exit the observation span context."""
+        ...
 
 
 class _LangfuseClient(Protocol):
+    """Structural protocol for a Langfuse client instance (observation + flush API)."""
+
     def start_as_current_observation(
         self, *, as_type: str, name: str, trace_context: dict[str, str] | None = None
-    ) -> _ObservationContext: ...
+    ) -> _ObservationContext:
+        """Open an observation span with the given *name* and type."""
+        ...
 
-    def flush(self) -> object: ...
+    def flush(self) -> object:
+        """Flush pending observations to the Langfuse backend."""
+        ...
 
 
 # ---------------------------------------------------------------------------
@@ -252,11 +269,7 @@ def get_langfuse_callbacks(
     tags: list[str] | None = None,
     langfuse_ctx: LangfuseRequestCtx | None = None,
 ) -> list["BaseCallbackHandler"]:
-    """Return LangChain callback handlers for Langfuse tracing.
-
-    Pass ``langfuse_ctx`` built from the request metadata to apply
-    project-specific settings (enabled flag, credentials, project_id).
-    """
+    """Return LangChain callback handlers for Langfuse tracing."""
     if not _enabled(langfuse_ctx):
         return []
 
@@ -285,6 +298,7 @@ def get_langfuse_callbacks(
 
 
 def get_current_trace_context() -> dict[str, str] | None:
+    """Retrieve the requested current trace context."""
     try:
         from opentelemetry import trace as otel_trace  # type: ignore[import-not-found]
 
@@ -317,6 +331,7 @@ def trace_context(
     graph_name: str | None = None,
     langfuse_ctx: LangfuseRequestCtx | None = None,
 ) -> Generator[object | None, None, None]:
+    """Open a Langfuse trace span for the current request; yield the trace object and flush on exit."""
     if not _enabled(langfuse_ctx):
         yield None
         return
@@ -458,7 +473,7 @@ def retrieval_span(
 
 
 def flush(langfuse_ctx: LangfuseRequestCtx | None = None) -> None:
-    """Flush pending Langfuse events."""
+    """Flush pending langfuse events."""
     if not _enabled(langfuse_ctx):
         return
     lf = _get_or_create_client(langfuse_ctx)
@@ -471,7 +486,7 @@ def flush(langfuse_ctx: LangfuseRequestCtx | None = None) -> None:
 
 
 def get_langfuse_trace_id() -> str:
-    """Extract the current Langfuse/OTel trace ID (32 hex chars)."""
+    """Extract the current Langfuse/OTel trace ID."""
     ctx = get_current_trace_context()
     if ctx:
         return ctx.get("trace_id", "")
@@ -479,7 +494,7 @@ def get_langfuse_trace_id() -> str:
 
 
 def get_langfuse_trace_url(langfuse_ctx: LangfuseRequestCtx | None = None) -> str:
-    """Build a direct Langfuse dashboard URL for the current active trace."""
+    """Build a direct langfuse dashboard url for the current active trace."""
     trace_id = get_langfuse_trace_id()
     if not trace_id:
         return ""

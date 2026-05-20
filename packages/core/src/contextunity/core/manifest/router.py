@@ -8,7 +8,17 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 
 def _validate_provider_qualified(value: str) -> str:
-    """Ensure AI model names are provider-qualified."""
+    """Ensure AI model names are provider-qualified.
+
+    Args:
+        value (str): The value to store or update.
+
+    Returns:
+        str: The resulting string value.
+
+    Raises:
+        ValueError: If parameter values are invalid.
+    """
     if "/" not in value:
         raise ValueError(f"AI model '{value}' must be provider-qualified (e.g. provider/model).")
     return value
@@ -62,6 +72,8 @@ RouterGraphBuiltin = Literal["dispatcher"]
 
 
 class RouterNode(BaseModel):
+    """Configuration for an individual node within a Router graph."""
+
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     name: str
     type: RouterNodeType | None = None
@@ -110,8 +122,14 @@ class RouterNode(BaseModel):
     def validate_tool_binding(cls, v: str | list[str] | None) -> str | list[str] | None:
         """Validate tool_binding format.
 
-        Bare values are platform shorthand. Federated tools must be explicit:
-        ``federated:<name>``.
+        Args:
+            v (str | list[str] | None): The v parameter.
+
+        Returns:
+            str | list[str] | None: A list of str | list[str] | None.
+
+        Raises:
+            ValueError: If parameter values are invalid.
         """
         if v is None:
             return v
@@ -129,7 +147,17 @@ class RouterNode(BaseModel):
     @field_validator("tools", mode="before")
     @classmethod
     def validate_tool_refs(cls, v: list[str] | None) -> list[str] | None:
-        """Validate tool ref format: required namespace prefix + identifier."""
+        """Validate tool ref format: required namespace prefix + identifier.
+
+        Args:
+            v (list[str] | None): The v parameter.
+
+        Returns:
+            list[str] | None: A list of list[str] | None.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if v is None:
             return v
         from contextunity.core.manifest.helpers import TOOL_REF_RE
@@ -141,7 +169,11 @@ class RouterNode(BaseModel):
 
     @model_validator(mode="after")
     def infer_node_type(self) -> Self:
-        """Infer node type when omitted in manifest for better DX."""
+        """Infer node type when omitted in manifest for better DX.
+
+        Returns:
+            Self: An instance of Self.
+        """
         if self.type is not None:
             return self
         if self.tool_binding:
@@ -152,6 +184,8 @@ class RouterNode(BaseModel):
 
 
 class RouterEdge(BaseModel):
+    """Configuration for a routing edge between nodes in a Router graph."""
+
     model_config = ConfigDict(extra="forbid")
     from_node: str
     to_node: str | None = None
@@ -160,6 +194,14 @@ class RouterEdge(BaseModel):
 
     @model_validator(mode="after")
     def validate_edge(self) -> Self:
+        """Validate that the edge has a valid destination or condition.
+
+        Returns:
+            Self: An instance of Self.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if not self.to_node and not self.condition_key:
             raise ValueError(
                 "Edge must specify either 'to_node' (for static routing) or 'condition_key' (for dynamic routing)"
@@ -170,6 +212,8 @@ class RouterEdge(BaseModel):
 
 
 class RouterGraph(BaseModel):
+    """Configuration for a complete Router execution graph."""
+
     model_config = ConfigDict(extra="forbid")
     id: str | None = None
     goal: str | None = Field(
@@ -209,6 +253,11 @@ class RouterGraph(BaseModel):
 
     @model_validator(mode="after")
     def validate_graph(self) -> Self:
+        """Validate the structural shape and source configuration of the graph.
+
+        Returns:
+            Self: An instance of Self.
+        """
         from contextunity.core.manifest.helpers import validate_graph_source_shape
 
         validate_graph_source_shape(
@@ -290,6 +339,14 @@ class RetryPolicy(BaseModel):
 
     @model_validator(mode="after")
     def validate_delay_bounds(self) -> Self:
+        """Ensure max_delay_ms is greater than or equal to base_delay_ms.
+
+        Returns:
+            Self: An instance of Self.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if self.max_delay_ms < self.base_delay_ms:
             raise ValueError(f"max_delay_ms ({self.max_delay_ms}) must be >= base_delay_ms ({self.base_delay_ms})")
         return self
@@ -308,11 +365,27 @@ class ModelsLLMPolicy(BaseModel):
     @field_validator("default", mode="after")
     @classmethod
     def val_default(cls, value: str) -> str:
+        """Validate that the default model is provider-qualified.
+
+        Args:
+            value (str): The value to store or update.
+
+        Returns:
+            str: The resulting string value.
+        """
         return _validate_provider_qualified(value)
 
     @field_validator("fallback", mode="after")
     @classmethod
     def val_fallback(cls, value: list[str] | None) -> list[str] | None:
+        """Validate that all fallback models are provider-qualified.
+
+        Args:
+            value (list[str] | None): The value to store or update.
+
+        Returns:
+            list[str] | None: A list of list[str] | None.
+        """
         if value:
             for item in value:
                 _validate_provider_qualified(item)
@@ -320,6 +393,14 @@ class ModelsLLMPolicy(BaseModel):
 
     @model_validator(mode="after")
     def validate_fallback_refs_length(self) -> Self:
+        """Ensure fallback and fallback_secret_refs have the same length if both are provided.
+
+        Returns:
+            Self: An instance of Self.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if self.fallback and self.fallback_secret_refs:
             if len(self.fallback) != len(self.fallback_secret_refs):
                 raise ValueError(
@@ -341,6 +422,14 @@ class ModelsEmbeddingsPolicy(BaseModel):
     @field_validator("default", mode="after")
     @classmethod
     def val_default(cls, value: str) -> str:
+        """Validate that the default embeddings model is provider-qualified.
+
+        Args:
+            value (str): The value to store or update.
+
+        Returns:
+            str: The resulting string value.
+        """
         return _validate_provider_qualified(value)
 
 
@@ -393,6 +482,8 @@ class RouterLangfusePolicy(BaseModel):
 
 
 class RouterPolicy(BaseModel):
+    """Global execution policies for the Router, including allowed tools and model selection."""
+
     model_config = ConfigDict(extra="forbid")
     allowed_tools: list[str] | None = None
     models_ref: str | None = None
@@ -402,6 +493,14 @@ class RouterPolicy(BaseModel):
 
     @model_validator(mode="after")
     def check_models_policy_mutually_exclusive(self) -> Self:
+        """Ensure only one of models_ref or models is specified.
+
+        Returns:
+            Self: An instance of Self.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if self.models_ref and self.models:
             raise ValueError("models_ref and models are mutually exclusive")
         if not self.models_ref and not self.models:
@@ -410,6 +509,8 @@ class RouterPolicy(BaseModel):
 
 
 class RouterSection(BaseModel):
+    """The root configuration section for the Router service."""
+
     model_config = ConfigDict(extra="forbid")
     default_graph: str | None = None
     toolkits: list[str | ToolkitRef] | None = Field(
@@ -420,7 +521,11 @@ class RouterSection(BaseModel):
 
     @model_validator(mode="after")
     def auto_populate_graph_ids(self) -> Self:
-        """Auto-set RouterGraph.id from its map key if omitted."""
+        """Auto-set RouterGraph.id from its map key if omitted.
+
+        Returns:
+            Self: An instance of Self.
+        """
         for key, graph in self.graph.items():
             if graph.id is None:
                 self.graph[key] = graph.model_copy(update={"id": key})

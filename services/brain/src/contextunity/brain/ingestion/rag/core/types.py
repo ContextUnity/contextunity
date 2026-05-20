@@ -12,12 +12,16 @@ SourceType = str
 
 
 class BaseStructData(TypedDict, total=False):
+    """Represent and manage Base Struct Data logic within the system."""
+
     title: str
     citation_label: str
     keywords: list[str]
 
 
 class BookStructData(BaseStructData, total=False):
+    """Represent and manage Book Struct Data logic within the system."""
+
     source_type: NotRequired[Literal["book"]]
     book_title: str
     chapter: str
@@ -28,6 +32,8 @@ class BookStructData(BaseStructData, total=False):
 
 
 class VideoStructData(BaseStructData, total=False):
+    """Represent and manage Video Struct Data logic within the system."""
+
     source_type: NotRequired[Literal["video"]]
     video_id: str
     video_url: str
@@ -39,6 +45,8 @@ class VideoStructData(BaseStructData, total=False):
 
 
 class QAStructData(BaseStructData, total=False):
+    """Represent and manage Q A Struct Data logic within the system."""
+
     source_type: NotRequired[Literal["qa"]]
     session_title: str
     source_title: str
@@ -49,6 +57,8 @@ class QAStructData(BaseStructData, total=False):
 
 
 class WebStructData(BaseStructData, total=False):
+    """Represent and manage Web Struct Data logic within the system."""
+
     source_type: NotRequired[Literal["web"]]
     title: str
     url: str
@@ -57,6 +67,8 @@ class WebStructData(BaseStructData, total=False):
 
 
 class KnowledgeStructData(BaseStructData, total=False):
+    """Represent and manage Knowledge Struct Data logic within the system."""
+
     source_type: NotRequired[Literal["knowledge"]]
     filename: str
     description: str

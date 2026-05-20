@@ -28,9 +28,17 @@ def _should_encrypt() -> bool:
 
 
 def _keystream(key: bytes, nonce: bytes, length: int) -> bytes:
-    """HMAC counter-mode keystream — supports arbitrary length.
+    """Generate an HMAC counter-mode keystream of arbitrary length.
 
-    Each 32-byte block = HMAC(key, nonce || counter).
+    Each 32-byte block is computed as HMAC(key, nonce || counter).
+
+    Args:
+        key: The encryption key to seed the keystream.
+        nonce: The initialization vector/nonce bytes.
+        length: The desired length of the keystream in bytes.
+
+    Returns:
+        bytes: The generated keystream bytes.
     """
     stream = b""
     ctr = 0
@@ -52,7 +60,18 @@ def _log_crypto_status_once() -> None:
 
 
 def encrypt(plaintext: str) -> str:
-    """Encrypt a string for Redis storage. Returns prefixed string."""
+    """Encrypt a plaintext string for secure storage in Redis.
+
+    Uses an encrypt-then-MAC scheme with derived keys from the Redis secret key.
+    Adds an "enc:" prefix to the base64-encoded output.
+
+    Args:
+        plaintext: The raw string to encrypt.
+
+    Returns:
+        str: The encrypted, base64-encoded string prefixed with "enc:",
+        or the original plaintext if encryption is disabled.
+    """
     if not plaintext:
         return plaintext
     _log_crypto_status_once()
@@ -77,7 +96,19 @@ def encrypt(plaintext: str) -> str:
 
 
 def decrypt(ciphertext: str) -> str:
-    """Decrypt a string from Redis storage."""
+    """Decrypt a ciphertext string retrieved from Redis storage.
+
+    Verifies the HMAC signature before decrypting to prevent padding or tampering attacks.
+
+    Args:
+        ciphertext: The encrypted string (starting with "enc:").
+
+    Returns:
+        str: The decrypted plaintext string.
+
+    Raises:
+        TamperDetectedError: If the HMAC signature verification fails.
+    """
     if not ciphertext:
         return ciphertext
     _log_crypto_status_once()

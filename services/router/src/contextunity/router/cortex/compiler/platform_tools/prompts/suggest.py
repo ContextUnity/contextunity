@@ -1,4 +1,4 @@
-"""Search suggestions prompt templates."""
+"""Search suggestion prompt templates -- generate query refinements from partial or ambiguous user input."""
 
 from __future__ import annotations
 

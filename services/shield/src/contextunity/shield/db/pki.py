@@ -1,3 +1,5 @@
+"""Module providing Module docstring is missing capabilities."""
+
 from __future__ import annotations
 
 import base64
@@ -22,9 +24,11 @@ _PROJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,62}$")
 def _validate_project_id(project_id: str) -> None:
     """Ensure project_id is lowercase alphanumeric + hyphens only.
 
-    This is critical for admin token format safety: the token uses ':'
-    as delimiter (shield-admin:{project_id}:{secret}), so project_id
-    must never contain ':'.
+    Args:
+        project_id (str): The identifier of the project.
+
+    Raises:
+        ValueError: If parameter values are invalid.
     """
     if not _PROJECT_ID_RE.match(project_id):
         raise ValueError(f"Invalid project_id '{project_id}': must match [a-z0-9][a-z0-9_-]{{0,62}}")
@@ -42,7 +46,14 @@ class ShieldDBPKIMixin(ShieldDBCore):
     ) -> ProjectKeyRecord:
         """Generate Ed25519 keypair for a project and store it.
 
-        Also creates a default policy for the project.
+        Args:
+            project_id (str): The identifier of the project.
+
+        Returns:
+            ProjectKeyRecord: An instance of ProjectKeyRecord.
+
+        Raises:
+            ValueError: If parameter values are invalid.
         """
         _validate_project_id(project_id)
         conn = self._conn()
@@ -113,7 +124,14 @@ class ShieldDBPKIMixin(ShieldDBCore):
         )
 
     def delete_project(self, project_id: str) -> bool:
-        """Delete a project and all associated keys, policies, and revocations."""
+        """Delete a project and all associated keys, policies, and revocations.
+
+        Args:
+            project_id (str): The identifier of the project.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         conn = self._conn()
         row = conn.execute("SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)).fetchone()
         if not row:
@@ -130,7 +148,14 @@ class ShieldDBPKIMixin(ShieldDBCore):
         return True
 
     def get_public_key(self, project_id: str) -> tuple[str, str, str] | None:
-        """Get public key for a project. Returns (public_key_b64, algorithm, kid)."""
+        """Get public key for a project. Returns (public_key_b64, algorithm, kid).
+
+        Args:
+            project_id (str): The identifier of the project.
+
+        Returns:
+            tuple[str, str, str] | None: An instance of tuple[str, str, str] | None.
+        """
         conn = self._conn()
         row = conn.execute(
             "SELECT public_key_b64, algorithm, kid FROM project_keys WHERE project_id = ?",
@@ -142,7 +167,14 @@ class ShieldDBPKIMixin(ShieldDBCore):
         return None
 
     def get_private_key(self, project_id: str) -> Ed25519PrivateKey | None:
-        """Get decrypted private key for signing (Shield-side only)."""
+        """Get decrypted private key for signing (Shield-side only).
+
+        Args:
+            project_id (str): The identifier of the project.
+
+        Returns:
+            Ed25519PrivateKey | None: An instance of Ed25519PrivateKey | None.
+        """
         conn = self._conn()
         row = conn.execute(
             "SELECT private_key_encrypted FROM project_keys WHERE project_id = ?",
@@ -155,7 +187,17 @@ class ShieldDBPKIMixin(ShieldDBCore):
         return self._decrypt_key(row[0])
 
     def rotate_key(self, project_id: str) -> ProjectKeyRecord:
-        """Rotate Ed25519 keypair for a project."""
+        """Rotate Ed25519 keypair for a project.
+
+        Args:
+            project_id (str): The identifier of the project.
+
+        Returns:
+            ProjectKeyRecord: An instance of ProjectKeyRecord.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         conn = self._conn()
         row = conn.execute(
             "SELECT rotation_count, hmac_secret_encrypted FROM project_keys WHERE project_id = ?",
@@ -200,7 +242,18 @@ class ShieldDBPKIMixin(ShieldDBCore):
         )
 
     def reset_hmac(self, project_id: str, hmac_secret: str | None = None) -> str:
-        """Reset HMAC secret for a project."""
+        """Reset HMAC secret for a project.
+
+        Args:
+            project_id (str): The identifier of the project.
+            hmac_secret (str | None): The hmac secret parameter.
+
+        Returns:
+            str: The resulting string value.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         conn = self._conn()
         row = conn.execute("SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)).fetchone()
         if not row:
@@ -223,7 +276,17 @@ class ShieldDBPKIMixin(ShieldDBCore):
         return secret
 
     def set_admin_token(self, project_id: str) -> str:
-        """Generate, assign, and return a new admin token for a project."""
+        """Generate, assign, and return a new admin token for a project.
+
+        Args:
+            project_id (str): The identifier of the project.
+
+        Returns:
+            str: The resulting string value.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         _validate_project_id(project_id)
         conn = self._conn()
         row = conn.execute("SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)).fetchone()
@@ -246,7 +309,14 @@ class ShieldDBPKIMixin(ShieldDBCore):
         return admin_token
 
     def delete_admin_token(self, project_id: str) -> bool:
-        """Revoke the admin token for a project."""
+        """Revoke the admin token for a project.
+
+        Args:
+            project_id (str): The identifier of the project.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         conn = self._conn()
         row = conn.execute("SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)).fetchone()
         if not row:
@@ -261,7 +331,11 @@ class ShieldDBPKIMixin(ShieldDBCore):
         return True
 
     def list_projects(self) -> list[ProjectKeyRecord]:
-        """List all registered projects."""
+        """List all registered projects.
+
+        Returns:
+            list[ProjectKeyRecord]: A list of list[ProjectKeyRecord].
+        """
         conn = self._conn()
         rows = conn.execute(
             "SELECT project_id, kid, algorithm, public_key_b64, created_at, rotated_at, rotation_count "

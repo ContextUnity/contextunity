@@ -1,4 +1,4 @@
-"""Vertex embeddings provider."""
+"""Vertex AI embedding provider -- Google Cloud text-embedding model adapter."""
 
 from __future__ import annotations
 
@@ -12,12 +12,16 @@ from ..registry import model_registry
 
 @model_registry.register_embeddings("vertex", "text-embedding")
 class VertexEmbeddings(BaseEmbeddings):
+    """Vertex AI ``TextEmbeddingModel`` adapter — delegates to the Google Cloud SDK via a thread executor."""
+
     def __init__(self, config: RouterConfig, *, model_name: str | None = None, **_: object) -> None:
+        """Store *config* and resolve *model_name* (default: ``textembedding-gecko@003``)."""
         self._cfg = config
         self._model_name = (model_name or "").strip() or "textembedding-gecko@003"
         self._model = None
 
     async def embed_query(self, text: str) -> list[float]:
+        """Return the embedding vector for a single query string."""
         if not text:
             return []
         model = self._ensure_model()
@@ -26,6 +30,7 @@ class VertexEmbeddings(BaseEmbeddings):
         return [float(x) for x in vec]
 
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        """Return embedding vectors for a batch of documents."""
         if not texts:
             return []
         model = self._ensure_model()
@@ -34,6 +39,7 @@ class VertexEmbeddings(BaseEmbeddings):
         return [[float(x) for x in v.values] for v in vecs]
 
     def _ensure_model(self):
+        """Lazy-init the Vertex AI SDK and ``TextEmbeddingModel``; raises ``RuntimeError`` if project/location is missing."""
         if self._model is not None:
             return self._model
         if not self._cfg.vertex.project_id:

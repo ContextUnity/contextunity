@@ -1,5 +1,4 @@
 """Perplexity LLM provider (Perplexity Sonar API).
-
 Perplexity provides LLM with built-in search capabilities.
 Uses Llama models with real-time web search.
 """
@@ -54,6 +53,7 @@ class PerplexityLLM(BaseModel):
         return_citations: bool = True,
         **kwargs: object,
     ) -> None:
+        """Create an ``AsyncOpenAI`` client targeting the Perplexity search-augmented inference API."""
         self._cfg = config
         self._model_name = (model_name or DEFAULT_MODEL).strip() or DEFAULT_MODEL
         self._model_key = f"perplexity/{self._model_name}"
@@ -69,10 +69,11 @@ class PerplexityLLM(BaseModel):
 
     @property
     def capabilities(self) -> ModelCapabilities:
+        """Declare modality support for the Perplexity backend."""
         return self._capabilities
 
     async def _generate(self, request: ModelRequest) -> ModelResponse:
-
+        """Call the Perplexity chat completions API and return a complete response."""
         pc = PerplexityProviderConfig(**request.provider_config)
         messages = self._build_messages(request)
 
@@ -131,7 +132,7 @@ class PerplexityLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-
+        """Stream token deltas from the Perplexity chat completions API."""
         pc = PerplexityProviderConfig(**request.provider_config)
         messages = self._build_messages(request)
 
@@ -153,6 +154,7 @@ class PerplexityLLM(BaseModel):
             payload["return_citations"] = self._return_citations
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            """Yield ``TextDelta`` / ``UsageEvent`` from the Perplexity chat completions API stream."""
             async with httpx.AsyncClient() as client:
                 async with client.stream(
                     "POST",
@@ -191,7 +193,7 @@ class PerplexityLLM(BaseModel):
         return _event_stream()
 
     def _build_messages(self, request: ModelRequest) -> list[dict[str, str]]:
-        """Convert ModelRequest to Perplexity messages format."""
+        """Convert ``ModelRequest`` to Perplexity messages format."""
         messages = []
 
         if request.system:
@@ -219,7 +221,7 @@ class PerplexityLLM(BaseModel):
         return messages
 
     def _extract_usage(self, data: dict[str, Any]) -> UsageStats | None:
-        """Extract usage stats from response."""
+        """Extract token usage statistics from the provider response."""
         try:
             usage = data.get("usage", {})
             if usage:

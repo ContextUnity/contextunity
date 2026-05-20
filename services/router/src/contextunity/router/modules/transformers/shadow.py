@@ -30,6 +30,14 @@ def build_shadow_records(
     overwrite: bool = True,
     workers: int = 1,
 ) -> dict[str, str]:
+    """Run all source-type plugins in parallel to produce shadow JSONL files.
+
+    For each type in *only_types*, loads the clean-text JSONL, runs the matching
+    plugin's ``transform`` (with graph enrichment from taxonomy + graph assets),
+    and writes the output to ``<shadow>/<type>.jsonl``.
+
+    Returns a ``{source_type: output_path}`` mapping for types that produced output.
+    """
     paths = get_assets_paths(config)
     taxonomy_path = paths["taxonomy"]
     graph_path = paths["graph"]
@@ -42,6 +50,7 @@ def build_shadow_records(
     plugins_by_type = {p.source_type: p for p in plugins}
 
     def _run_one(t: str) -> tuple[str, str]:
+        """Process a single source type: read clean-text JSONL, transform via plugin, write shadow records."""
         t0 = time.perf_counter()
         plugin = plugins_by_type.get(t)
         if plugin is None:
@@ -86,14 +95,18 @@ def build_shadow_records(
 
 
 class ShadowTransformer(BaseTransformer):
+    """Ingestion-stage transformer: wraps ``build_shadow_records`` as a ContextUnit pipeline step."""
+
     name = "ingestion.shadow"
 
     def __init__(self) -> None:
+        """Initialize config slots — populated later via ``configure()``."""
         super().__init__()
         self._config: RagIngestionConfig | None = None
         self._core_cfg: BrainConfig | None = None
 
     def configure(self, params: dict[str, Any] | None) -> None:
+        """Extract ``RagIngestionConfig`` and ``BrainConfig`` from *params* for later use in ``transform``."""
         super().configure(params)
         cfg = (params or {}).get("config")
         if isinstance(cfg, RagIngestionConfig):
@@ -106,6 +119,9 @@ class ShadowTransformer(BaseTransformer):
         self._core_cfg = cc if isinstance(cc, BrainConfig) else None
 
     async def transform(self, unit: ContextUnit) -> ContextUnit:
+        """Resolve ingestion config (payload → metadata → self._config → default),
+        run ``build_shadow_records``, and store output paths in ``metadata.shadow_paths``.
+        """
         unit.provenance.append(self.name)
 
         payload = unit.payload or {}

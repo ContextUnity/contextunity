@@ -1,14 +1,11 @@
 """ContextUnity SDK — BiDi Stream Transport.
-
 Generic gRPC BiDi stream lifecycle:
   - Connection + reconnection with exponential backoff
   - Heartbeat
   - Action routing to project-provided tool handlers
   - Session tracking
-
 This module is a **transport layer** — it does NOT execute tools.
 Tool execution is delegated to handlers provided by the project.
-
 Projects use ``register_and_start()`` from ``contextunity.core.sdk.bootstrap``.
 """
 
@@ -53,6 +50,11 @@ class FederatedToolCallContext:
 
 
 def _next_session() -> int:
+    """Get the next unique session index.
+
+    Returns:
+        int: The next session index.
+    """
     global _session_counter
     with _session_lock:
         _session_counter += 1
@@ -65,7 +67,14 @@ def _next_session() -> int:
 
 
 def format_grpc_error(e: Exception) -> str:
-    """Format gRPC error into a concise one-liner."""
+    """Format gRPC error into a concise one-liner.
+
+    Args:
+        e: The exception to format.
+
+    Returns:
+        str: The formatted error message.
+    """
     try:
         import grpc
 
@@ -88,7 +97,15 @@ def _create_stream_metadata(
     token: "ContextToken",
     backend: "AuthBackend | None",
 ) -> list[tuple[str, str]]:
-    """Create metadata for ToolExecutorStream using the active auth backend."""
+    """Create metadata for ToolExecutorStream using the active auth backend.
+
+    Args:
+        token: The security token for authentication.
+        backend: The authentication backend used to sign metadata.
+
+    Returns:
+        list[tuple[str, str]]: The list of gRPC metadata tuples.
+    """
 
     from contextunity.core.token_utils import create_grpc_metadata_with_token
 
@@ -198,7 +215,17 @@ def _run_stream(
     stream_secret: str = "",
     backend: AuthBackend | None = None,
 ) -> None:
-    """Run a single BiDi stream session."""
+    """Run a single BiDi stream session.
+
+    Args:
+        router_url: The router gRPC URL.
+        project_id: The identifier of the project.
+        tool_names: List of federated tool names.
+        tool_handler: The target tool execution handler.
+        session: The session index/counter.
+        stream_secret: The stream secret.
+        backend: Optional authentication backend.
+    """
     import grpc
     from contextunity.core import router_pb2_grpc
     from contextunity.core.grpc_utils import create_channel_sync
@@ -221,6 +248,7 @@ def _run_stream(
         heartbeat_count = 0
 
         def request_generator():
+            """Generate stream of outgoing requests, heartbeats, and responses for the bidirectional stream."""
             nonlocal heartbeat_count
             from contextunity.core import ContextUnit, contextunit_pb2
 
@@ -312,7 +340,15 @@ def _handle_execute(
     response_queue: queue.Queue[object],
     session: int,
 ) -> None:
-    """Route tool execute request to the project-provided handler."""
+    """Route tool execute request to the project-provided handler.
+
+    Args:
+        payload: The payload dictionary to process.
+        tool_handler: The tool handler callback.
+        project_id: The identifier of the project.
+        response_queue: The response queue.
+        session: The session index/counter.
+    """
     from contextunity.core import ContextUnit, contextunit_pb2
 
     request_id = str(payload.get("request_id", ""))

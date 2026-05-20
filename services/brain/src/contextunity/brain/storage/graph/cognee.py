@@ -1,3 +1,5 @@
+"""Module providing Module docstring is missing capabilities."""
+
 from typing import Any, Dict, List
 
 from contextunity.core import ContextUnit, get_contextunit_logger
@@ -7,6 +9,8 @@ logger = get_contextunit_logger(__name__)
 
 
 class GraphNode(BaseModel):
+    """Represent and manage Graph Node logic within the system."""
+
     id: str
     label: str
     properties: Dict[str, Any] = Field(default_factory=dict)
@@ -14,6 +18,8 @@ class GraphNode(BaseModel):
 
 
 class GraphEdge(BaseModel):
+    """Represent and manage Graph Edge logic within the system."""
+
     source: str
     target: str
     relationship: str  # IS_A, BELONGS_TO, COMPATIBLE_WITH
@@ -27,13 +33,17 @@ class KnowledgeGraphOrchestrator:
     """
 
     def __init__(self):
+        """Initialize a new instance of KnowledgeGraphOrchestrator."""
         self.cognee_active = True
         # For spatial reasoning (AG-UI), nodes would have x, y, z
         self.spatial_enabled = True
 
     async def add_data(self, unit: ContextUnit, entities: List[Dict]):
-        """
-        Creates semantic links between extracted entities.
+        """Creates semantic links between extracted entities.
+
+        Args:
+            unit (ContextUnit): The unit parameter.
+            entities (List[Dict]): The entities parameter.
         """
         if not self.cognee_active:
             return
@@ -55,13 +65,22 @@ class KnowledgeGraphOrchestrator:
             logger.debug(f"Graph: Linked {node.label} to unit {unit.unit_id}")
 
     async def get_spatial_view(self) -> List[GraphNode]:
-        """Provides nodes with (x, y, z) for AG-UI visualization."""
+        """Provides nodes with (x, y, z) for AG-UI visualization.
+
+        Returns:
+            List[GraphNode]: A list of List[GraphNode].
+        """
         # Simulated spatial reasoning
         return []
 
     async def search(self, query: str) -> List[Dict]:
-        """
-        Performs a graph search (traversal) for a query.
+        """Performs a graph search (traversal) for a query.
+
+        Args:
+            query (str): The query parameter.
+
+        Returns:
+            List[Dict]: A list of List[Dict].
         """
         logger.info(f"KG Search: Querying relationship graph for '{query}'")
         # Placeholder for Cognee/NetworkX traversal
@@ -72,7 +91,13 @@ class KnowledgeGraphOrchestrator:
         pass
 
     def is_available(self) -> bool:
+        """Check if the available condition is satisfied.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         return self.cognee_active
 
     async def build_graph(self, *args, **kwargs):
+        """Build graph."""
         pass

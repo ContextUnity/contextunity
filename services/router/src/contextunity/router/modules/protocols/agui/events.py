@@ -1,5 +1,4 @@
 """AG-UI tool event definitions.
-
 These events follow the AG-UI protocol specification for tool calls.
 See: https://docs.ag-ui.com/llms-full.txt
 """
@@ -11,6 +10,8 @@ from typing import Any, NotRequired, TypedDict
 
 
 class AguiEventDict(TypedDict, total=False):
+    """Wire-format envelope for AG-UI tool-call events (serialized to JSON)."""
+
     type: str
     toolCallId: str
     timestamp: float
@@ -27,11 +28,14 @@ class AguiEventDict(TypedDict, total=False):
 
 @dataclass
 class ToolCallStart:
+    """Emitted when the agent begins a tool invocation."""
+
     toolCallId: str
     name: str
     timestamp: float
 
     def to_dict(self) -> AguiEventDict:
+        """Serialize to an ``AguiEventDict`` wire-format envelope."""
         return {
             "type": "ToolCallStart",
             "toolCallId": self.toolCallId,
@@ -42,11 +46,14 @@ class ToolCallStart:
 
 @dataclass
 class ToolCallArgs:
+    """Carries the resolved arguments for a tool invocation."""
+
     toolCallId: str
     args: dict[str, Any]
     timestamp: float
 
     def to_dict(self) -> AguiEventDict:
+        """Serialize to an ``AguiEventDict`` wire-format envelope."""
         return {
             "type": "ToolCallArgs",
             "toolCallId": self.toolCallId,
@@ -57,10 +64,13 @@ class ToolCallArgs:
 
 @dataclass
 class ToolCallEnd:
+    """Marks the end of a tool invocation (before result is available)."""
+
     toolCallId: str
     timestamp: float
 
     def to_dict(self) -> AguiEventDict:
+        """Serialize to an ``AguiEventDict`` wire-format envelope."""
         return {
             "type": "ToolCallEnd",
             "toolCallId": self.toolCallId,
@@ -70,11 +80,14 @@ class ToolCallEnd:
 
 @dataclass
 class ToolCallResult:
+    """Carries the return value of a completed tool invocation."""
+
     toolCallId: str
     result: Any
     timestamp: float
 
     def to_dict(self) -> AguiEventDict:
+        """Serialize to an ``AguiEventDict`` wire-format envelope."""
         return {
             "type": "ToolCallResult",
             "toolCallId": self.toolCallId,

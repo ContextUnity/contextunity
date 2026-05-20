@@ -1,5 +1,4 @@
 """Internal brain event types (host-neutral).
-
 These events are yielded directly by graph execution nodes.
 They form the universal protocol for streaming graph responses to any transport layer
 (e.g., gRPC streaming, AG-UI protocol, or raw SDK clients).
@@ -40,6 +39,18 @@ BrainEventPayload = (
 
 @dataclass(frozen=True)
 class BrainEvent:
+    """A standardized, host-neutral telemetry event emitted during graph execution.
+
+    These events form the universal protocol for streaming graph responses to any transport
+    layer (e.g., gRPC stream responses, AG-UI protocol, or raw SDK client callbacks).
+
+    Attributes:
+        type: The type of brain event being dispatched.
+        node: The name of the node where the event originated.
+        data: Payload containing event-specific data (e.g. chunk text, tool name, usage stats).
+        timestamp: Epoch timestamp indicating when the event was created.
+    """
+
     type: BrainEventType
     node: str | None = None
     data: BrainEventPayload = field(default_factory=dict)

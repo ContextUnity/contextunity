@@ -25,6 +25,10 @@ def build_taxonomy_from_clean_text(
     force: bool = False,
     workers: int = 0,
 ) -> str:
+    """Delegate to ``build_taxonomy`` to extract a concept hierarchy from clean-text JSONL.
+
+    Returns the output taxonomy path as a string.
+    """
     paths = get_assets_paths(config)
     clean_text_dir = paths["clean_text"]
     taxonomy_path = paths["taxonomy"]
@@ -54,11 +58,13 @@ class TaxonomyTransformer(BaseTransformer):
     name = "ingestion.taxonomy"
 
     def __init__(self) -> None:
+        """Initialize config slots — populated later via ``configure()``."""
         super().__init__()
         self._config: RagIngestionConfig | None = None
         self._core_cfg: BrainConfig | None = None
 
     def configure(self, params: dict[str, Any] | None) -> None:
+        """Extract ``RagIngestionConfig`` and ``BrainConfig`` from *params* for later use in ``transform``."""
         super().configure(params)
         cfg = (params or {}).get("config")
         if isinstance(cfg, RagIngestionConfig):
@@ -71,6 +77,12 @@ class TaxonomyTransformer(BaseTransformer):
         self._core_cfg = cc if isinstance(cc, BrainConfig) else None
 
     async def transform(self, unit: ContextUnit) -> ContextUnit:
+        """Resolve ingestion config (payload → metadata → self._config → default),
+        run ``build_taxonomy_from_clean_text``, and store ``taxonomy_path`` and
+        resolved ``assets_paths`` in metadata.
+
+        Raises ``ValueError`` if ``core_cfg`` was not provided via ``configure()``.
+        """
         unit.provenance.append(self.name)
 
         payload = unit.payload or {}

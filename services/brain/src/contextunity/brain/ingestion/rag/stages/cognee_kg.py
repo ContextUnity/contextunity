@@ -25,6 +25,11 @@ def extract_cognee_kg(
     overwrite: bool = True,
     workers: int = 1,
 ) -> dict[str, str]:
+    """Extract cognee kg.
+
+    Returns:
+        dict[str, str]: A dictionary containing the results.
+    """
     paths = get_assets_paths(config)
     nodes_path = paths["assets"] / "knowledge_nodes.jsonl"
     edges_path = paths["assets"] / "knowledge_edges.jsonl"
@@ -40,6 +45,14 @@ def extract_cognee_kg(
         return {"nodes_path": str(nodes_path), "edges_path": str(edges_path)}
 
     def _run_one(t: str) -> tuple[list[dict], list[dict]]:
+        """run one.
+
+        Args:
+            t (str): The t parameter.
+
+        Returns:
+            tuple[list[dict], list[dict]]: A list of tuple[list[dict], list[dict]].
+        """
         clean_path = paths["clean_text"] / f"{t}.jsonl"
         records = read_raw_data_jsonl(clean_path)
         nodes: list[dict] = []
@@ -96,6 +109,12 @@ def extract_cognee_kg(
 
 
 def _write_jsonl(path: Path, rows: list[dict]) -> None:
+    """write jsonl.
+
+    Args:
+        path (Path): The filesystem path.
+        rows (list[dict]): The rows parameter.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8") as f:
         for row in rows:
@@ -103,6 +122,15 @@ def _write_jsonl(path: Path, rows: list[dict]) -> None:
 
 
 def _stable_id(prefix: str, value: str) -> str:
+    """stable id.
+
+    Args:
+        prefix (str): The prefix parameter.
+        value (str): The value to store or update.
+
+    Returns:
+        str: The resulting string value.
+    """
     h = hashlib.sha256(value.encode("utf-8")).hexdigest()
     return f"{prefix}_{h[:16]}"
 

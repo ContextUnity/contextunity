@@ -1,5 +1,4 @@
 """Portable Archive v1 — Reader and Validator.
-
 Validates archive structure, record schemas, and embedding consistency.
 """
 
@@ -18,11 +17,20 @@ class BrainPortableArchiveReader:
     """Reads and validates a portable archive."""
 
     def __init__(self, archive_dir: Path):
+        """Initialize a new instance of BrainPortableArchiveReader.
+
+        Args:
+            archive_dir (Path): The archive dir parameter.
+        """
         self.archive_dir = archive_dir
         self.manifest: PortableManifest | None = None
 
     def validate(self) -> list[str]:
-        """Dry-run validation. Returns list of errors (empty = valid)."""
+        """Dry-run validation. Returns list of errors (empty = valid).
+
+        Returns:
+            list[str]: A list of list[str].
+        """
         errors: list[str] = []
 
         manifest_path = self.archive_dir / "manifest.json"
@@ -103,7 +111,11 @@ class BrainPortableArchiveReader:
                     yield parse_record(line)
 
     def iter_embeddings(self) -> dict[str, list[float]]:
-        """Load embeddings as ref → vector map."""
+        """Load embeddings as ref → vector map.
+
+        Returns:
+            dict[str, list[float]]: A list of dict[str, list[float]].
+        """
         emb_map: dict[str, list[float]] = {}
         emb_path = self.archive_dir / "embeddings.jsonl"
         if not emb_path.exists():

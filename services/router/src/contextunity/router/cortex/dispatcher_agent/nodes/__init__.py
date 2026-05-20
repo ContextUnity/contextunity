@@ -1,4 +1,4 @@
-"""Dispatcher agent graph nodes."""
+"""Dispatcher agent graph nodes -- planning, execution, and observation steps for the meta-agent."""
 
 from contextunity.router.cortex.dispatcher_agent.nodes.agent import agent_node
 from contextunity.router.cortex.dispatcher_agent.nodes.security import (

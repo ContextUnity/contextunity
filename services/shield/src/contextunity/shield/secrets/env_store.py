@@ -1,7 +1,5 @@
 """EnvSecretStore — in-memory + env-var fallback for development.
-
 Path convention: "{project}/{key}" → "{PROJECT}_{KEY}" (e.g. "myapp/db/url" → "MYAPP_DB_URL")
-
 For dev/local use only. Supports PutSecret (in-memory) + GetSecret
 (in-memory first, then env var fallback).
 """
@@ -27,21 +25,42 @@ class EnvSecretStore:
     """
 
     def __init__(self) -> None:
+        """Initialize a new instance of EnvSecretStore."""
         self._store: dict[str, SecretValue] = {}  # (path, tenant_id) → SecretValue
         logger.info("EnvSecretStore initialized (dev mode)")
 
     def _env_key(self, path: str) -> str:
         """Convert secret path to env var name.
 
-        e.g. "myapp/db/url" → "MYAPP_DB_URL"
+        Args:
+            path (str): The filesystem path.
+
+        Returns:
+            str: The resulting string value.
         """
         return path.replace("/", "_").upper()
 
     def _store_key(self, path: str, tenant_id: str) -> str:
+        """store key.
+
+        Args:
+            path (str): The filesystem path.
+            tenant_id (str): The tenant id parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         return f"{tenant_id}:{path}" if tenant_id else path
 
     async def get(self, path: str, *, version: int = 0, tenant_id: str = "") -> SecretValue | None:
-        """Get a secret from memory or env var."""
+        """Get a secret from memory or env var.
+
+        Args:
+            path (str): The filesystem path.
+
+        Returns:
+            SecretValue | None: An instance of SecretValue | None.
+        """
         key = self._store_key(path, tenant_id)
 
         # Check in-memory first
@@ -80,7 +99,15 @@ class EnvSecretStore:
         tags: dict[str, str] | None = None,
         ttl_seconds: int = 0,
     ) -> SecretMeta:
-        """Store a secret in memory."""
+        """Store a secret in memory.
+
+        Args:
+            path (str): The filesystem path.
+            value (str): The value to store or update.
+
+        Returns:
+            SecretMeta: An instance of SecretMeta.
+        """
         key = self._store_key(path, tenant_id)
 
         # Get current version
@@ -115,7 +142,14 @@ class EnvSecretStore:
         return SecretMeta(**sv.model_dump(exclude={"value"}))
 
     async def list(self, prefix: str = "", *, tenant_id: str = "") -> builtins.list[SecretMeta]:
-        """List secrets matching prefix."""
+        """List secrets matching prefix.
+
+        Args:
+            prefix (str): The prefix parameter.
+
+        Returns:
+            builtins.list[SecretMeta]: A list of builtins.list[SecretMeta].
+        """
         results = []
         for key, sv in self._store.items():
             if tenant_id and not key.startswith(f"{tenant_id}:"):
@@ -134,7 +168,15 @@ class EnvSecretStore:
         created_by: str = "",
         invalidate_previous: bool = False,
     ) -> tuple[int, int]:
-        """Rotate a secret. Returns (old_version, new_version)."""
+        """Rotate a secret. Returns (old_version, new_version).
+
+        Args:
+            path (str): The filesystem path.
+            new_value (str): The new value parameter.
+
+        Returns:
+            tuple[int, int]: An instance of tuple[int, int].
+        """
         key = self._store_key(path, tenant_id)
         current = self._store.get(key)
         old_version = current.version if current else 0
@@ -148,7 +190,14 @@ class EnvSecretStore:
         return old_version, meta.version
 
     async def delete(self, path: str, *, version: int = 0, tenant_id: str = "") -> bool:
-        """Delete a secret from memory."""
+        """Delete a secret from memory.
+
+        Args:
+            path (str): The filesystem path.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         key = self._store_key(path, tenant_id)
         if key in self._store:
             del self._store[key]

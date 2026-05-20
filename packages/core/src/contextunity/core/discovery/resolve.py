@@ -18,21 +18,22 @@ def resolve_service_endpoint(
 ) -> str:
     """Resolve a service endpoint using a 3-tier strategy.
 
-    1. **Explicit config** — ``configured_host`` (from env var / config file)
-    2. **Redis auto-discovery** — ``discover_services(service_type)``
-    3. **Default fallback** — ``default_host`` (e.g. ``localhost:50051``)
+    Hierarchy:
+      1. Explicit config - `configured_host` (from env var or config file)
+      2. Redis auto-discovery - `discover_services(service_type)`
+      3. Default fallback - `default_host` (e.g., "localhost:50051")
 
-    Logs the resolution path so that "service not found" is NEVER silent.
+    Logs the resolution path to ensure that endpoint resolution issues are traceable.
 
     Args:
-        service_type: Service type key (``"brain"``, ``"worker"``, ``"shield"``)
-        configured_host: Pre-configured host from env / config.  If non-empty, used directly.
-        default_host: Last-resort fallback.  If empty, means the service is optional.
+        service_type: Service type key (e.g., "brain", "worker", "shield").
+        configured_host: Pre-configured host from env/config. Used directly if non-empty.
+        default_host: Last-resort fallback. If empty, the service is considered optional.
         tenant_id: Optional tenant filter for Redis discovery.
 
     Returns:
-        Resolved endpoint string.  Empty string if service is unavailable
-        and no default is provided.
+        str: Resolved endpoint string, or an empty string if the service is unavailable
+        and no default fallback is provided.
     """
     # 1. Explicit config
     if configured_host and configured_host != default_host:

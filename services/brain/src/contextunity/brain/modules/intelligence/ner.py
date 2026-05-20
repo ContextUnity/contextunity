@@ -1,3 +1,5 @@
+"""Module providing Module docstring is missing capabilities."""
+
 import json
 import re
 from typing import Any, List, Optional
@@ -9,6 +11,8 @@ logger = get_contextunit_logger(__name__)
 
 
 class Entity(BaseModel):
+    """Represent and manage Entity logic within the system."""
+
     text: str
     label: str
     start: int = 0
@@ -22,14 +26,26 @@ class EntityExtractor:
     """
 
     def __init__(self, default_mode: str = "spacy"):
+        """Initialize a new instance of EntityExtractor.
+
+        Args:
+            default_mode (str): The default mode parameter.
+        """
         self.default_mode = default_mode
         self._spacy_nlp = None
 
     async def extract(
         self, text: str, mode: Optional[str] = None, llm_provider: Optional[Any] = None
     ) -> List[Entity]:
-        """
-        Extract entities. Mode can be overridden per call.
+        """Extract entities. Mode can be overridden per call.
+
+        Args:
+            text (str): The text parameter.
+            mode (Optional[str]): The mode parameter.
+            llm_provider (Optional[Any]): The llm provider parameter.
+
+        Returns:
+            List[Entity]: A list of List[Entity].
         """
         mode = mode or self.default_mode
 
@@ -46,6 +62,14 @@ class EntityExtractor:
         return self._extract_patterns(text)
 
     def _extract_spacy(self, text: str) -> List[Entity]:
+        """extract spacy.
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            List[Entity]: A list of List[Entity].
+        """
         if not self._spacy_nlp:
             try:
                 spacy = __import__("spacy")
@@ -61,6 +85,14 @@ class EntityExtractor:
         ]
 
     def _extract_patterns(self, text: str) -> List[Entity]:
+        """extract patterns.
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            List[Entity]: A list of List[Entity].
+        """
         entities = []
         # SKU Pattern
         for m in re.finditer(r"\b[A-Z0-9-]{6,}\b", text):
@@ -73,7 +105,15 @@ class EntityExtractor:
         return entities
 
     async def _extract_llm(self, text: str, provider: Any) -> List[Entity]:
-        """High-reasoning extraction via LLM provider (Gateway)."""
+        """High-reasoning extraction via LLM provider (Gateway).
+
+        Args:
+            text (str): The text parameter.
+            provider (Any): The provider parameter.
+
+        Returns:
+            List[Entity]: A list of List[Entity].
+        """
         prompt = f'Extract persons, organizations and products from: {text}. Return JSON list of {{"text", "label"}}.'
         try:
             # Assumes provider has a simple 'generate' interface

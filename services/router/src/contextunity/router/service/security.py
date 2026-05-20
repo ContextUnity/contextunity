@@ -10,10 +10,16 @@ logger = get_contextunit_logger(__name__)
 
 
 def sanitize_for_struct(obj: object) -> object:
-    """Recursively convert values to protobuf Struct-safe types.
+    """Recursively coerce values into protobuf ``Struct``-safe types.
 
-    Struct only supports: None, bool, int, float, str, list, dict.
-    Everything else is converted to str.
+    Handles nested dicts, lists, Pydantic models (``model_dump``),
+    and legacy ``dict()`` objects. Unsupported types are stringified.
+
+    Args:
+        obj: Arbitrary nested structure.
+
+    Returns:
+        Same structure with all values safe for ``google.protobuf.Struct``.
     """
     if obj is None or isinstance(obj, (bool, int, float, str)):
         return obj
@@ -25,11 +31,25 @@ def sanitize_for_struct(obj: object) -> object:
 
     @runtime_checkable
     class ModelDumpable(Protocol):
-        def model_dump(self) -> Dict[str, object]: ...
+        """Structural type for Pydantic v2+ models with ``model_dump``."""
+
+        def model_dump(self) -> Dict[str, object]:
+            """Serialize model to a plain dict.
+
+            Returns:
+                Dict of field name to value.
+            """
 
     @runtime_checkable
     class Dictable(Protocol):
-        def dict(self) -> Dict[str, object]: ...
+        """Structural type for objects with a legacy ``dict()`` method."""
+
+        def dict(self) -> Dict[str, object]:
+            """Serialize to a plain dict (Pydantic v1 style).
+
+            Returns:
+                Dict of field name to value.
+            """
 
     if isinstance(obj, ModelDumpable):
         return sanitize_for_struct(obj.model_dump())
@@ -45,14 +65,22 @@ def validate_dispatcher_access(
     permission: str = Permissions.ROUTER_EXECUTE,
     rpc_name: str = "ExecuteDispatcher",
 ) -> "ContextToken":
-    """Validate dispatcher access token, scopes, and unit access.
+    """Validate access token, permissions, and unit-level capability.
 
-    Prefers ``VerifiedAuthContext`` from interceptor (already cryptographically
-    verified). Falls back to legacy extract for backward compatibility.
+    Enforces fail-closed: missing or expired tokens always reject.
+    Uses the canonical ``authorize()`` engine for permission checks.
+
+    Args:
+        unit: Incoming ContextUnit with optional security scopes.
+        context: gRPC request context (unused directly, kept for API contract).
+        permission: Required permission string.
+        rpc_name: RPC method name for audit logging.
+
+    Returns:
+        Validated ``ContextToken``.
 
     Raises:
-        SecurityError: If token is missing, expired, or lacks required permission.
-            Maps to gRPC PERMISSION_DENIED via grpc_error_handler.
+        SecurityError: If authentication or authorization fails.
     """
     from contextunity.core.authz.context import get_auth_context
     from contextunity.core.authz.engine import authorize

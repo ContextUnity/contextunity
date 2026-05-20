@@ -19,6 +19,13 @@ logger = get_contextunit_logger(__name__)
 
 
 def _default_taxonomy_path() -> Path | None:
+    """Resolve the default filesystem path to the taxonomy JSON asset.
+
+    Dynamically imports the ingestion RAG package and loads the default configured asset paths.
+
+    Returns:
+        The resolved Path to the taxonomy asset, or None if it cannot be determined.
+    """
     try:
         import importlib
 
@@ -36,7 +43,15 @@ def _default_taxonomy_path() -> Path | None:
 
 @lru_cache(maxsize=2)
 def load_taxonomy(taxonomy_path: str | None = None) -> dict[str, object] | None:
-    """Load taxonomy JSON (cached)."""
+    """Load and parse the taxonomy JSON file, caching the result.
+
+    Args:
+        taxonomy_path: Optional explicit file path to load. If omitted, the default
+            taxonomy asset path is resolved.
+
+    Returns:
+        The parsed taxonomy dictionary, or None if loading/parsing fails.
+    """
     path: Path | None
     if taxonomy_path:
         path = Path(taxonomy_path)
@@ -55,7 +70,16 @@ def load_taxonomy(taxonomy_path: str | None = None) -> dict[str, object] | None:
 
 
 def get_taxonomy_top_level_categories(*, taxonomy_path: str | None = None, limit: int = 20) -> str:
-    """Return a formatted string of top-level taxonomy categories for prompt injection."""
+    """Retrieve and format a list of top-level taxonomy categories for prompt injection.
+
+    Args:
+        taxonomy_path: Optional explicit file path to load the taxonomy from.
+        limit: The maximum number of category names to include. Defaults to 20.
+
+    Returns:
+        A formatted, human-readable string listing the top-level categories, or an empty
+        string if the taxonomy is empty or missing.
+    """
     taxonomy = load_taxonomy(taxonomy_path)
     if not taxonomy:
         return ""
@@ -72,7 +96,14 @@ def get_taxonomy_top_level_categories(*, taxonomy_path: str | None = None, limit
 
 
 def get_taxonomy_canonical_map(*, taxonomy_path: str | None = None) -> dict[str, str]:
-    """Return synonym -> canonical mapping (lowercased keys)."""
+    """Build a mapping from lowercased synonyms to their canonical category names.
+
+    Args:
+        taxonomy_path: Optional explicit file path to load the taxonomy from.
+
+    Returns:
+        A dictionary mapping lowercased synonym strings to canonical string values.
+    """
     taxonomy = load_taxonomy(taxonomy_path)
     if not taxonomy:
         return {}

@@ -1,8 +1,6 @@
 """gRPC interceptor for contextunity.shield permission enforcement.
-
 Maps each Shield RPC method to the required permission and validates
 the ContextToken carries that permission + tenant access.
-
 Delegates to ``contextunity.core.security.ServicePermissionInterceptor``
 for unified enforcement logic. Shield only owns the RPC_PERMISSION_MAP.
 """
@@ -49,6 +47,7 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
     """
 
     def __init__(self, *, shield_url: str = "") -> None:
+        """Initialize a new instance of ShieldPermissionInterceptor."""
         super().__init__(
             RPC_PERMISSION_MAP,
             service_name="Shield",
@@ -59,6 +58,7 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
         self._db = None
 
     def _get_db(self):
+        """get db."""
         if not self._db:
             from contextunity.shield.config import load_shield_config
             from contextunity.shield.db import ShieldDB
@@ -70,7 +70,11 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
         return self._db
 
     async def _build_verifier_backend(self, token_str: str):
-        """Override to query ShieldDB directly instead of gRPC self-fetch."""
+        """Override to query ShieldDB directly instead of gRPC self-fetch.
+
+        Args:
+            token_str (str): The raw string representation of the token.
+        """
         parts = token_str.rsplit(".", 2)
         if len(parts) != 3:
             return None
@@ -110,7 +114,12 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
         continuation,
         handler_call_details,
     ):
-        """Skip interceptor for PKI endpoints that do their own auth."""
+        """Skip interceptor for PKI endpoints that do their own auth.
+
+        Args:
+            continuation (Any): The continuation parameter.
+            handler_call_details (Any): The handler call details parameter.
+        """
         method = handler_call_details.method or ""
 
         # Shield's PKI endpoints verify authorization themselves against SQLite DB

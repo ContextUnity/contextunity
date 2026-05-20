@@ -1,5 +1,4 @@
 """HuggingFace embeddings provider.
-
 This implementation is intentionally minimal:
 - `hf/sentence-transformers` is registered as the key
 - the optional dependency is not installed by default
@@ -27,11 +26,13 @@ class HuggingFaceEmbeddings(BaseEmbeddings):
     _model_name: str
 
     def __init__(self, config: RouterConfig, *, model_name: str | None = None, **_: object) -> None:
+        """Store *config* and resolve *model_name* (default: ``all-mpnet-base-v2``)."""
         self._cfg = config
         self._model = None
         self._model_name = (model_name or "").strip() or "all-mpnet-base-v2"
 
     async def embed_query(self, text: str) -> list[float]:
+        """Return the embedding vector for a single query string."""
         if not text:
             return []
         model = self._ensure_model()
@@ -40,6 +41,7 @@ class HuggingFaceEmbeddings(BaseEmbeddings):
         return [float(x) for x in vec.tolist()]
 
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        """Return embedding vectors for a batch of documents."""
         if not texts:
             return []
         model = self._ensure_model()
@@ -48,7 +50,7 @@ class HuggingFaceEmbeddings(BaseEmbeddings):
         return [[float(x) for x in v.tolist()] for v in vecs]
 
     def _ensure_model(self) -> "SentenceTransformer":
-        """Lazy-load the SentenceTransformer model."""
+        """Lazy-load the ``SentenceTransformer`` model; raises ``ImportError`` if the optional dependency is missing."""
         if self._model is not None:
             return self._model
         try:

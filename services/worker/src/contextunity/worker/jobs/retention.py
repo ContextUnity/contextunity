@@ -1,19 +1,12 @@
 """Episodic memory retention and fact distillation job.
-
 Background job that runs daily to:
 1. Find episodes older than the retention window (default: 30 days)
 2. Optionally distill facts from old episodes via LLM
 3. Delete processed episodes from Brain
-
 Schedule: daily at 03:00 UTC (via Temporal or standalone)
-
 Usage:
-    # As Temporal activity (from Worker)
     from contextunity.worker.jobs.retention import run_retention
-
     deleted = await run_retention(tenant_id="default", retention_days=30)
-
-    # Standalone (CLI)
     python -m contextunity.worker.jobs.retention --tenant default --days 30
 """
 
@@ -152,12 +145,8 @@ async def _distill_episodes(
 ) -> int:
     """Distill facts from old episodes.
 
-    Groups episodes by user_id, then for each user:
-    - Concatenate episode contents
-    - Extract persistent facts (heuristic for now, LLM later)
-    - Upsert facts into Entity Memory
-
-    Returns count of facts distilled.
+    Returns:
+        int: The resulting integer value.
     """
     # Group by user
     by_user: dict[str, list[EpisodeDict]] = {}
@@ -199,8 +188,11 @@ async def _distill_episodes(
 def _extract_facts_simple(episodes: list[EpisodeDict]) -> dict[str, str]:
     """Simple heuristic fact extraction (no LLM).
 
-    Extracts basic statistics as facts. LLM-based extraction
-    will be added in a future iteration.
+    Args:
+        episodes (list[EpisodeDict]): The episodes parameter.
+
+    Returns:
+        dict[str, str]: A dictionary containing the results.
     """
     facts: dict[str, str] = {}
 
@@ -263,6 +255,7 @@ async def _cli_main():
 
 
 def main():
+    """Run the CLI retention job runner."""
     import asyncio
 
     asyncio.run(_cli_main())
@@ -270,6 +263,5 @@ def main():
 
 if __name__ == "__main__":
     main()
-
 
 __all__ = ["run_retention"]

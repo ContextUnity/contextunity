@@ -16,7 +16,16 @@ def _validate_template_federated_tools(
     available_tools: set[str],
     resolved_tools: dict[str, str] | None = None,
 ) -> None:
-    """Validate YAML template federated bindings against generated bundle tools."""
+    """Validate that all federated tools required by a YAML template are registered.
+
+    Args:
+        template_name: YAML template identifier to load and inspect.
+        available_tools: Tool names currently registered for the project.
+        resolved_tools: Optional logical-to-actual name mapping for aliased tools.
+
+    Raises:
+        ConfigurationError: If required federated tools are missing.
+    """
     from contextunity.router.cortex.compiler.template_loader import load_template
 
     template = load_template(template_name)
@@ -46,6 +55,14 @@ def _validate_template_federated_tools(
 
 
 def _federated_tool_map(config: dict | None) -> dict[str, str] | None:
+    """Extract the ``federated_tool_map`` from graph config, if present.
+
+    Args:
+        config: Graph configuration dict (may be ``None``).
+
+    Returns:
+        Logical-to-actual tool name mapping, or ``None``.
+    """
     if not isinstance(config, dict):
         return None
     resolved = config.get("federated_tool_map")
@@ -61,6 +78,7 @@ def _compile_yaml_graph(
     config: dict | None,
     overrides: dict,
 ):
+    """Build and register a graph from a YAML template definition."""
     try:
         from contextunity.router.cortex.compiler.builder import build_from_template
         from contextunity.router.cortex.compiler.types import ProjectManifest
@@ -83,6 +101,7 @@ def _compile_yaml_graph(
         raise
 
     def builder(_compiled=compiled_graph):
+        """Return the pre-compiled graph (closure captures the instance)."""
         return _compiled
 
     from contextunity.router.core.registry import graph_registry
@@ -106,6 +125,19 @@ def _register_yaml_graph(
     template_label: str,
     available_tools: set[str],
 ) -> str:
+    """Validate federated tools and compile a YAML template graph.
+
+    Args:
+        project_id: Owning project identifier.
+        registry_name: Namespaced registry key.
+        graph_config: Graph entry with template and optional overrides.
+        template_name: YAML template name to load.
+        template_label: Human-readable label for logging.
+        available_tools: Currently registered tool names for the project.
+
+    Returns:
+        The registered graph's registry name.
+    """
     overrides = getattr(graph_config, "overrides", None) or {}
     _validate_template_federated_tools(
         template_name,
@@ -123,6 +155,16 @@ def _register_yaml_graph(
 
 
 def _register_local_graph(project_id: str, registry_name: str, graph_config: GraphEntry) -> str:
+    """Compile and register an inline (nodes/edges) graph definition.
+
+    Args:
+        project_id: Owning project identifier.
+        registry_name: Namespaced registry key.
+        graph_config: Graph entry with inline ``nodes`` and ``edges``.
+
+    Returns:
+        The registered graph's registry name.
+    """
     try:
         from contextunity.router.cortex.compiler.builder import build_local_graph
         from contextunity.router.cortex.compiler.types import (
@@ -152,6 +194,7 @@ def _register_local_graph(project_id: str, registry_name: str, graph_config: Gra
         raise
 
     def builder(_compiled=compiled_graph):
+        """Return the pre-compiled graph (closure captures the instance)."""
         return _compiled
 
     from contextunity.router.core.registry import graph_registry
@@ -167,7 +210,22 @@ def register_graph_for_project(
     *,
     available_tools: set[str] | None = None,
 ) -> str:
-    """Compile and register a project graph under a namespaced registry id."""
+    """Compile and register a project graph under a namespaced registry key.
+
+    Selects the compilation path based on graph source type: inline
+    nodes/edges, YAML template, or builtin dispatcher.
+
+    Args:
+        project_id: Owning project identifier.
+        graph_config: Graph entry specifying the source and configuration.
+        available_tools: Registered tool names for federated validation.
+
+    Returns:
+        The namespaced registry key for the compiled graph.
+
+    Raises:
+        ConfigurationError: If no valid graph source is defined.
+    """
     registry_name = f"project:{project_id}:{graph_config.name}"
     available_tools = available_tools or set()
 
@@ -211,7 +269,21 @@ def register_graph_for_project(
 
 
 def deregister_project_graphs(service, project_id: str) -> list[str]:
-    """Remove all tools and graph registry entries for a project."""
+    """Remove all tools and graph registry entries for a project.
+
+    Cleans up federated tools, graph registry entries, and
+    router callback maps associated with the project.
+
+    Args:
+        service: ``DispatcherService`` instance holding project state maps.
+        project_id: Project to deregister.
+
+    Returns:
+        List of deregistered tool and graph names.
+
+    Raises:
+        ConfigurationError: If the graph registry is corrupted.
+    """
     from contextunity.router.modules.tools import deregister_tool
 
     deregistered: list[str] = []

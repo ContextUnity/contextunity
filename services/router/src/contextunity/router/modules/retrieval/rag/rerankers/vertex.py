@@ -1,4 +1,4 @@
-"""Vertex AI Ranking API reranker."""
+"""Vertex AI Ranking API reranker -- re-scores RAG results using Google Cloud semantic ranking."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from .base import BaseReranker
 
 
 class VertexReranker(BaseReranker):
+    """Reranker backed by Vertex AI Discovery Engine ranking API."""
+
     async def rerank(
         self,
         *,
@@ -16,6 +18,7 @@ class VertexReranker(BaseReranker):
         top_n: int | None = None,
         source_type: str | None = None,
     ) -> list[RetrievedDoc]:
+        """Send *documents* to the Vertex Ranking API and return them re-scored by semantic relevance to *query*."""
         return await rerank_documents(
             query=query,
             documents=documents,

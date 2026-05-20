@@ -1,5 +1,4 @@
 """Summarization transformer (stub).
-
 This will be implemented by wiring `model_registry.get_llm()` and producing a
 summary field in `envelope.metadata`.
 """
@@ -15,9 +14,12 @@ from .base import Transformer
 
 @register_transformer("summarizer")
 class SummarizationTransformer(Transformer):
+    """Stub — registered as ``summarizer`` but not yet wired to an LLM; only marks provenance."""
+
     name = "summarizer"
 
     async def transform(self, unit: ContextUnit) -> ContextUnit:
+        """No-op: append provenance tag and return the unit unchanged."""
         # Placeholder: do not invent summarization logic here.
         return self._with_provenance(unit, self.name)
 

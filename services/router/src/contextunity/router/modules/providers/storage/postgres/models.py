@@ -17,6 +17,8 @@ class TaxonomyPath(BaseModel):
 
 
 class GraphNode(BaseModel):
+    """A knowledge-graph node (concept or source chunk) with optional embedding."""
+
     id: str
     content: str
     embedding: List[float] | None = None
@@ -32,6 +34,8 @@ class GraphNode(BaseModel):
 
 
 class GraphEdge(BaseModel):
+    """Weighted, typed relationship between two ``GraphNode`` IDs."""
+
     source_id: str
     target_id: str
     relation: str  # e.g., supports/contradicts/requires_action/relates_to
@@ -41,6 +45,8 @@ class GraphEdge(BaseModel):
 
 
 class SearchResult(BaseModel):
+    """A ranked search hit: the matched node with its fused + per-channel scores."""
+
     node: GraphNode
     score: float
     vector_score: float | None = None
@@ -49,6 +55,8 @@ class SearchResult(BaseModel):
 
 
 class KnowledgeStoreInterface(ABC):
+    """Abstract backend for storing and querying a knowledge graph."""
+
     @abstractmethod
     async def upsert_graph(
         self,
@@ -58,7 +66,7 @@ class KnowledgeStoreInterface(ABC):
         tenant_id: str,
         user_id: str | None = None,
     ) -> None:
-        """Store nodes+edges transactionally."""
+        """Store nodes and edges transactionally (upsert semantics)."""
 
     @abstractmethod
     async def hybrid_search(
@@ -79,7 +87,7 @@ class KnowledgeStoreInterface(ABC):
         tenant_id: str,
         user_id: str | None = None,
     ) -> List[SearchResult]:
-        """Hybrid search + optional graph enrichment."""
+        """Run hybrid vector + keyword search with optional graph-walk enrichment."""
 
 
 __all__ = [

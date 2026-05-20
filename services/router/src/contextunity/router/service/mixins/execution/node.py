@@ -1,4 +1,4 @@
-"""ExecuteNode mixin."""
+"""ExecuteNode mixin -- handles single-node execution RPCs for graph debugging and testing."""
 
 from __future__ import annotations
 
@@ -43,10 +43,13 @@ logger = get_contextunit_logger(__name__)
 
 
 def _extract_graph_key(resolved_name: str) -> str:
-    """Extract the manifest graph key from a resolved graph name.
+    """Extract the manifest graph key from a ``project:<id>:<key>`` name.
 
-    Resolved names follow the pattern ``project:<project_id>:<graph_key>``.
-    Returns the graph_key portion, or the full name if pattern doesn't match.
+    Args:
+        resolved_name: Fully qualified registry name.
+
+    Returns:
+        The graph key portion, or the original name if not namespaced.
     """
     parts = resolved_name.split(":", 2)
     if len(parts) == 3 and parts[0] == "project":
@@ -55,14 +58,21 @@ def _extract_graph_key(resolved_name: str) -> str:
 
 
 class NodeExecutionMixin:
+    """Mixin providing the ``ExecuteNode`` gRPC handler for single-node execution."""
+
     _project_graphs: ProjectGraphMap
     _project_configs: TenantConfigMap
 
     @grpc_error_handler
     async def ExecuteNode(self, request, context):
-        """Execute a specific single node from a compiled graph.
+        """Execute a single node from a compiled graph (unary RPC).
 
-        Request payload: ExecuteNodePayload (graph_name, node_name, state, config_overrides)
+        Validates access, checks ``router_callbacks`` allowlist,
+        invokes the isolated node, and returns the result with trace data.
+
+        Raises:
+            ConfigurationError: If the payload or node name is invalid.
+            SecurityError: If the token check or callback allowlist fails.
         """
         unit = parse_unit(request)
 

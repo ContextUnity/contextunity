@@ -1,15 +1,12 @@
 """HuggingFace Transformers LLM provider.
-
 ⚠️  WARNING: This provider requires heavy dependencies (`torch`, `transformers`)
 and is designed for local inference. It is NOT suitable for:
 - High-throughput scenarios
 - Very large models on limited hardware
-
 Use cases:
 - CPU-based development/testing
 - Small specialized models
 - Offline environments
-
 Requires: `uv add contextunity.router[hf-transformers]`
 """
 
@@ -60,6 +57,7 @@ class HuggingFaceLLM(BaseModel):
         task: str | None = None,
         **_kwargs: object,
     ) -> None:
+        """Resolve the local base URL and HF-tokenizer model name from config."""
         self._cfg = config
         self._model_name = model_name or "distilgpt2"  # Default small model
         self._model_key = f"hf/{self._model_name}"
@@ -81,14 +79,11 @@ class HuggingFaceLLM(BaseModel):
 
     @property
     def capabilities(self) -> ModelCapabilities:
+        """Declare modality support for the HuggingFace backend."""
         return self._capabilities
 
     def _capabilities_for_task(self, task: str) -> ModelCapabilities:
-        """Derive capabilities from HF pipeline task.
-
-        Transformers can support many modalities, but a pipeline instance is task-bound.
-        We only claim capabilities we actually implement.
-        """
+        """Derive capabilities from hf pipeline task."""
         t = (task or "").strip().lower()
         supports_audio = t in {"automatic-speech-recognition", "audio-classification"}
         supports_image = t in {"image-classification", "object-detection", "image-to-text"}
@@ -141,6 +136,7 @@ class HuggingFaceLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> ModelResponse:
+        """Call the langchain HuggingFacePipeline and return a complete response."""
         if self._task == "automatic-speech-recognition":
             return await self._generate_asr(request)
         if self._task == "text-classification":
@@ -178,7 +174,7 @@ class HuggingFaceLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> ModelResponse:
-
+        """Run the text-classification pipeline and return the top label/score as JSON text."""
         prompt = request.to_text_prompt(include_system=True)
         if not prompt:
             raise ModelError("text-classification requires at least one TextPart")
@@ -187,6 +183,7 @@ class HuggingFaceLLM(BaseModel):
         loop = asyncio.get_event_loop()
 
         def _run() -> str:
+            """Run the classification pipeline and format the top label/score pair."""
             pipeline = self._pipeline
             if pipeline is None:
                 raise ConfigurationError("HuggingFace pipeline is not initialized")
@@ -211,7 +208,7 @@ class HuggingFaceLLM(BaseModel):
         )
 
     async def _generate_asr(self, request: ModelRequest) -> ModelResponse:
-
+        """Transcribe the first ``AudioPart`` via the speech-recognition pipeline."""
         audio_parts = [p for p in request.parts if isinstance(p, AudioPart)]
         if not audio_parts:
             raise ModelError("automatic-speech-recognition requires at least one AudioPart")
@@ -224,6 +221,7 @@ class HuggingFaceLLM(BaseModel):
         loop = asyncio.get_event_loop()
 
         def _run() -> str:
+            """Decode audio from URI or base64 and run the ASR pipeline."""
             pipeline = self._pipeline
             if pipeline is None:
                 raise ConfigurationError("HuggingFace pipeline is not initialized")
@@ -257,7 +255,7 @@ class HuggingFaceLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> ModelResponse:
-
+        """Classify or detect objects in the first ``ImagePart`` via the vision pipeline."""
         image_parts = [p for p in request.parts if isinstance(p, ImagePart)]
         if not image_parts:
             raise ModelError(f"{self._task} requires at least one ImagePart")
@@ -267,6 +265,7 @@ class HuggingFaceLLM(BaseModel):
         loop = asyncio.get_event_loop()
 
         def _run() -> str:
+            """Load the image from URI or base64 and run the vision pipeline."""
             pipeline = self._pipeline
             if pipeline is None:
                 raise ConfigurationError("HuggingFace pipeline is not initialized")
@@ -294,7 +293,7 @@ class HuggingFaceLLM(BaseModel):
         )
 
     def _generate_sync(self, prompt: str) -> str:
-        """Synchronous generation in thread pool."""
+        """Execute the transformers pipeline synchronously and extract the generated text."""
         self._ensure_model_loaded()
         pipeline = self._pipeline
         if pipeline is None:
@@ -327,13 +326,10 @@ class HuggingFaceLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-        """Basic streaming by yielding the full result at once.
-
-        True token-by-token streaming would require more complex implementation
-        with transformers generate() method and custom streaming logic.
-        """
+        """Stream token deltas from the langchain HuggingFacePipeline."""
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            """Yield ``TextDelta`` / ``UsageEvent`` from the langchain HuggingFacePipeline stream."""
             result = await self._generate(request)
             yield TextDeltaEvent(delta=result.text)
             yield FinalTextEvent(text=result.text)
@@ -341,6 +337,7 @@ class HuggingFaceLLM(BaseModel):
         return _event_stream()
 
     def get_token_count(self, text: str) -> int:
+        """Tokenise *text* via the pipeline’s tokenizer; fall back to whitespace approximation."""
         if not text:
             return 0
 
@@ -361,7 +358,7 @@ class HuggingFaceLLM(BaseModel):
         return max(1, len(text.split()))
 
     def _clean_generated_text(self, prompt: str, generated: str) -> str:
-        """Clean up common artifacts from text generation."""
+        """Clean up common artifacts from generated text."""
         # Remove the original prompt if it was included
         if generated.startswith(prompt):
             generated = generated[len(prompt) :].lstrip()

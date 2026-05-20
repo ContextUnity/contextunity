@@ -1,4 +1,7 @@
-"""HTTP Token Utilities."""
+"""HTTP token utilities — serialize, parse, and verify ContextTokens for REST/webhook flows.
+Bridges the gRPC-native token model to HTTP ``Authorization`` headers
+for Django views and external webhook endpoints.
+"""
 
 from __future__ import annotations
 
@@ -23,7 +26,14 @@ HTTP_TOKEN_HEADER = "X-Context-Token"  # nosec B105
 
 
 def extract_token_string_from_http_request(request) -> str:
-    """Extract serialized token string from HTTP request headers/session."""
+    """Extract serialized token string from HTTP request headers/session.
+
+    Args:
+        request (Any): The request payload containing parameters.
+
+    Returns:
+        str: The resulting string value.
+    """
     if hasattr(request, "META"):
         auth_header = request.META.get(HTTP_AUTH_HEADER, "")
         if auth_header.startswith("Bearer "):
@@ -55,7 +65,14 @@ def extract_token_string_from_http_request(request) -> str:
 
 
 def extract_token_from_http_request(request) -> Optional[ContextToken]:
-    """UNSAFE: Extract ContextToken from HTTP request without verification."""
+    """UNSAFE: Extract ContextToken from HTTP request without verification.
+
+    Args:
+        request (Any): The request payload containing parameters.
+
+    Returns:
+        Optional[ContextToken]: An instance of Optional[ContextToken].
+    """
     try:
         token_str = extract_token_string_from_http_request(request)
         if token_str:
@@ -95,7 +112,11 @@ def build_verifier_backend_from_token_string(
     shield_url: str = "",
     service_name: str = "service",
 ):
-    """Build a verifier backend from a serialized token string."""
+    """Build a verifier backend from a serialized token string.
+
+    Args:
+        token_str (str): The raw string representation of the token.
+    """
     parts = token_str.strip().rsplit(".", 2)
     if len(parts) != 3:
         return None
@@ -154,7 +175,15 @@ def extract_and_verify_token_from_http_request(
     shield_url: str = "",
     service_name: str = "service",
 ) -> Optional[ContextToken]:
-    """Extract and securely verify ContextToken from HTTP request."""
+    """Extract and securely verify ContextToken from HTTP request.
+
+    Args:
+        request (Any): The request payload containing parameters.
+        verifier_backend (AuthBackend | None): The verifier backend parameter.
+
+    Returns:
+        Optional[ContextToken]: An instance of Optional[ContextToken].
+    """
     try:
         token_str = extract_token_string_from_http_request(request)
         if not token_str:
@@ -181,7 +210,19 @@ def create_http_headers_with_token(
     additional_headers: Optional[dict[str, str]] = None,
     backend: Optional[AuthBackend] = None,
 ) -> dict[str, str]:
-    """Create HTTP headers dict with token metadata."""
+    """Create HTTP headers dict with token metadata.
+
+    Args:
+        token (Optional[ContextToken]): The security token for authentication.
+        additional_headers (Optional[dict[str, str]]): The additional headers parameter.
+        backend (Optional[AuthBackend]): The backend parameter.
+
+    Returns:
+        dict[str, str]: A dictionary containing the results.
+
+    Raises:
+        ValueError: If parameter values are invalid.
+    """
     headers = {}
 
     if backend is not None:

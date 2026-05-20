@@ -27,6 +27,11 @@ def export_jsonl_per_type(
     overwrite: bool = True,
     workers: int = 1,
 ) -> dict[str, str]:
+    """Export jsonl per type.
+
+    Returns:
+        dict[str, str]: A dictionary containing the results.
+    """
     paths = get_assets_paths(config)
     db_name = config.upload.db_name
     include_date = config.upload.include_date
@@ -36,6 +41,14 @@ def export_jsonl_per_type(
     out: dict[str, str] = {}
 
     def _run_one(t: str) -> tuple[str, str]:
+        """run one.
+
+        Args:
+            t (str): The t parameter.
+
+        Returns:
+            tuple[str, str]: An instance of tuple[str, str].
+        """
         t0 = time.perf_counter()
         shadow_path = paths["shadow"] / f"{t}.jsonl"
         records = read_shadow_records_jsonl(shadow_path)
@@ -80,6 +93,14 @@ def export_jsonl_per_type(
 
 
 def _to_vertex_record(record: ShadowRecord) -> StructData:
+    """to vertex record.
+
+    Args:
+        record (ShadowRecord): The record parameter.
+
+    Returns:
+        StructData: An instance of StructData.
+    """
     sd = record.struct_data or {}
     struct_data: StructData = {str(k): coerce_struct_data(v) for k, v in sd.items()}
     if record.source_type:

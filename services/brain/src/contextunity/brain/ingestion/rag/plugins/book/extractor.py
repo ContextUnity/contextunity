@@ -14,10 +14,15 @@ class PDFExtractor:
     """Handles PDF parsing and table of contents extraction."""
 
     def __init__(self) -> None:
+        """Initialize a new instance of PDFExtractor."""
         self._fitz_available = self._check_fitz_availability()
 
     def _check_fitz_availability(self) -> bool:
-        """Check if PyMuPDF (fitz) is available."""
+        """Check if PyMuPDF (fitz) is available.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         try:
             __import__("fitz")
 
@@ -32,7 +37,14 @@ class PDFExtractor:
                 return False
 
     def extract_toc(self, pdf_path: Path) -> list[dict[str, Any]]:
-        """Extract table of contents from PDF."""
+        """Extract table of contents from PDF.
+
+        Args:
+            pdf_path (Path): The pdf path parameter.
+
+        Returns:
+            list[dict[str, Any]]: A list of list[dict[str, Any]].
+        """
         if not self._fitz_available:
             return []
 
@@ -62,7 +74,14 @@ class PDFExtractor:
             return []
 
     def extract_text_with_pymupdf4llm(self, pdf_path: Path) -> str:
-        """Extract text using pymupdf4llm for better formatting."""
+        """Extract text using pymupdf4llm for better formatting.
+
+        Args:
+            pdf_path (Path): The pdf path parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         try:
             pymupdf4llm = __import__("pymupdf4llm")
 
@@ -78,7 +97,14 @@ class PDFExtractor:
             return ""
 
     def _extract_text_basic(self, pdf_path: Path) -> str:
-        """Basic text extraction fallback."""
+        """Basic text extraction fallback.
+
+        Args:
+            pdf_path (Path): The pdf path parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         if not self._fitz_available:
             return ""
 
@@ -99,7 +125,14 @@ class PDFExtractor:
             return ""
 
     def get_page_count(self, pdf_path: Path) -> int:
-        """Get total page count of PDF."""
+        """Get total page count of PDF.
+
+        Args:
+            pdf_path (Path): The pdf path parameter.
+
+        Returns:
+            int: The resulting integer value.
+        """
         if not self._fitz_available:
             return 0
 

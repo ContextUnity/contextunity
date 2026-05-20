@@ -1,5 +1,4 @@
 """Postgres provider (storage + retrieval).
-
 Uses ContextUnit protocol for data transport.
 """
 
@@ -21,6 +20,7 @@ from .store import PostgresKnowledgeStore
 
 
 def _flatten_keywords(metadata: dict[str, Any]) -> str | None:
+    """Merge ``keywords`` and ``keyphrase_texts`` from metadata into a single deduplicated string."""
     keywords = metadata.get("keywords")
     keyphrases = metadata.get("keyphrase_texts")
     parts: list[str] = []
@@ -44,7 +44,10 @@ def _flatten_keywords(metadata: dict[str, Any]) -> str | None:
 
 
 class PostgresProvider(BaseProvider, IRead, IWrite):
+    """ContextUnit facade over ``PostgresKnowledgeStore`` for hybrid search and ingestion."""
+
     def __init__(self, *, store: PostgresKnowledgeStore | None = None) -> None:
+        """Accept an existing store or create one from ``RouterConfig.postgres``."""
         cfg = get_core_config()
         if store is not None:
             self._store = store
@@ -64,6 +67,7 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         limit: int = 5,
         filters: dict[str, Any] | None = None,
     ) -> list[ContextUnit]:
+        """Read."""
         cfg = get_core_config()
         rag_cfg = get_rag_retrieval_settings()
 
@@ -108,6 +112,12 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         return units
 
     async def write(self, data: ContextUnit) -> None:
+        """Upsert a ``RetrievedDoc`` (from ``payload.content``) as a graph node.
+
+        Raises:
+            SecurityError: If ``tenant_id`` is missing from the payload.
+            ValueError: If the payload content is not a ``RetrievedDoc``.
+        """
         payload = data.payload or {}
         content = payload.get("content")
 
@@ -147,10 +157,12 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         await self._store.upsert_graph([node], [], tenant_id=str(tenant_id), user_id=user_id)
 
     async def sink(self, unit: ContextUnit) -> None:
+        """Sink."""
         await self.write(unit)
         return None
 
     def _to_retrieved_doc(self, node: GraphNode, *, score: float) -> RetrievedDoc:
+        """Map a ``GraphNode`` and its search score to a ``RetrievedDoc``, extracting known fields from metadata."""
         metadata = coerce_struct_data(node.metadata or {})
         if not isinstance(metadata, dict):
             metadata = {}

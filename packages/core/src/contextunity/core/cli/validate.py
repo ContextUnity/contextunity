@@ -13,36 +13,55 @@ logger = get_contextunit_logger(__name__)
 
 
 class _ServiceSettings(TypedDict, total=False):
+    """Represent and manage Service Settings logic within the system."""
+
     enabled: bool
 
 
 class _ToolItem(TypedDict, total=False):
+    """Represent and manage Tool Item logic within the system."""
+
     name: str
     tools: list["_ToolItem"]
 
 
 class _GraphNode(TypedDict, total=False):
+    """Represent and manage Graph Node logic within the system."""
+
     type: str
     tool_binding: str | list[str]
 
 
 class _GraphSettings(TypedDict, total=False):
+    """Represent and manage Graph Settings logic within the system."""
+
     template: str
     nodes: list[_GraphNode]
 
 
 class _RouterSettings(TypedDict, total=False):
+    """Represent and manage Router Settings logic within the system."""
+
     graph: _GraphSettings
     tools: list[_ToolItem]
 
 
 class _ManifestDict(TypedDict, total=False):
+    """Represent and manage Manifest Dict logic within the system."""
+
     services: dict[str, _ServiceSettings]
     router: _RouterSettings
 
 
 def _derive_permissions(manifest_dict: Mapping[str, object]) -> list[str]:
-    """Derive Shield permissions from manifest dict. Returns sorted list."""
+    """Derive Shield permissions from manifest dict. Returns sorted list.
+
+    Args:
+        manifest_dict (Mapping[str, object]): The manifest dict parameter.
+
+    Returns:
+        list[str]: A list of list[str].
+    """
     manifest = cast(_ManifestDict, cast(object, manifest_dict))
 
     SERVICE_PERMISSIONS_MAP = {
@@ -93,6 +112,14 @@ def _derive_permissions(manifest_dict: Mapping[str, object]) -> list[str]:
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
+    """Execute the manifest validation routine.
+
+    Args:
+        args (argparse.Namespace): Positional arguments.
+
+    Returns:
+        int: The resulting integer value.
+    """
     manifest_path = getattr(args, "manifest_path", "contextunity.project.yaml")
     quiet = getattr(args, "quiet", False)
 
@@ -166,6 +193,14 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Entry point for the manifest validation CLI script.
+
+    Args:
+        argv (list[str] | None): The argv parameter.
+
+    Returns:
+        int: The resulting integer value.
+    """
     parser = argparse.ArgumentParser(
         prog="contextunity-core validate",
         description="Validate a contextunity.project.yaml manifest strictly against v1alpha schema.",

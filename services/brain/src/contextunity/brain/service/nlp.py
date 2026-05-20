@@ -1,14 +1,10 @@
 """NLP enrichment pipeline for document ingestion.
-
 Provides entity extraction (spaCy NER) and topic/keyword extraction (KeyBERT)
 to enrich documents during ingestion. Both are optional — gracefully degrade
 if dependencies are not installed.
-
 Usage:
     enricher = NLPEnricher()
     result = enricher.enrich(text)
-    # result.entities: [Entity(text="Kyiv", label="GPE"), ...]
-    # result.topics: ["semantic search", "vector database", ...]
 """
 
 from __future__ import annotations
@@ -19,7 +15,6 @@ from typing import Optional
 from contextunity.core import get_contextunit_logger
 
 logger = get_contextunit_logger(__name__)
-
 
 # ─── Data Classes ─────────────────────────────────────────────────────────────
 
@@ -45,7 +40,11 @@ class EnrichmentResult:
 
     @property
     def entity_map(self) -> dict[str, list[str]]:
-        """Group entities by label. E.g., {"ORG": ["Traverse", "Abris"]}."""
+        """Group entities by label. E.g., {"ORG": ["Traverse", "Abris"]}.
+
+        Returns:
+            dict[str, list[str]]: A list of dict[str, list[str]].
+        """
         groups: dict[str, list[str]] = {}
         for e in self.entities:
             groups.setdefault(e.label, []).append(e.text)
@@ -53,11 +52,19 @@ class EnrichmentResult:
 
     @property
     def top_category(self) -> str | None:
-        """Return highest-scoring category label."""
+        """Return highest-scoring category label.
+
+        Returns:
+            str | None: An instance of str | None.
+        """
         return self.categories[0][0] if self.categories else None
 
     def to_metadata(self) -> dict:
-        """Convert to flat metadata dict for storage."""
+        """Convert to flat metadata dict for storage.
+
+        Returns:
+            dict: The dictionary payload containing results.
+        """
         meta: dict = {}
         if self.topics:
             meta["topics"] = self.topics
@@ -89,6 +96,11 @@ class EntityExtractor:
     }
 
     def __init__(self, language: str = "en"):
+        """Initialize a new instance of EntityExtractor.
+
+        Args:
+            language (str): The language parameter.
+        """
         self._language = language
         self._nlp = None
         self._available = True
@@ -165,6 +177,11 @@ class EntityExtractor:
 
     @property
     def is_available(self) -> bool:
+        """Check if the available condition is satisfied.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         return self._available
 
 
@@ -248,6 +265,11 @@ class TopicExtractor:
 
     @property
     def is_available(self) -> bool:
+        """Check if the available condition is satisfied.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         return self._available
 
 
@@ -280,6 +302,12 @@ class ZeroShotClassifier:
     ]
 
     def __init__(self, labels: list[str] | None = None, embedding_model=None):
+        """Initialize a new instance of ZeroShotClassifier.
+
+        Args:
+            labels (list[str] | None): The labels parameter.
+            embedding_model (Any): The embedding model parameter.
+        """
         self._labels = labels or self.DEFAULT_LABELS
         self._model = None
         self._embedding_model = embedding_model
@@ -317,7 +345,15 @@ class ZeroShotClassifier:
 
     @staticmethod
     def _cosine_similarity(a: list[float], b: list[float]) -> float:
-        """Compute cosine similarity between two vectors."""
+        """Compute cosine similarity between two vectors.
+
+        Args:
+            a (list[float]): The a parameter.
+            b (list[float]): The b parameter.
+
+        Returns:
+            float: An instance of float.
+        """
         dot = sum(x * y for x, y in zip(a, b))
         norm_a = sum(x * x for x in a) ** 0.5
         norm_b = sum(x * x for x in b) ** 0.5
@@ -359,6 +395,11 @@ class ZeroShotClassifier:
 
     @property
     def is_available(self) -> bool:
+        """Check if the available condition is satisfied.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         return self._available
 
 
@@ -380,6 +421,13 @@ class NLPEnricher:
         embedding_model=None,
         category_labels: list[str] | None = None,
     ):
+        """Initialize a new instance of NLPEnricher.
+
+        Args:
+            language (str): The language parameter.
+            embedding_model (Any): The embedding model parameter.
+            category_labels (list[str] | None): The category labels parameter.
+        """
         self._ner = EntityExtractor(language=language)
         self._topics = TopicExtractor(embedding_model=embedding_model)
         self._classifier = ZeroShotClassifier(
@@ -389,6 +437,14 @@ class NLPEnricher:
 
     @classmethod
     def get_instance(cls, language: str = "en") -> "NLPEnricher":
+        """Retrieve the instance information.
+
+        Args:
+            language (str): The language parameter.
+
+        Returns:
+            'NLPEnricher': An instance of 'NLPEnricher'.
+        """
         if cls._instance is None:
             cls._instance = cls(language=language)
         return cls._instance
@@ -422,7 +478,11 @@ class NLPEnricher:
 
     @property
     def capabilities(self) -> dict[str, bool]:
-        """Report which NLP capabilities are available."""
+        """Report which NLP capabilities are available.
+
+        Returns:
+            dict[str, bool]: A dictionary containing the results.
+        """
         return {
             "ner": self._ner.is_available,
             "topics": self._topics.is_available,

@@ -15,10 +15,22 @@ class BookAnalyzer:
     """Handles batch analysis and chunking of book content."""
 
     def __init__(self, core_cfg: BrainConfig) -> None:
+        """Initialize a new instance of BookAnalyzer.
+
+        Args:
+            core_cfg (BrainConfig): The core cfg parameter.
+        """
         self.core_cfg = core_cfg
 
     def analyze_batch(self, chunks: list[str]) -> list[dict[str, Any]]:
-        """Analyze book chunks in batch for themes and topics."""
+        """Analyze book chunks in batch for themes and topics.
+
+        Args:
+            chunks (list[str]): The chunks parameter.
+
+        Returns:
+            list[dict[str, Any]]: A list of list[dict[str, Any]].
+        """
         # This would use LLM to analyze book content
         # For now, return basic analysis
         analyses = []
@@ -36,7 +48,14 @@ class BookAnalyzer:
         return analyses
 
     def _extract_themes_basic(self, text: str) -> list[str]:
-        """Basic theme extraction (can be enhanced with LLM)."""
+        """Basic theme extraction (can be enhanced with LLM).
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            list[str]: A list of list[str].
+        """
         # Simple keyword-based theme detection
         themes = []
 
@@ -56,7 +75,14 @@ class BookAnalyzer:
         return themes[:3]  # Limit to top 3 themes
 
     def _extract_topics_basic(self, text: str) -> list[str]:
-        """Basic topic extraction."""
+        """Basic topic extraction.
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            list[str]: A list of list[str].
+        """
         # Simple sentence start analysis
         topics = []
         sentences = text.split(".")
@@ -74,7 +100,15 @@ class BookAnalyzer:
     def chunk_by_chapters(
         self, content: str, chapters: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        """Split content by chapter boundaries."""
+        """Split content by chapter boundaries.
+
+        Args:
+            content (str): The content parameter.
+            chapters (list[dict[str, Any]]): The chapters parameter.
+
+        Returns:
+            list[dict[str, Any]]: A list of list[dict[str, Any]].
+        """
         if not chapters:
             return [{"content": content, "chapter": "Full Book", "start_page": 1}]
 
@@ -83,7 +117,14 @@ class BookAnalyzer:
         return [{"content": content, "chapter": "Full Book", "start_page": 1}]
 
     def estimate_reading_time(self, text: str) -> int:
-        """Estimate reading time in minutes."""
+        """Estimate reading time in minutes.
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            int: The resulting integer value.
+        """
         words = len(text.split())
         # Average reading speed: 200-250 words per minute
         return max(1, words // 225)

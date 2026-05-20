@@ -1,3 +1,5 @@
+"""Shield policy engine and evaluation rules."""
+
 from __future__ import annotations
 
 import json
@@ -13,7 +15,17 @@ class ShieldDBPolicyMixin(ShieldDBCore):
     """Policy management operations."""
 
     def get_policy(self, project_id: str) -> ProjectPolicy | None:
-        """Get policy for a project."""
+        """Get policy for a project.
+
+        Args:
+            project_id (str): The identifier of the project.
+
+        Returns:
+            ProjectPolicy | None: An instance of ProjectPolicy | None.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         conn = self._conn()
         row = conn.execute(
             "SELECT project_id, max_ttl_seconds, allowed_permissions, "
@@ -61,11 +73,14 @@ class ShieldDBPolicyMixin(ShieldDBCore):
         """Update policy for a project.
 
         Args:
-            project_id: Project to update.
-            max_ttl_seconds: New max TTL.
-            only_permissions: Set allowed permissions (whitelist). Overwrites all.
-            add_allow: Add permissions to the allowed list incrementally.
-            remove_allow: Remove permissions from the allowed list incrementally.
+            project_id (str): The identifier of the project.
+
+        Returns:
+            ProjectPolicy: An instance of ProjectPolicy.
+
+        Raises:
+            SecurityError: If security credentials fail or permissions are insufficient.
+            ValueError: If parameter values are invalid.
         """
         try:
             policy = self.get_policy(project_id)

@@ -86,7 +86,18 @@ class AccessManager:
         token_builder.verify(token, required_permission=required)
 
     def verify_unit_read(self, unit: "ContextUnit", token: ContextToken) -> None:
-        """Verify token can read from ContextUnit based on security scopes."""
+        """Verify that a token is authorized to read the given ContextUnit.
+
+        Checks general read permissions first, then verifies the token against
+        the ContextUnit's read security scopes if they are set.
+
+        Args:
+            unit: The ContextUnit to verify read access for.
+            token: The ContextToken authorizing the read operation.
+
+        Raises:
+            SecurityError: If token is None, expired, or lacks read permission for the unit.
+        """
         self.verify_read(token)
 
         if unit.security.read or unit.security.write:
@@ -96,10 +107,19 @@ class AccessManager:
             token_builder.verify_unit_access(token, unit, operation="read")
 
     def verify_unit_write(self, unit: "ContextUnit", token: ContextToken) -> None:
-        """Verify write permission with audit-trail token_id binding.
+        """Verify that a token is authorized to write to the given ContextUnit.
 
-        Also validates token against unit.security scopes for capability-based
-        access control.
+        Checks general write permissions first, binds the token's ID to the
+        ContextUnit payload for auditing, and verifies the token against the
+        ContextUnit's write security scopes if they are set.
+
+        Args:
+            unit: The ContextUnit to verify write access for.
+            token: The ContextToken authorizing the write operation.
+
+        Raises:
+            SecurityError: If the token is None, expired, lacks write permission, or if there is
+                a mismatch/missing token_id on the ContextUnit's payload.
         """
         self.verify_write(token)
 

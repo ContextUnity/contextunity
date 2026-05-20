@@ -160,7 +160,7 @@ TemplateBuildOverrides: TypeAlias = dict[str, TemplateNodeOverride]
 
 
 class CompilerNodeSpec(TypedDict, total=False):
-    """Schema for node specification dictionaries used during compilation.
+    """Mutable node specification dictionary consumed by the compilation pipeline.
 
     ``config`` is a plain ``dict`` at runtime (YAML/JSON, in-place mutation during
     compile). The canonical validated shape is :class:`~contextunity.router.cortex.compiler.node_config.NodeConfig`;
@@ -249,7 +249,7 @@ class ProjectManifest(CompilerManifestConfig, total=False):
 
 
 class CompilerEdgeSpec(TypedDict, total=False):
-    """Schema for edge specification dictionaries used during compilation.
+    """Edge specification connecting two nodes in a compiled graph.
 
     YAML manifests use ``from:``/``to:`` — Pydantic normalizes to
     ``from_node``/``to_node`` at the parse boundary (template_loader).

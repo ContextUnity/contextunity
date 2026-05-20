@@ -6,6 +6,7 @@ from typing import Sequence
 
 
 def build_schema_sql(*, vector_dim: int) -> Sequence[str]:
+    """Build schema sql."""
     if vector_dim <= 0:
         raise ValueError("vector_dim must be positive")
 

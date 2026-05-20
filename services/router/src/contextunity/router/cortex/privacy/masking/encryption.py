@@ -22,17 +22,68 @@ logger = get_contextunit_logger(__name__)
 
 
 class EncryptionBackend(Protocol):
-    """Protocol for encryption backends."""
+    """Protocol defining the encryption contract for PII value storage.
 
-    def encrypt(self, plaintext: str) -> bytes: ...
-    def decrypt(self, ciphertext: bytes) -> str: ...
+    Implementations must provide symmetric encrypt/decrypt operations
+    suitable for protecting real PII values in ``MappingStore``. The
+    wire format (ciphertext layout, key management) is backend-specific.
+    """
+
+    def encrypt(self, plaintext: str) -> bytes:
+        """Encrypt a plaintext PII value into an opaque ciphertext blob.
+
+        Args:
+            plaintext: The real PII value to protect (e.g. a patient name).
+
+        Returns:
+            Ciphertext bytes in the backend's wire format.
+        """
+        ...
+
+    def decrypt(self, ciphertext: bytes) -> str:
+        """Decrypt a ciphertext blob back to the original plaintext value.
+
+        Args:
+            ciphertext: Opaque bytes produced by a prior ``encrypt`` call.
+
+        Returns:
+            The original plaintext PII string.
+        """
+        ...
 
 
 class _AESGCMSeal(Protocol):
-    """Narrow type for cryptography AESGCM (encrypt API)."""
+    """Structural protocol matching ``cryptography.hazmat.primitives.ciphers.aead.AESGCM``.
 
-    def encrypt(self, nonce: bytes, data: bytes, associated_data: bytes | None) -> bytes: ...
-    def decrypt(self, nonce: bytes, data: bytes, associated_data: bytes | None) -> bytes: ...
+    Used to type-annotate AES-GCM instances without importing the
+    ``cryptography`` package at module level (it's an optional dependency).
+    """
+
+    def encrypt(self, nonce: bytes, data: bytes, associated_data: bytes | None) -> bytes:
+        """Encrypt data with a unique nonce and optional associated data.
+
+        Args:
+            nonce: 12-byte unique nonce (must never be reused with the same key).
+            data: Plaintext bytes to encrypt.
+            associated_data: Optional authenticated-but-unencrypted context.
+
+        Returns:
+            Ciphertext bytes including the 16-byte GCM authentication tag.
+        """
+        ...
+
+    def decrypt(self, nonce: bytes, data: bytes, associated_data: bytes | None) -> bytes:
+        """Decrypt ciphertext and verify the GCM authentication tag.
+
+        Args:
+            nonce: The same 12-byte nonce used during encryption.
+            data: Ciphertext bytes (including the appended 16-byte tag).
+            associated_data: The same AAD used during encryption, or ``None``.
+
+        Returns:
+            Decrypted plaintext bytes.
+        """
+        ...
 
 
 class EphemeralAES256Backend:
@@ -56,6 +107,19 @@ class EphemeralAES256Backend:
     _NONCE_LEN = 12
 
     def __init__(self, key_ttl_seconds: int = 3600) -> None:
+        """Create a new ephemeral AES-256-GCM backend.
+
+        Generates an initial 256-bit key via ``os.urandom`` and stores it
+        exclusively in RAM. Keys older than ``3 × key_ttl_seconds`` are
+        automatically purged on rotation.
+
+        Args:
+            key_ttl_seconds: Lifetime of each key in seconds before rotation.
+                Defaults to 3600 (1 hour).
+
+        Raises:
+            ImportError: If the ``cryptography`` package is not installed.
+        """
         try:
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: F401
         except ImportError as e:
@@ -92,21 +156,47 @@ class EphemeralAES256Backend:
         logger.debug("Rotated ephemeral AES-256 key (active keys in RAM: %d)", len(self._keys))
 
     def _get_active_aesgcm(self) -> tuple[bytes, _AESGCMSeal]:
-        """Get the currently active key, rotating if expired."""
+        """Return the active key, rotating first if the TTL has elapsed.
+
+        Returns:
+            A ``(key_id, aesgcm)`` pair for the currently active key.
+        """
         _, created_at = self._keys[self._active_key_id]
         if time.monotonic() - created_at > self._key_ttl:
             self._rotate_key()
         return self._active_key_id, self._keys[self._active_key_id][0]
 
     def encrypt(self, plaintext: str) -> bytes:
-        """Encrypt plaintext with AES-256-GCM. Returns key_id + nonce + ciphertext."""
+        """Encrypt plaintext with AES-256-GCM.
+
+        Wire format: ``key_id (4 B) ‖ nonce (12 B) ‖ ciphertext ‖ tag (16 B)``.
+        The key_id prefix allows ``decrypt`` to locate the correct key even
+        after rotation.
+
+        Args:
+            plaintext: The PII value to protect.
+
+        Returns:
+            Self-describing ciphertext blob (see wire format above).
+        """
         key_id, aesgcm = self._get_active_aesgcm()
         nonce = os.urandom(self._NONCE_LEN)
         ct = aesgcm.encrypt(nonce, plaintext.encode("utf-8"), None)
         return key_id + nonce + ct
 
     def decrypt(self, ciphertext: bytes) -> str:
-        """Decrypt ciphertext. Looks up key by key_id prefix."""
+        """Decrypt ciphertext by extracting the key_id prefix and looking up the key.
+
+        Args:
+            ciphertext: Blob produced by ``encrypt`` (key_id ‖ nonce ‖ ct ‖ tag).
+
+        Returns:
+            The original plaintext PII string.
+
+        Raises:
+            ValueError: If the blob is too short or the key has been rotated out
+                (older than ``3 × key_ttl_seconds``).
+        """
         if len(ciphertext) < self._KEY_ID_LEN + self._NONCE_LEN + 1:
             raise ValueError("Ciphertext too short")
 
@@ -131,7 +221,11 @@ class EphemeralAES256Backend:
 
     @property
     def active_key_count(self) -> int:
-        """Number of keys currently held in RAM."""
+        """Number of AES-256 keys currently held in RAM.
+
+        Includes both the active key and any retained keys pending
+        garbage collection (up to ``3 × key_ttl_seconds`` old).
+        """
         return len(self._keys)
 
 
@@ -143,6 +237,13 @@ class FernetBackend:
     """
 
     def __init__(self, key: str | bytes) -> None:
+        """Create a Fernet encryption backend.
+
+        Args:
+            key: A URL-safe base64-encoded 32-byte key. Generate with
+                ``cryptography.fernet.Fernet.generate_key()``. Accepts
+                both ``str`` and ``bytes`` representations.
+        """
         from cryptography.fernet import Fernet
 
         if isinstance(key, str):
@@ -150,9 +251,25 @@ class FernetBackend:
         self._fernet = Fernet(key)
 
     def encrypt(self, plaintext: str) -> bytes:
+        """Encrypt plaintext using Fernet (AES-128-CBC + HMAC-SHA256).
+
+        Args:
+            plaintext: The PII value to encrypt.
+
+        Returns:
+            Fernet token bytes (URL-safe base64, includes timestamp).
+        """
         return self._fernet.encrypt(plaintext.encode("utf-8"))
 
     def decrypt(self, ciphertext: bytes) -> str:
+        """Decrypt a Fernet token back to the original plaintext.
+
+        Args:
+            ciphertext: Fernet token bytes produced by ``encrypt``.
+
+        Returns:
+            The original plaintext PII string.
+        """
         return self._fernet.decrypt(ciphertext).decode("utf-8")
 
 
@@ -163,6 +280,11 @@ class PlaintextBackend:
     """
 
     def __init__(self) -> None:
+        """Create a no-op plaintext backend (development/testing only).
+
+        Emits a ``UserWarning`` on instantiation to prevent accidental
+        use in production environments.
+        """
         warnings.warn(
             "PlaintextBackend provides NO encryption. Use EphemeralAES256Backend in production.",
             UserWarning,
@@ -170,9 +292,25 @@ class PlaintextBackend:
         )
 
     def encrypt(self, plaintext: str) -> bytes:
+        """Return plaintext as UTF-8 bytes (no actual encryption).
+
+        Args:
+            plaintext: The value to "encrypt" (stored as-is).
+
+        Returns:
+            UTF-8 encoded bytes of the original value.
+        """
         return plaintext.encode("utf-8")
 
     def decrypt(self, ciphertext: bytes) -> str:
+        """Decode UTF-8 bytes back to string (no actual decryption).
+
+        Args:
+            ciphertext: UTF-8 bytes produced by ``encrypt``.
+
+        Returns:
+            The original plaintext string.
+        """
         return ciphertext.decode("utf-8")
 
 

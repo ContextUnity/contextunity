@@ -1,8 +1,6 @@
 """Base service client — shared infrastructure for all ContextUnity gRPC clients.
-
 Eliminates the duplicated ``_ensure_protos`` / ``__init__`` / ``_get_metadata``
 boilerplate across Shield, Zero, Worker, and Brain clients.
-
 Each concrete client sets class-level attributes to declare which service
 it connects to, and inherits all connection lifecycle management.
 """
@@ -84,6 +82,13 @@ class BaseServiceClient:
         token: ContextToken | TokenProviderFactory | None = None,
         tenant_id: str | None = None,
     ) -> None:
+        """Initialize a new instance of BaseServiceClient.
+
+        Args:
+            host (str | None): The host address of the service.
+            token (ContextToken | TokenProviderFactory | None): The security token for authentication.
+            tenant_id (str | None): The tenant id parameter.
+        """
         from contextunity.core.config import get_core_config
         from contextunity.core.discovery import resolve_service_endpoint
         from contextunity.core.grpc_utils import create_channel
@@ -117,7 +122,11 @@ class BaseServiceClient:
         self._stub = stub_cls(self.channel)
 
     def _get_metadata(self) -> list[tuple[str, str]]:
-        """Build gRPC metadata with signed token for requests."""
+        """Build gRPC metadata with signed token for requests.
+
+        Returns:
+            list[tuple[str, str]]: A list of list[tuple[str, str]].
+        """
         from contextunity.core import create_grpc_metadata_with_token
         from contextunity.core.signing import get_signing_backend
 
@@ -139,9 +148,12 @@ class BaseServiceClient:
     ) -> dict[str, object]:
         """Dispatch a unary gRPC call using the ContextUnit protocol.
 
-        Handles serialization, metadata injection, and deserialization.
-        Subclasses can call ``await self._call("Scan", {"text": ...})``
-        instead of manually building ContextUnit + protobuf.
+        Args:
+            rpc_name (str): The rpc name parameter.
+            payload (dict[str, object]): The payload dictionary to process.
+
+        Returns:
+            dict[str, object]: A dictionary containing the results.
         """
         unit = ContextUnit(
             payload=payload,
@@ -159,9 +171,17 @@ class BaseServiceClient:
             await self.channel.close()
 
     async def __aenter__(self):
+        """aenter  ."""
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
+        """aexit  .
+
+        Args:
+            exc_type (Any): The exc type parameter.
+            exc_val (Any): The exc val parameter.
+            exc_tb (Any): The exc tb parameter.
+        """
         await self.close()
 
 

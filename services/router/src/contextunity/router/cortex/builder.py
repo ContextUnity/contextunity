@@ -1,25 +1,28 @@
-"""
-Graph Dispatcher - Central graph selection and registry.
+"""Graph Dispatcher — Centralized Selection and Registry for LangGraph Topologies.
 
-This module dispatches to the correct graph based on configuration.
-Graphs can be:
-1. Registered via @register_graph decorator
-2. Overridden via router.override_path config
-3. Built-in templates/graphs (rag_retrieval, rlm_bulk_matcher, dispatcher)
+This module acts as the core dispatcher for resolved LangGraph instances. It abstracts the selection,
+dynamic loading, template compilation, and instantiation of StateGraph configurations based on project
+specifications and tenant environment settings.
 
-Usage:
-    # Get compiled graph based on config
-    graph = compile_graph()
-    result = await graph.ainvoke({...})
+Resolution Priority Logic:
+    1. Explicit `graph_name` argument (allows on-the-fly invocation of specific graphs).
+    2. Dynamic override path via configuration (`router.override_path` specifying a Python attribute path).
+    3. Registered user/extension graph mappings retrieved from the global `graph_registry`.
+    4. Built-in template keys (such as `rag_retrieval`, `gardener`, `enricher`, or `dispatcher`).
+    5. Fallback Default: `rag_retrieval` (mapped internally to the `retrieval_augmented` template).
 
-    # Or build a specific built-in graph directly
-    graph = compile_graph("rlm_bulk_matcher")
+Dynamic Override Protocol:
+    Power users and tenant services can override default execution paths by configuring a custom
+    object locator at `router.override_path` (e.g., `myapp.graphs:my_custom_builder`). The loader:
+        - Resolves and imports the target module.
+        - Obtains the specified attribute object.
+        - Executes either the `build_graph()` method on the object or the callable itself.
+        - Verifies that the returned value strictly inherits from `langgraph.graph.StateGraph`.
 
-Configuration:
-    # In config or environment
-    router.graph = "rlm_bulk_matcher" # Use built-in matcher template
-    router.graph = "rag_retrieval" # Use RAG graph (default)
-    router.override_path = "myapp.graphs:project_builder"  # Project-specific graph
+Caching Lifecycle:
+    To minimize graph compilation overhead during active gRPC stream execution, the default compiled
+    state graph is cached at the module level in `_compiled_graph`. Testing suites, dynamic schema reloads,
+    and manifest pushes call `reset_graph()` to invalidate this cache and trigger recompilation.
 """
 
 from __future__ import annotations
@@ -38,19 +41,24 @@ _compiled_graph: CompiledStateGraph | None = None
 
 
 def build_graph(graph_name: str | None = None) -> StateGraph:
-    """Build graph by name or from config.
+    """Resolve, load, and build an uncompiled StateGraph configuration.
 
-    Priority:
-    1. Explicit graph_name argument
-    2. router.override_path config (custom Python path)
-    3. router.graph config (registered or built-in name)
-    4. Default: rag_retrieval
+    This function performs structural lookup of the requested topology name. It merges
+    custom plugin registries with built-in declarative templates to yield a validated,
+    uncompiled LangGraph.
 
     Args:
-        graph_name: Optional explicit graph name to build
+        graph_name: Optional explicit name of the graph to instantiate. If omitted,
+            the active configuration settings in `router.graph` or `router.override_path`
+            determine the lookup target.
 
     Returns:
-        Uncompiled StateGraph
+        StateGraph: The uncompiled LangGraph topology ready for nodes and compilation.
+
+    Raises:
+        GraphBuilderError: If the resolved path is invalid, the target function is not
+            callable, or the built object does not conform to the `StateGraph` interface,
+            or if an unknown template key is requested.
     """
     from .compiler.builder import build_from_template
 
@@ -113,13 +121,24 @@ def build_graph(graph_name: str | None = None) -> StateGraph:
 
 
 def compile_graph(graph_name: str | None = None) -> CompiledStateGraph:
-    """Compile and return graph (cached).
+    """Compile the resolved StateGraph and cache the compiled result.
+
+    Compiles the target topology into a runtime-ready `CompiledStateGraph` capable of
+    asynchronous state transitions (`ainvoke`/`astream`).
+
+    Note:
+        Explicitly passing `graph_name` forces a direct compilation cycle and bypasses
+        the shared module-level cache. Calling `compile_graph(None)` returns the
+        globally cached default instance, initializing it on the first execution.
 
     Args:
-        graph_name: Optional explicit graph name. If None, uses config.
+        graph_name: Optional explicit name of the graph to compile.
 
     Returns:
-        Compiled LangGraph ready for invoke/ainvoke.
+        CompiledStateGraph: A compiled LangGraph workspace ready to execute.
+
+    Raises:
+        GraphBuilderError: If the selected configuration fails compilation.
     """
     global _compiled_graph
 
@@ -140,7 +159,11 @@ def compile_graph(graph_name: str | None = None) -> CompiledStateGraph:
 
 
 def reset_graph() -> None:
-    """Reset cached graph (for testing or config reload)."""
+    """Reset the module-level compiled graph cache.
+
+    Forces a full recompilation cycle on the next call to `compile_graph()`. Typically used
+    during testing, configuration dynamic reloads, or environment manifest updates.
+    """
     global _compiled_graph
     _compiled_graph = None
 

@@ -1,5 +1,4 @@
 """RAG-specific runtime models.
-
 These models exist to support the "RAG with citations" capability.
 They MUST NOT leak into `contextunity.router.core` (knowledge-agnostic kernel).
 """
@@ -14,6 +13,8 @@ from .types import SourceType
 
 
 class BaseEntity(BaseModel):
+    """Pydantic base for RAG data models: allows field aliases and ignores unknown keys."""
+
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
 

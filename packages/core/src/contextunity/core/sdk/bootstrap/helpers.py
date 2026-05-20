@@ -31,6 +31,12 @@ def _find_manifest_path(hint: str = "") -> str:
       1. Explicit ``hint`` argument
       2. ``CU_MANIFEST_PATH`` env var
       3. Walk up from CWD looking for ``contextunity.project.yaml``
+
+    Args:
+        hint: Explicitly provided path to the manifest file.
+
+    Returns:
+        str: The resolved absolute or relative path to the manifest file.
     """
     if hint:
         return hint
@@ -67,7 +73,13 @@ def _build_prompt_map(
       - ``{node_name}_sub_prompts`` → matches ``prompt_variants_ref``
       - Tool config refs (e.g., ``schema_description``) → matched from tool config keys
 
-    Returns the prompt_map in the format expected by ``_resolve_prompt_refs()``.
+    Args:
+        prompts: The input prompts dictionary mapping short keys or full refs to content.
+        manifest_path: Path to the project manifest file.
+
+    Returns:
+        PromptMap | None: The fully mapped prompt map dictionary in full-ref format,
+            or None if input is empty.
     """
     if not prompts:
         return None
@@ -127,18 +139,15 @@ def bootstrap_django(
         prompts: Prompt map — either full-ref or short-key (node names).
         manifest_path: Override manifest location. If empty, auto-resolves.
 
-    Example::
-
-        import os
-        import sys
-        from contextunity.core.sdk.bootstrap import bootstrap_django
-
-        class ChatConfig(AppConfig):
-            def ready(self):
-                import chat.tools  # triggers @federated_tool registration
-                from chat.prompts import PLANNER_PROMPT, DB_SCHEMA
-
-                bootstrap_django(prompts={"planner": PLANNER_PROMPT, "schema_description": DB_SCHEMA})
+    Example:
+        >>> import os
+        >>> import sys
+        >>> from contextunity.core.sdk.bootstrap import bootstrap_django
+        >>> class ChatConfig(AppConfig):
+        ...     def ready(self):
+        ...         import chat.tools  # triggers @federated_tool registration
+        ...         from chat.prompts import PLANNER_PROMPT, DB_SCHEMA
+        ...         bootstrap_django(prompts={"planner": PLANNER_PROMPT, "schema_description": DB_SCHEMA})
     """
     # Auto-resolve manifest path from Django settings if not given
     if not manifest_path:
@@ -181,14 +190,12 @@ def bootstrap_standalone(
         manifest_path: Override manifest location. If empty, auto-resolves.
         background: Run bootstrap loop in a daemon thread (default True).
 
-    Example::
-
-        from contextunity.core.sdk.bootstrap import bootstrap_standalone
-
-        def main():
-            import myproject.tools  # triggers @federated_tool registration
-            bootstrap_standalone(prompts=load_prompts())
-            asyncio.run(run_bot())
+    Example:
+        >>> from contextunity.core.sdk.bootstrap import bootstrap_standalone
+        >>> def main():
+        ...     import myproject.tools  # triggers @federated_tool registration
+        ...     bootstrap_standalone(prompts=load_prompts())
+        ...     asyncio.run(run_bot())
     """
     global _is_bootstrapped
     if _is_bootstrapped:

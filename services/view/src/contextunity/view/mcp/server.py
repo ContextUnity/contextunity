@@ -1,8 +1,6 @@
 """contextunity.view MCP Server — Brain-backed admin tools.
-
 Runs as SSE alongside Django via AppConfig.ready().
 Exposes tools that read directly from Brain gRPC (traces, episodes, stats).
-
 SSE endpoint: http://localhost:8101/mcp/
 """
 
@@ -25,6 +23,8 @@ from contextunity.view.data.brain_db.schemas import (
 
 
 class SearchResult(TypedDict):
+    """Represent and manage Search Result logic within the system."""
+
     content: str
     score: float
     metadata: NotRequired[dict[str, Any]]
@@ -217,6 +217,7 @@ async def list_agents() -> list[AgentRow]:
 
         @sync_to_async
         def _query():
+            """query."""
             return list(
                 Agent.objects.all().values(
                     "agent_id",
@@ -250,6 +251,7 @@ async def get_agent_detail(agent_id: str) -> AgentRow:
 
         @sync_to_async
         def _query():
+            """query."""
             row = Agent.objects.filter(agent_id=agent_id).values().first()
             return dict(row) if row else {"error": f"Agent {agent_id} not found"}
 
@@ -316,6 +318,7 @@ def start_mcp_background():
     _loop = None
 
     def _run():
+        """run."""
         nonlocal _loop
         _loop = asyncio.new_event_loop()
         asyncio.set_event_loop(_loop)
@@ -329,6 +332,7 @@ def start_mcp_background():
             _loop.close()
 
     def _shutdown():
+        """shutdown."""
         if _loop and _loop.is_running():
             _loop.call_soon_threadsafe(_loop.stop)
             logger.info("MCP server shutdown requested")

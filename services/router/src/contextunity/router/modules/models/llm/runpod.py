@@ -1,5 +1,4 @@
 """RunPod LLM provider (OpenAI-compatible API).
-
 RunPod Serverless provides OpenAI-compatible endpoints for vLLM and TGI.
 Custom workers can support additional modalities.
 """
@@ -41,6 +40,7 @@ class RunPodLLM(BaseModel):
     def __init__(
         self, config: RouterConfig, *, model_name: str | None = None, **kwargs: Any
     ) -> None:
+        """Create an ``AsyncOpenAI`` client targeting the RunPod serverless endpoint."""
         async_openai_cls = _load_async_openai_class()
 
         self._cfg = config
@@ -61,10 +61,11 @@ class RunPodLLM(BaseModel):
 
     @property
     def capabilities(self) -> ModelCapabilities:
+        """Declare modality support for the RunPod backend."""
         return self._capabilities
 
     async def _generate(self, request: ModelRequest) -> ModelResponse:
-
+        """Call the OpenAI-compatible RunPod serverless endpoint and return a complete response."""
         messages = build_native_openai_messages(request)
         pc = RunPodProviderConfig(**request.provider_config)
         kwargs = {
@@ -95,7 +96,7 @@ class RunPodLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-
+        """Stream token deltas from the OpenAI-compatible RunPod serverless endpoint."""
         messages = build_native_openai_messages(request)
         pc = RunPodProviderConfig(**request.provider_config)
         kwargs = {
@@ -111,6 +112,7 @@ class RunPodLLM(BaseModel):
             kwargs["max_tokens"] = _max
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            """Yield ``TextDelta`` / ``UsageEvent`` from the OpenAI-compatible RunPod serverless endpoint stream."""
             full = ""
             stream = await self._client.chat.completions.create(**kwargs)
             async for chunk in stream:
@@ -128,7 +130,11 @@ __all__ = ["RunPodLLM"]
 
 
 def _load_async_openai_class() -> type[Any]:
-    """Load AsyncOpenAI from Langfuse wrapper, fallback to OpenAI package."""
+    """Load ``AsyncOpenAI`` from Langfuse wrapper, falling back to ``openai``.
+
+    Raises:
+        ConfigurationError: If neither ``langfuse`` nor ``openai`` is installed.
+    """
     try:
         return import_module("langfuse.openai").AsyncOpenAI
     except ImportError:

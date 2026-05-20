@@ -1,3 +1,5 @@
+"""Module providing Module docstring is missing capabilities."""
+
 from __future__ import annotations
 
 import time
@@ -13,7 +15,15 @@ class ShieldDBRevocationMixin(ShieldDBCore):
     """Token revocation management operations."""
 
     def revoke_project_tokens(self, project_id: str, reason: str = "") -> int:
-        """Revoke all tokens for a project. Returns count of revocation entries created."""
+        """Revoke all tokens for a project. Returns count of revocation entries created.
+
+        Args:
+            project_id (str): The identifier of the project.
+            reason (str): The reason parameter.
+
+        Returns:
+            int: The resulting integer value.
+        """
         now = time.time()
         revocation_id = f"{project_id}:{int(now)}"
 
@@ -29,7 +39,14 @@ class ShieldDBRevocationMixin(ShieldDBCore):
         return 1
 
     def is_revoked(self, revocation_id: str) -> bool:
-        """Check if a token's revocation_id is in the revoked list."""
+        """Check if a token's revocation_id is in the revoked list.
+
+        Args:
+            revocation_id (str): The revocation id parameter.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         conn = self._conn()
         row = conn.execute(
             "SELECT 1 FROM revoked_tokens WHERE revocation_id = ?",
@@ -40,7 +57,12 @@ class ShieldDBRevocationMixin(ShieldDBCore):
 
     def cleanup_old_keys(self, max_age_days: int = 90) -> int:
         """Cleanup archived rotated keys older than max_age_days.
-        Note: This only removes revocation entries, not project keys.
+
+        Args:
+            max_age_days (int): The max age days parameter.
+
+        Returns:
+            int: The resulting integer value.
         """
         cutoff = time.time() - (max_age_days * 86400)
         conn = self._conn()

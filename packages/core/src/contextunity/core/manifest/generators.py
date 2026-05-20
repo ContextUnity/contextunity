@@ -1,13 +1,10 @@
 """ContextUnity Manifest — ArtifactGenerator.
-
 Projection Layer Builder: transforms a validated ContextUnityProject
 into runtime bundles for individual services (Router, Worker, etc.).
-
 Lives in Core because:
   - Zero Router dependencies (only uses contextunity.core.manifest models)
   - Project needs to compile bundles locally
   - Router receives ready bundles — doesn't need to compile
-
 Secret resolution is NOT done here — use ProjectBootstrapConfig.resolve_secrets()
 and pass the result via resolved_secrets parameter.
 """
@@ -25,6 +22,11 @@ logger = get_contextunit_logger(__name__)
 
 
 def _iter_bindings(value: str | list[str] | None):
+    """iter bindings.
+
+    Args:
+        value (str | list[str] | None): The value to store or update.
+    """
     if isinstance(value, str):
         yield value
     elif isinstance(value, list):
@@ -37,6 +39,11 @@ class ArtifactGenerator:
     """Compiles a ContextUnityProject manifest into service-specific bundles."""
 
     def __init__(self, project_manifest: ContextUnityProject):
+        """Initialize the ArtifactGenerator with a validated ContextUnityProject manifest.
+
+        Args:
+            project_manifest (ContextUnityProject): The project manifest parameter.
+        """
         self.manifest = project_manifest
 
     def generate_router_registration_bundle(
@@ -153,7 +160,11 @@ class ArtifactGenerator:
         return bundle
 
     def generate_worker_bindings(self) -> dict[str, Any]:
-        """Create Worker schedule/workflow bindings."""
+        """Create Worker schedule/workflow bindings.
+
+        Returns:
+            dict[str, Any]: A dictionary containing the results.
+        """
         worker = self.manifest.worker
         if not worker or worker.mode == "disabled":
             return {}

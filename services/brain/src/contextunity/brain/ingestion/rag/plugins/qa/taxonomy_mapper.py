@@ -13,10 +13,22 @@ class TaxonomyMapper:
     """Handles mapping of content to taxonomy categories."""
 
     def __init__(self, taxonomy: StructData | None = None) -> None:
+        """Initialize a new instance of TaxonomyMapper.
+
+        Args:
+            taxonomy (StructData | None): The taxonomy parameter.
+        """
         self.taxonomy = taxonomy or {}
 
     def _get_taxonomy_categories(self, taxonomy: StructData) -> list[str]:
-        """Extract category names from taxonomy."""
+        """Extract category names from taxonomy.
+
+        Args:
+            taxonomy (StructData): The taxonomy parameter.
+
+        Returns:
+            list[str]: A list of list[str].
+        """
         categories: list[str] = []
 
         # Extract from different possible taxonomy formats
@@ -30,7 +42,15 @@ class TaxonomyMapper:
         return categories
 
     def map_to_taxonomy(self, content: str, taxonomy: StructData | None = None) -> list[str]:
-        """Map content to relevant taxonomy categories."""
+        """Map content to relevant taxonomy categories.
+
+        Args:
+            content (str): The content parameter.
+            taxonomy (StructData | None): The taxonomy parameter.
+
+        Returns:
+            list[str]: A list of list[str].
+        """
         if not taxonomy and not self.taxonomy:
             return []
 
@@ -53,5 +73,9 @@ class TaxonomyMapper:
         return matched_categories
 
     def update_taxonomy(self, new_taxonomy: StructData) -> None:
-        """Update the taxonomy data."""
+        """Update the taxonomy data.
+
+        Args:
+            new_taxonomy (StructData): The new taxonomy parameter.
+        """
         self.taxonomy = new_taxonomy

@@ -15,7 +15,6 @@ from contextunity.router.core import BaseTransformer, ContextUnit
 
 logger = get_contextunit_logger(__name__)
 
-
 _DEFAULT_ENTITY_TYPES: list[str] = [
     "Concept",
     "Principle",
@@ -27,7 +26,12 @@ _DEFAULT_ENTITY_TYPES: list[str] = [
 
 
 def build_ontology_from_taxonomy(*, config: RagIngestionConfig, overwrite: bool = True) -> Path:
-    """Build ontology.json, derived from the project’s current relation label whitelist."""
+    """Generate ``ontology.json`` containing entity type and relation label whitelists
+    derived from the graph builder's ``ALLOWED_RELATION_LABELS``.
+
+    Skips writing if the file already exists and *overwrite* is ``False``.
+    Returns the output path.
+    """
     paths = get_assets_paths(config)
     taxonomy_path = paths["taxonomy"]
     ontology_path = paths["ontology"]
@@ -86,10 +90,12 @@ class OntologyTransformer(BaseTransformer):
     name = "ingestion.ontology"
 
     def __init__(self) -> None:
+        """Initialize the ``RagIngestionConfig`` slot — populated later via ``configure()``."""
         super().__init__()
         self._config: RagIngestionConfig | None = None
 
     def configure(self, params: dict[str, Any] | None) -> None:
+        """Extract ``RagIngestionConfig`` from *params* for later use in ``transform``."""
         super().configure(params)
         cfg = (params or {}).get("config")
         if isinstance(cfg, RagIngestionConfig):
@@ -100,6 +106,9 @@ class OntologyTransformer(BaseTransformer):
             self._config = None
 
     async def transform(self, unit: ContextUnit) -> ContextUnit:
+        """Resolve ingestion config (payload → metadata → self._config → default),
+        run ``build_ontology_from_taxonomy``, and store the output path in ``metadata.ontology_path``.
+        """
         unit.provenance.append(self.name)
 
         payload = unit.payload or {}

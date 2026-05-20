@@ -33,12 +33,21 @@ _auth_context_var: ContextVar[VerifiedAuthContext | None] = ContextVar("verified
 
 
 def set_auth_context(ctx: VerifiedAuthContext) -> None:
-    """Set the verified auth context for the current async task."""
+    """Set the verified auth context for the current async task.
+
+    Args:
+        ctx: The VerifiedAuthContext instance to store.
+    """
     _auth_context_var.set(ctx)
 
 
 def get_auth_context() -> VerifiedAuthContext | None:
-    """Get the verified auth context for the current async task."""
+    """Get the verified auth context for the current async task.
+
+    Returns:
+        VerifiedAuthContext | None: The active VerifiedAuthContext, or None
+        if not set.
+    """
     return _auth_context_var.get()
 
 
@@ -46,6 +55,9 @@ def require_auth_context() -> VerifiedAuthContext:
     """Get the verified auth context or raise.
 
     Use in handlers that MUST have a verified caller.
+
+    Returns:
+        VerifiedAuthContext: The active VerifiedAuthContext.
 
     Raises:
         PermissionError: If no verified auth context is available.
@@ -137,11 +149,25 @@ class VerifiedAuthContext:
         )
 
     def can_access_tenant(self, tenant_id: str) -> bool:
-        """Check if this context authorizes access to a tenant."""
+        """Check if this context authorizes access to a tenant.
+
+        Args:
+            tenant_id: The target tenant ID.
+
+        Returns:
+            bool: True if authorized, False otherwise.
+        """
         return self.token.can_access_tenant(tenant_id)
 
     def has_permission(self, permission: str) -> bool:
-        """Check if this context has a permission (expansion-aware)."""
+        """Check if this context has a permission (expansion-aware).
+
+        Args:
+            permission: The permission string to check.
+
+        Returns:
+            bool: True if context has the permission, False otherwise.
+        """
         return self.token.has_permission(permission)
 
 

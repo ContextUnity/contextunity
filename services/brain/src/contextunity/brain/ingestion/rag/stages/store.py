@@ -15,6 +15,15 @@ logger = get_contextunit_logger(__name__)
 
 
 def write_raw_data_jsonl(items: list[RawData], path: Path, *, overwrite: bool = True) -> int:
+    """Write raw data jsonl.
+
+    Args:
+        items (list[RawData]): The items parameter.
+        path (Path): The filesystem path.
+
+    Returns:
+        int: The resulting integer value.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = "w" if overwrite else "a"
     with open(path, mode, encoding="utf-8") as f:
@@ -29,6 +38,14 @@ def write_raw_data_jsonl(items: list[RawData], path: Path, *, overwrite: bool = 
 
 
 def read_raw_data_jsonl(path: Path) -> list[RawData]:
+    """Read raw data jsonl.
+
+    Args:
+        path (Path): The filesystem path.
+
+    Returns:
+        list[RawData]: A list of list[RawData].
+    """
     out: list[RawData] = []
     if not path.exists():
         return out
@@ -57,6 +74,15 @@ def write_shadow_records_jsonl(
     *,
     overwrite: bool = True,
 ) -> int:
+    """Write shadow records jsonl.
+
+    Args:
+        records (list[ShadowRecord]): The records parameter.
+        path (Path): The filesystem path.
+
+    Returns:
+        int: The resulting integer value.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = "w" if overwrite else "a"
     with open(path, mode, encoding="utf-8") as f:
@@ -74,6 +100,14 @@ def write_shadow_records_jsonl(
 
 
 def read_shadow_records_jsonl(path: Path) -> list[ShadowRecord]:
+    """Read shadow records jsonl.
+
+    Args:
+        path (Path): The filesystem path.
+
+    Returns:
+        list[ShadowRecord]: A list of list[ShadowRecord].
+    """
     out: list[ShadowRecord] = []
     if not path.exists():
         return out

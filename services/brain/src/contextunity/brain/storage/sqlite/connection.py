@@ -25,6 +25,11 @@ class SqliteConnectionMixin:
     vector_dim: int
 
     def _get_connection(self) -> sqlite3.Connection:
+        """get connection.
+
+        Returns:
+            sqlite3.Connection: An instance of sqlite3.Connection.
+        """
         db = sqlite3.connect(str(self.db_path), check_same_thread=False)
         db.execute("PRAGMA journal_mode=WAL;")
         db.execute("PRAGMA foreign_keys=ON;")
@@ -36,6 +41,11 @@ class SqliteConnectionMixin:
 
     @staticmethod
     def has_sqlite_vec() -> bool:
+        """Check if the sqlite vec condition is satisfied.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         return sqlite_vec is not None
 
 

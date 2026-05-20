@@ -1,11 +1,8 @@
 """Unified exception hierarchy for ContextUnity.
-
 All services inherit from ContextUnityError. This module provides:
 - Base exception hierarchy with stable error codes
 - ErrorRegistry for protocol mapping
-
 gRPC error handler decorators live in ``grpc_errors.py`` (separate concern).
-
 Usage in services:
     from contextunity.core.exceptions import (
         ContextUnityError,
@@ -13,7 +10,6 @@ Usage in services:
         SecurityError,
     )
     from contextunity.core.grpc_errors import grpc_error_handler
-
 Services may define thin subclasses for service-specific errors:
     class ContextbrainError(ContextUnityError):
         pass
@@ -58,7 +54,6 @@ __all__ = [
 
 logger = get_contextunit_logger(__name__)
 
-
 # ---- Exception Hierarchy ----------------------------------------------------
 
 
@@ -75,6 +70,13 @@ class ContextUnityError(Exception):
     message: str = "An internal error occurred"
 
     def __init__(self, message: str | None = None, code: str | None = None, **kwargs: object) -> None:
+        """Initialize a ContextUnity error.
+
+        Args:
+            message: Optional override for the default error message.
+            code: Optional override for the default error code.
+            **kwargs: Additional key-value pairs stored in `details` for context.
+        """
         self.message = message or self.message
         self.code = code or self.code
         self.details = kwargs
@@ -205,6 +207,13 @@ class RedisConnectionError(StorageError):
     code: str = "REDIS_CONNECTION_ERROR"
 
     def __init__(self, cause: Exception, url: str | None = None, **kwargs: object) -> None:
+        """Initialize the Redis connection error with context.
+
+        Args:
+            cause: The underlying exception raised by the Redis client.
+            url: The attempted connection URL (sensitive parts are masked automatically).
+            **kwargs: Additional error context.
+        """
         hint = ""
         safe_url = ""
         if url is not None:
@@ -233,29 +242,57 @@ _E = TypeVar("_E", bound=ContextUnityError)
 
 
 class ErrorRegistry:
-    """Registry for mapping internal errors to external protocol codes."""
+    """Registry for mapping internal error codes to concrete exception classes."""
 
     _registry: dict[str, type[ContextUnityError]] = {}
 
     @classmethod
     def register(cls, code: str, error_class: type[ContextUnityError]) -> None:
-        """Register an error code → exception class mapping."""
+        """Register an error code mapping to an exception class.
+
+        Args:
+            code: The stable string error code identifier.
+            error_class: The exception class corresponding to the error code.
+        """
         cls._registry[code] = error_class
 
     @classmethod
     def get(cls, code: str) -> type[ContextUnityError] | None:
-        """Get exception class for an error code."""
+        """Retrieve the exception class mapped to the given error code.
+
+        Args:
+            code: The string error code to look up.
+
+        Returns:
+            type[ContextUnityError] | None: The exception class, or None if the
+                code is not registered.
+        """
         return cls._registry.get(code)
 
     @classmethod
     def from_code(cls, code: str, message: str = "", **details: object) -> ContextUnityError:
-        """Create an exception instance from an error code string."""
+        """Instantiate a ContextUnityError subclass using its registered error code.
+
+        Args:
+            code: The string error code identifying the target exception subclass.
+            message: The human-readable message for the exception instance.
+            **details: Additional keyword arguments stored in the exception's
+                details dictionary.
+
+        Returns:
+            ContextUnityError: An instance of the mapped exception class. If the
+                code is unregistered, defaults to a base ContextUnityError.
+        """
         exc_class = cls._registry.get(code, ContextUnityError)
         return exc_class(message=message, code=code, **details)
 
     @classmethod
     def all_codes(cls) -> list[str]:
-        """Return all registered error codes."""
+        """Get all registered error codes.
+
+        Returns:
+            list[str]: A list of all registered stable error code strings.
+        """
         return list(cls._registry.keys())
 
 
@@ -264,9 +301,24 @@ error_registry = ErrorRegistry
 
 
 def register_error(code: str) -> Callable[[type[_E]], type[_E]]:
-    """Decorator to register an error class with a code."""
+    """Create a class decorator to register an error class in the ErrorRegistry.
+
+    Args:
+        code: The error code string to map the decorated class to.
+
+    Returns:
+        Callable[[type[_E]], type[_E]]: The decorator function wrapping the exception class.
+    """
 
     def wrapper(cls: type[_E]) -> type[_E]:
+        """Register the decorated exception class with the ErrorRegistry.
+
+        Args:
+            cls: The exception class to register.
+
+        Returns:
+            type[_E]: The unmodified exception class.
+        """
         ErrorRegistry.register(code, cls)
         return cls
 

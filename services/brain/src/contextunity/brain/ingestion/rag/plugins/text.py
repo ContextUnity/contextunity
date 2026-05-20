@@ -40,14 +40,34 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
 
     @property
     def source_type(self) -> str:
+        """Source type.
+
+        Returns:
+            str: The resulting string value.
+        """
         return "knowledge"
 
     def load(self, assets_path: str) -> list[RawData]:
-        """Load .txt or .md files as-is."""
+        """Load .txt or .md files as-is.
+
+        Args:
+            assets_path (str): The assets path parameter.
+
+        Returns:
+            list[RawData]: A list of list[RawData].
+        """
         if not (source_dir := self._resolve_source_dir(assets_path)):
             return []
 
         def to_raw_data(loaded: LoadedFile) -> RawData:
+            """To raw data.
+
+            Args:
+                loaded (LoadedFile): The loaded parameter.
+
+            Returns:
+                RawData: An instance of RawData.
+            """
             return RawData(
                 content=normalize_ambiguous_unicode(loaded.content),
                 source_type="knowledge",
@@ -68,13 +88,14 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
     ) -> list[ShadowRecord]:
         """Transform text data with taxonomy term matching for enhanced retrieval.
 
-        CRITICAL: empty struct_data for RAG-only content (no UI citation cards).
+        Args:
+            data (list[RawData]): The raw data dictionary or object.
+            enrichment_func (Callable[[str], GraphEnrichmentResult]): The enrichment func parameter.
+            taxonomy_path (Path | None): The taxonomy path parameter.
+            config (RagIngestionConfig | None): The configuration settings dict or object.
 
-        Process:
-        1. Chunk by paragraphs (~1000 chars)
-        2. Scan for taxonomy terms
-        3. Append taxonomy terms to input_text for better retrieval
-        4. Create ShadowRecords with empty struct_data
+        Returns:
+            list[ShadowRecord]: A list of list[ShadowRecord].
         """
         shadow_records: list[ShadowRecord] = []
 
@@ -126,7 +147,17 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
         *,
         initial_keywords: list[str] | object | None = None,
     ) -> ShadowRecord:
-        """Create a ShadowRecord for a knowledge chunk."""
+        """Create a ShadowRecord for a knowledge chunk.
+
+        Args:
+            chunk (str): The chunk parameter.
+            title (str): The title parameter.
+            enrichment_func (Callable[[str], GraphEnrichmentResult]): The enrichment func parameter.
+            taxonomy (StructData | None): The taxonomy parameter.
+
+        Returns:
+            ShadowRecord: An instance of ShadowRecord.
+        """
         # Graph enrichment
         graph_keywords, summary, parent_categories = get_graph_enrichment(
             text=chunk, enrichment_func=enrichment_func
@@ -193,8 +224,12 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
     ) -> list[str]:
         """Extract matching taxonomy terms from content.
 
-        Simple case-insensitive keyword matching.
-        Returns matched terms sorted by frequency.
+        Args:
+            content (str): The content parameter.
+            taxonomy (StructData | None): The taxonomy parameter.
+
+        Returns:
+            list[str]: A list of list[str].
         """
         if not taxonomy:
             return []

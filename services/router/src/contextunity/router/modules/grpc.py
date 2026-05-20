@@ -1,4 +1,4 @@
-"""gRPC client utilities for Router."""
+"""gRPC client utilities -- channel creation, stub caching, and health-check helpers for Router."""
 
 from __future__ import annotations
 

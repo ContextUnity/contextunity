@@ -1,4 +1,4 @@
-"""Web search platform tool."""
+"""Web search platform tool — internet search via Tavily/SerpAPI with result formatting."""
 
 import importlib
 import logging

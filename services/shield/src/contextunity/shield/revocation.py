@@ -1,11 +1,8 @@
 """Token revocation store — instant token invalidation.
-
 Uses Redis SET for O(1) lookup. Revoked tokens are automatically cleaned up
 after their TTL expires (they'd naturally expire anyway).
-
 This module lives in contextunity.shield (Pro) because it requires Redis.
 contextunity.core provides the `revocation_id` field on ContextToken.
-
 Usage:
     store = RevocationStore(redis_url="redis://localhost:6379/0")
     await store.revoke("rev-XYZ789", ttl=3600)
@@ -42,6 +39,7 @@ class RevocationStore:
         key_prefix: str = REVOCATION_KEY_PREFIX,
         socket_connect_timeout: int = 5,
     ) -> None:
+        """Initialize a new instance of RevocationStore."""
         self._redis_url = redis_url
         self._key_prefix = key_prefix
         self._socket_connect_timeout = socket_connect_timeout
@@ -138,7 +136,11 @@ class RevocationStore:
     async def get_reason(self, revocation_id: str) -> Optional[str]:
         """Get revocation reason (for audit).
 
-        Returns None if not revoked.
+        Args:
+            revocation_id (str): The revocation id parameter.
+
+        Returns:
+            Optional[str]: An instance of Optional[str].
         """
         r = await self._get_redis()
         key = f"{self._key_prefix}:{revocation_id}"

@@ -1,9 +1,7 @@
 """Stream Executor Manager — manages bidi streams for project-side tool execution.
-
 Projects connect via ToolExecutorStream and register as remote executors
 for their tools. The manager dispatches execution requests to the
 appropriate project stream and awaits results.
-
 Usage:
     manager = get_stream_executor_manager()
     if manager.is_available("acme", "execute_analytics_sql"):
@@ -50,6 +48,7 @@ class StreamExecutorManager:
     """
 
     def __init__(self) -> None:
+        """Initialize empty executor and stream tracking maps."""
         # project_id → StreamExecutor
         self._executors: dict[str, StreamExecutor] = {}
         # stream_id → (send_queue, done_event). Tracks every open bidi stream,
@@ -57,13 +56,25 @@ class StreamExecutorManager:
         self._streams: dict[int, tuple[asyncio.Queue, asyncio.Event]] = {}
 
     def track_stream(self, send_queue: asyncio.Queue) -> asyncio.Event:
-        """Track a raw bidi stream so shutdown can drain it before server.stop()."""
+        """Track a raw bidi stream for graceful shutdown draining.
+
+        Args:
+            send_queue: Outbound message queue for the stream.
+
+        Returns:
+            Done event — set when the stream closes.
+        """
         done = asyncio.Event()
         self._streams[id(send_queue)] = (send_queue, done)
         return done
 
     def untrack_stream(self, send_queue: asyncio.Queue, done: asyncio.Event) -> None:
-        """Mark a raw bidi stream as closed."""
+        """Mark a bidi stream as closed and signal its done event.
+
+        Args:
+            send_queue: Queue used to identify the stream.
+            done: Event to signal on closure.
+        """
         self._streams.pop(id(send_queue), None)
         done.set()
 
@@ -73,9 +84,15 @@ class StreamExecutorManager:
         tool_names: list[str],
         send_queue: asyncio.Queue,
     ) -> StreamExecutor:
-        """Register an active stream executor for a project.
+        """Register an active bidi stream executor for a project.
 
-        Called when project sends 'ready' message on ToolExecutorStream.
+        Args:
+            project_id: Owning project identifier.
+            tool_names: Tools this stream can execute.
+            send_queue: Outbound message queue for dispatching requests.
+
+        Returns:
+            The registered ``StreamExecutor`` instance.
         """
         executor = StreamExecutor(
             project_id=project_id,
@@ -91,7 +108,11 @@ class StreamExecutorManager:
         return executor
 
     def unregister(self, project_id: str) -> None:
-        """Remove stream executor when project disconnects."""
+        """Remove stream executor when project disconnects.
+
+        Args:
+            project_id (str): The identifier of the project.
+        """
         executor = self._executors.pop(project_id, None)
         if executor:
             # Cancel any pending requests
@@ -142,7 +163,15 @@ class StreamExecutorManager:
                 logger.debug("Timed out waiting for %s stream(s) to drain", len(done_events))
 
     def is_available(self, project_id: str, tool_name: str) -> bool:
-        """Check if a project has an active stream for this tool."""
+        """Check if a project has an active stream capable of executing a tool.
+
+        Args:
+            project_id: Project to check.
+            tool_name: Tool name to look up.
+
+        Returns:
+            ``True`` if the tool is available for remote execution.
+        """
         executor = self._executors.get(project_id)
         if not executor:
             return False
@@ -236,9 +265,12 @@ class StreamExecutorManager:
             executor.pending.pop(request_id, None)
 
     def resolve_result(self, project_id: str, request_id: str, result: dict) -> None:
-        """Resolve a pending request with the result from project.
+        """Resolve a pending execution request with the project's response.
 
-        Called when project sends 'result' or 'error' message.
+        Args:
+            project_id: Project that returned the result.
+            request_id: Correlation ID matching the pending request.
+            result: Result payload from the project.
         """
         executor = self._executors.get(project_id)
         if not executor:
@@ -262,7 +294,14 @@ class StreamExecutorManager:
             pending.future.set_result(result)
 
     def get_executor(self, project_id: str) -> StreamExecutor | None:
-        """Get executor for a project (if connected)."""
+        """Get the active executor for a project, if connected.
+
+        Args:
+            project_id: Project identifier.
+
+        Returns:
+            ``StreamExecutor`` or ``None`` if no stream is active.
+        """
         return self._executors.get(project_id)
 
 
@@ -271,7 +310,11 @@ _manager: StreamExecutorManager | None = None
 
 
 def get_stream_executor_manager() -> StreamExecutorManager:
-    """Get or create the global StreamExecutorManager singleton."""
+    """Get or create the global ``StreamExecutorManager`` singleton.
+
+    Returns:
+        The singleton manager instance.
+    """
     global _manager
     if _manager is None:
         _manager = StreamExecutorManager()

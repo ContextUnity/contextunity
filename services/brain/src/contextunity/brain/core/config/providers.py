@@ -4,6 +4,8 @@ from pydantic import BaseModel, ConfigDict
 
 
 class PostgresConfig(BaseModel):
+    """Configuration settings for PostgresConfig."""
+
     model_config = ConfigDict(extra="ignore")
 
     dsn: str = ""
@@ -14,6 +16,8 @@ class PostgresConfig(BaseModel):
 
 
 class OpenAIConfig(BaseModel):
+    """Configuration settings for OpenAIConfig."""
+
     model_config = ConfigDict(extra="ignore")
 
     api_key: str = ""

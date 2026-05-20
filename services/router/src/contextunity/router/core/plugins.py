@@ -1,9 +1,7 @@
 """Plugin manifest and context for contextunity.router plugin system.
-
 Plugins are directories containing:
 - plugin.yaml — manifest with metadata, capabilities, and requirements
 - entry_point.py — Python module with on_load(ctx: PluginContext) function
-
 Plugins without a manifest are loaded in legacy mode (bare .py files).
 """
 
@@ -17,7 +15,6 @@ from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel, Field, field_validator
 
 logger = get_contextunit_logger(__name__)
-
 
 # ============================================================================
 # Plugin Manifest (parsed from plugin.yaml)
@@ -63,7 +60,7 @@ class PluginManifest(BaseModel):
     @field_validator("entry_point")
     @classmethod
     def validate_entry_point(cls, v: str) -> str:
-        """Entry point must be a .py file without path traversal."""
+        """Reject entry points with path traversal or non-``.py`` extensions."""
         if not v.endswith(".py"):
             raise ValueError("entry_point must be a .py file")
         if ".." in v or "/" in v or "\\" in v:
@@ -96,6 +93,7 @@ class PluginContext:
     """
 
     def __init__(self, manifest: PluginManifest, *, plugin_dir: Path) -> None:
+        """Store *manifest*, derive the capability set, and initialise per-type registration trackers."""
         self._manifest = manifest
         self._capabilities = set(manifest.capabilities)
         self._plugin_dir = plugin_dir
@@ -109,28 +107,28 @@ class PluginContext:
 
     @property
     def name(self) -> str:
-        """Plugin name."""
+        """Human-readable plugin identifier from the manifest."""
         return self._manifest.name
 
     @property
     def version(self) -> str:
-        """Plugin version."""
+        """Semver string declared in the plugin manifest."""
         return self._manifest.version
 
     @property
     def capabilities(self) -> set[PluginCapability]:
-        """Granted capabilities."""
+        """Copy of the capability flags granted to this plugin at load time."""
         return self._capabilities.copy()
 
     @property
     def plugin_dir(self) -> Path:
-        """Plugin directory path (read-only)."""
+        """Absolute path to the plugin’s directory on disk."""
         return self._plugin_dir
 
     # ---- Capability-gated registration -------------------------------------
 
     def _check_capability(self, cap: PluginCapability) -> None:
-        """Raise SecurityError if capability not granted."""
+        """Raise securityerror if capability not granted."""
         if cap not in self._capabilities:
             from contextunity.core.exceptions import SecurityError
 
@@ -140,7 +138,7 @@ class PluginContext:
             )
 
     def register_tool(self, tool_instance: Any) -> None:
-        """Register a tool (requires 'tools' capability)."""
+        """Register a LangChain tool (requires the ``tools`` capability)."""
         self._check_capability(PluginCapability.TOOLS)
 
         from contextunity.router.modules.tools import register_tool
@@ -151,7 +149,7 @@ class PluginContext:
         logger.info("[Plugin:%s] Registered tool: %s", self.name, tool_name)
 
     def register_graph(self, name: str, builder: Any) -> None:
-        """Register a graph builder (requires 'graphs' capability)."""
+        """Register a graph builder under *name* (requires the ``graphs`` capability)."""
         self._check_capability(PluginCapability.GRAPHS)
 
         from contextunity.router.core.registry import graph_registry
@@ -161,7 +159,7 @@ class PluginContext:
         logger.info("[Plugin:%s] Registered graph: %s", self.name, name)
 
     def register_connector(self, name: str, cls: Any) -> None:
-        """Register a connector class (requires 'connectors' capability)."""
+        """Register a connector class under *name* (requires the ``connectors`` capability)."""
         self._check_capability(PluginCapability.CONNECTORS)
 
         from contextunity.router.core.registry import register_connector
@@ -172,7 +170,7 @@ class PluginContext:
         logger.info("[Plugin:%s] Registered connector: %s", self.name, name)
 
     def register_provider(self, name: str, cls: Any) -> None:
-        """Register a provider class (requires 'providers' capability)."""
+        """Register a provider class under *name* (requires the ``providers`` capability)."""
         self._check_capability(PluginCapability.PROVIDERS)
 
         from contextunity.router.core.registry import register_provider
@@ -182,7 +180,7 @@ class PluginContext:
         logger.info("[Plugin:%s] Registered provider: %s", self.name, name)
 
     def register_transformer(self, name: str, cls: Any) -> None:
-        """Register a transformer class (requires 'transformers' capability)."""
+        """Register a transformer class under *name* (requires the ``transformers`` capability)."""
         self._check_capability(PluginCapability.TRANSFORMERS)
 
         from contextunity.router.core.registry import register_transformer
@@ -216,11 +214,7 @@ _loaded_plugins: dict[str, PluginContext] = {}
 
 
 def load_manifest(plugin_dir: Path) -> PluginManifest | None:
-    """Load and validate plugin.yaml from a directory.
-
-    Returns None if no manifest found.
-    Raises ValueError if manifest is invalid.
-    """
+    """Parse and validate ``plugin.yaml`` (or ``.yml``) from *plugin_dir*; return ``None`` if absent."""
     manifest_path = plugin_dir / "plugin.yaml"
     if not manifest_path.exists():
         manifest_path = plugin_dir / "plugin.yml"
@@ -239,7 +233,7 @@ def load_manifest(plugin_dir: Path) -> PluginManifest | None:
 
 
 def _check_version_compatibility(manifest: PluginManifest) -> None:
-    """Check if contextunity.router version satisfies plugin requirements."""
+    """Raise ``ValueError`` if the installed ``contextunity.router`` version violates the plugin’s semver constraints."""
     required = manifest.requires.get("contextunity.router")
     if not required:
         return
@@ -272,18 +266,7 @@ def _check_version_compatibility(manifest: PluginManifest) -> None:
 
 
 def load_plugin(plugin_dir: Path) -> PluginContext | None:
-    """Load a plugin from a directory with manifest.
-
-    Steps:
-    1. Parse plugin.yaml
-    2. Validate manifest
-    3. Check version compatibility
-    4. Import entry point module
-    5. Call on_load(ctx) if present
-
-    Returns:
-        PluginContext if loaded successfully, None if no manifest found.
-    """
+    """Load a plugin from a directory with manifest."""
     manifest = load_manifest(plugin_dir)
     if manifest is None:
         return None

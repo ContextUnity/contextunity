@@ -1,5 +1,4 @@
 """Pydantic models for Portable Archive v1 records.
-
 All models use ``ConfigDict(extra="forbid")`` — malformed records
 are rejected at parse time, never silently imported.
 """
@@ -13,7 +12,6 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 ARCHIVE_FORMAT = "contextunity.brain.portable.v1"
-
 
 # ── Manifest ──────────────────────────────────────────────────────
 
@@ -36,6 +34,8 @@ class PortableManifest(BaseModel):
 
 
 class BlackboardRecord(BaseModel):
+    """Represent and manage Blackboard Record logic within the system."""
+
     model_config = ConfigDict(extra="forbid")
     type: Literal["blackboard"] = "blackboard"
     tenant_id: str
@@ -49,6 +49,8 @@ class BlackboardRecord(BaseModel):
 
 
 class TraceRecord(BaseModel):
+    """Represent and manage Trace Record logic within the system."""
+
     model_config = ConfigDict(extra="forbid")
     type: Literal["trace"] = "trace"
     tenant_id: str
@@ -66,6 +68,8 @@ class TraceRecord(BaseModel):
 
 
 class TaxonomyRecord(BaseModel):
+    """Represent and manage Taxonomy Record logic within the system."""
+
     model_config = ConfigDict(extra="forbid")
     type: Literal["taxonomy"] = "taxonomy"
     tenant_id: str
@@ -77,6 +81,8 @@ class TaxonomyRecord(BaseModel):
 
 
 class KnowledgeNodeRecord(BaseModel):
+    """Represent and manage Knowledge Node Record logic within the system."""
+
     model_config = ConfigDict(extra="forbid")
     type: Literal["knowledge_node"] = "knowledge_node"
     tenant_id: str
@@ -94,6 +100,8 @@ class KnowledgeNodeRecord(BaseModel):
 
 
 class KnowledgeEdgeRecord(BaseModel):
+    """Represent and manage Knowledge Edge Record logic within the system."""
+
     model_config = ConfigDict(extra="forbid")
     type: Literal["knowledge_edge"] = "knowledge_edge"
     tenant_id: str
@@ -105,6 +113,8 @@ class KnowledgeEdgeRecord(BaseModel):
 
 
 class EpisodeRecord(BaseModel):
+    """Represent and manage Episode Record logic within the system."""
+
     model_config = ConfigDict(extra="forbid")
     type: Literal["episode"] = "episode"
     tenant_id: str
@@ -118,6 +128,8 @@ class EpisodeRecord(BaseModel):
 
 
 class FactRecord(BaseModel):
+    """Represent and manage Fact Record logic within the system."""
+
     model_config = ConfigDict(extra="forbid")
     type: Literal["fact"] = "fact"
     tenant_id: str
@@ -129,6 +141,8 @@ class FactRecord(BaseModel):
 
 
 class EmbeddingRecord(BaseModel):
+    """Represent and manage Embedding Record logic within the system."""
+
     model_config = ConfigDict(extra="forbid")
     ref: str  # e.g. "emb:node:abc123"
     vector: list[float]
@@ -147,7 +161,17 @@ RECORD_TYPES: dict[str, type[BaseModel]] = {
 
 
 def parse_record(line: str) -> BaseModel:
-    """Parse a JSONL line into the appropriate record model."""
+    """Parse a JSONL line into the appropriate record model.
+
+    Args:
+        line (str): The line parameter.
+
+    Returns:
+        BaseModel: An instance of BaseModel.
+
+    Raises:
+        ValueError: If parameter values are invalid.
+    """
     raw = json.loads(line)
     record_type = raw.get("type")
     if record_type not in RECORD_TYPES:

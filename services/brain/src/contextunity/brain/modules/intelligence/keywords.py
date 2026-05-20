@@ -1,3 +1,5 @@
+"""Module providing Module docstring is missing capabilities."""
+
 import re
 from typing import List, Optional, Set
 
@@ -12,6 +14,11 @@ class KeywordExtractor:
     """
 
     def __init__(self, taxonomy: Optional[dict] = None):
+        """Initialize a new instance of KeywordExtractor.
+
+        Args:
+            taxonomy (Optional[dict]): The taxonomy parameter.
+        """
         self.taxonomy = taxonomy
         self._compiled_keywords: Optional[Set[str]] = None
         if taxonomy:
@@ -29,9 +36,14 @@ class KeywordExtractor:
         self._compiled_keywords = keywords
 
     def extract(self, text: str, limit: int = 10) -> List[str]:
-        """
-        Extract keywords from text.
-        If taxonomy is provided, it performs matching first.
+        """Extract keywords from text.
+
+        Args:
+            text (str): The text parameter.
+            limit (int): The limit parameter.
+
+        Returns:
+            List[str]: A list of List[str].
         """
         text_lc = text.lower()
         found = []

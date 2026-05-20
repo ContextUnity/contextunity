@@ -1,5 +1,4 @@
 """Groq LLM provider (OpenAI-compatible API).
-
 Groq is known for its ultra-fast inference using custom LPU chips.
 It is OpenAI-compatible at the HTTP level.
 """
@@ -42,6 +41,7 @@ class GroqLLM(BaseModel):
     def __init__(
         self, config: RouterConfig, *, model_name: str | None = None, **kwargs: object
     ) -> None:
+        """Create an ``AsyncOpenAI`` client pointing at the Groq LPU endpoint."""
         try:
             from openai import AsyncOpenAI
         except ImportError as e:
@@ -68,10 +68,11 @@ class GroqLLM(BaseModel):
 
     @property
     def capabilities(self) -> ModelCapabilities:
+        """Declare modality support for the Groq backend."""
         return self._capabilities
 
     async def _generate(self, request: ModelRequest) -> ModelResponse:
-
+        """Call the OpenAI-compatible Groq endpoint and return a complete response."""
         if any(isinstance(p, AudioPart) for p in request.parts):
             return await generate_asr_openai_compat(
                 request,
@@ -106,11 +107,12 @@ class GroqLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-
+        """Stream token deltas from the OpenAI-compatible Groq endpoint."""
         pc = GroqProviderConfig(**request.provider_config)
         messages = build_native_openai_messages(request)
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            """Yield ``TextDelta`` / ``UsageEvent`` from the OpenAI-compatible Groq endpoint stream."""
             full = ""
             stream = await self._client.chat.completions.create(
                 model=self._model_name,

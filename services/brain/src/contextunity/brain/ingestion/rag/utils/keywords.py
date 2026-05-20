@@ -14,6 +14,14 @@ DEFAULT_KEYWORDS_PATH = Path("assets/taxonomy.json")
 
 
 def load_keyword_taxonomy(path: Path | None = None) -> dict | None:
+    """Load keyword taxonomy.
+
+    Args:
+        path (Path | None): The filesystem path.
+
+    Returns:
+        dict | None: An instance of dict | None.
+    """
     taxonomy_path = path or DEFAULT_KEYWORDS_PATH
     if not taxonomy_path.exists():
         logger.debug("No keyword taxonomy found at %s", taxonomy_path)
@@ -30,6 +38,14 @@ def load_keyword_taxonomy(path: Path | None = None) -> dict | None:
 
 
 def get_taxonomy_keywords(taxonomy: dict | None) -> list[str]:
+    """Retrieve the taxonomy keywords information.
+
+    Args:
+        taxonomy (dict | None): The taxonomy parameter.
+
+    Returns:
+        list[str]: A list of list[str].
+    """
     if not taxonomy:
         return []
 

@@ -1,5 +1,4 @@
 """Per-request runtime settings for RAG (contextvars).
-
 This is intentionally scoped to retrieval/RAG usage. The core framework should not
 own product-capability settings.
 """
@@ -19,7 +18,7 @@ _runtime_settings: ContextVar[RuntimeRagSettings | None] = ContextVar(
 
 @contextmanager
 def use_runtime_settings(settings: RuntimeRagSettings | None) -> Iterator[None]:
-    """Apply per-request RAG runtime settings (thread/task-local via contextvars)."""
+    """Set *settings* as the active RAG runtime config for the current context; reset on exit."""
     token = _runtime_settings.set(settings)
     try:
         yield
@@ -34,5 +33,6 @@ def use_runtime_settings(settings: RuntimeRagSettings | None) -> Iterator[None]:
 
 
 def get_runtime_settings() -> RuntimeRagSettings:
+    """Return the current task-local RAG settings, defaulting to an empty dict."""
     val = _runtime_settings.get()
     return val if isinstance(val, dict) else {}

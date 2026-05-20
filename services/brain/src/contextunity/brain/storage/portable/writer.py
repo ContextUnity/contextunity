@@ -1,5 +1,4 @@
 """Portable Archive v1 — Writer.
-
 Exports store data into a validated JSONL archive.
 """
 
@@ -31,6 +30,12 @@ class BrainPortableArchiveWriter:
     """Writes a portable archive from a storage backend."""
 
     def __init__(self, output_dir: Path, vector_dim: int = 1536):
+        """Initialize a new instance of BrainPortableArchiveWriter.
+
+        Args:
+            output_dir (Path): The output dir parameter.
+            vector_dim (int): The vector dim parameter.
+        """
         self.output_dir = output_dir
         self.vector_dim = vector_dim
         self._counts: dict[str, int] = {}
@@ -42,7 +47,15 @@ class BrainPortableArchiveWriter:
         store: Any,
         tenant_ids: list[str],
     ) -> PortableManifest:
-        """Export selected tenants from store to archive directory."""
+        """Export selected tenants from store to archive directory.
+
+        Args:
+            store (Any): The store parameter.
+            tenant_ids (list[str]): The tenant ids parameter.
+
+        Returns:
+            PortableManifest: An instance of PortableManifest.
+        """
         self.output_dir.mkdir(parents=True, exist_ok=True)
         records_path = self.output_dir / "records.jsonl"
         embeddings_path = self.output_dir / "embeddings.jsonl"
@@ -76,17 +89,37 @@ class BrainPortableArchiveWriter:
         return manifest
 
     def _write(self, f, record: BaseModel) -> None:
+        """write.
+
+        Args:
+            f (Any): The f parameter.
+            record (BaseModel): The record parameter.
+        """
         type_name = getattr(record, "type", "unknown")
         self._counts[type_name] = self._counts.get(type_name, 0) + 1
         f.write(record.model_dump_json() + "\n")
 
     def _write_embedding(self, ef, ref: str, raw: bytes) -> None:
+        """write embedding.
+
+        Args:
+            ef (Any): The ef parameter.
+            ref (str): The ref parameter.
+            raw (bytes): The raw parameter.
+        """
         dim = len(raw) // 4
         vec = list(struct.unpack(f"<{dim}f", raw))
         ef.write(EmbeddingRecord(ref=ref, vector=vec).model_dump_json() + "\n")
         self._emb_count += 1
 
     async def _export_blackboard(self, store, tenant_id, f):
+        """export blackboard.
+
+        Args:
+            store (Any): The store parameter.
+            tenant_id (Any): The tenant id parameter.
+            f (Any): The f parameter.
+        """
         if not hasattr(store, "_get_connection"):
             return
         from ..sqlite.codecs import json_loads
@@ -113,6 +146,13 @@ class BrainPortableArchiveWriter:
                 )
 
     async def _export_taxonomy(self, store, tenant_id, f):
+        """export taxonomy.
+
+        Args:
+            store (Any): The store parameter.
+            tenant_id (Any): The tenant id parameter.
+            f (Any): The f parameter.
+        """
         items = await store.get_all_taxonomy(tenant_id=tenant_id)
         for item in items:
             self._write(
@@ -128,6 +168,13 @@ class BrainPortableArchiveWriter:
             )
 
     async def _export_traces(self, store, tenant_id, f):
+        """export traces.
+
+        Args:
+            store (Any): The store parameter.
+            tenant_id (Any): The tenant id parameter.
+            f (Any): The f parameter.
+        """
         traces = await store.get_traces(tenant_id=tenant_id, limit=10000)
         for t in traces:
             self._write(
@@ -149,6 +196,14 @@ class BrainPortableArchiveWriter:
             )
 
     async def _export_episodes(self, store, tenant_id, f, ef):
+        """export episodes.
+
+        Args:
+            store (Any): The store parameter.
+            tenant_id (Any): The tenant id parameter.
+            f (Any): The f parameter.
+            ef (Any): The ef parameter.
+        """
         if not hasattr(store, "_get_connection"):
             return
         from ..sqlite.codecs import json_loads
@@ -190,6 +245,13 @@ class BrainPortableArchiveWriter:
                 )
 
     async def _export_facts(self, store, tenant_id, f):
+        """export facts.
+
+        Args:
+            store (Any): The store parameter.
+            tenant_id (Any): The tenant id parameter.
+            f (Any): The f parameter.
+        """
         if not hasattr(store, "_get_connection"):
             return
         with store._get_connection() as db:
@@ -215,6 +277,14 @@ class BrainPortableArchiveWriter:
                 )
 
     async def _export_graph(self, store, tenant_id, rf, ef):
+        """export graph.
+
+        Args:
+            store (Any): The store parameter.
+            tenant_id (Any): The tenant id parameter.
+            rf (Any): The rf parameter.
+            ef (Any): The ef parameter.
+        """
         if not hasattr(store, "_get_connection"):
             return
         from ..sqlite.codecs import json_loads

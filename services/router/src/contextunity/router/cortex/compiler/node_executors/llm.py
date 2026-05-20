@@ -1,8 +1,6 @@
 """LLM Node Executor for the Graph Compiler.
-
 Creates a LangGraph node function that invokes model_registry.create_llm()
 for real LLM calls. Reads/writes from state keys specified in manifest config.
-
 Persona resolution (node > global > default):
     1. node_spec["persona"] — explicit per-node persona template name
     2. manifest_config["persona"] — project-wide default
@@ -27,7 +25,17 @@ logger = get_contextunit_logger(__name__)
 
 
 def _system_for_model_request(system_prompt: str | None) -> str | None:
-    """``ModelRequest.system`` must be a real string or ``None`` — never whitespace-only."""
+    """Sanitize a system prompt for ``ModelRequest.system``.
+
+    Strips whitespace and converts empty / whitespace-only strings
+    to ``None`` — providers reject blank system prompts.
+
+    Args:
+        system_prompt: Raw prompt text or ``None``.
+
+    Returns:
+        Stripped non-empty string, or ``None``.
+    """
     if system_prompt is None:
         return None
     stripped = system_prompt.strip()
@@ -35,7 +43,16 @@ def _system_for_model_request(system_prompt: str | None) -> str | None:
 
 
 def _emit_brain_event(event_type: BrainEventType, node_name: str, data: BrainEventPayload) -> None:
-    """Emit a BrainEvent; silently swallow if no callback manager is active."""
+    """Dispatch a ``BrainEvent`` via LangChain custom event callback.
+
+    Silently swallows ``RuntimeError`` when no callback manager is
+    active (e.g., during unit tests or standalone execution).
+
+    Args:
+        event_type: Semantic event tag (``llm_error``, ``llm_start``, etc.).
+        node_name: Logical node identifier for trace grouping.
+        data: Event payload dict matching ``BrainEventPayload``.
+    """
     try:
         dispatch_custom_event(
             "brain_event",
@@ -53,14 +70,31 @@ def _get_model_registry():
 
 
 def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest) -> NodeFunc:
-    """Create a real LangGraph node for LLM invocation.
+    """Create a LangGraph node for LLM invocation with persona and privacy.
 
-    Uses model_registry.create_llm() to call a language model.
+    Mode dispatch:
+    - ``"sql_visualizer"`` — delegates to the SQL visualization sub-graph.
+    - ``"parallel"`` — reserved (raises ``NotImplementedError``).
+    - ``None`` / absent — standard single-call LLM with persona resolution.
 
-    Executor-level keys (``state_input_key``, ``state_output_key``,
-    ``output_format``, ``tool_config``, …) are read from :class:`NodeConfig`.
-    ``ModelRequest.provider_config`` is taken only from ``NodeConfig.provider_config``,
-    plus ``tool_choice`` / ``max_tool_calls`` when set (provider payload).
+    Persona resolution cascade:
+    ``node_spec["persona"]`` → ``node_config.persona`` →
+    ``manifest_config["persona"]`` → ``DEFAULT_PERSONA``.
+
+    The returned closure builds a ``ModelRequest``, invokes the LLM
+    through ``generate_with_node_privacy`` (which handles PII masking
+    and callback tracing), and routes output to the configured state key.
+
+    Args:
+        node_spec: Compiled node specification (model, mode, persona, config).
+        manifest_config: Full project manifest for prompt and config lookup.
+
+    Returns:
+        Async ``NodeFunc`` closure for LangGraph registration.
+
+    Raises:
+        LLMExecutionError: If the LLM cannot be created or generation fails.
+        NotImplementedError: If ``mode='parallel'`` is requested.
     """
     node_name = node_spec.get("name", "unnamed_llm")
     model_name = node_spec.get("model", "")
@@ -131,6 +165,23 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
     from langchain_core.runnables.config import RunnableConfig
 
     async def llm_executor(state: GraphState, config: RunnableConfig) -> StateUpdate:
+        """Execute a single LLM call with persona, privacy, and tracing.
+
+        Reads input from ``state_input_key``, resolves persona and system
+        prompt, builds a ``ModelRequest``, invokes the model through the
+        privacy-aware generation path, and writes output to
+        ``state_output_key`` and ``intermediate_results``.
+
+        Args:
+            state: Graph execution state (must include ``__token__``).
+            config: LangGraph runnable config with callback handlers.
+
+        Returns:
+            State update with generated content and ``_last_node`` marker.
+
+        Raises:
+            LLMExecutionError: On model creation failure or generation error.
+        """
         logger.debug("Executing LLM Node: %s (model: %s)", node_name, model_name)
 
         # Resolve tenant_id from ContextToken (SPOT: Token is Single Point of Truth).

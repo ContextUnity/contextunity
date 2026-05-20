@@ -15,17 +15,47 @@ logger = get_contextunit_logger(__name__)
 
 @runtime_checkable
 class _SerializedToken(Protocol):
-    def serialize(self) -> str: ...
+    """Represent and manage Serialized Token logic within the system."""
+
+    def serialize(self) -> str:
+        """Serialize the token into a transmittable string format.
+
+        Returns:
+            str: The resulting string value.
+        """
+        ...
 
 
 @runtime_checkable
 class LocalSigningBackend(Protocol):
-    def sign(self, payload: bytes) -> _SerializedToken: ...
+    """Protocol for components capable of locally signing cryptographic payloads."""
+
+    def sign(self, payload: bytes) -> _SerializedToken:
+        """Sign a raw byte payload and return a serialized token object.
+
+        Args:
+            payload: The raw byte representation of the token to be signed.
+
+        Returns:
+            A serialized token object that can be encoded as a string.
+        """
+        ...
 
 
 @runtime_checkable
 class TokenVerifier(Protocol):
-    def verify(self, token_str: str) -> bytes | None: ...
+    """Protocol for components capable of verifying cryptographic token signatures."""
+
+    def verify(self, token_str: str) -> bytes | None:
+        """Verify the cryptographic signature of a token string.
+
+        Args:
+            token_str: The full serialized token string, e.g., 'kid.payload.sig'.
+
+        Returns:
+            The decoded bytes payload if verification succeeds, or None if invalid.
+        """
+        ...
 
 
 def serialize_token(
@@ -33,7 +63,17 @@ def serialize_token(
     *,
     backend: LocalSigningBackend,
 ) -> str:
-    """Serialize ContextToken to string for network transmission."""
+    """Serialize ContextToken to string for network transmission.
+
+    Args:
+        token (ContextToken): The security token for authentication.
+
+    Returns:
+        str: The resulting string value.
+
+    Raises:
+        ConfigurationError: If configuration parameters are invalid.
+    """
     data: dict[str, str | list[str] | float | None] = {
         "token_id": token.token_id,
         "permissions": list(token.permissions),
@@ -63,7 +103,15 @@ def verify_token_string(
     token_str: str,
     verifier_backend: TokenVerifier,
 ) -> Optional[ContextToken]:
-    """Securely verify token string and parse it."""
+    """Securely verify token string and parse it.
+
+    Args:
+        token_str (str): The raw string representation of the token.
+        verifier_backend (TokenVerifier): The verifier backend parameter.
+
+    Returns:
+        Optional[ContextToken]: An instance of Optional[ContextToken].
+    """
     if not token_str or not token_str.strip():
         return None
 
@@ -104,7 +152,11 @@ def verify_token_string(
 def parse_token_string(token_str: str) -> Optional[ContextToken]:
     """UNSAFE: Parse serialized token string back to ContextToken WITHOUT VERIFICATION.
 
-    FOR LOGGING ONLY.
+    Args:
+        token_str (str): The raw string representation of the token.
+
+    Returns:
+        Optional[ContextToken]: An instance of Optional[ContextToken].
     """
     if not token_str or not token_str.strip():
         return None

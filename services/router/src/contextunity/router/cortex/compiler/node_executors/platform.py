@@ -1,9 +1,7 @@
 """Platform Node Executor for the Graph Compiler.
-
 Creates a LangGraph node function that dispatches to Brain/Shield/Worker/Privacy
 platform services via PlatformToolRegistry. Registry-based dispatch replaces
 the Phase 1 stubs.
-
 Dispatch flow:
 1. Lookup tool_binding in PlatformToolRegistry → get (executor, schema, scopes)
 2. Validate config against Pydantic schema
@@ -26,7 +24,6 @@ from ...compiler.types import CompilerNodeSpec, NodeMeta, ProjectManifest
 from ...types import GraphState, NodeFunc, StateUpdate
 
 logger = get_contextunit_logger(__name__)
-
 
 _registry_initialized = False
 
@@ -58,23 +55,42 @@ def _get_platform_registry():
 
 
 def get_platform_required_scopes(tool_name: str) -> list[str]:
-    """Return required scopes for a registered platform tool."""
+    """Return the ContextToken scopes required to invoke a platform tool.
+
+    Delegates to the ``PlatformToolRegistry`` singleton, which holds
+    per-tool scope declarations from registration time.
+
+    Args:
+        tool_name: Registered platform tool identifier.
+
+    Returns:
+        List of required scope strings (e.g., ``["brain:read"]``).
+    """
     registry = _get_platform_registry()
     return list(registry.get(tool_name).required_scopes)
 
 
 def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> NodeFunc:
-    """Create a LangGraph node for platform service calls.
+    """Create a LangGraph node for platform service dispatch.
 
-    Dispatches through PlatformToolRegistry — typed, scope-checked,
-    config-validated platform tool execution.
+    Dispatch flow:
+    1. Lookup ``tool_binding`` in ``PlatformToolRegistry``.
+    2. Validate ContextToken scopes against tool requirements.
+    3. Validate ``tool_config`` against the tool’s Pydantic schema.
+    4. Execute with ``tool_telemetry`` wrapper for observability.
+    5. Route output: ``direct`` mode passes dict fields through;
+       ``wrapped`` mode (default) nests result under ``state_output_key``.
 
-    Config keys (from node_spec.config):
-        state_input_key: Which state key to read input from (default: 'messages')
-        state_output_key: Where to write output (default: 'final_output')
-        output_mode: 'direct' to return executor result as-is (for router_* tools
-                     that return full state updates), or 'wrapped' (default) to
-                     wrap result in {state_output_key: result}.
+    Args:
+        node_spec: Compiled node specification with ``tool_binding``.
+        config: Project manifest (used for federated tool map fallback).
+
+    Returns:
+        Async ``NodeFunc`` closure for LangGraph registration.
+
+    Raises:
+        PlatformServiceError: If tool is unknown, scopes are insufficient,
+            or execution fails.
     """
     node_name = node_spec.get("name", "unnamed_platform")
     tool_binding = node_spec.get("tool_binding", "")
@@ -98,6 +114,19 @@ def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> 
     _ROUTING_KEYS = ("state_input_key", "state_output_key", "output_mode")
 
     async def platform_executor(state: GraphState, config: RunnableConfig) -> StateUpdate:
+        """Execute a platform tool with scope validation and telemetry.
+
+        Args:
+            state: Graph execution state (must include ``__token__``).
+            config: LangGraph runnable config with callback handlers.
+
+        Returns:
+            State update with tool result and ``_last_node`` marker.
+
+        Raises:
+            PlatformServiceError: On scope violation, config validation
+                failure, or execution timeout.
+        """
         registry = _get_platform_registry()
 
         logger.debug("Executing Platform Node: %s -> %s", node_name, tool_binding)
@@ -117,6 +146,7 @@ def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> 
 
         # 4. Execute tool with telemetry
         async def _execute():
+            """Invoke the registered tool executor with validated config."""
             return await registration.executor(state, validated_config)
 
         try:

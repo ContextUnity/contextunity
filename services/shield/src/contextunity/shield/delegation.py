@@ -1,19 +1,14 @@
 """Delegation chain — cryptographic attenuation trail.
-
 Each attenuation step creates a signed block that is appended to the chain.
 Verifiers check ALL blocks to ensure:
 1. The root block is signed by a trusted authority
 2. Each subsequent block only RESTRICTS (never expands) rights
 3. All signatures in the chain are valid
-
 Wire format: base64(JSON array of blocks)
-
 Usage:
     chain = DelegationChain(signer=Ed25519Backend(...))
     root = chain.mint_root(permissions=["admin:*"], tenants=["tenant-id"], ttl=3600)
     delegated = chain.attenuate(root, permissions=["brain:read"], ttl=300)
-
-    # Verify (any service with public key)
     result = chain.verify(delegated, verifier=Ed25519Backend(public_key_path=...))
 """
 
@@ -33,7 +28,17 @@ logger = get_contextunit_logger(__name__)
 
 
 class _SignerBackend(Protocol):
-    def sign(self, payload: bytes) -> SignedPayload: ...
+    """Represent and manage Signer Backend logic within the system."""
+
+    def sign(self, payload: bytes) -> SignedPayload:
+        """Sign.
+
+        Args:
+            payload (bytes): The payload dictionary to process.
+
+        Returns:
+            SignedPayload: An instance of SignedPayload.
+        """
 
 
 @dataclass(frozen=True)
@@ -59,6 +64,11 @@ class AttenuationBlock:
     payload_b64: str = ""  # Base64 payload as produced by sign()
 
     def to_dict(self) -> dict[str, object]:
+        """To dict.
+
+        Returns:
+            dict[str, object]: A dictionary containing the results.
+        """
         return {
             "index": self.index,
             "permissions": list(self.permissions),
@@ -71,6 +81,14 @@ class AttenuationBlock:
 
     @classmethod
     def from_dict(cls, d: dict[str, object]) -> AttenuationBlock:
+        """From dict.
+
+        Args:
+            d (dict[str, object]): The d parameter.
+
+        Returns:
+            AttenuationBlock: An instance of AttenuationBlock.
+        """
         return cls(
             index=cast(int, d["index"]),
             permissions=tuple(cast(list[str], d["permissions"])),
@@ -96,7 +114,11 @@ class ChainToken:
 
     @property
     def effective_permissions(self) -> tuple[str, ...]:
-        """Compute effective permissions (intersection of all blocks)."""
+        """Compute effective permissions (intersection of all blocks).
+
+        Returns:
+            tuple[str, ...]: An instance of tuple[str, ...].
+        """
         if not self.chain:
             return ()
         perms = set(self.chain[0].permissions)
@@ -106,7 +128,11 @@ class ChainToken:
 
     @property
     def effective_tenants(self) -> tuple[str, ...]:
-        """Compute effective tenants (intersection, empty = admin)."""
+        """Compute effective tenants (intersection, empty = admin).
+
+        Returns:
+            tuple[str, ...]: An instance of tuple[str, ...].
+        """
         if not self.chain:
             return ()
         tenants = set(self.chain[0].allowed_tenants) if self.chain[0].allowed_tenants else None
@@ -120,11 +146,20 @@ class ChainToken:
 
     @property
     def effective_expiry(self) -> float | None:
-        """Compute effective expiry (earliest across all blocks)."""
+        """Compute effective expiry (earliest across all blocks).
+
+        Returns:
+            float | None: An instance of float | None.
+        """
         exps = [b.exp_unix for b in self.chain if b.exp_unix is not None]
         return min(exps) if exps else None
 
     def is_expired(self, *, now: float | None = None) -> bool:
+        """Check if the expired condition is satisfied.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         exp = self.effective_expiry
         if exp is None:
             return False
@@ -132,7 +167,11 @@ class ChainToken:
         return t >= exp
 
     def serialize(self) -> str:
-        """Serialize chain to wire format."""
+        """Serialize chain to wire format.
+
+        Returns:
+            str: The resulting string value.
+        """
         data = {
             "token_id": self.token_id,
             "revocation_id": self.revocation_id,
@@ -142,7 +181,14 @@ class ChainToken:
 
     @classmethod
     def deserialize(cls, raw: str) -> ChainToken:
-        """Deserialize chain from wire format."""
+        """Deserialize chain from wire format.
+
+        Args:
+            raw (str): The raw parameter.
+
+        Returns:
+            ChainToken: An instance of ChainToken.
+        """
         data = json.loads(base64.b64decode(raw))
         return cls(
             token_id=data["token_id"],
@@ -162,6 +208,11 @@ class DelegationChain:
     """
 
     def __init__(self, signer: _SignerBackend | None = None) -> None:
+        """Initialize a new instance of DelegationChain.
+
+        Args:
+            signer (_SignerBackend | None): The signer parameter.
+        """
         self._signer = signer
 
     def mint_root(
@@ -175,7 +226,11 @@ class DelegationChain:
     ) -> ChainToken:
         """Create a root chain token (AUTHORITY block).
 
-        Only services with the private key can mint root blocks.
+        Returns:
+            ChainToken: An instance of ChainToken.
+
+        Raises:
+            ConfigurationError: If configuration parameters are invalid.
         """
         import secrets
 
@@ -209,8 +264,14 @@ class DelegationChain:
     ) -> ChainToken:
         """Add an attenuation block to the chain.
 
-        The new block can only RESTRICT permissions/tenants/ttl.
-        Each attempt to expand raises ``SecurityError`` (fail-closed).
+        Args:
+            chain_token (ChainToken): The chain token parameter.
+
+        Returns:
+            ChainToken: An instance of ChainToken.
+
+        Raises:
+            ConfigurationError: If configuration parameters are invalid.
         """
         if self._signer is None:
             raise ConfigurationError("Cannot attenuate: no signer configured")
@@ -263,11 +324,11 @@ class DelegationChain:
     ) -> bool:
         """Verify all blocks in the delegation chain.
 
-        Checks:
-        1. All signatures are valid
-        2. Each block only restricts (never expands) the previous
-        3. Block indices are sequential
-        4. Chain is not expired
+        Args:
+            chain_token (ChainToken): The chain token parameter.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
         """
         if not chain_token.chain:
             return False
@@ -320,9 +381,11 @@ class DelegationChain:
     ) -> AttenuationBlock:
         """Create and sign an attenuation block.
 
-        sign() takes raw bytes → base64-encodes them → signs
-        the base64 string. We store the payload_b64 from SignedPayload
-        so verification can reconstruct the exact signed content.
+        Returns:
+            AttenuationBlock: An instance of AttenuationBlock.
+
+        Raises:
+            ConfigurationError: If configuration parameters are invalid.
         """
         signer = self._signer
         if signer is None:
@@ -353,7 +416,11 @@ class DelegationChain:
         allowed_tenants: tuple[str, ...],
         exp_unix: float | None,
     ) -> bytes:
-        """Canonical content bytes for signing (raw JSON)."""
+        """Canonical content bytes for signing (raw JSON).
+
+        Returns:
+            bytes: An instance of bytes.
+        """
         data = {
             "index": index,
             "permissions": sorted(permissions),
@@ -364,7 +431,15 @@ class DelegationChain:
 
     @staticmethod
     def _is_attenuated(parent: AttenuationBlock, child: AttenuationBlock) -> bool:
-        """Check that child only restricts (never expands) parent."""
+        """Check that child only restricts (never expands) parent.
+
+        Args:
+            parent (AttenuationBlock): The parent parameter.
+            child (AttenuationBlock): The child parameter.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         # Permissions: child must be subset of parent
         if not set(child.permissions).issubset(set(parent.permissions)):
             return False

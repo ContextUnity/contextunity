@@ -18,21 +18,32 @@ __all__ = ["PiiSession", "should_apply_prompt_pii"]
 if TYPE_CHECKING:
     from contextunity.router.modules.models.types import ModelRequest
 
-# Keys that contain non-serializable infrastructure objects (ContextToken, metadata)
-# and must be excluded from PII processing.
 _INFRA_KEYS: frozenset[str] = frozenset({"__token__", "metadata"})
-
-# JSON-safe types for dict filtering (hide_dict split only).
 _JSON_SAFE = (str, int, float, bool, list, dict, type(None))
 
 
 def _user_roles(role: str) -> bool:
+    """Check if the provided role corresponds to a user or human role.
+
+    Args:
+        role: The role identifier to verify.
+
+    Returns:
+        True if the role is a human/user role, False otherwise.
+    """
     r = role.strip().lower()
     return r in ("user", "human")
 
 
 def should_apply_prompt_pii() -> bool:
-    """Return true when the active node token can use Router privacy masking."""
+    """Return true when the active node token has permissions to use Router privacy masking.
+
+    Checks the current access token scopes for both 'privacy:anonymize' and
+    'privacy:deanonymize' permissions.
+
+    Returns:
+        True if the active token permits both anonymization and deanonymization, False otherwise.
+    """
     try:
         from contextunity.router.core.context import get_current_access_token
 
@@ -47,21 +58,25 @@ def should_apply_prompt_pii() -> bool:
 
 
 class PiiSession:
-    """Infrastructure-level PII anonymization around LLM nodes.
+    """Infrastructure-level PII anonymization session around LLM nodes.
 
-    Calls cortex.privacy.Anonymizer directly — no LangChain tool indirection.
-    Created per-node by secure_node.py when pii_masking=True.
-
-    Note: PII operations are captured by BrainAutoTracer via callbacks.
-    We do NOT record them in _steps to avoid duplicate Graph Journey entries.
+    Calls cortex.privacy.Anonymizer directly, bypassing LangChain tool overhead.
+    Instantiated per-node by secure_node.py when pii_masking is enabled in the configuration.
+    PII operations are captured by BrainAutoTracer via callbacks.
     """
 
     def __init__(self, session_id: str) -> None:
+        """Store *session_id* and create an in-process ``Anonymizer`` with ephemeral AES-256 encryption."""
         self.session_id = session_id
         self._anonymizer = self._create_anonymizer(session_id)
 
     @staticmethod
     def _pii_encryption_ttl_seconds() -> int:
+        """Retrieve the configured TTL (Time-To-Live) for PII encryption keys.
+
+        Returns:
+            The TTL duration in seconds, defaulting to 60 if not configured.
+        """
         try:
             from contextunity.router.core.config.main import get_core_config
 
@@ -73,9 +88,11 @@ class PiiSession:
     def _create_anonymizer(session_id: str):
         """Create an in-process Anonymizer with ephemeral AES-256 encryption.
 
-        Each session gets its own MappingStore with a unique AES-256-GCM key
-        generated from os.urandom (CSPRNG). Keys exist only in RAM and are
-        destroyed when PiiSession.destroy() is called.
+        Args:
+            session_id: The unique identifier for this anonymization context.
+
+        Returns:
+            An Anonymizer instance configured with a MappingStore and encryption backend.
         """
         from contextunity.router.cortex.privacy.anonymizer import Anonymizer
         from contextunity.router.cortex.privacy.masking import MappingStore
@@ -102,13 +119,14 @@ class PiiSession:
         )
         return Anonymizer(store=store, config=DEFAULT_MASKING_CONFIG)
 
-    # ── hide: separate methods per data type ────────────────────────
-
     def hide_messages(self, messages: list[Any]) -> list[Any]:
-        """Anonymize messages. Human / user string content is masked.
+        """Anonymize a list of conversation messages by masking user string content.
 
-        Supports :class:`~langchain_core.messages.BaseMessage` and OpenAI-style
-        ``{"role": "user", "content": "..."}`` dict items.
+        Args:
+            messages: The list of raw message objects or dictionaries to process.
+
+        Returns:
+            A new list containing anonymized messages with PII values masked.
         """
         res: list[Any] = []
         for item in messages:
@@ -130,15 +148,26 @@ class PiiSession:
         return res
 
     def hide_dict(self, data: dict[str, object]) -> dict[str, object]:
-        """Anonymize PII inside a dict, including nested JSON-like payloads.
+        """Anonymize PII inside a dictionary, recursing into nested JSON structures.
 
-        Infrastructure keys (__token__, metadata) and non-serializable
-        values are preserved unchanged.
+        Args:
+            data: The source dictionary to scan and mask.
+
+        Returns:
+            A new dictionary with PII values replaced by surrogate tokens, excluding
+            metadata and authorization keys.
         """
         return {k: v if k in _INFRA_KEYS else self.hide_value(v) for k, v in data.items()}
 
     def hide_value(self, value: object) -> object:
-        """Anonymize PII inside JSON-like values."""
+        """Anonymize PII inside arbitrary JSON-like values (scalars, lists, dicts).
+
+        Args:
+            value: The data value to inspect and anonymize.
+
+        Returns:
+            The anonymized value.
+        """
         if isinstance(value, str):
             return self.hide_text(value)
         if isinstance(value, dict):
@@ -152,11 +181,25 @@ class PiiSession:
         return value
 
     def hide_text(self, text: str) -> str:
-        """Anonymize a single string."""
+        """Anonymize a single string by replacing PII with generated placeholders.
+
+        Args:
+            text: The raw input string to scan.
+
+        Returns:
+            The anonymized string with PII replaced by surrogate tokens.
+        """
         return self._anonymizer.anonymize(text).text
 
     def hide_model_request(self, request: ModelRequest) -> ModelRequest:
-        """Anonymize the exact ModelRequest before telemetry/provider call."""
+        """Anonymize the ModelRequest payload before emitting telemetry or calling the provider.
+
+        Args:
+            request: The raw ModelRequest object to mask.
+
+        Returns:
+            A copy of the request with system prompts and text parts anonymized.
+        """
         from contextunity.router.modules.models.types import TextPart
 
         update: dict[str, object] = {}
@@ -173,7 +216,14 @@ class PiiSession:
         return request.model_copy(update=update)
 
     def hide_trace_messages(self, messages: list[BaseMessage]) -> list[BaseMessage]:
-        """Anonymize display messages derived from the same prompt payload."""
+        """Anonymize a list of BaseMessage objects for tracing visibility.
+
+        Args:
+            messages: A list of messages to mask.
+
+        Returns:
+            A new list of messages containing masked text content.
+        """
         return [self._hide_message(msg) for msg in messages]
 
     def emit_tool_result(
@@ -183,7 +233,13 @@ class PiiSession:
         *,
         node_name: str | None = None,
     ) -> None:
-        """Expose prompt-level privacy operations in Graph Journey."""
+        """Emits prompt-level privacy operations as tool_result events in the Graph Journey.
+
+        Args:
+            tool_name: The name of the privacy tool/operation.
+            result: The result payload to log.
+            node_name: Optional name of the originating graph node.
+        """
         try:
             from langchain_core.callbacks import dispatch_custom_event
 
@@ -213,18 +269,21 @@ class PiiSession:
             pass
 
     def entities_masked_total(self) -> int:
-        """Return total entities masked in this prompt privacy session."""
+        """Return the total number of unique PII entities masked in this session.
+
+        Returns:
+            The cumulative count of entities replaced.
+        """
         return int(self._anonymizer.get_stats().get("entities_total", 0))
 
-    # ── reveal: separate methods per data type ─────────────────────
-
     def reveal_dict(self, data: dict[str, object]) -> dict[str, object]:
-        """Deanonymize PII tokens in a dict.
+        """Deanonymize surrogate PII tokens inside a dictionary.
 
-        Walks dict/list values without JSON round-tripping so LangChain
-        :class:`~langchain_core.messages.BaseMessage` instances stay typed.
+        Args:
+            data: The dictionary containing masked/surrogate values.
 
-        Infrastructure keys (__token__, metadata) are preserved unchanged.
+        Returns:
+            A new dictionary with PII placeholders restored to their original values.
         """
         out: dict[str, object] = {}
         for k, v in data.items():
@@ -235,6 +294,14 @@ class PiiSession:
         return out
 
     def _reveal_value(self, value: object) -> object:
+        """Recursively deanonymize surrogate PII tokens inside arbitrary JSON-like objects.
+
+        Args:
+            value: The data value to restore.
+
+        Returns:
+            The deanonymized value.
+        """
         if isinstance(value, str):
             return self._anonymizer.deanonymize(value)
         if isinstance(value, BaseMessage):
@@ -246,6 +313,14 @@ class PiiSession:
         return value
 
     def _reveal_message(self, msg: BaseMessage) -> BaseMessage:
+        """Restore PII content inside a single BaseMessage.
+
+        Args:
+            msg: The message object to deanonymize.
+
+        Returns:
+            A copy of the message with the original content restored.
+        """
         content = getattr(msg, "content", None)
         if not isinstance(content, str):
             return msg
@@ -261,6 +336,14 @@ class PiiSession:
         return msg
 
     def _hide_message(self, msg: BaseMessage) -> BaseMessage:
+        """Mask PII content inside a single BaseMessage.
+
+        Args:
+            msg: The message object to anonymize.
+
+        Returns:
+            A copy of the message with masked text content.
+        """
         content = getattr(msg, "content", None)
         if not isinstance(content, str):
             return msg
@@ -275,11 +358,18 @@ class PiiSession:
         return msg
 
     def reveal_text(self, text: str) -> str:
-        """Deanonymize PII tokens in a string."""
+        """Deanonymize surrogate PII tokens inside a string.
+
+        Args:
+            text: The masked text string.
+
+        Returns:
+            The original text with PII values restored.
+        """
         return self._anonymizer.deanonymize(text)
 
     def destroy(self) -> None:
-        """Destroy session — wipe PII mappings AND ephemeral encryption keys from RAM.
+        """Destroy the session, wiping PII mappings and ephemeral keys from RAM.
 
         After this call, no PII values from this session can be recovered.
         """

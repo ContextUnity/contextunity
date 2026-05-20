@@ -1,5 +1,4 @@
 """Typed ingestion configuration (Pydantic).
-
 This module defines the single source of truth for the RAG ingestion pipeline config.
 All ingestion code should accept `RagIngestionConfig` instead of `dict[str, Any]`.
 """
@@ -16,15 +15,24 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 def _default_assets_folder() -> Path:
     # Default to a user-writable folder relative to the current working directory.
     # This avoids writing into site-packages when the library is installed.
+    """default assets folder.
+
+    Returns:
+        Path: An instance of Path.
+    """
     return Path.cwd() / "assets" / "ingestion"
 
 
 class IngestionSection(BaseModel):
+    """Represent and manage Ingestion Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     workers: int = Field(default_factory=lambda: max(1, int(((os.cpu_count()) or 2) // 2)))
 
 
 class TaxonomySection(BaseModel):
+    """Represent and manage Taxonomy Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     philosophy_focus: str = (
         "Extract core concepts, terminology, and relationships from the material."
@@ -39,6 +47,17 @@ class TaxonomySection(BaseModel):
     @field_validator("scan_model")
     @classmethod
     def _validate_model_key(cls, v: str) -> str:
+        """validate model key.
+
+        Args:
+            v (str): The v parameter.
+
+        Returns:
+            str: The resulting string value.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         vv = (v or "").strip()
         if vv and "/" not in vv:
             raise ValueError("taxonomy.scan_model must be a model key: 'provider/name'")
@@ -46,6 +65,8 @@ class TaxonomySection(BaseModel):
 
 
 class GraphSection(BaseModel):
+    """Represent and manage Graph Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     include_types: list[str] = Field(default_factory=lambda: ["video", "book", "qa", "knowledge"])
     incremental: bool = False
@@ -57,6 +78,17 @@ class GraphSection(BaseModel):
     @field_validator("model")
     @classmethod
     def _validate_model_key(cls, v: str) -> str:
+        """validate model key.
+
+        Args:
+            v (str): The v parameter.
+
+        Returns:
+            str: The resulting string value.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         vv = (v or "").strip()
         if vv and "/" not in vv:
             raise ValueError("graph.model must be a model key: 'provider/name'")
@@ -64,11 +96,15 @@ class GraphSection(BaseModel):
 
 
 class BookSection(BaseModel):
+    """Represent and manage Book Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     llm_topic_extraction_enabled: bool = True
 
 
 class QASection(BaseModel):
+    """Represent and manage Q A Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     llm_speaker_detect_enabled: bool = False
     llm_question_filter_enabled: bool = True
@@ -82,6 +118,17 @@ class QASection(BaseModel):
     @field_validator("corrections", mode="before")
     @classmethod
     def _validate_corrections(cls, v: object) -> dict[str, str]:
+        """validate corrections.
+
+        Args:
+            v (object): The v parameter.
+
+        Returns:
+            dict[str, str]: A dictionary containing the results.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if v is None:
             raise ValueError("qa.corrections must be a table/dict, not null")
         if isinstance(v, dict):
@@ -90,6 +137,8 @@ class QASection(BaseModel):
 
 
 class VideoSection(BaseModel):
+    """Represent and manage Video Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     llm_clean_enabled: bool = False
     llm_clean_batch_size: int = Field(default=40, ge=1)
@@ -103,6 +152,17 @@ class VideoSection(BaseModel):
     @field_validator("corrections", mode="before")
     @classmethod
     def _validate_corrections(cls, v: object) -> dict[str, str]:
+        """validate corrections.
+
+        Args:
+            v (object): The v parameter.
+
+        Returns:
+            dict[str, str]: A dictionary containing the results.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if v is None:
             raise ValueError("video.corrections must be a table/dict, not null")
         if isinstance(v, dict):
@@ -111,6 +171,8 @@ class VideoSection(BaseModel):
 
 
 class WebSection(BaseModel):
+    """Represent and manage Web Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     url_file: str = "url.toml"
     force_reindex: bool = False
@@ -130,6 +192,8 @@ class WebSection(BaseModel):
 
 
 class PersonaSection(BaseModel):
+    """Represent and manage Persona Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     enabled: bool = False
     output_path: str = "persona.txt"
@@ -145,6 +209,8 @@ class PersonaSection(BaseModel):
 
 
 class NerSection(BaseModel):
+    """Represent and manage Ner Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     mode: Literal["llm", "spacy", "transformers"] = "llm"
     model: str = ""
@@ -153,6 +219,8 @@ class NerSection(BaseModel):
 
 
 class KeyphrasesSection(BaseModel):
+    """Represent and manage Keyphrases Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     mode: Literal["llm"] = "llm"
     max_phrases: int = Field(default=15, ge=1, le=50)
@@ -161,6 +229,8 @@ class KeyphrasesSection(BaseModel):
 
 
 class EnrichmentSection(BaseModel):
+    """Represent and manage Enrichment Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     ner_enabled: bool = False
     keyphrases_enabled: bool = False
@@ -169,6 +239,8 @@ class EnrichmentSection(BaseModel):
 
 
 class ModelsSection(BaseModel):
+    """Represent and manage Models Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     ingestion_taxonomy_model: str = ""
     ingestion_preprocess_model: str = ""
@@ -190,6 +262,17 @@ class ModelsSection(BaseModel):
     )
     @classmethod
     def _validate_model_key(cls, v: object) -> str:
+        """validate model key.
+
+        Args:
+            v (object): The v parameter.
+
+        Returns:
+            str: The resulting string value.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if v is None:
             return ""
         value = str(v).strip()
@@ -201,12 +284,16 @@ class ModelsSection(BaseModel):
 
 
 class LocalSection(BaseModel):
+    """Represent and manage Local Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     vllm_base_url: str = ""
     ollama_base_url: str = ""
 
 
 class UploadGCloudSection(BaseModel):
+    """Represent and manage Upload G Cloud Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     project_id: str | None = None
     location: str | None = None
@@ -215,6 +302,8 @@ class UploadGCloudSection(BaseModel):
 
 
 class UploadPostgresSection(BaseModel):
+    """Represent and manage Upload Postgres Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     dsn: str | None = None
     pool_min_size: int = 2
@@ -225,6 +314,8 @@ class UploadPostgresSection(BaseModel):
 
 
 class UploadSection(BaseModel):
+    """Represent and manage Upload Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     provider: Literal["gcloud", "postgres"] = "gcloud"
     db_name: str = "green"
@@ -234,17 +325,23 @@ class UploadSection(BaseModel):
 
 
 class ValidationSection(BaseModel):
+    """Represent and manage Validation Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     min_chunk_length: int = Field(default=50, ge=1)
     require_uppercase_start: bool = True
 
 
 class PluginDir(BaseModel):
+    """Represent and manage Plugin Dir logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     dir: str
 
 
 class PluginsSection(BaseModel):
+    """Represent and manage Plugins Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     video: PluginDir = Field(default_factory=lambda: PluginDir(dir="video"))
     book: PluginDir = Field(default_factory=lambda: PluginDir(dir="book"))
@@ -254,6 +351,8 @@ class PluginsSection(BaseModel):
 
 
 class PathsSection(BaseModel):
+    """Represent and manage Paths Section logic within the system."""
+
     model_config = ConfigDict(extra="ignore")
     assets_folder: Path = Field(default_factory=_default_assets_folder)
     source_dir: str = "source"
@@ -266,6 +365,14 @@ class PathsSection(BaseModel):
     @field_validator("assets_folder", mode="before")
     @classmethod
     def _coerce_path(cls, v: object) -> Path:
+        """coerce path.
+
+        Args:
+            v (object): The v parameter.
+
+        Returns:
+            Path: An instance of Path.
+        """
         if isinstance(v, Path):
             return v
         if isinstance(v, str) and v.strip():
@@ -274,6 +381,8 @@ class PathsSection(BaseModel):
 
 
 class RagIngestionConfig(BaseModel):
+    """Configuration settings for RagIngestionConfig."""
+
     model_config = ConfigDict(extra="ignore")
 
     ingestion: IngestionSection = Field(default_factory=IngestionSection)
@@ -293,6 +402,11 @@ class RagIngestionConfig(BaseModel):
     paths: PathsSection = Field(default_factory=PathsSection)
 
     def assets_paths(self) -> dict[str, Path]:
+        """Assets paths.
+
+        Returns:
+            dict[str, Path]: A dictionary containing the results.
+        """
         assets_folder = self.paths.assets_folder
         if not assets_folder.is_absolute():
             assets_folder = Path.cwd() / assets_folder

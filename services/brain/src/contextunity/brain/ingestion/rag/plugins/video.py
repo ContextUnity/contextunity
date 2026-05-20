@@ -65,9 +65,11 @@ def extract_youtube_id_from_filename(filename: str) -> tuple[str | None, str]:
 def smart_glue_words(words: list[dict]) -> list[dict]:
     """Combine words into sentences using smart gluing logic.
 
-    Breaks on:
-    - Pause > 0.8s between words
-    - Word ends with punctuation (.?!)
+    Args:
+        words (list[dict]): The words parameter.
+
+    Returns:
+        list[dict]: A list of list[dict].
     """
     sentences = []
     current: list[dict] = []
@@ -137,9 +139,8 @@ def _generate_video_summaries(
 ) -> None:
     """Generate LLM summaries for video chunks in batches.
 
-    Updates struct_data["summary"] in-place for each record.
-    Retries batches if success rate < 80%.
-    After initial pass, collects failed records and retries them in smaller batches.
+    Args:
+        records (list[ShadowRecord]): The records parameter.
     """
     if not records:
         return
@@ -332,13 +333,28 @@ def _validate_video_segments(
     core_cfg: BrainConfig,
     batch_size: int = 50,
 ) -> list[ShadowRecord]:
-    """Validate video segments using LLM to filter out non-valuable content."""
+    """Validate video segments using LLM to filter out non-valuable content.
+
+    Args:
+        records (list[ShadowRecord]): The records parameter.
+
+    Returns:
+        list[ShadowRecord]: A list of list[ShadowRecord].
+    """
     if not records:
         return records
 
     from ..core.batch import batch_validate, filter_by_indices
 
     def build_prompt(batch: list[tuple[int, ShadowRecord]]) -> str:
+        """Build prompt.
+
+        Args:
+            batch (list[tuple[int, ShadowRecord]]): The batch parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         items = "\n".join(
             f"SEGMENT {idx}:\nVideo: {rec.struct_data.get('video_name', 'Video')}\n"
             f"Content: {str(rec.struct_data.get('quote', ''))[:300]}"
@@ -390,10 +406,22 @@ class VideoPlugin(IngestionPlugin):
 
     @property
     def source_type(self) -> str:
+        """Source type.
+
+        Returns:
+            str: The resulting string value.
+        """
         return "video"
 
     def load(self, assets_path: str) -> list[RawData]:
-        """Load video transcripts from JSON files or youtube_transcript_api format."""
+        """Load video transcripts from JSON files or youtube_transcript_api format.
+
+        Args:
+            assets_path (str): The assets path parameter.
+
+        Returns:
+            list[RawData]: A list of list[RawData].
+        """
         source_dir = Path(assets_path)
         if not source_dir.exists():
             logger.warning("Video source directory does not exist: %s", assets_path)
@@ -471,7 +499,21 @@ class VideoPlugin(IngestionPlugin):
         core_cfg: BrainConfig | None = None,
         **kwargs: object,
     ) -> list[ShadowRecord]:
-        """Transform video data using sliding window chunking."""
+        """Transform video data using sliding window chunking.
+
+        Args:
+            data (list[RawData]): The raw data dictionary or object.
+            enrichment_func (Callable[[str], GraphEnrichmentResult]): The enrichment func parameter.
+            taxonomy_path (Path | None): The taxonomy path parameter.
+            config (RagIngestionConfig | None): The configuration settings dict or object.
+            core_cfg (BrainConfig | None): The core cfg parameter.
+
+        Returns:
+            list[ShadowRecord]: A list of list[ShadowRecord].
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         _ = taxonomy_path, kwargs
         if core_cfg is None:
             raise ValueError(

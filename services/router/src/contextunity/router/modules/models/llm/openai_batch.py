@@ -1,13 +1,10 @@
 """OpenAI Batch API provider for async batch processing.
-
 This module provides 50% cost savings for large-scale async operations.
 Batches complete within 24 hours (often faster during low-load periods).
-
 Use cases:
 - Commerce harvester enrichment (thousands of products)
 - Bulk content generation
 - Large-scale data labeling/extraction
-
 NOT for real-time operations - use regular OpenAI LLM for that.
 """
 
@@ -86,11 +83,12 @@ class OpenAIBatchClient:
     """
 
     def __init__(self, config: RouterConfig) -> None:
+        """Create an ``AsyncOpenAI`` client configured for the batch file-upload API."""
         self._config = config
         self._client: Any = None
 
     def _get_client(self) -> Any:
-        """Lazy init OpenAI client."""
+        """Lazily initialize and return the OpenAI client."""
         if self._client is None:
             try:
                 from openai import AsyncOpenAI
@@ -111,15 +109,7 @@ class OpenAIBatchClient:
         *,
         description: str | None = None,
     ) -> BatchJob:
-        """Create a new batch job.
-
-        Args:
-            requests: List of batch requests
-            description: Optional description for the batch
-
-        Returns:
-            BatchJob with ID to track progress
-        """
+        """Create a new batch job."""
         client = self._get_client()
 
         # Create JSONL content

@@ -39,6 +39,19 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
     """
 
     async def execute_node(state: GraphState) -> StateUpdate:
+        """Execute SQL via the resolved tool with pre-validation.
+
+        Reads ``sql`` from state, validates syntax, invokes the tool,
+        and normalizes the result into a ``SqlResultDict``.
+        Performs lazy tool resolution if the tool was unavailable at
+        graph build time.
+
+        Args:
+            state: Graph state containing ``sql`` field.
+
+        Returns:
+            State update with ``sql_result`` and ``error`` in ``dynamic``.
+        """
         # Lazy resolution: if tool wasn't found at build time, try again now
         resolved_tool = sql_tool
         if not resolved_tool and tool_names:
@@ -132,7 +145,14 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
 
 
 def _sanitize(obj: object) -> object:
-    """Recursively convert Decimal → float so protobuf Struct can serialize."""
+    """Recursively convert ``Decimal`` values to ``float`` for protobuf Struct.
+
+    Args:
+        obj: Arbitrary nested structure (dict, list, or scalar).
+
+    Returns:
+        Same structure with ``Decimal`` instances replaced by ``float``.
+    """
     if isinstance(obj, Decimal):
         return float(obj)
     if isinstance(obj, dict):

@@ -1,3 +1,5 @@
+"""Module providing Module docstring is missing capabilities."""
+
 from typing import Any, Dict
 
 from contextunity.core import get_contextunit_logger
@@ -14,6 +16,11 @@ class IntelligenceHub:
     """
 
     def __init__(self, project_path: str | None = None):
+        """Initialize a new instance of IntelligenceHub.
+
+        Args:
+            project_path (str | None): The project path parameter.
+        """
         # Modern NLP enrichment (spaCy + KeyBERT)
         self._nlp_enricher = None
         try:
@@ -48,10 +55,13 @@ class IntelligenceHub:
         self._legacy_keywords = KeywordExtractor(taxonomy=self.taxonomy.categories)
 
     async def enrich_content(self, text: str) -> Dict[str, Any]:
-        """
-        Runs intelligence modules over the content.
+        """Runs intelligence modules over the content.
 
-        Priority: spaCy/KeyBERT → legacy extractors (fallback).
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            Dict[str, Any]: A dictionary containing the results.
         """
         # Try modern NLP pipeline first
         if self._nlp_enricher:

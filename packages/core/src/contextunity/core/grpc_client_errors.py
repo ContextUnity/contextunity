@@ -11,9 +11,16 @@ from __future__ import annotations
 def humanize_grpc_client_error(exc: Exception, *, service: str, rpc_name: str) -> str:
     """Extract a clean, one-line error message from a gRPC client exception.
 
-    Raw gRPC errors may embed nested ``debug_error_string`` / ``AioRpcError``
-    repr.  Prefer ``details()`` / ``code()`` when present (same logic as the
-    historical Router SDK helper).
+    Attempts to extract the error details and gRPC status code, parsing out nested
+    `AioRpcError` representations when present to present a user-friendly message.
+
+    Args:
+        exc: The gRPC client exception to parse.
+        service: The name of the remote service (e.g., "Router").
+        rpc_name: The name of the RPC method called.
+
+    Returns:
+        str: A formatted, human-readable error message.
     """
     details_fn = getattr(exc, "details", None)
     raw_details = details_fn() if callable(details_fn) else None
@@ -48,11 +55,17 @@ def humanize_grpc_client_error(exc: Exception, *, service: str, rpc_name: str) -
 
 
 def wrap_client_error(service: str, rpc_name: str):
-    """Context manager to catch gRPC errors and raise PlatformServiceError.
+    """Context manager to intercept gRPC client errors and raise a humanized PlatformServiceError.
 
-    Usage:
-        with wrap_client_error("Router", "ExecuteAgent"):
-            await self._stub.ExecuteAgent(...)
+    Args:
+        service: The name of the remote service being called.
+        rpc_name: The name of the RPC method being called.
+
+    Returns:
+        ContextManager: A context manager wrapping the gRPC call.
+
+    Raises:
+        PlatformServiceError: If a gRPC RpcError occurs, wrapping it with a clean message.
     """
     import contextlib
 

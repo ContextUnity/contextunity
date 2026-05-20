@@ -1,4 +1,7 @@
-"""Shield public key fetching utilities."""
+"""Shield public-key fetching — synchronous retrieval of project Ed25519 keys.
+Called during HTTP token verification when the verifier needs the project's
+public key to validate a ``SessionTokenBackend``-signed token.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +13,19 @@ def fetch_project_public_key_sync(
     *,
     provenance: str,
 ) -> tuple[str, str]:
-    """Synchronously fetch a project's public key from Shield."""
+    """Synchronously fetch a project's public key from Shield.
+
+    Args:
+        project_id (str): The identifier of the project.
+        kid (str): The kid parameter.
+        shield_url (str): The shield url parameter.
+
+    Returns:
+        tuple[str, str]: An instance of tuple[str, str].
+
+    Raises:
+        RuntimeError: If a validation error occurs.
+    """
     from google.protobuf.json_format import MessageToDict
 
     from .. import contextunit_pb2, shield_pb2_grpc
@@ -42,7 +57,19 @@ async def fetch_project_public_key_async(
     *,
     provenance: str,
 ) -> tuple[str, str]:
-    """Asynchronously fetch a project's public key from Shield."""
+    """Asynchronously fetch a project's public key from Shield.
+
+    Args:
+        project_id (str): The identifier of the project.
+        kid (str): The kid parameter.
+        shield_url (str): The shield url parameter.
+
+    Returns:
+        tuple[str, str]: An instance of tuple[str, str].
+
+    Raises:
+        RuntimeError: If a validation error occurs.
+    """
     from google.protobuf.json_format import MessageToDict
 
     from .. import contextunit_pb2, shield_pb2_grpc

@@ -1,9 +1,7 @@
 """OpenAI LLM provider (OpenAI API).
-
 This implementation is a thin adapter from the multimodal `BaseModel` contract to
 `langchain-openai`'s `ChatOpenAI` so LangGraph can still stream tokens when used
 inside a LangChain/LangGraph runnable pipeline.
-
 When `enable_web_search=True`, uses OpenAI's Responses API with web_search_preview
 tool for real-time web search capabilities.
 """
@@ -41,15 +39,16 @@ logger = get_contextunit_logger(__name__)
 
 
 def _build_chat_kwargs(**kwargs: object) -> dict[str, object]:
-    """Build kwargs dict for OpenAI chat.completions.create, filtering None values."""
+    """Build kwargs dict for the chat completion call."""
     return {k: v for k, v in kwargs.items() if v is not None}
 
 
 def _raise_typed_openai_error(exc: Exception, provider_info: ProviderInfo) -> None:
-    """Re-raise OpenAI SDK exceptions as typed model errors with safe messages.
+    """Re-raise OpenAI SDK exceptions as typed model errors.
 
-    Uses the SDK's exception hierarchy instead of string-matching error bodies.
-    Never leaks raw API response text in the raised message.
+    Raises:
+        ModelQuotaExhaustedError: On authentication/billing failures.
+        ModelRateLimitError: On rate-limit responses.
     """
     from ..types import ModelQuotaExhaustedError, ModelRateLimitError
 
@@ -88,6 +87,7 @@ class OpenAILLM(BaseModel):
         enable_web_search: bool = False,
         **kwargs: object,
     ) -> None:
+        """Create an ``AsyncOpenAI`` client using the direct OpenAI API key and org settings."""
         self._cfg = config
         self._model_name = (model_name or "gpt-5.1").strip() or "gpt-5.1"
         self._model_key = f"openai/{self._model_name}"
@@ -102,10 +102,11 @@ class OpenAILLM(BaseModel):
 
     @property
     def capabilities(self) -> ModelCapabilities:
+        """Declare modality support for the OpenAI backend."""
         return self._capabilities
 
     async def _generate(self, request: ModelRequest) -> ModelResponse:
-        """Generate response using Chat Completions or Responses API."""
+        """Call the openai SDK and return a complete response."""
         if self._enable_web_search:
             return await self._generate_with_web_search(request)
         else:
@@ -115,7 +116,7 @@ class OpenAILLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> ModelResponse:
-        """Generate using OpenAI Responses API with web_search_preview tool."""
+        """Use the OpenAI Responses API with the ``web_search_preview`` tool."""
 
         provider_info = ProviderInfo(
             provider="openai",
@@ -201,6 +202,7 @@ class OpenAILLM(BaseModel):
         )
 
     def _get_client(self) -> AsyncOpenAI:
+        """Lazily initialize and return the async client."""
         client = self._openai_client
         if client is None:
             raise ConfigurationError("OpenAI client is not initialized", provider="openai")
@@ -210,7 +212,7 @@ class OpenAILLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> ModelResponse:
-
+        """Dispatch to ASR (for audio parts) or standard chat completions."""
         if any(isinstance(p, AudioPart) for p in request.parts):
             return await generate_asr_openai_compat(
                 request,
@@ -318,9 +320,11 @@ class OpenAILLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
+        """Stream token deltas from the openai SDK."""
         if self._enable_web_search:
 
             async def _web_search_stream() -> AsyncIterator[ModelStreamEvent]:
+                """Fallback stream via full Responses API call."""
                 response = await self._generate(request)
                 yield FinalTextEvent(text=response.text)
 
@@ -351,6 +355,7 @@ class OpenAILLM(BaseModel):
                     break
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            """Yield ``TextDelta`` / ``UsageEvent`` from the openai SDK stream."""
             full = ""
             client = self._get_client()
             create_kwargs = _build_chat_kwargs(
@@ -375,6 +380,7 @@ class OpenAILLM(BaseModel):
         return _event_stream()
 
     def _extract_usage(self, msg: object):
+        """Extract token usage from the raw provider response (no-op)."""
         pass
 
 

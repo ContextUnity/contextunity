@@ -1,3 +1,8 @@
+"""Telemetry wrappers for graph node execution.
+Emits timing, error classification, and tool-call telemetry events
+via LangChain's ``dispatch_custom_event`` for observability backends.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -30,7 +35,6 @@ logger = get_contextunit_logger(__name__)
 
 T = TypeVar("T")
 
-
 # ── Tool telemetry ──────────────────────────────────────────────────
 
 
@@ -44,7 +48,27 @@ async def tool_telemetry(
     *,
     tool_args: object = None,
 ) -> T:
-    """Wrap tool execution with BrainEvent telemetry and standardized error handling."""
+    """Wrap tool execution with BrainEvent telemetry and error classification.
+
+    Emits ``tool_result`` events via ``dispatch_custom_event`` containing
+    timing, status, and error metadata. Classifies errors as timeout,
+    platform-level, or generic execution failures.
+
+    Args:
+        node_name: Logical node identifier for trace display.
+        tool_binding: Tool binding string (e.g., ``federated:sql``).
+        tool_kind: Tool category (``platform``, ``federated``).
+        node_meta: Optional metadata dict from the node spec.
+        state: Current graph execution state.
+        execute_fn: Zero-arg async callable that performs the actual work.
+        tool_args: Optional args dict included in the telemetry payload.
+
+    Returns:
+        The result of ``execute_fn()``.
+
+    Raises:
+        PlatformServiceError: Wraps unhandled exceptions with context.
+    """
     started_at = time.perf_counter()
     tool_name = node_meta.get("tool_name", tool_binding)
     handler = node_meta.get("handler", tool_name)
@@ -53,6 +77,7 @@ async def tool_telemetry(
     args = tool_args
 
     def _emit(status: str, result: object, error: ToolErrorData | None) -> None:
+        """Emit a ``tool_result`` BrainEvent with timing and error data."""
         duration_ms = int((time.perf_counter() - started_at) * 1000)
         payload: ToolTelemetryPayload = {
             "status": status,
@@ -146,11 +171,16 @@ async def tool_telemetry(
 def _resolve_llm_display_name(llm: BaseLLM, fallback_model_name: str = "") -> str:
     """Extract a human-readable model name for trace display.
 
-    Resolution order:
-    1. ``model_key`` property (e.g. ``"openai/gpt-5-mini"``)
-    2. ``_candidate_keys[0]`` for FallbackModel wrappers
-    3. Explicit *fallback_model_name* from manifest
-    4. Python class name as last resort
+    Checks ``_candidate_keys`` first (handles ``FallbackModel`` composites),
+    then ``model_key``, then falls back to ``fallback_model_name`` or
+    the class name.
+
+    Args:
+        llm: Model instance to extract a display name from.
+        fallback_model_name: Manifest-declared model key used as last resort.
+
+    Returns:
+        A clean model name string for observability dashboards.
     """
     # model_key is always set by BaseModel.__init__; check _candidate_keys
     # first because FallbackModel.__init__ sets _model_key to a synthetic
@@ -167,10 +197,17 @@ def _resolve_llm_display_name(llm: BaseLLM, fallback_model_name: str = "") -> st
 
 
 def _resolve_prompt_version(node_name: str, state: GraphState) -> str | None:
-    """Resolve prompt_version from manifest project_config in state.
+    """Resolve ``prompt_version`` from manifest ``project_config`` in state.
 
-    Extracts ``state → metadata → project_config → {node_name} → prompt_version``.
-    Returns None if the path doesn't exist.
+    Reads ``state["metadata"]["project_config"]`` and delegates to
+    ``get_node_attr`` for per-node prompt version lookup.
+
+    Args:
+        node_name: Node to resolve version for.
+        state: Graph state containing ``metadata.project_config``.
+
+    Returns:
+        Prompt version hash, or ``None`` if not configured.
     """
     metadata = state.get("metadata")
     if not isinstance(metadata, dict):

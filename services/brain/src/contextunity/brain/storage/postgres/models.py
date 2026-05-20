@@ -63,7 +63,13 @@ class KnowledgeStoreInterface(ABC):
         *,
         tenant_id: str,
         user_id: str | None = None,
-    ) -> None: ...
+    ) -> None:
+        """Insert or update LangGraph graph definitions.
+
+        Args:
+            nodes (List[GraphNode]): The nodes parameter.
+            edges (List[GraphEdge]): The edges parameter.
+        """
 
     @abstractmethod
     async def hybrid_search(
@@ -74,7 +80,12 @@ class KnowledgeStoreInterface(ABC):
         tenant_id: str,
         limit: int = 8,
         **kwargs,
-    ) -> List[SearchResult]: ...
+    ) -> List[SearchResult]:
+        """Perform hybrid (semantic + keyword) search over the vector storage.
+
+        Returns:
+            List[SearchResult]: A list of List[SearchResult].
+        """
 
 
 __all__ = ["TaxonomyPath", "GraphNode", "GraphEdge", "SearchResult", "KnowledgeStoreInterface"]

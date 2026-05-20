@@ -1,3 +1,5 @@
+"""Module providing Module docstring is missing capabilities."""
+
 from typing import Any, Dict
 
 from contextunity.core import ContextUnit, get_contextunit_logger
@@ -20,9 +22,11 @@ class IngestionService:
     """
 
     def __init__(self, storage: KnowledgeStoreProtocol, project_path: str | None = None):
-        """
-        Initialize the modular ingestion pipeline.
-        project_path: optional project root for taxonomy; defaults to CU_BRAIN_PROJECT_PATH env.
+        """Initialize the modular ingestion pipeline.
+
+        Args:
+            storage (KnowledgeStoreProtocol): The storage parameter.
+            project_path (str | None): The project path parameter.
         """
         self.storage = storage
         from .modules.intelligence.hub import IntelligenceHub
@@ -41,8 +45,19 @@ class IngestionService:
         user_id: str | None = None,
         source_type: str = "document",
     ) -> str:
-        """
-        Process and store content based on its modality.
+        """Process and store content based on its modality.
+
+        Args:
+            content (Any): The content parameter.
+            metadata (Dict[str, Any]): The metadata parameter.
+            modality (str): The modality parameter.
+            embedder (Any): The embedder parameter.
+            tenant_id (str): The tenant id parameter.
+            user_id (str | None): The user id parameter.
+            source_type (str): The source type parameter.
+
+        Returns:
+            str: The resulting string value.
         """
         if modality == "text":
             return await self._ingest_text(
@@ -71,6 +86,19 @@ class IngestionService:
         source_type: str = "document",
     ) -> str:
         # Enrichment step (The "Smart Brain" part)
+        """ingest text.
+
+        Args:
+            content (str): The content parameter.
+            metadata (Dict[str, Any]): The metadata parameter.
+            embedder (Any): The embedder parameter.
+            tenant_id (str): The tenant id parameter.
+            user_id (str | None): The user id parameter.
+            source_type (str): The source type parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         enriched_metadata = await self._enrich_metadata(content, metadata)
 
         # Placeholder: Chunking logic would go here
@@ -122,7 +150,16 @@ class IngestionService:
         return doc_id or "error"
 
     async def _ingest_binary(self, data: bytes, metadata: Dict[str, Any], modality: str) -> str:
-        """Stub for binary data ingestion (GCS storage + metadata link)."""
+        """Stub for binary data ingestion (GCS storage + metadata link).
+
+        Args:
+            data (bytes): The raw data dictionary or object.
+            metadata (Dict[str, Any]): The metadata parameter.
+            modality (str): The modality parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         logger.info(f"Ingesting binary {modality} data. (GCS Sink Placeholder)")
         # 1. Upload to GCS/S3
         # 2. Extract metadata via specialized models (Vision/Whisper)
@@ -130,7 +167,15 @@ class IngestionService:
         return f"{modality}_id_placeholder"
 
     async def _enrich_metadata(self, content: str, metadata: Dict[str, Any]) -> Dict[str, Any]:
-        """Run modular intelligence hub to enrich unit metadata."""
+        """Run modular intelligence hub to enrich unit metadata.
+
+        Args:
+            content (str): The content parameter.
+            metadata (Dict[str, Any]): The metadata parameter.
+
+        Returns:
+            Dict[str, Any]: A dictionary containing the results.
+        """
         enriched = metadata.copy()
 
         # Run Hub: NER, Keywords, Keyphrases
@@ -166,7 +211,13 @@ class IngestionService:
         return enriched
 
     async def _persist_pending(self, item_type: str, raw_value: str, context: Dict):
-        """Save unrecognized item to database for Gardener UI."""
+        """Save unrecognized item to database for Gardener UI.
+
+        Args:
+            item_type (str): The item type parameter.
+            raw_value (str): The raw value parameter.
+            context (Dict): The request context payload.
+        """
         # This part requires a DB connection.
         # For now, we logging. In a real system, we'd use self.vector_store.session or similar.
         logger.warning(

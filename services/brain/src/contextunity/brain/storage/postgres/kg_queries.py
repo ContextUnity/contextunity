@@ -16,6 +16,11 @@ async def fetch_kg_facts(
     max_depth: int,
     max_facts: int,
 ) -> list[tuple[str, str, str]]:
+    """Fetch kg facts.
+
+    Returns:
+        list[tuple[str, str, str]]: A list of list[tuple[str, str, str]].
+    """
     if not entrypoints:
         return []
     conn.row_factory = dict_row

@@ -114,8 +114,15 @@ class ContextUnit(BaseModel):
 
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-    def to_protobuf(self, pb_module):
-        """Converts Pydantic model to Protobuf message."""
+    def to_protobuf(self, pb_module: Any) -> Any:
+        """Convert the Pydantic ContextUnit model to its generated protobuf message counterpart.
+
+        Args:
+            pb_module: The generated protobuf module containing ContextUnit.
+
+        Returns:
+            Any: The populated generated protobuf ContextUnit message.
+        """
         from google.protobuf.struct_pb2 import Struct
         from google.protobuf.timestamp_pb2 import Timestamp
 
@@ -167,8 +174,15 @@ class ContextUnit(BaseModel):
         return unit_pb
 
     @classmethod
-    def from_protobuf(cls, unit_pb) -> "ContextUnit":
-        """Converts Protobuf message to Pydantic model."""
+    def from_protobuf(cls, unit_pb: Any) -> "ContextUnit":
+        """Convert a generated protobuf ContextUnit message back to a Pydantic ContextUnit model.
+
+        Args:
+            unit_pb: The generated protobuf ContextUnit message to deserialize from.
+
+        Returns:
+            ContextUnit: The instantiated Pydantic ContextUnit model.
+        """
         # Convert chain_of_thought from protobuf
         cot_steps = []
         for step_pb in unit_pb.chain_of_thought:
@@ -228,15 +242,18 @@ class ContextUnit(BaseModel):
         return cls(**kwargs)
 
     @classmethod
-    def from_protobuf_bytes(cls, data: bytes, pb_module) -> "ContextUnit":
-        """Deserialize raw protobuf bytes to Pydantic ContextUnit.
+    def from_protobuf_bytes(cls, data: bytes, pb_module: Any) -> "ContextUnit":
+        """Deserialize raw protobuf bytes directly to a Pydantic ContextUnit model.
 
         This is the conformant way to deserialize bytes without creating
         a bare pb2 constructor in production code.
 
         Args:
-            data: Serialized protobuf bytes
-            pb_module: The contextunit_pb2 module
+            data: The serialized protobuf bytes.
+            pb_module: The generated protobuf module containing ContextUnit.
+
+        Returns:
+            ContextUnit: The deserialized Pydantic ContextUnit model.
         """
         pb = pb_module.ContextUnit()
         pb.ParseFromString(data)

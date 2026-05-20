@@ -1,5 +1,4 @@
 """Embedder classes for vector embeddings.
-
 Supports Redis-based embedding cache with automatic fallback
 to in-memory LRU cache when Redis is unavailable.
 """
@@ -18,7 +17,6 @@ logger = get_contextunit_logger(__name__)
 # Silence noisy httpx logger (logs every OpenAI API call at INFO level)
 get_contextunit_logger("httpx").setLevel(logging.WARNING)
 
-
 # ─── Embedding Cache ─────────────────────────────────────────────────────────
 
 
@@ -35,6 +33,11 @@ class EmbeddingCache:
     STATS_LOG_INTERVAL = 50  # Log stats every N requests
 
     def __init__(self, redis_url: Optional[str] = None):
+        """Initialize a new instance of EmbeddingCache.
+
+        Args:
+            redis_url (Optional[str]): The redis url parameter.
+        """
         self._redis = None
         self._redis_url = redis_url
         self._redis_available = False
@@ -46,7 +49,11 @@ class EmbeddingCache:
             self._init_redis(redis_url)
 
     def _init_redis(self, url: str) -> None:
-        """Try to initialize Redis async client."""
+        """Try to initialize Redis async client.
+
+        Args:
+            url (str): The remote endpoint URL.
+        """
         try:
             import redis.asyncio as aioredis
 
@@ -59,12 +66,28 @@ class EmbeddingCache:
 
     @staticmethod
     def make_key(model: str, text: str) -> str:
-        """Deterministic cache key from model + text."""
+        """Deterministic cache key from model + text.
+
+        Args:
+            model (str): The model parameter.
+            text (str): The text parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         digest = hashlib.sha256(f"{model}:{text}".encode()).hexdigest()
         return f"{EmbeddingCache.PREFIX}{digest}"
 
     async def get(self, model: str, text: str) -> Optional[list[float]]:
-        """Try to get cached embedding. Returns None on miss."""
+        """Try to get cached embedding. Returns None on miss.
+
+        Args:
+            model (str): The model parameter.
+            text (str): The text parameter.
+
+        Returns:
+            Optional[list[float]]: A list of Optional[list[float]].
+        """
         key = self.make_key(model, text)
 
         # 1. Try Redis
@@ -89,7 +112,13 @@ class EmbeddingCache:
         return None
 
     async def put(self, model: str, text: str, embedding: list[float]) -> None:
-        """Store embedding in cache (Redis + in-memory)."""
+        """Store embedding in cache (Redis + in-memory).
+
+        Args:
+            model (str): The model parameter.
+            text (str): The text parameter.
+            embedding (list[float]): The embedding parameter.
+        """
         key = self.make_key(model, text)
 
         # Store in Redis
@@ -122,6 +151,11 @@ class EmbeddingCache:
 
     @property
     def stats(self) -> dict:
+        """Stats.
+
+        Returns:
+            dict: The dictionary payload containing results.
+        """
         total = self._hits + self._misses
         return {
             "hits": self._hits,
@@ -137,7 +171,14 @@ _cache: Optional[EmbeddingCache] = None
 
 
 def get_embedding_cache(redis_url: Optional[str] = None) -> EmbeddingCache:
-    """Get or create the singleton embedding cache."""
+    """Get or create the singleton embedding cache.
+
+    Args:
+        redis_url (Optional[str]): The redis url parameter.
+
+    Returns:
+        EmbeddingCache: An instance of EmbeddingCache.
+    """
     global _cache
     if _cache is None:
         from contextunity.core.config import get_core_config
@@ -157,6 +198,11 @@ class ApiEmbedder:
     _instance: Optional["ApiEmbedder"] = None
 
     def __init__(self, model_name: str = "text-embedding-3-small"):
+        """Initialize a new instance of ApiEmbedder.
+
+        Args:
+            model_name (str): The model name parameter.
+        """
         self._model_name = model_name
         from contextunity.brain.core.config import get_core_config
 
@@ -176,6 +222,11 @@ class ApiEmbedder:
 
     @classmethod
     def get_instance(cls) -> "ApiEmbedder":
+        """Retrieve the instance information.
+
+        Returns:
+            'ApiEmbedder': An instance of 'ApiEmbedder'.
+        """
         if cls._instance is None:
             from contextunity.brain.core.config import get_core_config
 
@@ -184,11 +235,27 @@ class ApiEmbedder:
         return cls._instance
 
     def embed(self, text: str) -> list[float]:
+        """Embed.
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            list[float]: A list of list[float].
+        """
         import asyncio
 
         return asyncio.get_event_loop().run_until_complete(self.embed_async(text))
 
     async def embed_async(self, text: str) -> list[float]:
+        """Embed async.
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            list[float]: A list of list[float].
+        """
         # Check cache
         cached = await self._cache.get(self._model_name, text)
         if cached is not None:
@@ -244,6 +311,11 @@ class LocalEmbedder:
     _warned: bool = False
 
     def __init__(self, model_name: str = "paraphrase-multilingual-MiniLM-L12-v2"):
+        """Initialize a new instance of LocalEmbedder.
+
+        Args:
+            model_name (str): The model name parameter.
+        """
         self._model = None
         self._model_name = model_name
         self._dim = 384  # MiniLM uses 384 dimensions
@@ -251,11 +323,17 @@ class LocalEmbedder:
 
     @classmethod
     def get_instance(cls) -> "LocalEmbedder":
+        """Retrieve the instance information.
+
+        Returns:
+            'LocalEmbedder': An instance of 'LocalEmbedder'.
+        """
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance
 
     def _ensure_model(self):
+        """ensure model."""
         if self._model is not None:
             return self._model
         if self._fallback_mode:
@@ -275,6 +353,14 @@ class LocalEmbedder:
         return self._model
 
     def embed(self, text: str) -> list[float]:
+        """Embed.
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            list[float]: A list of list[float].
+        """
         model = self._ensure_model()
         if model is None:
             return [0.1] * self._dim
@@ -285,6 +371,14 @@ class LocalEmbedder:
         return [float(x) for x in vec.tolist()]
 
     async def embed_async(self, text: str) -> list[float]:
+        """Embed async.
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            list[float]: A list of list[float].
+        """
         model = self._ensure_model()
         if model is None:
             return [0.1] * self._dim

@@ -21,6 +21,11 @@ logger = get_contextunit_logger(__name__)
 
 
 def build_persona(*, config: RagIngestionConfig, core_cfg: BrainConfig) -> Path | None:
+    """Build persona.
+
+    Returns:
+        Path | None: An instance of Path | None.
+    """
     if not config.persona.enabled:
         logger.info("persona: disabled")
         return None
@@ -75,6 +80,14 @@ def build_persona(*, config: RagIngestionConfig, core_cfg: BrainConfig) -> Path 
 
 
 def _coerce_str_list(val: object) -> list[str]:
+    """coerce str list.
+
+    Args:
+        val (object): The val parameter.
+
+    Returns:
+        list[str]: A list of list[str].
+    """
     if isinstance(val, list):
         out: list[str] = []
         for x in val:
@@ -87,6 +100,15 @@ def _coerce_str_list(val: object) -> list[str]:
 
 
 def _iter_glob_paths(root: Path, patterns: Iterable[str]) -> list[Path]:
+    """iter glob paths.
+
+    Args:
+        root (Path): The root parameter.
+        patterns (Iterable[str]): The patterns parameter.
+
+    Returns:
+        list[Path]: A list of list[Path].
+    """
     out: list[Path] = []
     for pat in patterns:
         try:
@@ -106,6 +128,15 @@ def _iter_glob_paths(root: Path, patterns: Iterable[str]) -> list[Path]:
 
 
 def _load_rawdata_from_globs(root: Path, patterns: list[str]) -> list[RawData]:
+    """load rawdata from globs.
+
+    Args:
+        root (Path): The root parameter.
+        patterns (list[str]): The patterns parameter.
+
+    Returns:
+        list[RawData]: A list of list[RawData].
+    """
     items: list[RawData] = []
     for p in _iter_glob_paths(root, patterns):
         if p.is_file() and p.suffix.lower() == ".jsonl":

@@ -1,5 +1,4 @@
 """Federated Node Executor for the Graph Compiler.
-
 Creates a LangGraph node function that executes a federated tool
 via the BiDi stream_executor_manager. Output is tagged as untrusted.
 """
@@ -48,7 +47,17 @@ _CONNECTION_ERROR_PATTERNS = (
 
 
 def _is_connection_error(error_msg: str) -> bool:
-    """Check if an error message indicates a connection-level failure."""
+    """Classify whether an error message indicates a connection-level failure.
+
+    Matches against known connection-failure patterns to distinguish
+    retryable transport errors from data-level errors (e.g., invalid SQL).
+
+    Args:
+        error_msg: Error text from the federated tool response.
+
+    Returns:
+        ``True`` if the error matches a known connection-failure pattern.
+    """
     lower = error_msg.lower()
     return any(p in lower for p in _CONNECTION_ERROR_PATTERNS)
 
@@ -63,17 +72,27 @@ def _get_stream_executor_manager():
 
 
 def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> NodeFunc:
-    """Create a real LangGraph node for federated tool execution (BiDi).
+    """Create a LangGraph node for federated tool execution via BiDi streaming.
 
-    Executes a tool in the consumer project's process via BiDi gRPC stream.
-    Router never sees the actual data — zero-knowledge execution.
+    The returned closure:
+    1. Resolves tool binding from ``federated:<name>`` syntax.
+    2. Extracts args from ``state_input_fields`` or ``state_input_key``.
+    3. Skips execution if upstream set an ``error`` in state.
+    4. Retries connection-level failures up to ``_CONN_RETRY_ATTEMPTS``.
+    5. Tags output as ``__untrusted__`` — federated sources are
+       outside the platform trust boundary.
 
-    M2.6: Output is tagged as untrusted (federated tool output cannot be trusted).
+    Args:
+        node_spec: Compiled node specification with ``tool_binding``.
+        config: Project manifest for federated tool map resolution.
 
-    Config keys (from node_spec.config):
-        timeout: Execution timeout in seconds (default: 60, max: 300)
-        state_input_key: Which state key to pass as tool args (default: 'messages')
-        state_output_key: Where to store results (default: 'final_output')
+    Returns:
+        Async ``NodeFunc`` closure for LangGraph registration.
+
+    Raises:
+        GraphBuilderError: If ``tool_binding`` is not a valid ``federated:`` ref.
+        FederatedToolTimeout: If the tool does not respond within deadline.
+        PlatformServiceError: If all connection retry attempts fail.
     """
     node_name = node_spec.get("name", "unnamed_federated")
     tool_binding = node_spec.get("tool_binding", "")
@@ -108,6 +127,19 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
     state_output_key = nc.state_output_key or "final_output"
 
     async def federated_executor(state: GraphState, config: RunnableConfig) -> StateUpdate:
+        """Execute a federated tool call with retry and telemetry.
+
+        Args:
+            state: Graph execution state (must include ``__token__``).
+            config: LangGraph runnable config with callback handlers.
+
+        Returns:
+            State update with untrusted-tagged result and ``_last_node``.
+
+        Raises:
+            FederatedToolTimeout: If execution exceeds the configured timeout.
+            PlatformServiceError: If all connection retry attempts are exhausted.
+        """
         logger.debug(
             "Executing Federated Node: %s -> %s (timeout: %ds)",
             node_name,
@@ -165,6 +197,11 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
 
         async def _execute():
             # Retry loop for connection-level errors.
+            """Execute with connection-level retry loop.
+
+            Raises:
+                PlatformServiceError: If all retry attempts are exhausted.
+            """
             last_conn_error = ""
             res: object = None
             for attempt in range(_CONN_RETRY_ATTEMPTS):

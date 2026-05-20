@@ -20,6 +20,7 @@ class MemoryManager:
     """
 
     def __init__(self, config: RouterConfig):
+        """Resolve the first configured tenant and create a ``BrainClient`` with a service token."""
         self.config = config
 
         from contextunity.router.core.brain_token import get_brain_service_token

@@ -1,5 +1,4 @@
 """OpenRouter LLM provider (OpenAI-compatible API).
-
 OpenRouter is an aggregator that provides access to hundreds of models
 via a single OpenAI-compatible API.
 """
@@ -40,6 +39,7 @@ class OpenRouterLLM(BaseModel):
     def __init__(
         self, config: RouterConfig, *, model_name: str | None = None, **kwargs: object
     ) -> None:
+        """Create an ``AsyncOpenAI`` client targeting the OpenRouter multi-model gateway."""
         try:
             from openai import AsyncOpenAI
         except ImportError as e:
@@ -68,10 +68,11 @@ class OpenRouterLLM(BaseModel):
 
     @property
     def capabilities(self) -> ModelCapabilities:
+        """Declare modality support for the OpenRouter backend."""
         return self._capabilities
 
     async def _generate(self, request: ModelRequest) -> ModelResponse:
-
+        """Call the OpenAI-compatible OpenRouter endpoint and return a complete response."""
         messages = build_native_openai_messages(request)
         pc = OpenRouterProviderConfig(**request.provider_config)
         _temp = pc.temperature if pc.temperature is not None else None
@@ -109,11 +110,12 @@ class OpenRouterLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-
+        """Stream token deltas from the OpenAI-compatible OpenRouter endpoint."""
         pc = OpenRouterProviderConfig(**request.provider_config)
         messages = build_native_openai_messages(request)
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            """Yield ``TextDelta`` / ``UsageEvent`` from the OpenAI-compatible OpenRouter endpoint stream."""
             full = ""
             stream = await self._client.chat.completions.create(
                 model=self._model_name,

@@ -93,34 +93,23 @@ class Permissions:
 
         Args:
             name: Exact tool name as registered in discover_all_tools().
-                  Examples: "brain_search", "shield_scan", "execute_sql"
+                Examples: "brain_search", "shield_scan", "execute_sql"
             scope: Optional operation scope within the tool.
-                   Use :class:`ToolScope` constants: ``"read"``, ``"write"``, ``"admin"``.
-                   If None, grants full access to all scopes of that tool.
+                Use :class:`ToolScope` constants: ``"read"``, ``"write"``, ``"admin"``.
+                If None, grants full access to all scopes of that tool.
 
         Returns:
-            Permission string:
-            - ``"tool:sql"``        — full access (all scopes)
-            - ``"tool:sql:read"``   — read-only scope
-            - ``"tool:sql:write"``  — write scope (includes read)
-            - ``"tool:sql:admin"``  — admin scope (destructive ops)
+            str: Permission string:
+                - ``"tool:sql"``        — full access (all scopes)
+                - ``"tool:sql:read"``   — read-only scope
+                - ``"tool:sql:write"``  — write scope (includes read)
+                - ``"tool:sql:admin"``  — admin scope (destructive ops)
 
-        Example::
-
-            # Full access to a tool
-            Permissions.tool("sql")            # "tool:sql"
-
-            # Scoped access
-            Permissions.tool("sql", "read")    # "tool:sql:read"  — SELECT only
-            Permissions.tool("sql", "write")   # "tool:sql:write" — + INSERT/UPDATE
-            Permissions.tool("sql", "admin")   # "tool:sql:admin" — + DELETE/DROP
-
-            # In token minting
-            builder.mint_root(permissions=[
-                Permissions.tool("sql", "read"),      # SELECT only
-                Permissions.tool("brain_search"),      # full access
-                Permissions.tool("execute_cmd", "read"),# ls, cat only
-            ])
+        Examples:
+            >>> Permissions.tool("sql")
+            'tool:sql'
+            >>> Permissions.tool("sql", "read")
+            'tool:sql:read'
         """
         if scope:
             return f"tool:{name}:{scope}"
@@ -132,17 +121,14 @@ class Permissions:
 
         Args:
             name: Graph key as registered in graph_registry.
-                  Examples: "rag_retrieval", "commerce_search", "dispatcher_agent"
+                Examples: "rag_retrieval", "commerce_search", "dispatcher_agent"
 
         Returns:
-            Permission string like ``"graph:rag_retrieval"``
+            str: Permission string like ``"graph:rag_retrieval"``.
 
-        Example::
-
-            builder.mint_root(permissions=[
-                Permissions.graph("rag_retrieval"),
-                Permissions.graph("commerce_search"),
-            ])
+        Examples:
+            >>> Permissions.graph("rag_retrieval")
+            'graph:rag_retrieval'
         """
         return f"graph:{name}"
 
@@ -151,20 +137,14 @@ class Permissions:
         """Build a project-specific registration permission.
 
         Args:
-            project_id: Project identifier (e.g. "nszu")
+            project_id: Project identifier (e.g., "nszu").
 
         Returns:
-            Permission string like ``"tools:register:nszu"``
+            str: Permission string like ``"tools:register:nszu"``.
 
-        Example::
-
-            # Project-specific registration
-            Permissions.register("nszu")  # "tools:register:nszu"
-
-            # In token minting
-            builder.mint_root(permissions=[
-                Permissions.register("nszu"),  # Only nszu
-            ])
+        Examples:
+            >>> Permissions.register("nszu")
+            'tools:register:nszu'
         """
         return f"tools:register:{project_id}"
 

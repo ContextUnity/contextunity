@@ -1,4 +1,13 @@
-"""Secure node wrapper for graph execution capability stripping."""
+"""Capability stripping wrapper for LangGraph nodes.
+
+This module provides execution sandboxing for declarative node execution.
+It intercepts node invocation to:
+1. Dynamically resolve and attenuate the caller's ContextToken down to the
+   exact subset of permissions (scopes) required by the node's specification.
+2. Verify prompt integrity using HMAC signatures to prevent injection.
+3. Ensure PII anonymization is applied where requested by project policy.
+4. Propagate the stripped context token using a safe contextvar lifecycle.
+"""
 
 import functools
 import inspect
@@ -44,26 +53,33 @@ def make_secure_node(
     service_scopes: list[str] | None = None,
     pass_through_token: bool = False,
 ) -> NodeFunc:
-    """Wrap a LangGraph node to strictly execute with narrowed permissions (Capability Stripping).
+    """Wrap a LangGraph node to enforce strict capability stripping and security invariants.
 
-    This calculates the exact required scopes statically, forcing the token identity to the node,
-    and dropping any permissions that were granted broadly to the parent graph runner.
-
-    Node-level settings (``pii_masking``, ``model_secret_ref``) are read directly from
-    ``node_spec`` — the compiled manifest node definition. This keeps all manifest-driven
-    config in one place instead of threading individual flags through factory helpers.
+    Capability stripping restricts the node's active security context (via ContextToken attenuation)
+    to only the permissions explicitly required by the node, such as reading specific secrets,
+    invoking particular tools, or performing PII anonymization/deanonymization.
 
     Args:
-        node_name: Name of the node in the graph (e.g. 'planner').
-        node_func: The actual node executable function.
-        node_spec: Compiled manifest node definition. Used to read ``pii_masking`` and
-                   ``model_secret_ref`` consistently with other node settings.
-        requires_llm: Whether this node invokes LLMs. If False, skips granting shield:secrets:read.
-        prompt_signature: Serialized HMAC signature for prompt tamper-proofing.
-        schema_tools: List of tool names bound for schema reading only. No execution permissions granted.
-        execute_tools: List of federated tool names bound for execution. Will grant 'tool:<name>'.
-        service_scopes: Platform/service permissions required by platform-bound tool nodes.
-        pass_through_token: If true, skips attenuation and passes the full token to the node (for injected infrastructure nodes).
+        node_name: The name of the node in the compiled graph topology.
+        node_func: The actual callable execution logic of the node.
+        node_spec: Declarative specification from the project manifest containing node
+            settings, such as PII masking overrides or specific secret references.
+        requires_llm: Whether this node invokes a large language model. If True, automatically
+            resolves the required Shield secret read permissions for the model API key.
+        prompt_signature: Optional HMAC signature of the prompt content to verify integrity.
+        schema_tools: Tool names whose schemas are visible to the node.
+        execute_tools: Tool names that the node has permission to execute.
+        service_scopes: Explicit platform-level scopes required for external service calls.
+        pass_through_token: If True, bypasses token attenuation, allowing the node to preserve
+            and propagate the original caller token without capability stripping.
+
+    Returns:
+        A wrapped async function that executes the node with attenuated permissions, integrity
+        checks, PII masking rules, and custom telemetry events.
+
+    Raises:
+        SecurityError: If the token is missing, invalid, or does not contain required scopes.
+        TamperDetectedError: If the node's prompt text does not match the registered HMAC signature.
     """
     # Read manifest-driven settings from node_spec (built-in graphs pass None)
     spec = node_spec or {}
@@ -73,6 +89,21 @@ def make_secure_node(
     def execute_with_token(
         state: GraphState, required_scopes: list[str]
     ) -> tuple[Token[ContextToken | None], ContextToken]:
+        """Attenuate the current context token to the node's required scopes.
+
+        This sets the attenuated token as the active access token in the current contextvar
+        context, enabling capability stripping for the duration of the node execution.
+
+        Args:
+            state: The current LangGraph state dictionary.
+            required_scopes: A list of permission scopes required by the node.
+
+        Returns:
+            A tuple of (previous_tokenvar_token, new_attenuated_token).
+
+        Raises:
+            SecurityError: If the thread context lacks a valid active access token.
+        """
         token = get_current_access_token()
         if not token:
             raise SecurityError(
@@ -97,7 +128,19 @@ def make_secure_node(
         return set_current_access_token(attenuated_token), attenuated_token
 
     def _resolve_scopes_and_pii(state: GraphState) -> _ResolvedSecurity:
-        """Resolve required scopes AND whether PII masking is active."""
+        """Resolve the final permission scopes and PII masking status for the node.
+
+        Combines static parameters with dynamic configurations defined in the project
+        manifest metadata. Standardizes tool execution permissions into `tool:{name}:execute`
+        and `tool:{name}` formats, and adds Shield secret read scopes for LLM access.
+
+        Args:
+            state: The current graph state containing metadata and project manifest.
+
+        Returns:
+            A named tuple containing the list of required scopes and a boolean indicating
+            if PII masking/anonymization is enabled.
+        """
         required_scopes: list[str] = []
 
         dynamic_secret_ref = None
@@ -192,7 +235,18 @@ def make_secure_node(
         return _ResolvedSecurity(required_scopes, actual_pii_masking)
 
     def _check_prompt_integrity(state: GraphState) -> None:
-        """Verify prompt has not been modified since manifest registration."""
+        """Verify that the node's prompt content matches its registered signature.
+
+        Computes an HMAC of the prompt text using the tenant/project secret and compares
+        it against the expected signature. Prevents prompt injection or tampering at the
+        infrastructure level.
+
+        Args:
+            state: The current graph state containing the prompt text and signature.
+
+        Raises:
+            TamperDetectedError: If the computed signature does not match the expected signature.
+        """
         if not isinstance(state, dict):
             return
 
@@ -239,10 +293,17 @@ def make_secure_node(
     def _prepare_execution(
         state: GraphState,
     ) -> tuple[Token[ContextToken | None], GraphState, bool]:
-        """Shared pre-execution: scopes, provenance, prompt integrity, token injection.
+        """Perform pre-execution validation, provenance tracking, and context setup.
+
+        Resolves node permissions, attenuates the context token, appends node execution and
+        secret-read actions to the token's provenance log, verifies prompt integrity,
+        dispatches a telemetry start event, and injects the attenuated token into the state.
+
+        Args:
+            state: The current graph state.
 
         Returns:
-            (token_ref, effective_state, actual_pii_masking)
+            A tuple of (previous_context_token_ref, modified_state_with_attenuated_token, pii_masking_enabled).
         """
         required_scopes, actual_pii = _resolve_scopes_and_pii(state)
         token_ref, attenuated = execute_with_token(state, required_scopes)
@@ -284,7 +345,14 @@ def make_secure_node(
         return token_ref, effective_state, actual_pii
 
     def _finalize_execution(token_ref: Token[ContextToken | None]) -> None:
-        """Shared post-execution: emit node_end event and restore token."""
+        """Perform post-execution cleanup, telemetry dispatch, and context restoration.
+
+        Dispatches a telemetry completion event for the node and restores the previous
+        unattenuated security context token in the contextvar.
+
+        Args:
+            token_ref: The contextvar token reference returned during context setup.
+        """
         try:
             dispatch_custom_event(
                 "brain_event", {"event": BrainEvent(type="node_end", node=node_name)}
@@ -298,6 +366,15 @@ def make_secure_node(
         state: GraphState,
         config: RunnableConfig,
     ) -> StateUpdate:
+        """Execute the wrapped node within an isolated, capability-stripped context.
+
+        Args:
+            state: The incoming graph state.
+            config: Execution configuration dict for LangChain/LangGraph.
+
+        Returns:
+            The update dictionary or object returned by the wrapped node function.
+        """
         token_ref, effective_state, actual_pii = _prepare_execution(state)
 
         try:

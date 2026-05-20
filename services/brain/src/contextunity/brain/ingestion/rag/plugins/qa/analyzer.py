@@ -17,10 +17,22 @@ class QuestionAnalyzer:
     """Handles question extraction, validation, and analysis."""
 
     def __init__(self, core_cfg: BrainConfig) -> None:
+        """Initialize a new instance of QuestionAnalyzer.
+
+        Args:
+            core_cfg (BrainConfig): The core cfg parameter.
+        """
         self.core_cfg = core_cfg
 
     def _validate_question_with_llm(self, question_text: str) -> bool:
-        """Use LLM to validate if text is a proper question."""
+        """Use LLM to validate if text is a proper question.
+
+        Args:
+            question_text (str): The question text parameter.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         try:
             # Import here to avoid circular imports
             from ...core.prompts import qa_validate_question_prompt
@@ -44,7 +56,14 @@ class QuestionAnalyzer:
             return self._is_question_like(question_text)
 
     def _is_question_like(self, text: str) -> bool:
-        """Simple heuristic to check if text looks like a question."""
+        """Simple heuristic to check if text looks like a question.
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         text = text.strip()
         if not text:
             return False
@@ -79,7 +98,15 @@ class QuestionAnalyzer:
         return first_word in question_words
 
     def _validate_answer_with_llm(self, question_text: str, answer_text: str) -> bool:
-        """Use LLM to validate if answer is valuable for the question."""
+        """Use LLM to validate if answer is valuable for the question.
+
+        Args:
+            question_text (str): The question text parameter.
+            answer_text (str): The answer text parameter.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         try:
             # Import here to avoid circular imports
             from ...core.prompts import qa_validate_answer_prompt
@@ -103,7 +130,14 @@ class QuestionAnalyzer:
             return True
 
     def _analyze_segments_batch(self, chunks: list[dict[str, Any]]) -> dict[int, dict[str, str]]:
-        """Analyze conversation segments in batch using LLM."""
+        """Analyze conversation segments in batch using LLM.
+
+        Args:
+            chunks (list[dict[str, Any]]): The chunks parameter.
+
+        Returns:
+            dict[int, dict[str, str]]: A dictionary containing the results.
+        """
         try:
             # Import here to avoid circular imports
             from ...core.prompts import qa_batch_analysis_prompt
@@ -134,7 +168,15 @@ class QuestionAnalyzer:
     def _parse_batch_analysis(
         self, response: object, chunks: list[dict[str, Any]]
     ) -> dict[int, dict[str, str]]:
-        """Parse batch analysis response."""
+        """Parse batch analysis response.
+
+        Args:
+            response (object): The response payload containing results.
+            chunks (list[dict[str, Any]]): The chunks parameter.
+
+        Returns:
+            dict[int, dict[str, str]]: A dictionary containing the results.
+        """
         results: dict[int, dict[str, str]] = {}
 
         # Simple parsing - can be enhanced
@@ -147,7 +189,14 @@ class QuestionAnalyzer:
         return results
 
     def _fallback_analysis(self, chunks: list[dict[str, Any]]) -> dict[int, dict[str, str]]:
-        """Fallback analysis when LLM fails."""
+        """Fallback analysis when LLM fails.
+
+        Args:
+            chunks (list[dict[str, Any]]): The chunks parameter.
+
+        Returns:
+            dict[int, dict[str, str]]: A dictionary containing the results.
+        """
         results: dict[int, dict[str, str]] = {}
 
         for i, chunk in enumerate(chunks):

@@ -4,6 +4,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class VertexConfig(BaseModel):
+    """Google Cloud Vertex AI configuration (LLM and Discovery Engine)."""
+
     model_config = ConfigDict(extra="ignore")
 
     project_id: str = ""
@@ -36,6 +38,8 @@ class GeminiConfig(BaseModel):
 
 
 class PostgresConfig(BaseModel):
+    """PostgreSQL connection and vector storage configuration."""
+
     model_config = ConfigDict(extra="ignore")
 
     dsn: str = ""
@@ -46,6 +50,8 @@ class PostgresConfig(BaseModel):
 
 
 class OpenAIConfig(BaseModel):
+    """OpenAI API configuration (GPT and reasoning models)."""
+
     model_config = ConfigDict(extra="ignore")
 
     api_key: str = ""
@@ -57,6 +63,8 @@ class OpenAIConfig(BaseModel):
 
 
 class AnthropicConfig(BaseModel):
+    """Anthropic API configuration (Claude models)."""
+
     model_config = ConfigDict(extra="ignore")
 
     api_key: str = ""
@@ -80,6 +88,8 @@ class SerperConfig(BaseModel):
 
 
 class OpenRouterConfig(BaseModel):
+    """OpenRouter API configuration (multi-provider gateway)."""
+
     model_config = ConfigDict(extra="ignore")
 
     api_key: str = ""
@@ -96,6 +106,8 @@ class LocalOpenAIConfig(BaseModel):
 
 
 class GroqConfig(BaseModel):
+    """Groq API configuration (LPU-accelerated inference)."""
+
     model_config = ConfigDict(extra="ignore")
 
     api_key: str = ""
@@ -117,6 +129,8 @@ class InceptionConfig(BaseModel):
 
 
 class RunPodConfig(BaseModel):
+    """RunPod serverless endpoint configuration."""
+
     model_config = ConfigDict(extra="ignore")
 
     api_key: str = ""
@@ -125,6 +139,8 @@ class RunPodConfig(BaseModel):
 
 
 class HuggingFaceHubConfig(BaseModel):
+    """Hugging Face Inference API configuration."""
+
     model_config = ConfigDict(extra="ignore")
 
     api_key: str = ""  # HF_TOKEN
@@ -132,6 +148,8 @@ class HuggingFaceHubConfig(BaseModel):
 
 
 class GoogleCSEConfig(BaseModel):
+    """Google Programmable Search Engine (CSE) configuration."""
+
     # Support `cx` key in TOML (`google_cse.cx`) while keeping a more descriptive field name internally.
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
@@ -141,15 +159,26 @@ class GoogleCSEConfig(BaseModel):
 
     @property
     def cx(self) -> str:
-        """Compatibility alias for Google CSE search engine id (cx)."""
+        """Compatibility alias for ``search_engine_id``.
+
+        Returns:
+            The configured search engine ID.
+        """
         return self.search_engine_id
 
     @cx.setter
     def cx(self, v: str) -> None:
+        """Set ``search_engine_id`` via the ``cx`` alias.
+
+        Args:
+            v: New search engine ID value.
+        """
         self.search_engine_id = v
 
 
 class LangfuseConfig(BaseModel):
+    """Langfuse observability platform configuration."""
+
     model_config = ConfigDict(extra="ignore")
 
     secret_key: str = ""

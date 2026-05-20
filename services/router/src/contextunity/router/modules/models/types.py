@@ -1,5 +1,4 @@
 """Strongly-typed Pydantic models for multimodal model contracts.
-
 This module defines the runtime entities used by the multimodal model interface.
 All types are Pydantic for validation and runtime type safety.
 """
@@ -140,12 +139,7 @@ class ModelRequest(BaseModel):
         return {part.kind for part in self.parts}
 
     def to_text_prompt(self, *, include_system: bool = False) -> str:
-        """Best-effort conversion into a plain text prompt (text-only).
-
-        Default behavior excludes `system` because providers that support system prompts
-        should pass it separately. Use `include_system=True` only for providers that
-        do not support a separate system prompt and need a merged prompt.
-        """
+        """Concatenate text-only parts (and optionally the system prompt) into a single plain string."""
         text_parts: list[str] = []
         if include_system and isinstance(self.system, str) and self.system.strip():
             text_parts.append(self.system.strip())
@@ -196,11 +190,7 @@ class UsageStats(BaseModel):
     }
 
     def estimate_cost(self, model_name: str) -> "UsageStats":
-        """Fill in cost fields from token counts and model price table.
-
-        Mutates self and returns self for chaining:
-            usage = UsageStats(input_tokens=100, ...).estimate_cost("gpt-4o")
-        """
+        """Fill in cost fields from token counts and model price table."""
         if self.total_cost is not None:
             return self  # Already set by provider
 
@@ -236,7 +226,7 @@ class ProviderInfo(BaseModel):
 
 
 class ModelResponse(BaseModel):
-    """Model response."""
+    """Complete generation result returned by a provider’s ``_generate()`` method."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -271,7 +261,7 @@ class FinalTextEvent(ModelStreamEvent):
 
 
 class UsageEvent(ModelStreamEvent):
-    """Usage statistics."""
+    """Trailing stream event carrying token usage and cost data."""
 
     event_type: Literal["usage"] = "usage"
     usage: UsageStats
@@ -292,6 +282,7 @@ class ModelError(ContextUnityError):
     """Base exception for model-related errors."""
 
     def __init__(self, message: str, provider_info: ProviderInfo | None = None) -> None:
+        """Store the error *message* and optional *provider_info* for diagnostics."""
         super().__init__(message)
         self.provider_info = provider_info
 

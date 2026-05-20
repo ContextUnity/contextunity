@@ -1,4 +1,7 @@
-"""Shared utilities for Router clients."""
+"""Shared utilities for async/sync Router clients.
+Provides ``get_metadata()`` for building gRPC call metadata with
+tenant context and token, used by both ``RouterClient`` and ``SyncRouterClient``.
+"""
 
 from __future__ import annotations
 
@@ -19,7 +22,15 @@ def get_metadata(
     token: ContextToken | None,
     custom_metadata: dict[str, object] | None = None,
 ) -> list[tuple[str, str]]:
-    """Get gRPC metadata with token for requests."""
+    """Get gRPC metadata with token for requests.
+
+    Args:
+        token (ContextToken | None): The security token for authentication.
+        custom_metadata (dict[str, object] | None): The custom metadata parameter.
+
+    Returns:
+        list[tuple[str, str]]: A list of list[tuple[str, str]].
+    """
     from contextunity.core import create_grpc_metadata_with_token
     from contextunity.core.sdk.identity import mint_client_token
     from contextunity.core.signing import get_signing_backend
@@ -40,7 +51,11 @@ def get_metadata(
 
 
 def build_default_metadata() -> dict[str, str]:
-    """Build default metadata dict with tenant_id and platform."""
+    """Build default metadata dict with tenant_id and platform.
+
+    Returns:
+        dict[str, str]: A dictionary containing the results.
+    """
     from contextunity.core.config import get_core_config
 
     config = get_core_config()

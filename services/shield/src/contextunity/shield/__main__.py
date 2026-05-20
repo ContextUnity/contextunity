@@ -8,6 +8,7 @@ from .cli import app
 
 
 def main():
+    """CLI entry point."""
     app(sys.argv[1:])
 
 

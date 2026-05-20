@@ -1,5 +1,4 @@
 """GCS provider (Google Cloud Storage).
-
 Upload/download files to GCS buckets.
 Uses ContextUnit protocol for data transport.
 """
@@ -27,11 +26,16 @@ class GCSProvider(BaseProvider, IRead, IWrite):
     """
 
     def __init__(self, *, default_bucket: str = "") -> None:
+        """Store the default bucket name; GCS client is created lazily on first use."""
         self._default_bucket = default_bucket
         self._client: Any = None
 
     def _get_client(self) -> Any:
-        """Lazy-init GCS client."""
+        """Lazily import and return the ``google.cloud.storage`` client.
+
+        Raises:
+            ProviderError: If ``google-cloud-storage`` is not installed.
+        """
         if self._client is None:
             try:
                 from google.cloud import (
@@ -53,12 +57,7 @@ class GCSProvider(BaseProvider, IRead, IWrite):
         limit: int = 1,
         filters: dict[str, Any] | None = None,
     ) -> list[ContextUnit]:
-        """Read a blob from GCS.
-
-        Args:
-            query: Blob path (e.g., "exports/products.csv").
-            filters: Optional dict with "bucket" key.
-        """
+        """Read a blob from gcs."""
         bucket_name = (filters or {}).get("bucket", self._default_bucket)
         if not bucket_name:
             raise ProviderError("GCS bucket name is required", code="GCS_NO_BUCKET")

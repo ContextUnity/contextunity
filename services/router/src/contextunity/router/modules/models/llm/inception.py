@@ -1,8 +1,6 @@
 """Inception Labs LLM provider (OpenAI-compatible API).
-
 Mercury-2 is a diffusion-based language model from Inception Labs.
 It is fully OpenAI-compatible at the HTTP level.
-
 Docs: https://docs.inceptionlabs.ai/get-started/models
 """
 
@@ -49,6 +47,7 @@ class InceptionLLM(BaseModel):
     def __init__(
         self, config: RouterConfig, *, model_name: str | None = None, **kwargs: object
     ) -> None:
+        """Create an ``AsyncOpenAI`` client targeting the Inception Labs diffusion-model endpoint."""
         try:
             from openai import AsyncOpenAI
         except ImportError as e:
@@ -88,9 +87,11 @@ class InceptionLLM(BaseModel):
 
     @property
     def capabilities(self) -> ModelCapabilities:
+        """Declare modality support for the Inception backend."""
         return self._capabilities
 
     async def _generate(self, request: ModelRequest) -> ModelResponse:
+        """Call the OpenAI-compatible Inception endpoint and return a complete response."""
         from ..types import ModelQuotaExhaustedError, ModelRateLimitError
 
         messages = build_native_openai_messages(request)
@@ -159,7 +160,7 @@ class InceptionLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-
+        """Stream token deltas from the OpenAI-compatible Inception endpoint."""
         pc = InceptionProviderConfig(**request.provider_config)
         messages = build_native_openai_messages(request)
 
@@ -168,6 +169,7 @@ class InceptionLLM(BaseModel):
         reasoning_effort = parse_reasoning_effort(self._cfg.inception.reasoning_effort)
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            """Yield ``TextDelta`` / ``UsageEvent`` from the OpenAI-compatible Inception endpoint stream."""
             full = ""
             stream = await self._client.chat.completions.create(
                 model=self._model_name,

@@ -1,11 +1,8 @@
 """Dispatcher Agent gRPC Service.
-
 Implements RouterService dispatcher methods with ContextUnit protocol
 and SecurityScopes-based access control.
-
 Registrations are persisted to Redis so that Router restarts
 automatically restore all project tools and graphs.
-
 The class is composed from mixins:
 - ExecutionMixin:   ExecuteAgent, ExecuteDispatcher, StreamDispatcher
 - RegistrationMixin: RegisterManifest, graph management
@@ -50,6 +47,7 @@ class DispatcherService(
     """
 
     def __init__(self) -> None:
+        """Initialize per-project state maps for tools, graphs, and streams."""
         # Track registered tools per project for cleanup
         self._project_tools: ProjectToolMap = {}
         self._project_graphs: ProjectGraphMap = {}

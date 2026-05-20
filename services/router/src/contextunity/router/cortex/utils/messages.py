@@ -10,19 +10,23 @@ from contextunity.router.cortex.types import MessageDict
 
 
 def get_last_human_text(messages: Sequence[BaseMessage] | None) -> str:
-    """Return the most recent human message text (best-effort)."""
+    """Return the text content of the most recent human message in the history.
+
+    Args:
+        messages: A sequence of message objects or dictionaries representing the chat history.
+
+    Returns:
+        The stripped string content of the last user query, or an empty string if not found.
+    """
     if not messages:
         return ""
     for msg in reversed(messages):
         if isinstance(msg, HumanMessage):
             content = getattr(msg, "content", "")
             return (content if isinstance(content, str) else str(content)).strip()
-
-        # Some LangGraph / serialized message variants appear as dicts.
         if isinstance(msg, dict) and msg.get("type") == "human":
             content = msg.get("content")
             return (content if isinstance(content, str) else str(content or "")).strip()
-
     return ""
 
 
@@ -33,26 +37,27 @@ def format_conversation_history(
     max_content_len: int = 500,
     exclude_last: bool = False,
 ) -> str:
-    """Format recent conversation messages as ``Role: content`` lines.
+    """Format recent conversation messages as simplified ``Role: content`` text lines.
+
+    Extracts text content and normalizes whitespace for each message in the specified window,
+    useful for formatting context to inject into LLM prompts.
 
     Args:
-        messages: Sequence of LangChain messages or serialised dicts.
-        last_n: Number of most recent messages to include.
-        max_content_len: Maximum characters per message content.
-        exclude_last: If True, exclude the final message (useful when
-            the caller already has the current user query separately).
+        messages: Sequence of LangChain messages or serialized dicts.
+        last_n: Number of most recent messages to include. Defaults to 10.
+        max_content_len: Maximum characters allowed per message content. Defaults to 500.
+        exclude_last: If True, exclude the final message in the sequence (useful when
+            the caller already processes the current user query separately). Defaults to False.
 
     Returns:
-        Newline-joined string of ``User: …`` / ``Assistant: …`` lines.
+        Newline-joined string of formatted ``User: ...`` / ``Assistant: ...`` lines.
     """
     if not messages:
         return ""
-
     window = list(messages)
     if exclude_last and window:
         window = window[:-1]
     window = window[-last_n:]
-
     parts: list[str] = []
     for msg in window:
         role = _resolve_role(msg)
@@ -64,20 +69,33 @@ def format_conversation_history(
 
 
 def _resolve_role(msg: BaseMessage | MessageDict) -> str:
-    """Determine User/Assistant role from a message object or dict."""
+    """Determine whether the message role is 'User' or 'Assistant'.
+
+    Args:
+        msg: A message object or a dictionary representation.
+
+    Returns:
+        The resolved role name ('User' or 'Assistant').
+    """
     if isinstance(msg, HumanMessage):
         return "User"
     if isinstance(msg, AIMessage):
         return "Assistant"
     if isinstance(msg, dict):
         return "User" if msg.get("type") == "human" else "Assistant"
-    # Fallback via .type attribute (covers other LangChain message subclasses)
     msg_type = getattr(msg, "type", "")
     return "User" if msg_type == "human" else "Assistant"
 
 
 def _resolve_content(msg: BaseMessage | MessageDict) -> str:
-    """Extract text content from a message object or dict."""
+    """Extract string content from a message object or dictionary.
+
+    Args:
+        msg: A message object or a dictionary representation.
+
+    Returns:
+        The string content of the message.
+    """
     if isinstance(msg, dict):
         raw = msg.get("content", "")
     else:

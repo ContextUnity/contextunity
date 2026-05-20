@@ -30,12 +30,16 @@ ToolkitRef = _router.ToolkitRef
 
 
 class ProjectOwnership(BaseModel):
+    """Defines the code repository and team ownership for the project."""
+
     model_config = ConfigDict(extra="forbid")
     repo: str | None = None
     team: str | None = None
 
 
 class ProjectSection(BaseModel):
+    """Core identity and ownership configuration for a ContextUnity project."""
+
     model_config = ConfigDict(extra="forbid")
     id: str
     name: str
@@ -44,11 +48,15 @@ class ProjectSection(BaseModel):
 
 
 class ServiceEnablement(BaseModel):
+    """Flags for whether a specific ContextUnity service is enabled."""
+
     model_config = ConfigDict(extra="forbid")
     enabled: bool
 
 
 class ServicesSection(BaseModel):
+    """Configuration indicating which platform services this project utilizes."""
+
     model_config = ConfigDict(extra="forbid")
     router: ServiceEnablement | None = None
     brain: ServiceEnablement | None = None
@@ -63,16 +71,22 @@ class ServicesSection(BaseModel):
 
 
 class BrainEmbedding(BaseModel):
+    """Specifies the embedding model configuration for the Brain service."""
+
     model_config = ConfigDict(extra="forbid")
     model: str = "all-MiniLM-L6-v2"
 
 
 class BrainStoragePolicy(BaseModel):
+    """Defines the retention and storage rules for the Brain service."""
+
     model_config = ConfigDict(extra="forbid")
     retention_days: int | None = None
 
 
 class BrainSection(BaseModel):
+    """Configuration for the Brain vector storage and knowledge graph service."""
+
     model_config = ConfigDict(extra="forbid")
     tenant_scope: Literal["single", "multi"]
     capabilities: list[str]
@@ -82,12 +96,16 @@ class BrainSection(BaseModel):
 
 
 class ShieldSection(BaseModel):
+    """Configuration for the Shield service, including compliance and security modes."""
+
     model_config = ConfigDict(extra="forbid")
     secret_resolution: bool | None = None
     compliance_mode: Literal["standard", "strict"] | None = None
 
 
 class ObservabilitySection(BaseModel):
+    """Defines health and readiness checks for the project infrastructure."""
+
     model_config = ConfigDict(extra="forbid")
     health_probe: bool
     readiness_check_mode: Literal["stream", "poll"]
@@ -100,6 +118,8 @@ class ObservabilitySection(BaseModel):
 
 
 class WorkerWorkflow(BaseModel):
+    """Configuration for an individual workflow definition in the Worker service."""
+
     model_config = ConfigDict(extra="forbid")
     workflow_type: str
     task_queue: str
@@ -110,6 +130,8 @@ class WorkerWorkflow(BaseModel):
 
 
 class WorkerSchedule(BaseModel):
+    """Cron-based scheduling definitions for Worker workflows."""
+
     model_config = ConfigDict(extra="forbid")
     id: str
     workflow_type: str
@@ -118,6 +140,8 @@ class WorkerSchedule(BaseModel):
 
 
 class WorkerExecutionPolicy(BaseModel):
+    """Policy definitions for workflow execution, including retries and idempotency."""
+
     model_config = ConfigDict(extra="forbid")
     retries: int | None = None
     timeouts: str | None = None
@@ -125,6 +149,8 @@ class WorkerExecutionPolicy(BaseModel):
 
 
 class WorkerSection(BaseModel):
+    """Overall configuration section for the Worker temporal/background execution service."""
+
     model_config = ConfigDict(extra="forbid")
     mode: Literal["disabled", "trigger-only", "durable-orchestrator"]
     workflows: list[WorkerWorkflow] | None = None
@@ -133,6 +159,14 @@ class WorkerSection(BaseModel):
 
     @model_validator(mode="after")
     def validate_worker_modes(self) -> Self:
+        """Validate that the declared worker mode aligns with the provided workflows and execution policies.
+
+        Returns:
+            Self: An instance of Self.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if self.mode == "disabled":
             # Just ignore child fields if declared gracefully
             pass
@@ -155,6 +189,8 @@ class WorkerSection(BaseModel):
 
 
 class CommerceConnector(BaseModel):
+    """Defines an integration endpoint for a specific commerce supplier or system."""
+
     model_config = ConfigDict(extra="forbid")
     id: str
     runtime: str
@@ -162,12 +198,16 @@ class CommerceConnector(BaseModel):
 
 
 class CommerceSyncFlow(BaseModel):
+    """Defines the directionality and policy of a data synchronization flow."""
+
     model_config = ConfigDict(extra="forbid")
     id: str
     direction: Literal["commerce_to_project", "project_to_commerce", "bidirectional"]
 
 
 class CommerceSection(BaseModel):
+    """Configuration for commerce-specific integrations, suppliers, and sync flows."""
+
     model_config = ConfigDict(extra="forbid")
     overlay_mode: Literal["generated"]
     suppliers_ref: str | None = None
@@ -186,33 +226,45 @@ SecretResolver = Literal["env"]
 
 
 class IntegrationRegistration(BaseModel):
+    """Specifies how a project registers with the ContextUnity ecosystem."""
+
     model_config = ConfigDict(extra="forbid")
     mode: Literal["generated_bundle"]
     output: str | None = None
 
 
 class IntegrationEnv(BaseModel):
+    """Specifies environment variable integration output paths."""
+
     model_config = ConfigDict(extra="forbid")
     output: str
 
 
 class IntegrationTasks(BaseModel):
+    """Specifies task runner integration configuration."""
+
     model_config = ConfigDict(extra="forbid")
     output: str
 
 
 class IntegrationDocs(BaseModel):
+    """Specifies documentation integration generation paths."""
+
     model_config = ConfigDict(extra="forbid")
     output: str
 
 
 class IntegrationTesting(BaseModel):
+    """Specifies testing and validation overrides for integration scripts."""
+
     model_config = ConfigDict(extra="forbid")
     mock_mode: bool | None = None
     validation_command: str | None = None
 
 
 class IntegrationSection(BaseModel):
+    """Configuration for CLI integration hooks and manifest generation."""
+
     model_config = ConfigDict(extra="forbid")
     registration: IntegrationRegistration
     env: IntegrationEnv | None = None
@@ -267,6 +319,14 @@ class ContextUnityProject(BaseModel):
 
     @model_validator(mode="after")
     def enforce_service_presences(self) -> Self:
+        """Ensure that if a service is marked as enabled in the services section, its corresponding config section is present.
+
+        Returns:
+            Self: An instance of Self.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         # Only router requires a config section — others work with defaults
         if self.services.router and self.services.router.enabled and not self.router:
             raise ValueError("router section is required when services.router.enabled is true")
@@ -279,6 +339,8 @@ class ContextUnityProject(BaseModel):
 
 
 class OverlayProject(BaseModel):
+    """Target project reference for a migration overlay."""
+
     model_config = ConfigDict(extra="forbid")
     id: str
     name: str | None = None
@@ -286,6 +348,8 @@ class OverlayProject(BaseModel):
 
 
 class OverlayAsIs(BaseModel):
+    """Current state baseline configuration describing legacy integration patterns."""
+
     model_config = ConfigDict(extra="forbid")
     integration_style: Literal[
         "startup-registration", "embedded-router", "service-import", "commerce-overlay", "deep-embedded-router"
@@ -305,6 +369,8 @@ class OverlayAsIs(BaseModel):
 
 
 class OverlayGap(BaseModel):
+    """Defines a specific technical gap or debt item preventing canonical integration."""
+
     model_config = ConfigDict(extra="forbid")
     id: str
     title: str | None = None
@@ -318,6 +384,8 @@ class OverlayGap(BaseModel):
 
 
 class OverlayPhase(BaseModel):
+    """A discrete phase within the migration path to address one or more gaps."""
+
     model_config = ConfigDict(extra="forbid")
     id: str
     goal: str
@@ -328,11 +396,15 @@ class OverlayPhase(BaseModel):
 
 
 class OverlayMigrationPath(BaseModel):
+    """A sequence of phases defining the roadmap to reach target integration."""
+
     model_config = ConfigDict(extra="forbid")
     phases: list[OverlayPhase]
 
 
 class OverlayAcceptance(BaseModel):
+    """Criteria defining the successful completion of the entire migration overlay."""
+
     model_config = ConfigDict(extra="forbid")
     done_when: list[str]
     verification: list[str] | None = None
@@ -359,9 +431,13 @@ class ContextUnityMigrationOverlay(BaseModel):
 
     @model_validator(mode="after")
     def enforce_gap_coverage_for_bridges(self) -> Self:
-        """
-        Enforce matrix coverage: Every legacy bridge set to True must have an
-        associated gap defined to eventually remove it.
+        """Enforce matrix coverage: Every legacy bridge set to True must have an
+
+        Returns:
+            Self: An instance of Self.
+
+        Raises:
+            ValueError: If parameter values are invalid.
         """
         # Collect text of all gaps to do a loose token match, or we can look
         # at the id/current_state. For a strict pipeline, a gap title/id

@@ -1,4 +1,4 @@
-"""Model and LLM configuration."""
+"""Model and LLM configuration — Pydantic schemas for provider selection, fallback chains, and response formats."""
 
 from __future__ import annotations
 
@@ -22,15 +22,30 @@ class ModelSelector(BaseModel):
 
 def _selector(model: str) -> ModelSelector:
     # Used only for type inference/documentation; do not call directly as a default_factory.
+    """Create a ``ModelSelector`` with the given model key.
+
+    Args:
+        model: Model identifier string (e.g., ``"openai/gpt-5-mini"``).
+
+    Returns:
+        A ``ModelSelector`` configured for the specified model.
+    """
     return ModelSelector(model=model)
 
 
 def _selector_factory(model: str):
     # `default_factory` must be a zero-arg callable; `partial` is perfect for this.
+    """Return a zero-arg factory for ``ModelSelector`` with a preset model.
+
+    Args:
+        model: Model identifier to bind into the factory.
+    """
     return partial(ModelSelector, model=model)
 
 
 class ModelsConfig(BaseModel):
+    """Default model and embedding selection with optional fallback chain."""
+
     # Accept both `default_llm` and canonical `default` from TOML/env.
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
@@ -69,6 +84,8 @@ class PrivacyConfig(BaseModel):
 
 
 class RouterSection(BaseModel):
+    """Router service instance configuration (tenants, feature flags, graph)."""
+
     model_config = ConfigDict(extra="ignore")
 
     # ── Server settings ───────────────────────────────────────────

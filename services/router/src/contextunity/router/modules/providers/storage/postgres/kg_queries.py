@@ -1,4 +1,4 @@
-"""Knowledge graph queries (Postgres)."""
+"""Knowledge graph queries -- ltree-based traversal, path queries, and entity resolution against PostgreSQL."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ async def fetch_kg_facts(
     max_depth: int,
     max_facts: int,
 ) -> list[tuple[str, str, str]]:
+    """Fetch kg facts."""
     if not entrypoints:
         return []
     conn.row_factory = dict_row

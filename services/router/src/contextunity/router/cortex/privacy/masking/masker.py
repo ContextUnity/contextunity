@@ -1,8 +1,6 @@
 """PIIMasker — mask PII in text and DataFrames.
-
 Business-agnostic: the consumer provides column_rules / text_entity_rules
 that define WHAT to mask. PIIMasker handles HOW to mask.
-
 Sandwich Architecture:
     Consumer (knows semantics) → PIIMasker (agnostic) → LLM (sees tokens only)
 """
@@ -37,6 +35,17 @@ class PIIMasker:
     """
 
     def __init__(self, store: MappingStore, config: MaskingConfig) -> None:
+        """Create a new PII masker.
+
+        Pre-compiles regex patterns from ``config.text_entity_rules`` for
+        efficient repeated text scanning.
+
+        Args:
+            store: Encrypted mapping store for consistent token ↔ value
+                lookups within a session.
+            config: Masking configuration defining column rules,
+                text entity patterns, and transform specifications.
+        """
         self._store = store
         self._config = config
         self._compiled_patterns: list[tuple[EntityRule, re.Pattern[str]]] = []
@@ -66,6 +75,16 @@ class PIIMasker:
         for rule, pattern in self._compiled_patterns:
 
             def _replace(match: re.Match[str], r: EntityRule = rule) -> str:
+                """Replace a regex match with a consistent masking token.
+
+                Args:
+                    match: The regex match containing the PII value.
+                    r: The entity rule bound via default arg to avoid
+                        late-binding closure issues.
+
+                Returns:
+                    Token string (e.g. ``"DOC_7f3a"``).
+                """
                 real_value = match.group(0)
                 return self._store.get_or_create_token(real_value, r.entity_type, r.prefix)
 

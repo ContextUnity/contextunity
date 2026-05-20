@@ -92,7 +92,14 @@ class GCloudUploadProvider(UploadProvider):
             self._data_store_id = None  # Will resolve at upload time
 
     def _resolve_symbolic(self, ds_id: str) -> str:
-        """Resolve symbolic blue/green to actual datastore ID."""
+        """Resolve symbolic blue/green to actual datastore ID.
+
+        Args:
+            ds_id (str): The ds id parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         ds_lower = ds_id.lower().strip()
         if ds_lower in ("blue", "green"):
             return _resolve_data_store_id(ds_lower)
@@ -100,10 +107,19 @@ class GCloudUploadProvider(UploadProvider):
 
     @property
     def name(self) -> str:
+        """Name.
+
+        Returns:
+            str: The resulting string value.
+        """
         return "gcloud"
 
     def _get_data_store_id(self) -> str:
-        """Get data store ID, resolving at runtime if needed."""
+        """Get data store ID, resolving at runtime if needed.
+
+        Returns:
+            str: The resulting string value.
+        """
         if self._data_store_id:
             return self._data_store_id
         return _resolve_data_store_id()
@@ -114,7 +130,14 @@ class GCloudUploadProvider(UploadProvider):
         *,
         wait: bool = False,
     ) -> UploadResult:
-        """Upload JSONL to GCS and trigger Vertex AI Search import."""
+        """Upload JSONL to GCS and trigger Vertex AI Search import.
+
+        Args:
+            local_path (Path): The local path parameter.
+
+        Returns:
+            UploadResult: An instance of UploadResult.
+        """
         # Lazy imports for optional GCP dependencies
         from google.api_core.client_options import ClientOptions
 
@@ -238,7 +261,11 @@ class GCloudUploadProvider(UploadProvider):
             )
 
     def get_config_summary(self) -> dict[str, str]:
-        """Get summary of current configuration for logging."""
+        """Get summary of current configuration for logging.
+
+        Returns:
+            dict[str, str]: A dictionary containing the results.
+        """
         try:
             ds_id = self._get_data_store_id()
         except ValueError:

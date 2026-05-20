@@ -1,5 +1,4 @@
 """Shield PKI gRPC handlers — per-project key management.
-
 Implements IssueSessionToken, GetProjectPublicKey, RotateProjectKey RPCs.
 Uses ``make_response`` from shield_service for ContextUnit construction.
 """
@@ -23,7 +22,14 @@ if TYPE_CHECKING:
 
 
 def _parse(request: ContextUnit) -> dict[str, object]:
-    """Extract dict from protobuf Struct payload."""
+    """Extract dict from protobuf Struct payload.
+
+    Args:
+        request (ContextUnit): The request payload containing parameters.
+
+    Returns:
+        dict[str, object]: A dictionary containing the results.
+    """
     return MessageToDict(request.payload)
 
 
@@ -31,11 +37,23 @@ class PKIHandler:
     """Handles per-project PKI operations via ShieldDB."""
 
     def __init__(self, db: "ShieldDB", make_response: Callable[[Mapping[str, object]], ContextUnit]) -> None:
+        """Initialize a new instance of PKIHandler.
+
+        Args:
+            db ('ShieldDB'): The database connection or session instance.
+            make_response (Callable[[Mapping[str, object]], ContextUnit]): The make response parameter.
+        """
         self._db = db
         self._respond = make_response
 
     def _verify_project_bootstrap_token(self, context, project_id: str, required_permission: str):
-        """Verify project-scoped HMAC bootstrap token for PKI operations."""
+        """Verify project-scoped HMAC bootstrap token for PKI operations.
+
+        Args:
+            context (Any): The request context payload.
+            project_id (str): The identifier of the project.
+            required_permission (str): The required permission parameter.
+        """
         from contextunity.core.permissions import expand_permissions
         from contextunity.core.signing import HmacBackend
         from contextunity.core.token_utils import verify_token_string
@@ -99,7 +117,15 @@ class PKIHandler:
 
     @staticmethod
     def _is_project_scoped_runtime_permission(permission: str, project_id: str) -> bool:
-        """Allow bootstrap-scoped runtime permissions that are bound to this project."""
+        """Allow bootstrap-scoped runtime permissions that are bound to this project.
+
+        Args:
+            permission (str): The permission parameter.
+            project_id (str): The identifier of the project.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         return permission in {
             f"tools:register:{project_id}",
             "tools:register",
@@ -110,12 +136,12 @@ class PKIHandler:
     async def issue_session_token(self, request: ContextUnit, context) -> ContextUnit:
         """Authenticate project and issue Ed25519-signed session token.
 
-        Request payload: { project_id, required_services? }
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
 
-        If ``required_services`` is provided (e.g. ``{"router": true, "brain": true}``),
-        Shield auto-provisions the corresponding permissions into the project policy
-        using ``_SERVICE_PERMISSIONS_MAP``. This is additive-only and limited to
-        predefined service permissions — no arbitrary escalation.
+        Returns:
+            ContextUnit: An instance of ContextUnit.
         """
         payload = _parse(request)
         project_id = cast(str, payload.get("projectId") or payload.get("project_id", ""))
@@ -236,7 +262,14 @@ class PKIHandler:
         )
 
     def _verify_admin_token(self, token_str: str) -> tuple[str, ContextUnit | None]:
-        """Verify admin token. Returns (project_id, error_response_or_None)."""
+        """Verify admin token. Returns (project_id, error_response_or_None).
+
+        Args:
+            token_str (str): The raw string representation of the token.
+
+        Returns:
+            tuple[str, ContextUnit | None]: An instance of tuple[str, ContextUnit | None].
+        """
         import hashlib
         import hmac
 
@@ -266,6 +299,14 @@ class PKIHandler:
         return project_id, None
 
     def _extract_bearer(self, context) -> str:
+        """extract bearer.
+
+        Args:
+            context (Any): The request context payload.
+
+        Returns:
+            str: The resulting string value.
+        """
         metadata = dict(context.invocation_metadata())
         auth_header = metadata.get("authorization", "")
         if auth_header.startswith("Bearer "):
@@ -275,9 +316,12 @@ class PKIHandler:
     async def sync_project_policy(self, request: ContextUnit, context) -> ContextUnit:
         """Admin-authenticated policy management.
 
-        Auth: Bearer shield-admin:{project_id}:{secret}
-        Payload: { project_id, action, permissions?, hmac_secret? }
-        Actions: "set_permissions", "reset_hmac", "view_policy"
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
         """
         admin_token = self._extract_bearer(context)
         project_id, error = self._verify_admin_token(admin_token)
@@ -330,7 +374,12 @@ class PKIHandler:
     async def get_project_public_key(self, request: ContextUnit, context) -> ContextUnit:
         """Return project's Ed25519 public key for verification.
 
-        Request payload: { project_id }
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
         """
         payload = _parse(request)
         project_id = cast(str, payload.get("projectId") or payload.get("project_id", ""))
@@ -348,7 +397,12 @@ class PKIHandler:
     async def rotate_project_key(self, request: ContextUnit, context) -> ContextUnit:
         """Rotate Ed25519 keypair for a project.
 
-        Request payload: { project_id }
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
         """
         payload = _parse(request)
         project_id = cast(str, payload.get("projectId") or payload.get("project_id", ""))

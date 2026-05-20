@@ -1,5 +1,4 @@
 """SyncRouterClient — synchronous gRPC client for contextunity.router.
-
 For Django views and other sync contexts.
 """
 
@@ -23,6 +22,14 @@ class SyncRouterClient:
         host: str | None = None,
         token: "ContextToken | None" = None,
     ):
+        """Initialize the synchronous Router client.
+
+        Args:
+            host: Optional gRPC host string (e.g., 'localhost:50051'). If None,
+                it resolves via the core configuration.
+            token: Optional ContextToken containing tenant identity and scopes.
+                Provides strict SPOT (Single Point of Truth) enforcement.
+        """
         from contextunity.core.config import get_core_config
         from contextunity.core.discovery import resolve_service_endpoint
         from contextunity.core.grpc_utils import create_channel_sync
@@ -45,9 +52,17 @@ class SyncRouterClient:
         self._cu_pb2 = cu_pb2
 
     def __enter__(self):
+        """enter  ."""
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
+        """exit  .
+
+        Args:
+            exc_type (Any): The exc type parameter.
+            exc_val (Any): The exc val parameter.
+            exc_tb (Any): The exc tb parameter.
+        """
         self.close()
 
     def close(self):
@@ -56,6 +71,14 @@ class SyncRouterClient:
             self.channel.close()
 
     def _get_metadata(self, custom_metadata: dict[str, Any] | None = None) -> list[tuple[str, str]]:
+        """get metadata.
+
+        Args:
+            custom_metadata (dict[str, Any] | None): The custom metadata parameter.
+
+        Returns:
+            list[tuple[str, str]]: A list of list[tuple[str, str]].
+        """
         return get_metadata(self.token, custom_metadata)
 
     def execute_agent(
@@ -64,7 +87,23 @@ class SyncRouterClient:
         payload: dict[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], Any]:
-        """Execute agent synchronously. Returns (result_payload, metrics)."""
+        """Execute a LangGraph agent synchronously via the Router.
+
+        Args:
+            graph_name: Name of the registered graph (e.g., "rlm_bulk_matcher").
+            payload: Graph input state (mapped to the "input" field).
+            metadata: Additional key-value metadata to merge into the input.
+                Supports per-call overrides like `langfuse_enabled`. Tenant
+                identity is implicitly derived from the token.
+
+        Returns:
+            A tuple of (result_payload, metrics), where `result_payload` is a dict
+            representing the execution result, and `metrics` contains latency
+            and token usage data.
+
+        Raises:
+            PlatformServiceError: If the remote execution fails.
+        """
         import time
 
         input_payload = dict(payload or {})
@@ -107,7 +146,21 @@ class SyncRouterClient:
         state: dict[str, Any],
         metadata: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], Any]:
-        """Execute a specific graph node synchronously. Returns (state, metrics)."""
+        """Execute a specific graph node synchronously via the Router.
+
+        Args:
+            graph_name: Name of the compiled graph.
+            node_name: The specific node to execute. Must be registered
+                within `router_callbacks`.
+            state: The state dictionary to pass into the node.
+            metadata: Additional request metadata.
+
+        Returns:
+            A tuple of (updated_state, metrics) after the node execution.
+
+        Raises:
+            PlatformServiceError: If the node execution encounters an error.
+        """
         import time
 
         input_payload = {
@@ -142,7 +195,20 @@ class SyncRouterClient:
         payload: dict[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
     ):
-        """Stream agent execution synchronously. Yields (event_type, event_data, metrics)."""
+        """Stream a LangGraph agent execution synchronously via the Router.
+
+        Args:
+            graph_name: Name of the registered graph.
+            payload: Graph input state.
+            metadata: Optional metadata for the execution (e.g., langfuse settings).
+
+        Yields:
+            tuple: (event_type: str, event_data: dict, metrics: Any)
+                Where `event_type` is 'progress', 'result', 'done', or 'error'.
+
+        Raises:
+            PlatformServiceError: If the remote stream setup or execution fails.
+        """
         import time
 
         input_payload = dict(payload or {})

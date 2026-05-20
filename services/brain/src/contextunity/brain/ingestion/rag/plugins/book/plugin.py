@@ -1,5 +1,4 @@
 """Book ingestion plugin using PyMuPDF TOC extraction for accurate chapter detection.
-
 Uses PyMuPDF's built-in table of contents (TOC) extraction to identify chapters,
 then converts PDF content to markdown with pymupdf4llm. Falls back to markdown
 header parsing if TOC is not available.
@@ -150,10 +149,22 @@ class BookPlugin(IngestionPlugin):
 
     @property
     def source_type(self) -> str:
+        """Source type.
+
+        Returns:
+            str: The resulting string value.
+        """
         return "book"
 
     def load(self, assets_path: str) -> list[RawData]:
-        """Load PDF files using PyMuPDF TOC for chapter extraction and pymupdf4llm for content."""
+        """Load PDF files using PyMuPDF TOC for chapter extraction and pymupdf4llm for content.
+
+        Args:
+            assets_path (str): The assets path parameter.
+
+        Returns:
+            list[RawData]: A list of list[RawData].
+        """
         source_dir = Path(assets_path)
         if not source_dir.exists():
             logger.warning("Book source directory does not exist: %s", assets_path)
@@ -406,9 +417,11 @@ class BookPlugin(IngestionPlugin):
     ) -> str:
         """Extract paragraph-ish text from a PDF document between TOC page boundaries.
 
-        Notes:
-        - TOC page numbers are 1-based.
-        - `fitz` pages are 0-based indices.
+        Args:
+            doc (Any): The doc parameter.
+
+        Returns:
+            str: The resulting string value.
         """
         page_count = getattr(doc, "page_count", 0) or 0
         if page_count <= 0:
@@ -457,6 +470,14 @@ class BookPlugin(IngestionPlugin):
         return content
 
     def _extract_text_basic(self, pdf_path: str) -> str:
+        """extract text basic.
+
+        Args:
+            pdf_path (str): The pdf path parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         if fitz is None:
             return ""
         try:
@@ -474,7 +495,15 @@ class BookPlugin(IngestionPlugin):
     ) -> list[dict[str, Any]]:
         """Fallback: Extract chapters from markdown headers (original method).
 
-        Used when TOC is not available or empty.
+        Args:
+            pdf_path (str): The pdf path parameter.
+            book_title (str): The book title parameter.
+
+        Returns:
+            list[dict[str, Any]]: A list of list[dict[str, Any]].
+
+        Raises:
+            RuntimeError: If a validation error occurs.
         """
         try:
             pymupdf4llm = __import__("pymupdf4llm")
@@ -640,7 +669,21 @@ class BookPlugin(IngestionPlugin):
         core_cfg: BrainConfig | None = None,
         **kwargs: object,
     ) -> list[ShadowRecord]:
-        """Transform book data by chunking within chapters (by paragraphs, avoid mid-sentence breaks)."""
+        """Transform book data by chunking within chapters (by paragraphs, avoid mid-sentence breaks).
+
+        Args:
+            data (list[RawData]): The raw data dictionary or object.
+            enrichment_func (Callable[[str], GraphEnrichmentResult]): The enrichment func parameter.
+            taxonomy_path (Path | None): The taxonomy path parameter.
+            config (RagIngestionConfig | None): The configuration settings dict or object.
+            core_cfg (BrainConfig | None): The core cfg parameter.
+
+        Returns:
+            list[ShadowRecord]: A list of list[ShadowRecord].
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         _ = enrichment_func, kwargs
         # Load taxonomy for keyword extraction
         taxonomy = load_taxonomy_safe(taxonomy_path) if taxonomy_path else None
@@ -846,10 +889,14 @@ class BookPlugin(IngestionPlugin):
         """Batch LLM processing to identify topic and category for each chunk.
 
         Args:
-            chunks: List of chunk dictionaries with "text" key
-            taxonomy_categories: Optional list of taxonomy category names
+            chunks (list[dict[str, Any]]): The chunks parameter.
+            taxonomy_categories (list[str] | None): The taxonomy categories parameter.
 
-        Returns dict mapping chunk index to analysis results.
+        Returns:
+            dict[int, dict[str, str]]: A dictionary containing the results.
+
+        Raises:
+            ValueError: If parameter values are invalid.
         """
         if not chunks:
             return {}
@@ -929,8 +976,12 @@ class BookPlugin(IngestionPlugin):
     ) -> list[str]:
         """Extract matching taxonomy terms from content.
 
-        Simple case-insensitive keyword matching.
-        Returns matched terms sorted by frequency.
+        Args:
+            content (str): The content parameter.
+            taxonomy (dict[str, Any] | None): The taxonomy parameter.
+
+        Returns:
+            list[str]: A list of list[str].
         """
         if not taxonomy:
             return []

@@ -1,5 +1,4 @@
 """Final generation step (pure function).
-
 This keeps the direct-mode graph free of registry registration side effects.
 """
 
@@ -42,7 +41,14 @@ logger = get_contextunit_logger(__name__)
 
 
 def _format_context(docs: Sequence[RetrievedDoc]) -> str:
-    """Format retrieved documents into clean context string."""
+    """Join retrieved document contents into a ``---``-delimited context block.
+
+    Args:
+        docs: Sequence of retrieved documents from the RAG pipeline.
+
+    Returns:
+        Concatenated context string, or empty string if no documents.
+    """
     if not docs:
         return ""
 
@@ -133,6 +139,14 @@ def _build_rag_prompt(
 
 
 def _last_nonempty_assistant_text(messages: list[BaseMessage]) -> str:
+    """Scan messages in reverse for the last non-empty ``AIMessage`` content.
+
+    Args:
+        messages: Conversation history to scan.
+
+    Returns:
+        Stripped text of the last assistant message, or empty string.
+    """
     for msg in reversed(messages or []):
         if not isinstance(msg, AIMessage):
             continue
@@ -144,11 +158,32 @@ def _last_nonempty_assistant_text(messages: list[BaseMessage]) -> str:
 
 
 class SupportsStream(Protocol):
-    def stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]: ...
+    """Structural type for model instances that expose async streaming."""
+
+    def stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
+        """Yield model stream events for the given request.
+
+        Args:
+            request: Model request payload.
+
+        Returns:
+            Async iterator of stream events.
+        """
 
 
 async def _run_generation(model_instance: SupportsStream, request: ModelRequest) -> str:
-    """Helper to run LLM streaming and accumulate the result."""
+    """Stream LLM output and accumulate into a complete response string.
+
+    Handles ``text_delta``, ``final_text``, and ``error`` event types.
+    Prefers ``final_text`` if it is at least as long as accumulated deltas.
+
+    Args:
+        model_instance: Model with streaming capability.
+        request: Prepared model request.
+
+    Returns:
+        Full generated text content.
+    """
     full_content = ""
     async for event in model_instance.stream(request):
         event_type = getattr(event, "event_type", None)
@@ -169,7 +204,19 @@ async def _run_generation(model_instance: SupportsStream, request: ModelRequest)
 def _build_model_request(
     messages: Sequence[BaseMessage], merge_system: bool = False
 ) -> ModelRequest:
-    """Convert LangChain messages to ModelRequest, handling system prompts."""
+    """Convert LangChain messages into a provider-agnostic ``ModelRequest``.
+
+    Separates ``SystemMessage`` content into ``request.system`` (unless
+    ``merge_system`` is ``True``) and concatenates remaining messages
+    into ``TextPart`` list.
+
+    Args:
+        messages: Ordered LangChain messages.
+        merge_system: If ``True``, treat system messages as regular content.
+
+    Returns:
+        A ``ModelRequest`` ready for LLM invocation.
+    """
     system_parts: list[str] = []
     other_parts: list[str] = []
 
@@ -198,11 +245,34 @@ def _build_model_request(
 
 
 class IntentStrategy(Protocol):
-    async def generate(self, state: GraphState) -> StateUpdate: ...
+    """Protocol for intent-specific generation strategies."""
+
+    async def generate(self, state: GraphState) -> StateUpdate:
+        """Generate a response for the given graph state.
+
+        Args:
+            state: Graph execution state with intent and context.
+
+        Returns:
+            State update containing generated messages and metadata.
+        """
 
 
 class RAGStrategy(IntentStrategy):
+    """Generation strategy backed by retrieved context (RAG or web search)."""
+
     async def generate(self, state: GraphState) -> StateUpdate:
+        """Generate a response using retrieved documents and graph facts.
+
+        Falls back to ``no_results_response`` when no documents are
+        available. Uses manifest ``generate`` node config for model selection.
+
+        Args:
+            state: Graph state with ``retrieved_docs`` in ``dynamic``.
+
+        Returns:
+            State update with generated ``AIMessage`` and citations.
+        """
         dyn = state.get("dynamic", {})
         messages = state.get("messages", [])
         retrieved_docs = dyn.get("retrieved_docs", [])
@@ -265,7 +335,17 @@ class RAGStrategy(IntentStrategy):
 
 
 class IdentityStrategy(IntentStrategy):
+    """Generation strategy for identity / greeting intents (no retrieval)."""
+
     async def generate(self, state: GraphState) -> StateUpdate:
+        """Generate an identity response using the persona prompt.
+
+        Args:
+            state: Graph state with ``intent_text`` in ``dynamic``.
+
+        Returns:
+            State update with generated ``AIMessage``.
+        """
         from contextunity.router.cortex.compiler.platform_tools.prompts import IDENTITY_PROMPT
 
         dyn = state.get("dynamic", {})
@@ -296,7 +376,20 @@ class IdentityStrategy(IntentStrategy):
 
 
 class TransformStrategy(IntentStrategy):
+    """Generation strategy for text transformation (translate / summarize / rewrite)."""
+
     async def generate(self, state: GraphState) -> StateUpdate:
+        """Transform the last assistant message according to user intent.
+
+        Applies translate, summarize, or rewrite instructions to the
+        most recent non-empty ``AIMessage`` in the conversation history.
+
+        Args:
+            state: Graph state with ``intent`` type in ``dynamic``.
+
+        Returns:
+            State update with transformed ``AIMessage``.
+        """
         dyn = state.get("dynamic", {})
         intent = dyn.get("intent", "rewrite")
         intent_text = dyn.get("intent_text") or dyn.get("user_query") or ""
@@ -347,7 +440,18 @@ class TransformStrategy(IntentStrategy):
 
 
 async def generate_response(state: GraphState) -> StateUpdate:
-    """Generate response using explicit RAG pipeline."""
+    """Dispatch generation to the appropriate intent strategy.
+
+    Routes to ``RAGStrategy``, ``IdentityStrategy``, or
+    ``TransformStrategy`` based on ``state.dynamic.intent``.
+    Falls back to ``RAGStrategy`` for unknown intents.
+
+    Args:
+        state: Graph execution state with ``dynamic.intent``.
+
+    Returns:
+        State update from the selected strategy.
+    """
     dyn = state.get("dynamic", {})
     intent = dyn.get("intent", "rag")
 

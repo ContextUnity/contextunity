@@ -1,3 +1,5 @@
+"""Module providing Module docstring is missing capabilities."""
+
 from __future__ import annotations
 
 import sqlite3
@@ -14,6 +16,11 @@ class ShieldDBCore:
     """Core sqlite and cryptography operations for Shield PKI."""
 
     def __init__(self, db_path: str, *, master_key: str = "") -> None:
+        """Initialize a new instance of ShieldDBCore.
+
+        Args:
+            db_path (str): The db path parameter.
+        """
         self._db_path = db_path
         self._fernet = None
 
@@ -29,6 +36,7 @@ class ShieldDBCore:
         self._init_schema()
 
     def _init_schema(self) -> None:
+        """init schema."""
         conn = self._conn()
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS project_keys (
@@ -54,15 +62,39 @@ class ShieldDBCore:
         conn.close()
 
     def _conn(self) -> sqlite3.Connection:
+        """conn.
+
+        Returns:
+            sqlite3.Connection: An instance of sqlite3.Connection.
+        """
         return sqlite3.connect(self._db_path)
 
     def _encrypt_key(self, private_key: Ed25519PrivateKey) -> bytes:
+        """encrypt key.
+
+        Args:
+            private_key (Ed25519PrivateKey): The private key parameter.
+
+        Returns:
+            bytes: An instance of bytes.
+        """
         pem = private_key.private_bytes(
             encoding=Encoding.PEM, format=PrivateFormat.PKCS8, encryption_algorithm=NoEncryption()
         )
         return self._fernet.encrypt(pem) if self._fernet else pem
 
     def _decrypt_key(self, encrypted: bytes) -> Ed25519PrivateKey:
+        """decrypt key.
+
+        Args:
+            encrypted (bytes): The encrypted parameter.
+
+        Returns:
+            Ed25519PrivateKey: An instance of Ed25519PrivateKey.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if self._fernet:
             from cryptography.fernet import InvalidToken
 
@@ -81,9 +113,28 @@ class ShieldDBCore:
         return key
 
     def _encrypt_secret(self, secret: str) -> str:
+        """encrypt secret.
+
+        Args:
+            secret (str): The secret parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         return self._fernet.encrypt(secret.encode()).decode() if self._fernet else secret
 
     def _decrypt_secret(self, encrypted: str) -> str:
+        """decrypt secret.
+
+        Args:
+            encrypted (str): The encrypted parameter.
+
+        Returns:
+            str: The resulting string value.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if self._fernet:
             from cryptography.fernet import InvalidToken
 
@@ -96,9 +147,28 @@ class ShieldDBCore:
         return encrypted
 
     def _encrypt_string(self, text: str) -> str:
+        """encrypt string.
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         return self._fernet.encrypt(text.encode()).decode() if self._fernet else text
 
     def _decrypt_string(self, encrypted: str) -> str:
+        """decrypt string.
+
+        Args:
+            encrypted (str): The encrypted parameter.
+
+        Returns:
+            str: The resulting string value.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if not encrypted:
             return encrypted
         if self._fernet:

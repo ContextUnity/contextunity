@@ -1,18 +1,14 @@
 """RAG security hardening — detect prompt injection in retrieved context.
-
 When RAG retrieves documents from the vector database, those documents
 could contain injected instructions designed to manipulate the LLM.
 This module scans retrieved context chunks for embedded attacks.
-
 Attack vectors:
 1. Injected instructions in stored documents
 2. Instruction delimiters (```system, [SYSTEM], etc.)
 3. Data exfiltration commands in retrieval results
 4. Metadata-based injection (document titles, descriptions)
-
 Usage:
     from contextunity.shield.firewall.rag import RAGContextValidator
-
     validator = RAGContextValidator()
     for chunk in retrieved_chunks:
         result = validator.check_context(chunk.text, source=chunk.metadata)
@@ -33,7 +29,6 @@ from contextunity.shield.firewall.validators import (
 )
 
 logger = get_contextunit_logger(__name__)
-
 
 # Additional patterns specific to RAG poisoning
 _RAG_POISON_PATTERNS: list[tuple[str, Severity, str]] = [
@@ -85,6 +80,11 @@ class RAGCheckResult:
 
     @property
     def severity(self) -> Severity:
+        """Severity.
+
+        Returns:
+            Severity: An instance of Severity.
+        """
         if not self.flags:
             return Severity.LOW
         return max(self.flags, key=lambda f: f.severity.value).severity
@@ -110,6 +110,7 @@ class RAGContextValidator:
         check_rag_specific: bool = True,
         max_chunk_length: int = 10_000,
     ) -> None:
+        """Initialize a new instance of RAGContextValidator."""
         self._check_injection = check_injection
         self._check_rag_specific = check_rag_specific
         self._max_chunk_length = max_chunk_length

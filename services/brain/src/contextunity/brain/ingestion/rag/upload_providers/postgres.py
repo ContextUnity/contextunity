@@ -22,15 +22,35 @@ logger = get_contextunit_logger(__name__)
 
 
 class PostgresUploadProvider(UploadProvider):
+    """Represent and manage Postgres Upload Provider logic within the system."""
+
     def __init__(self, config: dict[str, Any]):
+        """Initialize a new instance of PostgresUploadProvider.
+
+        Args:
+            config (dict[str, Any]): The configuration settings dict or object.
+        """
         super().__init__(config)
         self._pool: AsyncConnectionPool | None = None
 
     @property
     def name(self) -> str:
+        """Name.
+
+        Returns:
+            str: The resulting string value.
+        """
         return "postgres"
 
     def upload_and_index(self, local_path: Path, *, wait: bool = False) -> UploadResult:
+        """Upload and index.
+
+        Args:
+            local_path (Path): The local path parameter.
+
+        Returns:
+            UploadResult: An instance of UploadResult.
+        """
         _ = wait
         try:
             asyncio.run(self._upload_async(local_path))
@@ -40,9 +60,23 @@ class PostgresUploadProvider(UploadProvider):
             return UploadResult(success=False, provider=self.name, error=str(e), details={})
 
     def get_config_summary(self) -> dict[str, str]:
+        """Retrieve the config summary information.
+
+        Returns:
+            dict[str, str]: A dictionary containing the results.
+        """
         return {"provider": self.name, "dsn": "***" if self._config.get("dsn") else "missing"}
 
     async def _upload_async(self, local_path: Path) -> None:
+        """upload async.
+
+        Args:
+            local_path (Path): The local path parameter.
+
+        Raises:
+            NotImplementedError: If a validation error occurs.
+            ValueError: If parameter values are invalid.
+        """
         cfg = get_core_config()
         dsn = self._config.get("dsn") or cfg.postgres.dsn
         if not dsn:
@@ -76,6 +110,11 @@ class PostgresUploadProvider(UploadProvider):
         #     )
 
     async def _get_pool(self, *, dsn: str) -> AsyncConnectionPool:
+        """get pool.
+
+        Returns:
+            AsyncConnectionPool: An instance of AsyncConnectionPool.
+        """
         if self._pool is None:
             self._pool = AsyncConnectionPool(dsn, min_size=2, max_size=10, open=False)
         if not self._pool.closed:
@@ -83,6 +122,14 @@ class PostgresUploadProvider(UploadProvider):
         return self._pool
 
     def _prepare_batch(self, batch: list[dict[str, Any]]) -> tuple[list[str], list[dict[str, Any]]]:
+        """prepare batch.
+
+        Args:
+            batch (list[dict[str, Any]]): The batch parameter.
+
+        Returns:
+            tuple[list[str], list[dict[str, Any]]]: A list of tuple[list[str], list[dict[str, Any]]].
+        """
         texts: list[str] = []
         payloads: list[dict[str, Any]] = []
         for record in batch:
@@ -119,6 +166,7 @@ class PostgresUploadProvider(UploadProvider):
         payloads: list[dict[str, Any]],
         embeddings: list[list[float]],
     ) -> None:
+        """insert batch."""
         if not payloads:
             return
         async with pool.connection() as conn:
@@ -153,6 +201,15 @@ class PostgresUploadProvider(UploadProvider):
 
 
 def _chunks(seq: Iterable[dict[str, Any]], size: int) -> Iterable[list[dict[str, Any]]]:
+    """chunks.
+
+    Args:
+        seq (Iterable[dict[str, Any]]): The seq parameter.
+        size (int): The size parameter.
+
+    Returns:
+        Iterable[list[dict[str, Any]]]: A list of Iterable[list[dict[str, Any]]].
+    """
     batch: list[dict[str, Any]] = []
     for item in seq:
         batch.append(item)
@@ -164,6 +221,14 @@ def _chunks(seq: Iterable[dict[str, Any]], size: int) -> Iterable[list[dict[str,
 
 
 def _flatten_keywords(struct_data: dict[str, Any]) -> str | None:
+    """flatten keywords.
+
+    Args:
+        struct_data (dict[str, Any]): The struct data parameter.
+
+    Returns:
+        str | None: An instance of str | None.
+    """
     keywords = struct_data.get("keywords")
     keyphrases = struct_data.get("keyphrase_texts")
     parts: list[str] = []

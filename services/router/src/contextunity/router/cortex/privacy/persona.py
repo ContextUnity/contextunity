@@ -1,5 +1,4 @@
 """contextunity.router.cortex.privacy Persona Engine — synthetic identity injection.
-
 Personas provide a layer of abstraction between the user and the LLM.
 They inject system prompts, behavioral guidelines, and synthetic identity
 attributes into the conversation context.
@@ -57,21 +56,42 @@ class Persona:
 
     @property
     def name(self) -> str:
+        """Delegate to the underlying template's unique identifier."""
         return self.template.name
 
     @property
     def system_prompt(self) -> str:
+        """Delegate to the underlying template's system prompt."""
         return self.template.system_prompt
 
     def get_trait(self, key: str, default: str = "") -> str:
-        """Get trait value, checking custom overrides first."""
+        """Look up a trait value, preferring session overrides.
+
+        Resolution order: ``custom_traits[key]`` → ``template.traits[key]``
+        → ``default``.
+
+        Args:
+            key: The trait name to look up (e.g. ``"tone"``).
+            default: Fallback value if the trait is not defined anywhere.
+
+        Returns:
+            The resolved trait value.
+        """
         return self.custom_traits.get(key, self.template.traits.get(key, default))
 
     def inject_into_prompt(self, user_prompt: str) -> str:
-        """Wrap user prompt with persona context.
+        """Prepend the persona's system prompt to a user message.
 
-        Returns the user prompt prefixed with persona system prompt.
-        If no system prompt, returns the user prompt unchanged.
+        If the template has no system prompt, the user prompt is returned
+        unchanged.
+
+        Args:
+            user_prompt: The raw user message to enrich.
+
+        Returns:
+            The user prompt preceded by the system prompt (separated by
+            a double newline), or the original prompt if no system prompt
+            is configured.
         """
         if not self.template.system_prompt:
             return user_prompt
@@ -121,18 +141,6 @@ BUILTIN_TEMPLATES: dict[str, PersonaTemplate] = {
         ),
         traits={"tone": "warm", "verbosity": "moderate"},
     ),
-    "medical_ua": PersonaTemplate(
-        name="medical_ua",
-        display_name="Медичний аналітик",
-        system_prompt=(
-            "Ти — медичний аналітик. Відповідай українською мовою. "
-            "Використовуй точну медичну термінологію. "
-            "Не давай діагнозів — тільки аналітичну інформацію."
-        ),
-        traits={"tone": "professional", "verbosity": "detailed", "domain": "medical"},
-        restrictions=["Не ставити діагнози", "Не рекомендувати лікування"],
-        language="uk",
-    ),
 }
 
 DEFAULT_PERSONA = "contextunity-harmless-agent"
@@ -149,20 +157,43 @@ class PersonaEngine:
     """
 
     def __init__(self) -> None:
+        """Create a persona engine pre-loaded with built-in templates.
+
+        The engine starts with the ``BUILTIN_TEMPLATES`` registry
+        (harmless-agent, neutral, professional, creative) and an empty
+        active persona map.
+        """
         self._templates: dict[str, PersonaTemplate] = dict(BUILTIN_TEMPLATES)
         self._active_personas: dict[str, Persona] = {}  # session_id → Persona
 
     def register_template(self, template: PersonaTemplate) -> None:
-        """Register a custom persona template."""
+        """Register a custom persona template, making it available for activation.
+
+        Overwrites any existing template with the same ``name``.
+
+        Args:
+            template: The persona template to register.
+        """
         self._templates[template.name] = template
         logger.info("Registered persona template: %s", template.name)
 
     def get_template(self, name: str) -> PersonaTemplate | None:
-        """Get a template by name."""
+        """Retrieve a template by its unique name.
+
+        Args:
+            name: The template identifier (e.g. ``"professional"``).
+
+        Returns:
+            The matching template, or ``None`` if not registered.
+        """
         return self._templates.get(name)
 
     def list_templates(self) -> list[str]:
-        """List all available template names."""
+        """List all registered template names in sorted order.
+
+        Returns:
+            Sorted list of template identifiers.
+        """
         return sorted(self._templates.keys())
 
     def create_persona(
@@ -202,11 +233,24 @@ class PersonaEngine:
         return persona
 
     def get_active_persona(self, session_id: str) -> Persona | None:
-        """Get the active persona for a session."""
+        """Retrieve the currently active persona for a session.
+
+        Args:
+            session_id: The session identifier to look up.
+
+        Returns:
+            The active persona, or ``None`` if no persona is bound.
+        """
         return self._active_personas.get(session_id)
 
     def deactivate_persona(self, session_id: str) -> None:
-        """Remove active persona for a session."""
+        """Remove the active persona binding for a session.
+
+        No-op if the session has no active persona.
+
+        Args:
+            session_id: The session to unbind.
+        """
         self._active_personas.pop(session_id, None)
 
     def switch_persona(

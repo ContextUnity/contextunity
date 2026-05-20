@@ -1,4 +1,4 @@
-"""Runtime context helpers for dispatcher execution."""
+"""ContextVar-based runtime context for access tokens and provenance accumulation during graph execution."""
 
 from __future__ import annotations
 
@@ -18,23 +18,23 @@ _provenance_accumulator: ContextVar[list[str | tuple[str, ...]] | None] = Contex
 
 
 def init_provenance_accumulator() -> Token[list[str | tuple[str, ...]] | None]:
-    """Initialize a new provenance accumulator for the current execution context."""
+    """Set a fresh empty list into the ``_provenance_accumulator`` contextvar and return the reset token."""
     return _provenance_accumulator.set([])
 
 
 def get_accumulated_provenance() -> list[str | tuple[str, ...]]:
-    """Get all collected provenance strings/paths from the accumulator."""
+    """Return a snapshot of all provenance entries collected in the current contextvar scope."""
     accum = _provenance_accumulator.get()
     return list(accum) if accum is not None else []
 
 
 def reset_provenance_accumulator(token_ref: Token[list[str | tuple[str, ...]] | None]) -> None:
-    """Reset the provenance accumulator."""
+    """Restore ``_provenance_accumulator`` to its previous state via the contextvar reset token."""
     _provenance_accumulator.reset(token_ref)
 
 
 def append_provenance(item: str | tuple[str, ...]) -> None:
-    """Explicitly append an item/path to the provenance accumulator."""
+    """Append a provenance step (node name, Shield path, or PII tag) to the active accumulator."""
     accum = _provenance_accumulator.get()
     if accum is not None:
         accum.append(item)
@@ -50,12 +50,12 @@ def set_current_access_token(token: ContextToken) -> Token[ContextToken | None]:
 
 
 def reset_current_access_token(token_ref: Token[ContextToken | None]) -> None:
-    """Reset access token context variable."""
+    """Restore ``_current_access_token`` to its previous value via the contextvar reset token."""
     _current_access_token.reset(token_ref)
 
 
 def get_current_access_token() -> ContextToken | None:
-    """Get current access token from async context."""
+    """Return the active ``ContextToken`` from the ``_current_access_token`` contextvar, or ``None`` if unset."""
     return _current_access_token.get()
 
 

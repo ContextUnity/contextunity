@@ -1,4 +1,7 @@
-"""Error Detection for Self-Healing."""
+"""Error Detection for Self-Healing.
+Checks for connectivity, status, latency issues, and high error volumes across all
+registered ContextUnity services.
+"""
 
 from __future__ import annotations
 
@@ -12,13 +15,38 @@ logger = get_contextunit_logger(__name__)
 
 
 class ErrorDetector:
-    """Detects errors across ContextUnity services."""
+    """Detects errors across ContextUnity services.
+
+    Queries health metrics and recent error logs from Django AdminClient, flags degraded
+    or high-latency services, and groups error indicators into structured pattern analyses.
+    """
 
     def __init__(self, admin_client: AdminClient):
+        """Initializes the ErrorDetector.
+
+        Args:
+            admin_client: Django client wrapper used for querying health status
+                and error logs from services.
+        """
         self.admin_client = admin_client
 
     async def detect_all(self) -> List[Dict[str, Any]]:
-        """Detect all errors across services."""
+        """Scans all registered services and logs to compile an active error inventory.
+
+        Aggregates unhealthy statuses, latency threshold failures, and recurring error
+        spikes from logs.
+
+        Returns:
+            A list of dictionary records representing active service errors. Each dictionary
+            contains:
+                - service_endpoint (str): The address or identifier of the degraded service.
+                - error_type (str): Type of error ('service_unhealthy', 'high_latency', etc.).
+                - severity (str): Warning level ('critical', 'high', 'medium').
+                - description (str): Explanation of the metric failure.
+                - health (dict, optional): Raw health information dictionary.
+                - latency_ms (int, optional): Latency in milliseconds if latency check failed.
+                - error_count (int, optional): Frequency count of recent errors if log check failed.
+        """
         errors = []
 
         # Get service health
@@ -88,7 +116,17 @@ class ErrorDetector:
         return errors
 
     def analyze_patterns(self, errors: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """Analyze error patterns."""
+        """Groups and counts error records by service, error type, and severity.
+
+        Args:
+            errors: A list of error records (dictionaries) returned by `detect_all()`.
+
+        Returns:
+            A dictionary categorizing occurrence counts, structured as:
+                - by_service (dict): Mapping of service endpoints to error counts.
+                - by_type (dict): Mapping of error type strings to occurrence counts.
+                - by_severity (dict): Mapping of severity level strings to counts.
+        """
         patterns = {
             "by_service": {},
             "by_type": {},

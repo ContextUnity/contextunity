@@ -1,5 +1,4 @@
 """Tool scope and policy system for fine-grained tool access control.
-
 Provides:
 - ``ToolScope`` — operation granularity (read / write / admin).
 - ``ToolRisk`` — risk classification (safe / confirm / deny).
@@ -82,6 +81,15 @@ class ToolPolicy:
         scope_risk: dict[str, str] | None = None,
         denied_patterns: tuple[str, ...] = (),
     ) -> None:
+        """Initialize a new instance of ToolPolicy.
+
+        Args:
+            tool_name: Name of the tool this policy applies to.
+            scope_risk: Mapping of scope to risk level. Defaults to
+                read=safe, write=confirm, admin=deny.
+            denied_patterns: Optional tuple of regular expression patterns
+                that will trigger automatic denial.
+        """
         self.tool_name = tool_name
         self.scope_risk = scope_risk or {
             ToolScope.READ: ToolRisk.SAFE,
@@ -93,11 +101,20 @@ class ToolPolicy:
     def risk_for_scope(self, scope: str) -> str:
         """Get risk level for a given scope.
 
-        Returns :attr:`ToolRisk.DENY` if scope is unknown.
+        Args:
+            scope: The execution scope (e.g., "read", "write", "admin").
+
+        Returns:
+            str: The risk level (e.g., "safe", "confirm", "deny").
         """
         return self.scope_risk.get(scope, ToolRisk.DENY)
 
     def __repr__(self) -> str:
+        """Return a string representation of the ToolPolicy instance.
+
+        Returns:
+            str: A string representing the ToolPolicy.
+        """
         return f"ToolPolicy(tool_name={self.tool_name!r}, scope_risk={self.scope_risk!r})"
 
 
@@ -131,7 +148,6 @@ DEFAULT_TOOL_POLICIES: dict[str, ToolPolicy] = {
         },
     ),
 }
-
 
 __all__ = [
     "DEFAULT_TOOL_POLICIES",

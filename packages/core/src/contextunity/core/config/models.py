@@ -1,5 +1,4 @@
 """Configuration models — Pydantic schemas for ContextUnity config.
-
 Contains:
 - LogLevel enum
 - SharedSecurityConfig — secrets container (Tier 1)
@@ -51,6 +50,17 @@ class RedisConfig(BaseModel):
     @field_validator("url")
     @classmethod
     def validate_url(cls, v: str) -> str:
+        """Validate that the Redis connection URL uses an allowed scheme.
+
+        Args:
+            v: The Redis URL string to validate.
+
+        Returns:
+            str: The validated URL string.
+
+        Raises:
+            ValueError: If the scheme is not one of 'redis://', 'rediss://', or 'unix://'.
+        """
         if not v:
             return v
         if not v.startswith(("redis://", "rediss://", "unix://")):
@@ -170,7 +180,17 @@ class SharedConfig(BaseModel):
     @field_validator("log_level", mode="before")
     @classmethod
     def validate_log_level(cls, v: str | LogLevel) -> LogLevel:
-        """Convert string to LogLevel enum."""
+        """Convert a string representation of a log level to the LogLevel enum.
+
+        Args:
+            v: The input log level as a string or LogLevel enum.
+
+        Returns:
+            LogLevel: The corresponding LogLevel enum member.
+
+        Raises:
+            ValueError: If the string does not match any valid log level or the input type is incorrect.
+        """
         if isinstance(v, LogLevel):
             return v
         if isinstance(v, str):
@@ -181,7 +201,13 @@ class SharedConfig(BaseModel):
         raise ValueError(f"Log level must be string or LogLevel enum, got {type(v)}")
 
     def model_post_init(self, __context: object) -> None:
-        """Enforce enabled flags: clear URLs for disabled infrastructure."""
+        """Enforce configuration constraints after model initialization.
+
+        Clears the Redis URL if Redis connectivity is disabled.
+
+        Args:
+            __context: The Pydantic validation context.
+        """
         if not self.redis.enabled:
             self.redis.url = ""
 

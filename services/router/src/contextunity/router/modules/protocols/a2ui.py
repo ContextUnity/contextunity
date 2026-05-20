@@ -1,4 +1,4 @@
-"""A2UI protocol (agent-to-UI) stubs."""
+"""A2UI protocol -- agent-to-UI event streaming stubs for real-time frontend updates."""
 
 from __future__ import annotations
 

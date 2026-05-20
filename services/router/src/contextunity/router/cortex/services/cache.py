@@ -1,5 +1,4 @@
 """In-memory cache for dispatcher agent settings, sessions, and query results.
-
 Provides fast in-memory caching with Redis as backing store for persistence.
 """
 
@@ -18,15 +17,25 @@ logger = get_contextunit_logger(__name__)
 
 
 class CacheEntry:
-    """Cache entry with TTL."""
+    """A single cache entry wrapping a value with an optional time-to-live."""
 
     def __init__(self, value: Any, ttl_seconds: int | None = None):
+        """Initialize a cache entry.
+
+        Args:
+            value: The cached value.
+            ttl_seconds: Optional expiration duration in seconds. None means no expiry.
+        """
         self.value = value
         self.created_at = time.time()
         self.ttl_seconds = ttl_seconds
 
     def is_expired(self) -> bool:
-        """Check if entry is expired."""
+        """Check whether the entry has exceeded its TTL.
+
+        Returns:
+            True if the entry is expired, False if still valid or TTL is unlimited.
+        """
         if self.ttl_seconds is None:
             return False
         return time.time() - self.created_at > self.ttl_seconds
@@ -36,12 +45,24 @@ class InMemoryCache:
     """In-memory cache with optional Redis backing."""
 
     def __init__(self, redis: RedisProvider | None = None):
+        """Initialize an in-memory cache with optional Redis write-through.
+
+        Args:
+            redis: Optional RedisProvider for persistence. If None, cache is memory-only.
+        """
         self._cache: dict[str, CacheEntry] = {}
         self._redis = redis
         self._max_size = 1000  # Maximum entries in memory
 
     async def get(self, key: str) -> Any | None:
-        """Get value from cache (memory first, then Redis)."""
+        """Retrieve a value by key, checking in-memory cache first, then Redis.
+
+        Args:
+            key: The cache key to look up.
+
+        Returns:
+            The cached value, or None if not found or expired.
+        """
         # Check memory cache
         entry = self._cache.get(key)
         if entry:
@@ -69,7 +90,15 @@ class InMemoryCache:
         return None
 
     async def set(self, key: str, value: Any, ttl_seconds: int | None = None) -> None:
-        """Set value in cache (memory and Redis)."""
+        """Store a value in both the in-memory cache and the Redis backing store.
+
+        Evicts the oldest entry when the in-memory cache reaches max capacity.
+
+        Args:
+            key: The cache key to store.
+            value: The value to cache.
+            ttl_seconds: Optional expiration in seconds for both memory and Redis.
+        """
         # Store in memory
         if len(self._cache) >= self._max_size:
             # Evict oldest entry
@@ -89,7 +118,11 @@ class InMemoryCache:
                 logger.debug("Redis set failed for %s: %s", key, e)
 
     async def delete(self, key: str) -> None:
-        """Delete key from cache."""
+        """Remove a key from both in-memory and Redis caches.
+
+        Args:
+            key: The cache key to delete.
+        """
         self._cache.pop(key, None)
         if self._redis:
             try:
@@ -98,11 +131,11 @@ class InMemoryCache:
                 logger.debug("Redis delete failed for %s: %s", key, e)
 
     def clear(self) -> None:
-        """Clear all cache entries."""
+        """Clear all entries from the in-memory cache (does not affect Redis)."""
         self._cache.clear()
 
     def cleanup_expired(self) -> None:
-        """Remove expired entries."""
+        """Scan and remove all expired entries from the in-memory cache."""
         expired_keys = [key for key, entry in self._cache.items() if entry.is_expired()]
         for key in expired_keys:
             del self._cache[key]
@@ -115,7 +148,11 @@ _query_cache: InMemoryCache | None = None
 
 
 def _make_redis_provider() -> RedisProvider | None:
-    """Create RedisProvider from platform config if Redis is enabled."""
+    """Create a RedisProvider from platform config if Redis is enabled.
+
+    Returns:
+        A configured RedisProvider, or None if Redis is disabled or has no URL.
+    """
     config = get_core_config()
     if not config.redis.enabled or not config.redis.url:
         return None
@@ -123,7 +160,11 @@ def _make_redis_provider() -> RedisProvider | None:
 
 
 def get_settings_cache() -> InMemoryCache:
-    """Get settings cache singleton."""
+    """Get or create the singleton cache instance for agent/dispatcher settings.
+
+    Returns:
+        The singleton InMemoryCache instance backed by Redis (if available).
+    """
     global _settings_cache
     if _settings_cache is None:
         _settings_cache = InMemoryCache(redis=_make_redis_provider())
@@ -131,7 +172,11 @@ def get_settings_cache() -> InMemoryCache:
 
 
 def get_session_cache() -> InMemoryCache:
-    """Get session cache singleton."""
+    """Get or create the singleton cache instance for session state.
+
+    Returns:
+        The singleton InMemoryCache instance backed by Redis (if available).
+    """
     global _session_cache
     if _session_cache is None:
         _session_cache = InMemoryCache(redis=_make_redis_provider())
@@ -139,7 +184,11 @@ def get_session_cache() -> InMemoryCache:
 
 
 def get_query_cache() -> InMemoryCache:
-    """Get query cache singleton."""
+    """Get or create the singleton cache instance for query result caching.
+
+    Returns:
+        The singleton InMemoryCache instance backed by Redis (if available).
+    """
     global _query_cache
     if _query_cache is None:
         _query_cache = InMemoryCache(redis=_make_redis_provider())
@@ -147,20 +196,46 @@ def get_query_cache() -> InMemoryCache:
 
 
 def make_query_cache_key(query: str, tenant_id: str | None = None) -> str:
-    """Create cache key for query."""
+    """Build a deterministic cache key from a query string and optional tenant.
+
+    Uses a truncated SHA-256 hash of the query to prevent overly long keys.
+
+    Args:
+        query: The raw query text to hash.
+        tenant_id: Optional tenant prefix for multi-tenant isolation.
+
+    Returns:
+        A namespaced cache key string.
+    """
     query_hash = hashlib.sha256(query.encode()).hexdigest()[:16]
     tenant_prefix = f"{tenant_id}:" if tenant_id else ""
     return f"query:{tenant_prefix}{query_hash}"
 
 
 def make_session_cache_key(session_id: str, tenant_id: str | None = None) -> str:
-    """Create cache key for session."""
+    """Build a cache key for session data.
+
+    Args:
+        session_id: The unique session identifier.
+        tenant_id: Optional tenant prefix for multi-tenant isolation.
+
+    Returns:
+        A namespaced cache key string.
+    """
     tenant_prefix = f"{tenant_id}:" if tenant_id else ""
     return f"session:{tenant_prefix}{session_id}"
 
 
 def make_settings_cache_key(setting_name: str, tenant_id: str | None = None) -> str:
-    """Create cache key for settings."""
+    """Build a cache key for a named configuration setting.
+
+    Args:
+        setting_name: The setting identifier (e.g., "model_config", "max_tokens").
+        tenant_id: Optional tenant prefix for multi-tenant isolation.
+
+    Returns:
+        A namespaced cache key string.
+    """
     tenant_prefix = f"{tenant_id}:" if tenant_id else ""
     return f"settings:{tenant_prefix}{setting_name}"
 

@@ -147,7 +147,18 @@ class ContextUnitFormatter(logging.Formatter):
         self.redact_secrets = redact_secrets
 
     def format(self, record: logging.LogRecord) -> str:
-        """Format a log record."""
+        """Format a log record as a JSON string or standard text message.
+
+        Extracts trace context metadata (trace_id, unit_id), formats any
+        exception tracebacks, redacts secrets from the message and extra metadata,
+        and serializes the log output according to configuration.
+
+        Args:
+            record: The logging LogRecord instance to format.
+
+        Returns:
+            str: The formatted log line (JSON or plaintext).
+        """
         # Extract trace_id if available
         trace_id = getattr(record, "trace_id", None)
         unit_id = getattr(record, "unit_id", None)
@@ -299,7 +310,19 @@ class ContextUnitLoggerAdapter(logging.LoggerAdapter[logging.Logger]):
         self.unit_id = unit_id
 
     def process(self, msg: Any, kwargs: MutableMapping[str, Any]) -> tuple[Any, MutableMapping[str, Any]]:
-        """Process log message and add trace context."""
+        """Process the log message and inject ContextUnit trace information.
+
+        Extracts ``trace_id``, ``unit_id``, or a ``unit`` object from logging keyword arguments
+        and maps them into the ``extra`` dictionary for the formatter.
+
+        Args:
+            msg: The log message or message template.
+            kwargs: Logging keyword arguments, potentially containing trace_id, unit_id, or unit.
+
+        Returns:
+            tuple[Any, MutableMapping[str, Any]]: A tuple containing the processed log message
+            and modified keyword arguments containing the trace context under "extra".
+        """
         # Extract trace_id and unit_id from kwargs if provided
         trace_id = kwargs.pop("trace_id", self.trace_id)
         unit_id = kwargs.pop("unit_id", self.unit_id)
@@ -326,11 +349,16 @@ class ContextUnitLoggerAdapter(logging.LoggerAdapter[logging.Logger]):
         Unlike ``logger.exception()`` which dumps the full traceback, this logs
         a single-line error with the exception class name and its message —
         sufficient for rapid triage without log noise.
-
         Use ``logger.exception()`` when you explicitly need the full stack.
 
-        Example::
+        Args:
+            msg: The log message template or string.
+            *args: Arguments for string formatting.
+            exc: The caught exception instance. If None, retrieves the active
+                exception from `sys.exc_info()`.
+            **kwargs: Additional logging keyword arguments.
 
+        Example:
             except Exception as exc:
                 logger.error_exc("Node '%s' failed", node_name, exc=exc)
                 # → ERROR Node 'summarizer' failed: PermissionError: Shield denied ...

@@ -20,6 +20,12 @@ class QATransformer:
     """Main QA transformer that orchestrates all QA processing."""
 
     def __init__(self, core_cfg: BrainConfig, taxonomy: StructData | None = None) -> None:
+        """Initialize a new instance of QATransformer.
+
+        Args:
+            core_cfg (BrainConfig): The core cfg parameter.
+            taxonomy (StructData | None): The taxonomy parameter.
+        """
         self.core_cfg = core_cfg
         self.speaker_processor = SpeakerProcessor(core_cfg)
         self.question_analyzer = QuestionAnalyzer(core_cfg)
@@ -32,7 +38,15 @@ class QATransformer:
         *,
         session_title: str = "",
     ) -> list[dict[str, Any]]:
-        """Transform raw QA content into structured Q&A pairs."""
+        """Transform raw QA content into structured Q&A pairs.
+
+        Args:
+            content (str): The content parameter.
+            taxonomy (StructData | None): The taxonomy parameter.
+
+        Returns:
+            list[dict[str, Any]]: A list of list[dict[str, Any]].
+        """
         try:
             # Step 1: Split by speakers
             interactions = self.speaker_processor.split_by_speakers_llm(content)
@@ -77,7 +91,14 @@ class QATransformer:
         return []
 
     def _combine_interactions(self, interactions: list[dict[str, str]]) -> str:
-        """Combine interactions back into text format."""
+        """Combine interactions back into text format.
+
+        Args:
+            interactions (list[dict[str, str]]): The interactions parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         parts = []
         for interaction in interactions:
             speaker = interaction.get("speaker", "")
@@ -90,7 +111,15 @@ class QATransformer:
     def _build_input_text(
         self, shadow_records: list[Any], taxonomy: StructData | None = None
     ) -> str:
-        """Build input text from shadow records for processing."""
+        """Build input text from shadow records for processing.
+
+        Args:
+            shadow_records (list[Any]): The shadow records parameter.
+            taxonomy (StructData | None): The taxonomy parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         texts = []
 
         for record in shadow_records:

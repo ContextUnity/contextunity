@@ -22,6 +22,15 @@ logger = get_contextunit_logger(__name__)
 
 
 def _merge_keywords(existing: object, new: object) -> list[str]:
+    """merge keywords.
+
+    Args:
+        existing (object): The existing parameter.
+        new (object): The new parameter.
+
+    Returns:
+        list[str]: A list of list[str].
+    """
     base = (
         [str(x).strip() for x in (existing or []) if str(x).strip()]
         if isinstance(existing, list)
@@ -47,6 +56,11 @@ async def enrich_clean_text(
     overwrite: bool = True,
     workers: int = 1,
 ) -> dict[str, str]:
+    """Enrich clean text.
+
+    Returns:
+        dict[str, str]: A dictionary containing the results.
+    """
     if not config.enrichment.ner_enabled and not config.enrichment.keyphrases_enabled:
         logger.info("enrich: disabled (enrichment.ner_enabled/keyphrases_enabled=false)")
         return {}
@@ -59,6 +73,11 @@ async def enrich_clean_text(
     out_paths: dict[str, str] = {}
 
     async def _enrich_items(items):
+        """enrich items.
+
+        Args:
+            items (Any): The items parameter.
+        """
         ner = None
         if config.enrichment.ner_enabled:
             ner = EntityExtractor(default_mode=config.enrichment.ner.mode)
@@ -114,6 +133,15 @@ async def enrich_clean_text(
         return enriched
 
     async def _run_one(t: str, sem: asyncio.Semaphore) -> tuple[str, str]:
+        """run one.
+
+        Args:
+            t (str): The t parameter.
+            sem (asyncio.Semaphore): The sem parameter.
+
+        Returns:
+            tuple[str, str]: An instance of tuple[str, str].
+        """
         async with sem:
             t0 = time.perf_counter()
             in_path = paths["clean_text"] / f"{t}.jsonl"

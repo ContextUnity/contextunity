@@ -59,14 +59,13 @@ def expand_permissions(permissions: tuple[str, ...] | list[str]) -> tuple[str, .
         permissions: Raw permission strings from token or profile.
 
     Returns:
-        Deduplicated, sorted tuple with all implied permissions.
+        tuple[str, ...]: Deduplicated, sorted tuple with all implied permissions.
 
-    Example::
-
+    Examples:
         >>> expand_permissions(("admin:all",))
-        ('admin:all', 'admin:read', 'admin:trace', 'admin:write',
-         'brain:read', 'brain:write', 'memory:read', 'memory:write',
-         'trace:read', 'trace:write')
+        ('admin:all', 'admin:read', 'admin:trace', 'admin:write', \
+'brain:read', 'brain:write', 'memory:read', 'memory:write', \
+'trace:read', 'trace:write')
     """
     expanded: set[str] = set(permissions)
     queue = list(permissions)

@@ -1,4 +1,4 @@
-"""Node construction for compiled graphs."""
+"""Node construction for compiled graphs — builds LangGraph nodes from manifest topology declarations."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ logger = get_contextunit_logger(__name__)
 def _resolve_binding(
     node_type: str, node_spec: CompilerNodeSpec, manifest: ProjectManifest
 ) -> tuple[str, str]:
+    """Parse *tool_binding* on tool-type nodes into a ``(kind, name)`` pair via ``federated_tool_map`` lookup."""
     binding_value = node_spec.get("tool_binding")
     if node_type != "tool" or not isinstance(binding_value, str) or not binding_value:
         return "", ""
@@ -33,6 +34,7 @@ def _resolve_binding(
 
 
 def _platform_required_scopes(tool_name: str) -> list[str]:
+    """Delegate to the platform executor module to retrieve required token scopes for *tool_name*."""
     from contextunity.router.cortex.compiler.node_executors.platform import (
         get_platform_required_scopes,
     )
@@ -41,6 +43,7 @@ def _platform_required_scopes(tool_name: str) -> list[str]:
 
 
 def _agent_execute_tools(node_spec: CompilerNodeSpec, manifest: ProjectManifest) -> list[str]:
+    """Collect normalised tool names from the node’s ``tools`` list and resolved ``federated_tool_map``."""
     execute_tools = [
         normalize_tool_ref(tool_ref)
         for tool_ref in node_spec.get("tools", [])
@@ -64,7 +67,7 @@ def add_compiled_node(
     entry_nodes: set[str],
     json_required_nodes: set[str],
 ) -> None:
-    """Resolve, secure-wrap, and add one manifest node to the graph."""
+    """Resolve config/model/binding, build the correct executor, secure-wrap it, and add to the *graph*."""
     from contextunity.core.exceptions import GraphBuilderError
 
     from contextunity.router.cortex.compiler.config_resolver import (

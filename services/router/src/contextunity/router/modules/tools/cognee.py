@@ -1,5 +1,4 @@
 """Cognee graph building tool for local knowledge graph extraction.
-
 This tool provides LLM-free graph building capabilities using cognee library.
 """
 
@@ -83,6 +82,7 @@ class CogneeGraphTool:
     """Tool wrapper for cognee graph building."""
 
     def __init__(self) -> None:
+        """Create the underlying ``CogneeGraphBuilder`` instance."""
         self.builder = CogneeGraphBuilder()
 
     def run(self, content: str) -> CogneeResult:

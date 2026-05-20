@@ -17,6 +17,7 @@ class NotificationHandler:
     """Handles notifications and triggers self-healing."""
 
     def __init__(self):
+        """Initialize NotificationHandler with AdminClient and healing graph."""
         self.admin_client = AdminClient(
             endpoint="unity.contextunity.ts.net:50056",
             mode="grpc",
@@ -58,7 +59,14 @@ class NotificationHandler:
         }
 
     async def _handle_error_notification(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Handle error notification."""
+        """Handle error notification.
+
+        Args:
+            payload (Dict[str, Any]): The payload dictionary to process.
+
+        Returns:
+            Dict[str, Any]: A dictionary containing the results.
+        """
         error = payload.get("error")
         service_endpoint = payload.get("service_endpoint")
 
@@ -89,7 +97,14 @@ class NotificationHandler:
         }
 
     async def _handle_health_check_notification(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Handle health check notification."""
+        """Handle health check notification.
+
+        Args:
+            payload (Dict[str, Any]): The payload dictionary to process.
+
+        Returns:
+            Dict[str, Any]: A dictionary containing the results.
+        """
         service_endpoint = payload.get("service_endpoint")
         status = payload.get("status")
 
@@ -122,7 +137,14 @@ class NotificationHandler:
         }
 
     async def _handle_agent_status_notification(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Handle agent status notification."""
+        """Handle agent status notification.
+
+        Args:
+            payload (Dict[str, Any]): The payload dictionary to process.
+
+        Returns:
+            Dict[str, Any]: A dictionary containing the results.
+        """
         agent_id = payload.get("agent_id")
         status = payload.get("status")
         error_count = payload.get("error_count", 0)

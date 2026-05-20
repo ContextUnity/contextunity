@@ -1,3 +1,14 @@
+"""Retry-resilient bootstrap orchestration loop.
+Sequences the four bootstrap phases with infinite retry on transient
+failures:
+1. Shield session-token acquisition (if Shield enabled)
+2. Shield secrets sync (API keys → Shield vault)
+3. Router manifest registration (``RegisterManifest`` RPC)
+4. Worker schedule registration (cron schedule sync)
+After all registrations succeed, opens the persistent
+``ToolExecutorStream`` for federated BiDi tool execution.
+"""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -24,7 +35,23 @@ def _bootstrap_loop(
     shield_url: str = "",
     backend: AuthBackend | None = None,
 ) -> None:
-    """Main bootstrap: [Shield token] → [Shield sync] → register → stream loop."""
+    """Main bootstrap loop: [Shield token] → [Shield sync] → register → stream loop.
+
+    Sequences the four bootstrap phases with infinite retry on transient
+    failures. After all registrations succeed, it opens the persistent
+    BiDi stream for federated tool execution.
+
+    Args:
+        router_url: The Router service gRPC URL.
+        project_id: The identifier of the project.
+        payload: The registration payload containing the manifest bundle.
+        tool_names: A list of registered tool names.
+        tool_handler: The tool execution handler callback.
+        resolved_secrets: The resolved secrets dict to sync to Shield.
+        shield_enabled: Whether Shield integration is enabled.
+        shield_url: The Shield service gRPC URL.
+        backend: The authentication backend.
+    """
     import time
 
     from contextunity.core.sdk.streaming.bidi import format_grpc_error
@@ -128,7 +155,12 @@ def _bootstrap_loop(
         logger.warning("No tool_handler provided — stream executor has no tool to run.")
         return
 
-    def re_register():
+    def re_register() -> tuple[str, str]:
+        """Re-register manifest on stream reconnect.
+
+        Returns:
+            tuple[str, str]: A tuple containing the (stream_secret, shield_url).
+        """
         return _do_register(router_url, project_id, payload, backend)
 
     run_stream_loop(

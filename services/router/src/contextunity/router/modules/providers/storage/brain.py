@@ -1,5 +1,4 @@
 """Brain provider (calls contextunity.brain service via gRPC).
-
 This provider delegates retrieval to the centralized contextunity.brain service.
 Uses ContextUnit as the universal data contract for all operations.
 """
@@ -26,6 +25,7 @@ class BrainProvider(BaseProvider, IRead):
     """Provider that delegates to contextunity.brain service using ContextUnit protocol."""
 
     def __init__(self, **kwargs: Any) -> None:
+        """Resolve Brain gRPC endpoint from ``SharedConfig`` and create the channel/stub."""
         _ = kwargs
         get_core_config()
 
@@ -57,7 +57,7 @@ class BrainProvider(BaseProvider, IRead):
         limit: int = 5,
         filters: dict[str, Any] | None = None,
     ) -> list[ContextUnit]:
-        """Retrieve from Brain using ContextUnit protocol."""
+        """Retrieve from brain using contextunit protocol."""
         # Build ContextUnit request
         unit = ContextUnit(
             payload={
@@ -92,7 +92,7 @@ class BrainProvider(BaseProvider, IRead):
         source_type: str = "document",
         metadata: dict[str, Any] | None = None,
     ) -> str:
-        """Upsert content to Brain using ContextUnit protocol."""
+        """Upsert content to brain using contextunit protocol."""
         unit = ContextUnit(
             payload={
                 "tenant_id": tenant_id,

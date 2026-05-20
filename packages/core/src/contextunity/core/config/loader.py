@@ -63,7 +63,9 @@ def _read_service_file(
             Defaults to ``[CWD]``.  CLI passes
             ``[CWD/.contextunity, ~/.contextunity]``.
 
-    Returns an empty dict when no file is found.
+    Returns:
+        dict[str, Any]: The loaded configuration dictionary, or an empty dictionary
+        if no configuration file is found.
     """
     # 1. Explicit file override
     env_key = f"CU_{service_name.upper()}_CONFIG_FILE"
@@ -93,7 +95,11 @@ def _read_service_file(
 
 
 def _strip_secrets(data: dict[str, Any]) -> None:
-    """Recursively remove secret-like keys from a dictionary."""
+    """Recursively remove secret-like keys from a dictionary.
+
+    Args:
+        data: The dictionary to inspect and modify in-place.
+    """
     for key in list(data.keys()):
         if key in _SECRET_KEYS:
             data.pop(key, None)
@@ -109,6 +115,15 @@ def _load_config_file(path: Path) -> dict[str, Any]:
     - ``.toml`` → ``tomllib.load``
 
     Secret-like keys are stripped before returning.
+
+    Args:
+        path: The Path object of the configuration file.
+
+    Returns:
+        dict[str, Any]: The loaded configuration dictionary.
+
+    Raises:
+        ConfigurationError: If the file format is unsupported or the root is not a mapping.
     """
     suffix = path.suffix.lower()
 

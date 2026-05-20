@@ -38,6 +38,14 @@ logger = get_contextunit_logger(__name__)
 
 def _normalize_text(s: str) -> str:
     # Remove Unicode line/paragraph separators that break some editors/JSONL viewers.
+    """normalize text.
+
+    Args:
+        s (str): The s parameter.
+
+    Returns:
+        str: The resulting string value.
+    """
     return (s or "").replace("\u2028", "\n").replace("\u2029", "\n")
 
 
@@ -47,20 +55,22 @@ class WebPlugin(IngestionPlugin):
 
     @property
     def source_type(self) -> str:
+        """Source type.
+
+        Returns:
+            str: The resulting string value.
+        """
         return "web"
 
     def load(self, assets_path: str, config: RagIngestionConfig | None = None) -> list[RawData]:
         """Load web content from multiple supported formats.
 
-        Preferred format: assets/ingestion/source/web/url.toml
-        Structure: [{"url": "...", "tags": ["..."], "force_reindex": bool}]
+        Args:
+            assets_path (str): The assets path parameter.
+            config (RagIngestionConfig | None): The configuration settings dict or object.
 
-        Also supported: assets/ingestion/source/web/sources.json
-        Structure:
-        - [{"url": "...", "tags": ["..."], "force_reindex": false}]
-        - or {"sources": [...]}
-
-        Fallback: urls.txt (one URL per line) or *.url files
+        Returns:
+            list[RawData]: A list of list[RawData].
         """
         source_dir = Path(assets_path)
         if not source_dir.exists():
@@ -232,8 +242,8 @@ class WebPlugin(IngestionPlugin):
     ) -> list[str]:
         """Bounded crawl starting from a seed URL, returning a list of page URLs.
 
-        - Same-domain only by default
-        - Skips obvious non-HTML assets by extension
+        Returns:
+            list[str]: A list of list[str].
         """
         seed = self._normalize_url(seed_url)
         if not seed:
@@ -245,6 +255,14 @@ class WebPlugin(IngestionPlugin):
             return [seed]
 
         def host_allowed(url: str) -> bool:
+            """Host allowed.
+
+            Args:
+                url (str): The remote endpoint URL.
+
+            Returns:
+                bool: True if the operation was successful, False otherwise.
+            """
             h = urlparse(url).netloc.lower()
             if not h:
                 return False
@@ -333,10 +351,11 @@ class WebPlugin(IngestionPlugin):
     def _normalize_url(url: str) -> str:
         """Normalize URL for deduplication.
 
-        - Removes fragments (#anchor)
-        - Removes trailing slashes (except for root)
-        - Converts to lowercase for scheme and host
-        - Removes default ports (80 for http, 443 for https)
+        Args:
+            url (str): The remote endpoint URL.
+
+        Returns:
+            str: The resulting string value.
         """
         url = (url or "").strip()
         if not url:
@@ -372,6 +391,14 @@ class WebPlugin(IngestionPlugin):
 
     @staticmethod
     def _should_skip_url(url: str, *, skip_url_substrings: list[str]) -> bool:
+        """should skip url.
+
+        Args:
+            url (str): The remote endpoint URL.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         path = urlparse(url).path.lower()
         url_l = url.lower()
         for s in skip_url_substrings:
@@ -399,6 +426,14 @@ class WebPlugin(IngestionPlugin):
 
     @staticmethod
     def _extract_links(html: str, *, base_url: str) -> list[str]:
+        """extract links.
+
+        Args:
+            html (str): The html parameter.
+
+        Returns:
+            list[str]: A list of list[str].
+        """
         try:
             from bs4 import BeautifulSoup  # type: ignore[import-not-found]
 
@@ -418,7 +453,14 @@ class WebPlugin(IngestionPlugin):
 
     @staticmethod
     def _get_user_agent(web_config: Any) -> str:
-        """Extract user agent from WebSection config."""
+        """Extract user agent from WebSection config.
+
+        Args:
+            web_config (Any): The web config parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         ua = web_config.user_agent.strip()
         if ua:
             return ua
@@ -429,8 +471,14 @@ class WebPlugin(IngestionPlugin):
     def _download_html(url: str, *, user_agent: str, timeout_s: float = 20.0) -> tuple[str, str]:
         """Download HTML and return (html_content, final_url_after_redirects).
 
+        Args:
+            url (str): The remote endpoint URL.
+
         Returns:
-            Tuple of (html_content, final_url). final_url is the normalized URL after redirects.
+            tuple[str, str]: An instance of tuple[str, str].
+
+        Raises:
+            ValueError: If parameter values are invalid.
         """
         # Validate URL scheme for security - only allow HTTP/HTTPS
         parsed_url = urlparse(url)
@@ -462,6 +510,15 @@ class WebPlugin(IngestionPlugin):
 
     @staticmethod
     def _extract_basic_metadata(html: str, url: str) -> tuple[str, str]:
+        """extract basic metadata.
+
+        Args:
+            html (str): The html parameter.
+            url (str): The remote endpoint URL.
+
+        Returns:
+            tuple[str, str]: An instance of tuple[str, str].
+        """
         try:
             from bs4 import BeautifulSoup  # type: ignore[import-not-found]
 
@@ -490,8 +547,11 @@ class WebPlugin(IngestionPlugin):
     ) -> tuple[str, str, str, str]:
         """Fetch and clean web content, always sending a User-Agent.
 
+        Args:
+            url (str): The remote endpoint URL.
+
         Returns:
-            Tuple of (content, title, summary, final_url_after_redirects)
+            tuple[str, str, str, str]: An instance of tuple[str, str, str, str].
         """
         try:
             html, final_url = self._download_html(url, user_agent=user_agent, timeout_s=timeout_s)
@@ -546,11 +606,15 @@ class WebPlugin(IngestionPlugin):
     ) -> list[ShadowRecord]:
         """Transform web data using standard text splitting with taxonomy keywords.
 
-        Process:
-        1. Chunk by paragraphs (~1000 chars)
-        2. Identify 3 main taxonomy keywords per chunk
-        3. Generate taxonomy-aligned summary if missing
-        4. Create ShadowRecords with enriched input_text
+        Args:
+            data (list[RawData]): The raw data dictionary or object.
+            enrichment_func (Callable[[str], GraphEnrichmentResult]): The enrichment func parameter.
+            taxonomy_path (Path | None): The taxonomy path parameter.
+            config (RagIngestionConfig | None): The configuration settings dict or object.
+            core_cfg (BrainConfig | None): The core cfg parameter.
+
+        Returns:
+            list[ShadowRecord]: A list of list[ShadowRecord].
         """
         shadow_records: list[ShadowRecord] = []
 
@@ -620,7 +684,20 @@ class WebPlugin(IngestionPlugin):
         config: RagIngestionConfig | None,
         core_cfg: BrainConfig | None,
     ) -> ShadowRecord:
-        """Create a ShadowRecord for a web content chunk."""
+        """Create a ShadowRecord for a web content chunk.
+
+        Args:
+            chunk (str): The chunk parameter.
+            url (str): The remote endpoint URL.
+            title (str): The title parameter.
+            base_summary (str): The base summary parameter.
+            initial_keywords (list[str]): The initial keywords parameter.
+            enrichment_func (Callable[[str], GraphEnrichmentResult]): The enrichment func parameter.
+            taxonomy (StructData | None): The taxonomy parameter.
+
+        Returns:
+            ShadowRecord: An instance of ShadowRecord.
+        """
         # Graph enrichment
         graph_keywords, enrichment_summary, parent_categories = get_graph_enrichment(
             text=chunk, enrichment_func=enrichment_func
@@ -676,8 +753,13 @@ class WebPlugin(IngestionPlugin):
     ) -> list[str]:
         """Identify top taxonomy keywords from content.
 
-        Uses simple keyword matching for efficiency.
-        Falls back to LLM only if no matches found.
+        Args:
+            content (str): The content parameter.
+            taxonomy (StructData | None): The taxonomy parameter.
+            max_keywords (int): The max keywords parameter.
+
+        Returns:
+            list[str]: A list of list[str].
         """
         if not taxonomy:
             return []
@@ -707,7 +789,18 @@ class WebPlugin(IngestionPlugin):
         *,
         core_cfg: BrainConfig | None,
     ) -> str:
-        """Generate taxonomy-aligned summary using LLM."""
+        """Generate taxonomy-aligned summary using LLM.
+
+        Args:
+            content (str): The content parameter.
+            taxonomy (StructData | None): The taxonomy parameter.
+
+        Returns:
+            str: The resulting string value.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if len(content) < 200:
             return ""
         if core_cfg is None:

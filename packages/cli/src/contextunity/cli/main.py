@@ -1,5 +1,4 @@
 """ContextUnity CLI — unified entry point.
-
 Provides `contextunity` command for local development:
   contextunity up        — start all services (Brain, Router, Worker)
   contextunity status    — check running services
@@ -20,7 +19,7 @@ from rich.console import Console
 
 app = typer.Typer(
     name="contextunity",
-    help="ContextUnity CLI for local services and external integrations (Shield/Zero).",
+    help="ContextUnity CLI for local services and external integrations.",
     no_args_is_help=True,
     context_settings={"help_option_names": ["-h", "--help"]},
 )
@@ -44,7 +43,12 @@ def main_callback(
         help="Path to the directory containing configuration files.",
     ),
 ) -> None:
-    """Global callback — passes CLI-level options to subcommands via context."""
+    """Global callback — passes CLI-level options to subcommands via context.
+
+    Args:
+        ctx (typer.Context): The ctx parameter.
+        config_dir (str | None): The config dir parameter.
+    """
     ctx.ensure_object(dict)
     if config_dir:
         ctx.obj["config_dir"] = config_dir
@@ -68,7 +72,13 @@ def up(
         help="Launch TUI with per-service log tabs.",
     ),
 ) -> None:
-    """Start local platform with config-driven Redis/Shield/Zero wiring."""
+    """Start local platform with config-driven Redis/Shield wiring.
+
+    Args:
+        ctx (typer.Context): The ctx parameter.
+        reload (bool): The reload parameter.
+        tui (bool): The tui parameter.
+    """
     config_dir = (ctx.obj or {}).get("config_dir")
     target = "local"
 
@@ -123,11 +133,17 @@ def local_up_command(
         help="Launch TUI with per-service log tabs.",
     ),
 ) -> None:
-    """Start the fully local, gracefully degraded platform."""
+    """Start the fully local, gracefully degraded platform.
+
+    Args:
+        reload (bool): The reload parameter.
+        tui (bool): The tui parameter.
+    """
     _local_up(reload=reload, tui=tui)
 
 
 def _local_up(*, reload: bool = False, tui: bool = False) -> None:
+    """local up."""
     if tui:
         from contextunity.cli.tui import run_tui
 
@@ -168,8 +184,10 @@ def local_brain_export(
 ) -> None:
     """Export local Brain data to a portable archive (v1).
 
-    Creates a validated JSONL archive that can be imported into
-    the full Postgres platform via official Brain service methods.
+    Args:
+        output (str): The output parameter.
+        tenant (list[str]): The tenant parameter.
+        db_path (str): The db path parameter.
     """
     import asyncio
     from pathlib import Path
@@ -204,7 +222,8 @@ def local_brain_validate(
 ) -> None:
     """Validate a portable Brain archive before import.
 
-    Dry-run validation: checks manifest, record schemas, and data integrity.
+    Args:
+        archive (str): The archive parameter.
     """
     from pathlib import Path
 
@@ -300,7 +319,13 @@ def contracts(
         help="Export format for --out: markdown or json.",
     ),
 ) -> None:
-    """Show typed command behavior contracts for implemented CLI commands."""
+    """Show typed command behavior contracts for implemented CLI commands.
+
+    Args:
+        json (bool): The json parameter.
+        out (str | None): The out parameter.
+        format (str): The format parameter.
+    """
     command_contracts = list_command_contracts()
     if out:
         output_path = Path(out).expanduser()
@@ -345,7 +370,6 @@ def contracts(
 
 # --- Config Sub-commands ---
 app.add_typer(config_app, name="config")
-
 
 if __name__ == "__main__":
     app()

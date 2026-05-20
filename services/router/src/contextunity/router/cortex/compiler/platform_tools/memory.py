@@ -1,3 +1,5 @@
+"""Memory-fetch platform tool — pre-LLM episodic/fact context injection."""
+
 from contextunity.core import get_contextunit_logger
 
 from contextunity.router.core import get_core_config
@@ -8,9 +10,7 @@ logger = get_contextunit_logger(__name__)
 
 
 async def fetch_memory(state: GraphState) -> StateUpdate:
-    """
-    Explicitly fetch memory context before intent detection.
-    """
+    """Explicitly fetch memory context before intent detection."""
     manager = MemoryManager(get_core_config())
 
     # In a real scenario, use user_id from token/context

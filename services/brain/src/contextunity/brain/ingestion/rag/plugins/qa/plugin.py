@@ -53,21 +53,45 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
 
     @property
     def source_type(self) -> str:
+        """Source type.
+
+        Returns:
+            str: The resulting string value.
+        """
         return "qa"
 
     @property
     def default_source_dir(self) -> str:
+        """Default source dir.
+
+        Returns:
+            str: The resulting string value.
+        """
         return "qa"
 
     def __init__(self) -> None:
+        """Initialize a new instance of QAPlugin."""
         super().__init__()
         self._core_cfg: BrainConfig | None = None
         self._transformer: QATransformer | None = None
 
     def set_core_cfg(self, core_cfg: BrainConfig) -> None:
+        """Configure the core cfg settings.
+
+        Args:
+            core_cfg (BrainConfig): The core cfg parameter.
+        """
         self._core_cfg = core_cfg
 
     def _require_core_cfg(self) -> BrainConfig:
+        """require core cfg.
+
+        Returns:
+            BrainConfig: An instance of BrainConfig.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if self._core_cfg is None:
             raise ValueError(
                 "QAPlugin requires core_cfg (contextunity.brain.core.config.BrainConfig)"
@@ -75,7 +99,11 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         return self._core_cfg
 
     def _get_transformer(self) -> QATransformer:
-        """Lazy initialization of transformer."""
+        """Lazy initialization of transformer.
+
+        Returns:
+            QATransformer: An instance of QATransformer.
+        """
         if self._transformer is None:
             from .transformer import QATransformer
 
@@ -83,7 +111,14 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         return self._transformer
 
     def load(self, assets_path: str) -> list[RawData]:
-        """Load Q&A transcripts from text files."""
+        """Load Q&A transcripts from text files.
+
+        Args:
+            assets_path (str): The assets path parameter.
+
+        Returns:
+            list[RawData]: A list of list[RawData].
+        """
         # Resolve directory with q&a fallback (supports both "qa" and "q&a" directory names)
         if not (source_dir := self._resolve_source_dir(assets_path, alternatives=("q&a",))):
             return []
@@ -150,7 +185,14 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         return "Q&A Session"
 
     def _derive_session_title(self, path: Path) -> str:
-        """Derive session title from filename."""
+        """Derive session title from filename.
+
+        Args:
+            path (Path): The filesystem path.
+
+        Returns:
+            str: The resulting string value.
+        """
         title = re.sub(r"[_\-]+", " ", path.stem)
         title = re.sub(r"\s*transcript\s*[\d\s]*", "", title, flags=re.IGNORECASE)
         title = re.sub(r"\s+\d{5,}", "", title)
@@ -168,13 +210,15 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
     ) -> list[ShadowRecord]:
         """Transform conversational transcripts into Q&A chunks.
 
-        Process:
-        1. Split by speaker changes (LLM-based)
-        2. Merge short interruptions (< 5 words) with previous segment
-        3. Group consecutive speakers into logical chunks (400-1500 chars)
-        4. Use LLM to identify topic and primary speaker (batch processing)
-        5. Add taxonomy category to question header
-        6. Create ShadowRecords with proper metadata
+        Args:
+            data (list[RawData]): The raw data dictionary or object.
+            enrichment_func (Callable[[str], GraphEnrichmentResult]): The enrichment func parameter.
+            taxonomy_path (Path | None): The taxonomy path parameter.
+            config (RagIngestionConfig | None): The configuration settings dict or object.
+            core_cfg (BrainConfig | None): The core cfg parameter.
+
+        Returns:
+            list[ShadowRecord]: A list of list[ShadowRecord].
         """
         _ = kwargs
         self._core_cfg = core_cfg
@@ -281,7 +325,14 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         return shadow_records
 
     def _get_taxonomy_categories(self, taxonomy: StructData) -> list[str]:
-        """Extract category names from taxonomy for prompt."""
+        """Extract category names from taxonomy for prompt.
+
+        Args:
+            taxonomy (StructData): The taxonomy parameter.
+
+        Returns:
+            list[str]: A list of list[str].
+        """
         categories = taxonomy.get("categories", {})
         if not isinstance(categories, dict):
             return []
@@ -339,16 +390,14 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Create a ShadowRecord from a chunk with analysis.
 
         Args:
-            chunk: Chunk dict with combined_text and primary_speaker
-            analysis: Analysis dict with topic, primary_speaker, and category
-            session_title: Session title
-            enrichment_func: Function to get graph context
-            persona_name: Name of the persona/expert speaker
-            session_host: Session host/interviewer name (from preprocess)
-            config: Optional config dict for validation settings
+            chunk (dict[str, Any]): The chunk parameter.
+            analysis (dict[str, str]): The analysis parameter.
+            session_title (str): The session title parameter.
+            enrichment_func (Any): The enrichment func parameter.
+            persona_name (str): The persona name parameter.
 
         Returns:
-            ShadowRecord ready for ingestion, or None if answer is not valuable
+            ShadowRecord | None: An instance of ShadowRecord | None.
         """
         combined_text = chunk["combined_text"]
         topic = analysis.get("topic", "Discussion")
@@ -364,7 +413,14 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
             corrections.update(config.qa.corrections)
 
         def apply_corrections(name: str) -> str:
-            """Apply corrections to speaker name."""
+            """Apply corrections to speaker name.
+
+            Args:
+                name (str): The name of the entity.
+
+            Returns:
+                str: The resulting string value.
+            """
             for wrong, correct in corrections.items():
                 if wrong.casefold() in name.casefold():
                     name = name.replace(wrong, correct)
@@ -635,7 +691,14 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         return "\n".join(parts)
 
     def _is_speaker_name(self, text: str) -> bool:
-        """Check if text looks like a speaker name (e.g., 'Speaker A')."""
+        """Check if text looks like a speaker name (e.g., 'Speaker A').
+
+        Args:
+            text (str): The text parameter.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         # Pattern: FirstName LastName (2-3 words, capitalized)
         pattern = r"^[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2}$"
         return bool(re.match(pattern, text.strip()))
@@ -643,14 +706,11 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
     def split_by_speakers_llm(self, content: str) -> list[dict[str, str]]:
         """Split content by speaker changes using LLM.
 
-        LLM identifies speakers and their segments, handling variations in formatting
-        and normalizing speaker names (e.g., "Speaker A", "A", "Speaker A Name" -> "Speaker A").
+        Args:
+            content (str): The content parameter.
 
-        This is more robust than regex because it:
-        - Handles various formatting styles (names on separate lines, inline, etc.)
-        - Normalizes speaker name variations to canonical forms
-        - Works even when speaker names aren't explicitly marked
-        - Can infer speakers from context
+        Returns:
+            list[dict[str, str]]: A list of list[dict[str, str]].
         """
         try:
             # Process in chunks if content is very long (to avoid token limits)
@@ -682,7 +742,15 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
     def _split_by_speakers_llm_chunk(
         self, content: str, is_full: bool = True
     ) -> list[dict[str, str]]:
-        """Process a single chunk of content for speaker detection."""
+        """Process a single chunk of content for speaker detection.
+
+        Args:
+            content (str): The content parameter.
+            is_full (bool): The is full parameter.
+
+        Returns:
+            list[dict[str, str]]: A list of list[dict[str, str]].
+        """
         # Truncate to avoid token limits while preserving context
         truncated = content[:80000] if len(content) > 80000 else content
         if len(content) > 80000:
@@ -730,11 +798,13 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
     ) -> list[dict[str, Any]]:
         """Group consecutive speaker interactions into logical chunks.
 
-        Rules:
-        - Minimum chunk size: min_chars (default 400)
-        - Maximum chunk size: max_chars (default 1500)
-        - Never break mid-sentence
-        - Group consecutive speakers until a "significant thought" is formed
+        Args:
+            interactions (list[dict[str, str]]): The interactions parameter.
+            min_chars (int): The min chars parameter.
+            max_chars (int): The max chars parameter.
+
+        Returns:
+            list[dict[str, Any]]: A list of list[dict[str, Any]].
         """
         if not interactions:
             return []
@@ -812,7 +882,11 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
     def _combine_interactions(self, interactions: list[dict[str, str]]) -> str:
         """Combine interactions into clean transcript format.
 
-        Ensures no mid-sentence breaks by preserving sentence boundaries.
+        Args:
+            interactions (list[dict[str, str]]): The interactions parameter.
+
+        Returns:
+            str: The resulting string value.
         """
         parts = []
         for inter in interactions:
@@ -832,10 +906,11 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Batch LLM processing to identify topic, primary speaker, and category for each chunk.
 
         Args:
-            chunks: List of chunk dictionaries
-            taxonomy_categories: Optional list of taxonomy category names
+            chunks (list[dict[str, Any]]): The chunks parameter.
+            taxonomy_categories (list[str] | None): The taxonomy categories parameter.
 
-        Returns dict mapping chunk index to analysis results.
+        Returns:
+            dict[int, dict[str, str]]: A dictionary containing the results.
         """
         if not chunks:
             return {}
@@ -914,7 +989,14 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
             return self._fallback_analysis(chunks)
 
     def _fallback_analysis(self, chunks: list[dict[str, Any]]) -> dict[int, dict[str, str]]:
-        """Fallback analysis when LLM fails - extract topic from first sentence."""
+        """Fallback analysis when LLM fails - extract topic from first sentence.
+
+        Args:
+            chunks (list[dict[str, Any]]): The chunks parameter.
+
+        Returns:
+            dict[int, dict[str, str]]: A dictionary containing the results.
+        """
         analyses = {}
         for i, chunk in enumerate(chunks):
             combined_text = chunk["combined_text"]

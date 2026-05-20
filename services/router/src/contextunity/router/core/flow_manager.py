@@ -1,5 +1,4 @@
 """Flow orchestration: Connector -> Transformer(s) -> Provider.
-
 This module is intentionally small and deterministic:
 - no hidden imports
 - no global singletons
@@ -50,13 +49,15 @@ class FlowConfig(BaseModel):
 
 @dataclass(frozen=True)
 class FlowResult:
-    """Debug-friendly flow output."""
+    """Outcome of a flow execution — item count and per-item sink results."""
 
     processed: int
     results: list[Any]
 
 
 class FlowManager:
+    """Orchestrate a Connector → Transformer chain → Provider (sink) pipeline per ``FlowConfig``."""
+
     def __init__(
         self,
         *,
@@ -66,6 +67,7 @@ class FlowManager:
         config: RouterConfig | None = None,
         token_builder: TokenBuilder | None = None,
     ) -> None:
+        """Store the three component registries, resolve config, and prepare a default ``TokenBuilder``."""
         self._connectors = connector_registry
         self._transformers = transformer_registry
         self._providers = provider_registry
@@ -73,6 +75,7 @@ class FlowManager:
         self._token_builder = token_builder or TokenBuilder()
 
     async def run(self, flow: FlowConfig, *, token: ContextToken) -> FlowResult:
+        """Execute the connect → transform → sink pipeline for *flow* and return aggregated results."""
         connector = ComponentFactory.create_connector(flow.source, **(flow.source_params or {}))
         transformers: list[BaseTransformer] = []
         for key in flow.logic:

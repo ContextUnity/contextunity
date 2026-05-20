@@ -1,5 +1,4 @@
 """Connector tool wrappers.
-
 These wrappers allow agents to treat connectors as standard callable tools.
 """
 
@@ -20,6 +19,7 @@ class ConnectorTool:
     connector: BaseConnector
 
     async def run(self) -> list[ContextUnit]:
+        """Run the core execution loop."""
         out: list[ContextUnit] = []
         stream = self.connector.connect()
         # If connect() is an async generator, iterate directly.

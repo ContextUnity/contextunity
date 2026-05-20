@@ -1,5 +1,4 @@
 """RouterClient — async gRPC client for contextunity.router.
-
 Uses ContextUnit protocol for all gRPC communication.
 Provides execute_agent()/stream_agent()/execute_node() for calling
 Router-managed graphs and callbacks remotely.
@@ -39,10 +38,24 @@ class RouterClient(BaseServiceClient):
         host: str | None = None,
         token: "ContextToken | None" = None,
     ):
+        """Initialize the async RouterClient.
+
+        Args:
+            host: Optional explicit gRPC host address.
+            token: Authentication token for Router access.
+        """
         super().__init__(host=host, token=token)
 
     def _get_metadata(self, custom_metadata: dict[str, Any] | None = None) -> list[tuple[str, str]]:
         # Router custom metadata generation logic
+        """get metadata.
+
+        Args:
+            custom_metadata (dict[str, Any] | None): The custom metadata parameter.
+
+        Returns:
+            list[tuple[str, str]]: A list of list[tuple[str, str]].
+        """
         return get_metadata(self._token, custom_metadata)
 
     async def execute_node(
@@ -134,10 +147,20 @@ class RouterClient(BaseServiceClient):
         payload: dict[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
     ):
-        """Stream a LangGraph agent via Router.
+        """Stream a LangGraph agent via the Router.
+
+        Args:
+            graph_name: Name of the registered graph (e.g., "rlm_bulk_matcher").
+            payload: Graph input state (mapped to the "input" field).
+            metadata: Additional key-value metadata to merge into the input.
+                Tenant identity is implicitly derived from the ContextToken.
 
         Yields:
-            tuple: (event_type, event_data, metrics)
+            tuple: (event_type: str, event_data: dict, metrics: Any)
+                Where `event_type` is 'progress', 'result', 'done', or 'error'.
+
+        Raises:
+            PlatformServiceError: If the remote stream execution fails.
         """
         import time
 

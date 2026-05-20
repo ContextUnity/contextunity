@@ -1,3 +1,10 @@
+"""SDK bootstrap entry point — ``register_and_start()``.
+This module provides the single function that consumer projects call to
+connect to ContextRouter.  It loads the ``contextunity.project.yaml``
+manifest, compiles tool/prompt bindings, acquires a Shield session token
+(when Shield is enabled), and opens the BiDi ``ToolExecutorStream``.
+"""
+
 from __future__ import annotations
 
 import threading
@@ -11,6 +18,7 @@ from .loop import _bootstrap_loop
 from .manifest import _auto_resolve_prompt_refs, _load_manifest, _resolve_prompt_refs, _sign_prompt_integrity
 
 if TYPE_CHECKING:
+    from contextunity.core.manifest import ContextUnityProject
     from contextunity.core.sdk.config import ProjectBootstrapConfig
     from contextunity.core.signing import AuthBackend
 
@@ -30,7 +38,22 @@ def register_and_start(
 ) -> threading.Thread | None:
     """Register project manifest with Router and start BiDi stream executor.
 
-    This is the single entry point for ContextUnity project bootstrap.
+    Args:
+        config: Explicit ProjectBootstrapConfig. If None, loaded from env.
+        prompt_map: Mappings of prompt names to their resolved text values.
+        tool_handler: Custom tool handler callable. If None, builds from ToolRegistry.
+        background: If True, executes the event loop in a background thread.
+        graceful_fallback: If True, catches bootstrap errors and returns None.
+        manifest_path: Custom path to the manifest file.
+        router_url: Router gRPC URL override.
+        project_id: Project identifier override.
+
+    Returns:
+        threading.Thread | None: The background thread if started in background,
+            otherwise None.
+
+    Raises:
+        ConfigurationError: If bootstrap fails and graceful_fallback is False.
     """
     try:
         return _register_and_start_impl(
@@ -59,7 +82,24 @@ def _register_and_start_impl(
     router_url: str = "",
     project_id: str = "",
 ) -> threading.Thread | None:
-    """Internal registry logic."""
+    """Internal registry logic.
+
+    Args:
+        config: Explicit ProjectBootstrapConfig. If None, loaded from env.
+        prompt_map: Mappings of prompt names to their resolved text values.
+        tool_handler: Custom tool handler callable. If None, builds from ToolRegistry.
+        background: If True, executes the event loop in a background thread.
+        manifest_path: Custom path to the manifest file.
+        router_url: Router gRPC URL override.
+        project_id: Project identifier override.
+
+    Returns:
+        threading.Thread | None: The background thread if started in background,
+            otherwise None.
+
+    Raises:
+        ConfigurationError: If configuration parameters are invalid.
+    """
     # Auto-wire ToolRegistry if no explicit handler given
     if tool_handler is None:
         from contextunity.core.sdk.tools import ToolRegistry
@@ -216,8 +256,15 @@ def _register_and_start_impl(
         return None
 
 
-def _resolve_toolkits(manifest) -> None:
-    """Read toolkits from manifest and instantiate them, registering bound methods as tools."""
+def _resolve_toolkits(manifest: ContextUnityProject) -> None:
+    """Read toolkits from manifest and instantiate them, registering bound methods as tools.
+
+    Args:
+        manifest: The loaded ContextUnityProject manifest.
+
+    Raises:
+        ToolkitResolutionError: If a toolkit name in the manifest is unregistered or duplicate.
+    """
     if not manifest.router:
         return
 

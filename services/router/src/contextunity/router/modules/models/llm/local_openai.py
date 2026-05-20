@@ -1,5 +1,4 @@
 """Local OpenAI-compatible LLM provider (vLLM/Ollama/etc).
-
 This uses `openai` AsyncOpenAI with a custom base_url to connect
 to locally-running OpenAI-compatible servers.
 """
@@ -43,6 +42,7 @@ class _BaseLocalOpenAI(BaseModel):
         api_key: object | None = None,
         **kwargs: object,
     ) -> None:
+        """Create an ``AsyncOpenAI`` client pointing at the given local *base_url*."""
         try:
             from openai import AsyncOpenAI
         except ImportError as e:
@@ -71,10 +71,11 @@ class _BaseLocalOpenAI(BaseModel):
 
     @property
     def capabilities(self) -> ModelCapabilities:
+        """Declare modality support for the local OpenAI-compatible backend."""
         return self._capabilities
 
     async def _generate(self, request: ModelRequest) -> ModelResponse:
-
+        """Call the local vLLM/Ollama endpoint and return a complete response."""
         messages = build_native_openai_messages(request)
         pc = LocalProviderConfig(**request.provider_config)
         response = await self._client.chat.completions.create(
@@ -100,10 +101,11 @@ class _BaseLocalOpenAI(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-
+        """Stream token deltas from the local vLLM/Ollama endpoint."""
         messages = build_native_openai_messages(request)
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            """Yield ``TextDelta`` / ``UsageEvent`` from the local vLLM/Ollama endpoint stream."""
             full = ""
             _pc = LocalProviderConfig(**request.provider_config)
             stream = await self._client.chat.completions.create(
@@ -132,6 +134,7 @@ class LocalOllamaLLM(_BaseLocalOpenAI):
     def __init__(
         self, config: RouterConfig, *, model_name: str | None = None, **kwargs: object
     ) -> None:
+        """Delegate to base with the Ollama default URL (``localhost:11434``)."""
         super().__init__(
             config,
             provider="local",
@@ -148,6 +151,7 @@ class LocalVllmLLM(_BaseLocalOpenAI):
     def __init__(
         self, config: RouterConfig, *, model_name: str | None = None, **kwargs: object
     ) -> None:
+        """Delegate to base with the vLLM default URL (``localhost:8000``)."""
         super().__init__(
             config,
             provider="local-vllm",

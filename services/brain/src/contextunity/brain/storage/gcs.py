@@ -10,11 +10,29 @@ from contextunity.brain.core.interfaces import BaseProvider, IWrite
 
 
 class GCSProvider(BaseProvider, IWrite):
+    """Represent and manage G C S Provider logic within the system."""
+
     async def write(self, data: ContextUnit, *, token: ContextToken) -> None:
+        """Write.
+
+        Args:
+            data (ContextUnit): The raw data dictionary or object.
+
+        Raises:
+            NotImplementedError: If a validation error occurs.
+        """
         _ = data, token
         raise NotImplementedError("GCSProvider.write is not implemented yet")
 
     async def sink(self, envelope: ContextUnit, *, token: ContextToken) -> Any:
+        """Sink.
+
+        Args:
+            envelope (ContextUnit): The envelope parameter.
+
+        Returns:
+            Any: The result of the operation.
+        """
         await self.write(envelope, token=token)
         return None
 

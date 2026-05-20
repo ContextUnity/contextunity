@@ -1,5 +1,4 @@
 """Agent Node Executor for compiled graphs.
-
 Runs an LLM with an explicit allowlist of LangChain tools. Tool execution
 uses the normal SecureTool path, so ContextToken permissions and tenant
 binding remain enforced by the existing tool security layer.
@@ -28,6 +27,19 @@ DEFAULT_AGENT_GOAL = (
 
 
 def _message_from_item(item: object) -> BaseMessage:
+    """Coerce an arbitrary item into a LangChain BaseMessage.
+
+    Handles three input shapes:
+    - Already a ``BaseMessage`` → returned as-is.
+    - A ``dict`` with ``role`` / ``content`` keys → ``SystemMessage`` or ``HumanMessage``.
+    - Anything else → stringified into a ``HumanMessage``.
+
+    Args:
+        item: Raw message object from graph state.
+
+    Returns:
+        A LangChain BaseMessage suitable for LLM invocation.
+    """
     if isinstance(item, BaseMessage):
         return item
     if isinstance(item, dict):
@@ -40,6 +52,20 @@ def _message_from_item(item: object) -> BaseMessage:
 
 
 def _messages_from_state(state: GraphState, input_key: str) -> list[BaseMessage]:
+    """Extract and coerce messages from a state field into BaseMessage list.
+
+    Reads ``state[input_key]`` and normalizes it:
+    - ``list`` → each item coerced via ``_message_from_item``.
+    - Non-empty scalar → wrapped in a single-element list.
+    - Missing / empty → a single empty ``HumanMessage`` (keeps LLM happy).
+
+    Args:
+        state: Current graph execution state.
+        input_key: State field name containing raw messages.
+
+    Returns:
+        Ordered list of LangChain messages ready for LLM invocation.
+    """
     raw_messages = state.get(input_key, [])
     if isinstance(raw_messages, list):
         return [_message_from_item(item) for item in raw_messages]
@@ -51,6 +77,21 @@ def _messages_from_state(state: GraphState, input_key: str) -> list[BaseMessage]
 def _resolve_allowed_tool_names(
     node_spec: CompilerNodeSpec, graph_config: ProjectManifest
 ) -> list[str]:
+    """Build the deduplicated allowlist of tool names for an agent node.
+
+    Resolution order:
+    1. Each ``tools`` ref is parsed via ``parse_tool_ref``; federated refs
+       are resolved through the manifest ``federated_tool_map``.
+    2. If ``toolkits`` is declared, all federated tool map values are added.
+
+    Args:
+        node_spec: Compiled node specification containing ``tools`` and
+            ``toolkits`` declarations.
+        graph_config: Project manifest with ``federated_tool_map``.
+
+    Returns:
+        Ordered list of unique tool names the agent is permitted to call.
+    """
     resolved_federated = graph_config.get("federated_tool_map", {})
     if not isinstance(resolved_federated, dict):
         resolved_federated = {}
@@ -78,11 +119,20 @@ def _resolve_goal_prompt(
     node_config: Mapping[str, object],
     manifest_config: ProjectManifest,
 ) -> str:
-    """Resolve goal instructions for agent mode.
+    """Resolve goal instructions for agent mode using a cascade.
 
-    Minimal contract: a goal is a system prompt injected into every agent.
-    Resolution order: node.goal > node.config.goal > graph.goal > graph.config.goal
-    > default.
+    Priority (first non-empty wins):
+    ``node_spec["goal"]`` → ``node_config["goal"]`` →
+    ``manifest_config["goal"]`` → ``manifest_config["config"]["goal"]`` →
+    ``DEFAULT_AGENT_GOAL``.
+
+    Args:
+        node_spec: Compiled node specification.
+        node_config: Validated per-node configuration dict.
+        manifest_config: Full project manifest.
+
+    Returns:
+        Non-empty goal prompt string.
     """
     inner_config = manifest_config.get("config", manifest_config)
     if not isinstance(inner_config, dict):
@@ -101,7 +151,26 @@ def _resolve_goal_prompt(
 
 
 def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest) -> NodeFunc:
-    """Create an LLM agent node with explicit tool-calling support."""
+    """Create a LangGraph node that runs an LLM with explicit tool-calling.
+
+    The returned closure executes a multi-turn tool-calling loop:
+    1. Resolve the tool allowlist and bind tools to the LLM.
+    2. Inject goal + system prompt + optional ``prompt_ref`` extension.
+    3. Invoke the LLM and dispatch each ``tool_call`` via SecureTool.
+    4. Feed ``ToolMessage`` results back until no more calls or
+       ``max_tool_calls`` is reached.
+
+    Args:
+        node_spec: Compiled node specification (model, tools, goal, config).
+        manifest_config: Full project manifest for prompt / tool resolution.
+
+    Returns:
+        Async ``NodeFunc`` closure suitable for LangGraph node registration.
+
+    Raises:
+        ConfigurationError: If the node has no resolved tools.
+        LLMExecutionError: If the LLM cannot be instantiated or invoked.
+    """
     node_name = node_spec.get("name", "unnamed_agent")
     model_name = node_spec.get("model", "")
     prompt_ref = node_spec.get("prompt_ref")
@@ -123,6 +192,20 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
         )
 
     async def agent_executor(state: GraphState, config: RunnableConfig) -> StateUpdate:
+        """Run the multi-turn tool-calling loop for this agent node.
+
+        Args:
+            state: Graph execution state with ``__token__`` and messages.
+            config: LangGraph runnable config carrying callback handlers.
+
+        Returns:
+            State update with ``output_key`` content and accumulated messages.
+
+        Raises:
+            ConfigurationError: If referenced tools are unavailable.
+            LLMExecutionError: If the LLM cannot be created or is not a
+                ``BaseChatModel``.
+        """
         from contextunity.router.modules.models import model_registry
         from contextunity.router.modules.tools import discover_all_tools
 

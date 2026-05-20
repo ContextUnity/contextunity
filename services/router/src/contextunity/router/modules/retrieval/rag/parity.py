@@ -19,6 +19,8 @@ logger = get_contextunit_logger(__name__)
 
 @dataclass(frozen=True)
 class ParityConfig:
+    """Settings controlling the dual-read shadow harness (sample rate, timeout, backend)."""
+
     enabled: bool
     shadow_backend: str | None
     sample_rate: float
@@ -28,6 +30,8 @@ class ParityConfig:
 
 @dataclass(frozen=True)
 class ParityMetrics:
+    """Overlap and latency comparison between primary and shadow retrieval runs."""
+
     overlap_at_k: float
     primary_count: int
     shadow_count: int
@@ -36,7 +40,7 @@ class ParityMetrics:
 
 
 def _doc_key(doc: RetrievedDoc) -> str:
-    # Prefer stable URL, otherwise hash content+title to avoid logging raw text.
+    """Return a stable identity key for a doc — URL if available, else content hash."""
     raw = (doc.url or "").strip()
     if raw:
         return raw
@@ -45,6 +49,7 @@ def _doc_key(doc: RetrievedDoc) -> str:
 
 
 def _overlap(primary: list[RetrievedDoc], shadow: list[RetrievedDoc], k: int) -> float:
+    """Compute Jaccard-like set overlap at top-k between two result lists."""
     if k <= 0:
         return 0.0
     p = {_doc_key(d) for d in primary[:k]}
@@ -58,10 +63,12 @@ class DualReadHarness:
     """Runs a shadow retrieval in parallel and logs parity metrics."""
 
     def __init__(self, cfg: ParityConfig) -> None:
+        """Bind parity config and create a shadow retrieval pipeline."""
         self._cfg = cfg
         self._base = BaseRetrievalPipeline()
 
     def should_run(self) -> bool:
+        """Return ``True`` if dual-read is enabled and this request is sampled."""
         if not self._cfg.enabled:
             return False
         if not self._cfg.shadow_backend:
@@ -74,6 +81,7 @@ class DualReadHarness:
         query: str,
         limit: int,
     ) -> tuple[list[RetrievedDoc], float]:
+        """Execute retrieval on the shadow backend and return (docs, elapsed_ms)."""
         t0 = time.perf_counter()
         res = await self._base.execute(
             query,
@@ -103,12 +111,14 @@ class DualReadHarness:
         primary_ms: float,
         limit: int,
     ) -> None:
+        """Run shadow retrieval, compute overlap metrics, and log results."""
         if not self.should_run():
             return
 
         timeout_s = max(0.05, self._cfg.timeout_ms / 1000.0)
 
         async def _run() -> tuple[list[RetrievedDoc], float]:
+            """Wrap shadow retrieval with a timeout."""
             return await asyncio.wait_for(
                 self._shadow_retrieve(query=query, limit=limit),
                 timeout=timeout_s,

@@ -33,6 +33,7 @@ Use this skill whenever you start building a new feature or altering a logical f
      ```
 
 6. **Step 5: Document and Sync**:
+   - Ensure all public functions, classes, and methods have Google-style docstrings conforming to the [docstring-standardization](file:///home/oleksii/ContextUnity/contextunity/.agents/skills/docstring-standardization/SKILL.md) skill.
    - Update `step` and `changes` in `.agents/agent-run.md`.
    - Regenerate the repository map:
      ```bash

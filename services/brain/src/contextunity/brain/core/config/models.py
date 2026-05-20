@@ -21,7 +21,11 @@ class ModelSelector(BaseModel):
 
 
 def _selector_factory(model: str):
-    """`default_factory` must be a zero-arg callable; `partial` is perfect for this."""
+    """`default_factory` must be a zero-arg callable; `partial` is perfect for this.
+
+    Args:
+        model (str): The model parameter.
+    """
     return partial(ModelSelector, model=model)
 
 
@@ -49,12 +53,25 @@ class IngestionModelsConfig(_ModelsGroup):
     @field_validator("json_model")
     @classmethod
     def _require_json_model(cls, v: ModelSelector) -> ModelSelector:
+        """require json model.
+
+        Args:
+            v (ModelSelector): The v parameter.
+
+        Returns:
+            ModelSelector: An instance of ModelSelector.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if not isinstance(v, ModelSelector) or not v.model.strip():
             raise ValueError("models.ingestion.json_model.model must be set")
         return v
 
 
 class ModelsConfig(BaseModel):
+    """Configuration settings for ModelsConfig."""
+
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
     default_embeddings: str = "hf/sentence-transformers"

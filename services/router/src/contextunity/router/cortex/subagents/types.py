@@ -1,4 +1,4 @@
-"""Type definitions for sub-agents."""
+"""Type definitions for sub-agents -- state schemas, result containers, and orchestration contracts."""
 
 from __future__ import annotations
 
@@ -7,14 +7,24 @@ from typing import TypedDict
 
 
 class SpawnTask(TypedDict, total=False):
-    """Task descriptor passed to sub-agent spawning."""
+    """Task descriptor passed to the sub-agent spawner.
+
+    Describes the work unit and optional context payload that a child agent
+    should execute.
+    """
 
     description: str
     context: str | dict[str, object]
 
 
 class KnowledgeChunk(TypedDict):
-    """Knowledge extracted from Brain."""
+    """A single chunk of knowledge retrieved from Brain semantic or procedural memory.
+
+    Attributes:
+        content: The text content of the knowledge fragment.
+        metadata: Source metadata (collection, document ID, ingestion timestamp, etc.).
+        score: Similarity score from the vector search, higher is more relevant.
+    """
 
     content: str
     metadata: dict[str, object]
@@ -22,7 +32,15 @@ class KnowledgeChunk(TypedDict):
 
 
 class SubAgentConfig(TypedDict, total=False):
-    """Agent configuration dictionary."""
+    """Configuration dictionary controlling sub-agent behavior.
+
+    Attributes:
+        system_prompt: The generated or overridden system prompt (manifest).
+        max_iterations: Maximum iterations the sub-agent may execute before termination.
+        allowed_tools: Explicit allowlist of tool names the sub-agent may invoke.
+        denied_tools: Denylist of tool names the sub-agent must not invoke.
+        strategy: Orchestration strategy hint (parallel, sequential, map_reduce).
+    """
 
     system_prompt: str
     max_iterations: int
@@ -32,7 +50,13 @@ class SubAgentConfig(TypedDict, total=False):
 
 
 class SubAgentResult(TypedDict, total=False):
-    """Result from a single sub-agent execution."""
+    """Result container from a single sub-agent execution.
+
+    Attributes:
+        subagent_id: Unique identifier of the sub-agent instance.
+        status: Terminal status ("completed", "failed", "timeout").
+        result: The output payload produced by the sub-agent.
+    """
 
     subagent_id: str
     status: str
@@ -40,7 +64,14 @@ class SubAgentResult(TypedDict, total=False):
 
 
 class OrchestrationResult(TypedDict, total=False):
-    """Aggregated results from multiple sub-agents."""
+    """Aggregated results from an orchestrated batch of sub-agent executions.
+
+    Attributes:
+        total: Total number of sub-agents that were spawned.
+        results: All sub-agent results regardless of status.
+        successful: Sub-agents that completed successfully.
+        failed: Sub-agents that terminated with an error.
+    """
 
     total: int
     results: list[SubAgentResult]
@@ -49,7 +80,11 @@ class OrchestrationResult(TypedDict, total=False):
 
 
 class IsolationContext:
-    """Isolation context for sub-agents."""
+    """Multi-tenant isolation context propagated to child sub-agents.
+
+    Carries tenant, session, and trace identifiers to ensure sub-agent
+    operations remain scoped to the correct security and observability boundaries.
+    """
 
     def __init__(
         self,
@@ -59,6 +94,15 @@ class IsolationContext:
         parent_agent_id: str = "",
         subagent_id: str = "",
     ):
+        """Initialize a new IsolationContext.
+
+        Args:
+            tenant_id: Tenant identifier for data isolation.
+            session_id: Session identifier for conversation continuity.
+            trace_id: Distributed trace identifier. Auto-generated if not provided.
+            parent_agent_id: Identifier of the parent agent that spawned this sub-agent.
+            subagent_id: Unique identifier assigned to the child sub-agent.
+        """
         self.tenant_id = tenant_id
         self.session_id = session_id
         self.trace_id = trace_id or self._generate_trace_id()
@@ -67,11 +111,19 @@ class IsolationContext:
 
     @staticmethod
     def _generate_trace_id() -> str:
-        """Generate a unique trace ID."""
+        """Generate a unique trace ID as a 32-character hex string.
+
+        Returns:
+            A UUID4-based hex string suitable for distributed tracing.
+        """
         return uuid.uuid4().hex
 
     def to_dict(self) -> dict[str, str | None]:
-        """Convert to dictionary."""
+        """Serialize the isolation context to a plain dictionary.
+
+        Returns:
+            A dictionary with all context fields, suitable for JSON serialization.
+        """
         return {
             "tenant_id": self.tenant_id,
             "session_id": self.session_id,
@@ -82,7 +134,14 @@ class IsolationContext:
 
     @classmethod
     def from_dict(cls, data: dict[str, str | None]) -> IsolationContext:
-        """Create from dictionary."""
+        """Reconstruct an IsolationContext from a serialized dictionary.
+
+        Args:
+            data: A dictionary previously produced by ``to_dict()``.
+
+        Returns:
+            A new IsolationContext instance populated from the dictionary values.
+        """
         return cls(
             tenant_id=data.get("tenant_id"),
             session_id=data.get("session_id"),

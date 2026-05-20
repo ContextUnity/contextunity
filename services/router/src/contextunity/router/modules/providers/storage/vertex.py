@@ -1,9 +1,7 @@
 """Vertex provider (storage).
-
 Infrastructure boundary for Vertex AI:
 - IRead: retrieval/search (Vertex AI Search)
 - IWrite: ingestion sink (future)
-
 Uses ContextUnit protocol for data transport.
 """
 
@@ -19,6 +17,8 @@ logger = get_contextunit_logger(__name__)
 
 
 class VertexProvider(BaseProvider, IRead, IWrite):
+    """Vertex AI Search retrieval provider — queries Discovery Engine datastores."""
+
     async def read(
         self,
         query: str,
@@ -26,6 +26,7 @@ class VertexProvider(BaseProvider, IRead, IWrite):
         limit: int = 5,
         filters: dict[str, Any] | None = None,
     ) -> list[ContextUnit]:
+        """Read."""
         from contextunity.router.core import get_core_config
         from contextunity.router.modules.retrieval.rag.settings import get_effective_data_store_id
 
@@ -72,10 +73,12 @@ class VertexProvider(BaseProvider, IRead, IWrite):
         return out
 
     async def write(self, data: ContextUnit) -> None:
+        """Not yet implemented — reserved for future ingestion sink."""
         _ = data
         raise NotImplementedError("VertexProvider.write is not implemented yet")
 
     async def sink(self, unit: ContextUnit) -> None:
+        """Sink."""
         # Default sink behavior delegates to write().
         await self.write(unit)
         return None

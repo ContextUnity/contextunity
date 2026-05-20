@@ -22,6 +22,11 @@ def register_plugin(source_type: str):
     """
 
     def decorator(cls: Type[IngestionPlugin]) -> Type[IngestionPlugin]:
+        """Decorator.
+
+        Returns:
+            Type[IngestionPlugin]: An instance of Type[IngestionPlugin].
+        """
         _PLUGINS[source_type] = cls
         return cls
 
@@ -32,13 +37,13 @@ def get_plugin_class(source_type: str) -> Type[IngestionPlugin]:
     """Retrieve a plugin class by source type.
 
     Args:
-        source_type: The source type string
+        source_type (str): The source type parameter.
 
     Returns:
-        The plugin class
+        Type[IngestionPlugin]: An instance of Type[IngestionPlugin].
 
     Raises:
-        ValueError: If no plugin is registered for the given source type
+        ValueError: If parameter values are invalid.
     """
     if source_type not in _PLUGINS:
         raise ValueError(f"No plugin registered for: {source_type}")

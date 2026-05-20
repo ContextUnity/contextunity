@@ -12,6 +12,7 @@ Use this skill to run the validation toolchain and verify code quality against t
 1. **Self-Review**:
    - Check all added or modified signatures to verify they do not use `Any`.
    - Verify Pydantic models follow the configurations specified in [code-quality.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/code-quality.md).
+   - Ensure all new or modified functions, methods, and classes have docstrings following the [docstring-standardization](file:///home/oleksii/ContextUnity/contextunity/.agents/skills/docstring-standardization/SKILL.md) skill.
 
 2. **Execute Linting**:
    - Run the fast linter to verify formatting and syntax:

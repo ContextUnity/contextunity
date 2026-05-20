@@ -1,15 +1,11 @@
 """contextunity.router middleware — Shield integration for the Router dispatcher.
-
 Provides a middleware layer that checks all incoming requests through
 Shield (prompt injection, jailbreak, PII detection) before processing.
-
 Integration:
     The middleware hooks into the Router's dispatcher graph as a
     pre-LLM guard layer. Controlled by CU_SHIELD_ENABLED config.
-
 Usage:
     from contextunity.shield.middleware import ShieldMiddleware
-
     middleware = ShieldMiddleware()
     result = await middleware.pre_llm_guard(user_input, context=rag_chunks)
     if result.blocked:
@@ -62,6 +58,11 @@ class MiddlewareResult:
 
     @property
     def blocked(self) -> bool:
+        """Blocked.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         return not self.allowed
 
 
@@ -84,6 +85,12 @@ class ShieldMiddleware:
         config: MiddlewareConfig | None = None,
         shield: Shield | None = None,
     ) -> None:
+        """Initialize a new instance of ShieldMiddleware.
+
+        Args:
+            config (MiddlewareConfig | None): The configuration settings dict or object.
+            shield (Shield | None): The shield parameter.
+        """
         self._config = config or MiddlewareConfig()
         self._shield = shield or Shield()
         self._pii_validator = None

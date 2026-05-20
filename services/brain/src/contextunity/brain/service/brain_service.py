@@ -1,5 +1,4 @@
 """BrainService - unified gRPC service using ContextUnit protocol.
-
 Composed of modular handler mixins for different domains.
 """
 
@@ -43,6 +42,16 @@ class BrainService(
     """
 
     def __init__(self, storage=None, duckdb=None, embedder=None):
+        """Initialize a new instance of BrainService.
+
+        Args:
+            storage (Any): The storage parameter.
+            duckdb (Any): The duckdb parameter.
+            embedder (Any): The embedder parameter.
+
+        Raises:
+            RuntimeError: If a validation error occurs.
+        """
         if storage is not None:
             self.storage = storage
             self.duckdb = duckdb

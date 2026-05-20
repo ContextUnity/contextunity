@@ -23,7 +23,7 @@ ConditionResult = str | list[Send]
 
 
 def _merge_results(a: NodeResultMap, b: NodeResultMap) -> NodeResultMap:
-    """Shallow merge reducer for intermediate results."""
+    """LangGraph state annotation reducer that shallow-merges node result dictionaries."""
     return {**a, **b}
 
 
@@ -37,7 +37,19 @@ def create_condition(
     condition_key: str,
     cond_map: dict[str, str] | None = None,
 ) -> Callable[[GraphState], ConditionResult]:
-    """Create a LangGraph condition resolver for final_output keys."""
+    """Build a LangGraph conditional edge resolver that reads ``final_output[condition_key]``.
+
+    Supports two routing modes:
+
+    1. **Fan-out** — when the resolved value is ``"selected_sources_fanout"``,
+       emit a ``Send()`` per selected data source, routing each to the node
+       matching its source type (vector/sql/web) in *cond_map*.
+    2. **Scalar** — match the resolved value against *cond_map* keys.  Booleans
+       are lowercased (``"true"``/``"false"``).
+
+    Fallback cascade when the resolved value is missing or not in *cond_map*:
+    ``"default"`` → ``"success"`` → last key in *cond_map*.
+    """
 
     def _condition_func(state: GraphState) -> ConditionResult:
         final = state.get("final_output")

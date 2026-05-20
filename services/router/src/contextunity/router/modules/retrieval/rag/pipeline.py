@@ -1,5 +1,4 @@
 """Retrieval pipeline (pure orchestration).
-
 - coordinates registered retrieval sources (providers + connectors)
 - reranks, deduplicates, builds citations, attaches graph facts
 """
@@ -48,6 +47,7 @@ class RetrievalPipeline(RetrievalMixin):
     """Orchestrates retrieval from multiple sources and builds citations."""
 
     def __init__(self) -> None:
+        """Load core config and create the base provider retrieval pipeline."""
         self.core_cfg = get_core_config()
         self._base = BaseRetrievalPipeline()
 

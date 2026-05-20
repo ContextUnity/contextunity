@@ -1,4 +1,4 @@
-"""RAG generation prompt templates."""
+"""RAG generation prompt templates -- system/user prompts for context-grounded answer generation."""
 
 from __future__ import annotations
 

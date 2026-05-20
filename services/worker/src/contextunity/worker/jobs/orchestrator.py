@@ -1,9 +1,7 @@
 """Durable orchestration workflows for contextunity.worker.
-
 The orchestrator runs two execution patterns:
 - registered federated tools and Toolkit methods inside the Worker process;
 - Router graphs through the Router gRPC client.
-
 Projects can schedule these workflows through manifest-driven configuration or
 invoke them explicitly through the Worker service.
 """
@@ -25,7 +23,16 @@ with workflow.unsafe.imports_passed_through():
 
 @activity.defn(name="contextunity.worker.execute_federated_tool")
 async def execute_federated_tool(tool_name: str, args: Dict[str, Any], tenant_id: str) -> Dict[str, Any]:
-    """Execute a registered tool inside the Worker runtime for one tenant."""
+    """Execute a registered tool inside the Worker runtime for one tenant.
+
+    Args:
+        tool_name (str): The tool name parameter.
+        args (Dict[str, Any]): Positional arguments.
+        tenant_id (str): The tenant id parameter.
+
+    Returns:
+        Dict[str, Any]: A dictionary containing the results.
+    """
     activity_logger = logging.getLogger("temporal.activity")
     activity_logger.info("Executing federated tool '%s' for tenant '%s'", tool_name, tenant_id)
 
@@ -48,7 +55,16 @@ async def execute_federated_tool(tool_name: str, args: Dict[str, Any], tenant_id
 
 @activity.defn(name="contextunity.worker.execute_router_graph")
 async def execute_router_graph(graph_name: str, payload: Dict[str, Any], tenant_id: str) -> Dict[str, Any]:
-    """Execute a compiled Router graph for one tenant."""
+    """Execute a compiled Router graph for one tenant.
+
+    Args:
+        graph_name (str): The graph name parameter.
+        payload (Dict[str, Any]): The payload dictionary to process.
+        tenant_id (str): The tenant id parameter.
+
+    Returns:
+        Dict[str, Any]: A dictionary containing the results.
+    """
     activity_logger = logging.getLogger("temporal.activity")
     activity_logger.info(f"Executing router graph '{graph_name}' for tenant '{tenant_id}'")
 
@@ -68,6 +84,16 @@ class ExecuteToolWorkflow:
 
     @workflow.run
     async def run(self, tool_name: str, tenant_id: str, args: Dict[str, Any] | None = None) -> Dict[str, Any]:
+        """Execute the tool execution workflow loop.
+
+        Args:
+            tool_name (str): The tool name parameter.
+            tenant_id (str): The tenant id parameter.
+            args (Dict[str, Any] | None): Positional arguments.
+
+        Returns:
+            Dict[str, Any]: A dictionary containing the results.
+        """
         workflow.logger.info(f"Started ExecuteToolWorkflow for tool: {tool_name} (tenant: {tenant_id})")
 
         args = args or {}
@@ -86,6 +112,16 @@ class ExecuteGraphWorkflow:
 
     @workflow.run
     async def run(self, graph_name: str, tenant_id: str, payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
+        """Execute the graph execution workflow loop.
+
+        Args:
+            graph_name (str): The graph name parameter.
+            tenant_id (str): The tenant id parameter.
+            payload (Dict[str, Any] | None): The payload dictionary to process.
+
+        Returns:
+            Dict[str, Any]: A dictionary containing the results.
+        """
         workflow.logger.info(f"Started ExecuteGraphWorkflow for graph: {graph_name} (tenant: {tenant_id})")
 
         payload = payload or {}
@@ -99,7 +135,11 @@ class ExecuteGraphWorkflow:
 
 
 def register_all(registry: WorkerRegistry) -> None:
-    """Register module items into the Worker container."""
+    """Register module items into the Worker container.
+
+    Args:
+        registry (WorkerRegistry): The registry parameter.
+    """
     registry.register(
         name="orchestrator",
         queue="platform-queue",

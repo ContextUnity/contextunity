@@ -6,6 +6,8 @@ from typing import Any, NotRequired, TypedDict
 
 
 class TraceRow(TypedDict):
+    """Represent and manage Trace Row logic within the system."""
+
     error: NotRequired[str]
     id: str
     tenant_id: str
@@ -24,6 +26,8 @@ class TraceRow(TypedDict):
 
 
 class TraceStats(TypedDict):
+    """Represent and manage Trace Stats logic within the system."""
+
     error: NotRequired[str]
     total_traces: int
     agents: dict[str, int]
@@ -32,6 +36,8 @@ class TraceStats(TypedDict):
 
 
 class EpisodeRow(TypedDict):
+    """Represent and manage Episode Row logic within the system."""
+
     error: NotRequired[str]
     id: str
     tenant_id: str
@@ -45,6 +51,8 @@ class EpisodeRow(TypedDict):
 
 
 class EpisodeStats(TypedDict):
+    """Represent and manage Episode Stats logic within the system."""
+
     error: NotRequired[str]
     total_episodes: int
     oldest: str | None
@@ -52,6 +60,8 @@ class EpisodeStats(TypedDict):
 
 
 class KnowledgeNode(TypedDict):
+    """Represent and manage Knowledge Node logic within the system."""
+
     error: NotRequired[str]
     id: str
     tenant_id: str
@@ -62,12 +72,16 @@ class KnowledgeNode(TypedDict):
 
 
 class KnowledgeStats(TypedDict):
+    """Represent and manage Knowledge Stats logic within the system."""
+
     error: NotRequired[str]
     total_nodes: int
     tenants: dict[str, int]
 
 
 class AgentRow(TypedDict):
+    """Represent and manage Agent Row logic within the system."""
+
     error: NotRequired[str]
     agent_id: str
     name: str
@@ -85,6 +99,8 @@ class AgentRow(TypedDict):
 
 
 class DbAnalyticsDict(TypedDict):
+    """Represent and manage Db Analytics Dict logic within the system."""
+
     error: NotRequired[str]
     traces: TraceStats
     episodes: EpisodeStats

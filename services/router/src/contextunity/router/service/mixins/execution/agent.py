@@ -1,4 +1,4 @@
-"""ExecuteAgent and StreamAgent mixin."""
+"""ExecuteAgent and StreamAgent mixin -- handles unary and streaming agent invocation RPCs."""
 
 from __future__ import annotations
 
@@ -45,15 +45,21 @@ logger = get_contextunit_logger(__name__)
 
 
 class AgentExecutionMixin:
+    """Mixin providing ``ExecuteAgent`` and ``StreamAgent`` gRPC handlers."""
+
     _project_graphs: ProjectGraphMap
     _project_configs: TenantConfigMap
 
     @grpc_error_handler
     async def ExecuteAgent(self, request, context):
-        """Execute a specific named agent/graph.
+        """Execute a specific named agent/graph (unary RPC).
 
-        Request payload: ExecuteAgentPayload (agent_id, input, config).
-        Tenant/user identity comes exclusively from ContextToken.
+        Validates access, runs Shield input check, invokes the graph,
+        and returns the serialized result with trace metadata.
+
+        Raises:
+            ConfigurationError: If the payload or graph config is invalid.
+            SecurityError: If the token or Shield check fails.
         """
         unit = parse_unit(request)
 
@@ -198,6 +204,7 @@ class AgentExecutionMixin:
             result = sanitize_for_struct(result)
 
         def _to_dict(obj: object) -> dict[str, object]:
+            """Coerce an object into a ``dict[str, object]`` for protobuf."""
             return {str(k): v for k, v in obj.items()} if isinstance(obj, dict) else {"output": obj}
 
         final_payload = _to_dict(result)
@@ -210,32 +217,14 @@ class AgentExecutionMixin:
 
     @grpc_stream_error_handler
     async def StreamAgent(self, request, context):
-        """Stream agent/graph execution with real-time progress events.
+        """Stream agent/graph execution with per-node progress events.
 
-        Yields ContextUnit events:
-          - event_type="progress": {node, step} for each completed node
-          - event_type="result":   full graph state (same as ExecuteAgent response)
+        Yields ``progress`` and ``brain_event`` responses for each
+        graph node, then a final ``result`` event with the full state.
 
-        Token usage on the final ``result`` event
-        ----------------------------------------
-        Project UIs read ``_token_usage`` from this payload. It is computed the
-        same way as Brain trace logging: ``merge_token_usage(auto_tracer, result)``.
-
-        **Two inputs (one published dict):**
-
-        1. **Graph state** — nodes merge cumulative usage into ``_token_usage``
-           (e.g. ``acc_tokens`` in SQL / visualizer). ``astream_events`` copies the
-           latest node output into ``final_state`` on each ``on_chain_end``.
-
-        2. **LangChain callbacks** — ``BrainAutoTracer`` on ``run_config["callbacks"]``;
-           ``model_telemetry`` ends with ``on_llm_end`` so spans carry tokens/cost.
-           ``merge_token_usage`` takes the per-field max of (1) and tracer totals.
-
-        **Historical bug (commit ``2d366484``):** the stream path assigned
-        ``final_state["_token_usage"]`` from a separate sum of custom
-        ``brain_event`` ``llm_end`` payloads. Nothing in this codebase emits those
-        events for model calls today, so that sum was usually zero and **erased**
-        (1) while ``wall_ms`` still showed — tokens disappeared in streamed clients.
+        Raises:
+            ConfigurationError: If the payload or graph config is invalid.
+            SecurityError: If the token or Shield check fails.
         """
         unit = parse_unit(request)
 
@@ -328,6 +317,7 @@ class AgentExecutionMixin:
                             from dataclasses import asdict
 
                             def _to_dict(obj: object) -> dict[str, object]:
+                                """Coerce to ``dict[str, object]`` for protobuf."""
                                 return (
                                     {str(k): v for k, v in obj.items()}
                                     if isinstance(obj, dict)
@@ -351,6 +341,7 @@ class AgentExecutionMixin:
                     if kind == "on_chain_start":
 
                         def _to_dict(obj: object) -> dict[str, object]:
+                            """Coerce to ``dict[str, object]`` for protobuf."""
                             return (
                                 {str(k): v for k, v in obj.items()}
                                 if isinstance(obj, dict)
@@ -373,6 +364,7 @@ class AgentExecutionMixin:
                             if new_steps:
 
                                 def _to_dict(obj: object) -> dict[str, object]:
+                                    """Coerce to ``dict[str, object]`` for protobuf."""
                                     return (
                                         {str(k): v for k, v in obj.items()}
                                         if isinstance(obj, dict)
@@ -454,6 +446,7 @@ class AgentExecutionMixin:
             final_state = sanitize_for_struct(final_state)
 
         def _to_dict(obj: object) -> dict[str, object]:
+            """Coerce an object into a ``dict[str, object]`` for protobuf."""
             return {str(k): v for k, v in obj.items()} if isinstance(obj, dict) else {"output": obj}
 
         final_payload = _to_dict(final_state)

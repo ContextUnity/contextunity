@@ -1,3 +1,5 @@
+"""Module providing Module docstring is missing capabilities."""
+
 from __future__ import annotations
 
 import json
@@ -22,7 +24,11 @@ logger = get_contextunit_logger(__name__)
 def collect_clean_text_samples_from_dir(
     *, clean_text_dir: Path, config: RagIngestionConfig, max_samples: int
 ) -> list[TaxonomySample]:
-    """Pass A: deterministic, doc-aware sampling from CleanText JSONL files."""
+    """Pass A: deterministic, doc-aware sampling from CleanText JSONL files.
+
+    Returns:
+        list[TaxonomySample]: A list of list[TaxonomySample].
+    """
     include_types = config.taxonomy.include_types
     if not include_types:
         include_types = ["video", "book", "qa", "knowledge", "web"]
@@ -40,6 +46,16 @@ def collect_clean_text_samples_from_dir(
     per_type_pool = max(50, min(per_type_pool, 20000))
 
     def _doc_key(t: str, meta: StructData, content: str) -> str:
+        """doc key.
+
+        Args:
+            t (str): The t parameter.
+            meta (StructData): The meta parameter.
+            content (str): The content parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         if t == "book":
             v = meta.get("book_title") or meta.get("title") or meta.get("id")
             if isinstance(v, str) and v.strip():
@@ -186,6 +202,12 @@ def collect_clean_text_samples_from_dir(
         used_prefixes: set[str] = set()
 
         def _maybe_add(dk: str, snippet: str) -> None:
+            """maybe add.
+
+            Args:
+                dk (str): The dk parameter.
+                snippet (str): The snippet parameter.
+            """
             k = snippet[:DEDUP_PREFIX_CHARS].lower()
             if k in used_prefixes:
                 return

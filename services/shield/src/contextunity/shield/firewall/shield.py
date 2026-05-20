@@ -29,14 +29,14 @@ logger = get_contextunit_logger(__name__)
 
 @dataclass
 class ShieldResult:
-    """Aggregated result from all Shield validators.
+    """Aggregated results and decisions from all executed Shield validators.
 
     Attributes:
-        allowed: Whether the input is safe to process.
-        reason: Human-readable reason if blocked.
-        flags: List of triggered validator results.
+        allowed: True if the input successfully passed all security validators.
+        reason: Summary description of the validation failure, empty if passed.
+        flags: List of individual validator results that failed.
         latency_ms: Total processing time in milliseconds.
-        severity: Highest severity from all flags.
+        severity: The maximum severity category found among the failures.
     """
 
     allowed: bool = True
@@ -47,16 +47,19 @@ class ShieldResult:
 
     @property
     def blocked(self) -> bool:
+        """Indicate whether the request was blocked by any active validator.
+
+        Returns:
+            True if one or more validators flagged the input, else False.
+        """
         return not self.allowed
 
 
 class Shield:
-    """Unified AI firewall — orchestrates all security validators.
+    """Unified AI firewall orchestrating security validators for prompt evaluation.
 
-    Args:
-        injection_enabled: Enable prompt injection detection.
-        jailbreak_enabled: Enable jailbreak attempt detection.
-        fail_closed: If True, block on any validation error (safe default).
+    Configurable security filter that processes user prompts and RAG contexts
+    to prevent prompt injections and jailbreaks.
     """
 
     def __init__(
@@ -66,6 +69,14 @@ class Shield:
         jailbreak_enabled: bool = True,
         fail_closed: bool = True,
     ) -> None:
+        """Initialize the Shield instance.
+
+        Args:
+            injection_enabled: Whether to check inputs for prompt injection attacks.
+            jailbreak_enabled: Whether to check inputs for LLM jailbreak attempts.
+            fail_closed: If True, block requests on internal validator errors
+                (recommended default for safe operations).
+        """
         self._fail_closed = fail_closed
         self._validators: list[InjectionValidator | JailbreakValidator] = []
 
@@ -79,14 +90,16 @@ class Shield:
         user_input: str,
         context: str = "",
     ) -> ShieldResult:
-        """Run all validators against user input and context.
+        """Evaluate the provided user input and context against active security rules.
+
+        Combines the inputs and sequential-scans them with all configured validators.
 
         Args:
-            user_input: The user's message/query.
-            context: Additional context (e.g. RAG-retrieved text).
+            user_input: The user's query or instruction string.
+            context: Supplemental retrieved text or memory prompt context.
 
         Returns:
-            ShieldResult with allow/block decision and details.
+            A ShieldResult capturing the final allow/block decision and metrics.
         """
         start = time.monotonic()
         result = ShieldResult()
@@ -135,9 +148,17 @@ class Shield:
         user_input: str,
         context: str = "",
     ) -> ShieldResult:
-        """Check and raise ShieldBlockedError if blocked.
+        """Validate input and raise ShieldBlockedError immediately if blocked.
 
-        Convenience method for use in request pipelines.
+        Args:
+            user_input: The user's query or instruction string.
+            context: Supplemental retrieved text or memory prompt context.
+
+        Returns:
+            The ShieldResult if the request is allowed.
+
+        Raises:
+            ShieldBlockedError: If the input is flagged by any active validator.
         """
         result = self.check(user_input, context)
         if result.blocked:
@@ -146,14 +167,19 @@ class Shield:
 
 
 class ShieldBlockedError(SecurityError):
-    """Raised when Shield blocks a request.
+    """Raised when the AI Firewall determines a request is unsafe.
 
-    Inherits from contextunity.core.exceptions.SecurityError so that gRPC error
-    handlers map this to PERMISSION_DENIED automatically.
+    Inherits from SecurityError, enabling gRPC interceptors to cleanly map
+    this exception to a PERMISSION_DENIED gRPC status code.
     """
 
     code: str = "SHIELD_BLOCKED"
 
     def __init__(self, result: ShieldResult) -> None:
+        """Initialize the ShieldBlockedError exception.
+
+        Args:
+            result: The ShieldResult containing the block details.
+        """
         self.result = result
         super().__init__(message=f"Request blocked: {result.reason}")

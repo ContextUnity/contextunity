@@ -1,8 +1,6 @@
 """MappingStore — encrypted storage for PII ↔ token mappings.
-
 Provides consistent masking within a session: same real value always
 maps to the same token. Different sessions are isolated.
-
 """
 
 from __future__ import annotations
@@ -52,6 +50,24 @@ class MappingStore:
         encryption: EncryptionBackend | None = None,
         token_style: Literal["random_hex", "uuid", "sequential"] = "random_hex",  # nosec B107
     ) -> None:
+        """Create a new mapping store backed by SQLite.
+
+        Initializes the database connection, creates the schema tables
+        (``shield_identity_map`` and ``shield_masking_audit``), and selects
+        the best available encryption backend.
+
+        Args:
+            session_id: Isolation boundary ensuring one session's mappings
+                are invisible to another (e.g. ``"tenant-a-session"``).
+            db_path: Path to the SQLite file. Use ``":memory:"`` for
+                ephemeral testing stores.
+            encryption: Encryption backend for real PII values. Defaults
+                to ``EphemeralAES256Backend`` if ``cryptography`` is available,
+                otherwise falls back to ``PlaintextBackend``.
+            token_style: Token generation strategy (``"random_hex"`` for 4-char
+                hex suffixes, ``"uuid"`` for 12-char, ``"sequential"`` for
+                monotonic counters).
+        """
         self.session_id = session_id
         self._db_path = str(db_path)
         self._enc = encryption or self._default_encryption()
@@ -61,10 +77,14 @@ class MappingStore:
 
     @staticmethod
     def _default_encryption() -> EncryptionBackend:
-        """Create the best available encryption backend.
+        """Select the best available encryption backend.
 
-        Uses EphemeralAES256Backend (real encryption) when `cryptography`
-        is installed, otherwise falls back to PlaintextBackend with a warning.
+        Prefers ``EphemeralAES256Backend`` (AES-256-GCM, RAM-only keys).
+        Falls back to ``PlaintextBackend`` when the ``cryptography``
+        package is not installed.
+
+        Returns:
+            A ready-to-use encryption backend instance.
         """
         try:
             return EphemeralAES256Backend()
@@ -72,6 +92,11 @@ class MappingStore:
             return PlaintextBackend()
 
     def _connect(self) -> sqlite3.Connection:
+        """Open a SQLite connection with WAL journaling and foreign keys enabled.
+
+        Returns:
+            A configured ``sqlite3.Connection`` instance.
+        """
         conn = sqlite3.connect(self._db_path, check_same_thread=False)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
@@ -113,7 +138,14 @@ class MappingStore:
 
     @staticmethod
     def _hash(value: str) -> str:
-        """SHA-256 hash of a value for lookup (without storing plaintext)."""
+        """Compute the SHA-256 digest of a value for lookup without storing plaintext.
+
+        Args:
+            value: The PII string to hash.
+
+        Returns:
+            Hex-encoded SHA-256 digest.
+        """
         return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
     def get_or_create_token(self, real_value: str, entity_type: str, prefix: str) -> str:
@@ -164,7 +196,15 @@ class MappingStore:
         raise PlatformServiceError(msg)
 
     def resolve_token(self, token: str) -> str | None:
-        """Return real value for a token, or None if not found."""
+        """Decrypt and return the real PII value for a masking token.
+
+        Args:
+            token: The masking token to resolve (e.g. ``"DOC_7f3a"``).
+
+        Returns:
+            The original plaintext value, or ``None`` if the token is not
+            found in this session.
+        """
         row = self._conn.execute(
             """SELECT real_value_enc FROM shield_identity_map
                WHERE session_id = ? AND token = ?""",
@@ -176,10 +216,28 @@ class MappingStore:
         return None
 
     def resolve_all_tokens(self, text: str) -> str:
-        """Find and replace all tokens in text with real values."""
+        """Find all masking tokens in text and replace them with real values.
+
+        Scans the text for patterns matching ``TOKEN_PATTERN`` and resolves
+        each via ``resolve_token``. Unknown tokens are left as-is.
+
+        Args:
+            text: Text containing masking tokens to unmask.
+
+        Returns:
+            Text with all known tokens replaced by their real PII values.
+        """
         import re
 
         def replacer(match: re.Match[str]) -> str:
+            """Substitute a token match with its real value if available.
+
+            Args:
+                match: Regex match containing a token string.
+
+            Returns:
+                The real PII value, or the original token if not found.
+            """
             token = match.group(0)
             real = self.resolve_token(token)
             return real if real is not None else token
@@ -187,7 +245,12 @@ class MappingStore:
         return re.sub(TOKEN_PATTERN, replacer, text)
 
     def get_session_stats(self) -> dict[str, int]:
-        """Return counts of masked values per entity_type."""
+        """Return per-entity-type counts of masked values in this session.
+
+        Returns:
+            Mapping from entity type (e.g. ``"doctor"``) to the number
+            of distinct values masked.
+        """
         rows = self._conn.execute(
             """SELECT entity_type, COUNT(*) FROM shield_identity_map
                WHERE session_id = ? GROUP BY entity_type""",
@@ -196,7 +259,14 @@ class MappingStore:
         return dict(rows)
 
     def get_all_real_values_hashed(self) -> set[str]:
-        """Return set of all real value hashes (for PostMaskScanner)."""
+        """Return SHA-256 hashes of all real values in this session.
+
+        Used by ``PostMaskScanner`` for hash-based leak detection without
+        exposing actual PII values.
+
+        Returns:
+            Set of hex-encoded SHA-256 digests.
+        """
         rows = self._conn.execute(
             """SELECT real_value_hash FROM shield_identity_map
                WHERE session_id = ?""",
@@ -222,7 +292,19 @@ class MappingStore:
         leaks_detected: int = 0,
         metadata: MaskingAuditMetadata | None = None,
     ) -> None:
-        """Write an audit log entry."""
+        """Write an entry to the ``shield_masking_audit`` table.
+
+        Every mask, unmask, scan, and destroy operation should be audited
+        for compliance traceability.
+
+        Args:
+            operation: The type of masking operation (``"mask"``,
+                ``"unmask"``, ``"scan"``, or ``"destroy"``).
+            entity_counts: Per-entity-type counts of values processed.
+            rows_processed: Total number of data rows involved.
+            leaks_detected: Number of PII leaks found (relevant for scan).
+            metadata: Arbitrary JSON-serializable audit context.
+        """
         import json
 
         self._conn.execute(
@@ -250,6 +332,12 @@ class MappingStore:
         leaks_detected: int = 0,
         metadata: MaskingAuditMetadata | None = None,
     ) -> None:
+        """Backward-compatibility shim — delegates to ``log_audit``.
+
+        .. deprecated::
+            Use ``log_audit`` directly. This method exists only to avoid
+            breaking older callers that reference the underscore-prefixed name.
+        """
         self.log_audit(
             operation,
             entity_counts=entity_counts,
@@ -263,6 +351,7 @@ class MappingStore:
         self._conn.close()
 
     def __del__(self) -> None:
+        """Ensure the SQLite connection is closed on garbage collection."""
         try:
             self._conn.close()
         except Exception:

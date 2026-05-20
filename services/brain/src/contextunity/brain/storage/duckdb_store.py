@@ -1,3 +1,5 @@
+"""Module providing Module docstring is missing capabilities."""
+
 from typing import Dict, List
 
 import duckdb
@@ -13,11 +15,24 @@ class DuckDBStore:
     """
 
     def __init__(self, db_path: str = ":memory:"):
+        """Initialize a new instance of DuckDBStore.
+
+        Args:
+            db_path (str): The db path parameter.
+        """
         self.conn = duckdb.connect(db_path)
         logger.info(f"DuckDB storage initialized at {db_path}")
 
     def import_parquet(self, table_name: str, file_path: str):
-        """Import Parquet files for analysis."""
+        """Import Parquet files for analysis.
+
+        Args:
+            table_name (str): The table name parameter.
+            file_path (str): The file path parameter.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         import re
 
         if not re.match(r"^[a-zA-Z0-9_]+$", table_name):
@@ -29,7 +44,14 @@ class DuckDBStore:
         logger.info(f"Imported Parquet data to table {table_name}")
 
     def query(self, sql: str) -> List[Dict]:
-        """Execute analytical query."""
+        """Execute analytical query.
+
+        Args:
+            sql (str): The sql parameter.
+
+        Returns:
+            List[Dict]: A list of List[Dict].
+        """
         try:
             return self.conn.execute(sql).fetchdf().to_dict("records")
         except Exception as e:
@@ -37,4 +59,5 @@ class DuckDBStore:
             return []
 
     def close(self):
+        """Close."""
         self.conn.close()

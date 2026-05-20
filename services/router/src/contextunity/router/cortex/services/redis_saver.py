@@ -1,8 +1,6 @@
 """Redis-based checkpoint saver for LangGraph.
-
 Provides persistent state storage for dispatcher agent using Redis.
 Implements the current LangGraph checkpoint API (aget_tuple/aput/alist/aput_writes).
-
 IMPORTANT: Uses LangGraph's JsonPlusSerializer (via self.serde) for message
 round-tripping. Plain json.dumps(default=str) MUST NOT be used — it destroys
 BaseMessage objects by calling str() on them, which produces repr strings like
@@ -44,6 +42,14 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
         key_prefix: str = "checkpoint:dispatcher:",
         default_ttl: int = 86400,  # 24 hours
     ):
+        """Initialize the Redis checkpoint saver.
+
+        Args:
+            redis: Optional pre-configured RedisProvider. If None, one is created
+                from the platform config.
+            key_prefix: Prefix prepended to all Redis keys for namespace isolation.
+            default_ttl: Default expiration in seconds for stored checkpoints (24h default).
+        """
         super().__init__()
         if redis is None:
             config = get_core_config()
@@ -59,32 +65,78 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
     # ── key helpers ──────────────────────────────────────────
 
     def _make_key(self, thread_id: str, checkpoint_ns: str = "") -> str:
-        """Create Redis key for checkpoint."""
+        """Build the Redis key for a thread's latest checkpoint.
+
+        Args:
+            thread_id: The LangGraph thread identifier.
+            checkpoint_ns: Optional namespace for sub-graph isolation.
+
+        Returns:
+            A prefixed Redis key string.
+        """
         ns = checkpoint_ns or "default"
         return f"{self.key_prefix}{thread_id}:{ns}"
 
     def _writes_key(self, thread_id: str, checkpoint_ns: str, checkpoint_id: str) -> str:
+        """Build the Redis key for pending writes linked to a specific checkpoint.
+
+        Args:
+            thread_id: The LangGraph thread identifier.
+            checkpoint_ns: Namespace for sub-graph isolation.
+            checkpoint_id: The specific checkpoint version identifier.
+
+        Returns:
+            A prefixed Redis key string for the writes hash.
+        """
         ns = checkpoint_ns or "default"
         return f"{self.key_prefix}{thread_id}:{ns}:writes:{checkpoint_id}"
 
     @staticmethod
     def _thread_id(config: RunnableConfig) -> str:
+        """Extract the thread ID from a RunnableConfig's configurable dict.
+
+        Args:
+            config: The LangGraph runnable configuration.
+
+        Returns:
+            The thread identifier, or an empty string if not set.
+        """
         return config.get("configurable", {}).get("thread_id", "")
 
     @staticmethod
     def _checkpoint_ns(config: RunnableConfig) -> str:
+        """Extract the checkpoint namespace from a RunnableConfig.
+
+        Args:
+            config: The LangGraph runnable configuration.
+
+        Returns:
+            The checkpoint namespace, or an empty string if not set.
+        """
         return config.get("configurable", {}).get("checkpoint_ns", "")
 
     @staticmethod
     def _checkpoint_id(config: RunnableConfig) -> str | None:
+        """Extract the checkpoint ID from a RunnableConfig, if present.
+
+        Args:
+            config: The LangGraph runnable configuration.
+
+        Returns:
+            The checkpoint identifier, or None if not set.
+        """
         return config.get("configurable", {}).get("checkpoint_id")
 
     # ── serde helpers (proper message serialization) ─────────
 
     def _serialize(self, obj: Any) -> str:
-        """Serialize using LangGraph's JsonPlusSerializer.
+        """Serialize an object using LangGraph's JsonPlusSerializer for lossless round-tripping.
 
-        Returns str (JSON) that can be stored in Redis.
+        Args:
+            obj: The Python object to serialize (dicts, BaseMessage, etc.).
+
+        Returns:
+            A JSON string envelope containing the type tag and encoded data.
         """
         type_tag, data = self.serde.dumps_typed(obj)
         # Store as a JSON envelope with type info for correct round-tripping
@@ -92,10 +144,16 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
         return envelope
 
     def _deserialize(self, raw: bytes | str) -> Any:
-        """Deserialize data stored by _serialize.
+        """Deserialize data stored by ``_serialize``, with legacy fallback.
 
-        Also handles legacy JSON-encoded data (plain json.dumps with default=str)
+        Tries the typed envelope format first, then falls back to plain JSON
         for backward compatibility during migration.
+
+        Args:
+            raw: The raw bytes or string from Redis.
+
+        Returns:
+            The deserialized Python object, or None if decoding fails.
         """
         if isinstance(raw, str):
             raw = raw.encode()
@@ -121,7 +179,15 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
     # ── required async API ──────────────────────────────────
 
     async def aget_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
-        """Fetch a checkpoint tuple from Redis."""
+        """Fetch the latest checkpoint tuple for a thread from Redis.
+
+        Args:
+            config: RunnableConfig containing the thread_id and optional checkpoint_ns.
+
+        Returns:
+            A CheckpointTuple with state, metadata, and pending writes, or None if
+            no checkpoint exists.
+        """
         thread_id = self._thread_id(config)
         if not thread_id:
             return None
@@ -178,7 +244,17 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
         metadata: CheckpointMetadata,
         new_versions: ChannelVersions,
     ) -> RunnableConfig:
-        """Store a checkpoint in Redis."""
+        """Persist a checkpoint to Redis with the configured TTL.
+
+        Args:
+            config: RunnableConfig identifying the target thread.
+            checkpoint: The LangGraph checkpoint state to store.
+            metadata: Additional metadata associated with this checkpoint.
+            new_versions: Channel version map for incremental state tracking.
+
+        Returns:
+            An updated RunnableConfig pointing to the newly stored checkpoint.
+        """
         thread_id = self._thread_id(config)
         if not thread_id:
             logger.warning("No thread_id in config, skipping checkpoint save")
@@ -222,7 +298,14 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
         task_id: str,
         task_path: str = "",
     ) -> None:
-        """Store intermediate writes linked to a checkpoint."""
+        """Append intermediate channel writes to a checkpoint's pending writes in Redis.
+
+        Args:
+            config: RunnableConfig identifying the thread and checkpoint.
+            writes: Sequence of (channel_name, value) tuples to persist.
+            task_id: The task identifier that produced these writes.
+            task_path: Optional task path for sub-graph context.
+        """
         thread_id = self._thread_id(config)
         checkpoint_id = self._checkpoint_id(config) or ""
         checkpoint_ns = self._checkpoint_ns(config)
@@ -257,7 +340,17 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
         before: RunnableConfig | None = None,
         limit: int | None = None,
     ) -> AsyncIterator[CheckpointTuple]:
-        """List checkpoints. Minimal implementation — returns current only."""
+        """List available checkpoints. Returns only the current checkpoint (minimal implementation).
+
+        Args:
+            config: RunnableConfig identifying the thread, or None to skip.
+            filter: Unused. Reserved for future metadata-based filtering.
+            before: Unused. Reserved for future pagination.
+            limit: Unused. Reserved for future result limiting.
+
+        Yields:
+            The current CheckpointTuple if one exists.
+        """
         if config is None:
             return
 

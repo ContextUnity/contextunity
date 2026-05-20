@@ -94,15 +94,7 @@ def build_dispatcher_graph() -> StateGraph[DispatcherState]:
 
 
 def compile_dispatcher_graph(checkpointer: Any | None = None) -> Any:
-    """Compile and return the dispatcher graph.
-
-    Args:
-        checkpointer: Optional checkpoint saver for state persistence.
-                     If None, no checkpointing is used.
-
-    Returns:
-        Compiled LangGraph instance.
-    """
+    """Build and compile the dispatcher graph, optionally attaching a *checkpointer* for state persistence."""
     workflow = build_dispatcher_graph()
     if checkpointer:
         return workflow.compile(checkpointer=checkpointer)

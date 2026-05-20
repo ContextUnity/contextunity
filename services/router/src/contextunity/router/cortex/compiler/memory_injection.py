@@ -36,7 +36,7 @@ DepthTier = Literal["shallow", "standard", "deep", "research"]
 
 
 class ExperienceLookupConfig(BaseModel, frozen=True):
-    """Validated config for experience lookup on LLM nodes."""
+    """Bounded parameters controlling Brain experience similarity search on LLM nodes."""
 
     model_config = {"extra": "forbid"}
 
@@ -46,7 +46,7 @@ class ExperienceLookupConfig(BaseModel, frozen=True):
 
 
 class GraphPipelineConfig(BaseModel):
-    """Validated pipeline section of graph manifest."""
+    """Toggle and depth configuration for the ``pipeline:`` manifest section."""
 
     model_config = {"extra": "forbid"}
 
@@ -146,7 +146,7 @@ def build_experience_lookup_config(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _make_memory_load_node(graph_config: ProjectManifest) -> CompilerNodeSpec:
-    """Create the _memory_load platform node spec."""
+    """Build a ``_memory_load`` platform node spec bound to ``brain_memory_read`` with depth-tiered retrieval params."""
     pipeline = graph_config.get("pipeline", {})
     depth = pipeline.get("memory_depth")
     retrieval_params = get_retrieval_params(depth)

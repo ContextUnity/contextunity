@@ -42,7 +42,12 @@ _required_services: dict[str, bool] = {}
 
 
 def set_project_identity(*, project_id: str, tenant_id: str) -> None:
-    """Cache project identity from manifest. Called by bootstrap."""
+    """Cache project identity from manifest.
+
+    Args:
+        project_id: The unique project identifier.
+        tenant_id: The tenant identifier mapping to the project.
+    """
     global _project_id, _tenant_id
     with _lock:
         _project_id = project_id
@@ -51,33 +56,50 @@ def set_project_identity(*, project_id: str, tenant_id: str) -> None:
 
 
 def set_worker_bindings(bindings: WorkerBindings | None) -> None:
-    """Cache compiled worker bindings from manifest bootstrap."""
+    """Cache compiled worker bindings from manifest bootstrap.
+
+    Args:
+        bindings: The worker bindings dictionary.
+    """
     global _worker_bindings
     with _lock:
         _worker_bindings = dict(bindings or {})
 
 
 def get_worker_bindings() -> WorkerBindings:
-    """Get cached worker bindings compiled from the manifest."""
+    """Get cached worker bindings compiled from the manifest.
+
+    Returns:
+        WorkerBindings: The cached worker bindings mapping.
+    """
     return dict(_worker_bindings)
 
 
 def set_required_services(services: dict[str, bool] | None) -> None:
-    """Cache enabled service flags from manifest for Shield auto-provisioning."""
+    """Cache enabled service flags from manifest for Shield auto-provisioning.
+
+    Args:
+        services: Mappings of service name to enablement flag.
+    """
     global _required_services
     with _lock:
         _required_services = dict(services or {})
 
 
 def get_required_services() -> dict[str, bool]:
-    """Get cached required services derived from manifest."""
+    """Get cached required services derived from manifest.
+
+    Returns:
+        dict[str, bool]: The dictionary of required services.
+    """
     return dict(_required_services)
 
 
 def get_project_id() -> str:
     """Get cached project ID (from manifest project.id).
 
-    Returns empty string if bootstrap hasn't run yet.
+    Returns:
+        str: The project ID, or an empty string if bootstrap has not run yet.
     """
     return _project_id
 
@@ -85,7 +107,8 @@ def get_project_id() -> str:
 def get_tenant_id() -> str:
     """Get cached tenant ID (from manifest project.tenant).
 
-    Returns empty string if bootstrap hasn't run yet.
+    Returns:
+        str: The tenant ID, or an empty string if bootstrap has not run yet.
     """
     return _tenant_id
 
@@ -114,6 +137,12 @@ def mint_client_token(
         user_id: The ID/email of the user initiating the request.
         ttl_s: Token validity in seconds (default 2 minutes).
         extra_permissions: Optional extra permission constants to include.
+
+    Returns:
+        ContextToken: The minted ContextToken instance.
+
+    Raises:
+        ConfigurationError: If project ID is empty (bootstrap has not run).
     """
     import time
 

@@ -25,21 +25,51 @@ logger = get_contextunit_logger(__name__)
 
 
 class _KmsSignResponseLike(Protocol):
+    """Represent and manage Kms Sign Response Like logic within the system."""
+
     signature: bytes
 
 
 class _KmsPublicKeyResponseLike(Protocol):
+    """Represent and manage Kms Public Key Response Like logic within the system."""
+
     pem: str
 
 
 class _KmsClientLike(Protocol):
-    def asymmetric_sign(self, *, request: object) -> _KmsSignResponseLike: ...
-    def get_public_key(self, *, request: dict[str, str]) -> _KmsPublicKeyResponseLike: ...
+    def asymmetric_sign(self, *, request: object) -> _KmsSignResponseLike:
+        """Asymmetric sign.
+
+        Returns:
+            _KmsSignResponseLike: An instance of _KmsSignResponseLike.
+        """
+        ...
+
+    def get_public_key(self, *, request: dict[str, str]) -> _KmsPublicKeyResponseLike:
+        """Retrieve the requested public key.
+
+        Returns:
+            _KmsPublicKeyResponseLike: An instance of _KmsPublicKeyResponseLike.
+        """
+        ...
 
 
 class _KmsModuleLike(Protocol):
-    def KeyManagementServiceClient(self) -> _KmsClientLike: ...
-    def AsymmetricSignRequest(self, *, name: str, data: bytes) -> object: ...
+    def KeyManagementServiceClient(self) -> _KmsClientLike:
+        """Keymanagementserviceclient.
+
+        Returns:
+            _KmsClientLike: An instance of _KmsClientLike.
+        """
+        ...
+
+    def AsymmetricSignRequest(self, *, name: str, data: bytes) -> object:
+        """Asymmetricsignrequest.
+
+        Returns:
+            object: An instance of object.
+        """
+        ...
 
 
 class KmsBackend:
@@ -60,6 +90,11 @@ class KmsBackend:
         key_resource: str,
         kid: str = "kms-001",
     ) -> None:
+        """Initialize a new instance of KmsBackend.
+
+        Raises:
+            ConfigurationError: If configuration parameters are invalid.
+        """
         self._key_resource = key_resource
         self._kid = kid
         self._client: _KmsClientLike
@@ -75,16 +110,30 @@ class KmsBackend:
 
     @property
     def algorithm(self) -> str:
+        """Algorithm.
+
+        Returns:
+            str: The resulting string value.
+        """
         return "kms"
 
     @property
     def active_kid(self) -> str:
+        """Active kid.
+
+        Returns:
+            str: The resulting string value.
+        """
         return self._kid
 
     def sign(self, payload: bytes) -> SignedPayload:
         """Sign payload using Cloud KMS.
 
-        The private key never leaves the HSM — signing happens server-side.
+        Args:
+            payload (bytes): The payload dictionary to process.
+
+        Returns:
+            SignedPayload: An instance of SignedPayload.
         """
         payload_b64 = base64.b64encode(payload).decode()
 
@@ -106,8 +155,11 @@ class KmsBackend:
     def verify(self, token_str: str) -> bytes | None:
         """Verify KMS signature using public key from KMS.
 
-        Retrieves the public key from KMS and verifies locally.
-        This avoids a round-trip to KMS for every verification.
+        Args:
+            token_str (str): The raw string representation of the token.
+
+        Returns:
+            bytes | None: An instance of bytes | None.
         """
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import ec

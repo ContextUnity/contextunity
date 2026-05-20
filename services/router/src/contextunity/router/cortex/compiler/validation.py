@@ -69,10 +69,7 @@ def validate_manifest_security(
     *,
     max_nodes: int = MAX_NODES_DEFAULT,
 ) -> None:
-    """Validate manifest security invariants before compilation.
-
-    Fail-closed: any violation raises immediately, graph is never compiled.
-    """
+    """Validate manifest security invariants before compilation."""
     # M7.1: Node count limit — prevents graph bombs
     if len(nodes) > max_nodes:
         raise GraphBuilderError(
@@ -171,11 +168,7 @@ def validate_manifest_security(
 def _validate_service_dependency(
     tool_binding: str, node_name: str, config: ProjectManifest
 ) -> None:
-    """M3.5: Platform nodes require their target service enabled in config.
-
-    Self-hosted tools (router_*, language_*) run inside the Router process
-    and skip service dependency validation.
-    """
+    """M3.5: Reject platform-bound tools whose target service is not enabled in the manifest."""
     kind, tool_name = parse_tool_ref(tool_binding)
     if kind and kind != "platform":
         raise GraphBuilderError(
@@ -216,10 +209,7 @@ def _validate_service_dependency(
 
 
 def _validate_tool_binding(tool_binding: str, node_name: str) -> None:
-    """M3.6: Tool nodes must declare a valid binding.
-
-    Bare bindings are platform shorthand. Federated tools must be explicit.
-    """
+    """M3.6: Reject tool nodes with empty, non-string, or malformed bindings."""
     if not isinstance(tool_binding, str) or not tool_binding:
         raise GraphBuilderError(
             message=(
@@ -239,7 +229,7 @@ def _validate_tool_binding(tool_binding: str, node_name: str) -> None:
 
 
 def _validate_edge_integrity(edges: list[CompilerEdgeSpec], node_names: set[str]) -> None:
-    """M3.8: Every from:/to: must reference existing node name or __start__/__end__."""
+    """M3.8: Reject edges whose ``from_node`` or ``to_node`` reference non-existent nodes."""
     valid_refs = node_names | {"__start__", "__end__"}
 
     for edge in edges:
@@ -283,11 +273,7 @@ def _validate_no_unguarded_cycles(
     node_names: set[str],
     config: ProjectManifest,
 ) -> None:
-    """M3.9: Detect cycles in graph edges. Back-edges require max_retries.
-
-    Uses DFS to find back-edges (edges pointing to an ancestor in the DFS tree).
-    If any cycle exists and config.max_retries is not set, compilation is rejected.
-    """
+    """M3.9: Detect graph cycles via DFS; require ``max_retries`` when back-edges are present."""
     # Build adjacency list from edges (only user nodes, skip __start__/__end__)
     adj: dict[str, list[str]] = {name: [] for name in node_names}
 
@@ -314,6 +300,7 @@ def _validate_no_unguarded_cycles(
     has_cycle = False
 
     def dfs(node: str) -> bool:
+        """Return ``True`` when a back-edge (GRAY → GRAY) is found, marking a cycle."""
         nonlocal has_cycle
         color[node] = GRAY
         for neighbor in adj[node]:

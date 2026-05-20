@@ -33,6 +33,14 @@ logger = get_contextunit_logger(__name__)
 
 
 def _resolve_preprocess_model(core_cfg: BrainConfig) -> str:
+    """resolve preprocess model.
+
+    Args:
+        core_cfg (BrainConfig): The core cfg parameter.
+
+    Returns:
+        str: The resulting string value.
+    """
     return core_cfg.models.ingestion.preprocess.model.strip()
 
 
@@ -46,7 +54,8 @@ def preprocess_to_clean_text(
 ) -> dict[str, Path]:
     """Preprocess raw sources into clean_text JSONL per type.
 
-    Returns a mapping {source_type: output_path}.
+    Returns:
+        dict[str, Path]: A dictionary containing the results.
     """
     paths = get_assets_paths(config)
     preprocess_model = _resolve_preprocess_model(core_cfg)
@@ -54,6 +63,14 @@ def preprocess_to_clean_text(
     outputs: dict[str, Path] = {}
 
     def _run_one(t: str) -> tuple[str, Path, int]:
+        """run one.
+
+        Args:
+            t (str): The t parameter.
+
+        Returns:
+            tuple[str, Path, int]: An instance of tuple[str, Path, int].
+        """
         import time
 
         start = time.perf_counter()
@@ -117,7 +134,11 @@ def preprocess_to_clean_text(
 def _preprocess_book(
     *, source_dir: Path, config: RagIngestionConfig, core_cfg: BrainConfig
 ) -> list[RawData]:
-    """Book preprocessing using BookPlugin for PDF extraction and chapter detection."""
+    """Book preprocessing using BookPlugin for PDF extraction and chapter detection.
+
+    Returns:
+        list[RawData]: A list of list[RawData].
+    """
     plugin = BookPlugin()
     items = plugin.load(str(source_dir))
     return items
@@ -128,12 +149,11 @@ def _preprocess_qa(
 ) -> list[RawData]:
     """QA preprocessing (optional LLM speaker detection + interruption merge + question filtering).
 
-    If enabled:
-    - Detects speakers and splits into interactions
-    - Merges short interruptions
-    - Filters out meaningless interactions (greetings, pleasantries)
-    - Stores structured turns into metadata["interactions"]
-    - Rewrites RawData.content to a cleaned transcript (no speaker tags) for taxonomy/graph.
+    Returns:
+        list[RawData]: A list of list[RawData].
+
+    Raises:
+        RuntimeError: If a validation error occurs.
     """
     speaker_enabled = bool(config.qa.llm_speaker_detect_enabled)
     question_filter_enabled = bool(config.qa.llm_question_filter_enabled)
@@ -221,6 +241,14 @@ def _identify_session_host(
     corrections.update(config.qa.corrections)
 
     def apply_corrections(name: str) -> str:
+        """Apply corrections.
+
+        Args:
+            name (str): The name of the entity.
+
+        Returns:
+            str: The resulting string value.
+        """
         for wrong, correct in corrections.items():
             if wrong.casefold() in name.casefold():
                 name = name.replace(wrong, correct)
@@ -312,7 +340,14 @@ def _identify_host_llm(
 ) -> str | None:
     """Use LLM to identify the host from multiple speaker candidates.
 
-    Analyzes first portion of transcript to understand speaker roles.
+    Args:
+        interactions (list[dict[str, str]]): The interactions parameter.
+        candidates (list[str]): The candidates parameter.
+        norm_to_corrected (dict[str, str]): The norm to corrected parameter.
+        persona_norm (str): The persona norm parameter.
+
+    Returns:
+        str | None: An instance of str | None.
     """
 
     # Build sample of first ~2000 chars showing speaker patterns
@@ -550,7 +585,11 @@ CHUNKS:
 def _populate_web_llm_summaries(
     items: list[RawData], *, config: RagIngestionConfig, core_cfg: BrainConfig
 ) -> None:
-    """Ensure each web RawData has a short summary in metadata for citations/UI."""
+    """Ensure each web RawData has a short summary in metadata for citations/UI.
+
+    Args:
+        items (list[RawData]): The items parameter.
+    """
     if not config.web.llm_summary_enabled:
         logger.info("preprocess(web): llm_summary_enabled=false (skipping)")
         return
@@ -606,12 +645,8 @@ def _preprocess_video(
 ) -> list[RawData]:
     """Video preprocessing that preserves timing information.
 
-    Produces one RawData per transcript file with:
-    - content: full transcript text
-    - metadata.sentences: list[{text,start,end}] (seconds)
-
-    If [video].llm_clean_enabled is True, performs LLM-based cleaning to remove
-    filler, garbled text, and promotional content while preserving timing.
+    Returns:
+        list[RawData]: A list of list[RawData].
     """
     if not source_dir.exists():
         logger.warning("Video source directory does not exist: %s", source_dir)
@@ -715,17 +750,11 @@ def _llm_clean_video_sentences(
 ) -> list[dict[str, Any]]:
     """LLM-based cleaning of video transcript sentences.
 
-    Uses smart batching with overlap to preserve thought boundaries:
-    - Processes sentences with overlapping windows to avoid cutting mid-thought
-    - Overlap ensures sentences at batch boundaries are evaluated in context
-    - Resolves conflicts by preferring decisions from batches where sentence is in the middle
+    Args:
+        sentences (list[dict[str, Any]]): The sentences parameter.
 
-    For each sentence, the LLM decides:
-    - KEEP: meaningful content (keep the sentence)
-    - DROP: filler/noise/promo/unintelligible/repetition (remove the sentence)
-
-    Deterministic corrections are applied locally (never gated by the LLM).
-    Preserves timing (start/end) for kept sentences.
+    Returns:
+        list[dict[str, Any]]: A list of list[dict[str, Any]].
     """
     if not sentences:
         return []
@@ -914,7 +943,15 @@ INPUT JSON:
 
 
 def _apply_deterministic_corrections(text: str, corrections: dict[str, str]) -> str:
-    """Apply configured string replacements deterministically (exact substring matches)."""
+    """Apply configured string replacements deterministically (exact substring matches).
+
+    Args:
+        text (str): The text parameter.
+        corrections (dict[str, str]): The corrections parameter.
+
+    Returns:
+        str: The resulting string value.
+    """
     out = text
     for orig, repl in corrections.items():
         if isinstance(orig, str) and orig:

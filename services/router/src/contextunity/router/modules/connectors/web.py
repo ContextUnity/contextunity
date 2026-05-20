@@ -1,7 +1,5 @@
 """Web connectors (raw sources).
-
 Per `.cursorrules` ALL web-fetching/searching code belongs under connectors.
-
 - `WebSearchConnector` (key: "web"): Google CSE site-limited search → RetrievedDoc units
 - `WebScraperConnector` (key: "web_scraper"): stub for full-page scraping
 """
@@ -29,6 +27,7 @@ get_contextunit_logger("googleapiclient.discovery_cache").setLevel(logging.ERROR
 
 
 def _safe_preview(val: object, limit: int = 240) -> str:
+    """Collapse whitespace and truncate *val* to *limit* chars, appending ‘…’ if clipped."""
     if val is None:
         return ""
     s = val if isinstance(val, str) else str(val)
@@ -39,12 +38,14 @@ def _safe_preview(val: object, limit: int = 240) -> str:
 
 
 def _host_for_url(url: str) -> str:
+    """Extract the lowercase hostname from *url* (trailing dot stripped)."""
     from urllib.parse import urlparse
 
     return (urlparse(url).hostname or "").strip().lower().rstrip(".")
 
 
 def _is_allowed_domain(host: str, allowed_domains: list[str]) -> bool:
+    """Return ``True`` if *host* exactly matches or is a subdomain of any entry in *allowed_domains*."""
     if not host:
         return False
     for d in allowed_domains:
@@ -57,6 +58,7 @@ def _is_allowed_domain(host: str, allowed_domains: list[str]) -> bool:
 
 
 def _normalize_http_url(link: object, alt: object) -> str | None:
+    """Return the first of *link* / *alt* that begins with ``http``, or ``None``."""
     if isinstance(link, str) and link.startswith("http"):
         return link
     if isinstance(alt, str) and alt.startswith("http"):
@@ -75,6 +77,7 @@ class WebSearchConnector(BaseConnector):
         max_results_per_domain: int = 10,
         retrieval_queries: list[str] | None = None,
     ) -> None:
+        """Store *query*, domain whitelist, per-domain result cap, and optional English retrieval queries."""
         self._query = query
         self._allowed_domains = [
             d.strip() for d in allowed_domains if isinstance(d, str) and d.strip()
@@ -85,6 +88,7 @@ class WebSearchConnector(BaseConnector):
         ]
 
     async def connect(self) -> AsyncIterator[ContextUnit]:
+        """Run Google CSE searches across allowed domains and yield results as ``ContextUnit`` objects."""
         if not self._query.strip():
             return
         if not self._allowed_domains:
@@ -100,6 +104,7 @@ class WebSearchConnector(BaseConnector):
             return
 
         def _run_for_domain(domain: str, q: str, *, english_hint: bool) -> list[dict[str, object]]:
+            """Execute a Google CSE query scoped to a single *domain* via ``GoogleSearchAPIWrapper``."""
             from langchain_google_community.search import (  # type: ignore
                 GoogleSearchAPIWrapper,
             )
@@ -116,6 +121,7 @@ class WebSearchConnector(BaseConnector):
             return results if isinstance(results, list) else []
 
         def _run_all_domains(q: str, *, english_hint: bool) -> list[dict[str, object]]:
+            """Fan out ``_run_for_domain`` across allowed domains using a thread pool (max 6 workers)."""
             import concurrent.futures
 
             if len(self._allowed_domains) == 1:
@@ -160,6 +166,7 @@ class WebSearchConnector(BaseConnector):
                 logger.info("DEBUG_WEB_SEARCH: raw CSE preview=%s", preview)
 
             def _extract_docs(raw_results: list[dict[str, object]]) -> list[RetrievedDoc]:
+                """Validate raw CSE results: normalise URLs, enforce domain whitelist, build ``RetrievedDoc`` list."""
                 docs: list[RetrievedDoc] = []
                 invalid_links: list[object] = []
                 rejected: list[tuple[str, str]] = []
@@ -223,10 +230,14 @@ class WebSearchConnector(BaseConnector):
 
 
 class WebScraperConnector(BaseConnector):
+    """Stub connector for full-page scraping — subclass and implement ``connect()``."""
+
     def __init__(self, *, url: str) -> None:
+        """Store the target *url* to scrape."""
         self._url = url
 
     async def connect(self) -> AsyncIterator[ContextUnit]:
+        """Not implemented — subclasses must provide scraping logic (e.g. trafilatura)."""
         raise NotImplementedError(
             "WebScraperConnector is a stub. Implement scraping (e.g. trafilatura)."
         )

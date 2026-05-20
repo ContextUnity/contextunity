@@ -81,7 +81,15 @@ class GraphService:
         self._load_ontology(ontology_path)
 
     def _load_graph(self, graph_path: Path | None) -> None:
-        """Load graph from pickle file."""
+        """Load a NetworkX graph from a pickle or joblib file.
+
+        Builds an internal node index (lowered label → original node ID)
+        for fast concept lookups. Disables graph features gracefully if
+        the file is missing or unreadable.
+
+        Args:
+            graph_path: Path to the serialized graph file, or None to skip.
+        """
         if graph_path and graph_path.exists():
             try:
                 self.graph = load_graph_secure(graph_path)
@@ -110,7 +118,11 @@ class GraphService:
             self._node_index = {}
 
     def _load_taxonomy(self, taxonomy_path: Path | None) -> None:
-        """Load taxonomy from JSON file."""
+        """Load taxonomy from a JSON file and build a keyword-to-category index.
+
+        Args:
+            taxonomy_path: Path to taxonomy.json, or None to skip.
+        """
         if taxonomy_path and taxonomy_path.exists():
             try:
                 with open(taxonomy_path, encoding="utf-8") as f:
@@ -139,7 +151,13 @@ class GraphService:
             self._taxonomy_enabled = False
 
     def _load_ontology(self, ontology_path: Path | None) -> None:
-        """Load ontology from JSON file."""
+        """Load ontology from a JSON file and extract runtime fact labels.
+
+        Fact labels are used to filter graph edges during ``get_facts()`` calls.
+
+        Args:
+            ontology_path: Path to ontology.json, or None to skip.
+        """
         if ontology_path and ontology_path.exists():
             try:
                 with open(ontology_path, encoding="utf-8") as f:
@@ -162,9 +180,17 @@ class GraphService:
             self._fact_labels = set()
 
     def get_context(self, concept: str) -> str:
-        """Get graph context for a single concept.
+        """Get a compact graph context string for a single concept.
 
-        Returns a compact neighbor/edge summary suitable for model context.
+        Looks up the concept in the node index and returns a one-line summary
+        of its neighbors and edge relations, suitable for injecting into
+        an LLM prompt.
+
+        Args:
+            concept: The concept label to look up (case-insensitive).
+
+        Returns:
+            A human-readable neighbor summary, or an empty string if not found.
         """
         if not self._graph_enabled or not concept or self.graph.number_of_nodes() == 0:
             return ""
@@ -189,7 +215,17 @@ class GraphService:
         return ""
 
     def get_context_for_concepts(self, concepts: list[str]) -> str:
-        """Get graph context for multiple concepts (batch, de-duped)."""
+        """Get graph context for multiple concepts in a single call.
+
+        Deduplicates concepts (case-insensitive), processes up to 10, and
+        joins individual context strings with spaces.
+
+        Args:
+            concepts: List of concept labels to look up.
+
+        Returns:
+            A space-separated string of context summaries, or empty if none found.
+        """
         if not self._graph_enabled or not concepts:
             return ""
 
@@ -210,9 +246,18 @@ class GraphService:
         return " ".join(contexts)
 
     def get_facts(self, concepts: list[str]) -> list[str]:
-        """Get explicit relationship facts for a list of concepts.
+        """Extract explicit relationship facts for a list of concepts.
 
-        Format: "Fact: Fear causes Poverty"
+        Traverses graph edges for each concept (up to 10 concepts, 8 neighbors
+        each) and returns human-readable "Fact: A relation B" strings.
+        If ontology fact labels are loaded, only matching edge relations
+        are included.
+
+        Args:
+            concepts: List of concept strings to look up.
+
+        Returns:
+            A list of fact strings, capped at 30.
         """
         if not self._graph_enabled or not concepts:
             return []
@@ -263,7 +308,17 @@ class GraphService:
         return facts
 
     def get_category_for_concept(self, concept: str) -> str | None:
-        """Get taxonomy category for a concept."""
+        """Resolve a concept to its taxonomy category.
+
+        Checks direct keyword matches first, then falls back to the
+        canonical synonym map.
+
+        Args:
+            concept: The concept label to classify (case-insensitive).
+
+        Returns:
+            The category name, or None if no match found.
+        """
         if not self._taxonomy_enabled or not concept:
             return None
 
@@ -280,14 +335,22 @@ class GraphService:
         return None
 
     def get_all_categories(self) -> list[str]:
-        """Get list of all taxonomy category names."""
+        """Return all taxonomy category names.
+
+        Returns:
+            A list of category name strings, or empty if taxonomy is not loaded.
+        """
         if not self._taxonomy_enabled:
             return []
         cats = self.taxonomy.get("categories", {})
         return list(cats.keys())
 
     def get_canonical_map(self) -> dict[str, str]:
-        """Get synonym -> canonical term mapping."""
+        """Return the synonym-to-canonical-term mapping from the taxonomy.
+
+        Returns:
+            A dictionary mapping lowercase synonyms to their canonical term.
+        """
         if not self._taxonomy_enabled:
             return {}
         return self.taxonomy.get("canonical_map", {})

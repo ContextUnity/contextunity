@@ -1,3 +1,11 @@
+"""gRPC transport for SDK bootstrap.
+Handles three bootstrap-phase RPCs:
+- ``RegisterManifest`` to Router (register tools/graphs)
+- ``PutSecret`` to Shield (sync API keys)
+- ``RegisterSchedules`` to Worker (register cron schedules)
+These functions are called by :mod:`~contextunity.core.sdk.bootstrap.loop`.
+"""
+
 from __future__ import annotations
 
 import time
@@ -20,7 +28,17 @@ def _do_register(
     payload: dict[str, object],
     backend: AuthBackend | None,
 ) -> tuple[str, str]:
-    """Send RegisterManifest gRPC to Router."""
+    """Send RegisterManifest gRPC request to Router.
+
+    Args:
+        router_url: The Router service gRPC URL.
+        project_id: The identifier of the project.
+        payload: The registration payload containing the manifest bundle.
+        backend: The authentication backend used to sign the registration token.
+
+    Returns:
+        tuple[str, str]: A tuple containing the (stream_secret, shield_url) returned by Router.
+    """
     from contextunity.core import ContextUnit, contextunit_pb2, router_pb2_grpc
     from contextunity.core.grpc_utils import create_channel_sync
     from contextunity.core.sdk.models import SecurityScopes
@@ -77,7 +95,20 @@ def _put_secrets_to_shield(
     shield_url: str,
     backend: AuthBackend | None,
 ) -> list[str]:
-    """Send API keys to Shield via PutSecret gRPC."""
+    """Send API keys to Shield via PutSecret gRPC requests.
+
+    Args:
+        project_id: The identifier of the project (used as tenant namespace).
+        secrets: Dictionary mapping providers/names to API key strings.
+        shield_url: The Shield service gRPC URL.
+        backend: The authentication backend used to sign sync tokens.
+
+    Returns:
+        list[str]: A list of provider names successfully synced to Shield.
+
+    Raises:
+        PlatformServiceError: If one or more secrets failed to sync.
+    """
     from contextunity.core import ContextUnit, contextunit_pb2, shield_pb2_grpc
     from contextunity.core.exceptions import PlatformServiceError
     from contextunity.core.grpc_utils import create_channel_sync
@@ -141,7 +172,16 @@ def _register_schedules(
     schedules: list[dict[str, object]],
     backend: AuthBackend | None,
 ) -> int:
-    """Sync project schedules to contextunity.worker."""
+    """Sync project schedules to the contextunity.worker service.
+
+    Args:
+        project_id: The identifier of the project.
+        schedules: List of dictionary representations of schedules.
+        backend: The authentication backend used to sign worker sync tokens.
+
+    Returns:
+        int: The number of schedules successfully registered.
+    """
     from contextunity.core import ContextUnit, contextunit_pb2, worker_pb2_grpc
     from contextunity.core.config import get_core_config
     from contextunity.core.discovery import resolve_service_endpoint

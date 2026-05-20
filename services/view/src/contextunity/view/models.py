@@ -24,6 +24,8 @@ class Agent(models.Model):
     """
 
     class AgentStatus(models.TextChoices):
+        """Status choices for an agent."""
+
         ACTIVE = "active", "Active"
         PAUSED = "paused", "Paused"
         ERROR = "error", "Error"
@@ -58,12 +60,15 @@ class Agent(models.Model):
     updated_at = models.DateTimeField("Updated At", auto_now=True)
 
     class Meta:
+        """Meta options for the Agent model."""
+
         db_table = "agents"
         verbose_name = "Agent"
         verbose_name_plural = "Agents"
         ordering = ["tenant_id", "agent_name"]
 
     def __str__(self):
+        """str  ."""
         return f"{self.agent_name} ({self.agent_id})"
 
 

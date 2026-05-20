@@ -1,5 +1,4 @@
 """Config factory — builds SharedConfig and ServiceConfig from env + YAML files.
-
 Provides ``get_core_config`` (cached singleton), ``load_service_config``
 (env + YAML/TOML merge), and ``ServiceConfigRegistry`` (per-service singletons).
 """
@@ -20,10 +19,15 @@ _T = TypeVar("_T", bound=BaseModel)
 
 
 def _shared_env_kwargs() -> dict[str, Any]:
-    """Collect SharedConfig-level fields from environment.
+    """Collect SharedConfig-level fields from the current environment variables.
 
-    Only includes fields that are explicitly set in the environment,
-    allowing the config file to provide defaults (file < env precedence).
+    Reads security credentials (falling back to environment variables) and parses
+    standard configuration mappings such as log levels, gRPC parameters, Temporal endpoints,
+    and platform modes.
+
+    Returns:
+        dict[str, Any]: A dictionary of configuration keyword arguments mapping to
+        Pydantic config fields.
     """
     kwargs: dict[str, Any] = {}
 
@@ -80,10 +84,14 @@ def _shared_env_kwargs() -> dict[str, Any]:
 
 
 def _deep_merge(base: dict[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
-    """Recursively merge overlay into base.
+    """Recursively merge values from an overlay mapping into a base dictionary.
 
-    Dict values are merged recursively; scalar/list values replace the target.
-    ``base`` is mutated and returned for efficient loader assembly.
+    Args:
+        base: The target base dictionary to update in-place.
+        overlay: The source mapping to merge from.
+
+    Returns:
+        dict[str, Any]: The merged base dictionary.
     """
     for key, value in overlay.items():
         if isinstance(value, Mapping) and isinstance(base.get(key), dict):
@@ -94,7 +102,15 @@ def _deep_merge(base: dict[str, Any], overlay: Mapping[str, Any]) -> dict[str, A
 
 
 def _set_path(target: dict[str, Any], field_path: str, value: Any) -> None:
-    """Set a dotted config path on a nested dictionary."""
+    """Set a value in a nested dictionary using a dot-separated field path.
+
+    Creates intermediate sub-dictionaries if they do not exist.
+
+    Args:
+        target: The target dictionary to update in-place.
+        field_path: The dot-separated path (e.g., "redis.url").
+        value: The value to set at the path endpoint.
+    """
     parts = field_path.split(".")
     current = target
     for part in parts[:-1]:
@@ -107,7 +123,14 @@ def _set_path(target: dict[str, Any], field_path: str, value: Any) -> None:
 
 
 def _apply_overrides(target: dict[str, Any], overrides: Mapping[str, Any]) -> None:
-    """Apply nested or dotted overrides without wiping sibling config keys."""
+    """Apply nested or dotted overrides to a target dictionary in-place.
+
+    Ensures that sibling keys in nested structures are preserved rather than replaced.
+
+    Args:
+        target: The target configuration dictionary.
+        overrides: Mapping of overrides to apply, which can contain dotted keys.
+    """
     for key, value in overrides.items():
         if "." in key:
             _set_path(target, key, value)
@@ -126,39 +149,27 @@ def load_service_config(
     config_path: str | Path | None = None,
     fallback_dirs: list[Path] | None = None,
 ) -> _T:
-    """Create a service config by merging config file + env.
+    """Create and validate a service configuration by merging file defaults and environment variables.
 
-    **Settings** priority (highest wins)::
+    Applies the following resolution hierarchy (from lowest to highest precedence):
+      1. Config file (YAML/TOML) loaded from `config_path` or discovered in `fallback_dirs`.
+      2. Core environment variables (SharedConfig parameters).
+      3. Standard service environment variables (e.g., `<SERVICE>_HOST`, `<SERVICE>_PORT`).
+      4. Explicit service env mappings (e.g., mapping custom env variables to dotted paths).
+      5. Explicit programmatic override dictionaries (`extra_env`).
 
-        ENV vars (shell)         ← always wins
-        └── .env file (CWD)     ← load_dotenv(override=False)
-            └── config file (YAML / TOML)
-                └── class defaults
-
-    **Config file** resolution (via ``_read_service_file``)::
-
-        CU_{SERVICE}_CONFIG_FILE  → CU_CONFIG_DIR  → fallback_dirs  → /etc/contextunity
-
-    **Secrets** are loaded separately (not from config files)::
-
-        systemd-creds  (_read_credential)
-        └── environment variable
+    Loads a local `.env` file first if the `python-dotenv` package is installed.
 
     Args:
-        cls: A :class:`ServiceConfig` subclass.
-        service_name: Lowercase service identifier (e.g. ``"brain"``).
-            Used to locate ``{service_name}.yml`` across the resolution chain.
-        extra_env: Hardcoded/computed overrides to apply on top of config
-            (highest priority). Supports nested dicts and dotted paths.
-        env_mappings: Dictionary mapping env var names to config fields.
-            Supports dot-notation for nested models (e.g., ``{"VERTEX_PROJECT_ID": "vertex.project_id"}``).
-        config_path: Optional explicit config file path. Bypasses all
-            discovery (used by tests and one-off overrides).
-        fallback_dirs: Directories to search when ``CU_CONFIG_DIR`` is not set.
-            Defaults to ``[CWD]``.  CLI passes its own chain.
+        cls: The ServiceConfig or SharedConfig class type to construct.
+        service_name: The identifier of the service (e.g., "brain").
+        extra_env: Optional dictionary of direct overrides to apply programmatically.
+        env_mappings: Optional dictionary mapping environment variable names to config keys.
+        config_path: Optional explicit file path to load configuration from.
+        fallback_dirs: Optional list of directory paths to search for configuration files.
 
     Returns:
-        Fully validated config instance.
+        _T: The instantiated and validated configuration model.
     """
     # Try to load deterministic `.env` if available before any env resolution
     try:
@@ -215,10 +226,12 @@ _core_config: SharedConfig | None = None
 
 
 def get_core_config() -> SharedConfig:
-    """Get or create the singleton SharedConfig.
+    """Get or instantiate the global cached SharedConfig singleton.
 
-    Loads from environment and config files on first call, caches for subsequent calls.
-    SDK clients (RouterClient, BrainClient) use this to resolve endpoints.
+    Loads the core configurations on the first call and stores it globally.
+
+    Returns:
+        SharedConfig: The active global configuration object.
     """
     global _core_config
     if _core_config is None:
@@ -268,17 +281,32 @@ class ServiceConfigRegistry(Generic[_T]):
     _instance: _T | None
 
     def __init__(self, factory: Callable[[], _T]) -> None:
+        """Initialize the registry with a config creation factory callable.
+
+        Args:
+            factory: A callable that instantiates and returns the config model.
+        """
         self._factory = factory
         self._instance = None
 
     def get(self) -> _T:
-        """Return the cached config, creating it on first call."""
+        """Retrieve the cached config instance, initializing it using the factory on the first call.
+
+        Returns:
+            _T: The cached configuration instance.
+        """
         if self._instance is None:
             self._instance = self._factory()
         return self._instance
 
     def set(self, config: _T) -> None:
-        """Override the cached instance (useful for tests)."""
+        """Manually override the cached configuration instance.
+
+        Primarily intended for setting mock configurations during testing.
+
+        Args:
+            config: The new configuration instance to cache.
+        """
         self._instance = config
 
     def reset(self) -> None:

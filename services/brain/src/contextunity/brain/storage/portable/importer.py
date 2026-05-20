@@ -1,5 +1,4 @@
 """Portable Archive v1 — Importer.
-
 Imports archive into a target ``KnowledgeStoreProtocol``-compatible store.
 Guarantees: no silent degradation, idempotent blackboard, embedding restore.
 """
@@ -30,17 +29,35 @@ class ImportResult:
     """Accumulates import results and errors."""
 
     def __init__(self) -> None:
+        """Initialize a new instance of ImportResult."""
         self.counts: dict[str, int] = {}
         self.errors: list[str] = []
 
     def inc(self, rtype: str) -> None:
+        """Inc.
+
+        Args:
+            rtype (str): The rtype parameter.
+        """
         self.counts[rtype] = self.counts.get(rtype, 0) + 1
 
     def fail(self, rtype: str, rec_id: str, err: Exception) -> None:
+        """Fail.
+
+        Args:
+            rtype (str): The rtype parameter.
+            rec_id (str): The rec id parameter.
+            err (Exception): The err parameter.
+        """
         self.errors.append(f"{rtype}[{rec_id}]: {err}")
 
     @property
     def ok(self) -> bool:
+        """Ok.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         return len(self.errors) == 0
 
 
@@ -107,7 +124,14 @@ async def import_portable_archive(
 
 
 def _get_record_id(rec: Any) -> str:
-    """Extract a human-readable ID from a record for error reporting."""
+    """Extract a human-readable ID from a record for error reporting.
+
+    Args:
+        rec (Any): The rec parameter.
+
+    Returns:
+        str: The resulting string value.
+    """
     for attr in ("id", "trace_id", "episode_id", "fact_key", "path", "source_id"):
         val = getattr(rec, attr, None)
         if val:
@@ -116,7 +140,14 @@ def _get_record_id(rec: Any) -> str:
 
 
 async def _import_record(store: Any, rec: Any, tid: str, emb_map: dict[str, list[float]]) -> None:
-    """Import a single record into the store. Raises on failure."""
+    """Import a single record into the store. Raises on failure.
+
+    Args:
+        store (Any): The store parameter.
+        rec (Any): The rec parameter.
+        tid (str): The tid parameter.
+        emb_map (dict[str, list[float]]): The emb map parameter.
+    """
     if isinstance(rec, BlackboardRecord):
         await _import_blackboard(store, rec, tid)
     elif isinstance(rec, TraceRecord):
@@ -186,8 +217,10 @@ async def _import_record(store: Any, rec: Any, tid: str, emb_map: dict[str, list
 async def _import_blackboard(store: Any, rec: BlackboardRecord, tid: str) -> None:
     """Idempotent blackboard import — preserves original ID and ttl_until.
 
-    Uses INSERT OR REPLACE directly to restore the exact record,
-    not ``write_blackboard`` which generates a new UUID.
+    Args:
+        store (Any): The store parameter.
+        rec (BlackboardRecord): The rec parameter.
+        tid (str): The tid parameter.
     """
     from ..sqlite.codecs import json_dumps
 
@@ -225,9 +258,10 @@ async def _import_blackboard(store: Any, rec: BlackboardRecord, tid: str) -> Non
 async def _import_trace(store: Any, rec: TraceRecord, tid: str) -> None:
     """Idempotent trace import — preserves original trace_id.
 
-    ``log_trace`` always generates a new UUID, so re-import would
-    duplicate. Uses INSERT OR REPLACE for SQLite; Postgres falls back
-    to ``log_trace`` (acceptable: traces are append-only in production).
+    Args:
+        store (Any): The store parameter.
+        rec (TraceRecord): The rec parameter.
+        tid (str): The tid parameter.
     """
     from ..sqlite.codecs import json_dumps
 
@@ -281,9 +315,11 @@ async def _import_episode(
 ) -> None:
     """Idempotent episode import — preserves original episode_id.
 
-    ``add_episode`` uses plain INSERT which crashes on duplicate PKs.
-    Uses INSERT OR REPLACE for SQLite; Postgres falls back to
-    ``add_episode`` which should use ON CONFLICT in production.
+    Args:
+        store (Any): The store parameter.
+        rec (EpisodeRecord): The rec parameter.
+        tid (str): The tid parameter.
+        embedding (list[float] | None): The embedding parameter.
     """
     from ..sqlite.codecs import json_dumps
 

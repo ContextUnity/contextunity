@@ -1,5 +1,4 @@
 """PostgresGraphService - Postgres-backed knowledge graph access.
-
 Uses PostgreSQL for graph storage instead of local pickle files.
 """
 
@@ -16,7 +15,12 @@ logger = get_contextunit_logger(__name__)
 
 
 class PostgresGraphService(GraphService):
-    """Postgres-backed KG facts lookup (no local pickle)."""
+    """PostgreSQL-backed knowledge graph service.
+
+    Replaces local pickle-based graph storage with SQL-driven fact retrieval
+    using recursive CTE traversal. Inherits taxonomy and ontology loading
+    from the base GraphService.
+    """
 
     def __init__(
         self,
@@ -29,6 +33,17 @@ class PostgresGraphService(GraphService):
         max_hops: int = 2,
         max_facts: int = 30,
     ) -> None:
+        """Initialize the PostgreSQL graph service.
+
+        Args:
+            dsn: PostgreSQL connection string.
+            tenant_id: Tenant identifier for row-level isolation.
+            user_id: Optional user identifier for per-user graph scoping.
+            taxonomy_path: Path to taxonomy.json for keyword-category lookup.
+            ontology_path: Path to ontology.json for relation label filtering.
+            max_hops: Maximum depth for recursive edge traversal (default 2).
+            max_facts: Maximum number of fact strings to return (default 30).
+        """
         super().__init__(graph_path=None, taxonomy_path=taxonomy_path, ontology_path=ontology_path)
         self._pool = ConnectionPool(dsn, min_size=1, max_size=5)
         self._tenant_id = tenant_id
@@ -37,7 +52,17 @@ class PostgresGraphService(GraphService):
         self._max_facts = max(1, int(max_facts))
 
     def get_facts(self, concepts: list[str]) -> list[str]:
-        """Get facts from Postgres knowledge graph."""
+        """Retrieve relationship facts from the PostgreSQL knowledge graph.
+
+        Resolves concept strings to node IDs via alias or direct lookup,
+        then traverses edges up to ``max_hops`` deep using a recursive CTE.
+
+        Args:
+            concepts: List of concept strings to look up.
+
+        Returns:
+            A list of human-readable fact strings (e.g., "Fact: Fear causes Poverty").
+        """
         if not concepts:
             return []
         if not self._tenant_id:
@@ -71,7 +96,18 @@ class PostgresGraphService(GraphService):
             return facts
 
     def _resolve_entrypoints(self, conn, concept_keys: list[str]) -> list[str]:
-        """Resolve concept keys to node IDs via aliases or direct lookup."""
+        """Resolve lowercased concept keys to database node IDs.
+
+        First checks the ``knowledge_aliases`` table, then falls back to
+        direct content matching in ``knowledge_nodes``.
+
+        Args:
+            conn: Active psycopg connection from the pool.
+            concept_keys: Lowercased and stripped concept strings.
+
+        Returns:
+            A list of node ID strings, possibly empty.
+        """
         rows = conn.execute(
             """
             SELECT node_id
@@ -98,7 +134,20 @@ class PostgresGraphService(GraphService):
         return [r[0] for r in rows.fetchall()]
 
     def _fetch_facts(self, conn, *, entrypoints: list[str], allowed_relations: list[str] | None):
-        """Fetch facts via recursive CTE traversal."""
+        """Execute a recursive CTE traversal to fetch edge facts.
+
+        Walks edges from entrypoint nodes up to ``max_hops`` levels deep,
+        optionally filtering by allowed relation labels from the ontology.
+
+        Args:
+            conn: Active psycopg connection from the pool.
+            entrypoints: Starting node IDs for the traversal.
+            allowed_relations: Optional relation label allowlist. None means all relations.
+
+        Returns:
+            A database cursor with rows containing source_content, target_content,
+            and relation columns.
+        """
         return conn.execute(
             """
             WITH RECURSIVE walk AS (

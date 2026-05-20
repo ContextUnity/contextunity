@@ -93,7 +93,7 @@ def shield_put_secret(
     shield_url: str | None = None,
     tags: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Store a secret in Shield.  Returns response dict or raises."""
+    """Store a secret in Shield via gRPC ``PutSecret``. Raises ``PlatformServiceError`` on remote failure."""
     from contextunity.core import ContextUnit, contextunit_pb2
     from contextunity.core.sdk.models import SecurityScopes
     from google.protobuf.json_format import MessageToDict

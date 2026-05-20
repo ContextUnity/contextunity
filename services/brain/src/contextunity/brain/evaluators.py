@@ -1,3 +1,5 @@
+"""Module providing Module docstring is missing capabilities."""
+
 import json
 from typing import Dict, List
 
@@ -38,7 +40,14 @@ class MatchEvaluator:
         self.ground_truth = self._load_ground_truth(ground_truth_path)
 
     def _load_ground_truth(self, path: str) -> List[Dict]:
-        """Load JSONL ground truth file."""
+        """Load JSONL ground truth file.
+
+        Args:
+            path (str): The filesystem path.
+
+        Returns:
+            List[Dict]: A list of List[Dict].
+        """
         data = []
         with open(path, "r") as f:
             for line in f:

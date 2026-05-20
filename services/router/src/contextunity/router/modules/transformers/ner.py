@@ -1,8 +1,6 @@
 """Named Entity Recognition (NER) transformer.
-
 Extracts named entities (persons, organizations, locations, dates, etc.) from text
 and enriches document metadata with structured entity information.
-
 Supports multiple backends:
 - LLM-based extraction (high quality, uses existing model registry)
 - Local models (spaCy, transformers) for fast, offline processing
@@ -81,6 +79,7 @@ class NEREntity(TypedDict):
 
 
 def _normalize_entity_type(raw: object) -> str:
+    """Map a raw entity type label (CoNLL03 / spaCy style) to a canonical ``STANDARD_ENTITY_TYPES`` key."""
     t = str(raw or "").strip().upper()
     return _ENTITY_TYPE_ALIASES.get(t, t)
 
@@ -114,6 +113,7 @@ class NERTransformer(Transformer):
     name = "ner"
 
     def __init__(self) -> None:
+        """Initialize default ``NERConfig`` and lazy-load slots for spaCy / transformers models."""
         super().__init__()
         self.config = NERConfig()
         self._spacy_model: Any = None
@@ -121,14 +121,17 @@ class NERTransformer(Transformer):
 
     @property
     def mode(self) -> str:
+        """Active extraction backend: ``llm``, ``spacy``, or ``transformers``."""
         return self.config.mode
 
     @property
     def model(self) -> str:
+        """Explicit model override (empty string = use default from registry)."""
         return self.config.model
 
     @property
     def entity_types(self) -> set[str] | None:
+        """Normalized whitelist of entity types to keep, or ``None`` for all."""
         if not self.config.entity_types:
             return None
         parsed = {_normalize_entity_type(x) for x in self.config.entity_types if str(x).strip()}
@@ -136,25 +139,28 @@ class NERTransformer(Transformer):
 
     @property
     def min_confidence(self) -> float:
+        """Confidence threshold below which local-model entities are dropped."""
         return self.config.min_confidence
 
     @property
     def _core_cfg(self) -> RouterConfig | None:
+        """Optional ``RouterConfig`` override; resolved lazily if not set."""
         return self.config.core_cfg
 
     @_core_cfg.setter
     def _core_cfg(self, value: RouterConfig | None) -> None:
+        """Store a ``RouterConfig`` override in the underlying ``NERConfig``."""
         self.config.core_cfg = value
 
     def configure(self, params: dict[str, object] | None) -> None:
-        """Configure NER transformer."""
+        """Configure ner transformer."""
         super().configure(params)
         if params:
             # Pydantic handles type coercion safely
             self.config = NERConfig.model_validate(params)
 
     def _load_spacy_model(self) -> Any:
-        """Lazy-load spaCy model."""
+        """Lazy-load a spaCy model: try Ukrainian (``uk_core_news_sm``) first, fall back to English."""
         if self._spacy_model is None:
             try:
                 spacy = importlib.import_module("spacy")
@@ -178,7 +184,7 @@ class NERTransformer(Transformer):
         return self._spacy_model
 
     def _load_transformers_pipeline(self) -> Any:
-        """Lazy-load transformers pipeline."""
+        """Lazy-load the ``xlm-roberta-large`` NER pipeline with simple aggregation."""
         if self._transformers_pipeline is None:
             try:
                 transformers = importlib.import_module("transformers")
@@ -199,7 +205,7 @@ class NERTransformer(Transformer):
         return self._transformers_pipeline
 
     def _extract_with_spacy(self, text: str) -> list[NEREntity]:
-        """Extract entities using spaCy."""
+        """Extract entities using spacy."""
         try:
             nlp = self._load_spacy_model()
             doc = nlp(text)
@@ -261,7 +267,12 @@ class NERTransformer(Transformer):
             return []
 
     async def _extract_with_llm(self, text: str) -> list[NEREntity]:
-        """Extract entities using LLM (via model registry)."""
+        """Prompt the default LLM to extract entities as a JSON array.
+
+        Truncates input beyond 8 000 chars. Parses the response, validates each
+        entity against ``STANDARD_ENTITY_TYPES`` and the configured whitelist,
+        and returns only valid entries.
+        """
         if not self._core_cfg:
             from contextunity.router.core import get_core_config
 

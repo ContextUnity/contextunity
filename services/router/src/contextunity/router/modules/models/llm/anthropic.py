@@ -1,7 +1,5 @@
 """Anthropic LLM provider (Claude) via `langchain-anthropic`.
-
 This provider is the same class of integration as OpenAI/Vertex: remote HTTP API.
-
 Requires: `uv add contextunity.router[models-anthropic]`
 Config: `ANTHROPIC_API_KEY` env var or `config.anthropic.api_key`
 """
@@ -37,7 +35,14 @@ logger = get_contextunit_logger(__name__)
 def _build_anthropic_messages(
     request: ModelRequest,
 ) -> tuple[str | None, list[BaseMessage]]:
-    """Convert ModelRequest parts to Anthropic messages (system + user + multimodal)."""
+    """Convert ``ModelRequest`` parts to Anthropic messages (system + multimodal).
+
+    Returns:
+        Tuple of optional system prompt and list of ``BaseMessage``.
+
+    Raises:
+        ModelError: If no parts are supplied.
+    """
     if not request.parts:
         raise ModelError("Request must contain at least one part")
 
@@ -96,6 +101,11 @@ class AnthropicLLM(BaseModel):
         max_output_tokens: int | None = None,
         **kwargs: Any,
     ) -> None:
+        """Configure the Claude client via ``langchain-anthropic``.
+
+        Raises:
+            ModuleNotFoundError: If the ``langchain-anthropic`` extra is missing.
+        """
         self._cfg = config
         self._model_name = (model_name or "").strip() or "claude-sonnet-4.5"
         self._model_key = f"anthropic/{self._model_name}"
@@ -138,13 +148,14 @@ class AnthropicLLM(BaseModel):
 
     @property
     def capabilities(self) -> ModelCapabilities:
+        """Return text + image capability flags."""
         return self._capabilities
 
     async def _generate(
         self,
         request: ModelRequest,
     ) -> ModelResponse:
-
+        """Invoke Claude and return the full response."""
         system, user_messages = _build_anthropic_messages(request)
 
         messages: list[BaseMessage] = []
@@ -179,7 +190,7 @@ class AnthropicLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-
+        """Return a streaming iterator of Claude completion deltas."""
         system, user_messages = _build_anthropic_messages(request)
         messages: list[BaseMessage] = []
         if system:
@@ -198,6 +209,7 @@ class AnthropicLLM(BaseModel):
         client = self._client.bind(**bind_kwargs) if bind_kwargs else self._client
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
+            """Yield ``TextDelta`` / ``UsageEvent`` from the langchain-anthropic stream."""
             full = ""
             async for chunk in client.astream(messages):
                 c = getattr(chunk, "content", "")
@@ -210,6 +222,7 @@ class AnthropicLLM(BaseModel):
         return _event_stream()
 
     def get_token_count(self, text: str) -> int:
+        """Estimate token count via a conservative heuristic."""
         if not text:
             return 0
         # Claude tokenization varies; keep a conservative heuristic for now.

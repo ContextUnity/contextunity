@@ -1,11 +1,8 @@
 """Declarative policy engine for authorization decisions.
-
 Evaluates ordered rules against request context to produce
 allow/deny decisions with full audit trails.
-
 Works on top of ContextToken — adds context-aware conditions
 (time, resource, tenant, rate limits) beyond simple has_permission().
-
 Usage:
     engine = PolicyEngine([
         Policy(name="admin-all", effect="allow",
@@ -28,11 +25,9 @@ from contextunity.core.tokens import ContextToken
 
 logger = get_contextunit_logger(__name__)
 
-
 # =========================================
 # Conditions
 # =========================================
-
 
 ContextValues = dict[str, object]
 
@@ -47,6 +42,15 @@ class PermissionCondition:
     permission: str
 
     def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
+        """Evaluate.
+
+        Args:
+            token (ContextToken): The security token for authentication.
+            context (ContextValues): The request context payload.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         if self.permission.endswith(":*"):
             prefix = self.permission[:-1]  # "admin:" from "admin:*"
             return any(p.startswith(prefix) for p in token.permissions)
@@ -65,6 +69,15 @@ class TenantCondition:
     tenant: str
 
     def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
+        """Evaluate.
+
+        Args:
+            token (ContextToken): The security token for authentication.
+            context (ContextValues): The request context payload.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         tenant_id = self.tenant
         if tenant_id.startswith("context."):
             key = tenant_id[len("context.") :]
@@ -79,6 +92,15 @@ class OperationCondition:
     operation: str  # "read", "write", etc.
 
     def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
+        """Evaluate.
+
+        Args:
+            token (ContextToken): The security token for authentication.
+            context (ContextValues): The request context payload.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         return context.get("operation") == self.operation
 
 
@@ -96,6 +118,15 @@ class TimeCondition:
     before_hour: int = 24  # Hour (0-23) — end of window
 
     def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
+        """Evaluate.
+
+        Args:
+            token (ContextToken): The security token for authentication.
+            context (ContextValues): The request context payload.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         import datetime
 
         now = datetime.datetime.now()
@@ -116,6 +147,15 @@ class ContextCondition:
     in_list: tuple[str, ...] | None = None
 
     def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
+        """Evaluate.
+
+        Args:
+            token (ContextToken): The security token for authentication.
+            context (ContextValues): The request context payload.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         value = context.get(self.field)
         if value is None:
             return False
@@ -135,7 +175,6 @@ class ContextCondition:
 
 # Union of all condition types
 Condition = PermissionCondition | TenantCondition | OperationCondition | TimeCondition | ContextCondition
-
 
 # =========================================
 # Policy
@@ -162,7 +201,15 @@ class Policy:
     priority: int = 0
 
     def matches(self, token: ContextToken, context: ContextValues) -> bool:
-        """Check if ALL conditions match."""
+        """Check if ALL conditions match.
+
+        Args:
+            token (ContextToken): The security token for authentication.
+            context (ContextValues): The request context payload.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         return all(c.evaluate(token, context) for c in self.conditions)
 
 
@@ -210,13 +257,22 @@ class PolicyEngine:
         *,
         default_effect: Literal["allow", "deny"] = "deny",
     ) -> None:
+        """Initialize a new instance of PolicyEngine.
+
+        Args:
+            policies (list[Policy]): The policies parameter.
+        """
         # Sort by priority (descending), stable sort preserves insertion order
         self._policies = sorted(policies, key=lambda p: -p.priority)
         self._default_effect = default_effect
 
     @property
     def policies(self) -> list[Policy]:
-        """Read-only access to policies."""
+        """Read-only access to policies.
+
+        Returns:
+            list[Policy]: A list of list[Policy].
+        """
         return list(self._policies)
 
     def evaluate(

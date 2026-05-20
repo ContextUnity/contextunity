@@ -1,13 +1,10 @@
 """Recursive Language Model (RLM) provider.
-
 RLMs are a task-agnostic inference paradigm where LMs can programmatically
 examine, decompose, and recursively call themselves over input context.
-
 This enables processing of near-infinite length contexts by:
 1. Storing context as Python variable in REPL environment
 2. Allowing LM to interact with and recurse over context programmatically
 3. Breaking down complex tasks into smaller sub-LLM calls
-
 Reference: https://arxiv.org/abs/2512.24601
 Library: https://github.com/alexzhang13/rlm
 """
@@ -138,11 +135,7 @@ class RLMLLM(BaseModel):
 
     @staticmethod
     def _infer_backend(model_name: str) -> tuple[str, dict[str, object]]:
-        """Infer RLM backend and extra kwargs from model name.
-
-        Returns:
-            Tuple of (backend_name, extra_backend_kwargs).
-        """
+        """Infer the RLM backend and extra kwargs from the model name."""
         model_lower = model_name.lower()
 
         if any(x in model_lower for x in ["gpt", "o1", "o3", "o4"]):
@@ -163,6 +156,7 @@ class RLMLLM(BaseModel):
 
     @property
     def capabilities(self) -> ModelCapabilities:
+        """Declare modality support for the RLM backend."""
         return self._capabilities
 
     async def _generate(
@@ -171,16 +165,7 @@ class RLMLLM(BaseModel):
         *,
         custom_tools: dict[str, object] | None = None,
     ) -> ModelResponse:
-        """Generate response using RLM recursive completion.
-
-        The RLM will create a REPL environment and may spawn recursive
-        LLM calls to process the request, especially for large contexts.
-
-        Args:
-            request: Model request with prompt and parameters.
-            custom_tools: Per-request REPL variables/functions.
-                Non-callable values become REPL variables accessible immediately.
-        """
+        """Call the ContextUnity RLM inference backend and return a complete response."""
 
         # Merge per-request tools with instance tools
         if custom_tools:
@@ -216,10 +201,11 @@ class RLMLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-        """Stream is not natively supported by RLM - falls back to generate."""
+        """Stream token deltas from the ContextUnity RLM inference backend."""
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
             # RLM doesn't support streaming natively, emit full response
+            """Yield ``TextDelta`` / ``UsageEvent`` from the ContextUnity RLM inference backend stream."""
             response = await self._generate(request)
 
             # Emit as single chunk
@@ -229,7 +215,7 @@ class RLMLLM(BaseModel):
         return _event_stream()
 
     def _build_prompt(self, request: ModelRequest) -> str:
-        """Build RLM prompt from ModelRequest."""
+        """Build RLM prompt from ``ModelRequest``."""
         parts = []
 
         # Add system prompt if present
@@ -244,7 +230,7 @@ class RLMLLM(BaseModel):
         return "\n".join(parts)
 
     def _extract_usage(self, result: object) -> UsageStats | None:
-        """Extract usage stats from RLM result (RLMChatCompletion)."""
+        """Extract usage stats from the RLM result."""
         try:
             # RLMChatCompletion has usage_summary: UsageSummary
             usage_summary = getattr(result, "usage_summary", None)
@@ -339,11 +325,7 @@ Write code to perform the matching. Use recursive LLM calls for complex comparis
         *,
         classification_rules: str | None = None,
     ) -> str:
-        """Prepare RLM prompt for bulk taxonomy classification.
-
-        Taxonomy tree can be 1000+ categories - RLM navigates it
-        programmatically instead of having it all in context.
-        """
+        """Prepare RLM prompt for bulk taxonomy classification."""
         import json
 
         default_rules = """

@@ -1,5 +1,4 @@
 """Composed SQLite-Vec storage backend for local Brain.
-
 Assembles domain mixins into a single class implementing
 ``KnowledgeStoreProtocol``.
 """
@@ -45,6 +44,12 @@ class SqliteVecStorageBackend(
         db_path: str = "~/.contextunity/brain_local.sqlite3",
         vector_dim: int = 1536,
     ):
+        """Initialize a new instance of SqliteVecStorageBackend.
+
+        Args:
+            db_path (str): The db path parameter.
+            vector_dim (int): The vector dim parameter.
+        """
         self.db_path = Path(db_path).expanduser()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.vector_dim = vector_dim

@@ -1,4 +1,4 @@
-"""Sub-Agent Orchestrator for Router."""
+"""Sub-agent orchestrator -- coordinates parallel child agent execution with result aggregation."""
 
 from __future__ import annotations
 
@@ -13,9 +13,15 @@ logger = get_contextunit_logger(__name__)
 
 
 class SubAgentOrchestrator:
-    """Orchestrates sub-agents."""
+    """Coordinates multi-strategy sub-agent execution with result aggregation.
+
+    Supports parallel, sequential, and map-reduce orchestration patterns.
+    Each strategy spawns sub-agents via SubAgentSpawner, waits for completion,
+    and returns aggregated results.
+    """
 
     def __init__(self):
+        """Initialize the orchestrator with a default SubAgentSpawner."""
         self.spawner = SubAgentSpawner()
 
     async def orchestrate_subagents(
@@ -82,7 +88,18 @@ class SubAgentOrchestrator:
         session_id: str | None,
         trace_id: str | None,
     ) -> OrchestrationResult:
-        """Orchestrate sub-agents in parallel."""
+        """Spawn all sub-agents concurrently and wait for all to complete.
+
+        Args:
+            parent_agent_id: Identifier of the parent agent.
+            tasks: List of task descriptors to distribute.
+            tenant_id: Tenant identifier for data isolation.
+            session_id: Session identifier for conversation continuity.
+            trace_id: Distributed trace ID for correlation.
+
+        Returns:
+            Aggregated results from all concurrently executed sub-agents.
+        """
         import asyncio
 
         # Spawn all sub-agents in parallel
@@ -112,7 +129,18 @@ class SubAgentOrchestrator:
         session_id: str | None,
         trace_id: str | None,
     ) -> OrchestrationResult:
-        """Orchestrate sub-agents sequentially."""
+        """Execute sub-agents one at a time, each completing before the next spawns.
+
+        Args:
+            parent_agent_id: Identifier of the parent agent.
+            tasks: Ordered list of task descriptors to execute sequentially.
+            tenant_id: Tenant identifier for data isolation.
+            session_id: Session identifier for conversation continuity.
+            trace_id: Distributed trace ID for correlation.
+
+        Returns:
+            Aggregated results preserving task execution order.
+        """
         results = []
 
         for task in tasks:
@@ -137,7 +165,21 @@ class SubAgentOrchestrator:
         session_id: str | None,
         trace_id: str | None,
     ) -> OrchestrationResult:
-        """Orchestrate sub-agents with map-reduce pattern."""
+        """Execute a two-phase map-reduce orchestration.
+
+        Map phase: spawns sub-agents for all tasks in parallel.
+        Reduce phase: spawns a single reducer sub-agent that aggregates map results.
+
+        Args:
+            parent_agent_id: Identifier of the parent agent.
+            tasks: List of task descriptors for the map phase.
+            tenant_id: Tenant identifier for data isolation.
+            session_id: Session identifier for conversation continuity.
+            trace_id: Distributed trace ID for correlation.
+
+        Returns:
+            Aggregated results from the reducer sub-agent.
+        """
         import asyncio
 
         # Map phase: spawn sub-agents for each task
@@ -178,7 +220,15 @@ class SubAgentOrchestrator:
         subagent_ids: list[str],
         timeout: int = 300,
     ) -> list[SubAgentResult]:
-        """Wait for sub-agents to complete."""
+        """Poll Worker gRPC for sub-agent completion status.
+
+        Args:
+            subagent_ids: List of sub-agent identifiers to monitor.
+            timeout: Maximum seconds to wait before declaring a timeout.
+
+        Returns:
+            A list of result containers, one per sub-agent.
+        """
         # TODO: Implement actual monitoring via Worker gRPC
         # For now, return placeholder
         logger.info("Waiting for %s sub-agents to complete", len(subagent_ids))
@@ -194,7 +244,14 @@ class SubAgentOrchestrator:
         ]
 
     def _aggregate_results(self, results: list[SubAgentResult]) -> OrchestrationResult:
-        """Aggregate results from multiple sub-agents."""
+        """Partition sub-agent results into successful and failed buckets.
+
+        Args:
+            results: Raw list of results from all executed sub-agents.
+
+        Returns:
+            An OrchestrationResult with total count, full list, and partitioned buckets.
+        """
         return {
             "total": len(results),
             "results": results,

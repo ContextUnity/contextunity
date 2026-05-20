@@ -1,11 +1,8 @@
 """gRPC interceptor for contextunity.router permission enforcement.
-
 Maps each Router RPC method to the exact permission required
 and validates the ContextToken carries that permission.
-
 Delegates to ``contextunity.core.security.ServicePermissionInterceptor``
 for unified enforcement logic. Router only owns the RPC_PERMISSION_MAP.
-
 Convention:
     ``""`` (empty string) = identity-verified only.  The interceptor still
     validates the token (crypto, expiry, revocation) but does **not** require
@@ -51,6 +48,7 @@ class RouterPermissionInterceptor(ServicePermissionInterceptor):
     """
 
     def __init__(self, *, shield_url: str = "") -> None:
+        """Pre-fill the Router RPC permission map and service name."""
         super().__init__(
             RPC_PERMISSION_MAP,
             service_name="Router",

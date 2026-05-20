@@ -1,4 +1,4 @@
-"""Helper functions for Router gRPC service."""
+"""Payload construction and config extraction for Router gRPC service handlers."""
 
 from __future__ import annotations
 

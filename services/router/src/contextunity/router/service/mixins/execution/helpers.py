@@ -1,4 +1,4 @@
-"""Helper functions for execution mixins — shared logic extracted to avoid duplication."""
+"""Shared state preparation and response formatting for execution mixin handlers."""
 
 from __future__ import annotations
 

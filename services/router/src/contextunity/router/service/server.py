@@ -1,4 +1,4 @@
-"""gRPC server for Router Service."""
+"""gRPC server -- async server lifecycle, reflection, and graceful shutdown for Router."""
 
 from __future__ import annotations
 

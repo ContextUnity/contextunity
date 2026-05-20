@@ -31,54 +31,198 @@ TraceAttributes = dict[str, TraceAttributeValue]
 
 
 class _SpanLike(Protocol):
-    def set_attribute(self, key: str, value: TraceAttributeValue) -> None: ...
-    def is_recording(self) -> bool: ...
-    def add_event(self, name: str, attributes: TraceAttributes | None = None) -> None: ...
+    def set_attribute(self, key: str, value: TraceAttributeValue) -> None:
+        """Set and configure the attribute.
+
+        Args:
+            key (str): The database or cache lookup key.
+            value (TraceAttributeValue): The value to store or update.
+        """
+        ...
+
+    def is_recording(self) -> bool:
+        """Check if the recording condition is satisfied.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
+        ...
+
+    def add_event(self, name: str, attributes: TraceAttributes | None = None) -> None:
+        """Add event.
+
+        Args:
+            name (str): The name of the entity.
+            attributes (TraceAttributes | None): The attributes parameter.
+        """
+        ...
 
 
 class _SpanContextManager(Protocol):
-    def __enter__(self) -> _SpanLike: ...
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> bool | None: ...
+    def __enter__(self) -> _SpanLike:
+        """enter  .
+
+        Returns:
+            _SpanLike: An instance of _SpanLike.
+        """
+        ...
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> bool | None:
+        """exit  .
+
+        Args:
+            exc_type (object): The exc type parameter.
+            exc (object): The exc parameter.
+            tb (object): The tb parameter.
+
+        Returns:
+            bool | None: An instance of bool | None.
+        """
+        ...
 
 
 class _TracerLike(Protocol):
-    def start_as_current_span(self, name: str, *, attributes: TraceAttributes) -> _SpanContextManager: ...
+    def start_as_current_span(self, name: str, *, attributes: TraceAttributes) -> _SpanContextManager:
+        """Start as current span.
+
+        Args:
+            name (str): The name of the entity.
+
+        Returns:
+            _SpanContextManager: An instance of _SpanContextManager.
+        """
+        ...
 
 
 class _TraceApiLike(Protocol):
-    def get_tracer(self, instrumenting_module_name: str, instrumenting_library_version: str) -> _TracerLike: ...
-    def get_current_span(self) -> _SpanLike: ...
+    def get_tracer(self, instrumenting_module_name: str, instrumenting_library_version: str) -> _TracerLike:
+        """Retrieve the requested tracer.
+
+        Args:
+            instrumenting_module_name (str): The instrumenting module name parameter.
+            instrumenting_library_version (str): The instrumenting library version parameter.
+
+        Returns:
+            _TracerLike: An instance of _TracerLike.
+        """
+        ...
+
+    def get_current_span(self) -> _SpanLike:
+        """Retrieve the requested current span.
+
+        Returns:
+            _SpanLike: An instance of _SpanLike.
+        """
+        ...
 
 
 class _FlagLike(Protocol):
+    """Represent and manage Flag Like logic within the system."""
+
     @property
-    def validator(self) -> str: ...
+    def validator(self) -> str:
+        """Validator.
+
+        Returns:
+            str: The resulting string value.
+        """
+        ...
 
 
 class _SeverityLike(Protocol):
+    """Represent and manage Severity Like logic within the system."""
+
     @property
-    def name(self) -> str: ...
+    def name(self) -> str:
+        """Name.
+
+        Returns:
+            str: The resulting string value.
+        """
+        ...
 
 
 class _ShieldResultLike(Protocol):
+    """Represent and manage Shield Result Like logic within the system."""
+
     @property
-    def allowed(self) -> bool: ...
+    def allowed(self) -> bool:
+        """Allowed.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
+        ...
+
     @property
-    def severity(self) -> _SeverityLike: ...
+    def severity(self) -> _SeverityLike:
+        """Severity.
+
+        Returns:
+            _SeverityLike: An instance of _SeverityLike.
+        """
+        ...
+
     @property
-    def flags(self) -> Iterable[_FlagLike]: ...
+    def flags(self) -> Iterable[_FlagLike]:
+        """Flags.
+
+        Returns:
+            Iterable[_FlagLike]: An instance of Iterable[_FlagLike].
+        """
+        ...
+
     @property
-    def latency_ms(self) -> float: ...
+    def latency_ms(self) -> float:
+        """Latency ms.
+
+        Returns:
+            float: An instance of float.
+        """
+        ...
+
     @property
-    def reason(self) -> str: ...
+    def reason(self) -> str:
+        """Reason.
+
+        Returns:
+            str: The resulting string value.
+        """
+        ...
 
 
 class _ShieldLike(Protocol):
-    def check(self, user_input: str, context: str = "") -> _ShieldResultLike: ...
-    def filter_or_raise(self, user_input: str, context: str = "") -> _ShieldResultLike: ...
+    def check(self, user_input: str, context: str = "") -> _ShieldResultLike:
+        """Check if the operation condition is satisfied.
+
+        Args:
+            user_input (str): The user input parameter.
+            context (str): The request context payload.
+
+        Returns:
+            _ShieldResultLike: An instance of _ShieldResultLike.
+        """
+        ...
+
+    def filter_or_raise(self, user_input: str, context: str = "") -> _ShieldResultLike:
+        """Filter or raise.
+
+        Args:
+            user_input (str): The user input parameter.
+            context (str): The request context payload.
+
+        Returns:
+            _ShieldResultLike: An instance of _ShieldResultLike.
+        """
+        ...
 
 
 def _load_trace() -> _TraceApiLike | None:
+    """load trace.
+
+    Returns:
+        _TraceApiLike | None: An instance of _TraceApiLike | None.
+    """
     try:
         opentelemetry = import_module("opentelemetry")
         trace_obj = getattr(opentelemetry, "trace", None)
@@ -103,14 +247,11 @@ def shield_span(
 ) -> Generator[_SpanLike, None, None]:
     """Create a traced span for a Shield operation.
 
-    If OpenTelemetry is not installed, yields a no-op object.
-
     Args:
-        name: Span name (e.g. "firewall.check", "token.verify").
-        attributes: Initial span attributes.
+        name (str): The name of the entity.
 
-    Yields:
-        OTEL Span (or NoOpSpan if OTEL not available).
+    Returns:
+        Generator[_SpanLike, None, None]: An instance of Generator[_SpanLike, None, None].
     """
     if _tracer is not None:
         with _tracer.start_as_current_span(
@@ -126,18 +267,46 @@ class _NoOpSpan:
     """No-op span when OpenTelemetry is not available."""
 
     def set_attribute(self, key: str, value: TraceAttributeValue) -> None:
+        """Set and configure the attribute.
+
+        Args:
+            key (str): The database or cache lookup key.
+            value (TraceAttributeValue): The value to store or update.
+        """
         pass
 
     def is_recording(self) -> bool:
+        """Check if the recording condition is satisfied.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         return False
 
     def set_status(self, status: object, description: str = "") -> None:
+        """Set and configure the status.
+
+        Args:
+            status (object): The status parameter.
+            description (str): The description parameter.
+        """
         pass
 
     def add_event(self, name: str, attributes: TraceAttributes | None = None) -> None:
+        """Add event.
+
+        Args:
+            name (str): The name of the entity.
+            attributes (TraceAttributes | None): The attributes parameter.
+        """
         pass
 
     def record_exception(self, exception: Exception) -> None:
+        """Record exception.
+
+        Args:
+            exception (Exception): The exception parameter.
+        """
         pass
 
 
@@ -212,10 +381,23 @@ class InstrumentedShield:
     """
 
     def __init__(self, shield: _ShieldLike) -> None:
+        """Initialize a new instance of InstrumentedShield.
+
+        Args:
+            shield (_ShieldLike): The shield parameter.
+        """
         self._shield = shield
 
     def check(self, user_input: str, context: str = "") -> _ShieldResultLike:
-        """Check with OTEL instrumentation."""
+        """Check with OTEL instrumentation.
+
+        Args:
+            user_input (str): The user input parameter.
+            context (str): The request context payload.
+
+        Returns:
+            _ShieldResultLike: An instance of _ShieldResultLike.
+        """
         with shield_span(
             "firewall.check",
             attributes={
@@ -245,7 +427,15 @@ class InstrumentedShield:
             return result
 
     def filter_or_raise(self, user_input: str, context: str = "") -> _ShieldResultLike:
-        """Filter with OTEL instrumentation."""
+        """Filter with OTEL instrumentation.
+
+        Args:
+            user_input (str): The user input parameter.
+            context (str): The request context payload.
+
+        Returns:
+            _ShieldResultLike: An instance of _ShieldResultLike.
+        """
         with shield_span("firewall.filter") as span:
             result = self._shield.filter_or_raise(user_input, context)
             set_shield_attributes(span, allowed=result.allowed)
@@ -253,7 +443,11 @@ class InstrumentedShield:
 
 
 def is_available() -> bool:
-    """Check if OpenTelemetry is available."""
+    """Check if OpenTelemetry is available.
+
+    Returns:
+        bool: True if the operation was successful, False otherwise.
+    """
     return _trace is not None
 
 

@@ -1,4 +1,4 @@
-"""Retrieve step (pure function)."""
+"""Retrieve step — executes RAG search against BrainClient and formats context (pure graph node)."""
 
 from __future__ import annotations
 
@@ -21,10 +21,7 @@ logger = get_contextunit_logger(__name__)
 
 
 async def retrieve_documents(state: GraphState) -> StateUpdate:
-    """Retrieve documents for the current query.
-
-    RAG is an optional capability. If disabled, retrieval returns empty context.
-    """
+    """Retrieve documents for the current query."""
 
     dyn = state.get("dynamic", {})
     if dyn.get("enable_rag") is False:

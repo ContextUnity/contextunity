@@ -1,5 +1,4 @@
 """Simplified registry system with factory pattern.
-
 Design goals:
 - **Minimal abstraction** - only essential registries remain
 - **Factory pattern** for core components (providers, connectors)
@@ -39,6 +38,14 @@ def register_graph(name: str) -> Callable[[Callable[[], object]], Callable[[], o
     """
 
     def decorator(func: Callable[[], object]) -> Callable[[], object]:
+        """Decorator.
+
+        Args:
+            func (Callable[[], object]): The func parameter.
+
+        Returns:
+            Callable[[], object]: An instance of Callable[[], object].
+        """
         graph_registry.register(name, func)
         return func
 
@@ -58,7 +65,17 @@ class ComponentFactory:
 
     @staticmethod
     def create_provider(name: str, **kwargs: Any) -> Any:
-        """Create a storage provider instance."""
+        """Create a storage provider instance.
+
+        Args:
+            name (str): The name of the entity.
+
+        Returns:
+            Any: The result of the operation.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if name in ComponentFactory._provider_factories:
             return ComponentFactory._provider_factories[name](**kwargs)
 
@@ -81,7 +98,17 @@ class ComponentFactory:
 
     @staticmethod
     def create_connector(name: str, **kwargs: Any) -> Any:
-        """Create a data connector instance."""
+        """Create a data connector instance.
+
+        Args:
+            name (str): The name of the entity.
+
+        Returns:
+            Any: The result of the operation.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if name in ComponentFactory._connector_factories:
             return ComponentFactory._connector_factories[name](**kwargs)
 
@@ -107,7 +134,17 @@ class ComponentFactory:
 
     @staticmethod
     def create_transformer(name: str, **kwargs: Any) -> Any:
-        """Create a transformer instance."""
+        """Create a transformer instance.
+
+        Args:
+            name (str): The name of the entity.
+
+        Returns:
+            Any: The result of the operation.
+
+        Raises:
+            ValueError: If parameter values are invalid.
+        """
         if name in ComponentFactory._transformer_factories:
             return ComponentFactory._transformer_factories[name](**kwargs)
 
@@ -133,7 +170,17 @@ class ComponentFactory:
 
 
 def _lazy_import_object(path: str) -> object:
-    """Import an object by dotted path."""
+    """Import an object by dotted path.
+
+    Args:
+        path (str): The filesystem path.
+
+    Returns:
+        object: An instance of object.
+
+    Raises:
+        ValueError: If parameter values are invalid.
+    """
     raw = (path or "").strip()
     if not raw:
         raise ValueError("Empty import path")
@@ -152,20 +199,43 @@ class Registry:
     """Minimal registry for dynamic component registration."""
 
     def __init__(self, *, name: str, builtin_map: dict[str, str] | None = None) -> None:
+        """Initialize a new instance of Registry."""
         self._name = name
         self._items: dict[str, Any] = {}
         self._builtin_map: dict[str, str] = builtin_map or {}
 
     def has(self, key: str) -> bool:
-        """Check if a key exists in the registry."""
+        """Check if a key exists in the registry.
+
+        Args:
+            key (str): The database or cache lookup key.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         k = key.strip()
         return k in self._items or k in self._builtin_map
 
     def list_keys(self) -> list[str]:
-        """List all available keys in the registry."""
+        """List all available keys in the registry.
+
+        Returns:
+            list[str]: A list of list[str].
+        """
         return sorted(set(self._items.keys()) | set(self._builtin_map.keys()))
 
     def get(self, key: str) -> Any:
+        """Retrieve the requested operation.
+
+        Args:
+            key (str): The database or cache lookup key.
+
+        Returns:
+            Any: The result of the operation.
+
+        Raises:
+            KeyError: If a validation error occurs.
+        """
         k = key.strip()
         if k not in self._items and k in self._builtin_map:
             self._items[k] = _lazy_import_object(self._builtin_map[k])
@@ -174,6 +244,16 @@ class Registry:
         return self._items[k]
 
     def register(self, key: str, value: Any, *, overwrite: bool = False) -> None:
+        """Register the specified operation.
+
+        Args:
+            key (str): The database or cache lookup key.
+            value (Any): The value to store or update.
+
+        Raises:
+            KeyError: If a validation error occurs.
+            ValueError: If parameter values are invalid.
+        """
         k = key.strip()
         if not k:
             raise ValueError(f"{self._name}: registry key must be non-empty")
@@ -194,9 +274,21 @@ _transformer_registry: dict[str, Any] = {}
 
 
 def register_agent(name: str) -> Any:
-    """Register an agent class."""
+    """Register an agent class.
+
+    Args:
+        name (str): The name of the entity.
+
+    Returns:
+        Any: The result of the operation.
+    """
 
     def decorator(cls: Any) -> Any:
+        """Decorator.
+
+        Returns:
+            Any: The result of the operation.
+        """
         agent_registry.register(name, cls, overwrite=True)
         return cls
 
@@ -204,9 +296,21 @@ def register_agent(name: str) -> Any:
 
 
 def register_connector(name: str) -> Any:
-    """Register a connector class for dynamic selection."""
+    """Register a connector class for dynamic selection.
+
+    Args:
+        name (str): The name of the entity.
+
+    Returns:
+        Any: The result of the operation.
+    """
 
     def decorator(cls: Any) -> Any:
+        """Decorator.
+
+        Returns:
+            Any: The result of the operation.
+        """
         _connector_registry[name] = cls
         ComponentFactory._connector_factories[name] = lambda **kwargs: cls(**kwargs)
         return cls
@@ -215,9 +319,21 @@ def register_connector(name: str) -> Any:
 
 
 def register_provider(name: str) -> Any:
-    """Register a provider class for dynamic selection."""
+    """Register a provider class for dynamic selection.
+
+    Args:
+        name (str): The name of the entity.
+
+    Returns:
+        Any: The result of the operation.
+    """
 
     def decorator(cls: Any) -> Any:
+        """Decorator.
+
+        Returns:
+            Any: The result of the operation.
+        """
         _provider_registry[name] = cls
         ComponentFactory._provider_factories[name] = lambda **kwargs: cls(**kwargs)
         return cls
@@ -226,9 +342,21 @@ def register_provider(name: str) -> Any:
 
 
 def register_transformer(name: str) -> Any:
-    """Register a transformer class for dynamic selection."""
+    """Register a transformer class for dynamic selection.
+
+    Args:
+        name (str): The name of the entity.
+
+    Returns:
+        Any: The result of the operation.
+    """
 
     def decorator(cls: Any) -> Any:
+        """Decorator.
+
+        Returns:
+            Any: The result of the operation.
+        """
         _transformer_registry[name] = cls
         ComponentFactory._transformer_factories[name] = lambda **kwargs: cls(**kwargs)
         return cls
@@ -240,21 +368,42 @@ def register_transformer(name: str) -> Any:
 
 
 def select_provider(name: str, **kwargs: Any) -> Any:
-    """Dynamically select a provider from registry."""
+    """Dynamically select a provider from registry.
+
+    Args:
+        name (str): The name of the entity.
+
+    Returns:
+        Any: The result of the operation.
+    """
     if name in _provider_registry:
         return _provider_registry[name](**kwargs)
     return ComponentFactory.create_provider(name, **kwargs)
 
 
 def select_connector(name: str, **kwargs: Any) -> Any:
-    """Dynamically select a connector from registry."""
+    """Dynamically select a connector from registry.
+
+    Args:
+        name (str): The name of the entity.
+
+    Returns:
+        Any: The result of the operation.
+    """
     if name in _connector_registry:
         return _connector_registry[name](**kwargs)
     return ComponentFactory.create_connector(name, **kwargs)
 
 
 def select_transformer(name: str, **kwargs: Any) -> Any:
-    """Dynamically select a transformer from registry."""
+    """Dynamically select a transformer from registry.
+
+    Args:
+        name (str): The name of the entity.
+
+    Returns:
+        Any: The result of the operation.
+    """
     if name in _transformer_registry:
         return _transformer_registry[name](**kwargs)
     return ComponentFactory.create_transformer(name, **kwargs)
@@ -273,7 +422,6 @@ BUILTIN_AGENTS: dict[str, str] = {
 }
 
 agent_registry: Registry = Registry(name="agents", builtin_map=BUILTIN_AGENTS)
-
 
 # ---- Plugin scanning -------------------------------------------------------
 

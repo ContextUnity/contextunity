@@ -57,18 +57,26 @@ async def invoke_dispatcher(
     trace_id: str | None = None,
     access_token: ContextToken | None = None,
 ) -> DispatcherState:
-    """Invoke the dispatcher agent (non-streaming).
+    """Invoke the dispatcher agent synchronously to obtain the final execution state.
 
     Args:
-        messages: List of messages (LangChain BaseMessage or dict format)
-        tenant_id: Tenant identifier for multi-tenant isolation
-        session_id: Session identifier
-        platform: Platform identifier
-        metadata: Additional metadata
-        max_iterations: Maximum number of agent iterations
+        messages: Sequence of conversation messages in LangChain BaseMessage format or
+            standard MessageDict structures containing 'role' and 'content' keys.
+        tenant_id: Tenant identifier for multi-tenant data and policy isolation.
+        session_id: The session or conversation identifier for state persistence.
+        platform: The client platform identifier (e.g. 'api', 'slack', 'telegram').
+        metadata: Execution context metadata to seed into the initial dispatcher state.
+        max_iterations: Maximum loop iterations the dispatcher can run before terminating.
+        allowed_tools: List of tool names that the dispatcher is explicitly permitted to invoke.
+        denied_tools: List of tool names that the dispatcher is prohibited from invoking.
+        trace_id: Optional UUID or identifier to correlate sub-graph calls for observability.
+        access_token: Authoritative ContextToken containing security context and scopes.
 
     Returns:
-        Final state from graph execution
+        The final state dict of the dispatcher agent after completion of all execution steps.
+
+    Raises:
+        SecurityError: If `access_token` is missing or invalid.
     """
     if access_token is None:
         raise SecurityError("access_token is required")
@@ -101,18 +109,26 @@ async def stream_dispatcher(
     trace_id: str | None = None,
     access_token: ContextToken | None = None,
 ) -> AsyncIterator[StateUpdate]:
-    """Stream results from the dispatcher agent.
+    """Stream execution updates and events from the dispatcher agent.
 
     Args:
-        messages: List of messages (LangChain BaseMessage or dict format)
-        tenant_id: Tenant identifier for multi-tenant isolation
-        session_id: Session identifier
-        platform: Platform identifier
-        metadata: Additional metadata
-        max_iterations: Maximum number of agent iterations
+        messages: Sequence of conversation messages in LangChain BaseMessage format or
+            standard MessageDict structures containing 'role' and 'content' keys.
+        tenant_id: Tenant identifier for multi-tenant data and policy isolation.
+        session_id: The session or conversation identifier for state persistence.
+        platform: The client platform identifier (e.g. 'api', 'slack', 'telegram').
+        metadata: Execution context metadata to seed into the initial dispatcher state.
+        max_iterations: Maximum loop iterations the dispatcher can run before terminating.
+        allowed_tools: List of tool names that the dispatcher is explicitly permitted to invoke.
+        denied_tools: List of tool names that the dispatcher is prohibited from invoking.
+        trace_id: Optional UUID or identifier to correlate sub-graph calls for observability.
+        access_token: Authoritative ContextToken containing security context and scopes.
 
     Yields:
-        Events from graph execution
+        StateUpdate dictionaries containing step outcomes, tool invocations, or intermediate messages.
+
+    Raises:
+        SecurityError: If `access_token` is missing or invalid.
     """
     if access_token is None:
         raise SecurityError("access_token is required")

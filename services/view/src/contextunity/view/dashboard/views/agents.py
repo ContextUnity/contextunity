@@ -16,7 +16,11 @@ logger = get_contextunit_logger(__name__)
 
 
 def agents_list(request):
-    """List all agents with statistics."""
+    """List all agents with statistics.
+
+    Args:
+        request (Any): The request payload containing parameters.
+    """
     tenant_filter = request.GET.get("tenant", "")
     status_filter = request.GET.get("status", "")
 
@@ -38,8 +42,11 @@ def agents_list(request):
     def _match_agent_traces(registered_id: str) -> dict:
         """Match registered agent_id against trace agent_ids.
 
-        Tries: exact match → segment overlap (e.g. 'project:analyst' matches
-        'router:project' because both contain the segment 'project').
+        Args:
+            registered_id (str): The registered id parameter.
+
+        Returns:
+            dict: The dictionary payload containing results.
         """
         if registered_id in trace_by_agent:
             return trace_by_agent[registered_id]
@@ -83,7 +90,12 @@ def agents_list(request):
 
 
 def agent_detail(request, pk):
-    """Agent detail view. Execution history from Brain traces."""
+    """Agent detail view. Execution history from Brain traces.
+
+    Args:
+        request (Any): The request payload containing parameters.
+        pk (Any): The pk parameter.
+    """
     agent = get_object_or_404(Agent, pk=pk)
 
     # Get traces for this specific agent (exact or segment overlap match)
@@ -158,7 +170,12 @@ def agent_detail(request, pk):
 
 
 def agent_hierarchy(request, trace_id: str = None):
-    """Visualize agent hierarchy from trace data."""
+    """Visualize agent hierarchy from trace data.
+
+    Args:
+        request (Any): The request payload containing parameters.
+        trace_id (str): The trace id parameter.
+    """
     if not trace_id:
         trace_id = request.GET.get("trace_id")
 
@@ -181,7 +198,14 @@ def agent_hierarchy(request, trace_id: str = None):
 
 
 def _build_agent_hierarchy(events: list[dict]) -> dict:
-    """Build agent hierarchy tree from trace events."""
+    """Build agent hierarchy tree from trace events.
+
+    Args:
+        events (list[dict]): The events parameter.
+
+    Returns:
+        dict: The dictionary payload containing results.
+    """
     nodes = {}
     edges = []
 
@@ -247,6 +271,14 @@ def _build_agent_hierarchy(events: list[dict]) -> dict:
     root_nodes = [nid for nid in nodes if nid not in all_children]
 
     def build_tree(node_id: str) -> dict:
+        """Recursively build a tree of nodes from the adjacency map.
+
+        Args:
+            node_id (str): The node id parameter.
+
+        Returns:
+            dict: The dictionary payload containing results.
+        """
         node = nodes[node_id]
         return {
             "id": node["id"],

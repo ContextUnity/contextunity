@@ -1,17 +1,13 @@
 """Signing backend interface for ContextUnity.
-
 Provides the AuthBackend protocol — the interface that signing implementations
 must satisfy. Actual implementations live in contextunity.shield (Pro) and here.
-
 contextunity.core (public) provides:
 - AuthBackend Protocol (interface)
 - SignedPayload dataclass (wire format)
 - HmacBackend (OpenSource symmetric mode)
 - SessionTokenBackend (Enterprise mode via Shield)
 - get_signing_backend() factory
-
 Security is ALWAYS enabled. The legacy UnsignedBackend is removed.
-
 Wire format for HMAC: kid.payload_b64.signature_b64
 Wire format for Ed25519: kid.payload_b64.signature_b64
 """
@@ -33,7 +29,6 @@ from .logging import get_contextunit_logger
 
 logger = get_contextunit_logger(__name__)
 
-
 # =========================================
 # Data types
 # =========================================
@@ -49,7 +44,13 @@ class SignedPayload:
     algorithm: str
 
     def serialize(self) -> str:
-        """Serialize to wire format: kid.payload.signature (always 3 parts)."""
+        """Serialize the signed payload to the standard 3-part wire format.
+
+        The format is: ``{key_id}.{base64_payload}.{base64_signature}``.
+
+        Returns:
+            str: The dot-separated serialized payload string.
+        """
         return f"{self.kid}.{self.payload}.{self.signature}"
 
 
@@ -62,7 +63,17 @@ class SignedPayload:
 class VerifierBackend(Protocol):
     """Protocol for backends that can verify tokens."""
 
-    def verify(self, token_str: str) -> bytes | None: ...
+    def verify(self, token_str: str) -> bytes | None:
+        """Verify a serialized token string and extract its raw payload.
+
+        Args:
+            token_str: The dot-separated serialized token string.
+
+        Returns:
+            bytes | None: The raw decrypted/verified payload bytes, or None
+            if verification failed.
+        """
+        ...
 
 
 @runtime_checkable
@@ -78,30 +89,60 @@ class AuthBackend(Protocol):
     """
 
     @property
-    def algorithm(self) -> str: ...
+    def algorithm(self) -> str:
+        """Get the signing algorithm identifier (e.g., 'hmac', 'session_token').
+
+        Returns:
+            str: The algorithm name.
+        """
+        ...
 
     @property
-    def active_kid(self) -> str: ...
+    def active_kid(self) -> str:
+        """Get the key identifier used for the active signing key.
+
+        Returns:
+            str: The active key identifier (KID).
+        """
+        ...
 
     @property
-    def project_id(self) -> str: ...
+    def project_id(self) -> str:
+        """Get the identifier of the project associated with this backend.
+
+        Returns:
+            str: The project identifier.
+        """
+        ...
 
     def get_auth_metadata(self) -> list[tuple[str, str]]:
-        """Return gRPC metadata containing the serialized token."""
+        """Generate gRPC authentication metadata containing a serialized authorization token.
+
+        Returns:
+            list[tuple[str, str]]: A list of gRPC metadata tuples, typically containing
+            the "authorization" key with a Bearer token value.
+        """
         ...
 
     def create_grpc_metadata(self, token: "ContextToken | str") -> list[tuple[str, str]]:
-        """Create gRPC metadata for a specific token, applying backend-specific logic."""
+        """Serialize a specific token or raw token string into gRPC metadata.
+
+        Args:
+            token: The ContextToken instance or serialized token string to wrap.
+
+        Returns:
+            list[tuple[str, str]]: A list of gRPC metadata tuples containing the token.
+        """
         ...
 
     def verify(self, token_str: str) -> bytes | None:
         """Verify token and return raw payload bytes.
 
         Args:
-            token_str: serialized token string (kid.payload.signature)
+            token_str: Serialized token string (kid.payload.signature).
 
         Returns:
-            Raw payload bytes if valid, None if verification fails.
+            bytes | None: Raw payload bytes if valid, None if verification fails.
         """
         ...
 
@@ -127,6 +168,16 @@ class SessionTokenBackend:
         shield_url: str,
         hmac_backend: HmacBackend,
     ):
+        """Initialize the enterprise session token backend.
+
+        Args:
+            project_id: The identifier of the project this token belongs to.
+            session_token: The initial Shield-issued Ed25519 session token.
+            kid: The Key ID associated with the session token.
+            expires_at: Unix timestamp when the token expires.
+            shield_url: gRPC URL of the Shield service for token renewal.
+            hmac_backend: Fallback backend used strictly to authenticate refresh requests.
+        """
         self._project_id = project_id
         self._token = session_token
         self._kid = kid
@@ -136,18 +187,40 @@ class SessionTokenBackend:
 
     @property
     def algorithm(self) -> str:
+        """Get the signing algorithm identifier.
+
+        Returns:
+            str: Always returns "session_token".
+        """
         return "session_token"
 
     @property
     def project_id(self) -> str:
+        """Get the project ID associated with this session token.
+
+        Returns:
+            str: The project identifier.
+        """
         return self._project_id
 
     @property
     def active_kid(self) -> str:
+        """Get the active key ID associated with this session token.
+
+        Returns:
+            str: The active key identifier (KID).
+        """
         return self._kid
 
     def get_auth_metadata(self) -> list[tuple[str, str]]:
-        """Return metadata with token, lazily refreshing if close to expiry."""
+        """Retrieve gRPC authentication metadata, lazily refreshing the session token if close to expiry.
+
+        Checks expiration time and requests a new session token from Shield
+        if less than 5 minutes remain on the current token.
+
+        Returns:
+            list[tuple[str, str]]: A list containing the "authorization" gRPC metadata header.
+        """
         # Refresh if less than 5 minutes remaining
         if time.time() > self._expires_at - 300:
             try:
@@ -163,11 +236,16 @@ class SessionTokenBackend:
         return [("authorization", f"Bearer {self._token}")]
 
     def create_grpc_metadata(self, token: "ContextToken | str") -> list[tuple[str, str]]:
-        """Create gRPC metadata for Enterprise mode.
+        """Prepare gRPC authorization metadata for a specific token under Enterprise mode.
 
-        Enterprise mode sends exactly one Router auth header: a Shield-issued
-        Ed25519 ContextToken in ``authorization``. HMAC is used only as the
-        project bootstrap proof when asking Shield to issue/refresh a token.
+        If a ContextToken object is passed, requests an attenuated session token
+        from Shield with the specified claims.
+
+        Args:
+            token: The token or token string to place into metadata.
+
+        Returns:
+            list[tuple[str, str]]: A list containing the "authorization" header.
         """
         if isinstance(token, str):
             if not token.startswith("Bearer "):
@@ -184,13 +262,28 @@ class SessionTokenBackend:
         return [("authorization", f"Bearer {new_token}")]
 
     def update_token(self, new_token: str, new_kid: str, expires_at: float) -> None:
+        """Replace the cached session token and update metadata with fresh values from Shield.
+
+        Args:
+            new_token: The new session token string.
+            new_kid: The key identifier for the new token.
+            expires_at: Unix timestamp indicating when the new token expires.
+        """
         self._token = new_token
         self._kid = new_kid
         self._expires_at = expires_at
 
     def verify(self, token_str: str) -> bytes | None:
-        # SDK clients typically do not verify, they only send.
-        # Router/Brain uses Ed25519Backend directly to verify.
+        """Verify the given token string (not supported by this backend).
+
+        Asymmetric session tokens must be verified server-side using the `Ed25519Backend`.
+
+        Args:
+            token_str: The serialized token string.
+
+        Raises:
+            NotImplementedError: Always raised, as local verification is not supported.
+        """
         raise NotImplementedError("SessionTokenBackend only issues metadata, for verification use Ed25519Backend.")
 
 
@@ -206,6 +299,16 @@ class HmacBackend:
     """
 
     def __init__(self, project_id: str, project_secret: str, kid: str = "hmac-001"):
+        """Initialize the HMAC symmetric signing backend.
+
+        Args:
+            project_id: The project identifier.
+            project_secret: The shared symmetric secret used for HMAC-SHA256 operations.
+            kid: The base Key ID suffix, used for key rotation tracking.
+
+        Raises:
+            ValueError: If `project_secret` is empty or not provided.
+        """
         if not project_secret:
             raise ValueError("HmacBackend requires a project_secret")
         self._project_id = project_id
@@ -214,22 +317,50 @@ class HmacBackend:
 
     @property
     def algorithm(self) -> str:
+        """Get the signing algorithm identifier.
+
+        Returns:
+            str: Always returns "hmac".
+        """
         return "hmac"
 
     @property
     def project_id(self) -> str:
+        """Get the project ID associated with this HMAC backend.
+
+        Returns:
+            str: The project identifier.
+        """
         return self._project_id
 
     @property
     def secret(self) -> str:
-        """Raw project secret (used only during SDK bootstrap)."""
+        """Get the raw project secret as a decoded string (used during SDK bootstrap).
+
+        Returns:
+            str: The decoded project secret.
+        """
         return self._secret.decode()
 
     @property
     def active_kid(self) -> str:
+        """Get the active key identifier (KID).
+
+        Returns:
+            str: Key ID formatted as ``project_id:kid_suffix``.
+        """
         return self._kid
 
     def sign(self, payload: bytes) -> SignedPayload:
+        """Sign raw payload bytes using HMAC-SHA256.
+
+        Args:
+            payload: The raw bytes payload to sign.
+
+        Returns:
+            SignedPayload: A SignedPayload instance containing the base64-encoded
+            payload and signature along with signing metadata.
+        """
         payload_b64 = base64.b64encode(payload).decode()
         sig = hmac.new(self._secret, payload_b64.encode(), hashlib.sha256).digest()
         sig_b64 = base64.b64encode(sig).decode()
@@ -241,6 +372,18 @@ class HmacBackend:
         )
 
     def verify(self, token_str: str) -> bytes | None:
+        """Verify the HMAC signature of a token and return its raw payload.
+
+        Checks the key ID, recalculates the HMAC signature of the payload segment,
+        and securely compares it to the signature segment.
+
+        Args:
+            token_str: The serialized token string.
+
+        Returns:
+            bytes | None: The decoded raw payload bytes, or None if signature
+            comparison fails or the format is invalid.
+        """
         if not token_str or not token_str.strip():
             return None
 
@@ -269,6 +412,14 @@ class HmacBackend:
             return None
 
     def get_auth_metadata(self) -> list[tuple[str, str]]:
+        """Mint a fresh root token and return it as gRPC authorization metadata.
+
+        Generates a token with administrative permissions, signs it locally
+        with the HMAC secret, and formats the output.
+
+        Returns:
+            list[tuple[str, str]]: A list containing the "authorization" header with Bearer token.
+        """
         from .permissions import Permissions
         from .tokens import TokenBuilder
 
@@ -305,6 +456,14 @@ class HmacBackend:
         return [("authorization", f"Bearer {signed.serialize()}")]
 
     def create_grpc_metadata(self, token: "ContextToken | str") -> list[tuple[str, str]]:
+        """Serialize a ContextToken with HMAC and return as gRPC ``authorization`` metadata.
+
+        Args:
+            token ('ContextToken | str'): The security token for authentication.
+
+        Returns:
+            list[tuple[str, str]]: A list of list[tuple[str, str]].
+        """
         if isinstance(token, str):
             if not token.startswith("Bearer "):
                 return [("authorization", f"Bearer {token}")]
@@ -331,11 +490,19 @@ def _request_session_token(
     """Request a signed session token from Shield via gRPC.
 
     Args:
+        project_id: The identifier of the project.
+        shield_url: The Shield gRPC service URL.
+        hmac_backend: The symmetric HMAC backend.
         required_services: If provided, Shield auto-provisions the corresponding
             permissions into the project policy (additive-only, predefined map).
+        requested_token: Optional token request to attenuate session token.
 
     Returns:
-        tuple of (session_token_str, kid, expires_at_unix)
+        tuple[str, str, float]: A tuple of (session_token_str, kid, expires_at_unix).
+
+    Raises:
+        SecurityError: If Shield denies the request, returns an incomplete response,
+            or if a gRPC connection/communication error occurs.
     """
     from . import shield_pb2_grpc
     from .grpc_utils import create_channel_sync
@@ -442,10 +609,10 @@ _active_backend: AuthBackend | None = None
 
 
 def set_signing_backend(backend: AuthBackend) -> None:
-    """Set the global signing backend.
+    """Set the global active signing backend.
 
-    Called by SDK bootstrap after reading the manifest project_id.
-    All subsequent get_signing_backend() calls return this instance.
+    Args:
+        backend: The AuthBackend instance to register globally.
     """
     global _active_backend
     _active_backend = backend
@@ -484,6 +651,11 @@ def get_signing_backend(
 
     Returns:
         AuthBackend instance.
+
+    Raises:
+        ConfigurationError: If `project_id` or `project_secret` is not provided and cannot
+            be resolved from configuration, or if Shield is enabled but `shield_url` is missing.
+        SecurityError: If Shield mode is requested but the session token request fails.
     """
     # 1. Return cached backend if available and no explicit args
     if _active_backend is not None and project_id is None:

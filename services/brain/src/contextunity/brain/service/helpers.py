@@ -1,5 +1,4 @@
 """Helper functions for gRPC service.
-
 IMPORTANT: validate_token_* functions are synchronous. They cannot
 ``await context.abort()`` (async gRPC).  Instead they raise exceptions
 that are caught by ``@grpc_error_handler`` which does the proper
@@ -22,12 +21,27 @@ from contextunity.core.exceptions import ContextUnityError, SecurityError
 
 
 def parse_unit(request) -> ContextUnit:
-    """Parse protobuf request to ContextUnit."""
+    """Parse protobuf request to ContextUnit.
+
+    Args:
+        request (Any): The request payload containing parameters.
+
+    Returns:
+        ContextUnit: An instance of ContextUnit.
+    """
     return ContextUnit.from_protobuf(request)
 
 
 # Fetch from verified auth context instead of re-parsing metadata
 def extract_token_from_context(context=None) -> Optional[ContextToken]:
+    """Extract token from context.
+
+    Args:
+        context (Any): The request context payload.
+
+    Returns:
+        Optional[ContextToken]: An instance of Optional[ContextToken].
+    """
     from contextunity.core.authz.context import get_auth_context
 
     auth_ctx = get_auth_context()
@@ -162,11 +176,12 @@ def resolve_tenant_id(
 ) -> str:
     """Derive the canonical tenant_id for this RPC.
 
-    SPOT rule: the ``ContextToken`` is the single source of truth. A
-    ``payload_tenant_id`` — if provided — is only used as a fallback for
-    legacy callers that haven't migrated yet. If both are present and
-    disagree, ``validate_tenant_access`` will reject the request before
-    this helper is consulted.
+    Args:
+        token (Optional[ContextToken]): The security token for authentication.
+        payload_tenant_id (str | None): The payload tenant id parameter.
+
+    Returns:
+        str: The resulting string value.
     """
     if token is not None and getattr(token, "allowed_tenants", None):
         allowed = token.allowed_tenants

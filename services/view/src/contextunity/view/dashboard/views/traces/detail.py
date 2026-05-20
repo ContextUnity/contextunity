@@ -10,7 +10,12 @@ logger = get_contextunit_logger(__name__)
 
 
 def trace_detail(request, trace_id):
-    """Trace detail view with graph journey, cost estimation, and memory."""
+    """Trace detail view with graph journey, cost estimation, and memory.
+
+    Args:
+        request (Any): The request payload containing parameters.
+        trace_id (Any): The trace id parameter.
+    """
     import json as _json
 
     trace = brain_db.get_trace_by_id(trace_id)
@@ -83,6 +88,14 @@ def trace_detail(request, trace_id):
 
         # PII masking: security_flags is authoritative, provenance fallback
         def _prov_pii(p: str) -> bool:
+            """prov pii.
+
+            Args:
+                p (str): The p parameter.
+
+            Returns:
+                bool: True if the operation was successful, False otherwise.
+            """
             return isinstance(p, str) and (
                 p.startswith("pii:") or p == "privacy:pii_applied" or p.startswith("privacy:pii")
             )
@@ -123,6 +136,11 @@ def trace_detail(request, trace_id):
                     _prompt_versions[llm_name].append(pv)
 
         def enrich_steps(steps):
+            """Calculate totals and inject visual helper properties into steps.
+
+            Args:
+                steps (Any): The steps parameter.
+            """
             import ast
             import json
 
@@ -337,6 +355,11 @@ def trace_detail(request, trace_id):
         msg_count = trace.get("message_count", 0)
 
         def walk_flow(steps):
+            """Recursively walk the execution tree to reconstruct conversation messages.
+
+            Args:
+                steps (Any): The steps parameter.
+            """
             for step in steps:
                 if step.get("is_group") and step.get("children"):
                     walk_flow(step["children"])

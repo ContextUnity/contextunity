@@ -80,9 +80,16 @@ AGENTS = [
 
 
 class Command(BaseCommand):
+    """Seed Agent table with known ContextUnity ecosystem agents."""
+
     help = "Seed Agent table with known ContextUnity ecosystem agents."
 
     def add_arguments(self, parser):
+        """Define command arguments.
+
+        Args:
+            parser (Any): The parser parameter.
+        """
         parser.add_argument(
             "--reset",
             action="store_true",
@@ -90,6 +97,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        """Execute the seed command."""
         if options["reset"]:
             deleted, _ = Agent.objects.all().delete()
             self.stdout.write(self.style.WARNING(f"Deleted {deleted} existing agents."))

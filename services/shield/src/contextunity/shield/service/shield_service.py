@@ -1,3 +1,5 @@
+"""gRPC service implementation for ContextShield policy engine."""
+
 from __future__ import annotations
 
 import time
@@ -19,14 +21,9 @@ ContextUnit = contextunit_pb2.ContextUnit
 async def _validate_tenant_access(context, tenant_id: str) -> None:
     """Validate that the caller token has access to the requested tenant.
 
-    Fail-closed: security is always-on per grpc_utils.bind_grpc_server.
-    - No token present → UNAUTHENTICATED (interceptor should already have denied;
-      this is a defense-in-depth check).
-    - Empty tenant_id → PERMISSION_DENIED (no implicit tenant in production).
-    - Token cannot access tenant_id → PERMISSION_DENIED.
-
-    NOTE: Must be awaited by caller because ``grpc.aio`` ``context.abort()``
-    is a coroutine. Previous sync version silently skipped all validation.
+    Args:
+        context (Any): The request context payload.
+        tenant_id (str): The tenant id parameter.
     """
     auth_ctx = get_auth_context()
     token = auth_ctx.token if auth_ctx else None
@@ -56,9 +53,9 @@ async def _validate_tenant_access(context, tenant_id: str) -> None:
 async def _validate_secret_path_access(context, requested_path: str) -> None:
     """Validate if token has path-restricted access to this exact secret.
 
-    Fail-closed path-scope enforcement. Relies on interceptor for base
-    ``shield:secrets:read`` gate; here we further restrict to narrowed paths
-    if the token was attenuated with ``shield:secrets:read:<path>`` claims.
+    Args:
+        context (Any): The request context payload.
+        requested_path (str): The requested path parameter.
     """
     from contextunity.core.authz.context import get_auth_context
 
@@ -95,7 +92,15 @@ async def _validate_secret_path_access(context, requested_path: str) -> None:
 
 
 def make_response(payload: Mapping[str, object], original_unit: ContextUnit | None = None) -> ContextUnit:
-    """Helper to create a response ContextUnit."""
+    """Helper to create a response ContextUnit.
+
+    Args:
+        payload (Mapping[str, object]): The payload dictionary to process.
+        original_unit (ContextUnit | None): The original unit parameter.
+
+    Returns:
+        ContextUnit: An instance of ContextUnit.
+    """
     from google.protobuf.json_format import ParseDict
     from google.protobuf.struct_pb2 import Struct
 
@@ -109,6 +114,11 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
     """contextunity.shield gRPC Service Implementation."""
 
     def __init__(self, config: ShieldConfig):
+        """Initialize a new instance of ShieldService.
+
+        Args:
+            config (ShieldConfig): The configuration settings dict or object.
+        """
         self.config = config
         self.firewall = Shield(
             injection_enabled=True,
@@ -139,7 +149,15 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
     # --- Firewall RPCs ---
 
     async def Scan(self, request: ContextUnit, context) -> ContextUnit:
-        """Scan text for security threats."""
+        """Scan text for security threats.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         start = time.monotonic()
 
         # Convert Struct to dict
@@ -176,12 +194,28 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
     # --- Secret RPCs ---
 
     def _parse_payload(self, request: ContextUnit) -> dict[str, object]:
-        """Extract dict from protobuf Struct payload."""
+        """Extract dict from protobuf Struct payload.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+
+        Returns:
+            dict[str, object]: A dictionary containing the results.
+        """
         from google.protobuf.json_format import MessageToDict
 
         return MessageToDict(request.payload)
 
     async def GetSecret(self, request: ContextUnit, context) -> ContextUnit:
+        """Getsecret.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         payload = self._parse_payload(request)
         path = cast(str, payload.get("path", ""))
         version = int(cast(int | str | float | bool, payload.get("version", 0)))
@@ -210,6 +244,15 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         return make_response(resp)
 
     async def PutSecret(self, request: ContextUnit, context) -> ContextUnit:
+        """Putsecret.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         payload = self._parse_payload(request)
         path = cast(str, payload.get("path", ""))
         value = cast(str, payload.get("value", ""))
@@ -244,6 +287,15 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         return make_response(resp)
 
     async def ListSecrets(self, request: ContextUnit, context) -> ContextUnit:
+        """Listsecrets.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         payload = self._parse_payload(request)
         prefix = cast(str, payload.get("prefix", ""))
         tenant_id = cast(str, payload.get("tenant_id", ""))
@@ -267,6 +319,15 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         )
 
     async def RotateSecret(self, request: ContextUnit, context) -> ContextUnit:
+        """Rotatesecret.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         payload = self._parse_payload(request)
         path = cast(str, payload.get("path", ""))
         new_value = cast(str, payload.get("new_value", ""))
@@ -294,16 +355,43 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         )
 
     async def Encrypt(self, request: ContextUnit, context) -> ContextUnit:
+        """Encrypt.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Encrypt RPC is not implemented")
         return make_response({"error": "unimplemented", "message": "Encrypt RPC is not implemented"})
 
     async def Decrypt(self, request: ContextUnit, context) -> ContextUnit:
+        """Decrypt.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Decrypt RPC is not implemented")
         return make_response({"error": "unimplemented", "message": "Decrypt RPC is not implemented"})
 
     # --- GetStats ---
 
     async def GetStats(self, request: ContextUnit, context) -> ContextUnit:
+        """Getstats.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         return make_response(
             {
                 "status": "ok",
@@ -316,13 +404,49 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
     # --- PKI RPCs ---
 
     async def SyncProjectPolicy(self, request: ContextUnit, context) -> ContextUnit:
+        """Syncprojectpolicy.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         return await self._pki.sync_project_policy(request, context)
 
     async def IssueSessionToken(self, request: ContextUnit, context) -> ContextUnit:
+        """Issuesessiontoken.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         return await self._pki.issue_session_token(request, context)
 
     async def GetProjectPublicKey(self, request: ContextUnit, context) -> ContextUnit:
+        """Getprojectpublickey.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         return await self._pki.get_project_public_key(request, context)
 
     async def RotateProjectKey(self, request: ContextUnit, context) -> ContextUnit:
+        """Rotateprojectkey.
+
+        Args:
+            request (ContextUnit): The request payload containing parameters.
+            context (Any): The request context payload.
+
+        Returns:
+            ContextUnit: An instance of ContextUnit.
+        """
         return await self._pki.rotate_project_key(request, context)

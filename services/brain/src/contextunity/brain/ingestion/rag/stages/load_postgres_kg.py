@@ -20,10 +20,23 @@ logger = get_contextunit_logger(__name__)
 
 
 def load_postgres_kg(*, config: RagIngestionConfig) -> dict[str, str]:
+    """Load postgres kg.
+
+    Returns:
+        dict[str, str]: A dictionary containing the results.
+    """
     return asyncio.run(_load_async(config=config))
 
 
 async def _load_async(*, config: RagIngestionConfig) -> dict[str, str]:
+    """load async.
+
+    Returns:
+        dict[str, str]: A dictionary containing the results.
+
+    Raises:
+        ValueError: If parameter values are invalid.
+    """
     core_cfg = get_core_config()
     dsn = config.upload.postgres.dsn or core_cfg.postgres.dsn
     if not dsn:
@@ -61,6 +74,14 @@ async def _load_async(*, config: RagIngestionConfig) -> dict[str, str]:
 
 
 def _load_nodes(path: Path) -> list[GraphNode]:
+    """load nodes.
+
+    Args:
+        path (Path): The filesystem path.
+
+    Returns:
+        list[GraphNode]: A list of list[GraphNode].
+    """
     rows = _load_jsonl(path)
     nodes: list[GraphNode] = []
     for row in rows:
@@ -80,6 +101,14 @@ def _load_nodes(path: Path) -> list[GraphNode]:
 
 
 def _load_edges(path: Path) -> list[GraphEdge]:
+    """load edges.
+
+    Args:
+        path (Path): The filesystem path.
+
+    Returns:
+        list[GraphEdge]: A list of list[GraphEdge].
+    """
     rows = _load_jsonl(path)
     edges: list[GraphEdge] = []
     for row in rows:
@@ -96,6 +125,7 @@ def _load_edges(path: Path) -> list[GraphEdge]:
 
 
 async def _load_aliases(*, dsn: str, tenant_id: str, aliases: list[dict[str, Any]]) -> None:
+    """load aliases."""
     async with AsyncConnectionPool(dsn, min_size=2, max_size=10) as pool:
         async with pool.connection() as conn:
             async with conn.transaction():
@@ -118,6 +148,14 @@ async def _load_aliases(*, dsn: str, tenant_id: str, aliases: list[dict[str, Any
 
 
 def _load_jsonl(path: Path) -> list[dict[str, Any]]:
+    """load jsonl.
+
+    Args:
+        path (Path): The filesystem path.
+
+    Returns:
+        list[dict[str, Any]]: A list of list[dict[str, Any]].
+    """
     if not path.exists():
         return []
     rows: list[dict[str, Any]] = []

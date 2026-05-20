@@ -1,5 +1,4 @@
 """HuggingFace Hub LLM provider (Remote Inference API).
-
 This uses the `huggingface_hub.InferenceClient` to call models hosted on Hugging Face Hub
 or Inference Endpoints.
 """
@@ -46,6 +45,7 @@ class HuggingFaceHubLLM(BaseModel):
         task: str | None = None,
         **kwargs: object,
     ) -> None:
+        """Create an ``AsyncInferenceClient`` and resolve the HF API key and optional endpoint URL."""
         try:
             async_inference_client = import_module("huggingface_hub").AsyncInferenceClient
         except ImportError as e:  # pragma: no cover
@@ -85,10 +85,11 @@ class HuggingFaceHubLLM(BaseModel):
 
     @property
     def capabilities(self) -> ModelCapabilities:
+        """Declare modality support for the HuggingFace Hub backend."""
         return self._capabilities
 
     async def _generate(self, request: ModelRequest) -> ModelResponse:
-
+        """Call the InferenceClient HTTP API and return a complete response."""
         if self._task == "automatic-speech-recognition":
             return await self._generate_asr(request)
         if self._task == "text-classification":
@@ -141,6 +142,7 @@ class HuggingFaceHubLLM(BaseModel):
             )
 
     async def _generate_asr(self, request: ModelRequest) -> ModelResponse:
+        """Transcribe the first ``AudioPart`` via the HF Hub speech-recognition endpoint."""
         audio_parts = [p for p in request.parts if isinstance(p, AudioPart)]
         if not audio_parts:
             raise ModelError("ASR requires at least one AudioPart")
@@ -174,6 +176,7 @@ class HuggingFaceHubLLM(BaseModel):
         )
 
     async def _generate_classification(self, request: ModelRequest) -> ModelResponse:
+        """Run the text-classification endpoint and return raw label/score output."""
         prompt = request.to_text_prompt(include_system=True)
         out = await self._client.text_classification(prompt)
         # out is usually list of dicts with label/score
@@ -187,6 +190,7 @@ class HuggingFaceHubLLM(BaseModel):
         )
 
     async def _generate_image_to_text(self, request: ModelRequest) -> ModelResponse:
+        """Caption or answer a VQA question on the first ``ImagePart`` via the HF Hub endpoint."""
         image_parts = [p for p in request.parts if isinstance(p, ImagePart)]
         if not image_parts:
             raise ModelError("Image-to-text requires at least one ImagePart")
@@ -229,9 +233,11 @@ class HuggingFaceHubLLM(BaseModel):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
+        """Stream token deltas from the InferenceClient HTTP API."""
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
             # Try chat_completion streaming
+            """Yield ``TextDelta`` / ``UsageEvent`` from the InferenceClient HTTP API stream."""
             try:
                 pc = HFHubProviderConfig(**request.provider_config)
                 prompt = request.to_text_prompt()

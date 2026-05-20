@@ -1,17 +1,13 @@
 """Enterprise compliance — security posture validation.
-
 Validates that contextunity.shield is properly configured for enterprise
 compliance requirements. Runs automated checks and produces a report.
-
 Supported standards:
 - SOC 2 Type II (Security, Availability, Confidentiality)
 - GDPR (Data Protection)
 - HIPAA (Health Information)
 - PCI DSS (Payment Card Data)
-
 Usage:
     from contextunity.shield.compliance import ComplianceChecker
-
     checker = ComplianceChecker(standards=["gdpr", "hipaa"])
     report = checker.check()
     for finding in report.findings:
@@ -71,23 +67,43 @@ class ComplianceReport:
     overall_score: float = 0.0
 
     def __post_init__(self) -> None:
+        """post init  ."""
         if not self.timestamp:
             self.timestamp = datetime.now(timezone.utc).isoformat()
 
     @property
     def passed(self) -> bool:
+        """Passed.
+
+        Returns:
+            bool: True if the operation was successful, False otherwise.
+        """
         return all(f.severity != FindingSeverity.CRITICAL for f in self.findings)
 
     @property
     def critical_count(self) -> int:
+        """Critical count.
+
+        Returns:
+            int: The resulting integer value.
+        """
         return sum(1 for f in self.findings if f.severity == FindingSeverity.CRITICAL)
 
     @property
     def warning_count(self) -> int:
+        """Warning count.
+
+        Returns:
+            int: The resulting integer value.
+        """
         return sum(1 for f in self.findings if f.severity == FindingSeverity.WARNING)
 
     def summary(self) -> str:
-        """Generate a human-readable summary."""
+        """Generate a human-readable summary.
+
+        Returns:
+            str: The resulting string value.
+        """
         total = len(self.findings)
         passed = sum(1 for f in self.findings if f.severity == FindingSeverity.PASS)
         status = "✅ PASSED" if self.passed else "❌ FAILED"
@@ -113,12 +129,18 @@ class ComplianceChecker:
         self,
         standards: list[str] | None = None,
     ) -> None:
+        """Initialize a new instance of ComplianceChecker.
+
+        Args:
+            standards (list[str] | None): The standards parameter.
+        """
         self._standards = [ComplianceStandard(s) for s in (standards or ["soc2", "gdpr"])]
 
     def check(self) -> ComplianceReport:
         """Run all compliance checks.
 
-        Returns a report with findings and an overall score.
+        Returns:
+            ComplianceReport: An instance of ComplianceReport.
         """
         findings: list[ComplianceFinding] = []
 
@@ -141,7 +163,11 @@ class ComplianceChecker:
     # ── SOC 2 Checks ─────────────────────────────────────────────
 
     def _check_soc2(self) -> list[ComplianceFinding]:
-        """SOC 2 Type II compliance checks."""
+        """SOC 2 Type II compliance checks.
+
+        Returns:
+            list[ComplianceFinding]: A list of list[ComplianceFinding].
+        """
         findings = []
 
         # SC-1: Encryption at rest
@@ -164,7 +190,11 @@ class ComplianceChecker:
     # ── GDPR Checks ──────────────────────────────────────────────
 
     def _check_gdpr(self) -> list[ComplianceFinding]:
-        """GDPR compliance checks."""
+        """GDPR compliance checks.
+
+        Returns:
+            list[ComplianceFinding]: A list of list[ComplianceFinding].
+        """
         findings = []
 
         # GDPR-1: PII detection enabled
@@ -210,7 +240,11 @@ class ComplianceChecker:
     # ── HIPAA Checks ─────────────────────────────────────────────
 
     def _check_hipaa(self) -> list[ComplianceFinding]:
-        """HIPAA compliance checks."""
+        """HIPAA compliance checks.
+
+        Returns:
+            list[ComplianceFinding]: A list of list[ComplianceFinding].
+        """
         findings = []
 
         # HIPAA-1: PHI encryption
@@ -241,7 +275,11 @@ class ComplianceChecker:
     # ── PCI DSS Checks ───────────────────────────────────────────
 
     def _check_pci_dss(self) -> list[ComplianceFinding]:
-        """PCI DSS compliance checks."""
+        """PCI DSS compliance checks.
+
+        Returns:
+            list[ComplianceFinding]: A list of list[ComplianceFinding].
+        """
         findings = []
 
         # PCI-1: Cardholder data protection
@@ -269,7 +307,14 @@ class ComplianceChecker:
     # ── Shared Check Helpers ─────────────────────────────────────
 
     def _check_encryption_config(self, standard: str) -> ComplianceFinding:
-        """Check if encryption keys are configured."""
+        """Check if encryption keys are configured.
+
+        Args:
+            standard (str): The standard parameter.
+
+        Returns:
+            ComplianceFinding: An instance of ComplianceFinding.
+        """
         config = load_shield_config()
         has_key = bool(config.shield_encryption_key)
         return ComplianceFinding(
@@ -281,7 +326,14 @@ class ComplianceChecker:
         )
 
     def _check_signing_enabled(self, standard: str) -> ComplianceFinding:
-        """Check if token signing is enabled."""
+        """Check if token signing is enabled.
+
+        Args:
+            standard (str): The standard parameter.
+
+        Returns:
+            ComplianceFinding: An instance of ComplianceFinding.
+        """
 
         from contextunity.core.config import get_core_config
 
@@ -295,7 +347,14 @@ class ComplianceChecker:
         )
 
     def _check_audit_logging(self, standard: str) -> ComplianceFinding:
-        """Check if audit logging is configured."""
+        """Check if audit logging is configured.
+
+        Args:
+            standard (str): The standard parameter.
+
+        Returns:
+            ComplianceFinding: An instance of ComplianceFinding.
+        """
         # SHIELD_AUDIT_LOG_PATH is Shield-specific, not in SharedConfig — check via known var
 
         from contextunity.shield.config import load_shield_config
@@ -310,7 +369,14 @@ class ComplianceChecker:
         )
 
     def _check_key_management(self, standard: str) -> ComplianceFinding:
-        """Check key file permissions (now managed via CU_PROJECT_SECRET)."""
+        """Check key file permissions (now managed via CU_PROJECT_SECRET).
+
+        Args:
+            standard (str): The standard parameter.
+
+        Returns:
+            ComplianceFinding: An instance of ComplianceFinding.
+        """
 
         from contextunity.core.config import get_core_config
 
@@ -324,7 +390,14 @@ class ComplianceChecker:
         )
 
     def _check_policy_engine(self, standard: str) -> ComplianceFinding:
-        """Check if policy engine is available."""
+        """Check if policy engine is available.
+
+        Args:
+            standard (str): The standard parameter.
+
+        Returns:
+            ComplianceFinding: An instance of ComplianceFinding.
+        """
         available = importlib.util.find_spec("contextunity.shield.policy") is not None
         return ComplianceFinding(
             check_id=f"{standard.upper()}-POLICY",
@@ -335,7 +408,14 @@ class ComplianceChecker:
         )
 
     def _check_tls_config(self, standard: str) -> ComplianceFinding:
-        """Check if TLS is configured for gRPC channels."""
+        """Check if TLS is configured for gRPC channels.
+
+        Args:
+            standard (str): The standard parameter.
+
+        Returns:
+            ComplianceFinding: An instance of ComplianceFinding.
+        """
         # TODO: Implement accurate TLS check when config is ready
         return ComplianceFinding(
             check_id=f"{standard.upper()}-TLS",
@@ -347,7 +427,14 @@ class ComplianceChecker:
 
     @staticmethod
     def _check_module_available(module_name: str) -> FindingSeverity:
-        """Check if a Python module is importable."""
+        """Check if a Python module is importable.
+
+        Args:
+            module_name (str): The module name parameter.
+
+        Returns:
+            FindingSeverity: An instance of FindingSeverity.
+        """
         try:
             __import__(module_name)
             return FindingSeverity.PASS

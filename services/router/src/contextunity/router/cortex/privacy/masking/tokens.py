@@ -1,11 +1,9 @@
 """Token generation strategies.
-
 Tokens are designed to be:
 1. Consistent: same input + same session → same token
 2. Unique: different inputs → different tokens
 3. Minimal metadata leakage: LLM can't determine count or order
 4. LLM-readable: prefix indicates entity type (DOC vs PAT)
-
 Format: {PREFIX}_{suffix}
 Regex:  ^[A-Z]{2,5}_[a-f0-9]{4,12}$
 """
@@ -20,6 +18,14 @@ class TokenGenerator:
     """Generate PII replacement tokens with configurable style."""
 
     def __init__(self, style: Literal["random_hex", "uuid", "sequential"] = "random_hex") -> None:
+        """Create a token generator with the specified suffix strategy.
+
+        Args:
+            style: Suffix generation strategy. ``"random_hex"`` produces
+                4-char cryptographic hex (65 536 combinations); ``"uuid"``
+                produces 12-char hex; ``"sequential"`` uses monotonic
+                per-prefix counters (deterministic, testing only).
+        """
         self._style = style
         self._counters: dict[str, int] = {}
 

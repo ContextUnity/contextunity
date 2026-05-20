@@ -1,8 +1,6 @@
 """gRPC interceptor for contextunity.worker permission enforcement.
-
 Maps each Worker RPC method to the exact permission required
 and validates the ContextToken carries that permission.
-
 Delegates to ``contextunity.core.security.ServicePermissionInterceptor``
 for unified enforcement logic. Worker only owns the RPC_PERMISSION_MAP.
 """
@@ -35,6 +33,7 @@ class WorkerPermissionInterceptor(ServicePermissionInterceptor):
     """
 
     def __init__(self, *, shield_url: str = "") -> None:
+        """Initialize the worker permission interceptor."""
         super().__init__(
             RPC_PERMISSION_MAP,
             service_name="Worker",

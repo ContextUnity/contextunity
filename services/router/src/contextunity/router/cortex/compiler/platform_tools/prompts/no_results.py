@@ -1,4 +1,4 @@
-"""No-results prompt templates."""
+"""No-results prompt templates -- generate helpful follow-up suggestions when RAG returns empty context."""
 
 from __future__ import annotations
 

@@ -1,5 +1,4 @@
 """RetrievalOrchestrator: coordinate search across registered providers.
-
 This is a thin orchestration layer (deep modules stay in providers/storage/retrieval).
 It coordinates `IRead` implementations registered in `provider_registry`.
 """
@@ -21,6 +20,8 @@ from contextunity.router.core.types import QueryLike, normalize_query
 
 @dataclass(frozen=True)
 class RetrievalResult:
+    """Immutable result of a fan-out retrieval across multiple IRead providers."""
+
     units: list[ContextUnit]
 
 
@@ -28,6 +29,7 @@ class RetrievalOrchestrator:
     """Fan-out retrieval across IRead providers and merge results."""
 
     def __init__(self) -> None:
+        """No-op — the orchestrator is stateless; providers are resolved at search time."""
         pass
 
     async def search(
@@ -38,6 +40,7 @@ class RetrievalOrchestrator:
         filters: dict[str, Any] | None = None,
         providers: list[str] | None = None,
     ) -> RetrievalResult:
+        """Search."""
         query_text, extra = normalize_query(query)
         merged_filters: dict[str, Any] | None
         if filters is None and extra is None:

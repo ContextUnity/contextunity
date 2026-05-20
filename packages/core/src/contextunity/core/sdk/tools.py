@@ -1,12 +1,8 @@
 """ContextUnity SDK — Federated Tool Registration and Dispatch.
-
 Projects register tools with ``@federated_tool("name")`` and the SDK builds
 the unified ``tool_handler`` callback automatically.
-
 Usage in project code::
-
     from contextunity.core.sdk.tools import federated_tool
-
     @federated_tool("medical_sql")
     def execute_medical_sql(sql: str, *, ctx: FederatedToolCallContext) -> dict:
         '''All tools execute within your project process.
@@ -14,12 +10,10 @@ Usage in project code::
         '''
         assert ctx.caller_tenant
         return execute_safe_query(sql)
-
     @federated_tool("store_news_results")
     async def store_news(posts: list[dict], *, ctx: FederatedToolCallContext) -> dict:
         ...
         return {"status": "stored", "count": len(posts)}
-
 The registry is consumed by ``register_and_start()`` as a fallback when no
 explicit ``tool_handler`` is provided. ``ToolRegistry.execute()`` exposes the
 same dispatch contract for in-process callers such as durable workflows.
@@ -39,7 +33,6 @@ if TYPE_CHECKING:
     from contextunity.core.sdk.types import ToolHandler
 
 logger = logging.getLogger(__name__)
-
 
 # ---------------------------------------------------------------------------
 # Base tool hierarchy
@@ -69,7 +62,15 @@ class BaseTool(abc.ABC):
         args: dict[str, object],
         auth_ctx: FederatedToolCallContext,
     ) -> dict[str, object]:
-        """Async execution — used when a running event loop is available."""
+        """Async execution — used when a running event loop is available.
+
+        Args:
+            args: The arguments passed to the tool.
+            auth_ctx: The federated tool call context.
+
+        Returns:
+            dict[str, object]: A dictionary containing the execution results.
+        """
 
     def execute_sync(
         self,
@@ -78,9 +79,12 @@ class BaseTool(abc.ABC):
     ) -> dict[str, object]:
         """Sync execution — used by ``build_handler()`` from a plain thread.
 
-        Default implementation creates a new event loop via ``asyncio.run()``.
-        Override for sync-native tools (Django ORM, blocking I/O) that must
-        not run inside an event loop.
+        Args:
+            args: The arguments passed to the tool.
+            auth_ctx: The federated tool call context.
+
+        Returns:
+            dict[str, object]: A dictionary containing the execution results.
         """
         return asyncio.run(self.execute(args, auth_ctx))
 
@@ -89,6 +93,12 @@ class FunctionTool(BaseTool):
     """A tool created by wrapping a plain function via ``@federated_tool``."""
 
     def __init__(self, name: str, fn: Callable[..., object]) -> None:
+        """Initialize a FunctionTool wrapper.
+
+        Args:
+            name: The registered name of the tool.
+            fn: The target function to wrap.
+        """
         self.name = name
         self.fn = fn
         self.is_async = inspect.iscoroutinefunction(fn)
@@ -104,7 +114,15 @@ class FunctionTool(BaseTool):
         args: dict[str, object],
         auth_ctx: FederatedToolCallContext,
     ) -> dict[str, object]:
-        """Build keyword arguments for the wrapped function."""
+        """Build keyword arguments for the wrapped function.
+
+        Args:
+            args: The arguments passed to the tool.
+            auth_ctx: The federated tool call context.
+
+        Returns:
+            dict[str, object]: The filtered and constructed keyword arguments for calling the function.
+        """
         call_kwargs: dict[str, object] = {}
         for key, value in args.items():
             if key in self.sig_params:
@@ -127,6 +145,15 @@ class FunctionTool(BaseTool):
 
     @staticmethod
     def _normalize_result(result: object) -> dict[str, object]:
+        """Normalize the result of a tool execution into a dictionary.
+
+        Args:
+            result: The raw result returned by the function.
+
+        Returns:
+            dict[str, object]: The normalized result dictionary. If the result
+                was not a dict, it will be wrapped as `{"result": result}`.
+        """
         if not isinstance(result, dict):
             return {"result": result}
         return dict(result)
@@ -136,6 +163,15 @@ class FunctionTool(BaseTool):
         args: dict[str, object],
         auth_ctx: FederatedToolCallContext,
     ) -> dict[str, object]:
+        """Execute the wrapped function asynchronously.
+
+        Args:
+            args: The arguments passed to the tool.
+            auth_ctx: The federated tool call context.
+
+        Returns:
+            dict[str, object]: A dictionary containing the execution results.
+        """
         call_kwargs = self._build_call_kwargs(args, auth_ctx)
         result = self.fn(**call_kwargs)
         if inspect.isawaitable(result):
@@ -149,8 +185,12 @@ class FunctionTool(BaseTool):
     ) -> dict[str, object]:
         """Sync path — sync tools run directly, async tools via ``asyncio.run()``.
 
-        This avoids creating an event loop for sync Django ORM tools,
-        which would trigger Django's ``async_unsafe`` guard.
+        Args:
+            args: The arguments passed to the tool.
+            auth_ctx: The federated tool call context.
+
+        Returns:
+            dict[str, object]: A dictionary containing the execution results.
         """
         call_kwargs = self._build_call_kwargs(args, auth_ctx)
         if self.is_async:
@@ -175,7 +215,14 @@ class ToolRegistry:
 
     @classmethod
     def register(cls, tool: BaseTool) -> None:
-        """Register a tool instance. Called by the ``@federated_tool`` decorator."""
+        """Register a tool instance. Called by the ``@federated_tool`` decorator.
+
+        Args:
+            tool: The tool instance to register.
+
+        Raises:
+            ValueError: If a tool with the same name is already registered.
+        """
         if tool.name in cls._tools:
             existing = cls._tools[tool.name]
             raise ValueError(f"Federated tool '{tool.name}' already registered (existing: {type(existing).__name__})")
@@ -184,12 +231,20 @@ class ToolRegistry:
 
     @classmethod
     def has_tools(cls) -> bool:
-        """Return True if any tools are registered."""
+        """Return True if any tools are registered.
+
+        Returns:
+            bool: True if any tools are registered, False otherwise.
+        """
         return bool(cls._tools)
 
     @classmethod
     def tool_names(cls) -> list[str]:
-        """Return list of registered tool names."""
+        """Return a list of registered tool names.
+
+        Returns:
+            list[str]: The list of registered tool names.
+        """
         return list(cls._tools.keys())
 
     @classmethod
@@ -199,7 +254,19 @@ class ToolRegistry:
         args: dict[str, object],
         auth_ctx: FederatedToolCallContext,
     ) -> dict[str, object]:
-        """Execute a registered tool inside an existing event loop."""
+        """Execute a registered tool inside an existing event loop.
+
+        Args:
+            tool_name: The name of the registered tool to execute.
+            args: The arguments to pass to the tool.
+            auth_ctx: The federated tool call context.
+
+        Returns:
+            dict[str, object]: A dictionary containing the execution results.
+
+        Raises:
+            ValueError: If the tool_name is not registered.
+        """
         tool = cls._tools.get(tool_name)
         if tool is None:
             registered = ", ".join(sorted(cls._tools.keys()))
@@ -211,12 +278,9 @@ class ToolRegistry:
     def build_handler(cls) -> ToolHandler | None:
         """Build a unified tool_handler callback from all registered tools.
 
-        Returns None if no tools are registered.
-        The returned handler has the standard SDK signature:
-            (tool_name: str, args: dict, auth_ctx: FederatedToolCallContext) -> dict
-
-        Uses ``tool.execute_sync()`` — each tool subclass controls whether
-        it runs directly or through ``asyncio.run()``.
+        Returns:
+            ToolHandler | None: The unified tool handler callback, or None
+            if no tools are registered.
         """
         if not cls._tools:
             return None
@@ -229,6 +293,19 @@ class ToolRegistry:
             args: dict[str, object],
             auth_ctx: FederatedToolCallContext,
         ) -> dict[str, object]:
+            """Handle an incoming tool invocation request synchronously.
+
+            Args:
+                tool_name: The name of the tool to invoke.
+                args: The arguments passed to the tool.
+                auth_ctx: The federated tool call context.
+
+            Returns:
+                dict[str, object]: A dictionary containing the execution results.
+
+            Raises:
+                ValueError: If the tool_name is not registered.
+            """
             tool = tools.get(tool_name)
             if tool is None:
                 registered = ", ".join(sorted(tools.keys()))
@@ -254,37 +331,22 @@ _F = TypeVar("_F", bound=Callable[..., object])
 def federated_tool(name: str) -> Callable[[_F], _F]:
     """Decorator to register a project-side federated tool.
 
-    The decorated function receives **typed keyword arguments** extracted
-    from the raw ``args`` dict, plus an optional ``ctx`` parameter of type
-    ``FederatedToolCallContext`` (injected automatically if declared).
-
-    Async functions are supported — the SDK wraps them with ``asyncio.run()``.
-
     Args:
-        name: Tool name as declared in ``contextunity.project.yaml`` under
-              ``router.graph.<id>.nodes[*].tool_binding: federated:<name>``.
+        name: The name to register the tool under.
 
-    Example::
-
-        @federated_tool("medical_sql")
-        def execute_sql(sql: str, *, ctx: FederatedToolCallContext) -> dict:
-            '''All tools execute within your project process.
-            The SDK automatically connects them to the Router via gRPC BiDi stream.
-            '''
-            assert ctx.caller_tenant
-            return run_query(sql)
-
-        @federated_tool("publish_post")
-        async def publish(post_id: int, *, ctx: FederatedToolCallContext) -> dict:
-            '''All tools execute within your project process.
-            The SDK automatically connects them to the Router via gRPC BiDi stream.
-            '''
-            assert ctx.caller_tenant
-            await send_to_telegram(post_id)
-            return {"status": "published"}
+    Returns:
+        Callable[[_F], _F]: The decorator function wrapping and registering the target.
     """
 
     def decorator(fn: _F) -> _F:
+        """Wrap and register the federated tool.
+
+        Args:
+            fn: The target function/callable to wrap.
+
+        Returns:
+            _F: The original function/callable unchanged (registered in registry).
+        """
         tool = FunctionTool(name, fn)
         ToolRegistry.register(tool)
         return fn

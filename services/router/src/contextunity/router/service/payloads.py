@@ -1,5 +1,4 @@
 """Payload models for Router gRPC service.
-
 All payloads follow the ContextUnit protocol pattern.
 """
 
@@ -198,6 +197,11 @@ class GraphEntry(StrictPayloadModel):
 
     @model_validator(mode="after")
     def validate_template_shape(self) -> "GraphEntry":
+        """Enforce mutual exclusion of graph sources (inline / template / builtin).
+
+        Returns:
+            Validated ``GraphEntry`` instance.
+        """
         from contextunity.core.manifest.helpers import validate_graph_source_shape
 
         validate_graph_source_shape(

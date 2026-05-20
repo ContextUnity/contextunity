@@ -1,16 +1,10 @@
 """
 Temporal Schedules utilities for contextunity.worker.
-
 Provides helpers for creating and managing scheduled workflows.
-
 Usage:
-    # CLI
     python -m contextunity.worker.schedules list
     python -m contextunity.worker.schedules delete my-schedule-id
-
-    # Python
     from contextunity.worker.schedules import create_schedule, list_schedules
-
     await create_schedule(
         client=client,
         schedule_id="sync-daily",
@@ -56,7 +50,14 @@ DEFAULT_SCHEDULES: List[ScheduleConfig] = []
 
 
 async def get_temporal_client(host: str = None) -> Client:
-    """Get Temporal client (host from config if not provided)."""
+    """Get Temporal client (host from config if not provided).
+
+    Args:
+        host (str): The host address of the service.
+
+    Returns:
+        Client: An instance of Client.
+    """
     if host is None:
         from contextunity.worker.config import get_config
 
@@ -76,16 +77,16 @@ async def create_schedule(
     """Create a Temporal schedule for a workflow.
 
     Args:
-        client: Temporal client
-        schedule_id: Unique schedule identifier
-        workflow: Workflow run method (e.g., MyWorkflow.run)
-        task_queue: Task queue name
-        cron: Cron expression (e.g., "0 6 * * *" for 6 AM daily)
-        args: Arguments to pass to workflow
-        workflow_id: Optional workflow ID (defaults to schedule_id)
+        client (Client): The client instance used for communication.
+        schedule_id (str): The schedule id parameter.
+        workflow (Callable): The workflow parameter.
+        task_queue (str): The task queue parameter.
+        cron (str): The cron parameter.
+        args (Optional[List[Any]]): Positional arguments.
+        workflow_id (Optional[str]): The workflow id parameter.
 
     Returns:
-        Schedule ID
+        str: The resulting string value.
     """
     wf_id = workflow_id or f"{schedule_id}-scheduled"
 
@@ -117,7 +118,15 @@ async def list_schedules(
     client: Client = None,
     temporal_host: str = None,
 ) -> List[dict]:
-    """List all schedules."""
+    """List all schedules.
+
+    Args:
+        client (Client): The client instance used for communication.
+        temporal_host (str): The temporal host parameter.
+
+    Returns:
+        List[dict]: A list of List[dict].
+    """
     if client is None:
         client = await get_temporal_client(temporal_host)
 
@@ -138,7 +147,16 @@ async def delete_schedule(
     client: Client = None,
     temporal_host: str = None,
 ) -> bool:
-    """Delete a schedule by ID."""
+    """Delete a schedule by ID.
+
+    Args:
+        schedule_id (str): The schedule id parameter.
+        client (Client): The client instance used for communication.
+        temporal_host (str): The temporal host parameter.
+
+    Returns:
+        bool: True if the operation was successful, False otherwise.
+    """
     if client is None:
         client = await get_temporal_client(temporal_host)
 
@@ -157,7 +175,16 @@ async def pause_schedule(
     client: Client = None,
     temporal_host: str = None,
 ) -> bool:
-    """Pause a schedule."""
+    """Pause a schedule.
+
+    Args:
+        schedule_id (str): The schedule id parameter.
+        client (Client): The client instance used for communication.
+        temporal_host (str): The temporal host parameter.
+
+    Returns:
+        bool: True if the operation was successful, False otherwise.
+    """
     if client is None:
         client = await get_temporal_client(temporal_host)
 
@@ -176,7 +203,16 @@ async def unpause_schedule(
     client: Client = None,
     temporal_host: str = None,
 ) -> bool:
-    """Unpause a schedule."""
+    """Unpause a schedule.
+
+    Args:
+        schedule_id (str): The schedule id parameter.
+        client (Client): The client instance used for communication.
+        temporal_host (str): The temporal host parameter.
+
+    Returns:
+        bool: True if the operation was successful, False otherwise.
+    """
     if client is None:
         client = await get_temporal_client(temporal_host)
 
@@ -236,6 +272,7 @@ async def _cli_main():
 
 
 def main():
+    """Run the CLI schedule command runner."""
     import asyncio
 
     asyncio.run(_cli_main())
@@ -243,7 +280,6 @@ def main():
 
 if __name__ == "__main__":
     main()
-
 
 __all__ = [
     "ScheduleConfig",

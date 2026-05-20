@@ -1,12 +1,9 @@
 """Audit trail — structured security event logging.
-
 Records security events (shield checks, token operations, policy decisions)
 in a structured format for compliance and forensics.
-
 Phase 1: Structured JSON logging to file (this implementation)
 Phase 2: ClickHouse export for long-term analytics
 Phase 3: S3/R2 archival with retention policies
-
 Usage:
     audit = AuditTrail()
     audit.log_shield_check(result, request_id="...")
@@ -65,11 +62,16 @@ class AuditEvent:
     duration_ms: float = 0.0
 
     def __post_init__(self) -> None:
+        """post init  ."""
         if not self.timestamp:
             self.timestamp = datetime.now(timezone.utc).isoformat()
 
     def to_dict(self) -> AuditEventDict:
-        """Serialize to dict for JSON export."""
+        """Serialize to dict for JSON export.
+
+        Returns:
+            AuditEventDict: An instance of AuditEventDict.
+        """
         return {
             "event_type": self.event_type.value,
             "timestamp": self.timestamp,
@@ -83,7 +85,11 @@ class AuditEvent:
         }
 
     def to_json(self) -> str:
-        """Serialize to JSON string."""
+        """Serialize to JSON string.
+
+        Returns:
+            str: The resulting string value.
+        """
         return json.dumps(self.to_dict(), default=str)
 
 
@@ -107,6 +113,7 @@ class AuditTrail:
         logger_name: str = "contextunity.shield.audit",
         enabled: bool = True,
     ) -> None:
+        """Initialize a new instance of AuditTrail."""
         self._enabled = enabled
         self._logger = get_contextunit_logger(logger_name)
         self._log_path = Path(log_path) if log_path else None
@@ -115,7 +122,11 @@ class AuditTrail:
             self._log_path.parent.mkdir(parents=True, exist_ok=True)
 
     def record(self, event: AuditEvent) -> None:
-        """Record an audit event."""
+        """Record an audit event.
+
+        Args:
+            event (AuditEvent): The event parameter.
+        """
         if not self._enabled:
             return
 
@@ -176,7 +187,11 @@ class AuditTrail:
         request_id: str = "",
         details: dict[str, object] | None = None,
     ) -> None:
-        """Log token operations (mint, verify, revoke)."""
+        """Log token operations (mint, verify, revoke).
+
+        Args:
+            operation (str): The operation parameter.
+        """
         type_map = {
             "mint": AuditEventType.TOKEN_MINT,
             "verify": AuditEventType.TOKEN_VERIFY,
@@ -232,7 +247,11 @@ _default_audit: AuditTrail | None = None
 
 
 def get_audit_trail(**kwargs) -> AuditTrail:
-    """Get or create the global audit trail instance."""
+    """Get or create the global audit trail instance.
+
+    Returns:
+        AuditTrail: An instance of AuditTrail.
+    """
     global _default_audit
     if _default_audit is None:
         _default_audit = AuditTrail(**kwargs)

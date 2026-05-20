@@ -28,13 +28,20 @@ logger = get_contextunit_logger(__name__)
 
 
 class DispatcherExecutionMixin:
+    """Mixin providing ``ExecuteDispatcher`` and ``StreamDispatcher`` gRPC handlers."""
+
     _project_configs: TenantConfigMap
 
     @grpc_error_handler
     async def ExecuteDispatcher(self, request, context):
-        """Execute dispatcher agent (non-streaming).
+        """Execute the dispatcher agent (unary RPC).
 
-        Security: Requires "router:execute" read scope.
+        Validates access, runs Shield, invokes the dispatcher graph,
+        and serializes the conversation response.
+
+        Raises:
+            ConfigurationError: If the payload is invalid.
+            SecurityError: If the token or Shield check fails.
         """
         unit = parse_unit(request)
 
@@ -133,11 +140,14 @@ class DispatcherExecutionMixin:
 
     @grpc_stream_error_handler
     async def StreamDispatcher(self, request, context):
-        """Stream dispatcher agent execution.
+        """Stream dispatcher agent execution with per-event progress.
 
-        Security: Requires "router:execute" read scope.
+        Yields event payloads for each dispatcher iteration, then
+        delegates cleanup to the token context manager.
 
-        Yields: ContextUnit events with event_type and data.
+        Raises:
+            ConfigurationError: If the payload is invalid.
+            SecurityError: If the token or Shield check fails.
         """
         unit = parse_unit(request)
 
@@ -171,6 +181,7 @@ class DispatcherExecutionMixin:
         try:
 
             def _to_dict(obj: object) -> dict[str, object]:
+                """Coerce to ``dict[str, object]`` for protobuf."""
                 return (
                     {str(k): v for k, v in obj.items()}
                     if isinstance(obj, dict)

@@ -23,7 +23,19 @@ from .compiler.types import ProjectManifest
 
 
 def _merge_dicts(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
-    """Shallow-merge reducer for dict state fields (dynamic, intermediate_results)."""
+    """Shallow-merge two dictionaries into a new one.
+
+    This function acts as a LangGraph state reducer for merging partial dictionary
+    updates (such as ``dynamic`` or ``intermediate_results``) during node transitions.
+
+    Args:
+        a: The existing dictionary.
+        b: The new dictionary containing updates.
+
+    Returns:
+        A new dictionary containing the shallow-merged keys and values from both inputs,
+        with values from ``b`` overriding those in ``a`` in case of overlap.
+    """
     return {**a, **b}
 
 
@@ -110,6 +122,7 @@ class CortexGraph(StateGraph[GraphState]):
     """
 
     def __init__(self, state_type: type[GraphState] | None = None) -> None:
+        """Delegate to ``StateGraph`` using *state_type* (default: ``GraphState``)."""
         super().__init__(state_type or GraphState)
 
 
@@ -176,7 +189,17 @@ class NodeFunc(Protocol):
     resolution in Pyright, which perfectly satisfies LangGraph's node bounds.
     """
 
-    async def __call__(self, state: GraphState, config: RunnableConfig) -> StateUpdate: ...
+    async def __call__(self, state: GraphState, config: RunnableConfig) -> StateUpdate:
+        """Execute the node logic within the LangGraph pipeline.
+
+        Args:
+            state: The current full state of the graph.
+            config: LangChain runtime configuration containing callbacks, tags, metadata, etc.
+
+        Returns:
+            A partial state update dictionary containing fields to merge into the graph state.
+        """
+        ...
 
 
 # -- Dynamic graph output types ------------------------------------------------
@@ -220,7 +243,7 @@ class ExecutionMetadata(TypedDict, total=False):
 
 
 class SecurityFlag(TypedDict, total=False):
-    """Security event from security_guard_node."""
+    """Event emitted by security_guard_node when a tool call is intercepted."""
 
     event: str
     tool: str
@@ -267,7 +290,7 @@ TelemetryValue = Union[
 
 
 class LLMUsageData(TypedDict, total=False):
-    """Schema for LLM execution usage metrics and results."""
+    """Token counts, cost estimate, and model identifier attached to ``llm_end`` telemetry events."""
 
     model: str
     result: str
@@ -278,7 +301,7 @@ class LLMUsageData(TypedDict, total=False):
 
 
 class ToolErrorData(TypedDict, total=False):
-    """Schema for tool execution errors."""
+    """Error details attached to ``tool_error`` telemetry events with retry eligibility flag."""
 
     message: str
     details: str
@@ -287,7 +310,7 @@ class ToolErrorData(TypedDict, total=False):
 
 
 class ToolTelemetryPayload(TypedDict, total=False):
-    """Schema for tool execution telemetry events."""
+    """Full tool invocation record: status, timing, binding provenance, and result/error payload."""
 
     status: str
     duration_ms: int
@@ -302,7 +325,7 @@ class ToolTelemetryPayload(TypedDict, total=False):
 
 
 class LLMStartEventData(TypedDict, total=False):
-    """Schema for LLM start event metrics."""
+    """Model identifier and prompt version sent with ``llm_start`` telemetry events."""
 
     model: str
     args: str
@@ -310,7 +333,7 @@ class LLMStartEventData(TypedDict, total=False):
 
 
 class ToolTelemetryData(TypedDict, total=False):
-    """Schema for tool execution metrics and results."""
+    """Aggregated tool execution metrics written to trace spans — timing, provenance, and outcome."""
 
     status: str
     duration_ms: float
@@ -325,13 +348,13 @@ class ToolTelemetryData(TypedDict, total=False):
 
 
 class NodeEventData(TypedDict, total=False):
-    """Schema for node start/end events."""
+    """Payload for ``node_start`` / ``node_end`` events identifying the executing node."""
 
     node: str
     event: str
 
 
 class TokenEventData(TypedDict, total=False):
-    """Schema for streaming token events."""
+    """Payload for incremental ``token`` events carrying streamed LLM output chunks."""
 
     content: str

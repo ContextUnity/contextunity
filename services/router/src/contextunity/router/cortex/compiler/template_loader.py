@@ -134,7 +134,7 @@ class TemplateEdge(BaseModel, frozen=True):
 
 
 class TemplateDefaults(BaseModel, frozen=True):
-    """Graph-wide LLM defaults."""
+    """Default LLM provider settings merged into every node unless overridden."""
 
     model_config = {"extra": "forbid"}
 
@@ -188,7 +188,7 @@ class PipelineToggles(BaseModel, frozen=True):
 
 
 class TemplateConfig(BaseModel, frozen=True):
-    """Graph execution config with bounded values."""
+    """Bounded execution limits, data source routes, and pipeline feature flags for a template."""
 
     model_config = {"extra": "forbid"}
 

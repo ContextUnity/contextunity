@@ -1,4 +1,4 @@
-"""Dispatcher service mixin classes."""
+"""Dispatcher service mixins -- modular RPC handler groups (execution, registration, persistence, introspection)."""
 
 from contextunity.router.service.mixins.execution import ExecutionMixin
 from contextunity.router.service.mixins.introspection import IntrospectionMixin

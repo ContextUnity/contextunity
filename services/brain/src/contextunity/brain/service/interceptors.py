@@ -1,9 +1,7 @@
 """gRPC interceptor for domain-specific permission enforcement.
-
 Maps each Brain RPC method to the exact permission required
 (brain:read, memory:write, trace:read, etc.) and validates
 the ContextToken carries that permission + tenant access.
-
 Delegates to ``contextunity.core.security.ServicePermissionInterceptor``
 for unified enforcement logic. Brain only owns the RPC_PERMISSION_MAP.
 """
@@ -57,6 +55,7 @@ class BrainPermissionInterceptor(ServicePermissionInterceptor):
     """
 
     def __init__(self, *, shield_url: str = "") -> None:
+        """Initialize a new instance of BrainPermissionInterceptor."""
         super().__init__(
             RPC_PERMISSION_MAP,
             service_name="Brain",

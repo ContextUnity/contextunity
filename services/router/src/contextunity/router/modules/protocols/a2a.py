@@ -1,4 +1,4 @@
-"""A2A protocol (agent-to-agent) stubs."""
+"""A2A protocol -- agent-to-agent communication stubs for federated multi-agent workflows."""
 
 from __future__ import annotations
 

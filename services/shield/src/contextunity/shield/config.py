@@ -15,12 +15,16 @@ from pydantic import Field, field_validator
 
 
 class SecretBackendType(str, Enum):
+    """Represent and manage Secret Backend Type logic within the system."""
+
     ENV = "env"
     POSTGRES = "postgres"
     VAULT = "vault"
 
 
 class EncryptionBackendType(str, Enum):
+    """Represent and manage Encryption Backend Type logic within the system."""
+
     FERNET = "fernet"
     AES256 = "aes256"
     AGE = "age"
@@ -77,13 +81,29 @@ class ShieldConfig(ServiceConfig):
     @field_validator("shield_encryption_key")
     @classmethod
     def validate_master_key(cls, v: str, _info) -> str:
+        """Validate the given master key.
+
+        Args:
+            v (str): The v parameter.
+            _info (Any): The  info parameter.
+
+        Returns:
+            str: The resulting string value.
+        """
         # We can implement basic validation here if needed
         # For now, allow empty string only if backend is plaintext or env (which doesn't use it)
         return v
 
 
 def load_config(config_path: str | None = None) -> ShieldConfig:
-    """Load shield config through the unified config loader."""
+    """Load shield config through the unified config loader.
+
+    Args:
+        config_path (str | None): The config path parameter.
+
+    Returns:
+        ShieldConfig: An instance of ShieldConfig.
+    """
     extra = {
         "shield_secret_backend": get_env("SHIELD_SECRET_BACKEND", "env"),
         "shield_secret_dsn": get_env("SHIELD_SECRET_DSN", ""),

@@ -22,13 +22,25 @@ class BookTransformer:
     """Main book transformer that orchestrates all book processing."""
 
     def __init__(self, core_cfg: BrainConfig) -> None:
+        """Initialize a new instance of BookTransformer.
+
+        Args:
+            core_cfg (BrainConfig): The core cfg parameter.
+        """
         self.core_cfg = core_cfg
         self.extractor = PDFExtractor()
         self.normalizer = ContentNormalizer()
         self.analyzer = BookAnalyzer(core_cfg)
 
     def transform_pdf(self, pdf_path: Path) -> dict[str, Any]:
-        """Transform a single PDF into processed content."""
+        """Transform a single PDF into processed content.
+
+        Args:
+            pdf_path (Path): The pdf path parameter.
+
+        Returns:
+            dict[str, Any]: A dictionary containing the results.
+        """
         try:
             # Extract TOC
             toc = self.extractor.extract_toc(pdf_path)
@@ -77,7 +89,14 @@ class BookTransformer:
             }
 
     def transform_multiple_pdfs(self, pdf_paths: list[Path]) -> list[dict[str, Any]]:
-        """Transform multiple PDFs."""
+        """Transform multiple PDFs.
+
+        Args:
+            pdf_paths (list[Path]): The pdf paths parameter.
+
+        Returns:
+            list[dict[str, Any]]: A list of list[dict[str, Any]].
+        """
         results = []
 
         for pdf_path in pdf_paths:
@@ -94,7 +113,15 @@ class BookTransformer:
     def create_structured_records(
         self, transformation_result: dict[str, Any], taxonomy: StructData | None = None
     ) -> list[dict[str, Any]]:
-        """Create structured records from transformation result."""
+        """Create structured records from transformation result.
+
+        Args:
+            transformation_result (dict[str, Any]): The transformation result parameter.
+            taxonomy (StructData | None): The taxonomy parameter.
+
+        Returns:
+            list[dict[str, Any]]: A list of list[dict[str, Any]].
+        """
         records = []
 
         chunks = transformation_result.get("chunks", [])
@@ -122,7 +149,15 @@ class BookTransformer:
         return records
 
     def _map_to_taxonomy(self, content: str, taxonomy: StructData) -> list[str]:
-        """Map content to taxonomy categories."""
+        """Map content to taxonomy categories.
+
+        Args:
+            content (str): The content parameter.
+            taxonomy (StructData): The taxonomy parameter.
+
+        Returns:
+            list[str]: A list of list[str].
+        """
         # Simple implementation - can be enhanced
         if isinstance(taxonomy, dict):
             categories = taxonomy.get("categories", [])

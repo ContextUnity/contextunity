@@ -1,3 +1,5 @@
+"""Module providing Module docstring is missing capabilities."""
+
 import re
 from typing import List, Optional
 
@@ -12,12 +14,22 @@ class KeyphraseExtractor:
     """
 
     def __init__(self, stop_words: Optional[List[str]] = None):
+        """Initialize a new instance of KeyphraseExtractor.
+
+        Args:
+            stop_words (Optional[List[str]]): The stop words parameter.
+        """
         self.stop_words = set(stop_words or ["і", "на", "в", "до", "з", "за"])
 
     def extract(self, text: str, limit: int = 5) -> List[str]:
-        """
-        Naive implementation based on frequency and length.
-        Can be upgraded to TextRank or LLM.
+        """Naive implementation based on frequency and length.
+
+        Args:
+            text (str): The text parameter.
+            limit (int): The limit parameter.
+
+        Returns:
+            List[str]: A list of List[str].
         """
         words = re.findall(r"\b\w{4,}\b", text.lower())
         candidates = [w for w in words if w not in self.stop_words]

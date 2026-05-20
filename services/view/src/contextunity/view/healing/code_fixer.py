@@ -1,4 +1,7 @@
-"""Code Fixer for Self-Healing."""
+"""Code Fixer for Self-Healing.
+Provides routines to detect syntax, type-check, and runtime exceptions, and automatically
+applies patches or invokes LLM repair agents.
+"""
 
 from __future__ import annotations
 
@@ -10,9 +13,15 @@ logger = get_contextunit_logger(__name__)
 
 
 class CodeFixer:
-    """Automatically fixes code errors."""
+    """Automatically fixes code errors.
+
+    This class parses service stack traces or build compilation errors and triggers
+    healing operations (such as generating diff patches or using a language model via
+    ContextRouter). This functionality is currently stubbed in this release.
+    """
 
     def __init__(self):
+        """Initializes the CodeFixer."""
         # In production, would use LLM (Router) for code fixing
         pass
 
@@ -20,11 +29,17 @@ class CodeFixer:
         """Fix a code error automatically.
 
         Args:
-            error: Error message or details
-            file_path: Path to the file with error
+            error: Error message, traceback details, or compile diagnostics.
+            file_path: Path to the target file with the errors to resolve.
 
         Returns:
-            Fix result including updated code and explanation.
+            A dictionary describing the error fix outcome:
+                - success (bool): Whether the fix was generated and verified.
+                - file_path (str): The targeted source file.
+                - error (str): The original error message processed.
+                - fix_applied (bool): Whether the fix has been written to disk.
+                - explanation (str): Description of the patch or reasoning.
+                - updated_code (str or None): The newly patched code contents if any.
         """
         logger.info(f"Fixing code error in {file_path}: {error}")
 

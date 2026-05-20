@@ -1,4 +1,4 @@
-"""Topology helpers for graph compilation."""
+"""Topology helpers — edge wiring, conditional routing, and tool-ref resolution for compiled graphs."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ parse_binding = parse_tool_ref
 
 
 def normalize_tool_ref(ref: str) -> str:
+    """Strip the kind prefix from federated/platform tool refs, returning the bare name."""
     kind, name = parse_tool_ref(ref)
     return name if kind in {"federated", "platform"} else ref
 
@@ -23,7 +24,7 @@ def auto_complete_entry_exit_edges(
     nodes: list[CompilerNodeSpec],
     edges: list[CompilerEdgeSpec],
 ) -> list[CompilerEdgeSpec]:
-    """Auto-inject __start__/__end__ edges for local graphs when omitted."""
+    """Auto-inject ``__start__`` → first-node and terminal-nodes → ``__end__`` edges when omitted."""
     if not nodes:
         return edges
     updated_edges: list[CompilerEdgeSpec] = list(edges)
@@ -54,7 +55,7 @@ def auto_complete_entry_exit_edges(
 
 
 def analyze_topology(edges: list[CompilerEdgeSpec]) -> TopologyInfo:
-    """Return entry nodes and nodes whose conditional edges require JSON."""
+    """Return entry nodes and nodes whose conditional edges require json."""
     entry_nodes: set[str] = set()
     json_required_nodes: set[str] = set()
     for edge in edges:

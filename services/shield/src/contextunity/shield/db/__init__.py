@@ -1,3 +1,5 @@
+"""Module providing Module docstring is missing capabilities."""
+
 from .core import ShieldDBCore
 from .models import ProjectKeyRecord, ProjectPolicy
 from .pki import ShieldDBPKIMixin

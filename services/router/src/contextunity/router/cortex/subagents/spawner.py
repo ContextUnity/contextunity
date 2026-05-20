@@ -1,4 +1,4 @@
-"""Sub-Agent Spawner for Router."""
+"""Sub-agent spawner -- instantiates child agent graphs with scoped tokens and tool subsets."""
 
 from __future__ import annotations
 
@@ -15,7 +15,11 @@ logger = get_contextunit_logger(__name__)
 
 
 class SubAgentSpawner:
-    """Spawns sub-agents for task execution."""
+    """Instantiates child agent graphs with scoped tokens and tool subsets.
+
+    Generates system prompts via Brain semantic/procedural memory, then
+    delegates execution to the Worker service via gRPC ``StartWorkflow``.
+    """
 
     def __init__(self, brain_endpoint: str = "brain.contextunity.ts.net:50051"):
         """Initialize spawner.

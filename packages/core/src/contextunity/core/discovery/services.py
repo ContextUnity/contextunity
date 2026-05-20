@@ -32,9 +32,16 @@ class ServiceInfo:
     metadata: dict[str, Any] = field(default_factory=dict)  # optional extra info
 
     def serves_tenant(self, tenant_id: str) -> bool:
-        """Check if this service instance serves a given tenant.
+        """Check if this service instance serves the given tenant.
 
-        Empty tenants list means the service is shared (serves all tenants).
+        An empty tenants list indicates that the service is shared and serves
+        all tenants.
+
+        Args:
+            tenant_id: The unique identifier of the tenant.
+
+        Returns:
+            bool: True if the tenant is served, False otherwise.
         """
         return not self.tenants or tenant_id in self.tenants
 
@@ -50,20 +57,20 @@ async def register_service(
     tenants: list[str] | None = None,
     metadata: dict[str, Any] | None = None,
 ) -> asyncio.Task[None] | None:
-    """Register a service instance in Redis and start heartbeat.
+    """Register a service instance in Redis and start the heartbeat loop.
 
     Args:
-        service: Service type ("brain", "router", "worker", "commerce", "view")
-        instance: Instance name ("shared", "nszu", "default")
-        endpoint: gRPC endpoint ("localhost:50051")
-        redis_url: Redis URL (defaults to REDIS_URL env var)
-        tenants: List of tenant IDs this instance serves.
-                 Empty list or None = shared instance (serves all tenants).
-                 Example: ["traverse", "pinkpony"] or ["nszu"]
-        metadata: Optional metadata dict (port, version, etc.)
+        service: Service type (e.g., "brain", "router", "worker").
+        instance: Unique name for this instance (e.g., "shared", "nszu").
+        endpoint: gRPC server endpoint string (e.g., "localhost:50051").
+        redis_url: Optional Redis URL connection string.
+        tenants: List of tenant IDs this instance serves. An empty list or None
+            indicates a shared instance serving all tenants.
+        metadata: Optional metadata dictionary associated with the instance.
 
     Returns:
-        Background heartbeat task, or None if Redis is unavailable.
+        asyncio.Task[None] | None: The background heartbeat task, or None if
+        Redis is unavailable or connection fails.
     """
     try:
         import redis.asyncio as aioredis
@@ -150,7 +157,13 @@ async def deregister_service(
     instance: str,
     redis_url: str | None = None,
 ) -> None:
-    """Explicitly deregister a service instance."""
+    """Explicitly deregister a service instance.
+
+    Args:
+        service: Service type of the instance.
+        instance: Name of the instance to deregister.
+        redis_url: Optional Redis URL connection string.
+    """
     try:
         import redis.asyncio as aioredis
     except ImportError:
@@ -184,18 +197,17 @@ def discover_services(
     tenant_id: str | None = None,
     redis_url: str | None = None,
 ) -> list[ServiceInfo]:
-    """Discover running service instances from Redis (synchronous).
+    """Discover running service instances matching criteria from Redis.
 
     Args:
-        service_type: Filter by service type ("brain", "router", etc.)
-                      If None, returns all services.
-        tenant_id: Filter by tenant scope. If set, only returns services that
-                   serve this tenant (or shared services with empty tenants list).
-                   If None, returns ALL services (admin mode for contextunity.view).
-        redis_url: Redis URL (defaults to REDIS_URL env var)
+        service_type: Service type to filter by (e.g., "brain", "router"). If None,
+            returns instances of all service types.
+        tenant_id: Optional tenant filter. Only services serving this tenant are returned.
+            If None, returns all service instances.
+        redis_url: Optional Redis URL connection string.
 
     Returns:
-        List of ServiceInfo for discovered instances.
+        list[ServiceInfo]: A list of ServiceInfo objects for discovered instances.
     """
     url = _get_redis_url(redis_url)
     if not url:
@@ -242,16 +254,15 @@ def discover_endpoints(
     tenant_id: str | None = None,
     redis_url: str | None = None,
 ) -> dict[str, str]:
-    """Discover endpoints for a service type as {instance_name: endpoint} dict.
+    """Discover endpoints for a service type, returning a mapping of instance names to endpoints.
 
     Args:
-        service_type: Service type to discover ("brain", "router", etc.)
-        tenant_id: If set, only returns services scoped to this tenant.
-                   None = return all (admin mode).
-        redis_url: Redis URL override.
+        service_type: Service type to discover (e.g., "brain", "router").
+        tenant_id: Optional tenant filter to restrict discovered endpoints.
+        redis_url: Optional Redis URL connection string.
 
     Returns:
-        Dict mapping instance name to endpoint.
+        dict[str, str]: A dictionary mapping instance name to endpoint.
     """
     return {
         s.instance: s.endpoint

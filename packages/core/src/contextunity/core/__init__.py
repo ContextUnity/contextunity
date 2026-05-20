@@ -1,3 +1,10 @@
+"""ContextUnity Core — shared kernel for the service mesh.
+
+Re-exports gRPC stubs, ``ContextUnit``, ``ContextToken``, ``TokenBuilder``,
+logging utilities, and the exception hierarchy.  Every service in the
+ecosystem depends on this package.
+"""
+
 # Proto modules (gRPC)
 # 1. Well-known types MUST load first (protobuf 5+ requires explicit dep loading)
 # 2. contextunit_pb2 next (all other protos depend on it)

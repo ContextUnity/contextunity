@@ -1,16 +1,16 @@
-"""Custom Dynamic Graph Builder.
+"""Custom Dynamic Graph Builder — Declarative Topology Compiler for LangGraph.
 
-Constructs LangGraph StateGraph directly from manifest declarative nodes and edges.
-Provides generic State and generic node executors (LLM, Tool).
+This module compiles declarative representations of nodes and edges (defined in project
+manifests or templates) into executable LangGraph `StateGraph` instances. It integrates configuration
+resolution, dependency checking, memory injection, and strict security validation gates.
 
-Security by Construction:
-- Every node is unconditionally wrapped with make_secure_node()
-- Reserved node names are rejected at compile time
-- Node count is limited to prevent graph bombs
-- Node names are validated to prevent provenance forgery
-- Edge integrity: dangling from:/to: references rejected
-- Service dependencies: platform tools require their service enabled
-- Tool bindings: namespaced for local graph tool nodes
+Security by Construction Invariants:
+    1. Pre-Compilation Validation: The configuration is validated via `validate_manifest_security()`
+       before any node is built or added to the graph.
+    2. Sandbox wrapping: Every node execution callback is unconditionally wrapped with `make_secure_node()`.
+    3. Loop/Cycle Detection: Graph node count is limited to prevent graph exhaustion or execution loops.
+    4. Access Control Boundaries: Platform tools are validated against tenant-level and service-level
+       permissions to enforce the principle of least privilege.
 """
 
 from contextunity.core import get_contextunit_logger
@@ -50,17 +50,25 @@ def build_local_graph(
     max_nodes: int = MAX_NODES_DEFAULT,
     router_defaults: NodeConfig | None = None,
 ) -> StateGraph:
-    """Build LangGraph from manifest nodes and edges.
+    """Build an uncompiled LangGraph StateGraph from manifest node and edge specifications.
 
-    Security by Construction:
-    - _validate_manifest_security() runs BEFORE any node is created
-    - Every node is wrapped with make_secure_node() — no exceptions
-    - Reserved names, node limits, secret ref formats, edge integrity enforced
+    Resolves the provided graph topology, injects auxiliary system/memory nodes, performs
+    three-tier configuration resolution (node-level, graph-level, router defaults), validates
+    integrity, and compiles the final StateGraph.
 
-    Config Resolution:
-    - Each node gets a resolved config via 3-level hierarchy:
-      per-node → graph-wide → Router defaults
-    - Model and secret ref resolution follows the same chain
+    Args:
+        nodes: List of declarative node specifications containing types, tool list, and parameters.
+        edges: List of edge specifications mapping node transition routes and conditional logic.
+        config: Combined project configuration manifest containing model, service, and security settings.
+        max_nodes: Hard limit on the maximum number of nodes permitted in the graph.
+        router_defaults: Default configurations for models, fallback providers, and time-to-live settings.
+
+    Returns:
+        StateGraph: The uncompiled LangGraph topology ready for compilation.
+
+    Raises:
+        GraphBuilderError: If the manifest fails pre-compilation security checks, contains
+            dangling edges, invalid node names, or references missing services.
     """
     # Auto-complete entry/exit edges for local manifests when omitted.
     edges = auto_complete_entry_exit_edges(nodes, edges)
@@ -158,28 +166,35 @@ def build_from_template(
     max_nodes: int = MAX_NODES_DEFAULT,
     router_defaults: NodeConfig | None = None,
 ) -> StateGraph:
-    """Build an uncompiled graph from a named template with optional overrides.
+    """Build an uncompiled StateGraph from a named declarative template with overrides.
 
-    Template expansion pipeline:
-        load_template(name) → merge_overrides(tpl, overrides) → extract
-        nodes/edges → build_local_graph(nodes, edges, config)
+    This function coordinates the complete template expansion pipeline:
+        1. `load_template(name)` — Loads the YAML template configuration and validates schemas.
+        2. `merge_overrides(tpl, overrides)` — Applies node-level parameter or tool list overrides.
+        3. Extract nodes and edges from the template.
+        4. Merges template defaults (models, secret references) and topology config into the project config.
+        5. Invokes `build_local_graph` to produce the fully secure, wrapped `StateGraph`.
 
-    This is the consumer-facing API. Projects declare ``template: yaml:gardener``
-    in their manifest, and the compiler produces a fully wired, security-wrapped
-    LangGraph StateGraph.
+    This is the primary developer-facing graph compilation entrypoint. When a tenant manifest
+    declares a predefined template (such as `gardener` or `enricher`), this builder parses,
+    validates, and links all nodes and transitions.
 
     Args:
-        template_name: Template identifier (e.g., 'retrieval_augmented', 'gardener').
-        overrides: Per-node override dict (keys = node names).
-        config: Graph-level config (services, tools, pipeline, etc.).
-        max_nodes: Max node limit.
-        router_defaults: Router-level defaults for config resolution.
+        template_name: The name or identifier of the template to load (e.g., 'gardener',
+            'retrieval_augmented'). Semantically supports alias redirection for deprecated
+            keys (`rag_retrieval`, `sql_analytics`).
+        overrides: Optional mapping of node-specific parameter overrides to customize template execution.
+        config: Optional project/tenant configuration manifest to merge with the template defaults.
+        max_nodes: Hard ceiling limit for total node count in the final compiled graph.
+        router_defaults: Default configurations for models and parameters.
 
     Returns:
-        Compiled LangGraph.
+        StateGraph: The uncompiled LangGraph topology representing the template config.
 
     Raises:
-        ConfigurationError: Template not found, schema error, or invalid override.
+        ConfigurationError: If the template is not found, contains schema violations, or
+            defines invalid node/parameter overrides.
+        GraphBuilderError: If the constructed topology fails security/integrity constraints.
     """
     from contextunity.router.cortex.compiler.template_loader import (
         load_template,

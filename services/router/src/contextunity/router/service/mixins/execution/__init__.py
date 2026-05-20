@@ -1,4 +1,4 @@
-"""Execution mixin package."""
+"""Execution mixin package -- agent, node, and dispatcher execution RPC handlers."""
 
 from .agent import AgentExecutionMixin
 from .dispatcher import DispatcherExecutionMixin

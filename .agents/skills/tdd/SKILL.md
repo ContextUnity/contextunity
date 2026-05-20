@@ -23,6 +23,7 @@ Use this skill whenever you write or modify tests or application logic. Ensure t
 
 3. **Refactor Phase (Clean Up)**:
    - Refactor the implementation and the test code for clarity, modularity, and line limits.
+   - Standardize docstrings of all new or modified functions and classes using the [docstring-standardization](file:///home/oleksii/ContextUnity/contextunity/.agents/skills/docstring-standardization/SKILL.md) skill.
    - Confirm all tests remain green.
 
 4. **Verify Behavior Suite**:

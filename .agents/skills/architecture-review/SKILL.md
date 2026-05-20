@@ -29,3 +29,4 @@ Use this skill when refactoring codebase structures, checking file scale, adding
 
 4. **Post-Refactor Sync**:
    - If files were moved or deleted, invoke the `mempalace-files-changed` and `handoff` skills.
+   - Run the [docstring-standardization](file:///home/oleksii/ContextUnity/contextunity/.agents/skills/docstring-standardization/SKILL.md) skill to ensure docstrings in refactored interfaces are updated and standardized.

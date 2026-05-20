@@ -25,6 +25,12 @@ def build_graph_from_clean_text(
     workers: int = 0,
     overwrite: bool = True,
 ) -> str:
+    """Aggregate clean-text JSONL for each source type, run ``GraphBuilder``
+    (LLM-based entity/relation extraction) with taxonomy and optional ontology
+    constraints, and write the resulting knowledge graph pickle.
+
+    Returns the output graph path as a string.
+    """
     paths = get_assets_paths(config)
     clean_text_dir = paths["clean_text"]
     taxonomy_path = paths["taxonomy"]
@@ -82,14 +88,18 @@ def build_graph_from_clean_text(
 
 
 class GraphTransformer(BaseTransformer):
+    """Ingestion-stage transformer: wraps ``build_graph_from_clean_text`` as a ContextUnit pipeline step."""
+
     name = "ingestion.graph"
 
     def __init__(self) -> None:
+        """Initialize config slots — populated later via ``configure()``."""
         super().__init__()
         self._config: RagIngestionConfig | None = None
         self._core_cfg: BrainConfig | None = None
 
     def configure(self, params: dict[str, Any] | None) -> None:
+        """Extract ``RagIngestionConfig`` and ``BrainConfig`` from *params* for later use in ``transform``."""
         super().configure(params)
         cfg = (params or {}).get("config")
         if isinstance(cfg, RagIngestionConfig):
@@ -102,6 +112,11 @@ class GraphTransformer(BaseTransformer):
         self._core_cfg = cc if isinstance(cc, BrainConfig) else None
 
     async def transform(self, unit: ContextUnit) -> ContextUnit:
+        """Resolve ingestion config (payload → metadata → self._config → default),
+        run ``build_graph_from_clean_text``, and store the output path in ``metadata.graph_path``.
+
+        Raises ``ValueError`` if ``core_cfg`` was not provided via ``configure()``.
+        """
         unit.provenance.append(self.name)
 
         payload = unit.payload or {}
