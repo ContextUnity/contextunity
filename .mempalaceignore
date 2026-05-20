@@ -1,0 +1,16 @@
+# MemPalace ignore patterns for contextunity monorepo
+entities.json
+.mempalaceignore
+.mempalace/
+db.sqlite3
+shield.db
+.venv/
+.pytest_cache/
+.ruff_cache/
+.git/
+node_modules/
+dist/
+.astro/
+.lean-ctx/
+*.bak
+*.tmp

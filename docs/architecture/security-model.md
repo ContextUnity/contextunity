@@ -1,0 +1,92 @@
+# ContextUnity Security Model
+
+This document describes the design, architecture, and configuration of the ContextUnity security model, including per-project isolation, HMAC vs Shield signing, and prompt integrity.
+
+## Per-Project Signing (Always On)
+Security is **always enforced** across the ecosystem. There is no toggle to disable authentication or verification.
+
+| Mode | Configuration | Signing | Permissions |
+|------|---------------|---------|-------------|
+| **Open Source** | `CU_PROJECT_SECRET` | HMAC (stdlib) | Self-declared by project |
+| **Enterprise** | `services.shield.enabled` in manifest + `CU_SHIELD_GRPC_URL` | Ed25519 session tokens (Shield signs) | Shield policy controls |
+
+### Generating HMAC Secret (Open Source Mode)
+To generate an HMAC secret for a project:
+```bash
+# Mint an HMAC secret
+python -m contextunity.core.cli.mint hmac
+
+# Add to project .env
+CU_PROJECT_SECRET=<generated>
+CU_ROUTER_GRPC_URL=localhost:50050
+```
+
+---
+
+## Architecture: Defense in Depth
+ContextUnity implements security at multiple independent layers:
+
+```
+Layer 6: ROUTER ────── Manifest-Driven Capability Stripping (Token Attenuation per-node)
+Layer 5: DATABASE ───── PostgreSQL RLS (app.current_tenant per-query)
+Layer 4: STORAGE ────── tenant_connection() context manager (fail-closed)
+Layer 3: TOOL ──────── SecureTool.bound_tenant + required_permission
+Layer 2: SERVICE ────── ServicePermissionInterceptor (gRPC boundary)
+Layer 1: REGISTRATION ─ Three-Layer project ownership (token + granular perm + Redis)
+```
+
+- **Manifest-Driven Capability Stripping**: Inside ContextRouter's LangGraph, every node execution is wrapped. Before invoking the LLM, the router automatically attenuates the in-memory token to grant *only* the scopes declared for that specific node in `contextunity.project.yaml` (e.g., `shield:secrets:read:<tenant>/api_keys/SPECIFIC_KEY`), dropping all other privileges. This limits the blast radius of any prompt injection attack.
+- **Fail-Closed Principle**: Each layer operates **independently**. Bypassing one does NOT bypass the others.
+
+---
+
+## Token Basics & Canonical Permissions
+Service tokens scope identity, authorized tenants, and allowed permissions.
+
+```python
+import time
+from contextunity.core.tokens import ContextToken
+from contextunity.core.permissions import Permissions
+from contextunity.core.sdk.identity import get_tenant_id, get_project_id
+
+token = ContextToken(
+    token_id=f"{get_project_id()}-service",
+    permissions=(Permissions.ROUTER_INVOKE, Permissions.DISPATCHER_EXECUTE),
+    allowed_tenants=(get_tenant_id() or "my-project",),
+    exp_unix=time.time() + 3600,
+)
+```
+
+### Canonical Permissions Table
+| Permission | Who uses it | Grants |
+|-----------|-------------|--------|
+| `dispatcher:execute` | Project → Router | Call `ExecuteDispatcher` RPC |
+| `tools:register:{project_id}` | Project → Router startup | Register tools for THIS project |
+| `tool:execute_my_sql` | Project dispatch token | Execute specific tool by name |
+| `tool:*` | ⚠️ Avoid in prod | All tools (logs warning) |
+| `brain:read` | Any service reading Brain | Read knowledge/traces |
+| `stream:executor` | Project stream token | Open ToolExecutorStream |
+
+---
+
+## Prompt Integrity (Tamper-Proofing)
+LLM prompts are signed at bootstrap and verified at runtime. Content-addressable versioning provides zero-overhead prompt tracking.
+
+### Flow
+1. **SDK Bootstrap** (`_sign_prompt_integrity` in `sdk/bootstrap/manifest.py`): After `prompt_ref` resolution, each prompt text is hashed (SHA-256[:8] → `prompt_version`) and HMAC-signed (→ `prompt_signature`) using `CU_PROJECT_SECRET`.
+2. **ArtifactGenerator**: Fields pass through into the Router registration bundle.
+3. **SecureNode** (`secure_node.py`): Before LLM invocation, verifies `prompt_signature` against the actual prompt text. Mismatch → `TamperDetectedError` → `grpc.StatusCode.ABORTED`.
+4. **Provenance**: `prompt:{llm_name}:{version}` recorded in execution trace.
+5. **contextunity.view**: Renders `📝 v:a1b2c3d4` badge in trace step headers.
+
+---
+
+## Key Files & Key Paths
+- `contextunity.core/signing.py`: AuthBackend, HmacBackend, SessionTokenBackend, get_signing_backend
+- `contextunity.core/tokens.py`: ContextToken, TokenBuilder
+- `contextunity.core/permissions/`: has_tool_access, Permissions constants
+- `contextunity.core/token_utils/`: serialize_token, parse_token_string, verify_token_string
+- `contextunity.core/security/interceptors.py`: ServicePermissionInterceptor (per-project verification)
+- `contextunity.core/sdk/bootstrap/`: register_and_start, set_signing_backend, _sign_prompt_integrity
+- `contextunity.core/sdk/prompt_integrity.py`: compute_prompt_version, sign_prompt, verify_prompt
+- `contextunity.router/cortex/graphs/secure_node.py`: Runtime prompt verification + provenance injection

@@ -69,3 +69,4 @@ scratch.py
 .gremlins/
 .gremlins_cache/
 .coverage.nano.*
+.aider*

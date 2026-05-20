@@ -1,0 +1,1072 @@
+Detected dumb terminal, disabling fancy input and pretty output.
+
+Using gpt-4o model with API key from environment.
+Aider v0.86.2
+Main model: gpt-4o with diff edit format
+Weak model: gpt-4o-mini
+Git repo: .git with 1,897 files
+Warning: For large repos, consider using --subtree-only and .aiderignore
+See: https://aider.chat/docs/faq.html#can-i-use-aider-in-a-large-mono-repo
+Repo-map: using 4096 tokens, auto refresh
+Repo-map can't include 
+/home/oleksii/ContextUnity/contextunity/extensions/commerce/test_matcher.py
+Has it been deleted from the file system but not from git?
+Repo-map can't include 
+/home/oleksii/ContextUnity/contextunity/extensions/commerce/test_settings.py
+Has it been deleted from the file system but not from git?
+Here are summaries of some files present in my git repository.
+Do not propose changes to these files, treat them as *read-only*.
+If you need to edit any of these files, ask me to *add them to the chat* first.
+
+extensions/commerce/src/contextunity/commerce/core/images.py:
+⋮
+│class ImageProcessor:
+│    """Download, validate, resize, and convert images to WebP.
+│
+│    This class handles **only** image processing — no storage logic.
+│    Storage is delegated to Django's default storage backend via the
+│    model field's ``.save()`` method.
+⋮
+│    @classmethod
+│    def from_url(
+│        cls,
+│        url: str,
+│        *,
+│        timeout: float = DOWNLOAD_TIMEOUT,
+│        max_size_mb: int = MAX_DOWNLOAD_MB,
+⋮
+
+extensions/commerce/src/contextunity/commerce/core/migrations/0001_core_language
+_settings_full.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/core/migrations/0002_alter_languag
+esettings_options_an
+⋮
+│class Migration(migrations.Migration):
+│
+⋮
+
+extensions/commerce/src/contextunity/commerce/core/security/paths.py:
+⋮
+│def validate_storage_key(path: str) -> str:
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0002_add_pric
+e_sale.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0003_rename_p
+rices_uah.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0004_add_deal
+er_config.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0005_add_coun
+try_model.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0007_add_taxo
+nomy_model.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0009_add_impo
+rt_raw.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0010_importpa
+yload_alter_importra
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0012_matching
+_and_wiki_brand.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0013_alter_de
+alerproduct_product_
+⋮
+│class Migration(migrations.Migration):
+│
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0014_horoshop
+syncconfig_horoshops
+⋮
+│class Migration(migrations.Migration):
+│
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0015_alter_de
+alerproduct_matching
+⋮
+│class Migration(migrations.Migration):
+│
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0016_add_deal
+er_credentials.py:
+⋮
+│class Migration(migrations.Migration):
+│
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0017_add_wron
+g_match_status.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0020_rename_p
+rice_column_to_mappi
+⋮
+│class Migration(migrations.Migration):
+│
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0021_rename_p
+rice_uah_columns.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0022_alter_de
+aler_credential_type
+⋮
+│class Migration(migrations.Migration):
+│
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0024_import_r
+aw_log.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/harvester/migrations/0027_drop_dea
+ler_price_mapping.py
+⋮
+│class Migration(migrations.Migration):
+│
+⋮
+
+extensions/commerce/src/contextunity/commerce/pim/static/pim/js/vendor/ag-grid-c
+ommunity.min.js:
+│!function(e,t){"object"==typeof exports&&"object"==typeof 
+module?module.exports=t():"function"==typ
+
+extensions/commerce/src/contextunity/commerce/pim/static/pim/js/vendor/tailwindc
+ss.js:
+│(()=>{var qv=Object.create;var Hi=Object.defineProperty;var 
+$v=Object.getOwnPropertyDescriptor;var 
+│ `+S+n("^")}let b=i(h.replace(/\d/g," 
+"))+f.slice(0,this.column-1).replace(/[^\t]/g," ");return n("
+│ `+b+n("^")}return" "+i(h)+s(f)}).join(`
+│`)}toString(){let e=this.showSourceCode();return e&&(e=`
+│
+⋮
+│`);return t=s[s.length-1],t=t.replace(/\S/g,""),!1}}),t}rawSemicolon(e){let 
+t;return e.walk(i=>{if(
+│`?(t=1,i+=1):t+=1}return n}var 
+un=class{constructor(e={}){this.raws={},this[Hr]=!1,this[Cx]=!0;for(
+│`?(t=1,i+=1):t+=1;return{column:t,line:i}}prev(){if(!this.parent)return;let 
+e=this.parent.index(thi
+│`);i=new Array(s.length);let a=0;for(let 
+o=0,l=s.length;o<l;o++)i[o]=a,a+=s[o].length+1;this[va]=i}
+│`,"    "];return Zr.split(r,e)},split(r,e,t){let 
+i=[],n="",s=!1,a=0,o=!1,l="",c=!1;for(let f of r)c?c=
+│`.charCodeAt(0),ti=" ".charCodeAt(0),wn="\f".charCodeAt(0),vn="        
+".charCodeAt(0),xn="\r".charCodeAt(
+│https://evilmartians.com/chronicles/postcss-8-plugin-migration`),m.env.LANG&&m.
+env.LANG.startsWith(
+│https://www.w3ctech.com/topic/2226`));let o=t(...a);return 
+o.postcssPlugin=e,o.postcssVersion=new T
+│In order to be iterable, non-array objects must have a [Symbol.iterator]() 
+method.`)}function yk(r,
+│`),v=y.length-1,v>0?(k=a+v,S=w-y[v].length):(k=a,S=s),T=D.comment,a=k,p=k,d=w-S
+):c===D.slash?(w=o,T
+⋮
+│`);w.push(`  Use \`${r.replace("[",`[${E}:`)}\` for 
+\`${T.trim()}\``);break}G.warn([`The class \`${
+│`,CHAR_NO_BREAK_SPACE:"\xA0",CHAR_PERCENT:"%",CHAR_PLUS:"+",CHAR_QUESTION_MARK:
+"?",CHAR_RIGHT_ANGLE
+│`))if(n=n.trim(),!i.has(n))if(i.add(n),Li.get(e).has(n))for(let s of 
+Li.get(e).get(n))t.add(s);else
+│`))});c.push([p,d,h])}}for(let[l,[c,f]]of o){let d=[];for(let[h,b,v]of c){let 
+y=[h,...Fg([h],e.tail
+│`),console.time("JIT TOTAL"),t},async function(t,i){e=ky(t,i)??e;let 
+n=El(e);if(t.type==="document"
+│`),t}].filter(Boolean)}};Ql.exports.postcss=!0});var 
+_y=x((Gq,Cy)=>{u();Cy.exports=Ay()});var Yl=x(
+│`)),e._autoprefixerCascade}maxPrefixed(e,t){if(t._autoprefixerMax)return 
+t._autoprefixerMax;let i=0
+│`),i=t[t.length-1];this.all.group(e).up(n=>{let s=n.raw("before").split(`
+│`),a=s[s.length-1];a.length<i.length&&(i=a)}),t[t.length-1]=i,e.raws.before=t.j
+oin(`
+│`)}insert(e,t,i){let 
+n=this.set(this.clone(e),t);if(!(!n||e.parent.some(a=>a.prop===n.prop&&a.value
+│`)&&this.reduceSpaces(n),a.removeChild(s);return}}for(let l of 
+this.prefixes.values("remove",o)){if
+│`),n=i[i.length-1].length,s=!1;this.prefixes.group(e).down(a=>{i=a.raw("before"
+).split(`
+│`);let 
+o=i.length-1;i[o].length>n&&(s===!1&&(s=i[o].length-n),i[o]=i[o].slice(0,-s),a.r
+aws.before=i
+│`))})}displayType(e){for(let t of 
+e.parent.nodes)if(t.prop==="display"){if(t.value.includes("flex")
+⋮
+│`;function V5(r){return Object.prototype.toString.apply(r)==="[object 
+Object]"}var lf=new Map;funct
+│Check your Browserslist config to be sure that your targets are set up 
+correctly.
+│
+│  Learn more at:
+│  https://github.com/postcss/autoprefixer#readme
+│  https://github.com/browserslist/browserslist#readme
+│
+│`))}gv.exports=Dr;function Dr(...r){let 
+e;if(r.length===1&&V5(r[0])?(e=r[0],r=void 0):r.length===0|
+⋮
+
+extensions/commerce/src/contextunity/commerce/wiki/migrations/0001_initial_with_
+i18n.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/wiki/migrations/0002_jsonfield_tra
+nslations.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/wiki/migrations/0003_country_field
+.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/wiki/migrations/0004_wiki_cleanup.
+py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/wiki/migrations/0005_restore_richt
+ext.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/wiki/migrations/0008_brand_page_al
+l_fields.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/wiki/migrations/0009_technology_pa
+ges_content.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/wiki/migrations/0010_alter_brand_d
+escription_alter_bra
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/wiki/migrations/0011_alter_brandca
+talogpage_brand_and_
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/wiki/migrations/0012_hybrid_snippe
+t_page.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/wiki/migrations/0013_rename_tech_c
+ategory_to_type.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/wiki/migrations/0014_i18n_external
+_ids.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+extensions/commerce/src/contextunity/commerce/wiki/migrations/0015_alter_technol
+ogytype_options.py:
+⋮
+│class Migration(migrations.Migration):
+│
+⋮
+
+extensions/django-grid/src/django_grid_table/__init__.py:
+│def hello() -> str:
+⋮
+
+extensions/django-grid/src/django_grid_table/migrations/0001_initial.py:
+⋮
+│class Migration(migrations.Migration):
+│
+⋮
+
+extensions/rag/src/contextunity/rag/api/adapters/brain/prompts.py:
+⋮
+│@dataclass(frozen=True)
+│class BrainPrompts:
+⋮
+
+extensions/rag/src/contextunity/rag/core/config.py:
+⋮
+│class RagConfig(BaseSettings):
+⋮
+│def get_rag_config() -> RagConfig:
+⋮
+
+extensions/rag/src/contextunity/rag/core/errors.py:
+⋮
+│class PermissionError(ContextRAGBaseError):
+⋮
+
+extensions/rag/src/contextunity/rag/core/models.py:
+⋮
+│class StrictModel(BaseModel):
+⋮
+│class CreateSessionRequest(StrictModel):
+⋮
+│class UpdateSessionRequest(StrictModel):
+⋮
+│class SaveMessageRequest(StrictModel):
+⋮
+│class TurnRequest(StrictModel):
+⋮
+│class RunRequest(StrictModel):
+⋮
+│class TruncateRequest(StrictModel):
+⋮
+│class PatchMessageRequest(StrictModel):
+⋮
+│class GenerateTitleRequest(StrictModel):
+⋮
+│class GenerateTitleResponse(StrictModel):
+⋮
+
+extensions/rag/src/contextunity/rag/core/passwords.py:
+⋮
+│@dataclass(frozen=True)
+│class PasswordHash:
+⋮
+
+extensions/rag/ui/composables/useHttpClient.ts:
+⋮
+│export interface HttpRequestOptions {
+│  // Request control
+│  retry?: boolean | number;        // Retry config (true = default 3 retries, 
+number = custom count
+│  timeout?: number;                // Timeout in milliseconds (default: 30000)
+│  signal?: AbortSignal;            // Cancellation signal
+│
+│  // Headers and query
+│  headers?: Record<string, string>; // Additional headers
+│  query?: Record<string, string | number | boolean>;   // Query parameters
+│
+⋮
+
+extensions/rag/ui/composables/useSessionDeletion.ts:
+⋮
+│export function useSessionDeletion() {
+│  const messagesStore = useMessagesStore();
+│
+│  if (import.meta.client) {
+│    const handleSessionDeleted = (event: Event) => {
+│      const customEvent = event as CustomEvent<{ deletedSessionId?: string }>;
+│      const deletedSessionId = customEvent.detail?.deletedSessionId;
+│
+│      if (deletedSessionId) {
+│        try {
+⋮
+
+extensions/rag/ui/composables/useToast.ts:
+⋮
+│export interface ToastItem {
+│  id: string;
+│  type: "success" | "error" | "info" | "warning";
+│  title: string;
+│  description?: string;
+│  duration?: number;
+⋮
+│function generateId(): string {
+│  return `toast-${++toastId}-${Date.now()}`;
+⋮
+│function addToast(item: Omit<ToastItem, "id">): string {
+│  const id = generateId();
+│  toasts.value.push({ ...item, id });
+│  return id;
+⋮
+│function removeToast(id: string): void {
+│  const index = toasts.value.findIndex((t) => t.id === id);
+│  if (index !== -1) {
+│    toasts.value.splice(index, 1);
+│  }
+⋮
+│function clearAll(): void {
+│  toasts.value = [];
+⋮
+│export function useToast() {
+│  const toast = {
+│    success(title: string, description?: string, duration = 4000) {
+│      return addToast({ type: "success", title, description, duration });
+│    },
+│    error(title: string, description?: string, duration = 6000) {
+│      return addToast({ type: "error", title, description, duration });
+│    },
+│    info(title: string, description?: string, duration = 4000) {
+│      return addToast({ type: "info", title, description, duration });
+│    },
+│    warning(title: string, description?: string, duration = 5000) {
+│      return addToast({ type: "warning", title, description, duration });
+⋮
+
+extensions/rag/ui/types/errors.ts:
+⋮
+│export class ApiError extends Error {
+│  /** Problem Details from backend */
+│  readonly problem: ProblemDetails;
+│  /** Error category extracted from type URI */
+│  readonly category: ErrorCategory;
+│  /** HTTP status code */
+│  readonly status: number;
+│  /** Error code (e.g., "VALIDATION_001") */
+│  readonly errorCode: string;
+│  /** Trace ID for correlation */
+⋮
+
+extensions/rag/ui/utils/bookmark.ts:
+⋮
+│export class BookmarkEntity {
+│  /**
+│   * Create a unique ID for a citation to avoid duplicates.
+│   */
+│  static generateId(c: Citation): string {
+│    // Ensure title is always a valid string for ID generation
+│    const title = (c.title && typeof c.title === "string" && c.title.trim())
+│      ? c.title
+│      : (c.type === "video" ? "Video" : c.type === "book" ? "Book" : c.type ===
+"qa" ? "QA" : c.typ
+│    const parts: string[] = [c.type, normalizeText(title)];
+│
+│    if (c.type === "video") {
+│      parts.push(normalizeText(c.videoId || c.videoUrl || ""));
+│      parts.push(String(c.timestampSeconds ?? c.timestamp ?? ""));
+⋮
+
+extensions/rag/ui/utils/text.ts:
+⋮
+│export function generateId(): string {
+│  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+│    return crypto.randomUUID();
+│  }
+│  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+│    const r = (Math.random() * 16) | 0;
+│    const v = c === "x" ? r : (r & 0x3) | 0x8;
+│    return v.toString(16);
+│  });
+⋮
+
+packages/core/src/contextunity/core/authz/context.py:
+⋮
+│@dataclass(frozen=True)
+│class VerifiedAuthContext:
+│    """Verified caller identity after interceptor token verification.
+│
+│    Created once at the gRPC boundary by ``ServicePermissionInterceptor``.
+│    Downstream code reads this from a ``ContextVar`` — no re-parsing metadata.
+│
+│    Attributes:
+│        token: The cryptographically verified ``ContextToken``.
+│        token_string: Raw serialized token string (for forwarding to downstream
+services).
+│        project_id: Project extracted from the token's kid (e.g. ``"nszu"``).
+│        caller_kind: Classification of the caller.
+⋮
+│    def has_permission(self, permission: str) -> bool:
+⋮
+
+packages/core/src/contextunity/core/config/env.py:
+⋮
+│def get_bool_env(name: str, default: bool | None = None) -> bool | None:
+⋮
+│def _read_credential(cred_name: str, fallback_value: str | None = None) -> str:
+⋮
+
+packages/core/src/contextunity/core/config/factory.py:
+⋮
+│def _deep_merge(base: dict[str, Any], overlay: Mapping[str, Any]) -> dict[str, 
+Any]:
+⋮
+│def _set_path(target: dict[str, Any], field_path: str, value: Any) -> None:
+⋮
+│def load_service_config(
+│    cls: type[_T],
+│    service_name: str,
+│    *,
+│    extra_env: dict[str, Any] | None = None,
+│    env_mappings: dict[str, str] | None = None,
+│    config_path: str | Path | None = None,
+│    fallback_dirs: list[Path] | None = None,
+⋮
+│def get_core_config() -> SharedConfig:
+⋮
+
+packages/core/src/contextunity/core/discovery/client.py:
+⋮
+│class SyncRedisClient:
+│    """Typed sync Redis client with ``decode_responses=True``.
+│
+│    Wraps ``redis.Redis`` and exposes only the methods used by discovery,
+│    with accurate return types.  The two ``# type: ignore`` comments below
+│    are the **only** place in the codebase that suppresses Redis stub errors.
+⋮
+│    def keys(self, pattern: str) -> list[str]:
+⋮
+
+packages/core/src/contextunity/core/exceptions.py:
+⋮
+│class ConfigurationError(ContextUnityError):
+⋮
+│class SecurityError(ContextUnityError):
+⋮
+│class PlatformServiceError(ContextUnityError):
+⋮
+
+packages/core/src/contextunity/core/logging.py:
+⋮
+│def safe_preview(value: Any, limit: int = 240) -> str:
+⋮
+│def redact_secrets(text: str, replacement: str = "[REDACTED]") -> str:
+⋮
+│def safe_log_value(value: Any, limit: int = 240, redact: bool = True) -> str:
+⋮
+│class ContextUnitFormatter(logging.Formatter):
+⋮
+│class ContextUnitLoggerAdapter(logging.LoggerAdapter[logging.Logger]):
+⋮
+│def get_contextunit_logger(
+│    name: Optional[str] = None,
+│    trace_id: Optional[UUID | str] = None,
+│    unit_id: Optional[UUID | str] = None,
+⋮
+
+packages/core/src/contextunity/core/manifest/helpers.py:
+⋮
+│def validate_graph_source_shape(
+│    *,
+│    has_inline: bool,
+│    has_template: bool,
+│    has_builtin: bool,
+│    template: str | None = None,
+│    overrides: dict[str, Any] | None = None,
+│    nodes: list[Any] | None = None,
+│    edges: list[Any] | None = None,
+│    label: str = "graph",
+⋮
+
+packages/core/src/contextunity/core/permissions/constants.py:
+⋮
+│class Permissions:
+⋮
+│class UserNamespace:
+⋮
+
+packages/core/src/contextunity/core/permissions/inheritance.py:
+⋮
+│def expand_permissions(permissions: tuple[str, ...] | list[str]) -> tuple[str, 
+...]:
+⋮
+
+packages/core/src/contextunity/core/permissions/policy.py:
+⋮
+│class ToolPolicy:
+⋮
+
+packages/core/src/contextunity/core/sdk/contextunit.py:
+⋮
+│class ContextUnit(BaseModel):
+│    """Core data structure for ContextUnity protocol - universal data contract.
+│
+│    All gRPC communication in ContextUnity uses ContextUnit.
+│    Domain-specific data is passed via the payload field.
+│
+│    Example:
+│        unit = ContextUnit(
+│            payload={"tenant_id": "abc", "query_text": "climate solutions"},
+│        )
+│        response_pb = await stub.Search(unit.to_protobuf(contextunit_pb2))
+⋮
+│    def to_protobuf(self, pb_module):
+⋮
+│    @classmethod
+│    def from_protobuf(cls, unit_pb) -> "ContextUnit":
+⋮
+
+packages/core/src/contextunity/core/sdk/models.py:
+⋮
+│class UnitMetrics(BaseModel):
+⋮
+│class SecurityScopes(BaseModel):
+⋮
+
+packages/core/src/contextunity/core/tokens.py:
+⋮
+│@dataclass(frozen=True)
+│class ContextToken:
+│    """Authorization token for ContextUnit operations.
+│
+│    ContextToken provides:
+│    - token_id: Unique identifier for audit trails
+│    - permissions: List of capability strings (e.g., "catalog:read", 
+"product:write")
+│    - allowed_tenants: Tenant IDs this token can access. Empty = admin (all 
+tenants).
+│    - exp_unix: Expiration timestamp (None = no expiration)
+│    - user_id: Identity of the human user (None = system/anonymous)
+│    - agent_id: Identity of the executing agent (None = unspecified)
+│    - user_namespace: Access tier within tenant ("free", "pro", "admin", 
+"system")
+│
+⋮
+│    def is_expired(self, *, now: float | None = None) -> bool:
+⋮
+│    def has_permission(self, permission: str) -> bool:
+⋮
+│def mint_service_token(
+│    token_id: str,
+│    *,
+│    permissions: Iterable[str],
+│    ttl_s: float = _DEFAULT_SERVICE_TTL,
+│    allowed_tenants: Iterable[str] = (),
+⋮
+
+packages/core/tests/test_discovery.py:
+⋮
+│class FakeRedisDict:
+│    """In-memory Redis fake to kill mutants that bypass mock structural 
+checks."""
+│
+⋮
+│    def keys(self, pattern: str) -> list[str]:
+⋮
+
+packages/core/tests/test_security.py:
+⋮
+│class TestServicePermissionInterceptor:
+│    """Tests for the unified ServicePermissionInterceptor."""
+│
+⋮
+│    @pytest.mark.asyncio
+⋮
+│    async def test_token_revocation_checks(self, monkeypatch, token_id, 
+revocation_id, is_revoked, 
+│        """Revoked tokens must be rejected exactly based on revocation_id."""
+⋮
+│        class _AsyncFakeRedis:
+│            async def exists(self, key: str):
+│                # Only rev-123 is in the "database"
+│                if "rev-123" in key:
+│                    return 1
+⋮
+│    @pytest.mark.asyncio
+│    async def test_revocation_fails_closed_on_redis_error(self, monkeypatch):
+│        """Redis errors (connection refused, transport) must fail closed."""
+⋮
+│        class _BrokenRedis:
+│            async def exists(self, key: str):
+⋮
+│    @pytest.mark.asyncio
+│    async def test_revocation_fails_closed_on_timeout(self, monkeypatch):
+│        """Revocation store timeouts must fail closed (prefer deny over 
+allow)."""
+⋮
+│        class _HangingRedis:
+│            async def exists(self, key: str):
+│                await _asyncio.sleep(10)
+⋮
+
+services/brain/src/contextunity/brain/core/__init__.py:
+⋮
+│def __getattr__(name: str) -> types.ModuleType:
+⋮
+
+services/brain/src/contextunity/brain/core/config/ingestion.py:
+⋮
+│class RAGConfig(BaseModel):
+⋮
+
+services/brain/src/contextunity/brain/core/types.py:
+⋮
+│def coerce_struct_data(obj: Any) -> StructDataValue:
+⋮
+
+services/brain/src/contextunity/brain/ingestion/rag/__init__.py:
+⋮
+│def __getattr__(name: str) -> Any:
+⋮
+
+services/brain/src/contextunity/brain/ingestion/rag/graph/__init__.py:
+⋮
+│def __getattr__(name: str) -> Any:
+⋮
+
+services/brain/src/contextunity/brain/ingestion/rag/settings.py:
+⋮
+│class PluginDir(BaseModel):
+⋮
+
+services/brain/src/contextunity/brain/service/embedders.py:
+⋮
+│class EmbeddingCache:
+│    """Two-tier embedding cache: Redis (primary) → in-memory (fallback).
+│
+│    Redis stores embeddings as JSON strings with TTL.
+│    In-memory dict acts as fallback when Redis is down or unconfigured.
+⋮
+│    async def get(self, model: str, text: str) -> Optional[list[float]]:
+⋮
+
+services/brain/src/contextunity/brain/storage/postgres/models.py:
+⋮
+│class KnowledgeStoreInterface(ABC):
+⋮
+
+services/brain/src/contextunity/brain/storage/sqlite/codecs.py:
+⋮
+│def json_loads(raw: str | None) -> Any:
+⋮
+
+services/router/src/contextunity/router/cli/commands/__init__.py:
+⋮
+│def discover_builtin_commands() -> None:
+⋮
+
+services/router/src/contextunity/router/core/__init__.py:
+⋮
+│def __getattr__(name: str) -> types.ModuleType:
+⋮
+
+services/router/src/contextunity/router/core/types.py:
+⋮
+│def coerce_struct_data(value: object) -> StructDataValue:
+⋮
+
+services/router/src/contextunity/router/cortex/__init__.py:
+⋮
+│def __getattr__(name: str) -> Any:
+⋮
+
+services/router/src/contextunity/router/cortex/compiler/provenance.py:
+⋮
+│def compute_provenance_hmac(
+│    *,
+│    graph_name: str,
+│    node_names: Sequence[str],
+│    tenant_id: str,
+│    signing_key: str,
+⋮
+
+services/router/src/contextunity/router/cortex/compiler/state_routing.py:
+⋮
+│def read_state_input(
+│    state: GraphState,
+│    key: str,
+│    *,
+│    default: object = None,
+⋮
+
+services/router/src/contextunity/router/cortex/privacy/masking/contracts.py:
+⋮
+│class _IlocIndexerLike(Protocol):
+│    def __getitem__(self, key: int) -> Any: ...
+│
+⋮
+│class PandasSeriesLike(Protocol):
+│    """Minimal pandas Series surface used by masking/scanning."""
+│
+⋮
+│    @property
+│    def iloc(self) -> _IlocIndexerLike: ...
+│
+│    def items(self) -> Iterable[tuple[Any, Any]]: ...
+│
+⋮
+│    def __iter__(self) -> Iterator[Any]: ...
+│
+⋮
+│class _AtIndexerLike(Protocol):
+│    """Minimal pandas .at indexer surface used by masking."""
+│
+│    def __setitem__(self, key: tuple[Any, str], value: Any) -> None: ...
+│
+⋮
+│class PandasFrameLike(Protocol):
+│    """Minimal pandas DataFrame surface used by masking/scanning."""
+│
+⋮
+│    def __getitem__(self, key: str) -> PandasSeriesLike: ...
+│
+│    def __setitem__(self, key: str, value: Any) -> None: ...
+│
+⋮
+│    def __len__(self) -> int: ...
+│
+⋮
+│class PresidioResultLike(Protocol):
+⋮
+│class PresidioAnalyzerLike(Protocol):
+⋮
+
+services/router/src/contextunity/router/cortex/services/cache.py:
+⋮
+│class CacheEntry:
+│    """Cache entry with TTL."""
+│
+⋮
+│    def is_expired(self) -> bool:
+⋮
+
+services/router/src/contextunity/router/cortex/utils/json.py:
+⋮
+│def strip_json_fence(text: str) -> str:
+⋮
+
+services/router/src/contextunity/router/cortex/utils/pipeline.py:
+⋮
+│def safe_preview(val: object, limit: int = 240) -> str:
+⋮
+
+services/router/src/contextunity/router/modules/__init__.py:
+⋮
+│def __getattr__(name: str) -> Any:
+⋮
+
+services/router/src/contextunity/router/modules/connectors/api.py:
+⋮
+│class APIConnector(BaseConnector):
+⋮
+
+services/router/src/contextunity/router/modules/connectors/rss.py:
+⋮
+│class RSSConnector(BaseConnector):
+⋮
+
+services/router/src/contextunity/router/modules/models/llm/types.py:
+⋮
+│class BaseLLMProviderConfig(BaseModel):
+⋮
+
+services/router/src/contextunity/router/modules/observability/contracts.py:
+⋮
+│class TracerHost(Protocol):
+⋮
+
+services/router/src/contextunity/router/modules/protocols/a2a.py:
+⋮
+│class A2AMessage(BaseModel):
+⋮
+
+services/router/src/contextunity/router/modules/protocols/a2ui.py:
+⋮
+│class A2UIWidget(BaseModel):
+⋮
+
+services/router/src/contextunity/router/modules/providers/redis.py:
+⋮
+│class RedisProvider:
+│    """Redis provider for AI Gateway shared state.
+│    Used for token revocation, rate limiting, and LangGraph checkpointers.
+│
+│    Respects the platform-level ``redis.enabled`` flag from ``SharedConfig``.
+│    When Redis is disabled, all operations are graceful no-ops.
+⋮
+│    @classmethod
+│    def from_url(cls, url: str) -> "RedisProvider":
+⋮
+
+services/router/src/contextunity/router/modules/providers/storage/postgres/model
+s.py:
+⋮
+│class KnowledgeStoreInterface(ABC):
+⋮
+
+services/router/src/contextunity/router/modules/retrieval/rag/__init__.py:
+⋮
+│def __getattr__(name: str) -> Any:
+⋮
+
+services/router/src/contextunity/router/modules/retrieval/rag/models.py:
+⋮
+│class BaseEntity(BaseModel):
+⋮
+│class Citation(BaseEntity):
+⋮
+
+services/router/src/contextunity/router/service/security.py:
+⋮
+│def sanitize_for_struct(obj: object) -> object:
+│    """Recursively convert values to protobuf Struct-safe types.
+│
+│    Struct only supports: None, bool, int, float, str, list, dict.
+│    Everything else is converted to str.
+⋮
+│    @runtime_checkable
+│    class ModelDumpable(Protocol):
+│        def model_dump(self) -> Dict[str, object]: ...
+│
+│    @runtime_checkable
+│    class Dictable(Protocol):
+│        def dict(self) -> Dict[str, object]: ...
+│
+⋮
+
+services/router/tests/conftest.py:
+⋮
+│@pytest.fixture(autouse=True)
+│def _disable_langfuse_telemetry(monkeypatch):
+⋮
+
+services/router/tests/unit/test_dispatcher_service.py:
+⋮
+│class TestSanitizeForStruct:
+│    """Tests for protobuf Struct-safe value sanitization."""
+│
+⋮
+│    def test_pydantic_model_converted(self):
+│        from contextunity.router.service.security import sanitize_for_struct
+│
+│        class FakeModel:
+│            def model_dump(self):
+⋮
+
+services/router/tests/unit/test_execute_node.py:
+⋮
+│class MockContext:
+│    def __init__(self):
+│        self._details = None
+⋮
+│    def set_code(self, code):
+⋮
+│    def set_details(self, details):
+⋮
+
+services/shield/src/contextunity/shield/delegation.py:
+⋮
+│@dataclass(frozen=True)
+│class ChainToken:
+│    """A token backed by a delegation chain.
+│
+│    Contains the full chain of attenuation blocks.
+│    Effective permissions = intersection of ALL blocks.
+⋮
+│    def is_expired(self, *, now: float | None = None) -> bool:
+⋮
+
+services/shield/src/contextunity/shield/firewall/validators.py:
+⋮
+│@dataclass
+│class ValidatorResult:
+⋮
+
+services/shield/src/contextunity/shield/secrets/backend.py:
+⋮
+│class SecretBackend(Protocol):
+│    """Pluggable secret storage backend.
+│
+│    Implementations:
+│    - EnvSecretStore  (dev — reads from env vars + in-memory cache)
+│    - PgSecretStore   (production — PostgreSQL + app-level encryption)
+│    - VaultSecretStore (enterprise — HashiCorp Vault KV v2)
+⋮
+│    async def list(self, prefix: str = "", *, tenant_id: str = "") -> 
+builtins.list[SecretMeta]:
+⋮
+
+services/shield/src/contextunity/shield/secrets/env_store.py:
+⋮
+│class EnvSecretStore:
+│    """Environment variable + in-memory secret store for development.
+│
+│    - PutSecret writes to in-memory dict (survives until process restart)
+│    - GetSecret checks in-memory first, then falls back to env var
+│    - Env var name: path with / replaced by _ and uppercased
+⋮
+│    async def list(self, prefix: str = "", *, tenant_id: str = "") -> 
+builtins.list[SecretMeta]:
+⋮
+
+services/shield/src/contextunity/shield/secrets/models.py:
+⋮
+│class SecretMeta(BaseModel):
+⋮
+│class SecretValue(SecretMeta):
+⋮
+│class SecretStoreConfig(BaseModel):
+⋮
+
+services/shield/tests/conftest.py:
+⋮
+│@pytest.fixture(autouse=True)
+│def reset_shield_config():
+⋮
+
+services/view/src/contextunity/view/dashboard/views/charts.py:
+⋮
+│def chart_data(request):
+⋮
+
+services/view/src/contextunity/view/migrations/0001_initial.py:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+services/view/src/contextunity/view/migrations/0002_remove_agent_service_field.p
+y:
+⋮
+│class Migration(migrations.Migration):
+⋮
+
+services/workshop/compiled/product-matcher/workflow.py:
+⋮
+│@workflow.defn
+│class ProductmatcherWorkflow:
+⋮
+
+services/workshop/src/contextunity/workshop/compiler/parser.py:
+⋮
+│class Pipeline(BaseModel):
+⋮
+

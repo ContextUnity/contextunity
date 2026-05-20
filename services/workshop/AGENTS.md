@@ -1,59 +1,24 @@
 # ContextWorkshop — Agent Instructions
 
-Developer Experience (DX) Platform: project scaffolding, MCP-based dev tools, documentation ingestion, CI/CD pipeline generation, and code compilation.
+Developer Experience (DX) Platform providing project scaffolding, dev MCP servers, documentation ingestion, and CI/CD pipelines generation.
 
-**Status**: Active — MCP server and compiler implemented, deployment generation in progress.
+## Always-On Invariants
 
-## Entry & Execution
-- **Workspace**: `services/workshop/`
-- **Run**: `uv run python -m contextunity.workshop`
-- **Tests**: `uv run --package contextunity-workshop pytest`
-- **Lint**: `uv run ruff check .`
+1. **DX Focus Only**: Workshop is strictly for scaffolding, developer toolsets, and compiling templates. Never embed application or platform-level business logic.
+2. **Universal Envelope**: All gRPC communication must use the standard `ContextUnit` envelope.
+3. **Configuration Isolation**: Access settings through `WorkshopConfig`. Never use bare `os.environ` or `os.getenv()`.
+4. **Tool Integrity**: Keep MCP tool wrappers in `mcp/tools/` lightweight. Delegate complex tasks (compiling, parsing) to helper compiler modules.
 
-## Code Standards
-You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+## Primary Skill Routing
 
-## Architecture
+Choose at most **1 primary skill** based on the target task:
+- **Writing new features or modifying compilers** → `acdd-feature-development`
+- **Implementing/verifying Python code & tests** → `tdd`
+- **Python typing, schema validation, & Pydantic models** → `type-validation`
+- **Debugging, traceback analysis, & fixing bugs** → `diagnose`
+- **CI/CD, Ansible scripts, and deploy configs** → `manage-deployments`
+- **File additions / structural updates** → `mempalace-files-changed`
 
-```
-src/contextunity/workshop/
-├── __main__.py              # Entrypoint
-├── cli.py                   # CLI commands (Typer)
-├── config.py                # WorkshopConfig (Pydantic settings)
-│
-├── mcp/                     # MCP diagnostic & dev tools
-│   ├── server.py            # FastMCP server
-│   └── tools/
-│       ├── devtools.py      # Developer tooling
-│       ├── ingestion.py     # Documentation ingestion
-│       ├── docs.py          # Docs generation tools
-│       └── schemas.py       # Tool schemas
-│
-├── compiler/                # Code generation
-│   ├── parser.py            # Template/manifest parsing
-│   └── codegen.py           # Code generation engine
-│
-└── cicd/gcloud/             # CI/CD templates (GCloud)
-```
+## Workflow Routing Table (Slash Commands)
 
-## Strict Boundaries
-- **DX ONLY**: Workshop provides scaffolding, tooling, and templates. NO business logic.
-- **ContextUnit Protocol**: All gRPC communication uses `ContextUnit` envelope.
-- **Config-First**: Use `WorkshopConfig`. No direct `os.environ`.
-
-## Golden Paths
-
-### Adding an MCP Tool
-1. Create tool function in `mcp/tools/` with `@mcp.tool()` decorator
-2. Import and register in `mcp/server.py`
-3. Add tests in `tests/test_mcp.py`
-
-### Adding a CI/CD Template
-1. Create template in `cicd/<platform>/`
-2. Update compiler to reference new template
-3. Document in README.md
-
-## Further Reading
-- [Astro Docs: Workshop Roadmap](../../website/src/content/docs/roadmap/workshop.md)
-- [Workshop Operations Skill](../../.agents/skills/contextunity-workshop-internals/SKILL.md)
-- [Deploy Operations Skill](../../.agents/skills/manage-deployments/SKILL.md)
+- **Documentation Standards** → [/documentation-standard](file:///.agents/workflows/documentation-standard.md)

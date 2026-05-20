@@ -1,10 +1,6 @@
 ---
 name: caveman-commit
-description: >
-  Ultra-compressed commit message generator. Cuts noise from commit messages while preserving
-  intent and reasoning. Conventional Commits format. Subject ≤50 chars, body only when "why"
-  isn't obvious. Use when user says "write a commit", "commit message", "generate commit",
-  "/commit", or invokes /caveman-commit. Auto-triggers when staging changes.
+description: "Use this skill when the user wants to generate, write, or draft a git commit message, or asks to run /commit, even if they just staged changes or finished a feature implementation."
 ---
 
 Write commit messages terse and exact. Conventional Commits format. No fluff. Why over what.

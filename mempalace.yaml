@@ -4,6 +4,8 @@ rooms:
   description: Files from services/
 - name: documentation
   description: Files from docs/
+- name: website
+  description: Astro website files from website/
 - name: testing
   description: Files from tests/
 - name: configuration

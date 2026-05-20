@@ -1,70 +1,87 @@
 # ContextUnity — Agent Instructions
 
-Guidance for AI agents and contributors working in the ContextUnity monorepo.
-
-## CRITICAL DIRECTIVE (GLOBAL RULE)
-**MANDATORY - NEVER COMMIT OR OVERWRITE WITHOUT DIRECT APPROVAL**
-Any Agent executing within this monorepo must explicitly stop and ask the user for permission before:
-1. Running any `git commit`, `git push`, or equivalent version control persistence commands.
-2. Running `git checkout <file>` or `git restore` that would irreversibly destroy uncommitted work.
+## CRITICAL DIRECTIVE
+**NEVER** `git commit`, `git push`, `git checkout <file>`, or `git restore` without explicit user approval.
 
 ## Repo Layout
 
-The monorepo uses a strict three-tier taxonomy based on **how** a component is used:
+| Tier | Path | Purpose |
+|------|------|---------|
+| **packages/** | `core` | Kernel: types, ContextUnit, gRPC, token signing, exceptions |
+| **extensions/** | `commerce` | E-commerce PIM, harvester, product matching |
+| **services/** | `brain` | Vector storage, knowledge graph, gRPC |
+| | `router` | LangGraph agents, LLM routing, RAG, PII masking |
+| | `worker` | Temporal/Huey workflows, agent registry |
+| | `shield` | AI Firewall, compliance, policy engine |
+| | `view` | Django admin UI, MCP server |
+| **docs/** | | Architecture specs, ADRs, runbooks, policies |
+| **website/** | | Public documentation site (Astro) |
 
-- **`packages/`** — Pip-installable libraries. Foundational, needed by all.
-  - `core` — The Kernel: shared types, ContextUnit protocol, gRPC contracts, token signing, centralized exceptions.
-- **`extensions/`** — Optional domain-specific modules. Solve narrow vertical problems.
-  - `commerce` — E-commerce Platform: Django-based PIM, harvester, product matching.
-- **`services/`** — Autonomous processes that run as daemons (gRPC servers, workers).
-  - `brain` — Memory: vector storage, knowledge graph, gRPC service.
-  - `router` — Reasoning: LangGraph agents, LLM routing, RAG, privacy (PII masking via cortex/privacy).
-  - `worker` — Executor: Temporal/Huey workflows, agent registry.
-  - `shield` — Security: AI Firewall, compliance, policy engine.
-  - `view` — Observability Dashboard: Django admin UI, MCP server.
-- **`docs/`** — Canonical documentation site (Astro), including implementation plans under `docs/plans/`.
-- **`docs/plans/`** — Single source of truth for features and execution logic.
+## Always-On Invariants
 
-## The Two-File Doctrine
+1. **Session Tracking (`agent-run.md`)**: MANDATORY lifecycle for every session:
+   - **Start**: Read `.agents/agent-run.md`. If `status: idle`, initialize it with your task. If `status: active`, resume the existing task.
+   - **During**: Update `step` and `changes` as you progress.
+   - **End**: Run the `handoff` skill, which resets agent-run.md to `status: idle`.
+   Schema:
+   ```yaml
+   status: idle | active       # Session state
+   task: "One-line goal"       # What you're doing
+   skills: [skill-a, skill-b]  # Active skills (max 1 primary + 2 supporting)
+   step: "Current step"        # What's happening now
+   changes: [file1, file2]     # Files changed this session
+   handoff: "Summary"          # Filled at end, cleared on reset
 
-ContextUnity strictly enforces the **Two-File Doctrine** for module-level documentation:
-1. **`README.md`**: Human-readable overview, quick-start, and architecture.
-2. **`AGENTS.md`**: AI-readable instructions, strict boundaries, and execution paths.
+   # Extended fields (use when the task warrants it):
+   goal: "Detailed objective"
+   user_request: "Original user prompt"
+   scope: [paths or modules in play]
+   out_of_scope: [what NOT to touch]
+   context_sources: [docs and files read for orientation]
+   constraints: [must/must-not rules for this task]
+   blocked: false
+   blocker_reason: ""
+   validation_commands: [commands run to verify]
+   decisions: [key decisions made]
+   risks: [unresolved risks for next session]
+   next_actions: [what to do next]
+   ```
+2. **Configuration**: NO `os.getenv()`/`os.environ` for managed settings. Use `SharedConfig`/`SharedSecurityConfig` directly.
+3. **Security**: No inline HMAC/encryption. Use `contextunity.core.token_utils`.
+4. **Error Handling**: Exceptions MUST inherit `contextunity.core.exceptions.ContextUnityError`.
+5. **Proto Sync**: After `.proto` changes → `uv run scripts/build_protos.py`.
+6. **MemPalace Hygiene**: After file add/move/rename/delete → `python3 .agents/skills/mempalace-files-changed/scripts/mempalace_sync.py` + `mempalace_add_drawer` for new docs.
+7. **MemPalace Diaries**: Always `agent_name="contextunity"` for diary read/write.
+8. **Code Search**: Prefer `ast-grep` (`sg`) over regex for structural searches.
+9. **Orientation**: Check `docs/repo_map.txt` before deep file reads.
+10. **Retrieval**: Query MemPalace first for architecture/design questions.
 
-All extended architectural and technical documentation is maintained in the canonical Astro site (`website/`).
+## Skill Routing Table
 
-## Agent Governance & Control
+Before starting any significant task, choose at most **1 primary skill** and **0-2 supporting skills**:
 
-### Agent Runtime (`.agents/`)
-**MANDATORY RULE**: Agents MUST actively use, consult, and continuously write to `.agents/backlog.md`, `.agents/lessons.md`, and `.agents/todo.md` throughout their execution cycle to preserve context across sessions.
+| Trigger | Skill |
+|---------|-------|
+| New feature/platform behavior | `acdd-feature-development` |
+| Bug/regression/performance | `diagnose` |
+| Code implementation loop | `tdd` |
+| Python typing/contracts/errors | `type-validation` |
+| Security/auth/tokens/Shield | `security-implementation` |
+| Permission denied / Shield mismatch | `security-debug-permission` |
+| `.proto` changes | `proto-change` |
+| Core SDK/config/errors | `core-contract-change` |
+| Architecture/refactor/seams | `architecture-review` |
+| File add/move/delete | `mempalace-files-changed` |
 
-- **CRITICAL PLANNING OVERRIDE**: If the user asks you to "create a plan", "plan a task", or implies a multi-step execution, you MUST explicitly read `.agents/skills/create-contextunity-plan/SKILL.md` before taking any action. Never skip this.
-- **CRITICAL LESSONS OVERRIDE**: You MUST ALWAYS read `.agents/lessons.md` manually at the start of any significant session. You will forget otherwise.
-- **MEMPALACE HYGIENE (always on handoff)**: Whenever you **add, move, rename, or delete** any documentation or code file under `docs/`, `tests/`, `packages/`, `services/`, or `extensions/`, you MUST before ending the turn or declaring the task done:
-  1. Run `python3 .agents/skills/mempalace-files-changed/scripts/mempalace_sync.py` (idempotent; purges palace drawers whose `source_file` no longer exists). Automated execution hooks can also run this on agent handoff (fail-open; requires local `python3` + `~/.mempalace/palace` for Chroma).
-  2. Use the MemPalace MCP tool `mempalace_add_drawer` to file **verbatim** text for each new or materially moved high-signal doc (plans, test-layer READMEs, boundary docs). Hooks do **not** add drawers — agents still must file new content.
-  3. Update memos: append a dated `[PROCESS]` line to `.agents/lessons.md` **or** write a short `mempalace_diary_write` entry when canonical paths or CI test layout change, so the next session inherits the map.
+## Workflow Routing (Slash Commands)
 
-- `skills/`: Standard Operational Procedures (how to do X). Read the relevant `SKILL.md` before applying a skill-specific workflow.
-- `todo.md`: Active task plans (created per-task). Add future/roadmap tasks here.
-- `backlog.md`: Tech debt discovered during work. Fix structural debt, but log tangential debt.
-- `lessons.md`: Categorized learnings to prevent regressions.
-
-### Configuration (STRICT BOUNDARIES)
-- **NO `os.getenv()` or `os.environ`** for managed settings. All settings defined in `SharedConfig` or `SharedSecurityConfig` MUST be accessed through the centralized Config objects.
-- **Service Configuration**: Each service provides an isolated config loading module (e.g. `RouterConfig`, `BrainConfig`) extending `BasePlatformSettings`.
-
-### Security (`ContextToken` Protocol)
-- **ContextUnit Protocol**: The native capability-based access control. `ContextToken` provides permissions, TTL, and tenant isolation.
-- **Enterprise vs Open-Source**: 
-  - `SessionTokenBackend` (Ed25519) connects to `contextunity.shield` via gRPC for enterprise-grade policy enforcement.
-  - `HmacBackend` provides open-source self-signed token generation.
-- **Cryptography**: Never write inline HMAC/encryption inside service logic. Always rely on `contextunity.core.token_utils`.
-
-### Error Handling
-- **MUST Inherit** from `contextunity.core.exceptions.ContextUnityError`. Never subclass bare `Exception`.
-- **gRPC Stream Errors**: Must use the centralized `grpc_error_handler` wrappers.
-- Mapping happens in the `ErrorRegistry`.
-
-### Proto Synchronization
-- **STRICT ENFORCEMENT**: If you modify ANY `.proto` file in `packages/core/protos/`, you MUST immediately run `uv run scripts/build_protos.py` to regenerate the gRPC stubs. Failure to do so will break CI.
+| Command | Workflow |
+|---------|----------|
+| `/documentation-standard` | [Documentation Standards](.agents/workflows/documentation-standard.md) |
+| `/llm-context` | [LLM Context Collection](.agents/workflows/llm-context.md) |
+| `/plan-to-issues` | [Promote plan → Linear issues](.agents/workflows/plan-to-issues.md) |
+| `/contextunity-rescan-rule` | [Source Authority & Kickoff](.agents/workflows/contextunity-rescan-rule.md) |
+| `/verification-before-completion` | [Agent Verification](.agents/workflows/verification-before-completion.md) |
+| `/grill-with-docs` | [Grill Plan With Docs](.agents/workflows/grill-with-docs.md) |
+| `/improve-codebase-architecture` | [Improve Architecture](.agents/workflows/improve-codebase-architecture.md) |
+| `/prototype` | [Prototype & Sandbox](.agents/workflows/prototype.md) |

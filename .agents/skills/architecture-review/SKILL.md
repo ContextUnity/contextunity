@@ -1,0 +1,31 @@
+---
+name: architecture-review
+description: "Use this skill to analyze modularity, directory boundaries, imports, and verify codebase structure using structural search and conformance suites."
+---
+
+# Architecture Review Skill (Procedural Workflow)
+
+Use this skill when refactoring codebase structures, checking file scale, adding packages, or introducing dependencies. Refer to the canonical specifications in [code-quality.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/code-quality.md) and [platform-boundary.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/platform-boundary.md).
+
+## Steps
+
+1. **Verify Line Limits**:
+   - Check the length of all modified or added files.
+   - If any file exceeds 400 lines, decompose it into smaller files or a package.
+
+2. **Run Structural Code Verification**:
+   - Use `ast-grep` (`sg`) to locate any imports violating project boundaries:
+     ```bash
+     sg --pattern "import ...extensions..."
+     sg --pattern "from ...extensions... import ..."
+     ```
+   - Check if registry decorators or configs follow the established structure.
+
+3. **Validate Codebase Architecture**:
+   - Run the conformance tests to ensure all boundaries remain intact:
+     ```bash
+     uv run pytest tests/test_architecture_conformance.py
+     ```
+
+4. **Post-Refactor Sync**:
+   - If files were moved or deleted, invoke the `mempalace-files-changed` and `handoff` skills.
