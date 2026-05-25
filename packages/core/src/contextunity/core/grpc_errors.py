@@ -67,6 +67,7 @@ _ERROR_CODE_MAP: dict[str, str] = {
     "UNAUTHENTICATED": "UNAUTHENTICATED",
     "PERMISSION_DENIED": "PERMISSION_DENIED",
     "CONFIGURATION_ERROR": "FAILED_PRECONDITION",
+    "SHIELD_DECRYPTION_ERROR": "FAILED_PRECONDITION",
     "SECURITY_ERROR": "PERMISSION_DENIED",
     "TAMPER_DETECTED": "ABORTED",
     "RETRIEVAL_ERROR": "NOT_FOUND",
@@ -84,9 +85,42 @@ _ERROR_CODE_MAP: dict[str, str] = {
     "PLATFORM_SERVICE_ERROR": "UNAVAILABLE",
 }
 
+#: Prefix-based fallback for service-specific error codes.
+#: When exact code is not in ``_ERROR_CODE_MAP``, the first segment
+#: (e.g. ``ROUTER`` from ``ROUTER_LLM_ERROR``) is checked here.
+#: This allows services to define their own codes without touching core.
+_SERVICE_PREFIX_MAP: dict[str, str] = {
+    "ROUTER": "INTERNAL",
+    "BRAIN": "INTERNAL",
+    "SHIELD": "FAILED_PRECONDITION",
+    "COMMERCE": "INTERNAL",
+    "WORKSHOP": "INTERNAL",
+    "WORKER": "INTERNAL",
+}
+
+
+def _resolve_status_name(code: str) -> str:
+    """Resolve a ContextUnityError code to a gRPC status name.
+
+    Tries exact match first, then falls back to service prefix matching.
+
+    Args:
+        code: The error code string (e.g. ``"ROUTER_LLM_ERROR"``).
+
+    Returns:
+        A gRPC StatusCode name string (e.g. ``"INTERNAL"``).
+    """
+    exact = _ERROR_CODE_MAP.get(code)
+    if exact is not None:
+        return exact
+    prefix = code.split("_", 1)[0]
+    return _SERVICE_PREFIX_MAP.get(prefix, "INTERNAL")
+
 
 def get_grpc_status_code(error: ContextUnityError) -> grpc.StatusCode:
     """Map a ContextUnityError to its corresponding gRPC StatusCode.
+
+    Uses exact code match first, then falls back to service prefix mapping.
 
     Args:
         error: The ContextUnityError to extract the code from.
@@ -96,7 +130,7 @@ def get_grpc_status_code(error: ContextUnityError) -> grpc.StatusCode:
     """
     import grpc
 
-    status_name = _ERROR_CODE_MAP.get(error.code, "INTERNAL")
+    status_name = _resolve_status_name(error.code)
     return getattr(grpc.StatusCode, status_name)
 
 
@@ -112,7 +146,7 @@ def _classify_exception(exc: Exception) -> tuple[str, str]:
         tuple[str, str]: A tuple of (gRPC status name string, serialized error message).
     """
     if isinstance(exc, ContextUnityError):
-        status = _ERROR_CODE_MAP.get(exc.code, "INTERNAL")
+        status = _resolve_status_name(exc.code)
         return status, f"[{exc.code}] {exc.message}"
 
     if isinstance(exc, ValueError):
@@ -215,6 +249,9 @@ def grpc_error_handler(
         except Exception as exc:
             import grpc
 
+            if isinstance(exc, grpc.RpcError):
+                raise
+
             status_name, error_message = _classify_exception(exc)
             status_code = getattr(grpc.StatusCode, status_name)
             _log_and_set_metadata(method.__name__, context, exc, status_code, error_message)
@@ -284,6 +321,9 @@ def grpc_stream_error_handler(
         except Exception as exc:
             import grpc
 
+            if isinstance(exc, grpc.RpcError):
+                raise
+
             status_name, error_message = _classify_exception(exc)
             status_code = getattr(grpc.StatusCode, status_name)
             _log_and_set_metadata(method.__name__, context, exc, status_code, error_message)
@@ -296,5 +336,97 @@ def grpc_stream_error_handler(
 
             await context.abort(status_code, error_message)
             raise asyncio.CancelledError(f"Aborted via {type(exc).__name__}")
+
+    return wrapper  # type: ignore[return-value]
+
+
+# ---- Synchronous gRPC Error Handler (for Zero and other sync services) ------
+
+
+class _GrpcSyncMethod(Protocol):
+    """Protocol defining the interface for synchronous unary gRPC service methods."""
+
+    __name__: str
+
+    def __call__(self, __self: object, request: object, context: object) -> object:
+        """Execute the synchronous unary gRPC method.
+
+        Args:
+            __self: The gRPC service instance self reference.
+            request: The incoming request protobuf message.
+            context: The gRPC servicer context object.
+
+        Returns:
+            The response protobuf message.
+        """
+        ...
+
+
+@overload
+def grpc_sync_error_handler(
+    method: None = None,
+    *,
+    response_factory: Callable[..., object] | None = None,
+) -> Callable[[_GrpcSyncMethod], _GrpcSyncMethod]:
+    """Overload for decorator usage without arguments."""
+    ...
+
+
+@overload
+def grpc_sync_error_handler(
+    method: _GrpcSyncMethod,
+    *,
+    response_factory: Callable[..., object] | None = None,
+) -> _GrpcSyncMethod:
+    """Overload for decorator usage with arguments."""
+    ...
+
+
+def grpc_sync_error_handler(
+    method: _GrpcSyncMethod | None = None,
+    *,
+    response_factory: Callable[..., object] | None = None,
+) -> _GrpcSyncMethod | Callable[[_GrpcSyncMethod], _GrpcSyncMethod]:
+    """Decorator for synchronous unary gRPC service methods to handle exceptions cleanly.
+
+    Identical to ``@grpc_error_handler`` but for non-async servicers (e.g. Zero).
+    Catches raised exceptions, maps them to standard gRPC statuses, and aborts the context.
+
+    Args:
+        method: The synchronous unary gRPC servicer method to wrap.
+        response_factory: Optional factory callable to return a custom fallback response.
+
+    Returns:
+        The wrapped synchronous gRPC servicer method or a decorator function.
+    """
+    if method is None:
+
+        def decorator(m: _GrpcSyncMethod) -> _GrpcSyncMethod:
+            return grpc_sync_error_handler(method=m, response_factory=response_factory)  # type: ignore[return-value]
+
+        return decorator
+
+    @functools.wraps(method)
+    def wrapper(self, request, context):  # type: ignore[override]
+        try:
+            return method(self, request, context)
+        except Exception as exc:
+            import grpc
+
+            if isinstance(exc, grpc.RpcError):
+                raise
+
+            status_name, error_message = _classify_exception(exc)
+            status_code = getattr(grpc.StatusCode, status_name)
+            _log_and_set_metadata(method.__name__, context, exc, status_code, error_message)
+
+            if response_factory:
+                context.set_code(status_code)
+                context.set_details(error_message)
+                return response_factory(request, context, exc)
+
+            context.set_code(status_code)
+            context.set_details(error_message)
+            return None
 
     return wrapper  # type: ignore[return-value]

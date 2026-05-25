@@ -26,6 +26,7 @@ __all__ = [
     # Base hierarchy
     "ContextUnityError",
     "ConfigurationError",
+    "ShieldDecryptionError",
     "RetrievalError",
     "IntentDetectionError",
     "ProviderError",
@@ -87,6 +88,12 @@ class ConfigurationError(ContextUnityError):
     """Invalid or missing configuration."""
 
     code: str = "CONFIGURATION_ERROR"
+
+
+class ShieldDecryptionError(ConfigurationError):
+    """Shield database decryption failed due to invalid master key or mismatched secrets."""
+
+    code: str = "SHIELD_DECRYPTION_ERROR"
 
 
 class RetrievalError(ContextUnityError):
@@ -329,6 +336,7 @@ def register_error(code: str) -> Callable[[type[_E]], type[_E]]:
 
 ErrorRegistry.register("INTERNAL_ERROR", ContextUnityError)
 ErrorRegistry.register("CONFIGURATION_ERROR", ConfigurationError)
+ErrorRegistry.register("SHIELD_DECRYPTION_ERROR", ShieldDecryptionError)
 ErrorRegistry.register("RETRIEVAL_ERROR", RetrievalError)
 ErrorRegistry.register("INTENT_ERROR", IntentDetectionError)
 ErrorRegistry.register("PROVIDER_ERROR", ProviderError)

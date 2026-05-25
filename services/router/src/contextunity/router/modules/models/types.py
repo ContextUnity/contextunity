@@ -8,7 +8,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Literal
 
-from contextunity.core.exceptions import ContextUnityError
+from contextunity.core.exceptions import ContextUnityError, register_error
 from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.core.types import StructDataValue
@@ -278,43 +278,62 @@ class ErrorEvent(ModelStreamEvent):
 # ---- Error Types ----
 
 
+@register_error("ROUTER_MODEL_ERROR")
 class ModelError(ContextUnityError):
     """Base exception for model-related errors."""
 
-    def __init__(self, message: str, provider_info: ProviderInfo | None = None) -> None:
+    code: str = "ROUTER_MODEL_ERROR"
+    message: str = "Model invocation failed"
+
+    def __init__(
+        self, message: str, provider_info: ProviderInfo | None = None, **kwargs: object
+    ) -> None:
         """Store the error *message* and optional *provider_info* for diagnostics."""
-        super().__init__(message)
+        super().__init__(message, **kwargs)
         self.provider_info = provider_info
 
 
+@register_error("ROUTER_MODEL_CAPABILITY")
 class ModelCapabilityError(ModelError):
     """Raised when a model doesn't support required modalities."""
 
-    pass
+    code: str = "ROUTER_MODEL_CAPABILITY"
+    message: str = "Model does not support required modalities"
 
 
+@register_error("ROUTER_MODEL_EXHAUSTED")
 class ModelExhaustedError(ModelError):
     """Raised when all candidate models fail for reasons other than capability mismatch."""
 
+    code: str = "ROUTER_MODEL_EXHAUSTED"
+    message: str = "All candidate models failed"
 
+
+@register_error("ROUTER_MODEL_TIMEOUT")
 class ModelTimeoutError(ModelError):
     """Raised on generation timeout."""
 
-    pass
+    code: str = "ROUTER_MODEL_TIMEOUT"
+    message: str = "Model generation timed out"
 
 
+@register_error("ROUTER_MODEL_RATE_LIMIT")
 class ModelRateLimitError(ModelError):
     """Raised on rate limiting (transient, can retry after delay)."""
 
-    pass
+    code: str = "ROUTER_MODEL_RATE_LIMIT"
+    message: str = "Model rate limited, retry later"
 
 
+@register_error("ROUTER_MODEL_QUOTA_EXHAUSTED")
 class ModelQuotaExhaustedError(ModelError):
     """Raised when API quota/billing is exhausted (NOT transient, should fallback immediately)."""
 
-    pass
+    code: str = "ROUTER_MODEL_QUOTA_EXHAUSTED"
+    message: str = "Model API quota exhausted"
 
 
+@register_error("ROUTER_MODEL_RESPONSE_FORMAT")
 class ModelResponseFormatError(ModelError):
     """Raised when the model returns a response that violates the requested format.
 
@@ -322,16 +341,19 @@ class ModelResponseFormatError(ModelError):
     Extends ``ModelError`` so ``FallbackModel`` catches it and tries the next candidate.
     """
 
-    pass
+    code: str = "ROUTER_MODEL_RESPONSE_FORMAT"
+    message: str = "Model response format violation"
 
 
+@register_error("ROUTER_MODEL_BUDGET_EXCEEDED")
 class ModelBudgetExceededError(ModelError):
     """Raised when cumulative cost exceeds the per-request ``budget_usd`` cap.
 
     Non-retryable — immediately propagates to ``FallbackModel``.
     """
 
-    pass
+    code: str = "ROUTER_MODEL_BUDGET_EXCEEDED"
+    message: str = "Model budget exceeded"
 
 
 # ---- Type Exports ----
