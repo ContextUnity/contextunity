@@ -1,27 +1,27 @@
 # =============================================================================
-# ContextBrain — brain.yaml.example
+# ContextBrain - brain.yaml.example
 # =============================================================================
 # Place in .contextunity/brain.yml (project) or /etc/contextunity/brain.yml (system).
 # Values here OVERRIDE .env for non-secret settings.
-# SECRETS (api keys, passwords) MUST stay in .env or systemd-creds — never here.
+# SECRETS (api keys, passwords) MUST stay in .env or systemd-creds - never here.
 # See: packages/core/src/contextunity/core/config/loader.py
 # =============================================================================
 
-# ── Logging ──────────────────────────────────────────────────────────
+# -- Logging ------------------------------------------------------------------
 log_level: INFO
 # log_json: false
 
-# ── gRPC Server ──────────────────────────────────────────────────────
+# -- gRPC Server --------------------------------------------------------------
 # grpc_reuse_port: false
 # grpc_host: localhost
 
-# ── Brain-Specific ──────────────────────────────────────────────────
+# -- Brain-Specific -----------------------------------------------------------
 # port: 50051
 # instance_name: shared
 # news_engine: true
 
 # database:
-#   url: postgresql+psycopg://user:pass@localhost:5432/brain  # ← move to .env!
+#   url: postgresql+psycopg://user:pass@localhost:5432/brain  # <- move to .env!
 #   schema: brain
 #   pool_min_size: 2
 #   pool_max_size: 10
@@ -42,7 +42,7 @@ log_level: INFO
 #     generation:
 #       model: vertex/gemini-2.5-flash
 
-# ── Observability ────────────────────────────────────────────────────
+# -- Observability ------------------------------------------------------------
 # otel_enabled: false
 # otel_endpoint: http://localhost:4317
 # langfuse_enabled: false

@@ -8,6 +8,7 @@ from typing import Mapping, cast
 import grpc
 from contextunity.core import contextunit_pb2, get_contextunit_logger, shield_pb2_grpc
 from contextunity.core.authz.context import get_auth_context
+from contextunity.core.grpc_errors import grpc_error_handler
 from contextunity.shield.config import ShieldConfig
 from contextunity.shield.firewall import Shield
 from contextunity.shield.secrets.factory import create_secret_backend
@@ -127,7 +128,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         )
         # Create secret backend from config
         secret_backend = create_secret_backend(
-            backend_type=str(config.shield_secret_backend),
+            backend_type=config.shield_secret_backend,
         )
         self.secrets = SecretsHandler(backend=secret_backend)
 
@@ -148,6 +149,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
 
     # --- Firewall RPCs ---
 
+    @grpc_error_handler
     async def Scan(self, request: ContextUnit, context) -> ContextUnit:
         """Scan text for security threats.
 
@@ -206,6 +208,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
 
         return MessageToDict(request.payload)
 
+    @grpc_error_handler
     async def GetSecret(self, request: ContextUnit, context) -> ContextUnit:
         """Getsecret.
 
@@ -243,6 +246,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             resp["expires_at"] = secret.expires_at.isoformat()
         return make_response(resp)
 
+    @grpc_error_handler
     async def PutSecret(self, request: ContextUnit, context) -> ContextUnit:
         """Putsecret.
 
@@ -286,6 +290,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             resp["expires_at"] = meta.expires_at.isoformat()
         return make_response(resp)
 
+    @grpc_error_handler
     async def ListSecrets(self, request: ContextUnit, context) -> ContextUnit:
         """Listsecrets.
 
@@ -318,6 +323,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             }
         )
 
+    @grpc_error_handler
     async def RotateSecret(self, request: ContextUnit, context) -> ContextUnit:
         """Rotatesecret.
 
@@ -354,6 +360,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             }
         )
 
+    @grpc_error_handler
     async def Encrypt(self, request: ContextUnit, context) -> ContextUnit:
         """Encrypt.
 
@@ -367,6 +374,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Encrypt RPC is not implemented")
         return make_response({"error": "unimplemented", "message": "Encrypt RPC is not implemented"})
 
+    @grpc_error_handler
     async def Decrypt(self, request: ContextUnit, context) -> ContextUnit:
         """Decrypt.
 
@@ -382,6 +390,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
 
     # --- GetStats ---
 
+    @grpc_error_handler
     async def GetStats(self, request: ContextUnit, context) -> ContextUnit:
         """Getstats.
 
@@ -403,6 +412,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
 
     # --- PKI RPCs ---
 
+    @grpc_error_handler
     async def SyncProjectPolicy(self, request: ContextUnit, context) -> ContextUnit:
         """Syncprojectpolicy.
 
@@ -415,6 +425,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         """
         return await self._pki.sync_project_policy(request, context)
 
+    @grpc_error_handler
     async def IssueSessionToken(self, request: ContextUnit, context) -> ContextUnit:
         """Issuesessiontoken.
 
@@ -427,6 +438,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         """
         return await self._pki.issue_session_token(request, context)
 
+    @grpc_error_handler
     async def GetProjectPublicKey(self, request: ContextUnit, context) -> ContextUnit:
         """Getprojectpublickey.
 
@@ -439,6 +451,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         """
         return await self._pki.get_project_public_key(request, context)
 
+    @grpc_error_handler
     async def RotateProjectKey(self, request: ContextUnit, context) -> ContextUnit:
         """Rotateprojectkey.
 

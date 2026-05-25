@@ -10,7 +10,6 @@ from contextunity.core import (
     get_contextunit_logger,
     setup_logging,
 )
-from contextunity.core.config import get_core_config as get_shared_config
 
 from .brain_service import BrainService
 
@@ -21,25 +20,24 @@ async def serve():
     """Start the gRPC server."""
     from contextunity.brain.core.config import get_core_config
 
-    get_core_config()  # Load service config once; port and rest from env
-    config = get_shared_config()
-    setup_logging(config=config, service_name="contextunity.brain")
-
-    # Load Brain-specific config for security settings
-    from contextunity.brain.core import get_core_config
-
-    brain_config = get_core_config()
+    brain_config = get_core_config()  # Load service config once
+    setup_logging(config=brain_config, service_name="contextunity.brain")
 
     # Build interceptor list: security + domain permission checks
     from .interceptors import BrainPermissionInterceptor
 
     interceptors = []
-    interceptors.append(BrainPermissionInterceptor(shield_url=config.shield_url))
+    interceptors.append(
+        BrainPermissionInterceptor(
+            shield_url=brain_config.shield_url,
+            config=brain_config,
+        )
+    )
 
     server = grpc.aio.server(
         interceptors=interceptors,
         options=(
-            ("grpc.so_reuseport", 1 if config.grpc_reuse_port else 0),
+            ("grpc.so_reuseport", 1 if brain_config.grpc_reuse_port else 0),
             ("grpc.max_send_message_length", 50 * 1024 * 1024),
             ("grpc.max_receive_message_length", 50 * 1024 * 1024),
         ),
@@ -64,6 +62,8 @@ async def serve():
         host=brain_config.host,
         instance_name=brain_config.instance_name,
         tenants=brain_config.tenants,
+        redis_url=brain_config.redis.url,
+        config=brain_config,
     )
 
     await graceful_shutdown(server, "Brain", heartbeat_task=heartbeat_task)

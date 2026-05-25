@@ -6,15 +6,18 @@ from contextunity.router.core.config import get_core_config, reset_core_config
 
 
 def test_router_nested_env_overrides_do_not_wipe_siblings(monkeypatch):
-    """List-style computed env overrides must preserve sibling model keys."""
+    """Scalar env overrides must preserve sibling model keys.
+
+    fallback_llms is now YAML-only (compound env var parsing removed).
+    """
     reset_core_config()
     monkeypatch.setenv("CU_ROUTER_DEFAULT_LLM", "my-model")
-    monkeypatch.setenv("CU_ROUTER_FALLBACK_LLMS", "a,b")
 
     cfg = get_core_config()
 
     assert cfg.models.default_llm == "my-model"
-    assert cfg.models.fallback_llms == ["a", "b"]
+    # fallback_llms is YAML-only; env var no longer parsed
+    assert cfg.models.fallback_llms == []
     reset_core_config()
 
 

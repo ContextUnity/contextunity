@@ -136,7 +136,7 @@ class TestBuildVerifierBackend:
 
         backend = build_verifier_backend_from_token_string("proj:session-1.payload.sig", shield_url="http://shield")
         mock_fetch_key.assert_called_once_with(
-            "proj", "proj:session-1", "http://shield", provenance="service:http:fetch_public_key"
+            "proj", "proj:session-1", "http://shield", provenance="service:http:fetch_public_key", config=None
         )
         mock_update_key.assert_called_once_with("proj", "fetched-pub-key", "proj:session-1")
         assert backend is not None

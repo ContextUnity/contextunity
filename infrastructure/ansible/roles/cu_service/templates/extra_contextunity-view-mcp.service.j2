@@ -1,0 +1,33 @@
+[Unit]
+Description=ContextView MCP -- Streamable HTTP Server
+After=contextunity-view.service
+Wants=contextunity-view.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=contextunity
+Group=contextunity
+WorkingDirectory={{ svc_install_dir }}
+EnvironmentFile={{ svc_install_dir }}/.env
+Environment=DJANGO_SETTINGS_MODULE=config.settings
+ExecStart={{ svc_install_dir }}/.venv/bin/python -m contextunity.view.mcp.server
+
+TimeoutStopSec=15
+KillMode=mixed
+KillSignal=SIGTERM
+Restart=on-failure
+RestartSec=5s
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/tmp /var/log/contextunity {{ svc_install_dir }} /opt/contextunity/core
+PrivateTmp=true
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=contextunity-view-mcp
+
+[Install]
+WantedBy=multi-user.target

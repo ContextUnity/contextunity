@@ -8,10 +8,15 @@ for unified enforcement logic. Brain only owns the RPC_PERMISSION_MAP.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from contextunity.core.permissions import Permissions
 from contextunity.core.security import (
     ServicePermissionInterceptor,
 )
+
+if TYPE_CHECKING:
+    from contextunity.brain.core.config.main import BrainConfig
 
 # ── RPC → Permission mapping ──────────────────────────────────
 
@@ -54,12 +59,13 @@ class BrainPermissionInterceptor(ServicePermissionInterceptor):
         server = grpc.aio.server(interceptors=[interceptor])
     """
 
-    def __init__(self, *, shield_url: str = "") -> None:
+    def __init__(self, *, shield_url: str = "", config: "BrainConfig | None" = None) -> None:
         """Initialize a new instance of BrainPermissionInterceptor."""
         super().__init__(
             RPC_PERMISSION_MAP,
             service_name="Brain",
             shield_url=shield_url,
+            config=config,
         )
 
 

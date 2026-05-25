@@ -118,6 +118,8 @@ CLI search:  CU_CONFIG_DIR  →  CWD/.contextunity/  →  ~/.contextunity/  → 
 Services:    CU_CONFIG_DIR  →  CWD/                  →  /etc/contextunity/
 ```
 
+In production, Ansible deploys config to the service CWD (`/opt/contextunity/{svc}/{svc}.yml`), so it resolves at the CWD step. `/etc/contextunity/` is a last-resort fallback.
+
 `CU_CONFIG_DIR` overrides the search chain for both CLI and services.
 
 | File | Purpose |

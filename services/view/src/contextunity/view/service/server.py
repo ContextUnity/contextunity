@@ -17,14 +17,13 @@ logger = get_contextunit_logger(__name__)
 
 async def serve():
     """Start the Admin gRPC server."""
-    # Security interceptors (auto-activated if security enabled)
-    from contextunity.core.config import get_core_config
+    from contextunity.view.config import get_config
 
-    shield_url = getattr(get_core_config(), "shield_grpc_url", "")
-    interceptors = [ViewPermissionInterceptor(shield_url=shield_url)]
+    cfg = get_config()
+    interceptors = [ViewPermissionInterceptor(shield_url=cfg.shield_url, config=cfg)]
     server = grpc.aio.server(
         interceptors=interceptors,
-        options=(("grpc.so_reuseport", 1 if get_core_config().grpc_reuse_port else 0),),
+        options=(("grpc.so_reuseport", 1 if cfg.grpc_reuse_port else 0),),
     )
 
     # Initialize AdminService
@@ -46,7 +45,14 @@ async def serve():
 
     from contextunity.core.grpc_utils import graceful_shutdown, start_grpc_server
 
-    heartbeat_task = await start_grpc_server(server, "admin", port)
+    heartbeat_task = await start_grpc_server(
+        server,
+        "admin",
+        port,
+        host=cfg.host,
+        redis_url=getattr(settings, "REDIS_URL", None),
+        config=cfg,
+    )
 
     await graceful_shutdown(server, "Admin", heartbeat_task=heartbeat_task)
 

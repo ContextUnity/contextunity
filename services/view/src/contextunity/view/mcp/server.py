@@ -11,6 +11,7 @@ import os
 from typing import Any, NotRequired, TypedDict
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.config import get_env
 from fastmcp import FastMCP
 
 from contextunity.view.data.brain_db.schemas import (
@@ -32,7 +33,7 @@ class SearchResult(TypedDict):
 
 
 logger = get_contextunit_logger(__name__)
-MCP_PORT = int(os.getenv("MCP_PORT", "8301"))  # nosec
+MCP_PORT = int(get_env("MCP_PORT", "8301"))  # nosec
 
 mcp = FastMCP(
     "contextview",
@@ -310,7 +311,8 @@ async def brain_search(
 def start_mcp_background():
     """Start MCP server in a background thread (streamable HTTP).
 
-    Called from Django AppConfig.ready() to run alongside Django.
+    Called from Django AppConfig.ready() to run alongside Django dev server.
+    In production, MCP runs as a separate systemd unit.
     """
     import atexit
     import threading
@@ -346,6 +348,12 @@ def start_mcp_background():
 
 if __name__ == "__main__":
     import sys
+
+    # Initialize Django when running standalone (separate systemd unit)
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    import django
+
+    django.setup()
 
     if "--sse" in sys.argv:
         port = MCP_PORT

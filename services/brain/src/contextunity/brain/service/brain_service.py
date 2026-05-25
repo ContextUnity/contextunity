@@ -61,10 +61,10 @@ class BrainService(
         from contextunity.brain.core import get_core_config
 
         config = get_core_config()
-        dsn = config.database_url
+        dsn = config.postgres.dsn
         if not dsn:
             raise RuntimeError(
-                "BRAIN_DATABASE_URL or DATABASE_URL must be set. "
+                "POSTGRES_DSN must be set. "
                 "Example: postgresql://brain:brain_dev@localhost:5433/brain"
             )
         self.storage = PostgresKnowledgeStore(

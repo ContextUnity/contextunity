@@ -14,11 +14,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import grpc
 import grpc.aio
 
 from .logging import get_contextunit_logger
+
+if TYPE_CHECKING:
+    from .config import SharedConfig
 
 __all__ = [
     "create_channel",
@@ -36,15 +40,27 @@ logger = get_contextunit_logger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def tls_enabled() -> bool:
-    """Check if TLS transport is enabled in the configuration.
+def _effective_config(config: "SharedConfig | None" = None) -> "SharedConfig":
+    """Return explicit config or fall back to the process-wide core config."""
+    if config is not None:
+        return config
+
+    from .config import get_core_config
+
+    return get_core_config()
+
+
+def tls_enabled(config: "SharedConfig | None" = None) -> bool:
+    """Check if TLS transport is enabled in the provided/effective configuration.
+
+    Args:
+        config: Optional service config. When omitted, falls back to the
+            process-wide core config for backwards-compatible SDK/CLI use.
 
     Returns:
         bool: True if TLS is configured as enabled, False otherwise.
     """
-    from .config import get_core_config
-
-    return get_core_config().tls_enabled
+    return _effective_config(config).tls_enabled
 
 
 def _read_file(path: str) -> bytes:
@@ -65,12 +81,13 @@ def _read_file(path: str) -> bytes:
     return p.read_bytes()
 
 
-def _require_tls_path(field: str, env_name: str) -> str:
+def _require_tls_path(field: str, env_name: str, config: "SharedConfig | None" = None) -> str:
     """Retrieve a configured TLS file path, raising an error if it is not set.
 
     Args:
         field: The field name in the configuration object.
         env_name: The environment variable name (used in the error message).
+        config: Optional service config carrying the TLS file paths.
 
     Returns:
         str: The configured file path value.
@@ -78,9 +95,7 @@ def _require_tls_path(field: str, env_name: str) -> str:
     Raises:
         EnvironmentError: If the path is not configured.
     """
-    from .config import get_core_config
-
-    value = getattr(get_core_config(), field)
+    value = getattr(_effective_config(config), field)
     if not value:
         raise EnvironmentError(f"TLS is enabled but {env_name} is not set")
     return value
@@ -121,27 +136,30 @@ _GRPC_OPTIONS = [
 ]
 
 
-def create_channel(target: str) -> grpc.aio.Channel:
+def create_channel(target: str, config: "SharedConfig | None" = None) -> grpc.aio.Channel:
     """Create an async gRPC channel — TLS if configured, insecure otherwise.
 
-    For mTLS, reads ``GRPC_TLS_CA_CERT`` (required), and optionally
-    ``GRPC_TLS_CLIENT_CERT`` + ``GRPC_TLS_CLIENT_KEY`` for mutual auth.
+    For mTLS, reads the effective config's CA certificate path, and optionally
+    client certificate + key for mutual auth.
 
     Args:
         target: gRPC target (``host:port``).
+        config: Optional service config. Pass this from long-running services so
+            channel TLS matches the service config.
 
     Returns:
         ``grpc.aio.Channel`` — either secure or insecure.
     """
-    if not tls_enabled():
+    if config is None:
+        if not tls_enabled():
+            return grpc.aio.insecure_channel(target, options=_GRPC_OPTIONS)
+        config = _effective_config()
+    elif not tls_enabled(config):
         return grpc.aio.insecure_channel(target, options=_GRPC_OPTIONS)
 
-    ca_cert = _read_file(_require_tls_path("tls_ca_cert", "GRPC_TLS_CA_CERT"))
+    ca_cert = _read_file(_require_tls_path("tls_ca_cert", "GRPC_TLS_CA_CERT", config))
 
     # mTLS: provide client cert/key for mutual authentication
-    from .config import get_core_config
-
-    config = get_core_config()
     client_cert_path = config.tls_client_cert
     client_key_path = config.tls_client_key
 
@@ -163,7 +181,7 @@ def create_channel(target: str) -> grpc.aio.Channel:
     return grpc.aio.secure_channel(target, credentials, options=_GRPC_OPTIONS)
 
 
-def create_channel_sync(target: str) -> grpc.Channel:
+def create_channel_sync(target: str, config: "SharedConfig | None" = None) -> grpc.Channel:
     """Create a synchronous gRPC channel, applying TLS credentials if configured.
 
     Handles root CA certificates and client cert/key for mutual TLS (mTLS)
@@ -171,18 +189,21 @@ def create_channel_sync(target: str) -> grpc.Channel:
 
     Args:
         target: The gRPC target endpoint (e.g., "host:port").
+        config: Optional service config. Pass this from long-running services so
+            channel TLS matches the service config.
 
     Returns:
         grpc.Channel: A secure or insecure synchronous gRPC channel instance.
     """
-    if not tls_enabled():
+    if config is None:
+        if not tls_enabled():
+            return grpc.insecure_channel(target, options=_GRPC_OPTIONS)
+        config = _effective_config()
+    elif not tls_enabled(config):
         return grpc.insecure_channel(target, options=_GRPC_OPTIONS)
 
-    ca_cert = _read_file(_require_tls_path("tls_ca_cert", "GRPC_TLS_CA_CERT"))
+    ca_cert = _read_file(_require_tls_path("tls_ca_cert", "GRPC_TLS_CA_CERT", config))
 
-    from .config import get_core_config
-
-    config = get_core_config()
     client_cert_path = config.tls_client_cert
     client_key_path = config.tls_client_key
 
@@ -208,26 +229,32 @@ def create_channel_sync(target: str) -> grpc.Channel:
 # ---------------------------------------------------------------------------
 
 
-def create_server_credentials() -> grpc.ServerCredentials | None:
+def create_server_credentials(config: "SharedConfig | None" = None) -> grpc.ServerCredentials | None:
     """Create gRPC server TLS credentials based on current configuration.
 
     Reads root CA certificate, server certificate, and private key files.
     Supports configuring client authentication (mTLS) requirement.
 
+    Args:
+        config: Optional service config. Pass this from service bootstraps so
+            server TLS matches the service config.
+
     Returns:
         grpc.ServerCredentials | None: The server TLS credentials, or None if
         TLS is disabled.
     """
-    if not tls_enabled():
+    if config is None:
+        if not tls_enabled():
+            return None
+        config = _effective_config()
+    elif not tls_enabled(config):
         return None
 
-    ca_cert = _read_file(_require_tls_path("tls_ca_cert", "GRPC_TLS_CA_CERT"))
-    server_cert = _read_file(_require_tls_path("tls_server_cert", "GRPC_TLS_SERVER_CERT"))
-    server_key = _read_file(_require_tls_path("tls_server_key", "GRPC_TLS_SERVER_KEY"))
+    ca_cert = _read_file(_require_tls_path("tls_ca_cert", "GRPC_TLS_CA_CERT", config))
+    server_cert = _read_file(_require_tls_path("tls_server_cert", "GRPC_TLS_SERVER_CERT", config))
+    server_key = _read_file(_require_tls_path("tls_server_key", "GRPC_TLS_SERVER_KEY", config))
 
-    from .config import get_core_config
-
-    require_client_auth = get_core_config().tls_require_client_auth
+    require_client_auth = config.tls_require_client_auth
 
     logger.info(
         "TLS server credentials loaded (mTLS=%s)",
@@ -248,6 +275,7 @@ def bind_server_port(
     *,
     host: str = "0.0.0.0",
     instance_name: str = "",
+    config: "SharedConfig | None" = None,
 ) -> None:
     """Bind gRPC server to port with TLS if configured, log security status.
 
@@ -259,6 +287,7 @@ def bind_server_port(
         service_name: Human label for log messages.
         host: Bind address (default ``0.0.0.0``).
         instance_name: Optional instance identifier for log messages.
+        config: Optional service config carrying TLS settings.
 
     Raises:
         ServiceStartupError: If the port is already in use.
@@ -272,7 +301,7 @@ def bind_server_port(
     port_env_hint = f"{service_name.upper()}_PORT"
 
     # Bind TLS or insecure
-    tls_creds = create_server_credentials()
+    tls_creds = create_server_credentials(config)
     instance_suffix = f" (instance={instance_name})" if instance_name else ""
     try:
         if tls_creds:
@@ -303,6 +332,8 @@ async def start_grpc_server(
     host: str = "",
     instance_name: str = "",
     tenants: list[str] | None = None,
+    redis_url: str | None = None,
+    config: "SharedConfig | None" = None,
 ):
     """Bind port, start server, register in Redis for discovery.
 
@@ -324,6 +355,9 @@ async def start_grpc_server(
         host: Advertised bind host (from ServiceConfig.host).
         instance_name: Override instance name (from service config).
         tenants: Override tenant list (from service config).
+        redis_url: Optional explicit Redis connection URL.
+        config: Optional service config. This is the preferred production path;
+            it keeps TLS/discovery aligned with the loaded service YAML.
 
     Returns:
         Heartbeat task (pass to ``graceful_shutdown``).
@@ -336,10 +370,9 @@ async def start_grpc_server(
                                              tenants=cfg.tenants)
         await graceful_shutdown(server, "Router", heartbeat_task=heartbeat)
     """
-    from .config import get_core_config
     from .discovery import register_service
 
-    config = get_core_config()
+    config = _effective_config(config)
 
     # Use explicit overrides or hardcoded defaults
     instance_name = instance_name or "default"
@@ -347,30 +380,36 @@ async def start_grpc_server(
         tenants = []
 
     # Bind + start
-    bind_server_port(server, port, service_type.capitalize(), instance_name=instance_name)
+    bind_server_port(
+        server,
+        port,
+        service_type.capitalize(),
+        instance_name=instance_name,
+        config=config,
+    )
     await server.start()
 
     # Register in Redis for service discovery
     advertised_host = host or getattr(config, "host", "0.0.0.0")
     endpoint = f"{advertised_host}:{port}"
+    actual_redis_url = redis_url or (config.redis.url if config.redis.enabled else None)
     heartbeat_task = await register_service(
         service=service_type,
         instance=instance_name,
         endpoint=endpoint,
+        redis_url=actual_redis_url,
         tenants=tenants,
         metadata={"port": int(port)},
     )
 
     # Log discovered service mesh peers
     try:
-        from .config import get_core_config
         from .discovery import discover_services
 
-        _cfg = get_core_config()
-        if not _cfg.redis.enabled or not _cfg.redis.url:
+        if not actual_redis_url:
             logger.warning("Service mesh: REDIS_URL not set — discovery DISABLED")
         else:
-            peers = discover_services()
+            peers = discover_services(redis_url=actual_redis_url)
             if peers:
                 peer_list = ", ".join(f"{p.service}={p.endpoint}" for p in peers if p.service != service_type)
                 if peer_list:

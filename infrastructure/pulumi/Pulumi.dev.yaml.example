@@ -1,4 +1,4 @@
-# ContextUnity Infrastructure — Secure Microservices Architecture
+# ContextUnity Infrastructure - Secure Microservices Architecture
 #
 # Architecture:
 #   Data Layer (Stateful)
@@ -23,29 +23,29 @@
 # Total: ~14 vCPU, ~20 GB RAM, ~120 GB disk
 
 config:
-  # ── Proxmox Node ──
+  # -- Proxmox Node --
   contextunity-infra:proxmox_node: pve
 
-  # ── OS Template ──
+  # -- OS Template --
   contextunity-infra:template_url: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64-root.tar.xz"
 
-  # ── Storage ──
+  # -- Storage --
   contextunity-infra:storage_id: local-lvm
   contextunity-infra:template_storage_id: local
 
-  # ── Network ──
+  # -- Network --
   contextunity-infra:bridge: vmbr0
   contextunity-infra:gateway: "192.168.77.1"
   contextunity-infra:subnet_mask: "24"
 
-  # ── SSH ──
+  # -- SSH --
   # contextunity-infra:ssh_public_key: "ssh-ed25519 AAAA..."
 
   contextunity-infra:containers:
 
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # ================================================
     # DATA LAYER (.180)
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # ================================================
 
     cu-data:
       vmid: 180
@@ -56,11 +56,11 @@ config:
       role: data
       services:
         - postgresql
-      description: "PostgreSQL 16 — Brain vectors, Temporal state, Router checkpoints"
+      description: "PostgreSQL 16 -- Brain vectors, Temporal state, Router checkpoints"
 
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # ================================================
     # INFRA LAYER (.181 - .182)
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # ================================================
 
     cu-infra:
       vmid: 181
@@ -83,11 +83,11 @@ config:
       role: services
       services:
         - shield
-      description: "ContextShield — Security Authority & Key Master"
+      description: "ContextShield -- Security Authority & Key Master"
 
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # ================================================
     # APP LAYER (.183 - .186)
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # ================================================
 
     cu-brain:
       vmid: 183
@@ -98,7 +98,7 @@ config:
       role: services
       services:
         - brain
-      description: "ContextBrain — Knowledge Storage & RAG"
+      description: "ContextBrain -- Knowledge Storage & RAG"
 
     cu-router:
       vmid: 184
@@ -109,7 +109,7 @@ config:
       role: services
       services:
         - router
-      description: "ContextRouter — AI Orchestration (Postgres checkpoints)"
+      description: "ContextRouter -- AI Orchestration (Postgres checkpoints)"
 
     cu-worker:
       vmid: 185
@@ -120,7 +120,7 @@ config:
       role: services
       services:
         - worker
-      description: "ContextWorker — Temporal Workers"
+      description: "ContextWorker -- Temporal Workers"
 
     cu-view:
       vmid: 186
@@ -131,4 +131,4 @@ config:
       role: services
       services:
         - view
-      description: "ContextView — Admin Dashboard + Workshop (MCP)"
+      description: "ContextView -- Admin Dashboard + Workshop (MCP)"

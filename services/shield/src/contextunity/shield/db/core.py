@@ -100,10 +100,12 @@ class ShieldDBCore:
 
             try:
                 pem = self._fernet.decrypt(encrypted)
-            except InvalidToken:
-                raise ValueError(
+            except InvalidToken as exc:
+                from contextunity.core.exceptions import ShieldDecryptionError
+
+                raise ShieldDecryptionError(
                     "ShieldDB Decryption Failed: SHIELD_MASTER_KEY is invalid or the project key was encrypted with a different master key."
-                )
+                ) from exc
         else:
             pem = encrypted
 
@@ -140,10 +142,12 @@ class ShieldDBCore:
 
             try:
                 return self._fernet.decrypt(encrypted.encode()).decode()
-            except InvalidToken:
-                raise ValueError(
+            except InvalidToken as exc:
+                from contextunity.core.exceptions import ShieldDecryptionError
+
+                raise ShieldDecryptionError(
                     "ShieldDB Decryption Failed: SHIELD_MASTER_KEY is invalid or secret was encrypted with a different master key."
-                )
+                ) from exc
         return encrypted
 
     def _encrypt_string(self, text: str) -> str:
@@ -177,8 +181,12 @@ class ShieldDBCore:
             try:
                 if encrypted.startswith("gAAAAA"):
                     return self._fernet.decrypt(encrypted.encode()).decode()
-            except InvalidToken:
-                raise ValueError("ShieldDB Decryption Failed: SHIELD_MASTER_KEY is invalid for this policy string.")
+            except InvalidToken as exc:
+                from contextunity.core.exceptions import ShieldDecryptionError
+
+                raise ShieldDecryptionError(
+                    "ShieldDB Decryption Failed: SHIELD_MASTER_KEY is invalid for this policy string."
+                ) from exc
             except Exception:
                 pass
         return encrypted

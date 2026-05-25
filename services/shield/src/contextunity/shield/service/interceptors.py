@@ -7,10 +7,15 @@ for unified enforcement logic. Shield only owns the RPC_PERMISSION_MAP.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from contextunity.core.permissions import Permissions
 from contextunity.core.security import (
     ServicePermissionInterceptor,
 )
+
+if TYPE_CHECKING:
+    from contextunity.shield.config import ShieldConfig
 
 # ── RPC → Permission mapping ──────────────────────────────────
 
@@ -46,12 +51,13 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
         server = grpc.aio.server(interceptors=[interceptor])
     """
 
-    def __init__(self, *, shield_url: str = "") -> None:
+    def __init__(self, *, shield_url: str = "", config: "ShieldConfig | None" = None) -> None:
         """Initialize a new instance of ShieldPermissionInterceptor."""
         super().__init__(
             RPC_PERMISSION_MAP,
             service_name="Shield",
             shield_url=shield_url,
+            config=config,
         )
 
         # Keep a lazy db connection

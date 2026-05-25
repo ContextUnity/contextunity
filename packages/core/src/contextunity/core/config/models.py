@@ -98,10 +98,6 @@ class SharedSecurityConfig(BaseModel):
         default="",
         description="Project HMAC secret for open-source token signing",
     )
-    shield_master_key: str = Field(
-        default="",
-        description="Shield master key for admin CLI operations (encrypt/decrypt shield.db, mint admin tokens)",
-    )
 
 
 class SharedConfig(BaseModel):

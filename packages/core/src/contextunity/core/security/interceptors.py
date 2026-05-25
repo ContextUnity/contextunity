@@ -10,11 +10,15 @@ revocation are delegated to ``backend_resolver``.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
 
 import grpc
 from contextunity.core.logging import get_contextunit_logger
 
 from ..tokens import ContextToken
+
+if TYPE_CHECKING:
+    from ..config import SharedConfig
 
 logger = get_contextunit_logger(__name__)
 
@@ -105,6 +109,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         *,
         service_name: str = "Service",
         shield_url: str | None = None,
+        config: "SharedConfig | None" = None,
     ) -> None:
         """Initialize the unified service permission interceptor.
 
@@ -116,6 +121,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         self._rpc_map = rpc_permission_map
         self._service_name = service_name
         self._shield_url = shield_url
+        self._config = config
         logger.info("%s interceptor initialized (enforce mode, shield_url=%s)", self._service_name, self._shield_url)
 
     async def _is_token_revoked(self, token: ContextToken) -> bool:
@@ -129,7 +135,11 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         """
         from .backend_resolver import is_token_revoked
 
-        return await is_token_revoked(token, service_name=self._service_name)
+        return await is_token_revoked(
+            token,
+            service_name=self._service_name,
+            config=self._config,
+        )
 
     async def _build_verifier_backend(self, token_str: str):
         """Delegate to ``backend_resolver.build_verifier_backend``.
@@ -143,6 +153,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             token_str,
             shield_url=self._shield_url,
             service_name=self._service_name,
+            config=self._config,
         )
 
     async def intercept_service(
@@ -318,6 +329,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
                 kid,
                 self._shield_url,
                 provenance=f"{self._service_name.lower()}:key_refresh_retry",
+                config=self._config,
             )
             update_project_public_key(_proj_id, pub_b64, ret_kid)
 

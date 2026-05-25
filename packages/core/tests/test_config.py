@@ -288,4 +288,48 @@ class TestProjectBootstrapConfig:
         assert "LF_PUB" not in secrets
 
 
+class TestServiceConfigRegistry:
+    """Tests for ServiceConfigRegistry lifecycle and core config propagation."""
+
+    def test_propagation_and_lifecycle(self) -> None:
+        """Test that ServiceConfigRegistry get, set, and reset propagate config to get_core_config."""
+        from contextunity.core.config import ServiceConfig, ServiceConfigRegistry
+        from pydantic import Field
+
+        class MockServiceConfig(ServiceConfig):
+            service_name: str = "mock-service"
+            custom_val: str = Field(default="hello")
+
+        registry = ServiceConfigRegistry(lambda: MockServiceConfig(redis={"url": "redis://localhost:1234/1"}))
+
+        reset_core_config()
+        registry.reset()
+
+        try:
+            # 1. Before loading, get_core_config should be default core config
+            core_cfg = get_core_config()
+            # It might load from environment, but should not have our mock registry's custom Redis URL
+            assert core_cfg.redis.url != "redis://localhost:1234/1"
+
+            # 2. Accessing registry via .get() should propagate
+            svc_cfg = registry.get()
+            assert svc_cfg.custom_val == "hello"
+
+            core_cfg_after = get_core_config()
+            assert core_cfg_after is svc_cfg
+            assert core_cfg_after.redis.url == "redis://localhost:1234/1"
+
+            # 3. Setting a new instance should propagate
+            new_cfg = MockServiceConfig(redis={"url": "redis://localhost:5678/2"})
+            registry.set(new_cfg)
+            assert get_core_config() is new_cfg
+
+            # 4. Resetting the registry should reset the core config
+            registry.reset()
+            assert get_core_config() is not new_cfg
+        finally:
+            reset_core_config()
+            registry.reset()
+
+
 pytestmark = pytest.mark.unit

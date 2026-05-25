@@ -1106,6 +1106,7 @@ dependencies = [
     { name = "langchain-core" },
     { name = "langgraph" },
     { name = "language-tool-python" },
+    { name = "networkx" },
     { name = "openai" },
     { name = "protobuf" },
     { name = "psycopg", extra = ["binary"] },
@@ -1264,6 +1265,7 @@ requires-dist = [
     { name = "langfuse", marker = "extra == 'observability'", specifier = ">=2.0.0" },
     { name = "langgraph", specifier = ">=0.2.0" },
     { name = "language-tool-python", specifier = ">=3.2.2" },
+    { name = "networkx", specifier = ">=3.0" },
     { name = "openai", specifier = ">=1.40.0" },
     { name = "opentelemetry-api", marker = "extra == 'observability'", specifier = ">=1.20.0" },
     { name = "opentelemetry-instrumentation-threading", marker = "extra == 'observability'", specifier = ">=0.48b0" },
@@ -1402,6 +1404,7 @@ dependencies = [
     { name = "django-tables2" },
     { name = "fastmcp" },
     { name = "grpcio" },
+    { name = "gunicorn" },
     { name = "protobuf" },
     { name = "psycopg2-binary" },
     { name = "redis" },
@@ -1426,6 +1429,7 @@ requires-dist = [
     { name = "django-tables2", specifier = ">=2.7" },
     { name = "fastmcp", specifier = ">=2.14.5" },
     { name = "grpcio", specifier = ">=1.60" },
+    { name = "gunicorn", specifier = ">=23.0" },
     { name = "protobuf", specifier = ">=4.25" },
     { name = "psycopg2-binary", specifier = ">=2.9" },
     { name = "redis", specifier = ">=5.0" },
@@ -2738,6 +2742,18 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/e3/d3/2ad54764c2a9547080dd8518f4a4dc7899c7e6e747a1b1de542ce6a12066/grpcio_tools-1.80.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:865a2b8e6334c838976ab02a322cbd55c863d2eaf3c1e1a0255883c63996772a", size = 3328786, upload-time = "2026-03-30T08:51:37.265Z" },
     { url = "https://files.pythonhosted.org/packages/eb/63/23ab7db01f9630ab4f3742a2fc9fbff38b0cfc30c976114f913950664a75/grpcio_tools-1.80.0-cp313-cp313-win32.whl", hash = "sha256:f760ac1722f33e774814c37b6aa0444143f612e85088ead7447a0e9cd306a1f1", size = 997087, upload-time = "2026-03-30T08:51:39.137Z" },
     { url = "https://files.pythonhosted.org/packages/9b/af/b1c1c4423fb49cb7c8e9d2c02196b038c44160b7028b425466743c6c81fa/grpcio_tools-1.80.0-cp313-cp313-win_amd64.whl", hash = "sha256:7843b9ac6ff8ca508424d0dd968bd9a1a4559967e4a290f26be5bd6f04af2234", size = 1162167, upload-time = "2026-03-30T08:51:41.498Z" },
+]
+
+[[package]]
+name = "gunicorn"
+version = "26.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "packaging" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/6d/b7/a4a3f632f823e432ce6bc65f62961b7980c898c77f075a2f7118cb3846fe/gunicorn-26.0.0.tar.gz", hash = "sha256:ca9346f85e3a4aeeb64d491045c16b9a35647abd37ea15efe53080eb8b090baf", size = 727286, upload-time = "2026-05-05T06:38:25.529Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e6/40/9c2384fc2be4ad25dd4a49decd5ad9ea5a3639814c11bd40ab77cb9f0a14/gunicorn-26.0.0-py3-none-any.whl", hash = "sha256:40233d26a5f0d1872916188c276e21641155111c2853f0c2cd55260aec0d24fc", size = 212009, upload-time = "2026-05-05T06:38:23.007Z" },
 ]
 
 [[package]]

@@ -4,16 +4,10 @@ Using gpt-4o model with API key from environment.
 Aider v0.86.2
 Main model: gpt-4o with diff edit format
 Weak model: gpt-4o-mini
-Git repo: .git with 1,897 files
+Git repo: .git with 1,906 files
 Warning: For large repos, consider using --subtree-only and .aiderignore
 See: https://aider.chat/docs/faq.html#can-i-use-aider-in-a-large-mono-repo
 Repo-map: using 4096 tokens, auto refresh
-Repo-map can't include 
-/home/oleksii/ContextUnity/contextunity/extensions/commerce/test_matcher.py
-Has it been deleted from the file system but not from git?
-Repo-map can't include 
-/home/oleksii/ContextUnity/contextunity/extensions/commerce/test_settings.py
-Has it been deleted from the file system but not from git?
 Here are summaries of some files present in my git repository.
 Do not propose changes to these files, treat them as *read-only*.
 If you need to edit any of these files, ask me to *add them to the chat* first.
@@ -36,137 +30,9 @@ extensions/commerce/src/contextunity/commerce/core/images.py:
 │        max_size_mb: int = MAX_DOWNLOAD_MB,
 ⋮
 
-extensions/commerce/src/contextunity/commerce/core/migrations/0001_core_language
-_settings_full.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/core/migrations/0002_alter_languag
-esettings_options_an
-⋮
-│class Migration(migrations.Migration):
-│
-⋮
-
 extensions/commerce/src/contextunity/commerce/core/security/paths.py:
 ⋮
 │def validate_storage_key(path: str) -> str:
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0002_add_pric
-e_sale.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0003_rename_p
-rices_uah.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0004_add_deal
-er_config.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0005_add_coun
-try_model.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0007_add_taxo
-nomy_model.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0009_add_impo
-rt_raw.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0010_importpa
-yload_alter_importra
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0012_matching
-_and_wiki_brand.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0013_alter_de
-alerproduct_product_
-⋮
-│class Migration(migrations.Migration):
-│
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0014_horoshop
-syncconfig_horoshops
-⋮
-│class Migration(migrations.Migration):
-│
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0015_alter_de
-alerproduct_matching
-⋮
-│class Migration(migrations.Migration):
-│
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0016_add_deal
-er_credentials.py:
-⋮
-│class Migration(migrations.Migration):
-│
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0017_add_wron
-g_match_status.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0020_rename_p
-rice_column_to_mappi
-⋮
-│class Migration(migrations.Migration):
-│
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0021_rename_p
-rice_uah_columns.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0022_alter_de
-aler_credential_type
-⋮
-│class Migration(migrations.Migration):
-│
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0024_import_r
-aw_log.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/harvester/migrations/0027_drop_dea
-ler_price_mapping.py
-⋮
-│class Migration(migrations.Migration):
-│
 ⋮
 
 extensions/commerce/src/contextunity/commerce/pim/static/pim/js/vendor/ag-grid-c
@@ -245,78 +111,6 @@ correctly.
 │
 │`))}gv.exports=Dr;function Dr(...r){let 
 e;if(r.length===1&&V5(r[0])?(e=r[0],r=void 0):r.length===0|
-⋮
-
-extensions/commerce/src/contextunity/commerce/wiki/migrations/0001_initial_with_
-i18n.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/wiki/migrations/0002_jsonfield_tra
-nslations.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/wiki/migrations/0003_country_field
-.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/wiki/migrations/0004_wiki_cleanup.
-py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/wiki/migrations/0005_restore_richt
-ext.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/wiki/migrations/0008_brand_page_al
-l_fields.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/wiki/migrations/0009_technology_pa
-ges_content.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/wiki/migrations/0010_alter_brand_d
-escription_alter_bra
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/wiki/migrations/0011_alter_brandca
-talogpage_brand_and_
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/wiki/migrations/0012_hybrid_snippe
-t_page.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/wiki/migrations/0013_rename_tech_c
-ategory_to_type.py:
-⋮
-│class Migration(migrations.Migration):
-⋮
-
-extensions/commerce/src/contextunity/commerce/wiki/migrations/0014_i18n_external
-_ids.py:
-⋮
-│class Migration(migrations.Migration):
 ⋮
 
 extensions/commerce/src/contextunity/commerce/wiki/migrations/0015_alter_technol
@@ -453,6 +247,20 @@ extensions/rag/ui/composables/useToast.ts:
 │      return addToast({ type: "warning", title, description, duration });
 ⋮
 
+extensions/rag/ui/types/api.ts:
+⋮
+│export interface Citation {
+│  readonly type: "video" | "book" | "qa" | "web" | "selection" | "unknown";
+│  readonly title: string;
+│  readonly videoId?: string;
+│  readonly videoUrl?: string;
+│  readonly timestamp?: string;
+│  readonly timestampSeconds?: number;
+│  readonly chapter?: string;
+│  readonly chapterNumber?: number;
+│  readonly pageStart?: number;
+⋮
+
 extensions/rag/ui/types/errors.ts:
 ⋮
 │export class ApiError extends Error {
@@ -515,6 +323,8 @@ services).
 │        project_id: Project extracted from the token's kid (e.g. ``"nszu"``).
 │        caller_kind: Classification of the caller.
 ⋮
+│    def can_access_tenant(self, tenant_id: str) -> bool:
+⋮
 │    def has_permission(self, permission: str) -> bool:
 ⋮
 
@@ -552,6 +362,8 @@ packages/core/src/contextunity/core/discovery/client.py:
 │    Wraps ``redis.Redis`` and exposes only the methods used by discovery,
 │    with accurate return types.  The two ``# type: ignore`` comments below
 │    are the **only** place in the codebase that suppresses Redis stub errors.
+⋮
+│    def get(self, key: str) -> str | None:
 ⋮
 │    def keys(self, pattern: str) -> list[str]:
 ⋮
@@ -629,10 +441,10 @@ packages/core/src/contextunity/core/sdk/contextunit.py:
 │        )
 │        response_pb = await stub.Search(unit.to_protobuf(contextunit_pb2))
 ⋮
-│    def to_protobuf(self, pb_module):
+│    def to_protobuf(self, pb_module: Any) -> Any:
 ⋮
 │    @classmethod
-│    def from_protobuf(cls, unit_pb) -> "ContextUnit":
+│    def from_protobuf(cls, unit_pb: Any) -> "ContextUnit":
 ⋮
 
 packages/core/src/contextunity/core/sdk/models.py:
@@ -664,6 +476,8 @@ tenants).
 │    def is_expired(self, *, now: float | None = None) -> bool:
 ⋮
 │    def has_permission(self, permission: str) -> bool:
+⋮
+│    def can_access_tenant(self, tenant_id: str) -> bool:
 ⋮
 │def mint_service_token(
 │    token_id: str,
@@ -748,17 +562,6 @@ services/brain/src/contextunity/brain/ingestion/rag/settings.py:
 │class PluginDir(BaseModel):
 ⋮
 
-services/brain/src/contextunity/brain/service/embedders.py:
-⋮
-│class EmbeddingCache:
-│    """Two-tier embedding cache: Redis (primary) → in-memory (fallback).
-│
-│    Redis stores embeddings as JSON strings with TTL.
-│    In-memory dict acts as fallback when Redis is down or unconfigured.
-⋮
-│    async def get(self, model: str, text: str) -> Optional[list[float]]:
-⋮
-
 services/brain/src/contextunity/brain/storage/postgres/models.py:
 ⋮
 │class KnowledgeStoreInterface(ABC):
@@ -811,39 +614,37 @@ services/router/src/contextunity/router/cortex/compiler/state_routing.py:
 services/router/src/contextunity/router/cortex/privacy/masking/contracts.py:
 ⋮
 │class _IlocIndexerLike(Protocol):
-│    def __getitem__(self, key: int) -> Any: ...
+│    """Protocol mimicking the pandas iloc integer-location based indexer."""
 │
+│    def __getitem__(self, key: int) -> Any:
 ⋮
 │class PandasSeriesLike(Protocol):
-│    """Minimal pandas Series surface used by masking/scanning."""
+│    """Minimal pandas Series interface used by masking and scanning 
+utilities."""
 │
 ⋮
 │    @property
-│    def iloc(self) -> _IlocIndexerLike: ...
-│
-│    def items(self) -> Iterable[tuple[Any, Any]]: ...
-│
+│    def iloc(self) -> _IlocIndexerLike:
 ⋮
-│    def __iter__(self) -> Iterator[Any]: ...
-│
+│    def items(self) -> Iterable[tuple[Any, Any]]:
+⋮
+│    def __iter__(self) -> Iterator[Any]:
 ⋮
 │class _AtIndexerLike(Protocol):
-│    """Minimal pandas .at indexer surface used by masking."""
+│    """Minimal pandas .at label-based indexer interface used by masking."""
 │
-│    def __setitem__(self, key: tuple[Any, str], value: Any) -> None: ...
-│
+│    def __setitem__(self, key: tuple[Any, str], value: Any) -> None:
 ⋮
 │class PandasFrameLike(Protocol):
-│    """Minimal pandas DataFrame surface used by masking/scanning."""
+│    """Minimal pandas DataFrame interface used by masking and scanning 
+utilities."""
 │
 ⋮
-│    def __getitem__(self, key: str) -> PandasSeriesLike: ...
-│
-│    def __setitem__(self, key: str, value: Any) -> None: ...
-│
+│    def __getitem__(self, key: str) -> PandasSeriesLike:
 ⋮
-│    def __len__(self) -> int: ...
-│
+│    def __setitem__(self, key: str, value: Any) -> None:
+⋮
+│    def __len__(self) -> int:
 ⋮
 │class PresidioResultLike(Protocol):
 ⋮
@@ -853,10 +654,16 @@ services/router/src/contextunity/router/cortex/privacy/masking/contracts.py:
 services/router/src/contextunity/router/cortex/services/cache.py:
 ⋮
 │class CacheEntry:
-│    """Cache entry with TTL."""
+│    """A single cache entry wrapping a value with an optional time-to-live."""
 │
 ⋮
 │    def is_expired(self) -> bool:
+⋮
+│class InMemoryCache:
+│    """In-memory cache with optional Redis backing."""
+│
+⋮
+│    async def get(self, key: str) -> Any | None:
 ⋮
 
 services/router/src/contextunity/router/cortex/utils/json.py:
@@ -932,25 +739,32 @@ services/router/src/contextunity/router/modules/retrieval/rag/models.py:
 ⋮
 │class BaseEntity(BaseModel):
 ⋮
-│class Citation(BaseEntity):
-⋮
 
 services/router/src/contextunity/router/service/security.py:
 ⋮
 │def sanitize_for_struct(obj: object) -> object:
-│    """Recursively convert values to protobuf Struct-safe types.
+│    """Recursively coerce values into protobuf ``Struct``-safe types.
 │
-│    Struct only supports: None, bool, int, float, str, list, dict.
-│    Everything else is converted to str.
+│    Handles nested dicts, lists, Pydantic models (``model_dump``),
+│    and legacy ``dict()`` objects. Unsupported types are stringified.
+│
+│    Args:
+│        obj: Arbitrary nested structure.
+│
+│    Returns:
+│        Same structure with all values safe for ``google.protobuf.Struct``.
 ⋮
 │    @runtime_checkable
 │    class ModelDumpable(Protocol):
-│        def model_dump(self) -> Dict[str, object]: ...
+│        """Structural type for Pydantic v2+ models with ``model_dump``."""
 │
+│        def model_dump(self) -> Dict[str, object]:
+⋮
 │    @runtime_checkable
 │    class Dictable(Protocol):
-│        def dict(self) -> Dict[str, object]: ...
+│        """Structural type for objects with a legacy ``dict()`` method."""
 │
+│        def dict(self) -> Dict[str, object]:
 ⋮
 
 services/router/tests/conftest.py:

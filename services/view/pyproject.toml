@@ -21,6 +21,7 @@ dependencies = [
     "redis>=5.0",
     "contextunity-core",
     "fastmcp>=2.14.5",
+    "gunicorn>=23.0",
 ]
 
 [dependency-groups]

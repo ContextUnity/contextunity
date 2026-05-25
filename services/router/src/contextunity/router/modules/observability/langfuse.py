@@ -72,11 +72,30 @@ class LangfuseRequestCtx:
             """Safely coerce to string or return empty."""
             return value if isinstance(value, str) else ""
 
-        enabled_raw = metadata.get("langfuse_enabled", True)
+        # Extract project config from metadata to check policy
+        project_config = metadata.get("project_config", {})
+        if not isinstance(project_config, dict):
+            project_config = {}
+
+        # Respect manifest policy if present (tracing_enabled baseline)
+        policy_tracing = None
+        policy = project_config.get("policy", {})
+        if isinstance(policy, dict):
+            langfuse_policy = policy.get("langfuse", {})
+            if isinstance(langfuse_policy, dict):
+                policy_tracing = langfuse_policy.get("tracing_enabled")
+
+        # Request-level metadata overrides project manifest policy
+        # If neither is set, fallback to default (True)
+        enabled_raw = metadata.get("langfuse_enabled")
+        if enabled_raw is None:
+            enabled_raw = policy_tracing if policy_tracing is not None else True
+
         if isinstance(enabled_raw, str):
             enabled = enabled_raw.lower() not in ("0", "false", "no", "off")
         else:
             enabled = bool(enabled_raw)
+
         return cls(
             enabled=enabled,
             secret_key=_as_str(metadata.get("langfuse_secret_key")),

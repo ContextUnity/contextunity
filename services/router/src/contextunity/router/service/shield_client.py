@@ -47,8 +47,10 @@ def _shield_stub(shield_url: str | None = None):
     from contextunity.core import shield_pb2_grpc
     from contextunity.core.grpc_utils import create_channel_sync
 
+    from contextunity.router.core import get_core_config as get_router_config
+
     url = shield_url or _get_shield_url()
-    channel = create_channel_sync(url)
+    channel = create_channel_sync(url, config=get_router_config())
     stub = shield_pb2_grpc.ShieldServiceStub(channel)
     return stub, channel
 

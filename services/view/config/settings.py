@@ -20,15 +20,8 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 env = environ.Env(
-    DEBUG=(bool, True),
-    SECRET_KEY=(str, "dev-insecure-key-change-in-production"),
-    ALLOWED_HOSTS=(list, ["*"]),
     DATABASE_URL=(str, f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
-    CU_BRAIN_GRPC_URL=(str, "localhost:50051"),
-    CU_ROUTER_GRPC_URL=(str, "localhost:50050"),
-    CU_WORKER_GRPC_URL=(str, "localhost:50052"),
     REDIS_URL=(str, ""),
-    ADMIN_PORT=(int, 50056),
 )
 # .env is optional — defaults above work for local development.
 # In local mode the CLI supervisor controls the environment — skip
@@ -36,18 +29,19 @@ env = environ.Env(
 if not os.environ.get("CU_LOCAL_MODE"):
     environ.Env.read_env(BASE_DIR / ".env", overwrite=True)
 
-# ── Systemd-creds: inject secrets if available (production hardening) ──
-from contextunity.core.config import _read_credential  # noqa: E402
+from contextunity.view.config import get_config  # noqa: E402
 
-_cred_secret = _read_credential("django_secret_key")
-if _cred_secret:
-    os.environ["SECRET_KEY"] = _cred_secret
+cfg = get_config()
 
 # ── Core ──────────────────────────────────────────────────────────
 
-SECRET_KEY = env("SECRET_KEY")
-DEBUG = env("DEBUG")
-ALLOWED_HOSTS = env("ALLOWED_HOSTS")
+SECRET_KEY = cfg.django_secret_key
+DEBUG = cfg.debug
+
+if isinstance(cfg.django_allowed_hosts, list):
+    ALLOWED_HOSTS = cfg.django_allowed_hosts
+else:
+    ALLOWED_HOSTS = [h.strip() for h in cfg.django_allowed_hosts.split(",") if h.strip()]
 
 # ── Reverse proxy (Cloudflare Tunnel) ────────────────────────────
 
@@ -140,7 +134,7 @@ if _local_mode:
         },
     }
 else:
-    _db_url = env("BRAIN_DATABASE_URL", default="") or env("DATABASE_URL")
+    _db_url = cfg.postgres_dsn or env("DATABASE_URL")
     _db_config = env.db_url_config(_db_url)
     _brain_options = {
         **_db_config.get("OPTIONS", {}),
@@ -266,13 +260,14 @@ JAZZMIN_UI_TWEAKS = {
 
 # ── ContextUnity Service URLs (single source; do not use os.getenv elsewhere) ──
 
-CU_BRAIN_GRPC_URL = env("CU_BRAIN_GRPC_URL", default="localhost:50051")
-CU_ROUTER_GRPC_URL = env("CU_ROUTER_GRPC_URL", default="localhost:50050")
-CU_WORKER_GRPC_URL = env("CU_WORKER_GRPC_URL", default="localhost:50052")
+CU_BRAIN_GRPC_URL = cfg.brain_url
+CU_ROUTER_GRPC_URL = cfg.router_url
+CU_WORKER_GRPC_URL = cfg.worker_url
 
-_core_config = get_core_config()
-REDIS_URL = _core_config.redis.url  # Empty when redis.enabled=False (enforced by model)
-ADMIN_PORT = env("ADMIN_PORT")
+REDIS_URL = env(
+    "REDIS_URL", default=cfg.redis.url
+)  # Empty when redis.enabled=False (enforced by model)
+ADMIN_PORT = cfg.port
 
 # ── Service Discovery Settings ────────────────────────────────────
 

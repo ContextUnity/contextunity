@@ -73,6 +73,7 @@ from .grpc_errors import (
     get_grpc_status_code,
     grpc_error_handler,
     grpc_stream_error_handler,
+    grpc_sync_error_handler,
 )
 from .grpc_utils import (
     bind_server_port,
@@ -203,6 +204,7 @@ __all__ = [
     "get_grpc_status_code",
     "grpc_error_handler",
     "grpc_stream_error_handler",
+    "grpc_sync_error_handler",
     # Tokens
     "ContextToken",
     "TokenBuilder",

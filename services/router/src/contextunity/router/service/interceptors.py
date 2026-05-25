@@ -12,8 +12,13 @@ Convention:
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from contextunity.core.permissions import Permissions
 from contextunity.core.security import ServicePermissionInterceptor
+
+if TYPE_CHECKING:
+    from contextunity.router.core.config.main import RouterConfig
 
 # ── RPC → Permission mapping ──────────────────────────────────
 
@@ -47,12 +52,13 @@ class RouterPermissionInterceptor(ServicePermissionInterceptor):
         server = grpc.aio.server(interceptors=[interceptor])
     """
 
-    def __init__(self, *, shield_url: str = "") -> None:
+    def __init__(self, *, shield_url: str = "", config: "RouterConfig | None" = None) -> None:
         """Pre-fill the Router RPC permission map and service name."""
         super().__init__(
             RPC_PERMISSION_MAP,
             service_name="Router",
             shield_url=shield_url,
+            config=config,
         )
 
 

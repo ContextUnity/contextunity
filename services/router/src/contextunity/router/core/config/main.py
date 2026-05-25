@@ -1,7 +1,7 @@
 """Main configuration class that combines all config modules."""
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.config import ServiceConfig, get_env, set_env_default
+from contextunity.core.config import ServiceConfig, set_env_default
 from pydantic import Field
 
 from .models import LLMConfig, ModelsConfig, PrivacyConfig, RouterSection
@@ -161,18 +161,9 @@ def load_config(config_path: str | None = None) -> RouterConfig:
         "LANGFUSE_SERVICE_NAME": "langfuse.service_name",
     }
 
-    extra_env = {}
-    if fallback_val := get_env("CU_ROUTER_FALLBACK_LLMS"):
-        extra_env["models.fallback_llms"] = [
-            m.strip() for m in fallback_val.split(",") if m.strip()
-        ]
-    if v := get_env("ROUTER_TENANTS"):
-        extra_env["router.tenants"] = [t.strip() for t in v.split(",") if t.strip()]
-
     config = load_service_config(
         RouterConfig,
         "router",
-        extra_env=extra_env,
         env_mappings=env_mappings,
         config_path=config_path,
     )

@@ -5,6 +5,11 @@ public key to validate a ``SessionTokenBackend``-signed token.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..config import SharedConfig
+
 
 def fetch_project_public_key_sync(
     project_id: str,
@@ -12,6 +17,7 @@ def fetch_project_public_key_sync(
     shield_url: str,
     *,
     provenance: str,
+    config: "SharedConfig | None" = None,
 ) -> tuple[str, str]:
     """Synchronously fetch a project's public key from Shield.
 
@@ -32,7 +38,7 @@ def fetch_project_public_key_sync(
     from ..grpc_utils import create_channel_sync
     from ..sdk.contextunit import ContextUnit as PydanticUnit
 
-    channel = create_channel_sync(shield_url)
+    channel = create_channel_sync(shield_url, config=config)
     try:
         stub = shield_pb2_grpc.ShieldServiceStub(channel)
         req = PydanticUnit(
@@ -56,6 +62,7 @@ async def fetch_project_public_key_async(
     shield_url: str,
     *,
     provenance: str,
+    config: "SharedConfig | None" = None,
 ) -> tuple[str, str]:
     """Asynchronously fetch a project's public key from Shield.
 
@@ -76,7 +83,7 @@ async def fetch_project_public_key_async(
     from ..grpc_utils import create_channel
     from ..sdk.contextunit import ContextUnit as PydanticUnit
 
-    channel = create_channel(shield_url)
+    channel = create_channel(shield_url, config=config)
     try:
         stub = shield_pb2_grpc.ShieldServiceStub(channel)
         req = PydanticUnit(

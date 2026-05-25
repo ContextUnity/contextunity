@@ -37,6 +37,7 @@
       - "--exclude=.env"
       - "--exclude=tests"
       - "--exclude=uv.lock"
+      - "--exclude=data"
   register: svc_sync_result
   tags: [sync]
 
