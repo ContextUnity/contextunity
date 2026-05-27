@@ -14,6 +14,7 @@ from contextunity.core.tokens import ContextToken, TokenBuilder
 from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.core.config import RouterConfig, get_core_config
+from contextunity.router.core.exceptions import ContextrouterError
 from contextunity.router.core.interfaces import BaseConnector, BaseProvider, BaseTransformer
 from contextunity.router.core.registry import ComponentFactory, Registry
 
@@ -117,7 +118,7 @@ class FlowManager:
                 results.append(cur.payload.get("content") if cur.payload else None)
             else:
                 if provider is None:
-                    raise ValueError("Provider must be initialized for sink operations")
+                    raise ContextrouterError("Provider must be initialized for sink operations")
                 # Enforce external sink boundary through gRPC interceptors.
                 results.append(await provider.sink(cur))
             processed += 1

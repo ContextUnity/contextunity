@@ -7,6 +7,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from contextunity.router.core.exceptions import RouterStreamError
+
 from .events import (
     ToolCallArgs,
     ToolCallEnd,
@@ -56,7 +58,7 @@ class AguiMapper:
         key = self._tool_key(tool_name=tool_name, tool_key=tool_key)
         tool_call_id = self._tool_call_ids.get(key)
         if not tool_call_id:
-            raise ValueError(f"No tool_call_id for {tool_name}")
+            raise RouterStreamError(f"No tool_call_id for {tool_name}")
         return ToolCallArgs(toolCallId=tool_call_id, args=args, timestamp=time.time())
 
     def map_tool_end(self, tool_name: str, *, tool_key: str | None = None) -> ToolCallEnd:
@@ -64,7 +66,7 @@ class AguiMapper:
         key = self._tool_key(tool_name=tool_name, tool_key=tool_key)
         tool_call_id = self._tool_call_ids.get(key)
         if not tool_call_id:
-            raise ValueError(f"No tool_call_id for {tool_name}")
+            raise RouterStreamError(f"No tool_call_id for {tool_name}")
         return ToolCallEnd(toolCallId=tool_call_id, timestamp=time.time())
 
     def map_tool_result(
@@ -78,7 +80,7 @@ class AguiMapper:
         key = self._tool_key(tool_name=tool_name, tool_key=tool_key)
         tool_call_id = self._tool_call_ids.get(key)
         if not tool_call_id:
-            raise ValueError(f"No tool_call_id for {tool_name}")
+            raise RouterStreamError(f"No tool_call_id for {tool_name}")
         return ToolCallResult(toolCallId=tool_call_id, result=result, timestamp=time.time())
 
     def clear_tool_call(self, tool_name: str, *, tool_key: str | None = None) -> None:

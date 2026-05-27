@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import List
 
+from contextunity.brain.core.exceptions import BrainValidationError
+
 from ..models import GraphEdge, GraphNode
 from .base import PostgresStoreBase
 from .helpers import Json, execute, vec
@@ -22,7 +24,7 @@ class GraphMixin(PostgresStoreBase):
     ) -> None:
         """Upsert knowledge graph nodes and edges."""
         if not tenant_id:
-            raise ValueError("tenant_id is required")
+            raise BrainValidationError("tenant_id is required")
 
         async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
             async with conn.transaction():

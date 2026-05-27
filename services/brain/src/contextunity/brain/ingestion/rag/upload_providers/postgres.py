@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 from psycopg_pool import AsyncConnectionPool
 
 from contextunity.brain.core import get_core_config
@@ -80,7 +81,7 @@ class PostgresUploadProvider(UploadProvider):
         cfg = get_core_config()
         dsn = self._config.get("dsn") or cfg.postgres.dsn
         if not dsn:
-            raise ValueError("Postgres DSN is required")
+            raise ConfigurationError("Postgres DSN is required")
 
         await self._get_pool(dsn=dsn)
         str(self._config.get("tenant_id") or "public")

@@ -13,6 +13,7 @@ import json
 from typing import Any, NotRequired, TypedDict
 
 from contextunity.core import ContextUnit, get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 from pydantic import BaseModel, ConfigDict
 
 from contextunity.router.core import RouterConfig
@@ -280,7 +281,7 @@ class NERTransformer(Transformer):
 
         cfg = self._core_cfg
         if not cfg:
-            raise RuntimeError("Failed to obtain core config.")
+            raise ConfigurationError("Failed to obtain core config.")
 
         # Truncate very long text
         if len(text) > 8000:

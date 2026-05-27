@@ -14,6 +14,7 @@ from contextunity.core import (
     contextunit_pb2,
     get_contextunit_logger,
 )
+from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.router.core.config import get_core_config
 from contextunity.router.core.interfaces import BaseProvider, IRead
@@ -33,7 +34,7 @@ class BrainProvider(BaseProvider, IRead):
         self.endpoint = config.brain_url
 
         if self.endpoint and self.endpoint.startswith("postgres"):
-            raise ValueError(
+            raise ConfigurationError(
                 f"Invalid Brain gRPC endpoint: expected a host:port for gRPC, but got a database URL "
                 f"('{self.endpoint}'). Check CU_BRAIN_GRPC_URL in your environment "
                 "or setup discovery via Redis."

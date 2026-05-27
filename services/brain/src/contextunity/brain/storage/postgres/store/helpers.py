@@ -7,6 +7,8 @@ from typing import Any, List
 from psycopg.rows import dict_row
 from psycopg.types.json import Json
 
+from contextunity.brain.core.exceptions import BrainValidationError
+
 
 def vec(v: List[float]) -> str:
     """Format vector for pgvector: [0.1,0.2,0.3]"""
@@ -40,11 +42,11 @@ async def set_tenant_context(conn, tenant_id: str | None, user_id: str | None = 
             If None, sets to '*' (bypasses user-level RLS).
 
     Raises:
-        ValueError: If tenant_id is empty (fail-closed — prevents
+        BrainValidationError: If tenant_id is empty (fail-closed — prevents
             accidentally querying without tenant context).
     """
     if not tenant_id:
-        raise ValueError(
+        raise BrainValidationError(
             "tenant_id is required for RLS context. Pass a valid tenant_id or '*' for admin access."
         )
     # SET LOCAL is transaction-scoped — reverts after COMMIT/ROLLBACK.

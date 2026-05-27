@@ -50,8 +50,6 @@ def generate(
     stream: Annotated[bool, typer.Option(help="Enable streaming output")] = True,
 ) -> None:
     """Quick smoke test for an LLM model."""
-    from contextunity.core.sdk.identity import mint_client_token
-
     from contextunity.router.core.config import get_core_config
     from contextunity.router.core.context import (
         reset_current_access_token,
@@ -67,7 +65,14 @@ def generate(
 
     async def _run() -> None:
         cfg = get_core_config()
-        test_token = mint_client_token(user_id="cli-test")
+        from contextunity.core.tokens import ContextToken
+
+        test_token = ContextToken(
+            token_id="cli-test",
+            user_id="cli-test",
+            permissions=("router:execute",),
+            allowed_tenants=("cli",),
+        )
         try:
             llm = model_registry.create_llm(model, config=cfg)
         except Exception as e:
@@ -128,8 +133,6 @@ def test_multimodal(
 
             console.print(f"\n[bold cyan]## Testing {prov} ({model_key})[/bold cyan]")
 
-            from contextunity.core.sdk.identity import mint_client_token
-
             from contextunity.router.core.config import get_core_config
             from contextunity.router.core.context import (
                 reset_current_access_token,
@@ -144,7 +147,14 @@ def test_multimodal(
             )
 
             config = get_core_config()
-            test_token = mint_client_token(user_id="cli-test")
+            from contextunity.core.tokens import ContextToken
+
+            test_token = ContextToken(
+                token_id="cli-test",
+                user_id="cli-test",
+                permissions=("router:execute",),
+                allowed_tenants=("cli",),
+            )
             try:
                 llm = model_registry.create_llm(model_key, config=config)
             except Exception as e:

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 
 # Try to import and activate pymupdf_layout BEFORE importing pymupdf4llm
 # This suppresses the warning and improves PDF parsing quality
@@ -508,7 +509,7 @@ class BookPlugin(IngestionPlugin):
         try:
             pymupdf4llm = __import__("pymupdf4llm")
         except ImportError as e:
-            raise RuntimeError(
+            raise ConfigurationError(
                 "pymupdf4llm is required for book markdown extraction. "
                 "Install it or provide a working PyMuPDF pipeline."
             ) from e
@@ -695,7 +696,7 @@ class BookPlugin(IngestionPlugin):
             config = load_config()
         llm_topic_extraction_enabled = config.book.llm_topic_extraction_enabled
         if llm_topic_extraction_enabled and core_cfg is None:
-            raise ValueError(
+            raise ConfigurationError(
                 "BookPlugin.transform requires core_cfg when llm_topic_extraction_enabled=true"
             )
 
@@ -915,7 +916,7 @@ class BookPlugin(IngestionPlugin):
             )
 
         if core_cfg is None:
-            raise ValueError("BookPlugin._analyze_chunks_batch requires core_cfg")
+            raise ConfigurationError("BookPlugin._analyze_chunks_batch requires core_cfg")
 
         try:
             # Build batch prompt

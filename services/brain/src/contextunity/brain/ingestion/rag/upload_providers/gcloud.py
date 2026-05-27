@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.brain.core import get_core_config, get_env
 
@@ -36,7 +37,7 @@ def _resolve_data_store_id(symbolic: str | None = None) -> str:
         ds_id = get_env(env_key)
         if ds_id:
             return ds_id
-        raise ValueError(
+        raise ConfigurationError(
             f"Cannot resolve symbolic data store '{symbolic}': env var {env_key} not set"
         )
 
@@ -46,7 +47,9 @@ def _resolve_data_store_id(symbolic: str | None = None) -> str:
         if ds_id:
             return ds_id
 
-    raise ValueError("Cannot resolve data store ID: set RAG_DATASTORE_ID or provide in config")
+    raise ConfigurationError(
+        "Cannot resolve data store ID: set RAG_DATASTORE_ID or provide in config"
+    )
 
 
 class GCloudUploadProvider(UploadProvider):
@@ -169,7 +172,7 @@ class GCloudUploadProvider(UploadProvider):
 
         try:
             data_store_id = self._get_data_store_id()
-        except ValueError as e:
+        except ConfigurationError as e:
             return UploadResult(
                 success=False,
                 provider=self.name,
@@ -268,7 +271,7 @@ class GCloudUploadProvider(UploadProvider):
         """
         try:
             ds_id = self._get_data_store_id()
-        except ValueError:
+        except ConfigurationError:
             ds_id = "<unresolved>"
 
         return {

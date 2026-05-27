@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Type
 
+from contextunity.brain.core.exceptions import BrainRegistryError
+
 from .plugins import IngestionPlugin
 
 _PLUGINS: dict[str, Type[IngestionPlugin]] = {}
@@ -46,7 +48,7 @@ def get_plugin_class(source_type: str) -> Type[IngestionPlugin]:
         ValueError: If parameter values are invalid.
     """
     if source_type not in _PLUGINS:
-        raise ValueError(f"No plugin registered for: {source_type}")
+        raise BrainRegistryError(f"No plugin registered for: {source_type}")
     return _PLUGINS[source_type]
 
 

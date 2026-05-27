@@ -13,6 +13,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Any, Literal
 
+from contextunity.core.exceptions import ConfigurationError
 from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.core import get_core_config, get_env
@@ -168,18 +169,18 @@ def resolve_data_store_id(rag_db_name: str | None = None) -> str:
     # Prefer explicit arg, then environment (host app style), then core config.
     raw = (rag_db_name or _get_env_or_none("RAG_DB_NAME") or cfg_db_name or "").strip()
     if not raw:
-        raise ValueError("RAG datastore name (e.g. RAG_DB_NAME) is required")
+        raise ConfigurationError("RAG datastore name (e.g. RAG_DB_NAME) is required")
 
     name = raw.lower()
     if name == "blue":
         resolved = (_get_env_or_none("DATA_STORE_ID_BLUE") or cfg_blue).strip()
         if not resolved:
-            raise ValueError("RAG datastore is 'blue' but DATA_STORE_ID_BLUE is not set")
+            raise ConfigurationError("RAG datastore is 'blue' but DATA_STORE_ID_BLUE is not set")
         return resolved
     if name == "green":
         resolved = (_get_env_or_none("DATA_STORE_ID_GREEN") or cfg_green).strip()
         if not resolved:
-            raise ValueError("RAG datastore is 'green' but DATA_STORE_ID_GREEN is not set")
+            raise ConfigurationError("RAG datastore is 'green' but DATA_STORE_ID_GREEN is not set")
         return resolved
     return raw
 

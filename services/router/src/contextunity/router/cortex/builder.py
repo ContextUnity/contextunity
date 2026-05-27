@@ -30,11 +30,11 @@ from __future__ import annotations
 import importlib
 from typing import Any, Callable
 
-from contextunity.core import GraphBuilderError
 from langgraph.graph import StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from contextunity.router.core import get_core_config
+from contextunity.router.core.exceptions import RouterGraphBuilderError
 from contextunity.router.core.registry import graph_registry
 
 _compiled_graph: CompiledStateGraph | None = None
@@ -56,7 +56,7 @@ def build_graph(graph_name: str | None = None) -> StateGraph:
         StateGraph: The uncompiled LangGraph topology ready for nodes and compilation.
 
     Raises:
-        GraphBuilderError: If the resolved path is invalid, the target function is not
+        RouterGraphBuilderError: If the resolved path is invalid, the target function is not
             callable, or the built object does not conform to the `StateGraph` interface,
             or if an unknown template key is requested.
     """
@@ -68,7 +68,7 @@ def build_graph(graph_name: str | None = None) -> StateGraph:
     if not graph_name and cfg.router.override_path:
         raw = (cfg.router.override_path or "").strip()
         if not raw:
-            raise GraphBuilderError("Empty router.override_path")
+            raise RouterGraphBuilderError("Empty router.override_path")
         if ":" in raw:
             mod_name, attr = raw.split(":", 1)
         else:
@@ -79,15 +79,15 @@ def build_graph(graph_name: str | None = None) -> StateGraph:
             graph = obj.build_graph()
             if isinstance(graph, StateGraph):
                 return graph
-            raise GraphBuilderError(f"build_graph returned invalid type: {type(graph)}")
+            raise RouterGraphBuilderError(f"build_graph returned invalid type: {type(graph)}")
 
         if callable(obj):
             graph = obj()
             if isinstance(graph, StateGraph):
                 return graph
-            raise GraphBuilderError(f"Callable returned invalid type: {type(graph)}")
+            raise RouterGraphBuilderError(f"Callable returned invalid type: {type(graph)}")
 
-        raise GraphBuilderError(f"router.override_path object is not callable: {raw}")
+        raise RouterGraphBuilderError(f"router.override_path object is not callable: {raw}")
 
     # Determine graph key
     key = graph_name or (cfg.router.graph or "rag_retrieval").strip() or "rag_retrieval"
@@ -97,7 +97,9 @@ def build_graph(graph_name: str | None = None) -> StateGraph:
         graph = graph_registry.get(key)()
         if isinstance(graph, StateGraph):
             return graph
-        raise GraphBuilderError(f"Registered graph '{key}' returned invalid type: {type(graph)}")
+        raise RouterGraphBuilderError(
+            f"Registered graph '{key}' returned invalid type: {type(graph)}"
+        )
 
     # Built-in graphs
     from .dispatcher_agent import build_dispatcher_graph
@@ -115,7 +117,7 @@ def build_graph(graph_name: str | None = None) -> StateGraph:
 
     if key not in builtin_graphs:
         known = sorted(set(graph_registry.list_keys()) | set(builtin_graphs.keys()))
-        raise GraphBuilderError(f"Unknown graph='{key}'. Known: {known}")
+        raise RouterGraphBuilderError(f"Unknown graph='{key}'. Known: {known}")
 
     return builtin_graphs[key]()
 
@@ -138,7 +140,7 @@ def compile_graph(graph_name: str | None = None) -> CompiledStateGraph:
         CompiledStateGraph: A compiled LangGraph workspace ready to execute.
 
     Raises:
-        GraphBuilderError: If the selected configuration fails compilation.
+        RouterGraphBuilderError: If the selected configuration fails compilation.
     """
     global _compiled_graph
 
@@ -153,7 +155,7 @@ def compile_graph(graph_name: str | None = None) -> CompiledStateGraph:
         _compiled_graph = workflow.compile()
 
     if _compiled_graph is None:
-        raise GraphBuilderError("Failed to compile graph")
+        raise RouterGraphBuilderError("Failed to compile graph")
 
     return _compiled_graph
 

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from contextunity.brain.core.exceptions import BrainValidationError
+
 from .connection import SqliteConnectionMixin
 
 
@@ -25,7 +27,7 @@ class FactsMixin(SqliteConnectionMixin):
     ) -> None:
         """Upsert a user fact."""
         if not tenant_id:
-            raise ValueError("tenant_id is required for upsert_fact")
+            raise BrainValidationError("tenant_id is required for upsert_fact")
 
         with self._get_connection() as db:
             db.execute(

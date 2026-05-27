@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
+from ..exceptions import ConfigurationError
 from ..logging import get_contextunit_logger
 from ..signing import AuthBackend
 from ..tokens import ContextToken
@@ -235,13 +236,13 @@ def create_http_headers_with_token(
     if backend is not None:
         if token is not None:
             if not isinstance(backend, LocalSigningBackend):
-                raise ValueError("create_http_headers_with_token backend does not support local signing")
+                raise ConfigurationError("create_http_headers_with_token backend does not support local signing")
             headers["Authorization"] = f"Bearer {serialize_token(token, backend=backend)}"
         else:
             for k, v in backend.get_auth_metadata():
                 headers[k.title()] = v
     elif token:
-        raise ValueError("create_http_headers_with_token requires a backend")
+        raise ConfigurationError("create_http_headers_with_token requires a backend")
 
     if additional_headers:
         headers.update(additional_headers)

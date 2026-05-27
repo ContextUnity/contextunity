@@ -11,33 +11,13 @@ from __future__ import annotations
 from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
 
 # ---- StructData typing -------------------------------------------------------
-#
-# We intentionally avoid `Any` in most of the codebase. When we deal with data
-# that must be JSON-serializable (e.g., JSONL ingestion artifacts), we use these
-# recursive aliases.
-type StructDataPrimitive = str | int | float | bool | None
-type StructDataValue = StructDataPrimitive | list["StructDataValue"] | dict[str, "StructDataValue"]
-type StructData = dict[str, StructDataValue]
-
-
-def coerce_struct_data(value: object) -> StructDataValue:
-    """Best-effort conversion into JSON-serializable StructDataValue.
-
-    This is intentionally conservative and used at integration boundaries where
-    external SDKs return loosely-typed Python objects.
-    """
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    if isinstance(value, dict):
-        out: StructData = {}
-        for k, v in value.items():
-            out[str(k)] = coerce_struct_data(v)
-        return out
-    if isinstance(value, (list, tuple, set)):
-        return [coerce_struct_data(v) for v in value]
-    # Fallback: stringify unknown objects (keeps JSON serializable)
-    return str(value)
-
+# Re-exported from core — canonical definition lives in core.sdk.types.
+from contextunity.core.sdk.types import (
+    StructData,
+    StructDataPrimitive,
+    StructDataValue,
+    coerce_struct_data,
+)
 
 SourceType: TypeAlias = str
 

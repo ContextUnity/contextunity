@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import List, Sequence
 
+from contextunity.brain.core.exceptions import BrainValidationError
+
 
 def _extension_statements() -> List[str]:
     """Extensions required by Brain — need superuser privileges.
@@ -504,7 +506,7 @@ def build_schema_sql(
         List of SQL statements to execute
     """
     if vector_dim <= 0:
-        raise ValueError("vector_dim must be positive")
+        raise BrainValidationError("vector_dim must be positive")
 
     statements = _core_schema(vector_dim)
     statements.extend(_blackboard_schema(vector_dim))

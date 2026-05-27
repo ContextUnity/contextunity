@@ -7,13 +7,8 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from contextunity.core.manifest.router import RouterEdge, RouterNode
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-
-
-class StrictPayloadModel(BaseModel):
-    """Base model for Router payload contracts."""
-
-    model_config = ConfigDict(extra="forbid")
+from contextunity.core.sdk.types import StrictPayloadModel
+from pydantic import Field, model_validator
 
 
 class MessagePayload(StrictPayloadModel):

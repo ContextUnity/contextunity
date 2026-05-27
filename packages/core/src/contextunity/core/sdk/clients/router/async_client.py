@@ -6,15 +6,22 @@ Router-managed graphs and callbacks remotely.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
 from contextunity.core.grpc_client_errors import wrap_client_error
 
 from .._base import BaseServiceClient
-from .base import ContextUnit, build_default_metadata, get_metadata
+from .base import ContextUnit, build_default_metadata
 
 if TYPE_CHECKING:
     from contextunity.core import ContextToken
+    from contextunity.core.contextunit import Metrics
+    from contextunity.core.sdk.responses import (
+        ExecuteAgentResult,
+        ExecuteNodeResult,
+        StreamEvent,
+    )
 
 
 class RouterClient(BaseServiceClient):
@@ -46,25 +53,13 @@ class RouterClient(BaseServiceClient):
         """
         super().__init__(host=host, token=token)
 
-    def _get_metadata(self, custom_metadata: dict[str, Any] | None = None) -> list[tuple[str, str]]:
-        # Router custom metadata generation logic
-        """get metadata.
-
-        Args:
-            custom_metadata (dict[str, Any] | None): The custom metadata parameter.
-
-        Returns:
-            list[tuple[str, str]]: A list of list[tuple[str, str]].
-        """
-        return get_metadata(self._token, custom_metadata)
-
     async def execute_node(
         self,
         graph_name: str,
         node_name: str,
         state: dict[str, Any],
         metadata: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> ExecuteNodeResult:
         """Execute a specific graph node via Router.
 
         Args:
@@ -88,19 +83,19 @@ class RouterClient(BaseServiceClient):
             provenance=["sdk:router_client:execute_node"],
         )
         req = unit.to_protobuf(self._cu_pb2)
-        grpc_metadata = self._get_metadata(metadata)
+        grpc_metadata = self._get_metadata()
         with wrap_client_error("Router", "ExecuteNode"):
             response_pb = await self._stub.ExecuteNode(req, metadata=grpc_metadata)
 
         response = ContextUnit.from_protobuf(response_pb)
-        return dict(response.payload)
+        return dict(response.payload)  # type: ignore[return-value]
 
     async def execute_agent(
         self,
         graph_name: str,
         payload: dict[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> ExecuteAgentResult:
         """Execute a LangGraph agent via Router.
 
         Args:
@@ -134,19 +129,19 @@ class RouterClient(BaseServiceClient):
         )
 
         req = unit.to_protobuf(self._cu_pb2)
-        grpc_metadata = self._get_metadata(metadata)
+        grpc_metadata = self._get_metadata()
         with wrap_client_error("Router", "ExecuteAgent"):
             response_pb = await self._stub.ExecuteAgent(req, metadata=grpc_metadata)
 
         response = ContextUnit.from_protobuf(response_pb)
-        return dict(response.payload)
+        return dict(response.payload)  # type: ignore[return-value]
 
     async def stream_agent(
         self,
         graph_name: str,
         payload: dict[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
-    ):
+    ) -> AsyncIterator[tuple[str, StreamEvent, Metrics | None]]:
         """Stream a LangGraph agent via the Router.
 
         Args:
@@ -183,7 +178,7 @@ class RouterClient(BaseServiceClient):
         )
 
         req = unit.to_protobuf(self._cu_pb2)
-        grpc_metadata = self._get_metadata(metadata)
+        grpc_metadata = self._get_metadata()
         t0 = time.monotonic()
 
         with wrap_client_error("Router", "StreamAgent"):

@@ -5,8 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from contextunity.core import ContextToken, ContextUnit
+from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.brain.core import get_core_config
+from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.core.interfaces import BaseProvider, IRead, IWrite
 from contextunity.brain.core.models import RetrievedDoc
 from contextunity.brain.core.types import coerce_struct_data
@@ -55,14 +57,14 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         """Initialize a new instance of PostgresProvider.
 
         Raises:
-            RuntimeError: If a validation error occurs.
+            ConfigurationError: If a validation error occurs.
         """
         cfg = get_core_config()
         if store is not None:
             self._store = store
         else:
             if not getattr(cfg, "postgres", None):
-                raise RuntimeError("Postgres config is missing from core config")
+                raise ConfigurationError("Postgres config is missing from core config")
             self._store = PostgresKnowledgeStore(
                 dsn=cfg.postgres.dsn,
                 pool_min_size=cfg.postgres.pool_min_size,
@@ -111,7 +113,7 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
 
         Raises:
             SecurityError: If security credentials fail or permissions are insufficient.
-            ValueError: If parameter values are invalid.
+            BrainValidationError: If parameter values are invalid.
         """
         payload = data.payload or {}
         content = payload.get("content")
@@ -120,7 +122,7 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         elif isinstance(content, dict):
             doc = RetrievedDoc.model_validate(content)
         else:
-            raise ValueError("PostgresProvider.write expects RetrievedDoc content")
+            raise BrainValidationError("PostgresProvider.write expects RetrievedDoc content")
 
         metadata = payload.get("metadata", {})
         tenant_id = metadata.get("tenant_id") if isinstance(metadata, dict) else None

@@ -20,6 +20,7 @@ from typing import Any
 from contextunity.core import get_contextunit_logger
 
 from contextunity.router.core import RouterConfig
+from contextunity.router.core.exceptions import RouterLLMError
 
 logger = get_contextunit_logger(__name__)
 
@@ -200,10 +201,10 @@ class OpenAIBatchClient:
             ValueError: If job is not completed or has no output
         """
         if job.status != "completed":
-            raise ValueError(f"Batch job not completed: {job.status}")
+            raise RouterLLMError(f"Batch job not completed: {job.status}")
 
         if not job.output_file_id:
-            raise ValueError("Batch job has no output file")
+            raise RouterLLMError("Batch job has no output file")
 
         client = self._get_client()
 
@@ -313,7 +314,7 @@ class OpenAIBatchClient:
                 return job
 
             if job.status in ("failed", "expired", "cancelled"):
-                raise RuntimeError(f"Batch job {job.status}: {batch_id}")
+                raise RouterLLMError(f"Batch job {job.status}: {batch_id}")
 
             elapsed = time.time() - start
             if elapsed > max_wait:

@@ -10,6 +10,8 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
+from contextunity.brain.core.exceptions import BrainValidationError
+
 from .codecs import json_dumps, json_loads, vec_to_bytes
 
 logger = get_contextunit_logger(__name__)
@@ -29,7 +31,7 @@ class GraphMixin(SqliteConnectionMixin):
     ) -> None:
         """Upsert knowledge graph nodes and edges."""
         if not tenant_id:
-            raise ValueError("tenant_id is required")
+            raise BrainValidationError("tenant_id is required")
 
         with self._get_connection() as db:
             for node in nodes:

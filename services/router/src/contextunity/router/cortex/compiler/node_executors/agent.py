@@ -9,10 +9,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import ConfigurationError, LLMExecutionError
+from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_ref
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables.config import RunnableConfig
+
+from contextunity.router.core.exceptions import RouterLLMError
 
 from ...compiler.node_config import NodeConfig
 from ...compiler.types import CompilerNodeSpec, ProjectManifest
@@ -169,7 +171,7 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
 
     Raises:
         ConfigurationError: If the node has no resolved tools.
-        LLMExecutionError: If the LLM cannot be instantiated or invoked.
+        RouterLLMError: If the LLM cannot be instantiated or invoked.
     """
     node_name = node_spec.get("name", "unnamed_agent")
     model_name = node_spec.get("model", "")
@@ -203,7 +205,7 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
 
         Raises:
             ConfigurationError: If referenced tools are unavailable.
-            LLMExecutionError: If the LLM cannot be created or is not a
+            RouterLLMError: If the LLM cannot be created or is not a
                 ``BaseChatModel``.
         """
         from contextunity.router.modules.models import model_registry
@@ -212,7 +214,7 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
         try:
             llm = model_registry.create_llm(model_name)
         except Exception as exc:
-            raise LLMExecutionError(
+            raise RouterLLMError(
                 message=f"Agent node '{node_name}' failed to create LLM '{model_name}': {exc}",
                 node_name=node_name,
                 model=model_name,
@@ -252,7 +254,7 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
         from langchain_core.language_models.chat_models import BaseChatModel
 
         if not isinstance(llm, BaseChatModel):
-            raise LLMExecutionError(
+            raise RouterLLMError(
                 message=f"Agent node '{node_name}' requires a LangChain BaseChatModel, got {type(llm).__name__}",
                 node_name=node_name,
                 model=model_name,

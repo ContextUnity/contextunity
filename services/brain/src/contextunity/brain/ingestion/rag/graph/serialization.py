@@ -10,6 +10,9 @@ from typing import Any
 
 import joblib
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import SecurityError
+
+from contextunity.brain.core.exceptions import BrainGraphError
 
 logger = get_contextunit_logger(__name__)
 
@@ -78,7 +81,7 @@ def load_graph_secure(file_path: Path, hash_file_path: Path | None = None) -> An
         actual_hash = _compute_file_hash(file_path)
 
         if expected_hash != actual_hash:
-            raise ValueError(
+            raise SecurityError(
                 f"Integrity check failed for {file_path}. "
                 "File may have been tampered with. "
                 "Expected hash: {expected_hash}, Actual hash: {actual_hash}"
@@ -94,4 +97,4 @@ def load_graph_secure(file_path: Path, hash_file_path: Path | None = None) -> An
     try:
         return joblib.load(file_path)
     except Exception as e:
-        raise ValueError(f"Failed to load graph from {file_path}: {e}") from e
+        raise BrainGraphError(f"Failed to load graph from {file_path}: {e}") from e

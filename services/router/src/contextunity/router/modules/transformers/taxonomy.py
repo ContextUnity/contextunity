@@ -12,6 +12,7 @@ from contextunity.brain.ingestion.rag.processors.taxonomy_builder import (
 )
 from contextunity.brain.ingestion.rag.settings import RagIngestionConfig
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.router.core import BaseTransformer, ContextUnit
 
@@ -114,7 +115,7 @@ class TaxonomyTransformer(BaseTransformer):
         workers = int(metadata.get("workers", self.params.get("workers", 0)))
 
         if self._core_cfg is None:
-            raise ValueError(
+            raise ConfigurationError(
                 "TaxonomyTransformer requires core_cfg (Config) via configure(params={'core_cfg': ...})"
             )
         taxonomy_path = build_taxonomy_from_clean_text(

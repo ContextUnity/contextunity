@@ -11,6 +11,7 @@ from typing import Any
 
 from contextunity.core import ContextUnit
 from contextunity.core.config import get_core_config
+from contextunity.core.exceptions import ConfigurationError
 
 from .base import BaseTaskEngine
 
@@ -38,7 +39,7 @@ def get_huey():
 
         core_cfg = get_core_config()
         if not core_cfg.redis_url:
-            raise ValueError("REDIS_URL must be set to use Huey task engine.")
+            raise ConfigurationError("REDIS_URL must be set to use Huey task engine.")
 
         # Import URL parser
         from urllib.parse import urlparse

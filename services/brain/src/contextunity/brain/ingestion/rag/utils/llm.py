@@ -11,6 +11,7 @@ import asyncio
 from contextunity.core import get_contextunit_logger
 
 from contextunity.brain.core import BrainConfig
+from contextunity.brain.core.exceptions import ContextbrainError
 
 logger = get_contextunit_logger(__name__)
 
@@ -51,7 +52,7 @@ def llm_generate(
         )
 
     # Running loop exists. This function is intentionally synchronous; do not nest event loops.
-    raise RuntimeError(
+    raise ContextbrainError(
         "llm_generate() is synchronous and cannot run inside an active asyncio loop. "
         "Call `await llm_generate_async(...)` instead."
     )

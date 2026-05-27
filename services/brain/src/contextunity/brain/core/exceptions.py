@@ -72,3 +72,19 @@ class BrainGraphError(ContextbrainError):
 
     code: str = "BRAIN_GRAPH_ERROR"
     message: str = "Knowledge graph operation failed"
+
+
+@register_error("BRAIN_REGISTRY_ERROR")
+class BrainRegistryError(ContextbrainError):
+    """Registry lookup or registration failed."""
+
+    code: str = "BRAIN_REGISTRY_ERROR"
+    message: str = "Registry lookup or registration failed"
+
+
+@register_error("BRAIN_VALIDATION_ERROR")
+class BrainValidationError(ContextbrainError):
+    """Input or data validation failed."""
+
+    code: str = "BRAIN_VALIDATION_ERROR"
+    message: str = "Input or data validation failed"

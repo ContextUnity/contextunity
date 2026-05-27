@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from ..config import SharedConfig
 
+from ..exceptions import SecurityError
+
 
 def fetch_project_public_key_sync(
     project_id: str,
@@ -50,7 +52,7 @@ def fetch_project_public_key_sync(
         public_key_b64 = response_dict.get("publicKeyB64") or response_dict.get("public_key_b64", "")
         returned_kid = response_dict.get("kid", kid)
         if not public_key_b64:
-            raise RuntimeError(f"Shield returned empty public key for project '{project_id}'")
+            raise SecurityError(f"Shield returned empty public key for project '{project_id}'")
         return public_key_b64, returned_kid
     finally:
         channel.close()
@@ -95,7 +97,7 @@ async def fetch_project_public_key_async(
         public_key_b64 = response_dict.get("publicKeyB64") or response_dict.get("public_key_b64", "")
         returned_kid = response_dict.get("kid", kid)
         if not public_key_b64:
-            raise RuntimeError(f"Shield returned empty public key for project '{project_id}'")
+            raise SecurityError(f"Shield returned empty public key for project '{project_id}'")
         return public_key_b64, returned_kid
     finally:
         await channel.close()

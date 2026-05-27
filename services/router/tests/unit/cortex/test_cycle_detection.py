@@ -11,8 +11,7 @@ class TestCycleDetection:
 
     def test_simple_cycle_without_max_retries_rejected(self):
         """A→B→A without max_retries must be rejected."""
-        from contextunity.core.exceptions import GraphBuilderError
-
+        from contextunity.router.core.exceptions import RouterGraphBuilderError
         from contextunity.router.cortex.compiler.builder import (
             build_local_graph,
         )
@@ -28,7 +27,7 @@ class TestCycleDetection:
         ]
         config = {"services": {}}
 
-        with pytest.raises(GraphBuilderError, match="cycle"):
+        with pytest.raises(RouterGraphBuilderError, match="cycle"):
             build_local_graph(nodes, edges, config, router_defaults={})
 
     def test_cycle_with_max_retries_accepted(self):
@@ -53,8 +52,7 @@ class TestCycleDetection:
 
     def test_conditional_back_edge_detected(self):
         """Conditional edge creating a cycle also requires max_retries."""
-        from contextunity.core.exceptions import GraphBuilderError
-
+        from contextunity.router.core.exceptions import RouterGraphBuilderError
         from contextunity.router.cortex.compiler.builder import (
             _validate_manifest_security,
         )
@@ -77,7 +75,7 @@ class TestCycleDetection:
         ]
         config = {"services": {}}
 
-        with pytest.raises(GraphBuilderError, match="cycle"):
+        with pytest.raises(RouterGraphBuilderError, match="cycle"):
             _validate_manifest_security(nodes, edges, config)
 
     def test_conditional_back_edge_with_max_retries_accepted(self):
@@ -131,8 +129,7 @@ class TestCycleDetection:
 
     def test_self_loop_detected(self):
         """Self-loop (A→A) is a cycle and requires max_retries."""
-        from contextunity.core.exceptions import GraphBuilderError
-
+        from contextunity.router.core.exceptions import RouterGraphBuilderError
         from contextunity.router.cortex.compiler.builder import (
             _validate_manifest_security,
         )
@@ -144,7 +141,7 @@ class TestCycleDetection:
         ]
         config = {"services": {}}
 
-        with pytest.raises(GraphBuilderError, match="cycle"):
+        with pytest.raises(RouterGraphBuilderError, match="cycle"):
             _validate_manifest_security(nodes, edges, config)
 
 

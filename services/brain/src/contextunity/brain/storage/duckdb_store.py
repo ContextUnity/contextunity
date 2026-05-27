@@ -5,6 +5,8 @@ from typing import Dict, List
 import duckdb
 from contextunity.core import get_contextunit_logger
 
+from contextunity.brain.core.exceptions import BrainValidationError
+
 logger = get_contextunit_logger(__name__)
 
 
@@ -36,7 +38,7 @@ class DuckDBStore:
         import re
 
         if not re.match(r"^[a-zA-Z0-9_]+$", table_name):
-            raise ValueError(f"Invalid table name: {table_name}")
+            raise BrainValidationError(f"Invalid table name: {table_name}")
         self.conn.execute(
             f"CREATE TABLE {table_name} AS SELECT * FROM read_parquet(?)",  # noqa: S608  # nosec B608 — table_name validated by regex above
             [file_path],

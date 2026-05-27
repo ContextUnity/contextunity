@@ -3,42 +3,8 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
 
-from contextunity.core import ContextUnit, SecurityScopes, contextunit_pb2
-
-
-def parse_unit(request) -> ContextUnit:
-    """Parse protobuf request to ContextUnit."""
-    return ContextUnit.from_protobuf(request)
-
-
-def make_response(
-    payload: Mapping[str, object],
-    trace_id: str | None = None,
-    security: SecurityScopes | None = None,
-    parent_unit: ContextUnit | None = None,
-) -> bytes:
-    """Create ContextUnit response protobuf.
-
-    Args:
-        payload: Response payload data
-        trace_id: Trace identifier (inherited from parent_unit/request if None)
-        security: Security scopes (inherited from request if None)
-        parent_unit: Parent ContextUnit to inherit trace_id from
-
-    Returns:
-        Serialized protobuf bytes
-    """
-    if trace_id is None and parent_unit:
-        trace_id = str(parent_unit.trace_id)
-
-    unit = ContextUnit(
-        payload=dict(payload),
-        trace_id=uuid.UUID(trace_id) if trace_id else uuid.uuid4(),
-        security=security or SecurityScopes(),
-    )
-    return unit.to_protobuf(contextunit_pb2)
+from contextunity.core.sdk.service_helpers import make_response, parse_unit
 
 
 def router_error_response_factory(request: object, context: object, error: Exception) -> bytes:

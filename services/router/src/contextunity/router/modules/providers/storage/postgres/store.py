@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Iterable, List
 
+from contextunity.core.exceptions import SecurityError
 from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
@@ -50,7 +51,7 @@ class PostgresKnowledgeStore(KnowledgeStoreInterface):
     ) -> None:
         """Insert or update langgraph graph definitions."""
         if not tenant_id:
-            raise ValueError("tenant_id is required")
+            raise SecurityError("tenant_id is required")
         pool = await self._get_pool()
         async with pool.connection() as conn:
             async with conn.transaction():
@@ -142,7 +143,7 @@ class PostgresKnowledgeStore(KnowledgeStoreInterface):
         """
         _ = graph_depth, allowed_relations
         if not tenant_id:
-            raise ValueError("tenant_id is required")
+            raise SecurityError("tenant_id is required")
         if candidate_k <= 0 or limit <= 0:
             return []
         candidate_k = max(1, candidate_k)

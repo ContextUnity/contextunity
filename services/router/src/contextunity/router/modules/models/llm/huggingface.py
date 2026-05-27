@@ -19,9 +19,10 @@ from importlib import import_module
 from typing import AsyncIterator
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import ConfigurationError, ModelError
+from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.router.core import RouterConfig
+from contextunity.router.modules.models.types import ModelError
 
 from ..base import BaseLLM as BaseModel
 from ..registry import model_registry
@@ -279,7 +280,7 @@ class HuggingFaceLLM(BaseModel):
             elif part.data_b64:
                 img = Image.open(io.BytesIO(base64.b64decode(part.data_b64)))
             else:
-                raise ValueError("ImagePart must have uri or data_b64")
+                raise ModelError("ImagePart must have uri or data_b64")
 
             out = pipeline(img)
             return str(out)

@@ -14,9 +14,9 @@ Security by Construction Invariants:
 """
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import GraphBuilderError
 from langgraph.graph import END, START, StateGraph
 
+from contextunity.router.core.exceptions import RouterGraphBuilderError
 from contextunity.router.cortex.compiler.node_config import NodeConfig
 from contextunity.router.cortex.compiler.node_factory import add_compiled_node
 from contextunity.router.cortex.compiler.state import create_condition
@@ -67,7 +67,7 @@ def build_local_graph(
         StateGraph: The uncompiled LangGraph topology ready for compilation.
 
     Raises:
-        GraphBuilderError: If the manifest fails pre-compilation security checks, contains
+        RouterGraphBuilderError: If the manifest fails pre-compilation security checks, contains
             dangling edges, invalid node names, or references missing services.
     """
     # Auto-complete entry/exit edges for local manifests when omitted.
@@ -124,7 +124,7 @@ def build_local_graph(
         cond_map = edge.get("condition_map")
 
         if not from_node:
-            raise GraphBuilderError(message="Edge missing 'from_node' field.")
+            raise RouterGraphBuilderError(message="Edge missing 'from_node' field.")
 
         if from_node == "__start__":
             from_node = START
@@ -151,7 +151,7 @@ def build_local_graph(
             logger.debug("Adding custom edge: %s -> %s", from_node, to_node)
             graph.add_edge(from_node, to_node)
         else:
-            raise GraphBuilderError(
+            raise RouterGraphBuilderError(
                 message=f"Edge from '{from_node}' missing both 'to_node' and 'condition_key'."
             )
 
@@ -194,7 +194,7 @@ def build_from_template(
     Raises:
         ConfigurationError: If the template is not found, contains schema violations, or
             defines invalid node/parameter overrides.
-        GraphBuilderError: If the constructed topology fails security/integrity constraints.
+        RouterGraphBuilderError: If the constructed topology fails security/integrity constraints.
     """
     from contextunity.router.cortex.compiler.template_loader import (
         load_template,

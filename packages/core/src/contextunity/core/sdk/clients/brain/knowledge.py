@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from contextunity.core.grpc_client_errors import wrap_client_error
+from contextunity.core.sdk.responses import GraphSearchResult
 
 from ...contextunit import ContextUnit
 from ...models import SearchResult
@@ -179,7 +180,7 @@ class KnowledgeMixin(_MixinBase):
         max_results: int = 200,
         trace_id: "str | None" = None,
         parent_provenance: "List[str] | None" = None,
-    ) -> dict[str, Any]:
+    ) -> GraphSearchResult:
         """Structural graph traversal.
 
         Walks knowledge graph edges starting from entrypoint_ids up to max_hops.
@@ -223,7 +224,7 @@ class KnowledgeMixin(_MixinBase):
         with wrap_client_error("Brain", "GraphSearch"):
             response_pb = await self._stub.GraphSearch(req, metadata=grpc_metadata)
         result = ContextUnit.from_protobuf(response_pb)
-        return {
+        return {  # type: ignore[return-value]
             "nodes": result.payload.get("nodes", []),
             "edges": result.payload.get("edges", []),
         }

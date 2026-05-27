@@ -14,6 +14,8 @@ from typing import Any
 from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel, Field, field_validator
 
+from contextunity.router.core.exceptions import RouterPluginError
+
 logger = get_contextunit_logger(__name__)
 
 # ============================================================================
@@ -227,7 +229,7 @@ def load_manifest(plugin_dir: Path) -> PluginManifest | None:
         data = yaml.safe_load(f)
 
     if not isinstance(data, dict):
-        raise ValueError(f"Invalid plugin manifest in {manifest_path}: expected mapping")
+        raise RouterPluginError(f"Invalid plugin manifest in {manifest_path}: expected mapping")
 
     return PluginManifest(**data)
 
@@ -253,14 +255,14 @@ def _check_version_compatibility(manifest: PluginManifest) -> None:
     if required.startswith(">="):
         min_version = Version(required[2:])
         if current < min_version:
-            raise ValueError(
+            raise RouterPluginError(
                 f"Plugin '{manifest.name}' requires contextunity.router>={min_version}, "
                 f"but {current} is installed"
             )
     elif required.startswith("=="):
         exact = Version(required[2:])
         if current != exact:
-            raise ValueError(
+            raise RouterPluginError(
                 f"Plugin '{manifest.name}' requires contextunity.router=={exact}, but {current} is installed"
             )
 

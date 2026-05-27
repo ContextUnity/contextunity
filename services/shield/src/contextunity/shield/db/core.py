@@ -6,6 +6,7 @@ import sqlite3
 from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
+from contextunity.shield.exceptions import ShieldValidationError
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, load_pem_private_key
 
@@ -111,7 +112,7 @@ class ShieldDBCore:
 
         key = load_pem_private_key(pem, password=None)
         if not isinstance(key, Ed25519PrivateKey):
-            raise ValueError("Stored key is not Ed25519")
+            raise ShieldValidationError("Stored key is not Ed25519")
         return key
 
     def _encrypt_secret(self, secret: str) -> str:

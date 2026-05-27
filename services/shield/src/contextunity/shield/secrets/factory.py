@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
 from contextunity.shield.config import SecretBackendType
+from contextunity.shield.exceptions import ShieldSecretBackendError
 from contextunity.shield.secrets.backend import SecretBackend
 from contextunity.shield.secrets.env_store import EnvSecretStore
 
@@ -42,7 +43,7 @@ def create_secret_backend(
                 "VaultSecretStore not yet implemented. See plans/shield/high_secrets_vault_and_encryption.md Phase 5."
             )
         case _:
-            raise ValueError(f"Unknown secret backend: {backend_type}. Supported: env, postgres, vault")
+            raise ShieldSecretBackendError(f"Unknown secret backend: {backend_type}. Supported: env, postgres, vault")
 
 
 __all__ = ["create_secret_backend"]

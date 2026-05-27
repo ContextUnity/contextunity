@@ -8,14 +8,14 @@ from __future__ import annotations
 import asyncio
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import (
-    FederatedToolTimeout,
-    GraphBuilderError,
-    PlatformServiceError,
-)
+from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.manifest.helpers import parse_tool_ref
 from langchain_core.runnables import RunnableConfig
 
+from contextunity.router.core.exceptions import (
+    RouterGraphBuilderError,
+    RouterToolTimeout,
+)
 from contextunity.router.cortex.compiler.node_executors.telemetry import tool_telemetry
 from contextunity.router.cortex.compiler.state_routing import read_state_input
 from contextunity.router.cortex.compiler.types import NodeMeta
@@ -90,8 +90,8 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
         Async ``NodeFunc`` closure for LangGraph registration.
 
     Raises:
-        GraphBuilderError: If ``tool_binding`` is not a valid ``federated:`` ref.
-        FederatedToolTimeout: If the tool does not respond within deadline.
+        RouterGraphBuilderError: If ``tool_binding`` is not a valid ``federated:`` ref.
+        RouterToolTimeout: If the tool does not respond within deadline.
         PlatformServiceError: If all connection retry attempts fail.
     """
     node_name = node_spec.get("name", "unnamed_federated")
@@ -100,7 +100,7 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
         parse_tool_ref(tool_binding) if isinstance(tool_binding, str) else ("", "")
     )
     if kind != "federated" or not parsed_tool_name:
-        raise GraphBuilderError(
+        raise RouterGraphBuilderError(
             message=(
                 f"Federated node '{node_name}' tool_binding must use 'federated:<name>'; "
                 f"got '{tool_binding}'."
@@ -137,7 +137,7 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
             State update with untrusted-tagged result and ``_last_node``.
 
         Raises:
-            FederatedToolTimeout: If execution exceeds the configured timeout.
+            RouterToolTimeout: If execution exceeds the configured timeout.
             PlatformServiceError: If all connection retry attempts are exhausted.
         """
         logger.debug(
@@ -260,7 +260,7 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
                 tool_args=final_args,
             )
         except asyncio.TimeoutError as e:
-            raise FederatedToolTimeout(
+            raise RouterToolTimeout(
                 message=(
                     f"Node '{node_name}' federated tool '{tool_binding}' "
                     f"did not respond within {timeout}s deadline."

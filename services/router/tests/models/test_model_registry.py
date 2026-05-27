@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from contextunity.router.core.config import RouterConfig
+from contextunity.router.core.exceptions import RouterRegistryError
 from contextunity.router.modules.models.base import BaseLLM
 from contextunity.router.modules.models.registry import ModelRegistry
 from contextunity.router.modules.models.types import (
@@ -107,7 +108,7 @@ class TestModelRegistry:
 
     def test_invalid_key_format(self, registry, mock_config):
         """Test that invalid keys raise ValueError."""
-        with pytest.raises(ValueError):
+        with pytest.raises(RouterRegistryError):
             registry.create_llm("no-slash", config=mock_config)
 
     def test_unregistered_provider(self, registry, mock_config):

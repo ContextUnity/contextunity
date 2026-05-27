@@ -10,6 +10,8 @@ from contextunity.core.exceptions import SecurityError
 from contextunity.core.grpc_errors import grpc_error_handler
 from contextunity.core.permissions import Permissions
 
+from contextunity.view.service.exceptions import ViewNotFoundError, ViewValidationError
+
 logger = get_contextunit_logger(__name__)
 # Fail-closed: admin service MUST NOT start without gRPC contracts.
 # Run compile_protos.sh in contextunity.core to generate.
@@ -172,7 +174,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             trace_id = unit.payload.get("trace_id")
 
             if not trace_id:
-                raise ValueError("trace_id is required")
+                raise ViewValidationError("trace_id is required")
 
             # Query Brain for trace events
             events = await self.brain_client.get_episodic_events(
@@ -264,7 +266,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             agent_id = unit.payload.get("agent_id")
 
             if not agent_id:
-                raise ValueError("agent_id is required")
+                raise ViewValidationError("agent_id is required")
 
             agent = Agent.objects.get(agent_id=agent_id)
 
@@ -481,7 +483,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             agent_id = unit.payload.get("agent_id")
             hours = unit.payload.get("hours", 24)
             if not agent_id:
-                raise ValueError("agent_id is required")
+                raise ViewValidationError("agent_id is required")
             events = await self.brain_client.get_episodic_events(
                 user_id=agent_id, hours=hours, limit=100
             )
@@ -524,7 +526,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             agent_id = unit.payload.get("agent_id")
             permissions = unit.payload.get("permissions", [])
             if not agent_id:
-                raise ValueError("agent_id is required")
+                raise ViewValidationError("agent_id is required")
             agent = Agent.objects.get(agent_id=agent_id)
             agent.permissions = permissions
             agent.save()
@@ -570,7 +572,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             allowed_tools = unit.payload.get("allowed_tools")
             denied_tools = unit.payload.get("denied_tools")
             if not agent_id:
-                raise ValueError("agent_id is required")
+                raise ViewValidationError("agent_id is required")
             agent = Agent.objects.get(agent_id=agent_id)
             if allowed_tools is not None:
                 agent.allowed_tools = allowed_tools
@@ -696,13 +698,13 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             unit = ContextUnit.from_protobuf(request)
             trace_id = unit.payload.get("trace_id")
             if not trace_id:
-                raise ValueError("trace_id is required")
+                raise ViewValidationError("trace_id is required")
 
             from contextunity.view.data.brain_db.traces import get_trace_by_id
 
             trace = get_trace_by_id(trace_id)
             if not trace:
-                raise ValueError(f"Trace {trace_id} not found")
+                raise ViewNotFoundError(f"Trace {trace_id} not found")
 
             metadata = trace.get("metadata", {})
             langfuse_url = metadata.get("langfuse_trace_url", "")

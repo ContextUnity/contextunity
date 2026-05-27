@@ -53,9 +53,9 @@ class BlackboardHandlersMixin:
 
         # Validate scope_path format (ltree)
         if not _LTREE_PATTERN.match(params.scope_path):
-            from contextunity.core.exceptions import GraphBuilderError
+            from contextunity.brain.core.exceptions import BrainValidationError
 
-            raise GraphBuilderError(
+            raise BrainValidationError(
                 message=(
                     f"Invalid scope_path '{params.scope_path}'. "
                     "Must be valid ltree format: labels separated by dots "

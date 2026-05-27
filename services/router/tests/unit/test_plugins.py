@@ -15,6 +15,7 @@ from unittest.mock import MagicMock
 import pytest
 from contextunity.core.exceptions import SecurityError
 
+from contextunity.router.core.exceptions import RouterPluginError
 from contextunity.router.core.plugins import (
     PluginCapability,
     PluginContext,
@@ -171,7 +172,7 @@ entry_point: plugin.py
 
     def test_invalid_manifest_raises(self, tmp_plugin_dir: Path):
         _write_manifest(tmp_plugin_dir, "just a string, not a mapping")
-        with pytest.raises(ValueError, match="expected mapping"):
+        with pytest.raises(RouterPluginError, match="expected mapping"):
             load_manifest(tmp_plugin_dir)
 
     def test_missing_required_field(self, tmp_plugin_dir: Path):

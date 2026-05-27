@@ -167,9 +167,9 @@ async def generate_asr_openai_compat(
         ValueError: If no AudioPart found or AudioPart has no data.
         ImportError: If httpx is not installed.
     """
-    from contextunity.core.exceptions import ConfigurationError, ModelError
+    from contextunity.core.exceptions import ConfigurationError
 
-    from ..types import AudioPart, ModelResponse, ProviderInfo
+    from ..types import AudioPart, ModelError, ModelResponse, ProviderInfo
 
     audio_parts = [p for p in request.parts if isinstance(p, AudioPart)]
     if not audio_parts:

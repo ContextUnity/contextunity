@@ -16,6 +16,8 @@ from contextunity.core import (
 )
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.grpc_errors import grpc_error_handler as core_unary_handler
+from contextunity.core.sdk.service_helpers import parse_unit
+from contextunity.worker.core.exceptions import WorkerValidationError
 
 from .config import get_config
 
@@ -59,11 +61,6 @@ def _worker_error_response_factory(request: Any, context: Any, error: Exception)
 
 
 grpc_error_handler = functools.partial(core_unary_handler, response_factory=_worker_error_response_factory)
-
-
-def parse_unit(request) -> ContextUnit:
-    """Parse protobuf request to ContextUnit."""
-    return ContextUnit.from_protobuf(request)
 
 
 def _get_verified_token(context):
@@ -280,7 +277,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
 
         workflow_id = unit.payload.get("workflow_id")
         if not workflow_id:
-            raise ValueError("workflow_id is required")
+            raise WorkerValidationError("workflow_id is required")
 
         payload = await self.engine.get_task_status(workflow_id)
 
@@ -323,7 +320,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
         schedules = unit.payload.get("schedules", [])
 
         if not project_id:
-            raise ValueError("project_id is required")
+            raise WorkerValidationError("project_id is required")
 
         registered_count = await self.engine.register_schedules(
             project_id=project_id, tenant_id=tenant_id, schedules=schedules
@@ -373,7 +370,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
 
         code = unit.payload.get("code")
         if not code:
-            raise ValueError("code is required")
+            raise WorkerValidationError("code is required")
 
         # TODO: Implement sandboxed code execution
         # For now, return placeholder

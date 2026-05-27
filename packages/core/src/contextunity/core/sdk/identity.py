@@ -26,9 +26,8 @@ import threading
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from contextunity.core.tokens import ContextToken
+    pass
 
-from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.logging import get_contextunit_logger
 from contextunity.core.sdk.types import WorkerBindings
 
@@ -123,73 +122,6 @@ def _reset() -> None:
         _required_services = {}
 
 
-def mint_client_token(
-    user_id: str | None = None, ttl_s: int = 120, extra_permissions: list[str] | None = None
-) -> "ContextToken":
-    """Mint a per-request ContextToken for invoking Router/Brain services.
-
-    Automatically grants sensible defaults for a project backend making
-    requests on behalf of a user within the project's own tenant boundary:
-    (ROUTER_EXECUTE, GRAPH_ALL, TOOL_ALL, MEMORY_WRITE, TRACE_WRITE, PRIVACY_ALL,
-    SHIELD_SECRETS_READ).
-
-    Args:
-        user_id: The ID/email of the user initiating the request.
-        ttl_s: Token validity in seconds (default 2 minutes).
-        extra_permissions: Optional extra permission constants to include.
-
-    Returns:
-        ContextToken: The minted ContextToken instance.
-
-    Raises:
-        ConfigurationError: If project ID is empty (bootstrap has not run).
-    """
-    import time
-
-    from contextunity.core.permissions import Permissions
-    from contextunity.core.tokens import ContextToken
-
-    uid = user_id or "service"
-
-    # Per-request client tokens carry scopes that SecureNode/SecureTool
-    # will attenuate during graph execution. Each scope listed here is
-    # verified by TokenBuilder.attenuate — if missing, the node raises
-    # PermissionError.
-    #
-    # NOT included (separate service tokens used instead):
-    #   brain:*            → get_brain_service_token() (read permissions)
-    #   worker:*           → service-level token in client.py
-    #   shield:secrets:write → bootstrap-only, never per-request
-    perms = {
-        Permissions.ROUTER_EXECUTE,
-        Permissions.TRACE_WRITE,
-        Permissions.MEMORY_WRITE,
-        # SecureNode: tool bindings → SecureTool._enforce_permission
-        Permissions.TOOL_ALL,
-        # SecureNode: LLM key access via shield:secrets:read
-        Permissions.SHIELD_SECRETS_READ,
-        # SecureNode: PII masking is performed in-Router under ``privacy:*``.
-        # ``secure_node`` requests ``privacy:anonymize|deanonymize|check_pii``.
-        Permissions.PRIVACY_ALL,
-        # Subagent spawning
-        Permissions.GRAPH_ALL,
-    }
-    if extra_permissions:
-        perms.update(extra_permissions)
-
-    project_id = get_project_id()
-    if not project_id:
-        raise ConfigurationError("Cannot mint client token: project_id is empty (SDK bootstrap not run)")
-
-    return ContextToken(
-        token_id=f"{project_id}-client-{uid}",
-        user_id=uid,
-        permissions=tuple(perms),
-        allowed_tenants=(get_tenant_id(),),
-        exp_unix=time.time() + ttl_s,
-    )
-
-
 __all__ = [
     "get_project_id",
     "get_tenant_id",
@@ -198,5 +130,4 @@ __all__ = [
     "set_project_identity",
     "set_worker_bindings",
     "set_required_services",
-    "mint_client_token",
 ]

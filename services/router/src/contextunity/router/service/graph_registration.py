@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import ConfigurationError, GraphBuilderError, SecurityError
+from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_binding
 
+from contextunity.router.core.exceptions import RouterGraphBuilderError
 from contextunity.router.service.payloads import GraphEntry
 
 logger = get_contextunit_logger(__name__)
@@ -91,7 +92,7 @@ def _compile_yaml_graph(
             config=manifest,
         )
         compiled_graph = workflow.compile()
-    except (ConfigurationError, GraphBuilderError, SecurityError):
+    except (ConfigurationError, RouterGraphBuilderError, SecurityError):
         logger.exception(
             "Failed to compile yaml template '%s' (%s) for project '%s'. Registry left unchanged.",
             template_name,
@@ -185,7 +186,7 @@ def _register_local_graph(project_id: str, registry_name: str, graph_config: Gra
 
         workflow = build_local_graph(nodes, edges, compiler_config)
         compiled_graph = workflow.compile()
-    except (GraphBuilderError, SecurityError):
+    except (RouterGraphBuilderError, SecurityError):
         logger.exception(
             "Failed to compile local graph '%s' for project '%s'. Registry left unchanged.",
             registry_name,

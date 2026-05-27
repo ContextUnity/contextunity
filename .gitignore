@@ -70,3 +70,4 @@ scratch.py
 .gremlins_cache/
 .coverage.nano.*
 .aider*
+.agents/agent-run.md

@@ -6,11 +6,11 @@ import uuid
 from collections.abc import Sequence
 from typing import TypedDict
 
-from contextunity.core.exceptions import LLMExecutionError
 from contextunity.core.manifest.router import RetryPolicy
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables.config import RunnableConfig
 
+from contextunity.router.core.exceptions import RouterLLMError
 from contextunity.router.cortex.types import GraphState
 from contextunity.router.modules.models.base import BaseLLM
 from contextunity.router.modules.models.types import ModelRequest, ModelResponse, TextPart
@@ -90,7 +90,7 @@ async def generate_with_node_privacy(
             )
         except Exception as exc:
             pii_session.destroy()
-            raise LLMExecutionError(
+            raise RouterLLMError(
                 message=f"Node '{node_name or 'llm'}' prompt anonymization failed",
                 node_name=node_name or "llm",
             ) from exc
@@ -117,7 +117,7 @@ async def generate_with_node_privacy(
                     node_name=node_name,
                 )
             except Exception as exc:
-                raise LLMExecutionError(
+                raise RouterLLMError(
                     message=f"Node '{node_name or 'llm'}' response deanonymization failed",
                     node_name=node_name or "llm",
                 ) from exc

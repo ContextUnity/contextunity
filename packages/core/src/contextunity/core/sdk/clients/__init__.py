@@ -5,14 +5,13 @@ automatic token injection, and ``PlatformServiceError`` translation.
 """
 
 from .brain import BrainClient
-from .router import RouterClient, SyncRouterClient
+from .router import RouterClient
 from .shield import ShieldClient
 from .worker import WorkerClient
 
 __all__ = [
     "BrainClient",
     "RouterClient",
-    "SyncRouterClient",
     "ShieldClient",
     "WorkerClient",
 ]

@@ -7,8 +7,10 @@ from __future__ import annotations
 from typing import Any
 
 from contextunity.core import ContextUnit
+from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.router.core import get_core_config
+from contextunity.router.core.exceptions import RouterStorageError
 from contextunity.router.core.interfaces import BaseProvider, IRead, IWrite
 from contextunity.router.core.types import coerce_struct_data
 from contextunity.router.modules.models import model_registry
@@ -53,7 +55,7 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
             self._store = store
         else:
             if not getattr(cfg, "postgres", None):
-                raise RuntimeError("Postgres config is missing from core config")
+                raise ConfigurationError("Postgres config is missing from core config")
             self._store = PostgresKnowledgeStore(
                 dsn=cfg.postgres.dsn,
                 pool_min_size=cfg.postgres.pool_min_size,
@@ -126,7 +128,9 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         elif isinstance(content, dict):
             doc = RetrievedDoc.model_validate(content)
         else:
-            raise ValueError("PostgresProvider.write expects RetrievedDoc content in payload")
+            raise RouterStorageError(
+                "PostgresProvider.write expects RetrievedDoc content in payload"
+            )
 
         tenant_id = payload.get("tenant_id")
         if not tenant_id:
@@ -137,7 +141,7 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
 
         node_id = str(payload.get("id", "")).strip()
         if not node_id:
-            raise ValueError("PostgresProvider.write requires payload.id")
+            raise RouterStorageError("PostgresProvider.write requires payload.id")
         metadata = coerce_struct_data(doc.metadata or {})
         if not isinstance(metadata, dict):
             metadata = {}

@@ -10,6 +10,7 @@ import re
 import time
 
 from contextunity.core import get_contextunit_logger
+from contextunity.shield.exceptions import ShieldNotFoundError, ShieldPKIError, ShieldValidationError
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
@@ -31,7 +32,7 @@ def _validate_project_id(project_id: str) -> None:
         ValueError: If parameter values are invalid.
     """
     if not _PROJECT_ID_RE.match(project_id):
-        raise ValueError(f"Invalid project_id '{project_id}': must match [a-z0-9][a-z0-9_-]{{0,62}}")
+        raise ShieldValidationError(f"Invalid project_id '{project_id}': must match [a-z0-9][a-z0-9_-]{{0,62}}")
 
 
 class ShieldDBPKIMixin(ShieldDBCore):
@@ -63,7 +64,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
         ).fetchone()
         if existing:
             conn.close()
-            raise ValueError(f"Project '{project_id}' already exists. Use rotate_key() to rotate.")
+            raise ShieldPKIError(f"Project '{project_id}' already exists. Use rotate_key() to rotate.")
 
         # Generate keypair
         private_key = Ed25519PrivateKey.generate()
@@ -205,7 +206,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
         ).fetchone()
         if not row:
             conn.close()
-            raise ValueError(f"Project '{project_id}' not found")
+            raise ShieldNotFoundError(f"Project '{project_id}' not found")
         rotation_count = row[0] + 1
 
         private_key = Ed25519PrivateKey.generate()
@@ -258,7 +259,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
         row = conn.execute("SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)).fetchone()
         if not row:
             conn.close()
-            raise ValueError(f"Project '{project_id}' not found")
+            raise ShieldNotFoundError(f"Project '{project_id}' not found")
 
         from contextunity.core.cli.mint import generate_hmac_secret
 
@@ -292,7 +293,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
         row = conn.execute("SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)).fetchone()
         if not row:
             conn.close()
-            raise ValueError(f"Project '{project_id}' not found")
+            raise ShieldNotFoundError(f"Project '{project_id}' not found")
 
         raw_token_bytes = os.urandom(32)
         token_b64 = base64.b64encode(raw_token_bytes).decode()

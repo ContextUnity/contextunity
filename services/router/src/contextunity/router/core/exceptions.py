@@ -104,3 +104,27 @@ class RouterConnectorError(ContextrouterError):
 
     code: str = "ROUTER_CONNECTOR_ERROR"
     message: str = "Data connector failed"
+
+
+@register_error("ROUTER_VALIDATION_ERROR")
+class RouterValidationError(ContextrouterError):
+    """Input validation or configuration format failure."""
+
+    code: str = "ROUTER_VALIDATION_ERROR"
+    message: str = "Validation failed"
+
+
+@register_error("ROUTER_STORAGE_ERROR")
+class RouterStorageError(ContextrouterError):
+    """Storage/provider backend failure."""
+
+    code: str = "ROUTER_STORAGE_ERROR"
+    message: str = "Storage operation failed"
+
+
+@register_error("ROUTER_INTENT_DETECTION_ERROR")
+class RouterIntentDetectionError(ContextrouterError):
+    """Intent classification failed."""
+
+    code: str = "ROUTER_INTENT_DETECTION_ERROR"
+    message: str = "Intent detection failed"

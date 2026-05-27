@@ -10,11 +10,11 @@ from __future__ import annotations
 import json
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import LLMExecutionError, ModelError
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables.config import RunnableConfig
 from pydantic import BaseModel
 
+from contextunity.router.core.exceptions import RouterLLMError
 from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
     ValidationDict,
     acc_tokens,
@@ -24,6 +24,7 @@ from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
 from contextunity.router.cortex.compiler.state_routing import read_state_input, read_state_str
 from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.modules.models import model_registry
+from contextunity.router.modules.models.types import ModelError
 
 
 class SqlVerifierConfig(BaseModel, frozen=True):
@@ -113,7 +114,7 @@ async def verify_sql(state: GraphState, config: RunnableConfig) -> StateUpdate:
             "dynamic": {"validation": validation},
             "_token_usage": acc_tokens(state, usage),
         }
-    except (LLMExecutionError, ModelError) as e:
+    except (RouterLLMError, ModelError) as e:
         logger.warning("Verifier LLM call failed (treating as valid): %s", e)
         return {
             "dynamic": {"validation": {"valid": True, "warning": "Verifier unavailable"}},

@@ -44,7 +44,7 @@ async def test_router_execute_node_omits_tenant_id_in_payload():
     client = router_module.RouterClient.__new__(router_module.RouterClient)
     client._stub = _Stub()
     client._cu_pb2 = contextunit_pb2
-    client._get_metadata = lambda metadata=None: []
+    client._get_metadata = lambda: []
 
     result = await client.execute_node(
         graph_name="graph-a",
@@ -71,33 +71,6 @@ def test_router_execute_node_rejects_removed_tenant_id_kwarg():
             state={},
             tenant_id="tenant-a",
         )
-
-
-def test_sync_router_execute_node_omits_tenant_id_in_payload():
-    captured: dict[str, object] = {}
-
-    class _Stub:
-        def ExecuteNode(self, req, metadata=None, timeout=None):
-            captured["payload"] = MessageToDict(req.payload)
-            return ContextUnit(payload={"ok": True}).to_protobuf(contextunit_pb2)
-
-    client = router_module.SyncRouterClient.__new__(router_module.SyncRouterClient)
-    client._stub = _Stub()
-    client._cu_pb2 = contextunit_pb2
-    client._get_metadata = lambda metadata=None: []
-
-    result, _ = client.execute_node(
-        graph_name="graph-a",
-        node_name="node-a",
-        state={"value": 1},
-    )
-
-    assert result == {"ok": True}
-    assert captured["payload"] == {
-        "graph_name": "graph-a",
-        "node_name": "node-a",
-        "state": {"value": 1.0},
-    }
 
 
 def test_worker_client_has_no_dead_local_mode():
