@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.router.modules.tools.schemas import CogneeResult
 
@@ -51,7 +52,7 @@ class CogneeGraphBuilder:
             - relations: List of dicts with relationship information
         """
         if not self._cognee_available or not self._cognee:
-            raise RuntimeError("Cognee is not available")
+            raise ConfigurationError("Cognee is not available")
 
         try:
             # Use cognee for local graph extraction
@@ -95,7 +96,7 @@ class CogneeGraphTool:
             Dict with entities and relations
         """
         if not self.builder.is_available():
-            raise RuntimeError("Cognee graph builder is not available")
+            raise ConfigurationError("Cognee graph builder is not available")
 
         entities, relations = self.builder.build_graph(content)
 

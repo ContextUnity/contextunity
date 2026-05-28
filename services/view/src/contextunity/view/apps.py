@@ -17,8 +17,14 @@ class ContextviewConfig(AppConfig):
     verbose_name = "ContextUnity"
 
     def ready(self):
-        """Start MCP server alongside Django."""
-        # Only start in the main process (not the reloader child)
+        """Initialize signing backend (dev server only).
+
+        MCP server runs as a separate systemd unit in production
+        (contextunity-view-mcp.service). Under Django dev server,
+        MCP is started in-process via RUN_MAIN guard.
+        """
+        # Only start in the reloader child (dev server) — not the parent process.
+        # Under Gunicorn, signing is initialized per-request or externally.
         if os.environ.get("RUN_MAIN") != "true":  # nosec
             return
 

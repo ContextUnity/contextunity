@@ -2,9 +2,10 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from contextunity.core.exceptions import FederatedToolTimeout, PlatformServiceError, SecurityError
+from contextunity.core.exceptions import PlatformServiceError, SecurityError
 from contextunity.core.tokens import ContextToken
 
+from contextunity.router.core.exceptions import RouterToolTimeout
 from contextunity.router.cortex.compiler.node_executors.agent import make_agent_node
 from contextunity.router.cortex.compiler.node_executors.federated import (
     make_federated_node,
@@ -374,7 +375,7 @@ async def test_federated_node_executor():
 
 @pytest.mark.asyncio
 async def test_federated_node_timeout():
-    """Test Federated Node timeout handling — wraps TimeoutError as FederatedToolTimeout."""
+    """Test Federated Node timeout handling — wraps TimeoutError as RouterToolTimeout."""
     node_spec = {
         "name": "slow_tool",
         "tool_binding": "federated:slow_action",
@@ -390,7 +391,7 @@ async def test_federated_node_timeout():
 
         executor = make_federated_node(node_spec, {})
 
-        with pytest.raises(FederatedToolTimeout) as exc:
+        with pytest.raises(RouterToolTimeout) as exc:
             await executor(_make_state(), {})
 
         assert exc.value.details.get("node_name") == "slow_tool"
@@ -419,7 +420,7 @@ async def test_platform_node_executor():
 
 @pytest.mark.asyncio
 async def test_federated_node_non_timeout_error():
-    """Non-timeout federated errors raise PlatformServiceError, not FederatedToolTimeout."""
+    """Non-timeout federated errors raise PlatformServiceError, not RouterToolTimeout."""
     node_spec = {
         "name": "broken_tool",
         "tool_binding": "federated:broken_action",
@@ -445,8 +446,8 @@ async def test_federated_node_non_timeout_error():
             await executor(_make_state(), {})
 
         assert exc.value.details.get("node_name") == "broken_tool"
-        # Must NOT be FederatedToolTimeout
-        assert not isinstance(exc.value, FederatedToolTimeout)
+        # Must NOT be RouterToolTimeout
+        assert not isinstance(exc.value, RouterToolTimeout)
 
 
 # ============================================================================
@@ -601,7 +602,7 @@ async def test_platform_executor_emits_tool_error_on_failure():
 @pytest.mark.asyncio
 async def test_llm_executor_emits_llm_error_on_failure():
     """LLM executor must emit llm_error BrainEvent when LLM invocation fails."""
-    from contextunity.core.exceptions import LLMExecutionError
+    from contextunity.router.core.exceptions import RouterLLMError
 
     node_spec = {
         "name": "broken_llm",
@@ -629,7 +630,7 @@ async def test_llm_executor_emits_llm_error_on_failure():
         mock_get_registry.return_value.create_llm.return_value = mock_model
 
         executor = make_llm_node(node_spec, {})
-        with pytest.raises(LLMExecutionError):
+        with pytest.raises(RouterLLMError):
             await executor(_make_state(messages=[{"role": "user", "content": "test"}]), {})
 
     llm_error_events = [e for e in dispatched_events if e[1].get("event", {}).type == "llm_error"]

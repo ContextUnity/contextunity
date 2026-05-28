@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from contextunity.core.exceptions import ConfigurationError, ContextUnityError
 from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
 from contextunity.core.sdk.tools import ToolRegistry, federated_tool
 
@@ -50,7 +51,7 @@ class TestFederatedToolDecorator:
         def tool_a() -> dict:
             return {}
 
-        with pytest.raises(ValueError, match="already registered"):
+        with pytest.raises(ConfigurationError, match="already registered"):
 
             @federated_tool("same_name")
             def tool_b() -> dict:
@@ -103,7 +104,7 @@ class TestToolRegistryHandler:
         handler = ToolRegistry.build_handler()
         ctx = _make_ctx("unknown_tool")
 
-        with pytest.raises(ValueError, match="Unknown federated tool.*'unknown_tool'"):
+        with pytest.raises(ContextUnityError, match="Unknown federated tool.*'unknown_tool'"):
             handler("unknown_tool", {}, ctx)
 
     def test_ctx_injection(self):
@@ -185,7 +186,7 @@ class TestToolRegistryExecute:
 
     @pytest.mark.asyncio
     async def test_execute_unknown_tool_raises(self):
-        with pytest.raises(ValueError, match="Unknown federated tool.*'missing_tool'"):
+        with pytest.raises(ContextUnityError, match="Unknown federated tool.*'missing_tool'"):
             await ToolRegistry.execute("missing_tool", {}, _make_ctx("missing_tool"))
 
 

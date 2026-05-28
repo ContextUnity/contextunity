@@ -13,8 +13,9 @@ Zero-mock tests for the compile-time graph security gate:
 from __future__ import annotations
 
 import pytest
-from contextunity.core.exceptions import GraphBuilderError, SecurityError
+from contextunity.core.exceptions import SecurityError
 
+from contextunity.router.core.exceptions import RouterGraphBuilderError
 from contextunity.router.cortex.compiler.validation import (
     MAX_NODES_DEFAULT,
     RESERVED_NODE_NAMES,
@@ -66,12 +67,12 @@ class TestNodeCountLimit:
 
     def test_exceeds_limit_raises(self):
         nodes = [_node(f"node_{i}") for i in range(MAX_NODES_DEFAULT + 1)]
-        with pytest.raises(GraphBuilderError, match="exceeds max_nodes"):
+        with pytest.raises(RouterGraphBuilderError, match="exceeds max_nodes"):
             validate_manifest_security(nodes, [], _manifest())
 
     def test_custom_limit(self):
         nodes = [_node(f"node_{i}") for i in range(3)]
-        with pytest.raises(GraphBuilderError, match="exceeds max_nodes"):
+        with pytest.raises(RouterGraphBuilderError, match="exceeds max_nodes"):
             validate_manifest_security(nodes, [], _manifest(), max_nodes=2)
 
 
@@ -111,26 +112,26 @@ class TestNodeNameFormat:
         validate_manifest_security([_node("_private")], [], _manifest())
 
     def test_uppercase_rejected(self):
-        with pytest.raises(GraphBuilderError, match="Invalid node name"):
+        with pytest.raises(RouterGraphBuilderError, match="Invalid node name"):
             validate_manifest_security([_node("MyAgent")], [], _manifest())
 
     def test_special_chars_rejected(self):
-        with pytest.raises(GraphBuilderError, match="Invalid node name"):
+        with pytest.raises(RouterGraphBuilderError, match="Invalid node name"):
             validate_manifest_security([_node("my-agent")], [], _manifest())
 
     def test_empty_name_rejected(self):
-        with pytest.raises(GraphBuilderError, match="missing required 'name'"):
+        with pytest.raises(RouterGraphBuilderError, match="missing required 'name'"):
             validate_manifest_security([{"type": "llm"}], [], _manifest())
 
     def test_too_long_name_rejected(self):
-        with pytest.raises(GraphBuilderError, match="Invalid node name"):
+        with pytest.raises(RouterGraphBuilderError, match="Invalid node name"):
             validate_manifest_security([_node("a" * 65)], [], _manifest())
 
     def test_max_length_accepted(self):
         validate_manifest_security([_node("a" * 64)], [], _manifest())
 
     def test_duplicate_name_rejected(self):
-        with pytest.raises(GraphBuilderError, match="Duplicate node name"):
+        with pytest.raises(RouterGraphBuilderError, match="Duplicate node name"):
             validate_manifest_security([_node("dup"), _node("dup")], [], _manifest())
 
 
@@ -152,7 +153,7 @@ class TestNodeType:
         validate_manifest_security(nodes, [], manifest)
 
     def test_invalid_type_rejected(self):
-        with pytest.raises(GraphBuilderError, match="Unsupported node type"):
+        with pytest.raises(RouterGraphBuilderError, match="Unsupported node type"):
             validate_manifest_security([{"name": "bad", "type": "workflow"}], [], _manifest())
 
 
@@ -196,19 +197,19 @@ class TestEdgeIntegrity:
     def test_dangling_from_rejected(self):
         nodes = [_node("a")]
         edges = [_edge("nonexistent", "a")]
-        with pytest.raises(GraphBuilderError, match="non-existent source"):
+        with pytest.raises(RouterGraphBuilderError, match="non-existent source"):
             validate_manifest_security(nodes, edges, _manifest())
 
     def test_dangling_to_rejected(self):
         nodes = [_node("a")]
         edges = [_edge("a", "nonexistent")]
-        with pytest.raises(GraphBuilderError, match="non-existent target"):
+        with pytest.raises(RouterGraphBuilderError, match="non-existent target"):
             validate_manifest_security(nodes, edges, _manifest())
 
     def test_conditional_edge_dangling_target(self):
         nodes = [_node("a")]
         edges = [_cond_edge("a", {"yes": "nonexistent", "no": "__end__"})]
-        with pytest.raises(GraphBuilderError, match="non-existent node"):
+        with pytest.raises(RouterGraphBuilderError, match="non-existent node"):
             validate_manifest_security(nodes, edges, _manifest())
 
     def test_conditional_edge_valid(self):
@@ -233,7 +234,7 @@ class TestCycleDetection:
     def test_cycle_without_max_retries_rejected(self):
         nodes = [_node("a"), _node("b")]
         edges = [_edge("a", "b"), _edge("b", "a")]
-        with pytest.raises(GraphBuilderError, match="cycle"):
+        with pytest.raises(RouterGraphBuilderError, match="cycle"):
             validate_manifest_security(nodes, edges, _manifest())
 
     def test_cycle_with_max_retries_passes(self):
@@ -244,13 +245,13 @@ class TestCycleDetection:
     def test_self_loop_detected(self):
         nodes = [_node("a")]
         edges = [_edge("a", "a")]
-        with pytest.raises(GraphBuilderError, match="cycle"):
+        with pytest.raises(RouterGraphBuilderError, match="cycle"):
             validate_manifest_security(nodes, edges, _manifest())
 
     def test_conditional_cycle_detected(self):
         nodes = [_node("a"), _node("b")]
         edges = [_edge("a", "b"), _cond_edge("b", {"retry": "a", "done": "__end__"})]
-        with pytest.raises(GraphBuilderError, match="cycle"):
+        with pytest.raises(RouterGraphBuilderError, match="cycle"):
             validate_manifest_security(nodes, edges, _manifest())
 
 
@@ -264,7 +265,7 @@ class TestServiceDependency:
 
     def test_brain_tool_requires_brain_service(self):
         nodes = [_tool_node("a", "platform:brain_search")]
-        with pytest.raises(GraphBuilderError, match="service 'brain'"):
+        with pytest.raises(RouterGraphBuilderError, match="service 'brain'"):
             validate_manifest_security(nodes, [], _manifest())
 
     def test_brain_tool_with_service_enabled(self):
@@ -274,7 +275,7 @@ class TestServiceDependency:
 
     def test_shield_tool_requires_shield_service(self):
         nodes = [_tool_node("a", "platform:shield_check")]
-        with pytest.raises(GraphBuilderError, match="service 'shield'"):
+        with pytest.raises(RouterGraphBuilderError, match="service 'shield'"):
             validate_manifest_security(nodes, [], _manifest())
 
     def test_self_hosted_tools_skip_service_check(self):
@@ -287,7 +288,7 @@ class TestServiceDependency:
 
     def test_unknown_platform_prefix_rejected(self):
         nodes = [_tool_node("a", "platform:unknown_tool")]
-        with pytest.raises(GraphBuilderError, match="Unknown platform tool prefix"):
+        with pytest.raises(RouterGraphBuilderError, match="Unknown platform tool prefix"):
             validate_manifest_security(nodes, [], _manifest())
 
 
@@ -301,12 +302,12 @@ class TestToolBinding:
 
     def test_empty_binding_rejected(self):
         nodes = [{"name": "a", "type": "tool", "tool_binding": ""}]
-        with pytest.raises(GraphBuilderError, match="invalid tool_binding"):
+        with pytest.raises(RouterGraphBuilderError, match="invalid tool_binding"):
             validate_manifest_security(nodes, [], _manifest())
 
     def test_missing_binding_rejected(self):
         nodes = [{"name": "a", "type": "tool"}]
-        with pytest.raises(GraphBuilderError, match="invalid tool_binding"):
+        with pytest.raises(RouterGraphBuilderError, match="invalid tool_binding"):
             validate_manifest_security(nodes, [], _manifest())
 
 
@@ -325,10 +326,10 @@ class TestAgentToolRefs:
 
     def test_non_string_tool_ref_rejected(self):
         nodes = [{"name": "a", "type": "agent", "tools": [123]}]
-        with pytest.raises(GraphBuilderError, match="non-string tool reference"):
+        with pytest.raises(RouterGraphBuilderError, match="non-string tool reference"):
             validate_manifest_security(nodes, [], _manifest())
 
     def test_invalid_tool_ref_format_rejected(self):
         nodes = [_agent_node("a", tools=["not a valid ref!!!"])]
-        with pytest.raises(GraphBuilderError, match="invalid"):
+        with pytest.raises(RouterGraphBuilderError, match="invalid"):
             validate_manifest_security(nodes, [], _manifest())

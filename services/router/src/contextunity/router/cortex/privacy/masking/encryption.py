@@ -18,6 +18,8 @@ from typing import Protocol
 
 from contextunity.core import get_contextunit_logger
 
+from contextunity.router.core.exceptions import RouterPIIError
+
 logger = get_contextunit_logger(__name__)
 
 
@@ -198,7 +200,7 @@ class EphemeralAES256Backend:
                 (older than ``3 × key_ttl_seconds``).
         """
         if len(ciphertext) < self._KEY_ID_LEN + self._NONCE_LEN + 1:
-            raise ValueError("Ciphertext too short")
+            raise RouterPIIError("Ciphertext too short")
 
         key_id = ciphertext[: self._KEY_ID_LEN]
         nonce = ciphertext[self._KEY_ID_LEN : self._KEY_ID_LEN + self._NONCE_LEN]
@@ -206,7 +208,7 @@ class EphemeralAES256Backend:
 
         entry = self._keys.get(key_id)
         if entry is None:
-            raise ValueError(
+            raise RouterPIIError(
                 "Unknown key_id — the ephemeral key has been rotated out. "
                 "This happens when encrypted data is older than 3x key_ttl."
             )

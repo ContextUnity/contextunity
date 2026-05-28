@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Generic, TypeVar, cast
 
+from contextunity.router.core.exceptions import RouterRegistryError
+
 TItem = TypeVar("TItem")
 
 
@@ -104,7 +106,7 @@ class Registry(Generic[TItem]):
         """
         k = key.strip()
         if not k:
-            raise ValueError(f"{self._name}: registry key must be non-empty")
+            raise RouterRegistryError(f"{self._name}: registry key must be non-empty")
         if not overwrite and k in self._items:
             raise KeyError(f"{self._name}: '{k}' already registered")
         self._items[k] = value

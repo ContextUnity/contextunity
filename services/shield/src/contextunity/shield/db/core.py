@@ -6,6 +6,7 @@ import sqlite3
 from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
+from contextunity.shield.exceptions import ShieldValidationError
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, load_pem_private_key
 
@@ -100,16 +101,18 @@ class ShieldDBCore:
 
             try:
                 pem = self._fernet.decrypt(encrypted)
-            except InvalidToken:
-                raise ValueError(
+            except InvalidToken as exc:
+                from contextunity.core.exceptions import ShieldDecryptionError
+
+                raise ShieldDecryptionError(
                     "ShieldDB Decryption Failed: SHIELD_MASTER_KEY is invalid or the project key was encrypted with a different master key."
-                )
+                ) from exc
         else:
             pem = encrypted
 
         key = load_pem_private_key(pem, password=None)
         if not isinstance(key, Ed25519PrivateKey):
-            raise ValueError("Stored key is not Ed25519")
+            raise ShieldValidationError("Stored key is not Ed25519")
         return key
 
     def _encrypt_secret(self, secret: str) -> str:
@@ -140,10 +143,12 @@ class ShieldDBCore:
 
             try:
                 return self._fernet.decrypt(encrypted.encode()).decode()
-            except InvalidToken:
-                raise ValueError(
+            except InvalidToken as exc:
+                from contextunity.core.exceptions import ShieldDecryptionError
+
+                raise ShieldDecryptionError(
                     "ShieldDB Decryption Failed: SHIELD_MASTER_KEY is invalid or secret was encrypted with a different master key."
-                )
+                ) from exc
         return encrypted
 
     def _encrypt_string(self, text: str) -> str:
@@ -177,8 +182,12 @@ class ShieldDBCore:
             try:
                 if encrypted.startswith("gAAAAA"):
                     return self._fernet.decrypt(encrypted.encode()).decode()
-            except InvalidToken:
-                raise ValueError("ShieldDB Decryption Failed: SHIELD_MASTER_KEY is invalid for this policy string.")
+            except InvalidToken as exc:
+                from contextunity.core.exceptions import ShieldDecryptionError
+
+                raise ShieldDecryptionError(
+                    "ShieldDB Decryption Failed: SHIELD_MASTER_KEY is invalid for this policy string."
+                ) from exc
             except Exception:
                 pass
         return encrypted

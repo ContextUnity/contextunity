@@ -185,7 +185,8 @@ The `cu_service` role generates `.env` files with correct host addresses:
 | View | **Brain**, **Router**, Redis |
 | Shield | (standalone, Redis optional) |
 
-All `.env` files are deployed to `/etc/contextunity/<svc>.env` with mode `0600`.
+All `.env` files are deployed to `<svc_install_dir>/.env` with mode `0600`.
+YAML config files are deployed to `<svc_install_dir>/<svc>.yml` (service CWD) with mode `0640`.
 
 ## Database Layout
 

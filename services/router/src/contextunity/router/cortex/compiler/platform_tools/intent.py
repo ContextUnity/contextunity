@@ -172,13 +172,13 @@ async def detect_intent(state: GraphState) -> StateUpdate:
     try:
         data = json.loads(raw)
     except Exception as e:
-        from contextunity.core.exceptions import IntentDetectionError
+        from contextunity.router.core.exceptions import RouterIntentDetectionError
 
-        raise IntentDetectionError("Invalid JSON in intent detection response.") from e
+        raise RouterIntentDetectionError("Invalid JSON in intent detection response.") from e
     if not isinstance(data, dict):
-        from contextunity.core.exceptions import IntentDetectionError
+        from contextunity.router.core.exceptions import RouterIntentDetectionError
 
-        raise IntentDetectionError("Invalid intent detection payload structure.")
+        raise RouterIntentDetectionError("Invalid intent detection payload structure.")
 
     intent = data.get("intent")
     ignore_history = data.get("ignore_history")

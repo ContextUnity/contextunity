@@ -28,6 +28,8 @@ import logging
 from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
+from contextunity.core.exceptions import ConfigurationError, ContextUnityError
+
 if TYPE_CHECKING:
     from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
     from contextunity.core.sdk.types import ToolHandler
@@ -225,7 +227,9 @@ class ToolRegistry:
         """
         if tool.name in cls._tools:
             existing = cls._tools[tool.name]
-            raise ValueError(f"Federated tool '{tool.name}' already registered (existing: {type(existing).__name__})")
+            raise ConfigurationError(
+                f"Federated tool '{tool.name}' already registered (existing: {type(existing).__name__})"
+            )
         cls._tools[tool.name] = tool
         logger.debug("Registered federated tool: %s", tool.name)
 
@@ -270,7 +274,7 @@ class ToolRegistry:
         tool = cls._tools.get(tool_name)
         if tool is None:
             registered = ", ".join(sorted(cls._tools.keys()))
-            raise ValueError(f"Unknown federated tool: '{tool_name}'. Registered: [{registered}]")
+            raise ContextUnityError(f"Unknown federated tool: '{tool_name}'. Registered: [{registered}]")
 
         return await tool.execute(args, auth_ctx)
 
@@ -309,7 +313,7 @@ class ToolRegistry:
             tool = tools.get(tool_name)
             if tool is None:
                 registered = ", ".join(sorted(tools.keys()))
-                raise ValueError(f"Unknown federated tool: '{tool_name}'. Registered: [{registered}]")
+                raise ContextUnityError(f"Unknown federated tool: '{tool_name}'. Registered: [{registered}]")
 
             return tool.execute_sync(args, auth_ctx)
 

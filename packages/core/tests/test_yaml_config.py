@@ -114,7 +114,7 @@ class TestReadServiceFile:
       1. CU_{SERVICE}_CONFIG_FILE env   (explicit file)
       2. CU_CONFIG_DIR/{service}.yml    (explicit dir, overrides fallback)
       3. fallback_dirs/{service}.yml    (default: [CWD])
-      4. /etc/contextunity/{service}.yml (system / Ansible)
+      4. /etc/contextunity/{service}.yml (system fallback)
     """
 
     def test_returns_empty_when_no_file(self) -> None:
@@ -124,7 +124,7 @@ class TestReadServiceFile:
                     assert _read_service_file("demo") == {}
 
     def test_reads_system_yaml(self, yaml_file: Path) -> None:
-        """System dir (/etc/contextunity/) picks up {service}.yml."""
+        """System dir fallback picks up {service}.yml."""
         system_dir = yaml_file.parent
         with patch(f"{_LOADER}._SYSTEM_CONFIG_DIR", system_dir):
             with patch.dict(os.environ, {}, clear=True):

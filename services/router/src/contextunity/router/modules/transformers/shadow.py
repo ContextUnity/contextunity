@@ -16,6 +16,7 @@ from contextunity.brain.ingestion.rag.stages.store import (
     write_shadow_records_jsonl,
 )
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.router.core import BaseTransformer, ContextUnit
 
@@ -149,7 +150,7 @@ class ShadowTransformer(BaseTransformer):
         if cfg is None:
             cfg = load_config()
         if self._core_cfg is None:
-            raise ValueError(
+            raise ConfigurationError(
                 "ShadowTransformer requires core_cfg (Config) via configure(params={'core_cfg': ...})"
             )
 

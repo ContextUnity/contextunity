@@ -3,6 +3,7 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
+from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.permissions import Permissions
 from contextunity.core.signing import HmacBackend, SessionTokenBackend
 from contextunity.core.token_utils import parse_token_string, serialize_token
@@ -189,7 +190,7 @@ class TestHmacVerifyEdgeCases:
         assert backend.verify(tampered) is None
 
     def test_constructor_rejects_empty_secret(self):
-        with pytest.raises(ValueError, match="project_secret"):
+        with pytest.raises(ConfigurationError, match="project_secret"):
             HmacBackend("proj", "")
 
     def test_sign_verify_roundtrip(self):

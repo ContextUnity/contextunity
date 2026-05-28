@@ -16,6 +16,7 @@ import base64
 from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.signing import SignedPayload
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -74,7 +75,7 @@ class Ed25519Backend:
             self._public_key = self._load_public_key_b64(public_key_b64)
             logger.debug("Ed25519Backend: loaded public key from b64 (VERIFIER mode), kid=%s", kid)
         else:
-            raise ValueError(
+            raise ConfigurationError(
                 "Ed25519Backend requires private_key_path (signer), "
                 "public_key_path (verifier from file), or public_key_b64 (verifier from b64)"
             )
@@ -119,7 +120,7 @@ class Ed25519Backend:
             RuntimeError: If no private key is loaded (verifier-only mode).
         """
         if self._private_key is None:
-            raise RuntimeError(
+            raise SecurityError(
                 "Ed25519Backend: cannot sign — no private key loaded. This service is in verifier-only mode."
             )
 
@@ -238,7 +239,7 @@ class Ed25519Backend:
         pem_data = Path(path).read_bytes()
         key = serialization.load_pem_private_key(pem_data, password=None)
         if not isinstance(key, Ed25519PrivateKey):
-            raise ValueError(f"Key at {path} is not Ed25519")
+            raise SecurityError(f"Key at {path} is not Ed25519")
         return key
 
     @staticmethod
@@ -257,7 +258,7 @@ class Ed25519Backend:
         pem_data = Path(path).read_bytes()
         key = serialization.load_pem_public_key(pem_data)
         if not isinstance(key, Ed25519PublicKey):
-            raise ValueError(f"Key at {path} is not Ed25519")
+            raise SecurityError(f"Key at {path} is not Ed25519")
         return key
 
     @staticmethod
@@ -276,7 +277,7 @@ class Ed25519Backend:
         der_bytes = base64.b64decode(public_key_b64)
         key = serialization.load_der_public_key(der_bytes)
         if not isinstance(key, Ed25519PublicKey):
-            raise ValueError("Provided key is not Ed25519")
+            raise SecurityError("Provided key is not Ed25519")
         return key
 
 

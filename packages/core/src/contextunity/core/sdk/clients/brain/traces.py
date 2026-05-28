@@ -8,10 +8,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from contextunity.core.grpc_client_errors import wrap_client_error
+from contextunity.core.sdk.responses import TraceRecord
 
 from ...contextunit import ContextUnit
-
-TraceRecord = dict[str, Any]
 
 if TYPE_CHECKING:
     from .base import BrainClientBase as _MixinBase
@@ -120,7 +119,7 @@ class TraceMixin(_MixinBase):
         with wrap_client_error("Brain", "GetTraces"):
             async for response_pb in self._stub.GetTraces(req, metadata=grpc_metadata):
                 result = ContextUnit.from_protobuf(response_pb)
-                traces.append(result.payload)
+                traces.append(result.payload)  # type: ignore[arg-type]
                 if len(traces) >= limit:
                     break
         return traces

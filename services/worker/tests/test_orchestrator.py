@@ -3,6 +3,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from contextunity.core.exceptions import ContextUnityError
 from contextunity.core.manifest.models import ContextUnityProject
 from contextunity.core.sdk.bootstrap.api import _resolve_toolkits
 from contextunity.core.sdk.toolkit import FederatedToolkit, tool
@@ -57,7 +58,7 @@ class TestExecuteFederatedToolActivity:
 
     @pytest.mark.asyncio
     async def test_missing_tool_fails_closed(self):
-        with pytest.raises(ValueError, match="Unknown federated tool.*'missing_tool'"):
+        with pytest.raises(ContextUnityError, match="Unknown federated tool.*'missing_tool'"):
             await orchestrator.execute_federated_tool("missing_tool", {}, "tenant-a")
 
 

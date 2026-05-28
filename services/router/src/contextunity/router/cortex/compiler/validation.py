@@ -12,9 +12,10 @@ Security by Construction:
 
 import re
 
-from contextunity.core.exceptions import GraphBuilderError, SecurityError
+from contextunity.core.exceptions import SecurityError
 from contextunity.core.manifest.helpers import parse_tool_ref
 
+from contextunity.router.core.exceptions import RouterGraphBuilderError
 from contextunity.router.cortex.compiler.types import (
     CompilerEdgeSpec,
     CompilerNodeSpec,
@@ -72,7 +73,7 @@ def validate_manifest_security(
     """Validate manifest security invariants before compilation."""
     # M7.1: Node count limit — prevents graph bombs
     if len(nodes) > max_nodes:
-        raise GraphBuilderError(
+        raise RouterGraphBuilderError(
             message=(
                 f"Graph exceeds max_nodes limit: {len(nodes)} > {max_nodes}. "
                 "Reduce node count or request a higher limit via project policy."
@@ -83,7 +84,7 @@ def validate_manifest_security(
     for node_spec in nodes:
         name = node_spec.get("name")
         if not name:
-            raise GraphBuilderError(message="Node is missing required 'name' field.")
+            raise RouterGraphBuilderError(message="Node is missing required 'name' field.")
 
         # M1.2: Reserved name check — prevents provenance forgery
         if name.lower() in RESERVED_NODE_NAMES:
@@ -97,7 +98,7 @@ def validate_manifest_security(
 
         # Name format validation — prevents injection via special characters
         if not _NODE_NAME_RE.match(name):
-            raise GraphBuilderError(
+            raise RouterGraphBuilderError(
                 message=(
                     f"Invalid node name '{name}'. "
                     "Node names must match ^[_a-z][a-z0-9_]{{0,63}}$ "
@@ -107,7 +108,7 @@ def validate_manifest_security(
 
         # Duplicate name check
         if name in seen_names:
-            raise GraphBuilderError(
+            raise RouterGraphBuilderError(
                 message=f"Duplicate node name '{name}' in manifest.",
             )
         seen_names.add(name)
@@ -126,7 +127,7 @@ def validate_manifest_security(
 
         node_type = node_spec.get("type", "llm")
         if node_type not in {"llm", "agent", "tool"}:
-            raise GraphBuilderError(
+            raise RouterGraphBuilderError(
                 message=(
                     f"Unsupported node type '{node_type}' on node '{name}'. "
                     "Supported types: llm, agent, tool. Platform routing is selected "
@@ -137,13 +138,13 @@ def validate_manifest_security(
         if node_type == "agent":
             for tool_ref in node_spec.get("tools") or []:
                 if not isinstance(tool_ref, str):
-                    raise GraphBuilderError(
+                    raise RouterGraphBuilderError(
                         message=f"Agent node '{name}' has a non-string tool reference.",
                     )
                 from contextunity.core.manifest.helpers import TOOL_REF_RE
 
                 if not TOOL_REF_RE.match(tool_ref):
-                    raise GraphBuilderError(
+                    raise RouterGraphBuilderError(
                         message=(
                             f"Agent node '{name}' tool ref '{tool_ref}' is invalid. "
                             "Expected 'platform:<name>' or 'federated:<name>'."
@@ -171,7 +172,7 @@ def _validate_service_dependency(
     """M3.5: Reject platform-bound tools whose target service is not enabled in the manifest."""
     kind, tool_name = parse_tool_ref(tool_binding)
     if kind and kind != "platform":
-        raise GraphBuilderError(
+        raise RouterGraphBuilderError(
             message=(
                 f"Node '{node_name}' uses non-platform tool binding '{tool_binding}' "
                 "on a platform node. Use type='tool' for federated bindings."
@@ -190,7 +191,7 @@ def _validate_service_dependency(
         if binding_name.startswith(prefix):
             service_conf = services_config.get(service_key, {})
             if not (isinstance(service_conf, dict) and service_conf.get("enabled")):
-                raise GraphBuilderError(
+                raise RouterGraphBuilderError(
                     message=(
                         f"Node '{node_name}' uses platform tool '{tool_binding}' which requires "
                         f"service '{service_key}' to be enabled. Add "
@@ -200,7 +201,7 @@ def _validate_service_dependency(
             return
 
     # Unknown prefix — no service match
-    raise GraphBuilderError(
+    raise RouterGraphBuilderError(
         message=(
             f"Unknown platform tool prefix in '{tool_binding}' on node '{node_name}'. "
             f"Expected prefixes: {sorted([*_SERVICE_PREFIX_MAP.keys(), *_SELF_HOSTED_PREFIXES])}"
@@ -211,7 +212,7 @@ def _validate_service_dependency(
 def _validate_tool_binding(tool_binding: str, node_name: str) -> None:
     """M3.6: Reject tool nodes with empty, non-string, or malformed bindings."""
     if not isinstance(tool_binding, str) or not tool_binding:
-        raise GraphBuilderError(
+        raise RouterGraphBuilderError(
             message=(
                 f"Node '{node_name}' has invalid tool_binding. "
                 "Expected '<platform_tool>', 'platform:<name>', or 'federated:<name>'."
@@ -220,7 +221,7 @@ def _validate_tool_binding(tool_binding: str, node_name: str) -> None:
     from contextunity.core.manifest.helpers import TOOL_BINDING_RE
 
     if not TOOL_BINDING_RE.match(tool_binding.strip()):
-        raise GraphBuilderError(
+        raise RouterGraphBuilderError(
             message=(
                 f"Node '{node_name}' tool_binding '{tool_binding}' is invalid. "
                 "Expected '<platform_tool>', 'platform:<name>', or 'federated:<name>'."
@@ -239,7 +240,7 @@ def _validate_edge_integrity(edges: list[CompilerEdgeSpec], node_names: set[str]
 
         # Validate 'from' — must exist
         if from_node and from_node not in valid_refs:
-            raise GraphBuilderError(
+            raise RouterGraphBuilderError(
                 message=(
                     f"Edge references non-existent source node '{from_node}'. "
                     f"Valid nodes: {sorted(valid_refs)}"
@@ -248,7 +249,7 @@ def _validate_edge_integrity(edges: list[CompilerEdgeSpec], node_names: set[str]
 
         # Validate 'to' — must exist (unless conditional edge)
         if to_node and to_node not in valid_refs:
-            raise GraphBuilderError(
+            raise RouterGraphBuilderError(
                 message=(
                     f"Edge references non-existent target node '{to_node}'. "
                     f"Valid nodes: {sorted(valid_refs)}"
@@ -259,7 +260,7 @@ def _validate_edge_integrity(edges: list[CompilerEdgeSpec], node_names: set[str]
         if cond_map:
             for cond_val, target in cond_map.items():
                 if target not in valid_refs:
-                    raise GraphBuilderError(
+                    raise RouterGraphBuilderError(
                         message=(
                             f"Conditional edge target '{target}' (condition='{cond_val}') "
                             f"references non-existent node. "
@@ -321,7 +322,7 @@ def _validate_no_unguarded_cycles(
     if has_cycle:
         max_retries = config.get("max_retries")
         if not max_retries:
-            raise GraphBuilderError(
+            raise RouterGraphBuilderError(
                 message=(
                     "Graph contains a cycle (back-edge detected) but "
                     "'config.max_retries' is not set. Cycles require "

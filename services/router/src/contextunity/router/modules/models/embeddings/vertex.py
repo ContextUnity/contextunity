@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 
+from contextunity.core.exceptions import ConfigurationError
+
 from contextunity.router.core import RouterConfig
 
 from ..base import BaseEmbeddings
@@ -43,14 +45,14 @@ class VertexEmbeddings(BaseEmbeddings):
         if self._model is not None:
             return self._model
         if not self._cfg.vertex.project_id:
-            raise RuntimeError("vertex.project_id must be set for Vertex embeddings")
+            raise ConfigurationError("vertex.project_id must be set for Vertex embeddings")
         if not self._cfg.vertex.location:
-            raise RuntimeError("vertex.location must be set for Vertex embeddings")
+            raise ConfigurationError("vertex.location must be set for Vertex embeddings")
         try:
             import vertexai  # type: ignore
             from vertexai.preview.language_models import TextEmbeddingModel  # type: ignore
         except Exception as exc:
-            raise RuntimeError(
+            raise ConfigurationError(
                 "vertexai SDK is required for Vertex embeddings. Install extras: contextunity.router[vertex]"
             ) from exc
         vertexai.init(project=self._cfg.vertex.project_id, location=self._cfg.vertex.location)

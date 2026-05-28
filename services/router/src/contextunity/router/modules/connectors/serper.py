@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 import httpx
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.router.core.config import RouterConfig
 
@@ -75,7 +76,7 @@ class SerperSearchConnector:
             self.api_key = get_core_config().serper.api_key
 
         if not self.api_key:
-            raise ValueError("Serper API key not configured")
+            raise ConfigurationError("Serper API key not configured")
 
     async def search_raw(self) -> list[dict[str, Any]]:
         """Execute search and return raw results.

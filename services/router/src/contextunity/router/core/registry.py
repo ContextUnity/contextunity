@@ -15,6 +15,8 @@ from typing import Any, Callable
 
 from contextunity.core import get_contextunit_logger
 
+from contextunity.router.core.exceptions import RouterRegistryError
+
 # ---- Graph Registry -------------------------------------------------
 
 # Graph registry defined later in file, forward reference for now
@@ -55,7 +57,7 @@ class ComponentFactory:
         }
 
         if name not in providers:
-            raise ValueError(f"Unknown provider: {name}")
+            raise RouterRegistryError(f"Unknown provider: {name}")
 
         module_name, class_name = providers[name]
         module = importlib.import_module(module_name)
@@ -81,7 +83,7 @@ class ComponentFactory:
         }
 
         if name not in connectors:
-            raise ValueError(f"Unknown connector: {name}")
+            raise RouterRegistryError(f"Unknown connector: {name}")
 
         module_name, class_name = connectors[name]
         module = importlib.import_module(module_name)
@@ -107,7 +109,7 @@ class ComponentFactory:
         }
 
         if name not in transformers:
-            raise ValueError(f"Unknown transformer: {name}")
+            raise RouterRegistryError(f"Unknown transformer: {name}")
 
         module_name, class_name = transformers[name]
         module = importlib.import_module(module_name)
@@ -119,7 +121,7 @@ def _lazy_import_object(path: str) -> object:
     """Import a Python object by dotted or colon-separated path (e.g. ``pkg.mod:Class``)."""
     raw = (path or "").strip()
     if not raw:
-        raise ValueError("Empty import path")
+        raise RouterRegistryError("Empty import path")
     if ":" in raw:
         mod_name, attr = raw.split(":", 1)
     elif "." in raw:
@@ -162,7 +164,7 @@ class Registry:
         """Add *value* under *key*. Raises ``KeyError`` if already registered and *overwrite* is ``False``."""
         k = key.strip()
         if not k:
-            raise ValueError(f"{self._name}: registry key must be non-empty")
+            raise RouterRegistryError(f"{self._name}: registry key must be non-empty")
         if not overwrite and k in self._items:
             raise KeyError(f"{self._name}: '{k}' already registered")
         self._items[k] = value

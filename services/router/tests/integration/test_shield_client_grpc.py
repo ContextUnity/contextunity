@@ -113,7 +113,7 @@ def _patch_shield_metadata(monkeypatch):
 @pytest.fixture(autouse=True)
 def _patch_tls(monkeypatch):
     """Force insecure channels for in-process testing."""
-    monkeypatch.setattr("contextunity.core.grpc_utils.tls_enabled", lambda: False)
+    monkeypatch.setattr("contextunity.core.grpc_utils.tls_enabled", lambda *args, **kwargs: False)
 
 
 # ── Tests: PutSecret + GetSecret round-trip ───────────────────────────────

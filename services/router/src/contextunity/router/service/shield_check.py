@@ -75,7 +75,9 @@ def _get_shield_channel(url: str):
     if _shield_channel is None:
         from contextunity.core.grpc_utils import create_channel
 
-        _shield_channel = create_channel(url)
+        from contextunity.router.core import get_core_config as get_router_config
+
+        _shield_channel = create_channel(url, config=get_router_config())
     return _shield_channel
 
 

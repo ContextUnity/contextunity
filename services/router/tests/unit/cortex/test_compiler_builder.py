@@ -5,7 +5,8 @@ checking, and federated binding cross-referencing in _validate_manifest_security
 """
 
 import pytest
-from contextunity.core.exceptions import GraphBuilderError
+
+from contextunity.router.core.exceptions import RouterGraphBuilderError
 
 
 class TestEdgeIntegrityValidation:
@@ -22,7 +23,7 @@ class TestEdgeIntegrityValidation:
             {"from_node": "__start__", "to_node": "classifier"},
             {"from_node": "classifier", "to_node": "phantom_node"},  # does not exist
         ]
-        with pytest.raises(GraphBuilderError, match="phantom_node"):
+        with pytest.raises(RouterGraphBuilderError, match="phantom_node"):
             self._build(nodes, edges)
 
     def test_edge_from_nonexistent_node_rejected(self):
@@ -30,7 +31,7 @@ class TestEdgeIntegrityValidation:
         edges = [
             {"from_node": "phantom_node", "to_node": "classifier"},  # does not exist
         ]
-        with pytest.raises(GraphBuilderError, match="phantom_node"):
+        with pytest.raises(RouterGraphBuilderError, match="phantom_node"):
             self._build(nodes, edges)
 
     def test_valid_edges_with_start_end_pass(self):
@@ -60,7 +61,7 @@ class TestEdgeIntegrityValidation:
                 },
             },
         ]
-        with pytest.raises(GraphBuilderError, match="phantom_a"):
+        with pytest.raises(RouterGraphBuilderError, match="phantom_a"):
             self._build(nodes, edges)
 
     def test_conditional_edge_with_all_valid_targets_pass(self):
@@ -105,7 +106,7 @@ class TestServiceDependencyValidation:
             {"from_node": "search_kb", "to_node": "__end__"},
         ]
         # No services config → brain not enabled → rejected
-        with pytest.raises(GraphBuilderError, match="brain"):
+        with pytest.raises(RouterGraphBuilderError, match="brain"):
             self._build(nodes, edges, config={})
 
     def test_brain_tool_with_brain_enabled_passes(self):
@@ -146,7 +147,7 @@ class TestToolBindingNamespace:
             {"from_node": "__start__", "to_node": "fetch_data"},
             {"from_node": "fetch_data", "to_node": "__end__"},
         ]
-        with pytest.raises(GraphBuilderError, match="Unknown platform tool prefix"):
+        with pytest.raises(RouterGraphBuilderError, match="Unknown platform tool prefix"):
             self._build(nodes, edges)
 
     def test_platform_node_type_rejected(self):
@@ -161,7 +162,7 @@ class TestToolBindingNamespace:
             {"from_node": "__start__", "to_node": "extract"},
             {"from_node": "extract", "to_node": "__end__"},
         ]
-        with pytest.raises(GraphBuilderError, match="Unsupported node type 'platform'"):
+        with pytest.raises(RouterGraphBuilderError, match="Unsupported node type 'platform'"):
             self._build(nodes, edges)
 
     def test_bare_platform_binding_passes_for_router_tool(self):
@@ -236,7 +237,7 @@ class TestBuildGraphOrchestrator:
             ),
             patch("contextunity.router.cortex.builder.graph_registry.has", return_value=False),
         ):
-            with pytest.raises(GraphBuilderError, match="matcher"):
+            with pytest.raises(RouterGraphBuilderError, match="matcher"):
                 build_graph("matcher")
 
     def test_rejects_removed_commerce_builtin(self):
@@ -250,5 +251,5 @@ class TestBuildGraphOrchestrator:
             ),
             patch("contextunity.router.cortex.builder.graph_registry.has", return_value=False),
         ):
-            with pytest.raises(GraphBuilderError, match="commerce"):
+            with pytest.raises(RouterGraphBuilderError, match="commerce"):
                 build_graph("commerce")

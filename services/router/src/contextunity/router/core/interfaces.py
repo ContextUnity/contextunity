@@ -9,12 +9,12 @@ from abc import ABC, abstractmethod
 from typing import (
     TYPE_CHECKING,
     Any,
-    AsyncIterator,
     Protocol,
     runtime_checkable,
 )
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.sdk.interfaces import BaseConnector, BaseTransformer
 
 if TYPE_CHECKING:
     from contextunity.core import ContextUnit
@@ -106,61 +106,6 @@ class IWrite(Protocol):
         Args:
             data: ContextUnit payload to persist.
         """
-
-
-class BaseConnector(ABC):
-    """Sources: produce raw data wrapped in ContextUnit."""
-
-    @abstractmethod
-    async def connect(self) -> AsyncIterator[ContextUnit]:
-        """Yield ContextUnits from the external data source.
-
-        Implementations should produce units asynchronously. The caller
-        is responsible for error handling and backpressure.
-
-        Yields:
-            ContextUnit from the data source.
-        """
-        raise NotImplementedError
-        yield  # type: ignore
-
-
-class BaseTransformer(ABC):
-    """Logic pipes: pure-ish transformation over ContextUnit."""
-
-    def __init__(self) -> None:
-        """Initialize with empty configuration dict."""
-        self._params: dict[str, object] = {}
-
-    def configure(self, params: dict[str, object] | None) -> None:
-        """Apply configuration parameters before transformation.
-
-        Args:
-            params: Key-value configuration dict, or ``None`` to reset.
-        """
-
-        self._params = dict(params or {})
-
-    @property
-    def params(self) -> dict[str, object]:
-        """Return a defensive copy of the current configuration.
-
-        Returns:
-            Shallow copy of the internal params dict.
-        """
-        return dict(self._params)
-
-    @abstractmethod
-    async def transform(self, unit: ContextUnit) -> ContextUnit:
-        """Apply domain-specific transformation to a ContextUnit.
-
-        Args:
-            unit: Input ContextUnit to transform.
-
-        Returns:
-            Transformed ContextUnit (may be the same instance, mutated).
-        """
-        raise NotImplementedError
 
 
 class BaseProvider(ABC):

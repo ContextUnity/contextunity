@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Callable
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.brain.core import BrainConfig
 
@@ -516,7 +517,7 @@ class VideoPlugin(IngestionPlugin):
         """
         _ = taxonomy_path, kwargs
         if core_cfg is None:
-            raise ValueError(
+            raise ConfigurationError(
                 "VideoPlugin.transform requires core_cfg (contextunity.brain.core.config.BrainConfig)"
             )
         shadow_records: list[ShadowRecord] = []

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
     from .transformer import QATransformer
@@ -93,7 +94,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
             ValueError: If parameter values are invalid.
         """
         if self._core_cfg is None:
-            raise ValueError(
+            raise ConfigurationError(
                 "QAPlugin requires core_cfg (contextunity.brain.core.config.BrainConfig)"
             )
         return self._core_cfg

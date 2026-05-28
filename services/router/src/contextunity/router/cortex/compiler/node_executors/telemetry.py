@@ -12,11 +12,11 @@ from typing import TYPE_CHECKING, Awaitable, Callable, TypeVar
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import (
     ContextUnityError,
-    FederatedToolTimeout,
     PlatformServiceError,
 )
 from langchain_core.callbacks import dispatch_custom_event
 
+from contextunity.router.core.exceptions import RouterToolTimeout
 from contextunity.router.cortex.types import ToolErrorData, ToolTelemetryPayload
 
 from ...compiler.types import NodeMeta
@@ -114,7 +114,7 @@ async def tool_telemetry(
             },
         )
         raise
-    except FederatedToolTimeout:
+    except RouterToolTimeout:
         _emit(
             "error",
             None,

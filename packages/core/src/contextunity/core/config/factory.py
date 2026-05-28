@@ -1,86 +1,74 @@
-"""Config factory — builds SharedConfig and ServiceConfig from env + YAML files.
-Provides ``get_core_config`` (cached singleton), ``load_service_config``
-(env + YAML/TOML merge), and ``ServiceConfigRegistry`` (per-service singletons).
+"""Config factory — builds SharedConfig and ServiceConfig from YAML + env/creds.
+
+Provides ``load_service_config`` (YAML + env/creds merge),
+``get_core_config`` (cached singleton), and ``ServiceConfigRegistry``
+(per-service singletons).
+
+Resolution hierarchy (lowest → highest precedence):
+  1. Config file (YAML/TOML)
+  2. Env/creds mappings — unified via ``_read_credential``
+     (systemd-creds → env var auto-fallback)
+  3. Programmatic overrides (``extra_env``, for list parsing only)
 """
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any, Callable, Generic, Mapping, TypeVar
 
 from pydantic import BaseModel
 
-from .env import _read_credential
+from .env import _read_credential, get_env
 from .loader import _load_config_file, _read_service_file
 from .models import SharedConfig
 
 _T = TypeVar("_T", bound=BaseModel)
 
 
-def _shared_env_kwargs() -> dict[str, Any]:
-    """Collect SharedConfig-level fields from the current environment variables.
+# ── Shared env/creds mappings (apply to ALL services via SharedConfig) ──
+#
+# Keys = env var names (SCREAMING_SNAKE).
+# Values = dotted config field paths.
+#
+# Resolution for each key goes through _read_credential(key.lower()):
+#   1. systemd-creds:  $CREDENTIALS_DIRECTORY/{key_lower}
+#   2. env var:        ${KEY}
+# If neither exists, the Pydantic field default applies.
 
-    Reads security credentials (falling back to environment variables) and parses
-    standard configuration mappings such as log levels, gRPC parameters, Temporal endpoints,
-    and platform modes.
-
-    Returns:
-        dict[str, Any]: A dictionary of configuration keyword arguments mapping to
-        Pydantic config fields.
-    """
-    kwargs: dict[str, Any] = {}
-
-    # 1. Security (systemd-creds / env overrides)
-    # We always load security to ensure systemd-creds apply even if env is empty
-    security = {
-        "redis_secret_key": _read_credential("redis_secret_key", os.getenv("REDIS_SECRET_KEY", "")),
-        "project_secret": _read_credential("cu_project_secret", os.getenv("CU_PROJECT_SECRET", "")),
-        "shield_master_key": _read_credential("shield_master_key", os.getenv("SHIELD_MASTER_KEY", "")),
-    }
-    kwargs["security"] = security
-
-    # 2. Map env vars to SharedConfig fields
-    env_map = {
-        "LOG_LEVEL": "log_level",
-        "LOG_JSON": "log_json",
-        "GRPC_REUSE_PORT": "grpc_reuse_port",
-        "REDIS_ENABLED": "redis.enabled",
-        "REDIS_URL": "redis.url",
-        "SERVICE_NAME": "service_name",
-        "SERVICE_VERSION": "service_version",
-        "CU_PLATFORM": "cu_platform",
-        "GRPC_TLS_ENABLED": "tls_enabled",
-        "GRPC_TLS_CA_CERT": "tls_ca_cert",
-        "GRPC_TLS_CLIENT_CERT": "tls_client_cert",
-        "GRPC_TLS_CLIENT_KEY": "tls_client_key",
-        "GRPC_TLS_SERVER_CERT": "tls_server_cert",
-        "GRPC_TLS_SERVER_KEY": "tls_server_key",
-        "GRPC_TLS_REQUIRE_CLIENT_AUTH": "tls_require_client_auth",
-        # Service endpoint overrides
-        "CU_ROUTER_GRPC_URL": "router_url",
-        "CU_BRAIN_GRPC_URL": "brain_url",
-        "CU_SHIELD_GRPC_URL": "shield_url",
-        "CU_WORKER_GRPC_URL": "worker_url",
-        "TEMPORAL_HOST": "temporal_host",
-        "CU_MANIFEST_PATH": "manifest_path",
-        "CU_LOCAL_MODE": "local_mode",
-    }
-
-    for env_key, field_name in env_map.items():
-        if env_key in os.environ:
-            if "." in field_name:
-                parts = field_name.split(".")
-                current = kwargs
-                for part in parts[:-1]:
-                    if part not in current:
-                        current[part] = {}
-                    current = current[part]
-                current[parts[-1]] = os.environ[env_key]
-            else:
-                kwargs[field_name] = os.environ[env_key]
-
-    return kwargs
+SHARED_ENV_MAPPINGS: dict[str, str] = {
+    # Logging
+    "LOG_LEVEL": "log_level",
+    "LOG_JSON": "log_json",
+    # gRPC
+    "GRPC_REUSE_PORT": "grpc_reuse_port",
+    # Redis
+    "REDIS_ENABLED": "redis.enabled",
+    "REDIS_URL": "redis.url",
+    # Observability
+    "SERVICE_NAME": "service_name",
+    "SERVICE_VERSION": "service_version",
+    "CU_PLATFORM": "cu_platform",
+    # TLS
+    "GRPC_TLS_ENABLED": "tls_enabled",
+    "GRPC_TLS_CA_CERT": "tls_ca_cert",
+    "GRPC_TLS_CLIENT_CERT": "tls_client_cert",
+    "GRPC_TLS_CLIENT_KEY": "tls_client_key",
+    "GRPC_TLS_SERVER_CERT": "tls_server_cert",
+    "GRPC_TLS_SERVER_KEY": "tls_server_key",
+    "GRPC_TLS_REQUIRE_CLIENT_AUTH": "tls_require_client_auth",
+    # Service endpoints
+    "CU_ROUTER_GRPC_URL": "router_url",
+    "CU_BRAIN_GRPC_URL": "brain_url",
+    "CU_SHIELD_GRPC_URL": "shield_url",
+    "CU_WORKER_GRPC_URL": "worker_url",
+    "TEMPORAL_HOST": "temporal_host",
+    # Bootstrap
+    "CU_MANIFEST_PATH": "manifest_path",
+    "CU_LOCAL_MODE": "local_mode",
+    # Security (systemd-creds on prod, env fallback on dev)
+    "REDIS_SECRET_KEY": "security.redis_secret_key",
+    "CU_PROJECT_SECRET": "security.project_secret",
+}
 
 
 def _deep_merge(base: dict[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
@@ -140,6 +128,27 @@ def _apply_overrides(target: dict[str, Any], overrides: Mapping[str, Any]) -> No
             target[key] = value
 
 
+def _resolve_mappings(
+    kwargs: dict[str, Any],
+    mappings: dict[str, str],
+) -> None:
+    """Resolve env/creds mappings via ``_read_credential``.
+
+    For each mapping entry ``ENV_KEY → field.path``:
+      1. Check ``$CREDENTIALS_DIRECTORY/env_key`` (systemd-creds, prod)
+      2. Check ``$ENV_KEY`` (env var, dev fallback)
+      3. Skip if neither exists — Pydantic default applies
+
+    Args:
+        kwargs: The config dict being built (mutated in-place).
+        mappings: ``{ENV_VAR_NAME: "dotted.field.path"}`` dictionary.
+    """
+    for env_key, field_path in mappings.items():
+        value = _read_credential(env_key.lower())
+        if value:
+            _set_path(kwargs, field_path, value)
+
+
 def load_service_config(
     cls: type[_T],
     service_name: str,
@@ -149,29 +158,31 @@ def load_service_config(
     config_path: str | Path | None = None,
     fallback_dirs: list[Path] | None = None,
 ) -> _T:
-    """Create and validate a service configuration by merging file defaults and environment variables.
+    """Build a service config from YAML file + env/creds overrides.
 
-    Applies the following resolution hierarchy (from lowest to highest precedence):
-      1. Config file (YAML/TOML) loaded from `config_path` or discovered in `fallback_dirs`.
-      2. Core environment variables (SharedConfig parameters).
-      3. Standard service environment variables (e.g., `<SERVICE>_HOST`, `<SERVICE>_PORT`).
-      4. Explicit service env mappings (e.g., mapping custom env variables to dotted paths).
-      5. Explicit programmatic override dictionaries (`extra_env`).
+    Resolution hierarchy (lowest → highest precedence):
+      1. Config file (YAML/TOML) — source of truth for non-secret settings.
+      2. Shared env/creds mappings (``SHARED_ENV_MAPPINGS``) — platform-wide
+         settings resolved via ``_read_credential`` (systemd-creds → env).
+      3. Per-service env/creds mappings (``env_mappings``) — service-specific
+         settings resolved via the same ``_read_credential`` path.
+      4. Programmatic overrides (``extra_env``) — for list parsing and
+         edge cases only. Prefer YAML or env_mappings.
 
-    Loads a local `.env` file first if the `python-dotenv` package is installed.
+    Loads a local ``.env`` file first if ``python-dotenv`` is installed.
 
     Args:
         cls: The ServiceConfig or SharedConfig class type to construct.
         service_name: The identifier of the service (e.g., "brain").
-        extra_env: Optional dictionary of direct overrides to apply programmatically.
-        env_mappings: Optional dictionary mapping environment variable names to config keys.
-        config_path: Optional explicit file path to load configuration from.
-        fallback_dirs: Optional list of directory paths to search for configuration files.
+        extra_env: Programmatic overrides (list parsing, edge cases).
+        env_mappings: Per-service ``{ENV_VAR: "dotted.field.path"}`` mappings.
+        config_path: Explicit file path to load configuration from.
+        fallback_dirs: Directory paths to search for configuration files.
 
     Returns:
         _T: The instantiated and validated configuration model.
     """
-    # Try to load deterministic `.env` if available before any env resolution
+    # Load .env if available (dev convenience, no-op on prod)
     try:
         from dotenv import load_dotenv
 
@@ -183,7 +194,7 @@ def load_service_config(
 
     kwargs: dict[str, Any] = {}
 
-    # 1. Config file overlay — YAML or TOML (base priority)
+    # 1. Config file (YAML/TOML) — base layer
     file_data = (
         _load_config_file(Path(config_path))
         if config_path
@@ -192,32 +203,29 @@ def load_service_config(
     if file_data:
         _deep_merge(kwargs, file_data)
 
-    # 2. Env base (SharedConfig fields - explicit only)
-    _deep_merge(kwargs, _shared_env_kwargs())
+    # 2. Shared mappings — platform-wide (SharedConfig fields + security)
+    _resolve_mappings(kwargs, SHARED_ENV_MAPPINGS)
 
-    # 3. Standard ServiceConfig fields (host/port) — auto-mapped per service.
-    #    E.g. service_name="brain" → BRAIN_HOST, BRAIN_PORT
+    # 2b. HOST/PORT — auto-prefixed per service
     from .models import ServiceConfig
 
     if issubclass(cls, ServiceConfig):
         prefix = service_name.upper()
-        if v := os.environ.get(f"{prefix}_HOST"):
-            kwargs["host"] = v
-        if v := os.environ.get(f"{prefix}_PORT"):
-            kwargs["port"] = v
+        for field, suffix in [("host", "HOST"), ("port", "PORT")]:
+            value = get_env(f"{prefix}_{suffix}")
+            if value:
+                kwargs[field] = value
 
-    # 4. Service-specific env mappings (explicit only)
+    # 3. Per-service mappings — service-specific fields
     if env_mappings:
-        for env_key, field_path in env_mappings.items():
-            if env_key in os.environ:
-                _set_path(kwargs, field_path, os.environ[env_key])
+        _resolve_mappings(kwargs, env_mappings)
 
-    # 5. Service-specific explicit env overrides (from factory hook)
+    # 4. Programmatic overrides (list parsing, edge cases)
     if extra_env:
         _apply_overrides(kwargs, extra_env)
 
-    # 5. Validate and return (Pydantic performs type coercion and fail-closed validation)
-    return cls.model_validate(kwargs)
+    result = cls.model_validate(kwargs)
+    return result
 
 
 # ── Singleton cached config ─────────────────────────────────────────
@@ -296,7 +304,7 @@ class ServiceConfigRegistry(Generic[_T]):
             _T: The cached configuration instance.
         """
         if self._instance is None:
-            self._instance = self._factory()
+            self.set(self._factory())
         return self._instance
 
     def set(self, config: _T) -> None:
@@ -309,10 +317,19 @@ class ServiceConfigRegistry(Generic[_T]):
         """
         self._instance = config
 
+        # Propagate this service config to the core global config so that
+        # core modules (e.g. discovery) share this active configuration.
+        global _core_config
+        if isinstance(config, SharedConfig):
+            _core_config = config
+
     def reset(self) -> None:
         """Clear the cached singleton so the next ``get()`` re-creates it.
 
         For tests only — invalidates the cached config so environment changes
         made by ``monkeypatch.setenv`` take effect.
         """
+        global _core_config
+        if _core_config is self._instance:
+            _core_config = None
         self._instance = None

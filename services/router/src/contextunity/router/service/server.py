@@ -10,7 +10,6 @@ from contextunity.core import (
     router_pb2_grpc,
     setup_logging,
 )
-from contextunity.core.config import get_core_config as get_shared_config
 
 from .dispatcher_service import DispatcherService
 
@@ -22,11 +21,10 @@ async def serve():
     from contextunity.router.core import set_core_config
     from contextunity.router.core.config import get_core_config
 
-    cfg = get_core_config()  # Load service .env once
+    cfg = get_core_config()  # Load service config once
     set_core_config(cfg)
 
-    config = get_shared_config()
-    setup_logging(config=config, service_name="contextunity.router")
+    setup_logging(config=cfg, service_name="contextunity.router")
 
     # Silence chatty third-party loggers
     import logging as _logging
@@ -39,14 +37,15 @@ async def serve():
     interceptors = []
     interceptors.append(
         RouterPermissionInterceptor(
-            shield_url=cfg.shield_url or config.shield_url,
+            shield_url=cfg.shield_url,
+            config=cfg,
         )
     )
 
     server = grpc.aio.server(
         interceptors=interceptors,
         options=(
-            ("grpc.so_reuseport", 1 if config.grpc_reuse_port else 0),
+            ("grpc.so_reuseport", 1 if cfg.grpc_reuse_port else 0),
             ("grpc.max_send_message_length", 50 * 1024 * 1024),
             ("grpc.max_receive_message_length", 50 * 1024 * 1024),
         ),
@@ -68,6 +67,8 @@ async def serve():
         host=cfg.host,
         instance_name=cfg.router.instance_name,
         tenants=cfg.router.tenants,
+        redis_url=cfg.redis.url,
+        config=cfg,
     )
 
     # Restore persisted project registrations from Redis

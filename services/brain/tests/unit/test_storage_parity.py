@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.storage.sqlite import SqliteVecStorageBackend
 
 # ── Fixtures ──────────────────────────────────────────────────────
@@ -366,7 +367,7 @@ class TestGraphParity:
     def test_tenant_required_for_upsert(self, sqlite_store, run):
         from contextunity.brain.storage.postgres.models import GraphNode
 
-        with pytest.raises(ValueError, match="tenant_id"):
+        with pytest.raises(BrainValidationError, match="tenant_id"):
             run(
                 sqlite_store.upsert_graph(
                     [GraphNode(id="x", content="x")],
@@ -444,7 +445,7 @@ class TestEpisodesParity:
         assert stats["total"] == 1
 
     def test_tenant_required(self, sqlite_store, run):
-        with pytest.raises(ValueError, match="tenant_id"):
+        with pytest.raises(BrainValidationError, match="tenant_id"):
             run(
                 sqlite_store.add_episode(
                     id="x",
@@ -519,7 +520,7 @@ class TestFactsParity:
         assert facts == []
 
     def test_tenant_required(self, sqlite_store, run):
-        with pytest.raises(ValueError, match="tenant_id"):
+        with pytest.raises(BrainValidationError, match="tenant_id"):
             run(
                 sqlite_store.upsert_fact(
                     user_id=USER,

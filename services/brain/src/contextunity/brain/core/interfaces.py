@@ -9,12 +9,12 @@ from abc import ABC, abstractmethod
 from typing import (
     TYPE_CHECKING,
     Any,
-    AsyncIterator,
     Protocol,
     runtime_checkable,
 )
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.sdk.interfaces import BaseConnector, BaseTransformer
 
 if TYPE_CHECKING:
     from contextunity.core import ContextUnit
@@ -32,37 +32,35 @@ class BaseAgent(ABC):
     """
 
     def __init__(self, registry: object | None = None) -> None:
-        """Initialize a new instance of BaseAgent.
+        """Initialize with optional component registry.
 
         Args:
-            registry (object | None): The registry parameter.
+            registry: Component registry for discovering connectors,
+                transformers, providers, and models at runtime.
         """
         # Registry access (agents can discover connectors/transformers/providers/models).
         self.registry = registry
 
     @abstractmethod
     async def process(self, state: GraphState) -> dict[str, Any]:
-        """Process.
+        """Execute agent logic on the current graph state.
 
         Args:
-            state (GraphState): The state parameter.
+            state: Current LangGraph execution state.
 
         Returns:
-            dict[str, Any]: A dictionary containing the results.
-
-        Raises:
-            NotImplementedError: If a validation error occurs.
+            Partial state update dict to merge into the graph.
         """
         raise NotImplementedError
 
     async def __call__(self, state: GraphState) -> dict[str, Any]:
-        """call  .
+        """Callable shorthand — delegates to ``process``.
 
         Args:
-            state (GraphState): The state parameter.
+            state: Current graph execution state.
 
         Returns:
-            dict[str, Any]: A dictionary containing the results.
+            Result of ``self.process(state)``.
         """
         return await self.process(state)
 
@@ -79,13 +77,16 @@ class IRead(Protocol):
         filters: dict[str, Any] | None = None,
         token: ContextToken,
     ) -> list[ContextUnit]:
-        """Read.
+        """Retrieve ContextUnits matching a query.
 
         Args:
-            query (str): The query parameter.
+            query: Natural-language or structured search expression.
+            limit: Maximum results to return.
+            filters: Optional provider-specific filter predicates.
+            token: Authentication token for access control.
 
         Returns:
-            list[ContextUnit]: A list of list[ContextUnit].
+            Ordered list of matching ContextUnits.
         """
 
 
@@ -94,68 +95,12 @@ class IWrite(Protocol):
     """Write interface (optionally secured; enforced when security enabled)."""
 
     async def write(self, data: ContextUnit, *, token: ContextToken) -> None:
-        """Write.
+        """Persist a ContextUnit to the underlying store.
 
         Args:
-            data (ContextUnit): The raw data dictionary or object.
+            data: ContextUnit payload to persist.
+            token: Authentication token for access control.
         """
-
-
-class BaseConnector(ABC):
-    """Sources: produce raw data wrapped in ContextUnit envelope."""
-
-    @abstractmethod
-    async def connect(self) -> AsyncIterator[ContextUnit]:
-        """Connect.
-
-        Returns:
-            AsyncIterator[ContextUnit]: An instance of AsyncIterator[ContextUnit].
-
-        Raises:
-            NotImplementedError: If a validation error occurs.
-        """
-        raise NotImplementedError
-
-
-class BaseTransformer(ABC):
-    """Logic pipes: pure-ish transformation over ContextUnit envelope."""
-
-    def __init__(self) -> None:
-        """Initialize a new instance of BaseTransformer."""
-        self._params: dict[str, Any] = {}
-
-    def configure(self, params: dict[str, Any] | None) -> None:
-        """Optional configuration hook.
-
-        Args:
-            params (dict[str, Any] | None): The params parameter.
-        """
-
-        self._params = dict(params or {})
-
-    @property
-    def params(self) -> dict[str, Any]:
-        """Params.
-
-        Returns:
-            dict[str, Any]: A dictionary containing the results.
-        """
-        return dict(self._params)
-
-    @abstractmethod
-    async def transform(self, envelope: ContextUnit) -> ContextUnit:
-        """Transform.
-
-        Args:
-            envelope (ContextUnit): The envelope parameter.
-
-        Returns:
-            ContextUnit: An instance of ContextUnit.
-
-        Raises:
-            NotImplementedError: If a validation error occurs.
-        """
-        raise NotImplementedError
 
 
 class BaseProvider(ABC):
@@ -163,16 +108,14 @@ class BaseProvider(ABC):
 
     @abstractmethod
     async def sink(self, envelope: ContextUnit, *, token: ContextToken) -> Any:
-        """Sink.
+        """Persist a ContextUnit to the target storage.
 
         Args:
-            envelope (ContextUnit): The envelope parameter.
+            envelope: ContextUnit payload to persist.
+            token: Authentication token for access control.
 
         Returns:
-            Any: The result of the operation.
-
-        Raises:
-            NotImplementedError: If a validation error occurs.
+            Result of the sink operation.
         """
         raise NotImplementedError
 

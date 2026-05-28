@@ -14,6 +14,7 @@ from contextunity.core import (
     contextunit_pb2,
     get_contextunit_logger,
 )
+from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.router.core.config import get_core_config
 from contextunity.router.core.interfaces import BaseProvider, IRead
@@ -27,16 +28,13 @@ class BrainProvider(BaseProvider, IRead):
     def __init__(self, **kwargs: Any) -> None:
         """Resolve Brain gRPC endpoint from ``SharedConfig`` and create the channel/stub."""
         _ = kwargs
-        get_core_config()
+        config = get_core_config()
 
-        # Use brain_url from SharedConfig (set via CU_BRAIN_GRPC_URL or discovery)
-        from contextunity.core.config import get_core_config as get_shared_config
-
-        shared = get_shared_config()
-        self.endpoint = shared.brain_url
+        # Use RouterConfig brain_url (resolved from router.yml/env/discovery)
+        self.endpoint = config.brain_url
 
         if self.endpoint and self.endpoint.startswith("postgres"):
-            raise ValueError(
+            raise ConfigurationError(
                 f"Invalid Brain gRPC endpoint: expected a host:port for gRPC, but got a database URL "
                 f"('{self.endpoint}'). Check CU_BRAIN_GRPC_URL in your environment "
                 "or setup discovery via Redis."
@@ -45,7 +43,7 @@ class BrainProvider(BaseProvider, IRead):
         logger.info("Initializing BrainProvider (endpoint: %s)", self.endpoint)
         from contextunity.core.grpc_utils import create_channel
 
-        self._channel = create_channel(self.endpoint)
+        self._channel = create_channel(self.endpoint, config=config)
         self._stub = brain_pb2_grpc.BrainServiceStub(self._channel)
 
     from contextunity.core.permissions import Permissions

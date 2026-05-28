@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 from psycopg_pool import AsyncConnectionPool
 
 from contextunity.brain.core import get_core_config
@@ -40,7 +41,7 @@ async def _load_async(*, config: RagIngestionConfig) -> dict[str, str]:
     core_cfg = get_core_config()
     dsn = config.upload.postgres.dsn or core_cfg.postgres.dsn
     if not dsn:
-        raise ValueError("Postgres DSN is required for KG load")
+        raise ConfigurationError("Postgres DSN is required for KG load")
     tenant_id = config.upload.postgres.tenant_id or "public"
     user_id = config.upload.postgres.user_id
 

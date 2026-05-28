@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Literal
 
+from .exceptions import ConfigurationError
 from .sdk import ContextUnit, SecurityScopes
 
 
@@ -311,7 +312,7 @@ class TokenBuilder:
 
         Raises:
             PermissionError: If the token is missing, expired, or fails to meet the target unit's read/write scopes.
-            ValueError: If the specified operation is not "read" or "write".
+            ConfigurationError: If the specified operation is not "read" or "write".
         """
         # Security is always enforced — no opt-out.
 
@@ -328,7 +329,7 @@ class TokenBuilder:
             if not token.can_write(scopes):
                 raise PermissionError(f"Token lacks write permission for unit scopes: {scopes.write}")
         else:
-            raise ValueError(f"Invalid operation: {operation}")
+            raise ConfigurationError(f"Invalid operation: {operation}")
 
 
 # ── Service Token Factory ────────────────────────────────────────
@@ -442,7 +443,7 @@ def get_brain_service_token(caller: str) -> ContextToken:
                 ``"commerce"``).
 
     Raises:
-        ValueError: If the `caller` service name is not recognized or not mapped to permissions.
+        ConfigurationError: If the `caller` service name is not recognized or not mapped to permissions.
 
     Example::
 
@@ -453,7 +454,9 @@ def get_brain_service_token(caller: str) -> ContextToken:
     """
     permissions = _BRAIN_PERMISSION_MAP.get(caller)
     if permissions is None:
-        raise ValueError(f"Unknown Brain service caller: {caller!r}. Known callers: {sorted(_BRAIN_PERMISSION_MAP)}")
+        raise ConfigurationError(
+            f"Unknown Brain service caller: {caller!r}. Known callers: {sorted(_BRAIN_PERMISSION_MAP)}"
+        )
     return mint_service_token(
         f"{caller}-brain-service",
         permissions=permissions,

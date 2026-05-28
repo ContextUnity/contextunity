@@ -6,6 +6,7 @@ import json
 import time
 
 from contextunity.core.exceptions import SecurityError
+from contextunity.shield.exceptions import ShieldNotFoundError, ShieldPolicyError
 
 from .core import ShieldDBCore
 from .models import ProjectPolicy
@@ -48,10 +49,10 @@ class ShieldDBPolicyMixin(ShieldDBCore):
                 perms = json.loads(decrypted)
             except json.JSONDecodeError:
                 if raw_perms.startswith("gAAAAA"):
-                    raise ValueError(
+                    raise ShieldPolicyError(
                         f"Policy for '{project_id}' is legacy-encrypted. Provide SHIELD_MASTER_KEY to read or use --set to overwrite into plaintext in DB."
                     )
-                raise ValueError(f"Corrupted permissions array for '{project_id}'")
+                raise ShieldPolicyError(f"Corrupted permissions array for '{project_id}'")
 
         return ProjectPolicy(
             project_id=row[0],
@@ -87,11 +88,11 @@ class ShieldDBPolicyMixin(ShieldDBCore):
         except ValueError as e:
             if only_permissions is None:
                 # If we are doing incremental updates, we must be able to read existing policy
-                raise ValueError(f"Cannot update policy incrementally: {e}")
+                raise ShieldPolicyError(f"Cannot update policy incrementally: {e}")
             policy = None
 
         if not policy and only_permissions is None:
-            raise ValueError(f"No readable policy found for project '{project_id}'")
+            raise ShieldNotFoundError(f"No readable policy found for project '{project_id}'")
 
         now = time.time()
         conn = self._conn()
@@ -115,7 +116,7 @@ class ShieldDBPolicyMixin(ShieldDBCore):
             )
         elif add_allow or remove_allow:
             if policy is None:
-                raise ValueError(f"No readable policy found for project '{project_id}'")
+                raise ShieldNotFoundError(f"No readable policy found for project '{project_id}'")
             allowed = list(policy.allowed_permissions)
             if add_allow:
                 normalized_add = [str(a).strip() for a in add_allow if str(a).strip()]
@@ -142,5 +143,5 @@ class ShieldDBPolicyMixin(ShieldDBCore):
 
         updated_policy = self.get_policy(project_id)
         if updated_policy is None:
-            raise ValueError(f"Policy for project '{project_id}' not found after update")
+            raise ShieldPolicyError(f"Policy for project '{project_id}' not found after update")
         return updated_policy

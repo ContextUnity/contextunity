@@ -83,7 +83,7 @@ def _patch_metadata(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _patch_tls(monkeypatch):
-    monkeypatch.setattr("contextunity.core.grpc_utils.tls_enabled", lambda: False)
+    monkeypatch.setattr("contextunity.core.grpc_utils.tls_enabled", lambda *args, **kwargs: False)
 
 
 class TestGrpcCallIntegration:

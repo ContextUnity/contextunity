@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from contextunity.core.exceptions import StorageError
 
+from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.storage.portable import (
     BrainPortableArchiveReader,
     BrainPortableArchiveWriter,
@@ -57,7 +58,7 @@ class TestParseRecord:
         assert isinstance(rec, FactRecord)
 
     def test_parse_unknown_type(self):
-        with pytest.raises(ValueError, match="Unknown record type"):
+        with pytest.raises(BrainValidationError, match="Unknown record type"):
             parse_record('{"type": "alien"}')
 
 

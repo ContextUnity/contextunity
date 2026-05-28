@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from contextunity.core.grpc_client_errors import wrap_client_error
+from contextunity.core.sdk.responses import DuckDBMatchResult
 
 from ...contextunit import ContextUnit
 
@@ -37,7 +38,7 @@ class CommerceMixin(_MixinBase):
         leftovers_put_url: str,
         trace_id: str | None = None,
         parent_provenance: "List[str] | None" = None,
-    ) -> dict[str, Any]:
+    ) -> DuckDBMatchResult:
         """Execute DuckDB fast matching over Parquet catalogs.
 
         Args:
@@ -76,7 +77,7 @@ class CommerceMixin(_MixinBase):
         with wrap_client_error("Brain", "MatchDuckDB"):
             response_pb = await self._stub.MatchDuckDB(req, metadata=grpc_metadata)
         result = ContextUnit.from_protobuf(response_pb)
-        return result.payload
+        return result.payload  # type: ignore[return-value]
 
 
 __all__ = ["CommerceMixin"]

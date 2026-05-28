@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import pytest
 
+from contextunity.router.core.exceptions import RouterPIIError
+
 
 class TestPrivacyMaskingImports:
     """Verify all masking components are importable from the new location."""
@@ -176,7 +178,7 @@ class TestMaskingCoreFunctionality:
         backend.destroy_all_keys()
         assert backend.active_key_count == 0
 
-        with pytest.raises(ValueError, match="Unknown key_id"):
+        with pytest.raises(RouterPIIError, match="Unknown key_id"):
             backend.decrypt(encrypted)
 
     def test_scanner_detects_known_values(self) -> None:

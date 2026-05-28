@@ -5,6 +5,13 @@ public key to validate a ``SessionTokenBackend``-signed token.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..config import SharedConfig
+
+from ..exceptions import SecurityError
+
 
 def fetch_project_public_key_sync(
     project_id: str,
@@ -12,6 +19,7 @@ def fetch_project_public_key_sync(
     shield_url: str,
     *,
     provenance: str,
+    config: "SharedConfig | None" = None,
 ) -> tuple[str, str]:
     """Synchronously fetch a project's public key from Shield.
 
@@ -32,7 +40,7 @@ def fetch_project_public_key_sync(
     from ..grpc_utils import create_channel_sync
     from ..sdk.contextunit import ContextUnit as PydanticUnit
 
-    channel = create_channel_sync(shield_url)
+    channel = create_channel_sync(shield_url, config=config)
     try:
         stub = shield_pb2_grpc.ShieldServiceStub(channel)
         req = PydanticUnit(
@@ -44,7 +52,7 @@ def fetch_project_public_key_sync(
         public_key_b64 = response_dict.get("publicKeyB64") or response_dict.get("public_key_b64", "")
         returned_kid = response_dict.get("kid", kid)
         if not public_key_b64:
-            raise RuntimeError(f"Shield returned empty public key for project '{project_id}'")
+            raise SecurityError(f"Shield returned empty public key for project '{project_id}'")
         return public_key_b64, returned_kid
     finally:
         channel.close()
@@ -56,6 +64,7 @@ async def fetch_project_public_key_async(
     shield_url: str,
     *,
     provenance: str,
+    config: "SharedConfig | None" = None,
 ) -> tuple[str, str]:
     """Asynchronously fetch a project's public key from Shield.
 
@@ -76,7 +85,7 @@ async def fetch_project_public_key_async(
     from ..grpc_utils import create_channel
     from ..sdk.contextunit import ContextUnit as PydanticUnit
 
-    channel = create_channel(shield_url)
+    channel = create_channel(shield_url, config=config)
     try:
         stub = shield_pb2_grpc.ShieldServiceStub(channel)
         req = PydanticUnit(
@@ -88,7 +97,7 @@ async def fetch_project_public_key_async(
         public_key_b64 = response_dict.get("publicKeyB64") or response_dict.get("public_key_b64", "")
         returned_kid = response_dict.get("kid", kid)
         if not public_key_b64:
-            raise RuntimeError(f"Shield returned empty public key for project '{project_id}'")
+            raise SecurityError(f"Shield returned empty public key for project '{project_id}'")
         return public_key_b64, returned_kid
     finally:
         await channel.close()

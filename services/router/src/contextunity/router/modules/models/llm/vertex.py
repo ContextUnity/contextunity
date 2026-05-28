@@ -6,10 +6,11 @@ from importlib import import_module
 from typing import AsyncIterator, Protocol, cast
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import ConfigurationError, ModelError
+from contextunity.core.exceptions import ConfigurationError
 from langchain_core.messages import BaseMessage, SystemMessage
 
 from contextunity.router.core import RouterConfig
+from contextunity.router.modules.models.types import ModelError
 
 from ..base import BaseLLM as BaseModel
 from ..registry import model_registry

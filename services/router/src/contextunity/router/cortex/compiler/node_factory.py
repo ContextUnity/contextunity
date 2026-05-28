@@ -68,8 +68,7 @@ def add_compiled_node(
     json_required_nodes: set[str],
 ) -> None:
     """Resolve config/model/binding, build the correct executor, secure-wrap it, and add to the *graph*."""
-    from contextunity.core.exceptions import GraphBuilderError
-
+    from contextunity.router.core.exceptions import RouterGraphBuilderError
     from contextunity.router.cortex.compiler.config_resolver import (
         resolve_model,
         resolve_model_secret_ref,
@@ -79,7 +78,9 @@ def add_compiled_node(
 
     name = node_spec.get("name")
     if not name or not isinstance(name, str):
-        raise GraphBuilderError(message=f"Node spec missing required 'name' field: {node_spec!r}")
+        raise RouterGraphBuilderError(
+            message=f"Node spec missing required 'name' field: {node_spec!r}"
+        )
     node_type = node_spec.get("type", "llm")
     logger.debug("Adding custom node: %s (type: %s)", name, node_type)
 
@@ -190,7 +191,7 @@ def add_compiled_node(
         )
         return
 
-    raise GraphBuilderError(
+    raise RouterGraphBuilderError(
         message=f"Unsupported node type '{node_type}' on node '{name}'. "
         "Supported types: llm, agent, tool. Platform routing uses tool_binding."
     )

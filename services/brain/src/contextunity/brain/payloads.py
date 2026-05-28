@@ -14,14 +14,8 @@ Example usage in service:
 
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
-
-
-class StrictPayloadModel(BaseModel):
-    """Base model for Brain payload contracts."""
-
-    model_config = ConfigDict(extra="forbid")
-
+from contextunity.core.sdk.types import StrictPayloadModel
+from pydantic import Field
 
 # =====================================================
 # Core Knowledge Operations

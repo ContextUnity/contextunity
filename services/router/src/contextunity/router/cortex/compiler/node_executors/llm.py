@@ -12,8 +12,10 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from contextunity.core import ContextToken, get_contextunit_logger
-from contextunity.core.exceptions import LLMExecutionError, ModelError
 from langchain_core.callbacks import dispatch_custom_event
+
+from contextunity.router.core.exceptions import RouterLLMError
+from contextunity.router.modules.models.types import ModelError
 
 from ...compiler.node_config import NodeConfig
 from ...compiler.state_routing import read_state_input
@@ -93,7 +95,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
         Async ``NodeFunc`` closure for LangGraph registration.
 
     Raises:
-        LLMExecutionError: If the LLM cannot be created or generation fails.
+        RouterLLMError: If the LLM cannot be created or generation fails.
         NotImplementedError: If ``mode='parallel'`` is requested.
     """
     node_name = node_spec.get("name", "unnamed_llm")
@@ -180,7 +182,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
             State update with generated content and ``_last_node`` marker.
 
         Raises:
-            LLMExecutionError: On model creation failure or generation error.
+            RouterLLMError: On model creation failure or generation error.
         """
         logger.debug("Executing LLM Node: %s (model: %s)", node_name, model_name)
 
@@ -210,7 +212,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
             llm = registry.create_llm(model_name, config=None, **create_kwargs)
         except Exception as exc:
             logger.error_exc("Node '%s' failed to create LLM '%s'", node_name, model_name)
-            raise LLMExecutionError(
+            raise RouterLLMError(
                 message=f"Node '{node_name}' failed to create LLM '{model_name}': {exc}",
                 node_name=node_name,
                 model=model_name,
@@ -385,7 +387,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
                 model_name,
                 cause_chain,
             )
-            raise LLMExecutionError(
+            raise RouterLLMError(
                 message=f"Node '{node_name}' LLM {error_kind} ({model_name}): {e}",
                 node_name=node_name,
                 model=model_name,

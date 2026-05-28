@@ -26,13 +26,13 @@ Usage:
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from contextunity.core.manifest.models import ContextUnityProject
     from contextunity.core.signing import AuthBackend
 
+from contextunity.core.config import get_env
 from contextunity.core.logging import get_contextunit_logger
 from pydantic import BaseModel, Field
 
@@ -123,14 +123,14 @@ class ProjectBootstrapConfig(BaseModel):
         env_values: dict[str, Any] = {}
 
         # Manifest path
-        manifest = os.environ.get("CU_MANIFEST_PATH", "")
+        manifest = get_env("CU_MANIFEST_PATH", "")
         if manifest:
             env_values["manifest_path"] = manifest
 
         # Service URLs: env var → default
         for service, (env_var, default) in _SERVICE_ENV.items():
             field = f"{service}_url"
-            url = os.environ.get(env_var, "")
+            url = get_env(env_var, "")
             env_values[field] = url or default
 
         # Apply overrides last (explicit > env > defaults)
@@ -178,7 +178,7 @@ class ProjectBootstrapConfig(BaseModel):
                 if group.resolver != "env":
                     continue
                 for key in group.keys:
-                    value = os.environ.get(key, "")
+                    value = get_env(key, "")
                     if not value:
                         missing.append(f"{key} (group {group.owner})")
                     else:
@@ -195,7 +195,7 @@ class ProjectBootstrapConfig(BaseModel):
                         secret_ref = getattr(node, "model_secret_ref", None)
                         if not isinstance(secret_ref, str) or not secret_ref:
                             continue
-                        value = os.environ.get(secret_ref, "")
+                        value = get_env(secret_ref, "")
                         if not value:
                             missing.append(f"{secret_ref} (graph={graph_name}, node={node.name})")
                         else:
@@ -215,7 +215,7 @@ class ProjectBootstrapConfig(BaseModel):
             models_pol = policy.models if policy else None
             llm = models_pol.llm if models_pol else None
             if llm and llm.secret_ref:
-                value = os.environ.get(llm.secret_ref, "")
+                value = get_env(llm.secret_ref, "")
                 if not value:
                     missing.append(f"{llm.secret_ref} (policy default)")
                 else:
@@ -224,7 +224,7 @@ class ProjectBootstrapConfig(BaseModel):
             # 4. Fallback model secrets: path = {provider}/{model} (= models.llm.fallback[i])
             if llm and llm.fallback and llm.fallback_secret_refs:
                 for model, ref in zip(llm.fallback, llm.fallback_secret_refs):
-                    value = os.environ.get(ref, "")
+                    value = get_env(ref, "")
                     if not value:
                         missing.append(f"{ref} (fallback {model})")
                     else:
@@ -240,7 +240,7 @@ class ProjectBootstrapConfig(BaseModel):
                 ):
                     if not ref:
                         continue
-                    value = os.environ.get(ref, "")
+                    value = get_env(ref, "")
                     if not value:
                         missing.append(f"{ref} ({label})")
                     else:

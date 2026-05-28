@@ -67,23 +67,35 @@ def set_env_default(name: str, value: str) -> None:
 
 
 def _read_credential(cred_name: str, fallback_value: str | None = None) -> str:
-    """Read a secret from the systemd LoadCredential path, falling back to a default value.
+    """Read a secret: systemd-creds first, then env var, then explicit fallback.
+
+    Resolution order:
+      1. ``$CREDENTIALS_DIRECTORY/{cred_name}`` — systemd ``LoadCredentialEncrypted``
+      2. ``${CRED_NAME}`` env var (auto-derived: ``openai_api_key`` → ``OPENAI_API_KEY``)
+      3. Explicit ``fallback_value`` (for backward compatibility)
 
     Args:
-        cred_name: The name of the credential file.
-        fallback_value: The value to return if the credential file cannot be read.
+        cred_name: The credential name (e.g. ``"openai_api_key"``).
+        fallback_value: Optional explicit fallback. When ``None``,
+            the corresponding env var ``CRED_NAME.upper()`` is checked
+            automatically.
 
     Returns:
-        str: The credential value or the fallback value.
+        str: The secret value, or empty string if not found anywhere.
     """
     # Guard against path traversal (cred_name must be a simple filename)
-    if os.sep in cred_name or cred_name.startswith("."):
+    if not cred_name or os.sep in cred_name or cred_name.startswith("."):
         return fallback_value or ""
 
+    # 1. systemd-creds (prod)
     cred_path = os.environ.get("CREDENTIALS_DIRECTORY")
     if cred_path:
         full_path = os.path.join(cred_path, cred_name)
         if os.path.exists(full_path):
             with open(full_path) as f:
                 return f.read().strip()
-    return fallback_value or ""
+
+    # 2. Explicit fallback or auto-derive from env var
+    if fallback_value is not None:
+        return fallback_value
+    return os.environ.get(cred_name.upper(), "")

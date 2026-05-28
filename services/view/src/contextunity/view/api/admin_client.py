@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 from contextunity.core import ContextUnit, admin_pb2_grpc, get_contextunit_logger
 from contextunity.core.grpc_utils import create_channel
 from contextunity.core.token_utils import create_grpc_metadata_with_token
+
+if TYPE_CHECKING:
+    from contextunity.core.config import SharedConfig
 
 logger = get_contextunit_logger(__name__)
 
@@ -19,7 +22,13 @@ class AdminClient:
     ``contextunity.api.admin_token`` as the default token.
     """
 
-    def __init__(self, endpoint: str, mode: str = "grpc", token=None):
+    def __init__(
+        self,
+        endpoint: str,
+        mode: str = "grpc",
+        token=None,
+        config: "SharedConfig | None" = None,
+    ):
         """Initialize the admin gRPC client.
 
         Args:
@@ -29,6 +38,7 @@ class AdminClient:
         """
         self.endpoint = endpoint
         self.mode = mode
+        self.config = config
         if token is None:
             from contextunity.view.api.admin_token import get_view_admin_token
 
@@ -41,7 +51,7 @@ class AdminClient:
     async def _ensure_connected(self):
         """Ensure gRPC connection is established (TLS-aware via GRPC_TLS_ENABLED env var)."""
         if not self._channel:
-            self._channel = create_channel(self.endpoint)
+            self._channel = create_channel(self.endpoint, config=self.config)
             self._stub = admin_pb2_grpc.AdminServiceStub(self._channel)
 
     def _metadata(self) -> list[tuple[str, str]] | None:

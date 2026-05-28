@@ -70,12 +70,13 @@ class DispatcherExecutionMixin:
             if guard_result.blocked:
                 raise SecurityError(f"Shield blocked input: {guard_result.reason}")
 
-        # Inject model_key and project prompt
+        # Inject model_key, project prompt and project_config
         dispatch_metadata = ExecutionMetadata(**params.metadata)
         if params.model_key:
             dispatch_metadata["model_key"] = params.model_key
 
         project_config = self._project_configs.get(tenant_id, {})
+        dispatch_metadata["project_config"] = project_config
         planner_prompt = project_config.get("planner_prompt")
         if isinstance(planner_prompt, str) and planner_prompt:
             dispatch_metadata["system_prompt"] = planner_prompt
@@ -177,6 +178,11 @@ class DispatcherExecutionMixin:
             if guard_result.blocked:
                 raise SecurityError(f"Shield blocked input: {guard_result.reason}")
 
+        # Inject project_config to stream metadata as well
+        dispatch_metadata = ExecutionMetadata(**params.metadata)
+        project_config = self._project_configs.get(tenant_id, {})
+        dispatch_metadata["project_config"] = project_config
+
         token_ref = set_current_access_token(token)
         try:
 
@@ -193,7 +199,7 @@ class DispatcherExecutionMixin:
                 tenant_id=tenant_id,
                 session_id=params.session_id,
                 platform=params.platform,
-                metadata=ExecutionMetadata(**params.metadata),
+                metadata=dispatch_metadata,
                 max_iterations=params.max_iterations,
                 allowed_tools=params.allowed_tools,
                 denied_tools=params.denied_tools,

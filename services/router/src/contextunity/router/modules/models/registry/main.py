@@ -7,6 +7,7 @@ from typing import Callable, cast
 from contextunity.core import get_contextunit_logger
 
 from contextunity.router.core import RouterConfig, get_core_config
+from contextunity.router.core.exceptions import RouterRegistryError
 
 from ..base import BaseEmbeddings, BaseLLM
 from .core import ModelKey, Registry
@@ -62,7 +63,7 @@ class ModelRegistry:
         cfg = config or get_core_config()
         k = key or cfg.models.default_llm
         if "/" not in k:
-            raise ValueError(
+            raise RouterRegistryError(
                 "LLM key must be 'provider/name' (e.g. 'vertex/gemini-2.5-flash-lite')"
             )
         cls = self._llms.get(k)
@@ -86,7 +87,7 @@ class ModelRegistry:
         cfg = config or get_core_config()
         k = key
         if "/" not in k:
-            raise ValueError(
+            raise RouterRegistryError(
                 "LLM key must be 'provider/name' (e.g. 'vertex/gemini-2.5-flash-lite')"
             )
         cls = self._llms.get(k)

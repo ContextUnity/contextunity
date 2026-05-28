@@ -80,7 +80,7 @@ Projects depend on contextcore. The `install.yml` task must:
 ### 6. 3-Tier Configuration Architecture
 ContextUnity core services and projects enforce a strict 3-tier configuration hierarchy:
 1. **Tier 1 (systemd-creds)**: Absolute secrets (e.g., `SHIELD_MASTER_KEY`, `CU_PROJECT_SECRET`). Deployed as encrypted credentials via `LoadCredentialEncrypted=` in systemd units. Never put these in `.env` in production.
-2. **Tier 2 (YAML/TOML Config)**: Non-secret configurations (gRPC ports, hostnames, log levels). Deployed to `/etc/contextunity/<service>.yml` or `/opt/<project>/config.yml`.
+2. **Tier 2 (YAML/TOML Config)**: Non-secret configurations (gRPC ports, hostnames, log levels). Deployed to the service working directory (`/opt/contextunity/<service>/<service>.yml`) or `/opt/<project>/config.yml`.
 3. **Tier 3 (.env)**: Strictly a fallback for local development. Production deployments must NOT rely on `.env` files for non-secret configuration.
 
 `grpc_tls_enabled` goes in `hosts.yml` (config, not secret), and controls:

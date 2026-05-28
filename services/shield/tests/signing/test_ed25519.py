@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from contextunity.core import ContextToken
+from contextunity.core.exceptions import ConfigurationError, SecurityError
 
 
 class TestEd25519Signing:
@@ -114,7 +115,7 @@ class TestEd25519Signing:
         verifier = Ed25519Backend(public_key_path=public_key_path)
 
         assert not verifier.can_sign
-        with pytest.raises(RuntimeError, match="cannot sign"):
+        with pytest.raises(SecurityError, match="cannot sign"):
             verifier.sign(b"payload")
 
     def test_ed25519_signer_can_verify(self, keypair) -> None:
@@ -138,7 +139,7 @@ class TestEd25519Signing:
         """Ed25519Backend requires at least one key."""
         from contextunity.core.ed25519 import Ed25519Backend
 
-        with pytest.raises(ValueError, match="requires"):
+        with pytest.raises(ConfigurationError, match="requires"):
             Ed25519Backend()
 
     def test_keypair_generation(self, tmp_path) -> None:

@@ -2,6 +2,20 @@
 
 from __future__ import annotations
 
+from contextunity.core.sdk.responses import (
+    DecryptResult,
+    EncryptResult,
+    ListSecretsResult,
+    PublicKeyResult,
+    PutSecretResult,
+    RotateKeyResult,
+    RotateSecretResult,
+    ScanResult,
+    SecretResult,
+    SessionTokenResult,
+    ShieldStatsResult,
+)
+
 from ._base import BaseServiceClient
 
 
@@ -13,24 +27,33 @@ class ShieldClient(BaseServiceClient):
     _config_url_attr = "shield_url"
     _stub_class_name = "ShieldServiceStub"
 
-    async def scan(self, *, content: str, categories: list[str] | None = None) -> dict[str, object]:
+    async def scan(self, *, content: str, categories: list[str] | None = None) -> ScanResult:
         """Scan content for compliance violations against Shield policies.
 
-        Returns:
-            dict[str, object]: A dictionary containing the results.
-        """
-        return await self._call("Scan", {"text": content, "validators": categories or []})
+        Args:
+            content: Text content to scan.
+            categories: Optional list of policy categories to check.
 
-    async def get_secret(self, *, path: str, tenant_id: str = "", version: int | None = None) -> dict[str, object]:
+        Returns:
+            Scan result with passed status and violations list.
+        """
+        return await self._call("Scan", {"text": content, "validators": categories or []})  # type: ignore[return-value]
+
+    async def get_secret(self, *, path: str, tenant_id: str = "", version: int | None = None) -> SecretResult:
         """Retrieve a secret from the Shield vault.
 
+        Args:
+            path: Secret path in the vault.
+            tenant_id: Tenant identifier for isolation.
+            version: Optional specific version to retrieve.
+
         Returns:
-            dict[str, object]: A dictionary containing the results.
+            Secret value with metadata.
         """
         payload: dict[str, object] = {"path": path, "tenant_id": tenant_id}
         if version is not None:
             payload["version"] = version
-        return await self._call("GetSecret", payload)
+        return await self._call("GetSecret", payload)  # type: ignore[return-value]
 
     async def put_secret(
         self,
@@ -40,11 +63,18 @@ class ShieldClient(BaseServiceClient):
         tenant_id: str = "",
         tags: dict[str, object] | None = None,
         ttl_seconds: int | None = None,
-    ) -> dict[str, object]:
+    ) -> PutSecretResult:
         """Store a secret in the Shield vault.
 
+        Args:
+            path: Secret path in the vault.
+            value: Secret value to store.
+            tenant_id: Tenant identifier for isolation.
+            tags: Optional key-value tags.
+            ttl_seconds: Optional time-to-live in seconds.
+
         Returns:
-            dict[str, object]: A dictionary containing the results.
+            Stored secret path and version.
         """
         payload: dict[str, object] = {
             "path": path,
@@ -54,15 +84,19 @@ class ShieldClient(BaseServiceClient):
         }
         if ttl_seconds is not None:
             payload["ttl_seconds"] = ttl_seconds
-        return await self._call("PutSecret", payload)
+        return await self._call("PutSecret", payload)  # type: ignore[return-value]
 
-    async def list_secrets(self, *, prefix: str = "", tenant_id: str = "") -> dict[str, object]:
+    async def list_secrets(self, *, prefix: str = "", tenant_id: str = "") -> ListSecretsResult:
         """List secrets in the Shield vault by prefix.
 
+        Args:
+            prefix: Path prefix to filter.
+            tenant_id: Tenant identifier for isolation.
+
         Returns:
-            dict[str, object]: A dictionary containing the results.
+            List of secret metadata entries.
         """
-        return await self._call("ListSecrets", {"prefix": prefix, "tenant_id": tenant_id})
+        return await self._call("ListSecrets", {"prefix": prefix, "tenant_id": tenant_id})  # type: ignore[return-value]
 
     async def rotate_secret(
         self,
@@ -71,11 +105,17 @@ class ShieldClient(BaseServiceClient):
         new_value: str,
         tenant_id: str = "",
         invalidate_previous: bool = False,
-    ) -> dict[str, object]:
+    ) -> RotateSecretResult:
         """Rotate an existing secret in the Shield vault.
 
+        Args:
+            path: Secret path in the vault.
+            new_value: New secret value.
+            tenant_id: Tenant identifier for isolation.
+            invalidate_previous: Whether to invalidate the old version.
+
         Returns:
-            dict[str, object]: A dictionary containing the results.
+            Rotated secret path and new version.
         """
         return await self._call(
             "RotateSecret",
@@ -85,68 +125,84 @@ class ShieldClient(BaseServiceClient):
                 "tenant_id": tenant_id,
                 "invalidate_previous": invalidate_previous,
             },
-        )
+        )  # type: ignore[return-value]
 
-    async def encrypt(
-        self, *, data: str, algorithm: str = "aes-256-gcm", key_ref: str = "default"
-    ) -> dict[str, object]:
+    async def encrypt(self, *, data: str, algorithm: str = "aes-256-gcm", key_ref: str = "default") -> EncryptResult:
         """Encrypt plaintext data using Shield's KMS.
 
+        Args:
+            data: Plaintext to encrypt.
+            algorithm: Encryption algorithm.
+            key_ref: Key reference identifier.
+
         Returns:
-            dict[str, object]: A dictionary containing the results.
+            Base64-encoded ciphertext.
         """
         return await self._call(
             "Encrypt",
             {"plaintext": data, "backend": algorithm, "key_ref": key_ref},
-        )
+        )  # type: ignore[return-value]
 
-    async def decrypt(self, *, ciphertext_b64: str) -> dict[str, object]:
+    async def decrypt(self, *, ciphertext_b64: str) -> DecryptResult:
         """Decrypt ciphertext using Shield's KMS.
 
+        Args:
+            ciphertext_b64: Base64-encoded ciphertext.
+
         Returns:
-            dict[str, object]: A dictionary containing the results.
+            Decrypted plaintext.
         """
-        return await self._call("Decrypt", {"ciphertext_b64": ciphertext_b64})
+        return await self._call("Decrypt", {"ciphertext_b64": ciphertext_b64})  # type: ignore[return-value]
 
     async def issue_session_token(
         self,
         *,
         project_id: str,
         required_services: dict[str, bool] | None = None,
-    ) -> dict[str, object]:
+    ) -> SessionTokenResult:
         """Request a signed session token for cross-service authentication.
 
+        Args:
+            project_id: Project identifier.
+            required_services: Optional map of required service flags.
+
         Returns:
-            dict[str, object]: A dictionary containing the results.
+            Signed session token and project ID.
         """
         payload: dict[str, object] = {"project_id": project_id}
         if required_services:
             payload["required_services"] = required_services
-        return await self._call("IssueSessionToken", payload)
+        return await self._call("IssueSessionToken", payload)  # type: ignore[return-value]
 
-    async def get_project_public_key(self, *, project_id: str) -> dict[str, object]:
+    async def get_project_public_key(self, *, project_id: str) -> PublicKeyResult:
         """Get the public key used by Shield for a given project.
 
-        Returns:
-            dict[str, object]: A dictionary containing the results.
-        """
-        return await self._call("GetProjectPublicKey", {"project_id": project_id})
+        Args:
+            project_id: Project identifier.
 
-    async def rotate_project_key(self, *, project_id: str) -> dict[str, object]:
+        Returns:
+            Public key and algorithm.
+        """
+        return await self._call("GetProjectPublicKey", {"project_id": project_id})  # type: ignore[return-value]
+
+    async def rotate_project_key(self, *, project_id: str) -> RotateKeyResult:
         """Rotate the cryptographic key pair for a given project.
 
-        Returns:
-            dict[str, object]: A dictionary containing the results.
-        """
-        return await self._call("RotateProjectKey", {"project_id": project_id})
+        Args:
+            project_id: Project identifier.
 
-    async def get_stats(self) -> dict[str, object]:
+        Returns:
+            New public key.
+        """
+        return await self._call("RotateProjectKey", {"project_id": project_id})  # type: ignore[return-value]
+
+    async def get_stats(self) -> ShieldStatsResult:
         """Retrieve runtime metrics and statistics from the Shield service.
 
         Returns:
-            dict[str, object]: A dictionary containing the results.
+            Service statistics including counts and uptime.
         """
-        return await self._call("GetStats", {})
+        return await self._call("GetStats", {})  # type: ignore[return-value]
 
 
 __all__ = ["ShieldClient"]

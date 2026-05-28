@@ -9,7 +9,6 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.config import (
     ServiceConfig,
     ServiceConfigRegistry,
-    get_env,
     load_service_config,
 )
 from pydantic import Field
@@ -74,17 +73,20 @@ def _resolve_endpoints(config: WorkerConfig) -> WorkerConfig:
 
 def load_config(config_path: str | None = None) -> WorkerConfig:
     """Load worker config through the unified config loader."""
-    extra = {}
-    if v := get_env("WORKER_INSTANCE_NAME"):
-        extra["worker_instance_name"] = v
-    if v := get_env("WORKER_TENANTS"):
-        extra["worker_tenants"] = v
-    if v := get_env("WORKER_MODULES"):
-        extra["worker_modules"] = v
-    if v := get_env("WORKER_ENGINE"):
-        extra["worker_engine"] = v
+    env_mappings = {
+        "WORKER_INSTANCE_NAME": "worker_instance_name",
+        "WORKER_TENANTS": "worker_tenants",
+        "WORKER_MODULES": "worker_modules",
+        "WORKER_ENGINE": "worker_engine",
+        "TEMPORAL_NAMESPACE": "temporal_namespace",
+    }
 
-    cfg = load_service_config(WorkerConfig, "worker", extra_env=extra, config_path=config_path)
+    cfg = load_service_config(
+        WorkerConfig,
+        "worker",
+        env_mappings=env_mappings,
+        config_path=config_path,
+    )
     return _resolve_endpoints(cfg)
 
 

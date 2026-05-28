@@ -9,6 +9,7 @@ from typing import Any
 from contextunity.core import get_contextunit_logger
 
 from contextunity.brain.core import BrainConfig
+from contextunity.brain.core.exceptions import BrainIngestionError
 
 from ..config import get_assets_paths, get_plugin_source_dir
 from ..core import RawData
@@ -178,7 +179,9 @@ def _preprocess_qa(
 
         interactions = plugin.split_by_speakers_llm(raw.content)
         if interactions is None:
-            raise RuntimeError("QA speaker detection returned None; expected list of interactions")
+            raise BrainIngestionError(
+                "QA speaker detection returned None; expected list of interactions"
+            )
         if not interactions:
             interactions = [{"speaker": "Unknown", "text": raw.content}]
 

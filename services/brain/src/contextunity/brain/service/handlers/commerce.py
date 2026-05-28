@@ -8,6 +8,7 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import StorageError
 from contextunity.core.grpc_errors import grpc_error_handler, grpc_stream_error_handler
 
+from ...core.exceptions import BrainValidationError
 from ...payloads import GetPendingPayload, SubmitVerificationPayload
 from ..helpers import (
     extract_token_from_context,
@@ -83,7 +84,7 @@ class CommerceHandlersMixin:
         )
 
         if not url_unmatched or not url_canonical or not url_leftovers_put:
-            raise ValueError(
+            raise BrainValidationError(
                 "unmatched_url, canonical_url, and leftovers_put_url are required in payload"
             )
 

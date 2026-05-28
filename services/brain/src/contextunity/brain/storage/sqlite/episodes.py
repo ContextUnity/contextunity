@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from contextunity.brain.core.exceptions import BrainValidationError
+
 from .codecs import json_dumps, json_loads
 from .connection import SqliteConnectionMixin
 
@@ -27,7 +29,7 @@ class EpisodesMixin(SqliteConnectionMixin):
     ) -> None:
         """Add an episodic event."""
         if not tenant_id:
-            raise ValueError("tenant_id is required for add_episode")
+            raise BrainValidationError("tenant_id is required for add_episode")
 
         with self._get_connection() as db:
             db.execute(

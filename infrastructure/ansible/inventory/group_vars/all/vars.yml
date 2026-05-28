@@ -16,11 +16,13 @@ service_ports:
   worker: 50052
   shield: 50054
   view: 8300
+  workshop: 50055
 
 # -- PostgreSQL --
 postgres_version: "16"
 postgres_listen_addresses: "*"
 postgres_max_connections: 200
+postgres_dsn: "{{ brain_database_url }}"
 
 # -- Redis --
 redis_bind: "0.0.0.0"
@@ -59,6 +61,13 @@ cu_service_extras:
   worker:
     - redis
 
+# -- Shared credentials (provisioned once, loaded by all services) --
+# These are encrypted once in /etc/credstore.encrypted/{name}
+# and referenced by every service's systemd unit via LoadCredentialEncrypted.
+cu_shared_credentials:
+  - { name: redis_secret_key, value: "{{ redis_secret_key }}" }
+  - { name: cu_project_secret, value: "{{ view_project_secret }}" }
+
 # -- Service config (drives the generic cu_service role) --
 cu_service_config:
   brain:
@@ -66,35 +75,70 @@ cu_service_config:
     exec: "contextbrain serve"
     port: "{{ service_ports.brain }}"
     env_template: brain.env.j2
+    config_template: brain.yml.j2
     stop_timeout: 30
+    credentials:
+      - { name: postgres_dsn, value: "{{ postgres_dsn }}" }
 
   router:
     description: "ContextRouter -- AI Orchestration gRPC Service"
     exec: "contextrouter serve"
     port: "{{ service_ports.router }}"
     env_template: router.env.j2
+    config_template: router.yml.j2
     stop_timeout: 30
+    credentials:
+      - { name: openai_api_key, value: "{{ vault_openai_api_key }}" }
+      - { name: inception_api_key, value: "{{ vault_inception_api_key | default('') }}" }
+      - { name: langfuse_secret_key, value: "{{ vault_langfuse_secret_key }}" }
+      - { name: anthropic_api_key, value: "{{ vault_anthropic_api_key | default('') }}" }
+      - { name: perplexity_api_key, value: "{{ vault_perplexity_api_key | default('') }}" }
+      - { name: serper_api_key, value: "{{ vault_serper_api_key | default('') }}" }
+      - { name: openrouter_api_key, value: "{{ vault_openrouter_api_key | default('') }}" }
+      - { name: groq_api_key, value: "{{ vault_groq_api_key | default('') }}" }
+      - { name: runpod_api_key, value: "{{ vault_runpod_api_key | default('') }}" }
+      - { name: hf_token, value: "{{ vault_hf_token | default('') }}" }
+      - { name: google_cse_api_key, value: "{{ vault_google_cse_api_key | default('') }}" }
+      - { name: langfuse_public_key, value: "{{ vault_langfuse_public_key | default('') }}" }
 
   worker:
     description: "ContextWorker -- Temporal Worker gRPC Service"
     exec: "contextworker serve"
     port: "{{ service_ports.worker }}"
     env_template: worker.env.j2
+    config_template: worker.yml.j2
     stop_timeout: 30
     extra_units:
       - name: contextunity-worker-temporal
 
   view:
     description: "ContextView -- Admin Dashboard (Django)"
-    exec: "python manage.py runserver 0.0.0.0:{{ service_ports.view }}"
+    exec: "gunicorn config.wsgi:application --bind 0.0.0.0:{{ service_ports.view }} --workers 2 --timeout 120"
     port: "{{ service_ports.view }}"
     env_template: view.env.j2
+    config_template: view.yml.j2
     stop_timeout: 15
+    extra_units:
+      - name: contextunity-view-mcp
+    credentials:
+      - { name: django_secret_key, value: "{{ view_django_secret_key }}" }
+      - { name: postgres_dsn, value: "{{ postgres_dsn }}" }
 
   shield:
     description: "ContextShield -- Security Authority"
     exec: "contextshield serve --port {{ service_ports.shield }}"
     port: "{{ service_ports.shield }}"
     env_template: shield.env.j2
+    config_template: shield.yml.j2
+    stop_timeout: 15
+    credentials:
+      - { name: shield_master_key, value: "{{ shield_master_key }}" }
+      - { name: shield_encryption_key, value: "{{ vault_shield_encryption_key | default('') }}" }
 
-
+  workshop:
+    description: "ContextWorkshop -- MCP Server"
+    exec: "contextworkshop serve"
+    port: "{{ service_ports.workshop }}"
+    env_template: workshop.env.j2
+    config_template: workshop.yml.j2
+    stop_timeout: 15

@@ -8,11 +8,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from contextunity.core.grpc_client_errors import wrap_client_error
+from contextunity.core.sdk.responses import EpisodeRecord, EpisodeStatsResult
 
 from ...contextunit import ContextUnit
 from .base import logger
-
-EpisodeRecord = dict[str, Any]
 
 if TYPE_CHECKING:
     from .base import BrainClientBase as _MixinBase
@@ -98,7 +97,7 @@ class MemoryMixin(_MixinBase):
         with wrap_client_error("Brain", "GetRecentEpisodes"):
             async for response_pb in self._stub.GetRecentEpisodes(req, metadata=grpc_metadata):
                 result = ContextUnit.from_protobuf(response_pb)
-                episodes.append(result.payload)
+                episodes.append(result.payload)  # type: ignore[arg-type]
                 if len(episodes) >= limit:
                     break
         return episodes
@@ -241,7 +240,7 @@ class MemoryMixin(_MixinBase):
         self,
         *,
         tenant_id: str = "default",
-    ) -> dict[str, Any]:
+    ) -> EpisodeStatsResult:
         """Get episode count and date range for a tenant.
 
         Returns:
@@ -257,7 +256,7 @@ class MemoryMixin(_MixinBase):
         with wrap_client_error("Brain", "GetEpisodeStats"):
             response_pb = await self._stub.GetEpisodeStats(req, metadata=grpc_metadata)
         result = ContextUnit.from_protobuf(response_pb)
-        return result.payload
+        return result.payload  # type: ignore[return-value]
 
 
 __all__ = ["MemoryMixin"]

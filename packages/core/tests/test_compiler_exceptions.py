@@ -12,26 +12,25 @@ import grpc
 import pytest
 from contextunity.core.exceptions import (
     ContextUnityError,
-    FederatedToolTimeout,
-    LLMExecutionError,
     PlatformServiceError,
     error_registry,
 )
 from contextunity.core.grpc_errors import get_grpc_status_code
+from contextunity.router.core.exceptions import RouterLLMError, RouterToolTimeout
 
 
 @pytest.mark.parametrize(
     ("exc_cls", "code", "grpc_status", "detail_kwargs"),
     [
         (
-            LLMExecutionError,
-            "LLM_EXECUTION_ERROR",
+            RouterLLMError,
+            "ROUTER_LLM_ERROR",
             grpc.StatusCode.INTERNAL,
             {"model": "gpt-5-mini", "node_name": "classifier"},
         ),
         (
-            FederatedToolTimeout,
-            "FEDERATED_TIMEOUT",
+            RouterToolTimeout,
+            "ROUTER_TOOL_TIMEOUT",
             grpc.StatusCode.DEADLINE_EXCEEDED,
             {"tool_binding": "export_products", "timeout_seconds": 60},
         ),
@@ -42,7 +41,7 @@ from contextunity.core.grpc_errors import get_grpc_status_code
             {"service": "brain", "tool_binding": "brain_search"},
         ),
     ],
-    ids=["LLMExecutionError", "FederatedToolTimeout", "PlatformServiceError"],
+    ids=["RouterLLMError", "RouterToolTimeout", "PlatformServiceError"],
 )
 class TestExceptionContract:
     """Unified contract tests for all compiler exception types."""

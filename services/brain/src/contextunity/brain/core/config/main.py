@@ -1,6 +1,6 @@
 """Main configuration class that combines all config modules."""
 
-from contextunity.core.config import ServiceConfig, get_env
+from contextunity.core.config import ServiceConfig
 from pydantic import Field
 
 from .models import ModelsConfig
@@ -21,7 +21,6 @@ class BrainConfig(ServiceConfig):
     port: int = 50051
     instance_name: str = "shared"
     schema_name: str = "brain"
-    database_url: str = ""
     tenants: list[str] = Field(default_factory=list)
     embedder_type: str = ""  # "openai", "local", or "" (auto-detect)
     project_path: str = ""
@@ -60,20 +59,14 @@ def load_config(config_path: str | None = None) -> BrainConfig:
         "CU_BRAIN_DEBUG": "debug",
         "BRAIN_INSTANCE_NAME": "instance_name",
         "BRAIN_SCHEMA": "schema_name",
-        "BRAIN_DATABASE_URL": "database_url",
         "EMBEDDER_TYPE": "embedder_type",
         "CU_BRAIN_PROJECT_PATH": "project_path",
     }
-
-    extra_env = {}
-    if v := get_env("BRAIN_TENANTS"):
-        extra_env["tenants"] = [t.strip() for t in v.split(",") if t.strip()]
 
     return load_service_config(
         BrainConfig,
         "brain",
         env_mappings=env_mappings,
-        extra_env=extra_env,
         config_path=config_path,
     )
 

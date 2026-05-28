@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import IngestionError
 
 from contextunity.brain.core import BrainConfig
+from contextunity.brain.core.exceptions import BrainIngestionError
 
 from ...utils.llm import llm_generate
 
@@ -33,7 +33,7 @@ class SpeakerProcessor:
             list[dict[str, str]]: A list of list[dict[str, str]].
 
         Raises:
-            IngestionError: If a validation error occurs.
+            BrainIngestionError: If a validation error occurs.
         """
         try:
             # Import here to avoid circular imports
@@ -51,7 +51,7 @@ class SpeakerProcessor:
             return self._parse_speaker_output(str(text))
         except Exception as e:
             logger.error("LLM speaker detection failed: %s", e, exc_info=True)
-            raise IngestionError(f"Speaker detection failed: {e}") from e
+            raise BrainIngestionError(f"Speaker detection failed: {e}") from e
 
     def _parse_speaker_output(self, text: str) -> list[dict[str, str]]:
         """Parse LLM output into speaker segments.

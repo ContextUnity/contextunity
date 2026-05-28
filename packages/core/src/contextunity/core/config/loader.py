@@ -29,6 +29,10 @@ _SECRET_KEYS = frozenset(
         "secret_key",
         "private_key",
         "password",
+        "dsn",
+        "database_url",
+        "shield_secret_dsn",
+        "django_secret_key",
     }
 )
 
@@ -51,7 +55,7 @@ def _read_service_file(
         1. CU_{SERVICE}_CONFIG_FILE env             (explicit file)
         2. CU_CONFIG_DIR/{service}.yml|toml          (explicit directory)
         3. fallback_dirs/{service}.yml|toml           (default: [CWD])
-        4. /etc/contextunity/{service}.yml|toml      (system / Ansible)
+        4. /etc/contextunity/{service}.yml|toml      (system fallback)
 
     ``CU_CONFIG_DIR`` overrides ``fallback_dirs`` when set.
     ``.env`` is loaded separately by ``load_service_config`` and is

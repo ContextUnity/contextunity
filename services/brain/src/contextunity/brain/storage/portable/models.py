@@ -11,6 +11,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from contextunity.brain.core.exceptions import BrainValidationError
+
 ARCHIVE_FORMAT = "contextunity.brain.portable.v1"
 
 # ── Manifest ──────────────────────────────────────────────────────
@@ -175,7 +177,7 @@ def parse_record(line: str) -> BaseModel:
     raw = json.loads(line)
     record_type = raw.get("type")
     if record_type not in RECORD_TYPES:
-        raise ValueError(f"Unknown record type: {record_type}")
+        raise BrainValidationError(f"Unknown record type: {record_type}")
     return RECORD_TYPES[record_type].model_validate(raw)
 
 

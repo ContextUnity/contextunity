@@ -43,14 +43,15 @@ def _get_grpc_stub():
 
     from contextunity.router.core import get_core_config
 
-    host = get_core_config().shield_url
+    config = get_core_config()
+    host = config.shield_url
     if not host:
         return None
 
     from contextunity.core import shield_pb2_grpc
     from contextunity.core.grpc_utils import create_channel_sync
 
-    channel = create_channel_sync(host)
+    channel = create_channel_sync(host, config=config)
     _grpc_stub = shield_pb2_grpc.ShieldServiceStub(channel)
     logger.info("Connected to contextunity.shield gRPC at %s", host)
     return _grpc_stub

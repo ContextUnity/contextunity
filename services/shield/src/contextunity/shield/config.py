@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 from contextunity.core.config import (
     ServiceConfig,
     ServiceConfigRegistry,
-    _read_credential,
-    get_env,
     load_service_config,
 )
 from pydantic import Field, field_validator
 
 
-class SecretBackendType(str, Enum):
+class SecretBackendType(StrEnum):
     """Represent and manage Secret Backend Type logic within the system."""
 
     ENV = "env"
@@ -22,7 +20,7 @@ class SecretBackendType(str, Enum):
     VAULT = "vault"
 
 
-class EncryptionBackendType(str, Enum):
+class EncryptionBackendType(StrEnum):
     """Represent and manage Encryption Backend Type logic within the system."""
 
     FERNET = "fernet"
@@ -104,21 +102,23 @@ def load_config(config_path: str | None = None) -> ShieldConfig:
     Returns:
         ShieldConfig: An instance of ShieldConfig.
     """
-    extra = {
-        "shield_secret_backend": get_env("SHIELD_SECRET_BACKEND", "env"),
-        "shield_secret_dsn": get_env("SHIELD_SECRET_DSN", ""),
-        "shield_encryption_backend": get_env("SHIELD_ENCRYPTION_BACKEND", "fernet"),
-        "shield_encryption_key": _read_credential(
-            "shield_encryption_key",
-            get_env("SHIELD_ENCRYPTION_KEY", ""),
-        ),
-        "shield_secret_acl_path": get_env("SHIELD_SECRET_ACL_PATH", ""),
-        "shield_db_path": get_env("SHIELD_DB_PATH", "data/shield.db"),
-        "shield_master_key": _read_credential("shield_master_key", get_env("SHIELD_MASTER_KEY", "")),
-        "shield_audit_log_path": get_env("SHIELD_AUDIT_LOG_PATH", ""),
+    env_mappings = {
+        "SHIELD_SECRET_BACKEND": "shield_secret_backend",
+        "SHIELD_SECRET_DSN": "shield_secret_dsn",
+        "SHIELD_ENCRYPTION_BACKEND": "shield_encryption_backend",
+        "SHIELD_ENCRYPTION_KEY": "shield_encryption_key",
+        "SHIELD_SECRET_ACL_PATH": "shield_secret_acl_path",
+        "SHIELD_DB_PATH": "shield_db_path",
+        "SHIELD_MASTER_KEY": "shield_master_key",
+        "SHIELD_AUDIT_LOG_PATH": "shield_audit_log_path",
     }
 
-    return load_service_config(ShieldConfig, "shield", extra_env=extra, config_path=config_path)
+    return load_service_config(
+        ShieldConfig,
+        "shield",
+        env_mappings=env_mappings,
+        config_path=config_path,
+    )
 
 
 _registry = ServiceConfigRegistry(load_config)

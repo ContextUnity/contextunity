@@ -11,8 +11,10 @@ from urllib.parse import urldefrag, urljoin, urlparse
 from urllib.request import Request, urlopen
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.brain.core import BrainConfig
+from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.core.types import StructData
 
 from ..core.plugins import IngestionPlugin
@@ -483,7 +485,7 @@ class WebPlugin(IngestionPlugin):
         # Validate URL scheme for security - only allow HTTP/HTTPS
         parsed_url = urlparse(url)
         if parsed_url.scheme not in ("http", "https"):
-            raise ValueError(
+            raise BrainValidationError(
                 f"Unsupported URL scheme '{parsed_url.scheme}'. Only HTTP and HTTPS are allowed."
             )
 
@@ -804,7 +806,7 @@ class WebPlugin(IngestionPlugin):
         if len(content) < 200:
             return ""
         if core_cfg is None:
-            raise ValueError(
+            raise ConfigurationError(
                 "WebPlugin summary generation requires core_cfg (contextunity.brain.core.config.BrainConfig)"
             )
 

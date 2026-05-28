@@ -23,24 +23,15 @@ from typing import TypeVar
 from .logging import get_contextunit_logger
 
 __all__ = [
-    # Base hierarchy
+    # Base hierarchy (infrastructure — KEEP)
     "ContextUnityError",
     "ConfigurationError",
-    "RetrievalError",
-    "IntentDetectionError",
+    "ShieldDecryptionError",
     "ProviderError",
     "SecurityError",
     "TamperDetectedError",
-    "ConnectorError",
-    "ModelError",
-    "IngestionError",
-    "GraphBuilderError",
-    "TransformerError",
     "StorageError",
     "DatabaseConnectionError",
-    # Graph Compiler Phase 1
-    "LLMExecutionError",
-    "FederatedToolTimeout",
     "PlatformServiceError",
     # Infrastructure
     "RedisNotAvailable",
@@ -89,16 +80,10 @@ class ConfigurationError(ContextUnityError):
     code: str = "CONFIGURATION_ERROR"
 
 
-class RetrievalError(ContextUnityError):
-    """Retrieval pipeline failure."""
+class ShieldDecryptionError(ConfigurationError):
+    """Shield database decryption failed due to invalid master key or mismatched secrets."""
 
-    code: str = "RETRIEVAL_ERROR"
-
-
-class IntentDetectionError(ContextUnityError):
-    """Intent classification failure."""
-
-    code: str = "INTENT_ERROR"
+    code: str = "SHIELD_DECRYPTION_ERROR"
 
 
 class ProviderError(ContextUnityError):
@@ -119,36 +104,6 @@ class TamperDetectedError(SecurityError):
     code: str = "TAMPER_DETECTED"
 
 
-class ConnectorError(ContextUnityError):
-    """Data connector failure."""
-
-    code: str = "CONNECTOR_ERROR"
-
-
-class ModelError(ContextUnityError):
-    """LLM or Embedding model failure."""
-
-    code: str = "MODEL_ERROR"
-
-
-class IngestionError(ContextUnityError):
-    """Ingestion pipeline failure."""
-
-    code: str = "INGESTION_ERROR"
-
-
-class GraphBuilderError(ContextUnityError):
-    """Graph building failure."""
-
-    code: str = "GRAPH_BUILDER_ERROR"
-
-
-class TransformerError(ContextUnityError):
-    """Data transformation failure."""
-
-    code: str = "TRANSFORMER_ERROR"
-
-
 class StorageError(ProviderError):
     """Specific error for database or storage operations."""
 
@@ -159,21 +114,6 @@ class DatabaseConnectionError(StorageError):
     """Failed to connect to the database."""
 
     code: str = "DB_CONNECTION_ERROR"
-
-
-# ---- Graph Compiler Phase 1 Exceptions --------------------------------------
-
-
-class LLMExecutionError(ContextUnityError):
-    """LLM invocation failure (model unavailable, rate-limited, malformed response)."""
-
-    code: str = "LLM_EXECUTION_ERROR"
-
-
-class FederatedToolTimeout(ContextUnityError):
-    """Federated tool did not respond within deadline."""
-
-    code: str = "FEDERATED_TIMEOUT"
 
 
 class PlatformServiceError(ContextUnityError):
@@ -329,18 +269,10 @@ def register_error(code: str) -> Callable[[type[_E]], type[_E]]:
 
 ErrorRegistry.register("INTERNAL_ERROR", ContextUnityError)
 ErrorRegistry.register("CONFIGURATION_ERROR", ConfigurationError)
-ErrorRegistry.register("RETRIEVAL_ERROR", RetrievalError)
-ErrorRegistry.register("INTENT_ERROR", IntentDetectionError)
+ErrorRegistry.register("SHIELD_DECRYPTION_ERROR", ShieldDecryptionError)
 ErrorRegistry.register("PROVIDER_ERROR", ProviderError)
 ErrorRegistry.register("SECURITY_ERROR", SecurityError)
 ErrorRegistry.register("TAMPER_DETECTED", TamperDetectedError)
-ErrorRegistry.register("CONNECTOR_ERROR", ConnectorError)
-ErrorRegistry.register("MODEL_ERROR", ModelError)
-ErrorRegistry.register("INGESTION_ERROR", IngestionError)
-ErrorRegistry.register("GRAPH_BUILDER_ERROR", GraphBuilderError)
-ErrorRegistry.register("TRANSFORMER_ERROR", TransformerError)
 ErrorRegistry.register("STORAGE_ERROR", StorageError)
 ErrorRegistry.register("DB_CONNECTION_ERROR", DatabaseConnectionError)
-ErrorRegistry.register("LLM_EXECUTION_ERROR", LLMExecutionError)
-ErrorRegistry.register("FEDERATED_TIMEOUT", FederatedToolTimeout)
 ErrorRegistry.register("PLATFORM_SERVICE_ERROR", PlatformServiceError)

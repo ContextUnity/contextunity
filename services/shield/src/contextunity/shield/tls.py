@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
+from contextunity.shield.exceptions import ShieldTLSError
 
 logger = get_contextunit_logger(__name__)
 
@@ -134,7 +135,7 @@ def create_server_credentials(
     key_path = key_path or cfg.tls_server_key or ""
 
     if not cert_path or not key_path:
-        raise ValueError("Server TLS requires GRPC_TLS_SERVER_CERT and GRPC_TLS_SERVER_KEY")
+        raise ShieldTLSError("Server TLS requires GRPC_TLS_SERVER_CERT and GRPC_TLS_SERVER_KEY")
 
     server_cert = _read_file(cert_path)
     server_key = _read_file(key_path)

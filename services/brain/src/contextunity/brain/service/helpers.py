@@ -7,29 +7,12 @@ that are caught by ``@grpc_error_handler`` which does the proper
 
 from __future__ import annotations
 
-import uuid
 from typing import Optional
-from uuid import UUID
 
 import grpc
-from contextunity.core import (
-    ContextToken,
-    ContextUnit,
-    contextunit_pb2,
-)
+from contextunity.core import ContextToken, ContextUnit
 from contextunity.core.exceptions import ContextUnityError, SecurityError
-
-
-def parse_unit(request) -> ContextUnit:
-    """Parse protobuf request to ContextUnit.
-
-    Args:
-        request (Any): The request payload containing parameters.
-
-    Returns:
-        ContextUnit: An instance of ContextUnit.
-    """
-    return ContextUnit.from_protobuf(request)
+from contextunity.core.sdk.service_helpers import make_response, parse_unit
 
 
 # Fetch from verified auth context instead of re-parsing metadata
@@ -228,36 +211,13 @@ def validate_user_access(
         )
 
 
-def make_response(
-    payload: dict,
-    trace_id: str | UUID | None = None,
-    parent_unit: ContextUnit | None = None,
-) -> bytes:
-    """Create ContextUnit response protobuf.
-
-    Args:
-        payload: Response payload data
-        trace_id: Trace identifier (inherited from parent_unit if None)
-        parent_unit: Optional parent ContextUnit to inherit trace_id from
-
-    Returns:
-        Serialized protobuf bytes
-    """
-    from uuid import UUID
-
-    # Inherit trace_id from parent if not provided
-    if trace_id is None and parent_unit:
-        trace_id = parent_unit.trace_id
-    elif isinstance(trace_id, str):
-        trace_id = UUID(trace_id)
-    elif trace_id is None:
-        trace_id = uuid.uuid4()
-
-    unit = ContextUnit(
-        payload=payload,
-        trace_id=trace_id,
-    )
-    return unit.to_protobuf(contextunit_pb2)
-
-
-__all__ = ["parse_unit", "make_response"]
+__all__ = [
+    "parse_unit",
+    "make_response",
+    "extract_token_from_context",
+    "validate_token_for_read",
+    "validate_token_for_write",
+    "validate_tenant_access",
+    "resolve_tenant_id",
+    "validate_user_access",
+]

@@ -5,8 +5,9 @@ for Django views and external webhook endpoints.
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
+from ..exceptions import ConfigurationError
 from ..logging import get_contextunit_logger
 from ..signing import AuthBackend
 from ..tokens import ContextToken
@@ -17,6 +18,9 @@ from .serialization import (
     serialize_token,
     verify_token_string,
 )
+
+if TYPE_CHECKING:
+    from ..config import SharedConfig
 
 logger = get_contextunit_logger(__name__)
 
@@ -111,6 +115,7 @@ def build_verifier_backend_from_token_string(
     *,
     shield_url: str = "",
     service_name: str = "service",
+    config: "SharedConfig | None" = None,
 ):
     """Build a verifier backend from a serialized token string.
 
@@ -141,6 +146,7 @@ def build_verifier_backend_from_token_string(
                     kid,
                     shield_url,
                     provenance=f"{service_name.lower()}:http:fetch_public_key",
+                    config=config,
                 )
                 from ..discovery import update_project_public_key
 
@@ -174,6 +180,7 @@ def extract_and_verify_token_from_http_request(
     *,
     shield_url: str = "",
     service_name: str = "service",
+    config: "SharedConfig | None" = None,
 ) -> Optional[ContextToken]:
     """Extract and securely verify ContextToken from HTTP request.
 
@@ -195,6 +202,7 @@ def extract_and_verify_token_from_http_request(
             token_str,
             shield_url=shield_url,
             service_name=service_name,
+            config=config,
         )
         if backend is None:
             logger.warning("No verifier backend available for HTTP token")
@@ -228,13 +236,13 @@ def create_http_headers_with_token(
     if backend is not None:
         if token is not None:
             if not isinstance(backend, LocalSigningBackend):
-                raise ValueError("create_http_headers_with_token backend does not support local signing")
+                raise ConfigurationError("create_http_headers_with_token backend does not support local signing")
             headers["Authorization"] = f"Bearer {serialize_token(token, backend=backend)}"
         else:
             for k, v in backend.get_auth_metadata():
                 headers[k.title()] = v
     elif token:
-        raise ValueError("create_http_headers_with_token requires a backend")
+        raise ConfigurationError("create_http_headers_with_token requires a backend")
 
     if additional_headers:
         headers.update(additional_headers)

@@ -51,7 +51,7 @@
   tags: [rotate_keys]
 
 
-# -- Environment file --
+# -- Environment file (runtime-only: PYTHONPATH, PYTHONUNBUFFERED) --
 - name: "{{ svc }} - Deploy environment file"
   template:
     src: "{{ svc_cfg.env_template }}"
@@ -61,7 +61,27 @@
     mode: "0600"
   notify: "restart {{ svc }}"
 
-# -- Systemd Credentials (optional, production hardening) --
+# -- YAML config file (all non-secret settings, deployed to service CWD) --
+- name: "{{ svc }} - Deploy YAML config"
+  template:
+    src: "{{ svc_cfg.config_template }}"
+    dest: "{{ svc_install_dir }}/{{ svc }}.yml"
+    owner: contextunity
+    group: contextunity
+    mode: "0640"
+  notify: "restart {{ svc }}"
+  when: svc_cfg.config_template is defined
+
+# -- Systemd Credentials --
+# Merge shared (cu_shared_credentials) + per-service credentials.
+# File name = credential name (no service prefix needed).
+# Shared creds are encrypted once and referenced by all services.
+
+- name: "{{ svc }} - Build combined credentials list"
+  set_fact:
+    _all_credentials: >-
+      {{ (cu_shared_credentials | default([]) + svc_cfg.credentials | default([])) | selectattr('value') | list }}
+
 - name: "{{ svc }} - Ensure /etc/credstore.encrypted exists"
   file:
     path: "/etc/credstore.encrypted"
@@ -69,15 +89,16 @@
     owner: root
     group: root
     mode: "0700"
-  when: svc_cfg.credentials is defined
+  when: _all_credentials | length > 0
 
 - name: "{{ svc }} - Provision encrypted systemd credentials"
   shell: |
-    echo -n "{{ item.value }}" | systemd-creds encrypt \
+    printf '%s' '{{ item.value }}' | systemd-creds encrypt \
       --name={{ item.name }} - \
-      /etc/credstore.encrypted/{{ svc }}_{{ item.name }}
-  loop: "{{ svc_cfg.credentials | default([]) }}"
-  when: item.value | length > 0
+      /etc/credstore.encrypted/{{ item.name }}
+  loop: "{{ _all_credentials }}"
+  args:
+    creates: "/etc/credstore.encrypted/{{ item.name }}"
   no_log: true
 
 # -- Primary systemd unit --
@@ -86,6 +107,8 @@
     src: service.j2
     dest: "/etc/systemd/system/contextunity-{{ svc }}.service"
     mode: "0644"
+  vars:
+    active_credentials: "{{ _all_credentials }}"
   notify: "restart {{ svc }}"
 
 # -- Extra systemd units (e.g. worker-temporal) --
@@ -130,6 +153,13 @@
     enabled: true
     daemon_reload: true
   loop: "{{ svc_cfg.extra_units | default([]) }}"
+
+# -- Cleanup stale config from old /etc/contextunity/ scheme --
+- name: "{{ svc }} - Remove stale /etc/contextunity/{{ svc }}.yml"
+  file:
+    path: "/etc/contextunity/{{ svc }}.yml"
+    state: absent
+  when: svc_cfg.config_template is defined
 
 # -- Health check --
 - name: "{{ svc }} - Wait for port {{ svc_cfg.port }}"

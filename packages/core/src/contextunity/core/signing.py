@@ -307,10 +307,10 @@ class HmacBackend:
             kid: The base Key ID suffix, used for key rotation tracking.
 
         Raises:
-            ValueError: If `project_secret` is empty or not provided.
+            ConfigurationError: If `project_secret` is empty or not provided.
         """
         if not project_secret:
-            raise ValueError("HmacBackend requires a project_secret")
+            raise ConfigurationError("HmacBackend requires a project_secret")
         self._project_id = project_id
         self._secret = project_secret.encode()
         self._kid = f"{project_id}:{kid}"

@@ -5,6 +5,8 @@ from typing import Any, Optional
 import redis.asyncio as redis
 from contextunity.core import get_contextunit_logger
 
+from contextunity.router.core.exceptions import RouterStorageError
+
 logger = get_contextunit_logger(__name__)
 
 
@@ -72,7 +74,7 @@ class RedisProvider:
             RuntimeError: If the client is not connected.
         """
         if not self._client:
-            raise RuntimeError("Redis client not connected")
+            raise RouterStorageError("Redis client not connected")
         return self._client.pipeline()
 
     async def get(self, key: str) -> Optional[str]:

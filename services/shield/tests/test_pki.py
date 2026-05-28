@@ -9,6 +9,7 @@ import pytest
 from contextunity.core.ed25519 import Ed25519Backend
 from contextunity.core.exceptions import SecurityError
 from contextunity.shield.db import ShieldDB
+from contextunity.shield.exceptions import ContextshieldError
 
 # ── ShieldDB Tests ──────────────────────────────────────────────
 
@@ -52,7 +53,7 @@ class TestShieldDB:
         """Test that creating a duplicate project raises ValueError."""
         db.create_project("dup-project")
 
-        with pytest.raises(ValueError, match="already exists"):
+        with pytest.raises(ContextshieldError, match="already exists"):
             db.create_project("dup-project")
 
     def test_get_public_key(self, db):
@@ -109,7 +110,7 @@ class TestShieldDB:
 
     def test_rotate_nonexistent_raises(self, db):
         """Test rotating a nonexistent project raises ValueError."""
-        with pytest.raises(ValueError, match="not found"):
+        with pytest.raises(ContextshieldError, match="not found"):
             db.rotate_key("ghost")
 
     def test_list_projects(self, db):
@@ -272,7 +273,7 @@ class TestEd25519BackendVerifyMode:
         _, pub_b64 = keypair
         backend = Ed25519Backend(public_key_b64=pub_b64, kid="test:v1")
 
-        with pytest.raises(RuntimeError, match="cannot sign"):
+        with pytest.raises(SecurityError, match="cannot sign"):
             backend.sign(b"test")
 
 

@@ -5,6 +5,7 @@ Composed of modular handler mixins for different domains.
 from __future__ import annotations
 
 from contextunity.core import brain_pb2_grpc, get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 
 from ..storage.duckdb_store import DuckDBStore
 from ..storage.postgres import PostgresKnowledgeStore
@@ -61,10 +62,10 @@ class BrainService(
         from contextunity.brain.core import get_core_config
 
         config = get_core_config()
-        dsn = config.database_url
+        dsn = config.postgres.dsn
         if not dsn:
-            raise RuntimeError(
-                "BRAIN_DATABASE_URL or DATABASE_URL must be set. "
+            raise ConfigurationError(
+                "POSTGRES_DSN must be set. "
                 "Example: postgresql://brain:brain_dev@localhost:5433/brain"
             )
         self.storage = PostgresKnowledgeStore(

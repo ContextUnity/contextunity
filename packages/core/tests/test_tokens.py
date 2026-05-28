@@ -6,6 +6,7 @@ import time
 
 import pytest
 from contextunity.core import ContextToken, ContextUnit, SecurityScopes, TokenBuilder
+from contextunity.core.exceptions import ConfigurationError
 
 
 class TestContextToken:
@@ -342,7 +343,7 @@ class TestTokenEdgeCases:
         from contextunity.core import ContextUnit, SecurityScopes
 
         unit = ContextUnit(security=SecurityScopes(read=["read:data"]))
-        with pytest.raises(ValueError, match="Invalid operation"):
+        with pytest.raises(ConfigurationError, match="Invalid operation"):
             builder.verify_unit_access(token, unit, operation="invalid")
 
     def test_can_read_with_no_permissions(self) -> None:

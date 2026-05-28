@@ -26,9 +26,9 @@ async def monitor_brain_loop() -> None:
     """Periodically check Brain connectivity via gRPC channel state."""
     import grpc
     from contextunity.core import BrainClient
-    from contextunity.core.exceptions import ConnectorError
 
     from contextunity.workshop.config import config
+    from contextunity.workshop.core.exceptions import WorkshopConnectorError
 
     # Silence noisy fastmcp internals (docket task runner)
     get_contextunit_logger("docket").setLevel(logging.WARNING)
@@ -48,7 +48,7 @@ async def monitor_brain_loop() -> None:
                 if state == grpc.ChannelConnectivity.READY:
                     logger.info("✅ Brain is ONLINE (gRPC ready)")
                 elif state == grpc.ChannelConnectivity.TRANSIENT_FAILURE:
-                    raise ConnectorError(
+                    raise WorkshopConnectorError(
                         f"Brain is unreachable at {brain_url}",
                         connector="grpc",
                         target=brain_url,
@@ -60,7 +60,7 @@ async def monitor_brain_loop() -> None:
 
                 last_state = state
 
-        except ConnectorError as e:
+        except WorkshopConnectorError as e:
             logger.warning("⚠️ %s", e.message)
             last_state = grpc.ChannelConnectivity.TRANSIENT_FAILURE
 

@@ -7,8 +7,13 @@ for unified enforcement logic. View only owns the RPC_PERMISSION_MAP.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from contextunity.core.permissions import Permissions
 from contextunity.core.security import ServicePermissionInterceptor
+
+if TYPE_CHECKING:
+    from contextunity.core.config import ServiceConfig as ViewConfig
 
 # ── RPC → Permission mapping ──────────────────────────────────
 # Read operations require admin:read. Write operations require admin:write.
@@ -56,12 +61,13 @@ class ViewPermissionInterceptor(ServicePermissionInterceptor):
         server = grpc.aio.server(interceptors=[interceptor])
     """
 
-    def __init__(self, *, shield_url: str = "") -> None:
+    def __init__(self, *, shield_url: str = "", config: "ViewConfig | None" = None) -> None:
         """Initialize the view service permission interceptor."""
         super().__init__(
             RPC_PERMISSION_MAP,
             service_name="Admin",
             shield_url=shield_url,
+            config=config,
         )
 
 

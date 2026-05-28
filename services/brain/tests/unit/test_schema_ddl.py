@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.storage.postgres.schema import (
     build_column_backfill_sql,
     build_rls_sql,
@@ -24,11 +25,11 @@ class TestBuildSchemaSql:
     """Input validation and config toggles."""
 
     def test_zero_dim_raises(self):
-        with pytest.raises(ValueError, match="vector_dim must be positive"):
+        with pytest.raises(BrainValidationError, match="vector_dim must be positive"):
             build_schema_sql(vector_dim=0)
 
     def test_negative_dim_raises(self):
-        with pytest.raises(ValueError, match="vector_dim must be positive"):
+        with pytest.raises(BrainValidationError, match="vector_dim must be positive"):
             build_schema_sql(vector_dim=-1)
 
     def test_vector_dim_embedded_in_ddl(self):

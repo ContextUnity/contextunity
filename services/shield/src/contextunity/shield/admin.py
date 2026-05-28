@@ -16,28 +16,28 @@ def rotate_master_key_db() -> None:
     allowed_permissions are stored as plaintext JSON and are NOT affected.
     """
     import getpass
-    import os
     import sqlite3
 
+    from contextunity.core.config import get_env
     from contextunity.shield.config import load_shield_config
     from contextunity.shield.db import ShieldDB
 
     config = load_shield_config()
     db_path = config.shield_db_path or "/opt/contextunity.shield/data/shield.db"
 
-    current_env_key = os.getenv("SHIELD_MASTER_KEY", config.shield_master_key)  # nosec
+    current_env_key = get_env("SHIELD_MASTER_KEY", config.shield_master_key)  # nosec
     prompt_text = (
         "Enter current OLD SHIELD_MASTER_KEY (press Enter to use from .env): "
         if current_env_key
         else "Enter current OLD SHIELD_MASTER_KEY: "
     )
 
-    old_key = os.getenv("OLD_KEY") or getpass.getpass(prompt_text) or current_env_key  # nosec
+    old_key = get_env("OLD_KEY") or getpass.getpass(prompt_text) or current_env_key  # nosec
     if not old_key:
         print("❌ Error: No OLD key provided and SHIELD_MASTER_KEY not found in environment.")
         return
 
-    new_key = os.getenv("NEW_KEY") or getpass.getpass("Enter NEW SHIELD_MASTER_KEY: ")  # nosec
+    new_key = get_env("NEW_KEY") or getpass.getpass("Enter NEW SHIELD_MASTER_KEY: ")  # nosec
     if not new_key:
         print("❌ Error: New key cannot be empty.")
         return

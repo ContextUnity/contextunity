@@ -10,6 +10,8 @@ import random
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
 
+from contextunity.router.core.exceptions import ContextrouterError
+
 T = TypeVar("T")
 
 
@@ -47,5 +49,5 @@ async def retry_with_backoff_async(
             await asyncio.sleep(delay)
 
     if last_exc is None:
-        raise RuntimeError("Retry failed but no exception was captured")
+        raise ContextrouterError("Retry failed but no exception was captured")
     raise last_exc

@@ -1,4 +1,4 @@
-# ContextUnity Ansible Inventory — Example with Existing Database
+# ContextUnity Ansible Inventory - Example with Existing Database
 #
 # This example reflects a setup where PostgreSQL already exists
 # at 192.168.77.161 with Brain data. Only the services container
@@ -9,14 +9,14 @@
 #
 # Deployment layout:
 #   Each service deploys to /opt/context<svc>/ (e.g. /opt/contextbrain)
-#   No shared monorepo — each service is self-contained.
+#   No shared monorepo -- each service is self-contained.
 
 all:
   vars:
     ansible_python_interpreter: /usr/bin/python3
 
   hosts:
-    # ── Existing data host ──
+    # -- Existing data host --
     # Managed manually or by another tool. Uncomment to include
     # in Ansible runs (e.g., to configure Redis, Temporal).
     #
@@ -30,7 +30,7 @@ all:
     #     - temporal
     #   cu_app_services: []
 
-    # ── Services container (created by Pulumi) ──
+    # -- Services container (created by Pulumi) --
     cu-services:
       ansible_host: 192.168.77.201
       ansible_user: root

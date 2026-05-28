@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from ..config import SharedConfig
     from ..discovery.types import ProjectKeyInfo
     from ..signing import VerifierBackend
 
@@ -28,6 +29,7 @@ async def is_token_revoked(
     token: ContextToken,
     *,
     service_name: str = "Service",
+    config: "SharedConfig | None" = None,
 ) -> bool:
     """Check token revocation against the shared Redis revocation store.
 
@@ -45,9 +47,12 @@ async def is_token_revoked(
 
     import asyncio
 
-    from ..config import get_core_config
+    if config is None:
+        from ..config import get_core_config
 
-    redis_url = get_core_config().redis.url
+        config = get_core_config()
+
+    redis_url = config.redis.url if config.redis.enabled else ""
     if not redis_url:
         logger.error(
             "%s: token '%s' has revocation_id=%s but redis_url is not "
@@ -111,6 +116,7 @@ async def build_verifier_backend(
     *,
     shield_url: str | None = None,
     service_name: str = "Service",
+    config: "SharedConfig | None" = None,
 ) -> "VerifierBackend | None":
     """Parse the kid and build the appropriate verifier backend.
 
@@ -150,7 +156,13 @@ async def build_verifier_backend(
     if not key_data:
         # No record in ProjectStore — try Shield bootstrap or env fallback
         if "session" in key_version and shield_url:
-            return await _bootstrap_ed25519_from_shield(project_id, kid, shield_url, service_name)
+            return await _bootstrap_ed25519_from_shield(
+                project_id,
+                kid,
+                shield_url,
+                service_name,
+                config=config,
+            )
 
         # Fallback: CU_PROJECT_SECRET env var (dev/testing, or single-project setup)
         from ..config import get_core_config
@@ -165,7 +177,14 @@ async def build_verifier_backend(
 
     # ── Record exists — determine algorithm from key_version ──────
     if "session" in key_version:
-        return await _resolve_ed25519(key_data, project_id, kid, shield_url, service_name)
+        return await _resolve_ed25519(
+            key_data,
+            project_id,
+            kid,
+            shield_url,
+            service_name,
+            config=config,
+        )
 
     # HMAC Token — ProjectStore is the source of truth
     secret = key_data.get("project_secret")
@@ -188,6 +207,8 @@ async def _bootstrap_ed25519_from_shield(
     kid: str,
     shield_url: str,
     service_name: str,
+    *,
+    config: "SharedConfig | None" = None,
 ) -> "VerifierBackend | None":
     """Fetch Ed25519 public key from Shield when no store record exists."""
     try:
@@ -199,6 +220,7 @@ async def _bootstrap_ed25519_from_shield(
             kid,
             shield_url,
             provenance=f"{service_name.lower()}:fetch_public_key",
+            config=config,
         )
         update_project_public_key(project_id, pub_key_b64, returned_kid)
         try:
@@ -219,6 +241,8 @@ async def _resolve_ed25519(
     kid: str,
     shield_url: str | None,
     service_name: str,
+    *,
+    config: "SharedConfig | None" = None,
 ) -> "VerifierBackend | None":
     """Resolve Ed25519 backend from stored key data, fetching from Shield if needed."""
     pub_key_b64 = key_data.get("public_key_b64")
@@ -232,6 +256,7 @@ async def _resolve_ed25519(
                 kid,
                 shield_url,
                 provenance=f"{service_name.lower()}:fetch_public_key",
+                config=config,
             )
             update_project_public_key(project_id, pub_key_b64, returned_kid)
         except Exception as e:

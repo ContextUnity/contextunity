@@ -57,11 +57,14 @@ async def build_registration_verifier(
 
             from contextunity.core.token_utils import fetch_project_public_key_async
 
+            from contextunity.router.core import get_core_config as get_router_config
+
             public_key_b64, returned_kid = await fetch_project_public_key_async(
                 project_id,
                 kid,
                 shield_url,
                 provenance="router:register_manifest:fetch_public_key",
+                config=get_router_config(),
             )
 
             from contextunity.core.discovery import update_project_public_key
