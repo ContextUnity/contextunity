@@ -82,7 +82,8 @@ def inject_config_into_state(state: GraphState, config: BaseModel) -> StateUpdat
         k: v for k, v in config.model_dump().items() if v is not None and not k.startswith("__")
     }
     if config_dict:
-        existing = dict(merged.get("__manifest_node_config__") or {})
+        raw_config = merged.get("__manifest_node_config__")
+        existing = dict(raw_config) if isinstance(raw_config, dict) else {}
         existing.update(config_dict)
         merged["__manifest_node_config__"] = existing
     return merged
@@ -147,7 +148,7 @@ def make_platform_executor(
             return dict(raw) if isinstance(raw, dict) else {}
         except PlatformServiceError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # wraps-to-domain: re-raises as typed exception
             raise PlatformServiceError(
                 message=f"{binding} execution failed",
                 tool_binding=binding,

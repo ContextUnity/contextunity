@@ -10,7 +10,7 @@ logger = get_contextunit_logger(__name__)
 T = TypeVar("T")
 
 
-def run_brain_async(coro_factory: Callable, *args: Any, **kwargs: Any) -> Any:
+def run_brain_async(coro_factory: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
     """Run an async BrainDataClient call from a sync Django view.
 
     Creates a new event loop, runs the coroutine, and cleans up.

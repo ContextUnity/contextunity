@@ -94,7 +94,8 @@ class TemporalEngine(BaseTaskEngine):
             "TIMED_OUT": "failed",
         }
 
-        status = status_map.get(description.status.name, "unknown")
+        raw_status = description.status
+        status = status_map.get(raw_status.name if raw_status else "", "unknown")
 
         payload: dict[str, Any] = {
             "workflow_id": workflow_id,
@@ -131,7 +132,14 @@ class TemporalEngine(BaseTaskEngine):
         for sched_data in schedules:
             try:
                 config = ScheduleConfig(**sched_data)
-                await create_schedule(client, config, tenant_id=tenant_id)
+                await create_schedule(
+                    client,
+                    schedule_id=config.schedule_id,
+                    workflow=config.workflow_class,
+                    task_queue=config.task_queue,
+                    cron=config.cron,
+                    args=config.args,
+                )
                 registered_count += 1
             except Exception as e:
                 logger.error(f"Failed to register schedule {sched_data.get('id')}: {e}")

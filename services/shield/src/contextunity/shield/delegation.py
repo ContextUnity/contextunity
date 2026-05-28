@@ -39,6 +39,7 @@ class _SignerBackend(Protocol):
         Returns:
             SignedPayload: An instance of SignedPayload.
         """
+        ...
 
 
 @dataclass(frozen=True)

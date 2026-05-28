@@ -152,9 +152,11 @@ def bootstrap_django(
     # Auto-resolve manifest path from Django settings if not given
     if not manifest_path:
         try:
-            from django.conf import settings as django_settings  # type: ignore[import-untyped]
+            import importlib
 
-            base_dir = getattr(django_settings, "BASE_DIR", None)
+            django_conf = importlib.import_module("django.conf")
+            django_settings = getattr(django_conf, "settings", None)
+            base_dir = getattr(django_settings, "BASE_DIR", None) if django_settings else None
             if base_dir is not None:
                 manifest_path = str(Path(base_dir) / "contextunity.project.yaml")
         except Exception:

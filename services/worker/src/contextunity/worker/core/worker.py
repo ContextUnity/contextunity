@@ -7,7 +7,7 @@ Creates and runs Temporal workers based on registered modules.
 from __future__ import annotations
 
 import asyncio
-from typing import List, Optional
+from typing import Any
 
 from contextunity.core import get_contextunit_logger
 from temporalio.client import Client
@@ -18,7 +18,7 @@ from .registry import get_registry
 logger = get_contextunit_logger(__name__)
 
 
-async def get_temporal_client(host: str = None) -> Client:
+async def get_temporal_client(host: str | None = None) -> Client:
     """Get Temporal client connection (host from config if not provided)."""
     if host is None:
         from ..config import get_config
@@ -30,8 +30,8 @@ async def get_temporal_client(host: str = None) -> Client:
 async def create_worker(
     client: Client,
     queue: str,
-    workflows: List = None,
-    activities: List = None,
+    workflows: list[type[Any]] | None = None,
+    activities: list[Any] | None = None,
 ) -> Worker:
     """Create a Temporal worker for a specific queue."""
     return Worker(
@@ -43,8 +43,8 @@ async def create_worker(
 
 
 async def run_workers(
-    modules: Optional[List[str]] = None,
-    temporal_host: str = None,
+    modules: list[str] | None = None,
+    temporal_host: str | None = None,
 ) -> None:
     """Run Temporal workers for specified modules.
 

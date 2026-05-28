@@ -110,7 +110,7 @@ async def generate_with_native_grounding(state: GraphState) -> StateUpdate:
                 len(taxonomy_concepts),
                 len(graph_facts),
             )
-        except Exception:
+        except Exception:  # graceful-degrade: tool failure returns empty result
             logger.exception(
                 "Grounding: graph facts lookup failed: concepts=%s", taxonomy_concepts[:5]
             )
@@ -216,7 +216,7 @@ async def generate_with_native_grounding(state: GraphState) -> StateUpdate:
                 "generation_complete": True,
             },
         }
-    except Exception:
+    except Exception:  # graceful-degrade: tool failure returns empty result
         logger.exception("Grounding failed for query: %s", user_query[:50])
         # Set grounding_response to indicate grounding was attempted but failed
         # This prevents generate node from falling back to RAG

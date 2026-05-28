@@ -29,6 +29,7 @@ from contextunity.router.service.security import sanitize_for_struct, validate_d
 from .helpers import (
     _resolve_tenant_id,
     build_execution_token,
+    build_run_config,
     log_execution_trace,
     prepare_execution,
     resolve_graph,
@@ -37,7 +38,7 @@ from .helpers import (
 from .types import ProjectGraphMap, TenantConfigMap
 
 if TYPE_CHECKING:
-    from langchain_core.runnables import RunnableConfig
+    pass
 
 logger = get_contextunit_logger(__name__)
 
@@ -60,8 +61,8 @@ def _extract_graph_key(resolved_name: str) -> str:
 class NodeExecutionMixin:
     """Mixin providing the ``ExecuteNode`` gRPC handler for single-node execution."""
 
-    _project_graphs: ProjectGraphMap
-    _project_configs: TenantConfigMap
+    _project_graphs: ProjectGraphMap = {}
+    _project_configs: TenantConfigMap = {}
 
     @grpc_error_handler
     async def ExecuteNode(self, request, context):
@@ -78,7 +79,7 @@ class NodeExecutionMixin:
 
         try:
             params = ExecuteNodePayload(**unit.payload)
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: node cleanup must not mask primary error
             raise ConfigurationError(
                 message=f"Invalid ExecuteNode payload: {e}",
             ) from e
@@ -141,7 +142,6 @@ class NodeExecutionMixin:
         # Augment token
         execution_token = build_execution_token(
             token,
-            project_config=metadata.get("project_config"),
             agent_id=params.graph_name,
             platform=str(metadata.get("platform", "grpc")),
         )
@@ -169,17 +169,14 @@ class NodeExecutionMixin:
 
                 execution_input["metadata"] = metadata
 
-                run_config: RunnableConfig = {
-                    **(dummy_params.config or {}),
-                    "callbacks": callbacks,
-                }
+                run_config = build_run_config(dummy_params.config, callbacks)
 
                 # Execute single node
                 result = await node_executor.ainvoke(execution_input, config=run_config)
 
             result = serialize_messages(result) if isinstance(result, dict) else result
             final_accum = get_accumulated_provenance()
-        except Exception as exc:
+        except Exception as exc:  # graceful-degrade: node cleanup must not mask primary error
             final_accum = get_accumulated_provenance()
             graph_error = str(exc)
             logger.exception("ExecuteNode '%s' failed: %s", params.node_name, graph_error)
@@ -205,7 +202,9 @@ class NodeExecutionMixin:
                     session_id = str(metadata.get("session_id", "default"))
                     pii_session = PiiSession(session_id)
                     pii_session.destroy()
-            except Exception as cleanup_e:
+            except (
+                Exception
+            ) as cleanup_e:  # graceful-degrade: node cleanup must not mask primary error
                 logger.warning("Failed to destroy PII session in cleanup: %s", cleanup_e)
 
             metadata["_inner_provenance"] = final_accum

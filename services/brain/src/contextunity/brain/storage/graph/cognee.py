@@ -38,7 +38,7 @@ class KnowledgeGraphOrchestrator:
         # For spatial reasoning (AG-UI), nodes would have x, y, z
         self.spatial_enabled = True
 
-    async def add_data(self, unit: ContextUnit, entities: List[Dict]):
+    async def add_data(self, unit: ContextUnit, entities: List[Dict[str, Any]]):
         """Creates semantic links between extracted entities.
 
         Args:
@@ -73,7 +73,7 @@ class KnowledgeGraphOrchestrator:
         # Simulated spatial reasoning
         return []
 
-    async def search(self, query: str) -> List[Dict]:
+    async def search(self, query: str) -> List[Dict[str, Any]]:
         """Performs a graph search (traversal) for a query.
 
         Args:
@@ -98,6 +98,8 @@ class KnowledgeGraphOrchestrator:
         """
         return self.cognee_active
 
-    async def build_graph(self, *args, **kwargs):
+    async def build_graph(
+        self, *args: Any, **kwargs: Any
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
         """Build graph."""
-        pass
+        return None

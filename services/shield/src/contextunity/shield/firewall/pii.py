@@ -47,6 +47,7 @@ class _PresidioAnalyzerLike(Protocol):
         Returns:
             list[_PresidioResultLike]: A list of list[_PresidioResultLike].
         """
+        ...
 
 
 def load_pii_rules(yaml_path: str | Path | None = None) -> list[tuple[re.Pattern[str], str, Severity]]:

@@ -6,6 +6,7 @@ Per `.cursorrules` ALL web-fetching/searching code belongs under connectors.
 
 from __future__ import annotations
 
+import importlib
 import logging
 import time
 from typing import AsyncIterator
@@ -105,9 +106,8 @@ class WebSearchConnector(BaseConnector):
 
         def _run_for_domain(domain: str, q: str, *, english_hint: bool) -> list[dict[str, object]]:
             """Execute a Google CSE query scoped to a single *domain* via ``GoogleSearchAPIWrapper``."""
-            from langchain_google_community.search import (  # type: ignore
-                GoogleSearchAPIWrapper,
-            )
+            _mod = importlib.import_module("langchain_google_community.search")
+            GoogleSearchAPIWrapper = _mod.GoogleSearchAPIWrapper
 
             wrapper = GoogleSearchAPIWrapper(google_api_key=api_key, google_cse_id=cx)
             params: dict[str, str] = {"siteSearch": domain, "siteSearchFilter": "i"}
@@ -241,7 +241,7 @@ class WebScraperConnector(BaseConnector):
         raise NotImplementedError(
             "WebScraperConnector is a stub. Implement scraping (e.g. trafilatura)."
         )
-        yield  # type: ignore
+        yield  # pragma: no cover
 
 
 __all__ = ["WebSearchConnector", "WebScraperConnector"]

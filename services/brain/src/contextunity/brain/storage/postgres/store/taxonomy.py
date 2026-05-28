@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from abc import ABC
 from typing import Any, List, Optional
 
 from .base import PostgresStoreBase
 from .helpers import Json, execute, fetch_all
 
 
-class TaxonomyMixin(PostgresStoreBase):
+class TaxonomyMixin(PostgresStoreBase, ABC):
     """Mixin for taxonomy operations."""
 
     async def upsert_taxonomy(
@@ -42,7 +43,9 @@ class TaxonomyMixin(PostgresStoreBase):
                 },
             )
 
-    async def get_all_taxonomy(self, *, tenant_id: str, domain: Optional[str] = None) -> List[dict]:
+    async def get_all_taxonomy(
+        self, *, tenant_id: str, domain: Optional[str] = None
+    ) -> List[dict[str, Any]]:
         """Get all taxonomy nodes."""
         async with await self.tenant_connection(tenant_id) as conn:
             query = "SELECT * FROM catalog_taxonomy WHERE tenant_id = %(tenant_id)s"

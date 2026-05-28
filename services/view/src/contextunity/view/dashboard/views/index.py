@@ -69,7 +69,7 @@ def index(request):
 
     _instance_label = "local" if _is_local else "standalone"
 
-    services_state: dict[str, list] = {}
+    services_state: dict[str, list[ServiceInfo]] = {}
 
     for svc in expected_services:
         # 1. Always try Redis discovery first

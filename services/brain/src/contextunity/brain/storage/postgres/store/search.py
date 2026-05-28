@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from abc import ABC
 from typing import Any, Iterable, List
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import StorageError
+from psycopg import AsyncConnection, sql
 from psycopg import errors as pg_errors
-from psycopg import sql
 from psycopg.rows import dict_row
 
 from ..models import GraphNode, SearchResult, TaxonomyPath
@@ -17,7 +18,7 @@ from .helpers import vec
 logger = get_contextunit_logger(__name__)
 
 
-class SearchMixin(PostgresStoreBase):
+class SearchMixin(PostgresStoreBase, ABC):
     """Mixin for hybrid vector + text search."""
 
     async def hybrid_search(
@@ -42,8 +43,6 @@ class SearchMixin(PostgresStoreBase):
             return []
 
         async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
-            conn.row_factory = dict_row
-
             where, params = self._build_scope_filters(
                 tenant_id=tenant_id, user_id=user_id, scope=scope, source_types=source_types
             )
@@ -51,10 +50,10 @@ class SearchMixin(PostgresStoreBase):
 
             # Vector search
             vec_query = (
-                sql.SQL("""
-                SELECT id, 1 - (embedding <=> %s::vector) AS score FROM knowledge_nodes
-                WHERE node_kind = 'chunk' AND embedding IS NOT NULL AND
-            """)
+                sql.SQL(
+                    "SELECT id, 1 - (embedding <=> %s::vector) AS score FROM knowledge_nodes"
+                    " WHERE node_kind = 'chunk' AND embedding IS NOT NULL AND "
+                )
                 + where_sql
                 + sql.SQL(" ORDER BY embedding <=> %s::vector LIMIT %s")
             )
@@ -67,15 +66,15 @@ class SearchMixin(PostgresStoreBase):
             text_hits = {}
             if query_text.strip():
                 text_query = (
-                    sql.SQL("""
-                    SELECT id, ts_rank_cd(
-                        search_vector || COALESCE(keywords_vector, ''::tsvector),
-                        websearch_to_tsquery('simple', %s)
-                    ) AS score FROM knowledge_nodes
-                    WHERE node_kind = 'chunk' AND (
-                        search_vector || COALESCE(keywords_vector, ''::tsvector)
-                    ) @@ websearch_to_tsquery('simple', %s) AND
-                """)
+                    sql.SQL(
+                        "SELECT id, ts_rank_cd("
+                        "search_vector || COALESCE(keywords_vector, ''::tsvector),"
+                        "websearch_to_tsquery('simple', %s)"
+                        ") AS score FROM knowledge_nodes"
+                        " WHERE node_kind = 'chunk' AND ("
+                        "search_vector || COALESCE(keywords_vector, ''::tsvector)"
+                        ") @@ websearch_to_tsquery('simple', %s) AND "
+                    )
                     + where_sql
                     + sql.SQL(" ORDER BY score DESC LIMIT %s")
                 )
@@ -113,7 +112,7 @@ class SearchMixin(PostgresStoreBase):
         user_id: str | None,
         scope: TaxonomyPath | None,
         source_types: List[str] | None,
-    ) -> tuple[list, list]:
+    ) -> tuple[list[sql.SQL], list[Any]]:
         """Build WHERE clause filters."""
         where = [sql.SQL("tenant_id = %s")]
         params: list[Any] = [tenant_id]
@@ -128,10 +127,13 @@ class SearchMixin(PostgresStoreBase):
             params.append(source_types)
         return where, params
 
-    async def _fetch_scores(self, conn, query, params: list, key: str) -> dict[str, float]:
+    async def _fetch_scores(
+        self, conn: AsyncConnection[Any], query: sql.Composed, params: list[Any], key: str
+    ) -> dict[str, float]:
         """Execute query and extract scores."""
         try:
-            rows = await conn.execute(query, params)
+            cur = conn.cursor(row_factory=dict_row)
+            rows = await cur.execute(query, params)
         except pg_errors.UndefinedColumn as e:
             raise StorageError(f"Schema mismatch: {e}", code="SCHEMA_MISMATCH") from e
         except pg_errors.DatabaseError as e:
@@ -139,9 +141,12 @@ class SearchMixin(PostgresStoreBase):
 
         return {str(r["id"]): float(r[key]) async for r in rows if r.get(key) is not None}
 
-    async def _fetch_nodes(self, conn, tenant_id: str, ids: Iterable[str]) -> List[GraphNode]:
+    async def _fetch_nodes(
+        self, conn: AsyncConnection[Any], tenant_id: str, ids: Iterable[str]
+    ) -> List[GraphNode]:
         """Fetch full node data."""
-        rows = await conn.execute(
+        cur = conn.cursor(row_factory=dict_row)
+        rows = await cur.execute(
             """
             SELECT id, node_kind, source_type, source_id, title, content,
                    struct_data, taxonomy_path, tenant_id, user_id
@@ -168,8 +173,8 @@ class SearchMixin(PostgresStoreBase):
 
     def _fuse_results(
         self,
-        vec_hits: dict,
-        txt_hits: dict,
+        vec_hits: dict[str, float],
+        txt_hits: dict[str, float],
         fusion: str,
         rrf_k: int,
         vec_w: float,

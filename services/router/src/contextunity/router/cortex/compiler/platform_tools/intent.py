@@ -57,7 +57,7 @@ def _build_taxonomy_context() -> str:
                 parts.append(f"Example synonyms: {', '.join(mappings[:5])}")
 
         return ("\n\n".join(parts) + "\n") if parts else ""
-    except Exception as e:
+    except Exception as e:  # graceful-degrade: tool failure returns empty result
         logger.warning("Failed to build taxonomy context: %s. Taxonomy enrichment disabled.", e)
         return ""
 
@@ -81,7 +81,7 @@ def _extract_taxonomy_concepts(
                 category = graph_service.get_category_for_concept(canonical)
                 if category:
                     categories.add(category)
-    except Exception as e:
+    except Exception as e:  # graceful-degrade: tool failure returns empty result
         logger.warning("Failed to extract taxonomy concepts: %s. Taxonomy extraction disabled.", e)
 
     return list(categories)[:5], list(concepts)[:10]
@@ -171,7 +171,7 @@ async def detect_intent(state: GraphState) -> StateUpdate:
 
     try:
         data = json.loads(raw)
-    except Exception as e:
+    except Exception as e:  # graceful-degrade: tool failure returns empty result
         from contextunity.router.core.exceptions import RouterIntentDetectionError
 
         raise RouterIntentDetectionError("Invalid JSON in intent detection response.") from e

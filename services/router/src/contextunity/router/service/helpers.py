@@ -37,7 +37,7 @@ def router_error_response_factory(request: object, context: object, error: Excep
         unit = parse_unit(request)
         trace_id = str(unit.trace_id)
         security = unit.security
-    except Exception:
+    except Exception:  # graceful-degrade: safe metric collection
         # Fallback if request is malformed
         trace_id = str(uuid.uuid4())
         security = None

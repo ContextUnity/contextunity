@@ -15,7 +15,10 @@ from ..base import BaseEmbeddings
 from ..registry import model_registry
 
 if TYPE_CHECKING:
-    from sentence_transformers import SentenceTransformer  # type: ignore
+    import importlib
+
+    _st_mod = importlib.import_module("sentence_transformers")
+    SentenceTransformer = _st_mod.SentenceTransformer
 
 
 @model_registry.register_embeddings("hf", "sentence-transformers")
@@ -27,9 +30,10 @@ class HuggingFaceEmbeddings(BaseEmbeddings):
 
     def __init__(self, config: RouterConfig, *, model_name: str | None = None, **_: object) -> None:
         """Store *config* and resolve *model_name* (default: ``all-mpnet-base-v2``)."""
+        resolved_name = (model_name or "").strip() or "all-mpnet-base-v2"
+        super().__init__(provider="hf", model_name=resolved_name)
         self._cfg = config
         self._model = None
-        self._model_name = (model_name or "").strip() or "all-mpnet-base-v2"
 
     async def embed_query(self, text: str) -> list[float]:
         """Return the embedding vector for a single query string."""
@@ -54,7 +58,10 @@ class HuggingFaceEmbeddings(BaseEmbeddings):
         if self._model is not None:
             return self._model
         try:
-            from sentence_transformers import SentenceTransformer  # type: ignore
+            import importlib
+
+            _st_mod = importlib.import_module("sentence_transformers")
+            SentenceTransformer = _st_mod.SentenceTransformer
         except ImportError as e:
             raise ImportError(
                 "SentenceTransformers requires `contextunity.router[hf-embeddings]`."

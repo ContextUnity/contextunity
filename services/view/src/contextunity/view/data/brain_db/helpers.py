@@ -47,7 +47,7 @@ def param_placeholder() -> str:
     return "%s"
 
 
-def limit_clause(limit: int, params: list) -> str:
+def limit_clause(limit: int, params: list[Any]) -> str:
     """Return a safe LIMIT clause, appending the value to *params*."""
     params.append(int(limit))
     return f"LIMIT {param_placeholder()}"
@@ -136,7 +136,7 @@ def _hours_to_interval(time_range: str) -> str | None:
     return mapping.get(time_range)
 
 
-def _format_row(row: tuple, columns: list[str]) -> dict[str, Any]:
+def _format_row(row: tuple[Any, ...], columns: list[str]) -> dict[str, Any]:
     """Convert a DB row to dict with JSONB parsing."""
     d = dict(zip(columns, row))
     if "id" in d:

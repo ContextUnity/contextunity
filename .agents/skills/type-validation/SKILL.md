@@ -20,11 +20,23 @@ Use this skill to run the validation toolchain and verify code quality against t
      uv run ruff check .
      ```
 
-3. **Validate Codebase Architecture**:
+3. **Run Type Checker** (`basedpyright`):
+   - Run the static type checker against the affected scope:
+     ```bash
+     .venv/bin/basedpyright --level error <paths>
+     ```
+   - For a full project check (uses `pyrightconfig.json` include/exclude):
+     ```bash
+     .venv/bin/basedpyright --level error
+     ```
+   - **Excluded from checking** (Django-heavy, requires `django-stubs`):
+     `extensions/commerce`, `services/view`
+
+4. **Validate Codebase Architecture**:
    - Run the conformance tests to ensure no packages import extensions, exceptions inherit correctly, and PIM core boundaries are clean:
      ```bash
      uv run pytest tests/test_architecture_conformance.py
      ```
 
-4. **Verify Behavior**:
+5. **Verify Behavior**:
    - If model validation rules changed, run the service-specific test suite (e.g. `uv run pytest services/router/tests/`) to ensure no payload parse failures were introduced.

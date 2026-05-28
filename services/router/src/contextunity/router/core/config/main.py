@@ -1,7 +1,7 @@
 """Main configuration class that combines all config modules."""
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.config import ServiceConfig, set_env_default
+from contextunity.core.config import ServiceConfig, SharedSecurityConfig, set_env_default
 from pydantic import Field
 
 from .models import LLMConfig, ModelsConfig, PrivacyConfig, RouterSection
@@ -41,7 +41,7 @@ class RouterConfig(ServiceConfig):
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
 
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
-    security: SecurityConfig = Field(default_factory=SecurityConfig)
+    security: SharedSecurityConfig = Field(default_factory=SecurityConfig)
 
     # Provider configurations
     vertex: VertexConfig = Field(default_factory=VertexConfig)

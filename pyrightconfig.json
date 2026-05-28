@@ -1,0 +1,59 @@
+{
+  "include": [
+    "packages/core/src",
+    "services/router/src",
+    "services/brain/src",
+    "services/worker/src",
+    "services/shield/src"
+  ],
+  "exclude": [
+    "**/*_pb2.py",
+    "**/*_pb2_grpc.py",
+    "**/*_pb2.pyi",
+    "**/*_pb2_grpc.pyi",
+    "**/__pycache__"
+  ],
+  "reportMissingImports": "error",
+  "reportMissingTypeStubs": false,
+  "reportImportCycles": "none",
+  "pythonVersion": "3.12",
+  "pythonPlatform": "Linux",
+  "executionEnvironments": [
+    {
+      "root": "packages/core/src",
+      "extraPaths": [
+        "packages/core/src"
+      ]
+    },
+    {
+      "root": "services/router/src",
+      "extraPaths": [
+        "packages/core/src",
+        "services/router/src"
+      ]
+    },
+    {
+      "root": "services/brain/src",
+      "extraPaths": [
+        "packages/core/src",
+        "services/brain/src"
+      ]
+    },
+    {
+      "root": "services/worker/src",
+      "extraPaths": [
+        "packages/core/src",
+        "services/worker/src"
+      ]
+    },
+    {
+      "root": "services/shield/src",
+      "extraPaths": [
+        "packages/core/src",
+        "services/shield/src"
+      ]
+    }
+  ],
+  "venvPath": ".",
+  "venv": ".venv"
+}

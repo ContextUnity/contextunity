@@ -4,6 +4,8 @@ Composed of modular handler mixins for different domains.
 
 from __future__ import annotations
 
+from typing import Any
+
 from contextunity.core import brain_pb2_grpc, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 
@@ -42,7 +44,11 @@ class BrainService(
     - BlackboardHandlersMixin: blackboard read/write (Flat Memory)
     """
 
-    def __init__(self, storage=None, duckdb=None, embedder=None):
+    storage: Any
+    duckdb: Any
+    embedder: Any
+
+    def __init__(self, storage: Any = None, duckdb: Any = None, embedder: Any = None):
         """Initialize a new instance of BrainService.
 
         Args:

@@ -56,7 +56,7 @@ async def retrieve_documents(state: GraphState) -> StateUpdate:
                 "should_retrieve": False,
             }
         }
-    except Exception:
+    except Exception:  # graceful-degrade: tool failure returns empty result
         logger.exception("Retrieval failed")
         return {
             "dynamic": {

@@ -12,12 +12,11 @@ from .helpers import (
     param_placeholder,
     table_name,
 )
-from .schemas import KnowledgeNode, KnowledgeStats
 
 logger = get_contextunit_logger(__name__)
 
 
-def get_knowledge_stats(tenant_id: str | None = None) -> KnowledgeStats:
+def get_knowledge_stats(tenant_id: str | None = None) -> dict[str, Any]:
     """Get knowledge node statistics from brain.knowledge_nodes."""
     try:
         with get_db_cursor() as cur:
@@ -60,7 +59,7 @@ def get_knowledge_nodes(
     limit: int = 50,
     node_kind: str | None = None,
     tenant_id: str | None = None,
-) -> list[KnowledgeNode]:
+) -> list[dict[str, Any]]:
     """Read knowledge nodes from brain.knowledge_nodes for display."""
     try:
         with get_db_cursor() as cur:
@@ -106,7 +105,7 @@ def get_knowledge_nodes(
         return []
 
 
-def get_knowledge_node_by_id(node_id: str) -> KnowledgeNode | None:
+def get_knowledge_node_by_id(node_id: str) -> dict[str, Any] | None:
     """Read a single knowledge node by ID with full content."""
     try:
         with get_db_cursor() as cur:

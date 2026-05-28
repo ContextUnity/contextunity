@@ -54,9 +54,9 @@ class PerplexityLLM(BaseModel):
         **kwargs: object,
     ) -> None:
         """Create an ``AsyncOpenAI`` client targeting the Perplexity search-augmented inference API."""
+        resolved_name = (model_name or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+        super().__init__(provider="perplexity", model_name=resolved_name)
         self._cfg = config
-        self._model_name = (model_name or DEFAULT_MODEL).strip() or DEFAULT_MODEL
-        self._model_key = f"perplexity/{self._model_name}"
         self._search_recency_filter = search_recency_filter
         self._return_citations = return_citations
         self._base_url = "https://api.perplexity.ai"

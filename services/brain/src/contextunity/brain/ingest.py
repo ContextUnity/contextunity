@@ -210,7 +210,7 @@ class IngestionService:
 
         return enriched
 
-    async def _persist_pending(self, item_type: str, raw_value: str, context: Dict):
+    async def _persist_pending(self, item_type: str, raw_value: str, context: Dict[str, Any]):
         """Save unrecognized item to database for Gardener UI.
 
         Args:

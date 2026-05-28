@@ -53,11 +53,9 @@ def _worker_error_response_factory(request: Any, context: Any, error: Exception)
 
     response_unit = ContextUnit(
         payload={"error": error_msg, "error_type": error_type},
-        trace_id=trace_id,
+        trace_id=uuid.UUID(trace_id) if trace_id else uuid.uuid4(),
     )
-    if contextunit_pb2:
-        return response_unit.to_protobuf(contextunit_pb2)
-    return response_unit.to_protobuf()
+    return response_unit.to_protobuf(contextunit_pb2)
 
 
 grpc_error_handler = functools.partial(core_unary_handler, response_factory=_worker_error_response_factory)
@@ -221,7 +219,9 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             )
 
         workflow_type = unit.payload.get("workflow_type")
-        task_queue = unit.payload.get("task_queue", f"{tenant_id}-tasks")
+        if not workflow_type or not isinstance(workflow_type, str):
+            raise WorkerValidationError("workflow_type is required")
+        task_queue = str(unit.payload.get("task_queue", f"{tenant_id}-tasks"))
         workflow_args = unit.payload.get("args", [])
 
         # Delegate to selected engine
@@ -239,9 +239,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             trace_id=unit.trace_id,
         )
 
-        if contextunit_pb2:
-            return response_unit.to_protobuf(contextunit_pb2)
-        return response_unit.to_protobuf()
+        return response_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
     async def GetTaskStatus(self, request, context):
@@ -286,9 +284,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             trace_id=unit.trace_id,
         )
 
-        if contextunit_pb2:
-            return response_unit.to_protobuf(contextunit_pb2)
-        return response_unit.to_protobuf()
+        return response_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
     async def RegisterSchedules(self, request, context):
@@ -334,9 +330,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             trace_id=unit.trace_id,
         )
 
-        if contextunit_pb2:
-            return response_unit.to_protobuf(contextunit_pb2)
-        return response_unit.to_protobuf()
+        return response_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
     async def ExecuteCode(self, request, context):
@@ -385,9 +379,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             trace_id=unit.trace_id,
         )
 
-        if contextunit_pb2:
-            return response_unit.to_protobuf(contextunit_pb2)
-        return response_unit.to_protobuf()
+        return response_unit.to_protobuf(contextunit_pb2)
 
 
 __all__ = ["WorkerService"]

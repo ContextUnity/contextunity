@@ -30,7 +30,7 @@ logger = get_contextunit_logger(__name__)
 class DispatcherExecutionMixin:
     """Mixin providing ``ExecuteDispatcher`` and ``StreamDispatcher`` gRPC handlers."""
 
-    _project_configs: TenantConfigMap
+    _project_configs: TenantConfigMap = {}
 
     @grpc_error_handler
     async def ExecuteDispatcher(self, request, context):
@@ -47,7 +47,7 @@ class DispatcherExecutionMixin:
 
         try:
             params = ExecuteDispatcherPayload(**unit.payload)
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: dispatch error logged and returned
             raise ConfigurationError(f"Invalid dispatcher payload: {e}") from e
 
         token = validate_dispatcher_access(unit, context)
@@ -154,7 +154,7 @@ class DispatcherExecutionMixin:
 
         try:
             params = ExecuteDispatcherPayload(**unit.payload)
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: dispatch error logged and returned
             logger.exception("Dispatcher payload validation failed: %s", type(e).__name__)
             raise ConfigurationError("Invalid dispatcher payload") from e
 

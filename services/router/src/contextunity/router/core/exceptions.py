@@ -23,6 +23,7 @@ from __future__ import annotations
 from contextunity.core.exceptions import ContextUnityError, register_error
 
 
+@register_error("ROUTER_ERROR")
 class ContextrouterError(ContextUnityError):
     """Base exception for contextunity.router.
 

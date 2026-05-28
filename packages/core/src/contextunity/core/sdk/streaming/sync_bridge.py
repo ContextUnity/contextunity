@@ -35,7 +35,11 @@ from __future__ import annotations
 
 import concurrent.futures
 import queue
-from typing import Any, Callable, Generator, Iterator, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, TypeVar, cast
+
+if TYPE_CHECKING:
+    from contextunity.core.sdk.models import UnitMetrics
+    from contextunity.core.sdk.responses import StreamEvent
 
 T = TypeVar("T")
 
@@ -94,7 +98,7 @@ def _make_sync_generator(
     payload: dict[str, Any] | None,
     metadata: dict[str, Any] | None,
     host: str | None,
-) -> Generator[tuple[str, dict[str, Any], Any], None, None]:
+) -> Generator[tuple[str, StreamEvent, UnitMetrics | None], None, None]:
     """Sync generator that bridges async RouterClient via a private event loop.
 
     Each item is yielded one-by-one — true streaming, not batch-then-yield.
@@ -131,7 +135,7 @@ def sync_router_stream(
     metadata: dict[str, Any] | None = None,
     host: str | None = None,
     heartbeat_timeout: float | None = None,
-) -> Generator[tuple[str, dict[str, Any], Any] | None, None, None]:
+) -> Generator[tuple[str, StreamEvent, UnitMetrics | None] | None, None, None]:
     """Stream a Router graph synchronously.
 
     Designed for any sync environment that needs to consume
@@ -153,20 +157,23 @@ def sync_router_stream(
         When ``heartbeat_timeout`` is set, also yields ``None`` for heartbeat
         signals.
     """
-    gen_kwargs = dict(
-        graph_name=graph_name,
-        payload=payload,
-        metadata=metadata,
-        host=host,
-    )
-
     if heartbeat_timeout is not None:
         yield from _stream_with_heartbeat(
-            lambda: _make_sync_generator(**gen_kwargs),
+            lambda: _make_sync_generator(
+                graph_name=graph_name,
+                payload=payload,
+                metadata=metadata,
+                host=host,
+            ),
             timeout=heartbeat_timeout,
         )
     else:
-        yield from _make_sync_generator(**gen_kwargs)
+        yield from _make_sync_generator(
+            graph_name=graph_name,
+            payload=payload,
+            metadata=metadata,
+            host=host,
+        )
 
 
 __all__ = ["sync_router_stream"]

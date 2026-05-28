@@ -15,7 +15,6 @@ from contextunity.router.core import (
 )
 from contextunity.router.cortex.core_state import get_last_user_query
 from contextunity.router.cortex.types import GraphState
-from contextunity.router.modules.retrieval import BaseRetrievalPipeline
 
 from .citations import build_citations
 from .mmr import mmr_select
@@ -48,8 +47,8 @@ class RetrievalPipeline(RetrievalMixin):
 
     def __init__(self) -> None:
         """Load core config and create the base provider retrieval pipeline."""
+        super().__init__()
         self.core_cfg = get_core_config()
-        self._base = BaseRetrievalPipeline()
 
     async def execute(self, state: GraphState) -> RetrievalResult:
         """Execute retrieval pipeline and return results."""

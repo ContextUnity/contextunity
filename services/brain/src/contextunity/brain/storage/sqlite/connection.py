@@ -21,8 +21,8 @@ class SqliteConnectionMixin:
     Handles sqlite_vec extension loading, WAL mode, and row factory.
     """
 
-    db_path: Path
-    vector_dim: int
+    db_path: Path = Path()
+    vector_dim: int = 0
 
     def _get_connection(self) -> sqlite3.Connection:
         """get connection.

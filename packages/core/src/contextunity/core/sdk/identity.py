@@ -26,10 +26,9 @@ import threading
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    pass
+    from contextunity.core.sdk.types import WorkerBindings
 
 from contextunity.core.logging import get_contextunit_logger
-from contextunity.core.sdk.types import WorkerBindings
 
 logger = get_contextunit_logger(__name__)
 

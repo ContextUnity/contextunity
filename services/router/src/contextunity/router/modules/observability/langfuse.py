@@ -319,7 +319,9 @@ def get_langfuse_callbacks(
 def get_current_trace_context() -> dict[str, str] | None:
     """Retrieve the requested current trace context."""
     try:
-        from opentelemetry import trace as otel_trace  # type: ignore[import-not-found]
+        import importlib
+
+        otel_trace = importlib.import_module("opentelemetry.trace")
 
         span = otel_trace.get_current_span()
         span_ctx = span.get_span_context() if span is not None else None

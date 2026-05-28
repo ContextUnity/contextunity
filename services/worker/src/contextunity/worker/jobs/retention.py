@@ -36,7 +36,7 @@ async def run_retention(
     Args:
         tenant_id: Tenant to clean up.
         retention_days: Delete episodes older than this many days.
-        batch_size: Max episodes to process per batch.
+        batch_size:o Max episodes to process per batch.
         distill: If True, distill facts from old episodes before deleting.
         brain_endpoint: Brain gRPC endpoint.
         dry_run: If True, only report what would be deleted.
@@ -48,7 +48,7 @@ async def run_retention(
     from contextunity.worker.core.brain_token import get_brain_service_token
 
     start = datetime.now()
-    brain = BrainClient(host=brain_endpoint, mode="grpc", token=get_brain_service_token())
+    brain = BrainClient(host=brain_endpoint, token=get_brain_service_token())
 
     # 1. Get stats before
     stats_before = await brain.get_episode_stats(tenant_id=tenant_id)
@@ -86,11 +86,11 @@ async def run_retention(
         if old_episodes:
             distilled_count = await _distill_episodes(
                 brain=brain,
-                episodes=old_episodes,
+                episodes=list(old_episodes),
                 tenant_id=tenant_id,
                 dry_run=dry_run,
             )
-            processed_ids = [ep["id"] for ep in old_episodes if ep.get("id")]
+            processed_ids = [str(ep.get("id", "")) for ep in old_episodes if ep.get("id")]
             logger.info(
                 "Distilled %d facts from %d episodes",
                 distilled_count,
@@ -116,24 +116,23 @@ async def run_retention(
 
     duration_ms = int((datetime.now() - start).total_seconds() * 1000)
 
-    result = {
-        "tenant_id": tenant_id,
-        "retention_days": retention_days,
-        "total_before": total_before,
-        "deleted_count": deleted_count,
-        "distilled_facts": distilled_count,
-        "duration_ms": duration_ms,
-        "dry_run": dry_run,
-        "timestamp": datetime.now().isoformat(),
-    }
-
     logger.info(
         "Retention job complete: deleted=%d, distilled=%d, duration=%dms",
         deleted_count,
         distilled_count,
         duration_ms,
     )
-    return result
+
+    return RetentionStats(
+        tenant_id=tenant_id,
+        retention_days=retention_days,
+        total_before=total_before,
+        deleted_count=deleted_count,
+        distilled_facts=distilled_count,
+        duration_ms=duration_ms,
+        dry_run=dry_run,
+        timestamp=datetime.now().isoformat(),
+    )
 
 
 async def _distill_episodes(

@@ -8,7 +8,7 @@ it connects to, and inherits all connection lifecycle management.
 from __future__ import annotations
 
 import types
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from contextunity.core.grpc_client_errors import wrap_client_error
 from contextunity.core.logging import get_contextunit_logger
@@ -145,7 +145,7 @@ class BaseServiceClient:
         self,
         rpc_name: str,
         payload: dict[str, object],
-    ) -> dict[str, object]:
+    ) -> dict[str, Any]:
         """Dispatch a unary gRPC call using the ContextUnit protocol.
 
         Args:

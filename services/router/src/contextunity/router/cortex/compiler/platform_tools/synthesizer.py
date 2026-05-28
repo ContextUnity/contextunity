@@ -3,10 +3,10 @@
 import logging
 import time
 from collections.abc import Mapping
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.cortex.utils.pipeline import pipeline_log
 from contextunity.router.modules.models.types import ModelRequest, TextPart
 from contextunity.router.modules.observability import retrieval_span
@@ -24,7 +24,7 @@ class SynthesizerConfig(BaseModel):
     prompt_ref: str | None = None
 
 
-async def synthesize_results(state: dict[str, Any]) -> dict[str, Any]:
+async def synthesize_results(state: GraphState) -> StateUpdate:
     """Merge results from multiple data sources into a unified response."""
     from contextunity.router.cortex.config_resolution import get_node_manifest_config
     from contextunity.router.modules.models import model_registry

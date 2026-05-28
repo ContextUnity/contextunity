@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Any, List, Optional
 
-from contextunity.core import ContextUnit, admin_pb2_grpc, get_contextunit_logger
+from contextunity.core import ContextUnit, admin_pb2_grpc, contextunit_pb2, get_contextunit_logger
 from contextunity.core.grpc_utils import create_channel
 from contextunity.core.token_utils import create_grpc_metadata_with_token
 
@@ -45,14 +45,20 @@ class AdminClient:
             self._token = get_view_admin_token()
         else:
             self._token = token
-        self._channel = None
-        self._stub = None
+        self._channel: Any = None
+        self._stub: admin_pb2_grpc.AdminServiceStub | None = None
 
     async def _ensure_connected(self):
         """Ensure gRPC connection is established (TLS-aware via GRPC_TLS_ENABLED env var)."""
         if not self._channel:
             self._channel = create_channel(self.endpoint, config=self.config)
             self._stub = admin_pb2_grpc.AdminServiceStub(self._channel)
+        assert self._stub is not None
+
+    def _get_stub(self) -> Any:
+        """Return the connected stub (must call _ensure_connected first)."""
+        assert self._stub is not None, "Call _ensure_connected() before using the stub."
+        return self._stub
 
     def _metadata(self) -> list[tuple[str, str]] | None:
         """Build gRPC metadata with token if available.
@@ -79,8 +85,8 @@ class AdminClient:
             payload={},
         )
 
-        response = await self._stub.GetServiceHealth(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetServiceHealth(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -100,8 +106,8 @@ class AdminClient:
             payload={"service_endpoint": service_endpoint},
         )
 
-        response = await self._stub.GetServiceMetrics(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetServiceMetrics(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -121,8 +127,8 @@ class AdminClient:
             payload={"service_endpoint": service_endpoint},
         )
 
-        response = await self._stub.CheckServiceConnectivity(
-            unit.to_protobuf(),
+        response = await self._get_stub().CheckServiceConnectivity(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -142,8 +148,8 @@ class AdminClient:
             payload={"tenant_id": tenant_id} if tenant_id else {},
         )
 
-        response = await self._stub.GetMemoryStats(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetMemoryStats(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -171,8 +177,8 @@ class AdminClient:
             },
         )
 
-        response = await self._stub.GetMemoryLayerStats(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetMemoryLayerStats(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -192,8 +198,8 @@ class AdminClient:
             payload={"tenant_id": tenant_id} if tenant_id else {},
         )
 
-        response = await self._stub.GetMemoryUsage(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetMemoryUsage(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -213,8 +219,8 @@ class AdminClient:
             payload={"service": service} if service else {},
         )
 
-        response = await self._stub.ListAgents(
-            unit.to_protobuf(),
+        response = await self._get_stub().ListAgents(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -234,8 +240,8 @@ class AdminClient:
             payload={"agent_id": agent_id},
         )
 
-        response = await self._stub.GetAgentConfig(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetAgentConfig(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -263,8 +269,8 @@ class AdminClient:
             },
         )
 
-        response = await self._stub.UpdateAgentPermissions(
-            unit.to_protobuf(),
+        response = await self._get_stub().UpdateAgentPermissions(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -292,8 +298,8 @@ class AdminClient:
             },
         )
 
-        response = await self._stub.GetAgentActivity(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetAgentActivity(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -313,8 +319,8 @@ class AdminClient:
             payload={"trace_id": trace_id},
         )
 
-        response = await self._stub.GetTraceDetails(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetTraceDetails(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -339,7 +345,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        payload = {"hours": hours}
+        payload: dict[str, Any] = {"hours": hours}
         if service:
             payload["service"] = service
         if agent_id:
@@ -351,8 +357,8 @@ class AdminClient:
             payload=payload,
         )
 
-        response = await self._stub.SearchTraces(
-            unit.to_protobuf(),
+        response = await self._get_stub().SearchTraces(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -372,8 +378,8 @@ class AdminClient:
             payload={"trace_id": trace_id},
         )
 
-        response = await self._stub.GetTraceChainOfThought(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetTraceChainOfThought(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -393,8 +399,8 @@ class AdminClient:
             payload={"trace_id": trace_id},
         )
 
-        response = await self._stub.GetTraceLangfuse(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetTraceLangfuse(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -435,8 +441,8 @@ class AdminClient:
             payload=payload,
         )
 
-        response = await self._stub.BrowseMemory(
-            unit.to_protobuf(),
+        response = await self._get_stub().BrowseMemory(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -456,8 +462,8 @@ class AdminClient:
             payload={"hours": hours},
         )
 
-        response = await self._stub.GetSystemAnalytics(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetSystemAnalytics(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -477,8 +483,8 @@ class AdminClient:
             payload={"hours": hours},
         )
 
-        response = await self._stub.GetErrorAnalytics(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetErrorAnalytics(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -498,8 +504,8 @@ class AdminClient:
             payload={"hours": hours},
         )
 
-        response = await self._stub.GetPerformanceAnalytics(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetPerformanceAnalytics(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -516,8 +522,8 @@ class AdminClient:
             payload={},
         )
 
-        response = await self._stub.DetectErrors(
-            unit.to_protobuf(),
+        response = await self._get_stub().DetectErrors(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -546,8 +552,8 @@ class AdminClient:
             payload=payload,
         )
 
-        response = await self._stub.HealService(
-            unit.to_protobuf(),
+        response = await self._get_stub().HealService(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -570,8 +576,8 @@ class AdminClient:
             payload={"service_endpoint": service_endpoint} if service_endpoint else {},
         )
 
-        response = await self._stub.GetHealingStatus(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetHealingStatus(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -599,8 +605,8 @@ class AdminClient:
             },
         )
 
-        response = await self._stub.GetServiceLogs(
-            unit.to_protobuf(),
+        response = await self._get_stub().GetServiceLogs(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -620,8 +626,8 @@ class AdminClient:
             payload={"agent_id": agent_id},
         )
 
-        response = await self._stub.RestartAgent(
-            unit.to_protobuf(),
+        response = await self._get_stub().RestartAgent(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -641,8 +647,8 @@ class AdminClient:
             payload={"agent_id": agent_id},
         )
 
-        response = await self._stub.PauseAgent(
-            unit.to_protobuf(),
+        response = await self._get_stub().PauseAgent(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)
@@ -662,8 +668,8 @@ class AdminClient:
             payload={"agent_id": agent_id},
         )
 
-        response = await self._stub.ResumeAgent(
-            unit.to_protobuf(),
+        response = await self._get_stub().ResumeAgent(
+            unit.to_protobuf(contextunit_pb2),
             metadata=self._metadata(),
         )
         return ContextUnit.from_protobuf(response)

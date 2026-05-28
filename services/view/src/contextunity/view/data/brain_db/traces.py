@@ -15,7 +15,6 @@ from .helpers import (
     table_name,
     time_filter,
 )
-from .schemas import TraceRow, TraceStats
 
 logger = get_contextunit_logger(__name__)
 
@@ -30,7 +29,7 @@ def get_traces(
     user_id: str | None = None,
     graph_name: str | None = None,
     time_range: str | None = None,
-) -> list[TraceRow]:
+) -> list[dict[str, Any]]:
     """Read agent traces from brain.agent_traces with rich filtering."""
     try:
         with get_db_cursor() as cur:
@@ -96,7 +95,7 @@ def get_traces(
         return []
 
 
-def get_trace_by_id(trace_id: str) -> TraceRow | None:
+def get_trace_by_id(trace_id: str) -> dict[str, Any] | None:
     """Read a single trace by ID."""
     try:
         with get_db_cursor() as cur:
@@ -127,7 +126,7 @@ def get_trace_by_id(trace_id: str) -> TraceRow | None:
         return None
 
 
-def get_session_traces(session_id: str) -> list[TraceRow]:
+def get_session_traces(session_id: str) -> list[dict[str, Any]]:
     """Get all traces for a session (for session timeline)."""
     return get_traces(limit=200, session_id=session_id)
 
@@ -154,7 +153,7 @@ def get_filter_options() -> dict[str, list[str]]:
         return {"agent_ids": [], "tenant_ids": [], "graph_names": [], "user_ids": []}
 
 
-def get_trace_stats() -> TraceStats:
+def get_trace_stats() -> dict[str, Any]:
     """Get aggregate trace statistics."""
     try:
         with get_db_cursor() as cur:
@@ -205,7 +204,7 @@ def estimate_trace_cost(trace: dict[str, Any]) -> float:
     )
 
 
-def get_related_episodes(trace_id: str) -> list[TraceRow]:
+def get_related_episodes(trace_id: str) -> list[dict[str, Any]]:
     """Find episodic events linked to a trace by timestamp proximity."""
     try:
         with get_db_cursor() as cur:

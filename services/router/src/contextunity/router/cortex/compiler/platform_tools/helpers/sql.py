@@ -65,7 +65,7 @@ def is_debug() -> bool:
     if _dbg_cache is None:
         try:
             _dbg_cache = get_core_config().debug_graph_messages
-        except Exception:
+        except Exception:  # graceful-degrade: SQL error returns empty result
             _dbg_cache = False
     return _dbg_cache
 
@@ -111,7 +111,7 @@ async def invoke_model(
     config: RunnableConfig | None = None,
     prompt_version: str | None = None,
     node_name: str | None = None,
-    state: Mapping[str, Any] | None = None,
+    state: GraphState | None = None,
 ) -> tuple[AIMessage, TokenUsageDict]:
     """Bridge LangChain messages to Router model.generate() API.
 

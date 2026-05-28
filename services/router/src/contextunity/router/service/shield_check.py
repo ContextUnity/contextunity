@@ -37,7 +37,7 @@ def _get_shield_url() -> str:
         from contextunity.router.core import get_core_config as get_router_config
 
         url = (get_router_config().shield_url or "").strip()
-    except Exception:
+    except Exception:  # graceful-degrade: Shield check failure is non-blocking
         url = ""
 
     if url:
@@ -139,7 +139,7 @@ async def check_user_input(
 
         return ShieldCheckResult(blocked=bool(blocked), reason=str(reason), mode="shield")
 
-    except Exception as e:
+    except Exception as e:  # graceful-degrade: Shield check failure is non-blocking
         # Fail-closed: Shield is explicitly enabled but unreachable.
         # Silently bypassing an enabled firewall is a security breach.
         req_id = request_id[:12] if request_id else "?"

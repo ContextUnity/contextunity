@@ -3,7 +3,7 @@
 Uses BrainClient SDK for all persistent memory operations.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Optional
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.sdk import BrainClient
@@ -101,7 +101,7 @@ class MemoryManager:
         user_id: str,
         content: str,
         session_id: str,
-        metadata: Optional[Dict] = None,
+        metadata: dict[str, Any] | None = None,
         tenant_id: str = "default",
     ) -> str:
         """Persist a new interaction to episodic memory via Brain.

@@ -18,8 +18,9 @@ class VertexEmbeddings(BaseEmbeddings):
 
     def __init__(self, config: RouterConfig, *, model_name: str | None = None, **_: object) -> None:
         """Store *config* and resolve *model_name* (default: ``textembedding-gecko@003``)."""
+        resolved_name = (model_name or "").strip() or "textembedding-gecko@003"
+        super().__init__(provider="vertex", model_name=resolved_name)
         self._cfg = config
-        self._model_name = (model_name or "").strip() or "textembedding-gecko@003"
         self._model = None
 
     async def embed_query(self, text: str) -> list[float]:
@@ -49,8 +50,11 @@ class VertexEmbeddings(BaseEmbeddings):
         if not self._cfg.vertex.location:
             raise ConfigurationError("vertex.location must be set for Vertex embeddings")
         try:
-            import vertexai  # type: ignore
-            from vertexai.preview.language_models import TextEmbeddingModel  # type: ignore
+            import importlib
+
+            vertexai = importlib.import_module("vertexai")
+            _vlm = importlib.import_module("vertexai.preview.language_models")
+            TextEmbeddingModel = _vlm.TextEmbeddingModel
         except Exception as exc:
             raise ConfigurationError(
                 "vertexai SDK is required for Vertex embeddings. Install extras: contextunity.router[vertex]"

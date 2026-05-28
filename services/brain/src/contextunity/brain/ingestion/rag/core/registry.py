@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Type
+from typing import Type, TypeVar
 
 from contextunity.brain.core.exceptions import BrainRegistryError
 
 from .plugins import IngestionPlugin
+
+_T = TypeVar("_T", bound=IngestionPlugin)
 
 _PLUGINS: dict[str, Type[IngestionPlugin]] = {}
 
@@ -23,11 +25,11 @@ def register_plugin(source_type: str):
             ...
     """
 
-    def decorator(cls: Type[IngestionPlugin]) -> Type[IngestionPlugin]:
+    def decorator(cls: Type[_T]) -> Type[_T]:
         """Decorator.
 
         Returns:
-            Type[IngestionPlugin]: An instance of Type[IngestionPlugin].
+            Type[_T]: The original class, unchanged.
         """
         _PLUGINS[source_type] = cls
         return cls

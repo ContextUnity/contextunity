@@ -81,7 +81,7 @@ def create_condition(
                     try:
                         validated_ds = DataSourceDefinition.model_validate(ds)
                         ds_type_map[validated_ds.binding] = validated_ds.type
-                    except Exception as exc:
+                    except Exception as exc:  # graceful-degrade: state merge failure logged
                         logger.warning(
                             "Invalid data source skipped in fan-out: %s | error: %s",
                             ds,

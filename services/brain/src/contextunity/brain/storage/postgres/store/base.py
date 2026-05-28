@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+from abc import ABC
 
 from contextunity.core import get_contextunit_logger
+from psycopg import sql
 from psycopg_pool import AsyncConnectionPool
 
 from ..models import KnowledgeStoreInterface
@@ -17,7 +19,7 @@ logger = get_contextunit_logger(__name__)
 get_contextunit_logger("psycopg.pool").setLevel(logging.ERROR)
 
 
-class PostgresStoreBase(KnowledgeStoreInterface):
+class PostgresStoreBase(KnowledgeStoreInterface, ABC):
     """Base PostgreSQL store with connection pool and schema isolation.
 
     Supports schema isolation for unified database deployments where
@@ -76,7 +78,9 @@ class PostgresStoreBase(KnowledgeStoreInterface):
             conn (Any): The conn parameter.
         """
         await conn.set_autocommit(True)
-        await conn.execute(f"SET search_path TO {self._schema}, public")
+        await conn.execute(
+            sql.SQL("SET search_path TO {}, public").format(sql.Identifier(self._schema))
+        )
         await conn.set_autocommit(False)
         logger.debug("Connection configured with schema: %s", self._schema)
 
@@ -165,12 +169,14 @@ class PostgresStoreBase(KnowledgeStoreInterface):
             await conn.set_autocommit(True)
             try:
                 # 1. Ensure schema namespace exists
-                await conn.execute(f"CREATE SCHEMA IF NOT EXISTS {self._schema}")
+                await conn.execute(
+                    sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(self._schema))
+                )
 
                 # 2. Extensions (require superuser — graceful if pre-provisioned)
                 for ext_stmt in build_extension_sql():
                     try:
-                        await conn.execute(ext_stmt)
+                        await conn.execute(ext_stmt.encode())
                     except Exception as ext_err:
                         logger.warning(
                             "Cannot create extension (needs superuser): %s — "
@@ -179,7 +185,9 @@ class PostgresStoreBase(KnowledgeStoreInterface):
                         )
 
                 # 3. Set search_path for this session
-                await conn.execute(f"SET search_path TO {self._schema}, public")
+                await conn.execute(
+                    sql.SQL("SET search_path TO {}, public").format(sql.Identifier(self._schema))
+                )
 
                 # 4. Run all DDL statements (all use IF NOT EXISTS)
                 statements = build_schema_sql(
@@ -187,14 +195,14 @@ class PostgresStoreBase(KnowledgeStoreInterface):
                     include_commerce=include_commerce,
                 )
                 for stmt in statements:
-                    await conn.execute(stmt)
+                    await conn.execute(stmt.encode())
 
                 # 5. Column backfill + constraint upgrades
                 # Handles columns/constraints added in code but missing
                 # from tables that already existed on disk.
                 for stmt in build_column_backfill_sql():
                     try:
-                        await conn.execute(stmt)
+                        await conn.execute(stmt.encode())
                     except Exception as backfill_err:
                         logger.warning("Column backfill skipped: %s", backfill_err)
 
@@ -203,7 +211,7 @@ class PostgresStoreBase(KnowledgeStoreInterface):
                 # bypassed, PostgreSQL blocks cross-tenant data access.
                 for stmt in build_rls_sql():
                     try:
-                        await conn.execute(stmt)
+                        await conn.execute(stmt.encode())
                     except Exception as rls_err:
                         logger.warning(
                             "RLS policy skipped (needs superuser or table owner): %s",

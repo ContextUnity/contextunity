@@ -18,10 +18,8 @@ def get_node_config(project_config: ProjectManifest, node_name: str) -> Compiler
     if not isinstance(nodes, list):
         return {}
     for node in nodes:
-        if not isinstance(node, Mapping):
-            continue
-        if node.get("name") == node_name:
-            return dict(node)
+        if isinstance(node, dict) and node.get("name") == node_name:
+            return node
     return {}
 
 
@@ -37,9 +35,9 @@ def get_node_manifest_config(state: GraphState, node_name: str) -> CompilerNodeS
     metadata_raw = state.get("metadata", {})
     metadata = metadata_raw if isinstance(metadata_raw, Mapping) else {}
     project_config_raw = metadata.get("project_config", {})
-    project_config: ProjectManifest = (
-        project_config_raw if isinstance(project_config_raw, Mapping) else {}
-    )
+    project_config: ProjectManifest = {}
+    if isinstance(project_config_raw, dict):
+        project_config.update(project_config_raw)
     result = get_node_config(project_config, node_name)
     if not result:
         logger.warning("Node '%s' not found in manifest configuration. Using defaults.", node_name)

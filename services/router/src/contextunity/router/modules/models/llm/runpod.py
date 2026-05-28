@@ -43,9 +43,9 @@ class RunPodLLM(BaseModel):
         """Create an ``AsyncOpenAI`` client targeting the RunPod serverless endpoint."""
         async_openai_cls = _load_async_openai_class()
 
+        resolved_name = (model_name or "").strip() or "runpod-model"
+        super().__init__(provider="runpod", model_name=resolved_name)
         self._cfg = config
-        self._model_name = (model_name or "").strip() or "runpod-model"
-        self._model_key = f"runpod/{self._model_name}"
         self._base_url = (config.runpod.base_url or "").strip()
 
         self._client = async_openai_cls(

@@ -5,6 +5,7 @@ Execution statistics come from brain.agent_traces directly.
 """
 
 import json
+from typing import Any
 
 from contextunity.core import get_contextunit_logger
 from django.shortcuts import get_object_or_404, render
@@ -39,7 +40,7 @@ def agents_list(request):
     trace_stats = brain_db.get_trace_stats()
     trace_by_agent = trace_stats.get("by_agent", {})
 
-    def _match_agent_traces(registered_id: str) -> dict:
+    def _match_agent_traces(registered_id: str) -> dict[str, Any]:
         """Match registered agent_id against trace agent_ids.
 
         Args:
@@ -169,7 +170,7 @@ def agent_detail(request, pk):
     return render(request, "dashboard/agent_detail.html", context)
 
 
-def agent_hierarchy(request, trace_id: str = None):
+def agent_hierarchy(request, trace_id: str | None = None):
     """Visualize agent hierarchy from trace data.
 
     Args:
@@ -197,7 +198,7 @@ def agent_hierarchy(request, trace_id: str = None):
     return render(request, "dashboard/agent_hierarchy.html", context)
 
 
-def _build_agent_hierarchy(events: list[dict]) -> dict:
+def _build_agent_hierarchy(events: list[dict[str, Any]]) -> dict[str, Any]:
     """Build agent hierarchy tree from trace events.
 
     Args:
@@ -270,7 +271,7 @@ def _build_agent_hierarchy(events: list[dict]) -> dict:
 
     root_nodes = [nid for nid in nodes if nid not in all_children]
 
-    def build_tree(node_id: str) -> dict:
+    def build_tree(node_id: str) -> dict[str, Any]:
         """Recursively build a tree of nodes from the adjacency map.
 
         Args:

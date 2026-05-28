@@ -91,6 +91,7 @@ class IRead(Protocol):
         Returns:
             Ordered list of matching ContextUnits.
         """
+        ...
 
 
 @runtime_checkable
@@ -106,6 +107,7 @@ class IWrite(Protocol):
         Args:
             data: ContextUnit payload to persist.
         """
+        ...
 
 
 class BaseProvider(ABC):

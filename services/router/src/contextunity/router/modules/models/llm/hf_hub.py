@@ -54,9 +54,9 @@ class HuggingFaceHubLLM(BaseModel):
                 "HuggingFaceHubLLM requires `contextunity.router[models-hf-hub]`."
             ) from e
 
+        resolved_name = (model_name or "").strip() or "mistralai/Mistral-7B-Instruct-v0.2"
+        super().__init__(provider="hf-hub", model_name=resolved_name)
         self._cfg = config
-        self._model_name = (model_name or "").strip() or "mistralai/Mistral-7B-Instruct-v0.2"
-        self._model_key = f"hf-hub/{self._model_name}"
         self._task = (task or "text-generation").strip() or "text-generation"
 
         api_key = config.hf_hub.api_key or ""
@@ -98,9 +98,9 @@ class HuggingFaceHubLLM(BaseModel):
         if self._task == "image-to-text" or any(isinstance(p, ImagePart) for p in request.parts):
             return await self._generate_image_to_text(request)
 
+        pc = HFHubProviderConfig(**request.provider_config)
         # For text generation, we prefer chat_completion if available
         try:
-            pc = HFHubProviderConfig(**request.provider_config)
             prompt = request.to_text_prompt()
             messages = []
             if request.system:

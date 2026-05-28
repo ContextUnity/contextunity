@@ -76,6 +76,8 @@ class VertexLLM(BaseModel):
         **_: object,
     ) -> None:
         """Resolve Vertex project/location, load ADC credentials, and instantiate the ``ChatVertexAI`` runnable."""
+        chosen_model = (model_name or "").strip() or "gemini-2.5-flash"
+        super().__init__(provider="vertex", model_name=chosen_model)
         self._cfg = config
         self._credentials = None
         self._model: _VertexRunnable
@@ -110,9 +112,6 @@ class VertexLLM(BaseModel):
             except Exception as e:  # pragma: no cover
                 logger.warning("VertexLLM: Failed to initialize credentials: %s", e)
                 self._credentials = None
-
-        chosen_model = (model_name or "").strip() or "gemini-2.5-flash"
-        self._model_key = f"vertex/{chosen_model}"
 
         project_id = config.vertex.project_id
         location = config.vertex.location

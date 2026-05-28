@@ -117,12 +117,10 @@ def _graph_stats(graph_path: Path) -> dict[str, Any]:
 
     label_counts: Counter[str] = Counter()
     try:
-        edges_fn = getattr(g, "edges", None)
-        if callable(edges_fn):
-            for _, _, data in edges_fn(data=True):
-                rel = str((data or {}).get("relation", "")).strip()
-                if rel:
-                    label_counts[rel] += 1
+        for _u, _v, data in g.edges(data=True):
+            rel = str((data or {}).get("relation", "")).strip()
+            if rel:
+                label_counts[rel] += 1
     except Exception:
         # If g isn't a networkx graph for some reason, keep stats minimal.
         label_counts = Counter()

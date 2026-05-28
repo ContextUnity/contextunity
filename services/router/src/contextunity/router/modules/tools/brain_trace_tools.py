@@ -17,7 +17,10 @@ Uses the same BrainClient singleton as brain_memory_tools.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from contextunity.core.sdk import BrainClient
 
 from contextunity.core import get_contextunit_logger
 from langchain_core.tools import tool
@@ -33,10 +36,10 @@ from contextunity.router.modules.tools.schemas import (
 logger = get_contextunit_logger(__name__)
 
 # Per-tenant BrainClient cache — each tenant gets a properly scoped client
-_brain_clients: dict[str, object] = {}
+_brain_clients: dict[str, BrainClient] = {}
 
 
-def _get_brain_client(tenant_id: str):
+def _get_brain_client(tenant_id: str) -> BrainClient:
     """Get or create BrainClient for a specific tenant.
 
     Uses the verified ``ContextToken`` from the current gRPC auth context.
@@ -149,8 +152,8 @@ async def log_execution_trace(
             session_id=session_id,
             user_id=user_id,
             graph_name=graph_name,
-            tool_calls=tool_calls,
-            token_usage=token_usage,
+            tool_calls=[dict(tc) for tc in tool_calls] if tool_calls else None,
+            token_usage=dict(token_usage) if token_usage else None,
             timing_ms=timing_ms,
             security_flags=security_flags or {},
             metadata=full_metadata,
@@ -218,9 +221,9 @@ async def log_execution_trace(
         }
     except Exception as e:
         detail_attr = getattr(e, "details", None)
-        detail = detail_attr() if callable(detail_attr) else str(detail_attr or e)
+        detail = str(detail_attr() if callable(detail_attr) else (detail_attr or e))
         code_attr = getattr(e, "code", None)
-        code = code_attr() if callable(code_attr) else str(code_attr or type(e).__name__)
+        code = str(code_attr() if callable(code_attr) else (code_attr or type(e).__name__))
         logger.error("Brain trace failed [%s]: %s", code, detail)
         return {"success": False, "error": detail}
 
@@ -306,9 +309,9 @@ async def record_execution_episode(
         }
     except Exception as e:
         detail_attr = getattr(e, "details", None)
-        detail = detail_attr() if callable(detail_attr) else str(detail_attr or e)
+        detail = str(detail_attr() if callable(detail_attr) else (detail_attr or e))
         code_attr = getattr(e, "code", None)
-        code = code_attr() if callable(code_attr) else str(code_attr or type(e).__name__)
+        code = str(code_attr() if callable(code_attr) else (code_attr or type(e).__name__))
         logger.error("Brain episode failed [%s]: %s", code, detail)
         return {"success": False, "error": detail}
 

@@ -303,9 +303,11 @@ class ServiceConfigRegistry(Generic[_T]):
         Returns:
             _T: The cached configuration instance.
         """
-        if self._instance is None:
-            self.set(self._factory())
-        return self._instance
+        if self._instance is not None:
+            return self._instance
+        config = self._factory()
+        self.set(config)
+        return config
 
     def set(self, config: _T) -> None:
         """Manually override the cached configuration instance.

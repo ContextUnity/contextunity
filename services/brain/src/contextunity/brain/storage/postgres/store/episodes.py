@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from abc import ABC
 from typing import Any, List
 
 from .base import PostgresStoreBase
 from .helpers import Json, execute, fetch_all, vec
 
 
-class EpisodesMixin(PostgresStoreBase):
+class EpisodesMixin(PostgresStoreBase, ABC):
     """Mixin for episodic memory operations."""
 
     async def add_episode(
@@ -43,7 +44,7 @@ class EpisodesMixin(PostgresStoreBase):
 
     async def get_recent_episodes(
         self, *, user_id: str, tenant_id: str, limit: int = 5
-    ) -> List[dict]:
+    ) -> List[dict[str, Any]]:
         """Get recent episodes for a user."""
         async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
             return await fetch_all(
@@ -92,7 +93,7 @@ class EpisodesMixin(PostgresStoreBase):
         *,
         user_id: str,
         tenant_id: str = "default",
-    ) -> List[dict]:
+    ) -> List[dict[str, Any]]:
         """Get all facts for a user.
 
         Returns list of dicts with: fact_key, fact_value, confidence, updated_at.
@@ -117,7 +118,7 @@ class EpisodesMixin(PostgresStoreBase):
         tenant_id: str = "default",
         older_than_days: int = 30,
         limit: int = 100,
-    ) -> List[dict]:
+    ) -> List[dict[str, Any]]:
         """Get episodes older than N days for distillation.
 
         Returns list of dicts with: id, user_id, content, metadata, created_at.
@@ -173,7 +174,7 @@ class EpisodesMixin(PostgresStoreBase):
         self,
         *,
         tenant_id: str = "default",
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Get episode count and date range for a tenant."""
         async with await self.tenant_connection(tenant_id) as conn:
             rows = await fetch_all(

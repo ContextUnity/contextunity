@@ -6,6 +6,7 @@ It coordinates `IRead` implementations registered in `provider_registry`.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import Any
 
@@ -51,7 +52,7 @@ class RetrievalOrchestrator:
                 merged_filters.update(extra)
 
         keys = providers or ["vertex"]  # Default to vertex provider
-        calls: list[tuple[str, object]] = []
+        calls: list[tuple[str, Awaitable[list[ContextUnit]]]] = []
         for key in keys:
             try:
                 inst = ComponentFactory.create_provider(key)

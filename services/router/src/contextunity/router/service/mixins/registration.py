@@ -81,20 +81,20 @@ def _validate_graph_id_consistency(graph_key: str, entry_id: str | None) -> None
 class RegistrationMixin:
     """Mixin providing RegisterManifest, and graph management."""
 
-    _project_graphs: ProjectGraphMap
-    _project_configs: TenantConfigMap
-    _project_tools: ProjectToolMap
-    _project_router_callbacks: RouterCallbackMap
-    _stream_secrets: dict[str, str]
-    _stream_secrets_lock: threading.Lock
+    _project_graphs: ProjectGraphMap = {}
+    _project_configs: TenantConfigMap = {}
+    _project_tools: ProjectToolMap = {}
+    _project_router_callbacks: RouterCallbackMap = {}
+    _stream_secrets: dict[str, str] = {}
+    _stream_secrets_lock: threading.Lock = threading.Lock()
 
     if TYPE_CHECKING:
 
-        async def _check_manifest_hash(self, project_id: str, payload_hash: str) -> bool: ...
+        async def _check_manifest_hash(self, project_id: str, current_hash: str) -> bool: ...
         async def _persist_registration(
-            self, project_id: str, bundle: dict[str, object]
+            self, project_id: str, payload: dict[str, object]
         ) -> None: ...
-        async def _save_manifest_hash(self, project_id: str, payload_hash: str) -> None: ...
+        async def _save_manifest_hash(self, project_id: str, new_hash: str) -> None: ...
 
     @grpc_error_handler
     async def RegisterManifest(self, request, context):
@@ -210,8 +210,8 @@ class RegistrationMixin:
         registered_tools: list[str] = []
 
         for tool_dict in bundle.get("tools", []):
+            tool_name = tool_dict.get("name")
             try:
-                tool_name = tool_dict.get("name")
                 tool_def = ToolConfig(**tool_dict)
                 tools = create_tool_from_config(
                     name=tool_def.name,

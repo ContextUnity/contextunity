@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_binding
@@ -55,7 +57,7 @@ def _validate_template_federated_tools(
         )
 
 
-def _federated_tool_map(config: dict | None) -> dict[str, str] | None:
+def _federated_tool_map(config: dict[str, Any] | None) -> dict[str, str] | None:
     """Extract the ``federated_tool_map`` from graph config, if present.
 
     Args:
@@ -76,8 +78,8 @@ def _compile_yaml_graph(
     registry_name: str,
     template_name: str,
     template_label: str,
-    config: dict | None,
-    overrides: dict,
+    config: dict[str, Any] | None,
+    overrides: dict[str, dict[str, Any]],
 ):
     """Build and register a graph from a YAML template definition."""
     try:

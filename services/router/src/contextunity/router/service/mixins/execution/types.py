@@ -6,10 +6,11 @@ mixins to avoid anonymous ``dict[str, ...]`` proliferation.
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from langchain_core.callbacks.base import BaseCallbackHandler
 
+from contextunity.router.cortex.types import TenantProjectConfig
 from contextunity.router.modules.observability import LangfuseRequestCtx
 from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
 from contextunity.router.service.shield_check import ShieldCheckResult
@@ -20,7 +21,7 @@ from contextunity.router.service.shield_check import ShieldCheckResult
 
 #: Per-tenant registration config built during RegisterProject / PersistState.
 #: Keys: policy, tools, services, graph, nodes.
-TenantConfig = dict[str, object]
+TenantConfig = TenantProjectConfig
 
 #: Map of tenant_id → registration config for all connected projects.
 TenantConfigMap = dict[str, TenantConfig]
@@ -38,7 +39,7 @@ ProjectToolMap = dict[str, list[str]]
 RouterCallbackMap = dict[str, dict[str, list[str]]]
 
 #: Graph input dict (messages, metadata, user-provided keys).
-GraphInput = dict[str, object]
+GraphInput = dict[str, Any]
 
 #: Final graph execution result state (messages, _token_usage, etc.).
 GraphResult = dict[str, object]

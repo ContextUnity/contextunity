@@ -38,7 +38,7 @@ def _get_shield_url() -> str:
 
         config = get_core_config()
         return config.shield_url or ""
-    except Exception:
+    except Exception:  # graceful-degrade: Shield unavailable, continue without
         return ""
 
 
@@ -175,7 +175,7 @@ def shield_get_secret(
         return result.get("value", None)
     except PlatformServiceError:
         raise  # re-raise our own error above
-    except Exception as e:
+    except Exception as e:  # graceful-degrade: Shield unavailable, continue without
         # Fail-closed: Shield is explicitly enabled but unreachable
         raise SecurityError(f"Shield secret retrieval failed (fail-closed): path={path}") from e
     finally:

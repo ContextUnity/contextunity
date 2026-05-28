@@ -127,7 +127,7 @@ async def generate_search_suggestions(state: GraphState) -> StateUpdate:
     try:
         data = json.loads(raw)
         suggestions = data.get("suggestions") or []
-    except Exception:
+    except Exception:  # graceful-degrade: tool failure returns empty result
         logger.warning("Failed to parse suggestions JSON: %s", raw[:200])
         suggestions = []
 

@@ -35,6 +35,7 @@ class LLMWithToolBind(Protocol):
         Returns:
             A runnable that supports ``ainvoke`` with the tools bound.
         """
+        ...
 
 
 __all__ = ["LLMWithToolBind", "RunnableToolBinding"]

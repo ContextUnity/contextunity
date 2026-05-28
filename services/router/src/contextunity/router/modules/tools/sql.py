@@ -23,7 +23,10 @@ from __future__ import annotations
 
 import re
 import time
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
+
+if TYPE_CHECKING:
+    from langchain_core.tools import BaseTool
 
 from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel, ConfigDict, Field
@@ -187,7 +190,7 @@ def execute_sql(sql: str, *, config: SQLToolConfig) -> SQLResult:
     if not result.get("valid"):
         return SQLResult(success=False, error=result.get("error", "Validation failed"))
 
-    clean_sql = result["sql"]
+    clean_sql = result.get("sql", "")
 
     start = time.monotonic()
     try:
@@ -216,7 +219,7 @@ def execute_sql(sql: str, *, config: SQLToolConfig) -> SQLResult:
 # ── LangChain Tool wrappers ─────────────────────────────────────────
 
 
-def create_sql_tools(config: SQLToolConfig) -> list:
+def create_sql_tools(config: SQLToolConfig) -> list[BaseTool]:
     """Create LangChain-compatible SQL tools bound to a specific config.
 
     Returns list of tool instances ready for ``llm.bind_tools(tools)``.

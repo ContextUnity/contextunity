@@ -89,9 +89,9 @@ class RLMLLM(BaseModel):
                 "RLMLLM requires the 'rlm' package. Install with: pip install rlm or uv add rlm"
             ) from e
 
+        resolved_name = (model_name or "gpt-5-mini").strip()
+        super().__init__(provider="rlm", model_name=resolved_name)
         self._cfg = config
-        self._model_name = (model_name or "gpt-5-mini").strip()
-        self._model_key = f"rlm/{self._model_name}"
         self._environment = environment
         self._verbose = verbose
 

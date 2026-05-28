@@ -51,8 +51,8 @@ class _BaseLocalOpenAI(BaseModel):
             ) from e
 
         self._provider = provider
-        self._model_name = (model_name or "").strip() or "llama3.1"
-        self._model_key = f"{self._provider}/{self._model_name}"
+        resolved_name = (model_name or "").strip() or "llama3.1"
+        super().__init__(provider=provider, model_name=resolved_name)
         self._base_url = base_url.strip()
 
         api_key_value = api_key if isinstance(api_key, str) and api_key else "local-key"

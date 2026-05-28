@@ -119,7 +119,9 @@ def load_config(config_path: Path | None = None, *, force: bool = False) -> RagI
     except ImportError:
         # Python < 3.11 fallback
         try:
-            import tomli as tomllib  # type: ignore[import-not-found]
+            import importlib
+
+            tomllib = importlib.import_module("tomli")
         except ImportError:
             logger.warning(
                 "Neither tomllib (Python 3.11+) nor tomli available. Using default configuration."

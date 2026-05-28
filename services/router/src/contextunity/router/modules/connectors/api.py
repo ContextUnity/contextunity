@@ -22,7 +22,9 @@ class APIConnector(BaseConnector):
         raise NotImplementedError(
             "APIConnector is a stub. Implement fetch + paging/streaming as needed."
         )
-        yield  # type: ignore
+        # This yield is structurally unreachable but required by Python to make
+        # the function body an async-generator (AsyncIterator return type).
+        yield  # pragma: no cover
 
 
 __all__ = ["APIConnector"]

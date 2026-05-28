@@ -64,7 +64,7 @@ def read_raw_data_jsonl(path: Path) -> list[RawData]:
         source_type = obj_dict.get("source_type")
         metadata = obj_dict.get("metadata") or {}
         if isinstance(content, str) and isinstance(source_type, str) and isinstance(metadata, dict):
-            out.append(RawData(content=content, source_type=source_type, metadata=metadata))
+            out.append(RawData(content=content, source_type=source_type, metadata=dict(metadata)))
     return out
 
 

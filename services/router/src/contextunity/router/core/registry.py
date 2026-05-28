@@ -11,22 +11,86 @@ from __future__ import annotations
 import importlib
 import importlib.util
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Generic, TypeVar
 
 from contextunity.core import get_contextunit_logger
 
 from contextunity.router.core.exceptions import RouterRegistryError
 
+_VT = TypeVar("_VT")
+_F = TypeVar("_F", bound=Callable[..., Any])
+
 # ---- Graph Registry -------------------------------------------------
 
-# Graph registry defined later in file, forward reference for now
-graph_registry: "Registry"
+
+def _lazy_import_object(path: str) -> Any:
+    """Import a Python object by dotted or colon-separated path (e.g. ``pkg.mod:Class``)."""
+    raw = (path or "").strip()
+    if not raw:
+        raise RouterRegistryError("Empty import path")
+    if ":" in raw:
+        mod_name, attr = raw.split(":", 1)
+    elif "." in raw:
+        mod_name, attr = raw.rsplit(".", 1)
+    else:
+        mod_name = raw
+        attr = raw
+    mod = importlib.import_module(mod_name)
+    return getattr(mod, attr)
 
 
-def register_graph(name: str) -> Callable[[Callable[[], object]], Callable[[], object]]:
+class Registry(Generic[_VT]):
+    """Key-value store with lazy import support for dynamic component hot-swapping."""
+
+    def __init__(self, *, name: str, builtin_map: dict[str, str] | None = None) -> None:
+        """Create a registry with a human-readable *name* and an optional *builtin_map* of lazy-import paths."""
+        self._name = name
+        self._items: dict[str, _VT] = {}
+        self._builtin_map: dict[str, str] = builtin_map or {}
+
+    def has(self, key: str) -> bool:
+        """Return ``True`` if *key* is registered (eagerly or via builtin map)."""
+        k = key.strip()
+        return k in self._items or k in self._builtin_map
+
+    def list_keys(self) -> list[str]:
+        """List all available keys in the registry."""
+        return sorted(set(self._items.keys()) | set(self._builtin_map.keys()))
+
+    def get(self, key: str) -> _VT:
+        """Look up *key*, lazy-importing from the builtin map if needed. Raises ``KeyError`` on miss."""
+        k = key.strip()
+        if k not in self._items and k in self._builtin_map:
+            self._items[k] = _lazy_import_object(self._builtin_map[k])
+        if k not in self._items:
+            raise KeyError(f"{self._name}: unknown key '{k}'")
+        return self._items[k]
+
+    def register(self, key: str, value: _VT, *, overwrite: bool = False) -> None:
+        """Add *value* under *key*. Raises ``KeyError`` if already registered and *overwrite* is ``False``."""
+        k = key.strip()
+        if not k:
+            raise RouterRegistryError(f"{self._name}: registry key must be non-empty")
+        if not overwrite and k in self._items:
+            raise KeyError(f"{self._name}: '{k}' already registered")
+        self._items[k] = value
+
+    def unregister(self, key: str) -> bool:
+        """Remove *key* from the registry; return ``True`` if it was present."""
+        k = key.strip()
+        return self._items.pop(k, None) is not None
+
+
+# Initialize graph registry after Registry class is defined.
+# All domain graphs are now YAML-template-driven
+# and registered dynamically via RegisterManifest — no builtin_map needed.
+graph_registry = Registry(name="graphs")
+
+
+def register_graph(name: str) -> Callable[[_F], _F]:
     """Decorator: register a graph builder function under *name* in ``graph_registry``."""
 
-    def decorator(func: Callable[[], object]) -> Callable[[], object]:
+    def decorator(func: _F) -> _F:
         """Register *func* under *name* in the global graph registry."""
         graph_registry.register(name, func)
         return func
@@ -117,69 +181,6 @@ class ComponentFactory:
         return cls(**kwargs)
 
 
-def _lazy_import_object(path: str) -> object:
-    """Import a Python object by dotted or colon-separated path (e.g. ``pkg.mod:Class``)."""
-    raw = (path or "").strip()
-    if not raw:
-        raise RouterRegistryError("Empty import path")
-    if ":" in raw:
-        mod_name, attr = raw.split(":", 1)
-    elif "." in raw:
-        mod_name, attr = raw.rsplit(".", 1)
-    else:
-        mod_name = raw
-        attr = raw
-    mod = importlib.import_module(mod_name)
-    return getattr(mod, attr)
-
-
-class Registry:
-    """Key-value store with lazy import support for dynamic component hot-swapping."""
-
-    def __init__(self, *, name: str, builtin_map: dict[str, str] | None = None) -> None:
-        """Create a registry with a human-readable *name* and an optional *builtin_map* of lazy-import paths."""
-        self._name = name
-        self._items: dict[str, Any] = {}
-        self._builtin_map: dict[str, str] = builtin_map or {}
-
-    def has(self, key: str) -> bool:
-        """Return ``True`` if *key* is registered (eagerly or via builtin map)."""
-        k = key.strip()
-        return k in self._items or k in self._builtin_map
-
-    def list_keys(self) -> list[str]:
-        """List all available keys in the registry."""
-        return sorted(set(self._items.keys()) | set(self._builtin_map.keys()))
-
-    def get(self, key: str) -> Any:
-        """Look up *key*, lazy-importing from the builtin map if needed. Raises ``KeyError`` on miss."""
-        k = key.strip()
-        if k not in self._items and k in self._builtin_map:
-            self._items[k] = _lazy_import_object(self._builtin_map[k])
-        if k not in self._items:
-            raise KeyError(f"{self._name}: unknown key '{k}'")
-        return self._items[k]
-
-    def register(self, key: str, value: Any, *, overwrite: bool = False) -> None:
-        """Add *value* under *key*. Raises ``KeyError`` if already registered and *overwrite* is ``False``."""
-        k = key.strip()
-        if not k:
-            raise RouterRegistryError(f"{self._name}: registry key must be non-empty")
-        if not overwrite and k in self._items:
-            raise KeyError(f"{self._name}: '{k}' already registered")
-        self._items[k] = value
-
-    def unregister(self, key: str) -> bool:
-        """Remove *key* from the registry; return ``True`` if it was present."""
-        k = key.strip()
-        return self._items.pop(k, None) is not None
-
-
-# Initialize graph registry after Registry class is defined.
-# All domain graphs are now YAML-template-driven
-# and registered dynamically via RegisterManifest — no builtin_map needed.
-graph_registry = Registry(name="graphs")
-
 # ---- Component Registration (Dynamic Registries) ----
 
 # Dynamic registries for hot-swapping components
@@ -264,7 +265,7 @@ def select_transformer(name: str, **kwargs: Any) -> Any:
 
 BUILTIN_AGENTS: dict[str, str] = {}
 
-agent_registry: Registry = Registry(name="agents", builtin_map=BUILTIN_AGENTS)
+agent_registry: Registry[Any] = Registry(name="agents", builtin_map=BUILTIN_AGENTS)
 
 # ---- Plugin scanning -------------------------------------------------------
 

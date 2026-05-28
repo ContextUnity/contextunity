@@ -211,9 +211,12 @@ def make_secure_node(
             else:
                 # No per-node ref — but node needs LLM. Uses default/fallback model from policy.
                 # Grant access to policy-level model paths.
-                policy = project_config.get("policy", {}) or {}
-                models_policy = policy.get("models", {}) or {}
-                llm_policy = models_policy.get("llm", {}) or {}
+                policy_raw = project_config.get("policy", {}) or {}
+                policy = policy_raw if isinstance(policy_raw, dict) else {}
+                models_raw = policy.get("models", {}) or {}
+                models_policy = models_raw if isinstance(models_raw, dict) else {}
+                llm_raw = models_policy.get("llm", {}) or {}
+                llm_policy = llm_raw if isinstance(llm_raw, dict) else {}
                 default_model = llm_policy.get("default")
                 if default_model:
                     required_scopes.append("shield:secrets:read")

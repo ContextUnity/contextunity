@@ -112,7 +112,8 @@ class GraphBuilder:
         try:
             with open(path, encoding="utf-8") as f:
                 self.taxonomy = json.load(f)
-            self.canonical_map = self.taxonomy.get("canonical_map", {})
+            if self.taxonomy is not None:
+                self.canonical_map = self.taxonomy.get("canonical_map", {})
             logger.info("Loaded taxonomy with %d canonical mappings", len(self.canonical_map))
         except Exception as e:
             logger.warning("Failed to load taxonomy: %s", e)
@@ -234,10 +235,10 @@ class GraphBuilder:
         # Default: assume prompt order
         return (source, clean_entity(b_raw), c_label)
 
-    def _parse_tsv_output(self, text: str) -> tuple[list[str], list[dict]]:
+    def _parse_tsv_output(self, text: str) -> tuple[list[str], list[dict[str, str]]]:
         """Parse TSV output from LLM into entities and relations."""
         entities: list[str] = []
-        relations: list[dict] = []
+        relations: list[dict[str, str]] = []
         section = None
 
         for line in (text or "").splitlines():
@@ -260,14 +261,16 @@ class GraphBuilder:
                 if len(parts) >= 3:
                     result = self._choose_relation_columns(parts)
                     if result[0] and result[1] and result[2]:
-                        src, dst, lbl = result
-                        relations.append({"source": src, "target": dst, "label": lbl})
+                        # All three are truthy str after the guard
+                        relations.append(
+                            {"source": result[0], "target": result[1], "label": result[2]}
+                        )
 
         return (entities, relations)
 
     def _extract_from_item(
         self, raw_data: RawData, *, output_path: Path
-    ) -> tuple[list[str], list[dict]]:
+    ) -> tuple[list[str], list[dict[str, str]]]:
         """Extract entities and relations from a single RawData item."""
         content = raw_data.content
 
@@ -291,7 +294,21 @@ class GraphBuilder:
                     logger.debug("Attempting local graph extraction with cognee")
                     import asyncio
 
-                    entities, relations = asyncio.run(self._cognee_builder.build_graph(content))
+                    result = asyncio.run(self._cognee_builder.build_graph(content))
+                    if result is None:
+                        return ([], [])
+                    raw_entities, raw_relations = result
+                    # Normalize cognee output to match expected return type
+                    entities: list[str] = [
+                        str(e.get("name") or e.get("id") or e) if isinstance(e, dict) else str(e)
+                        for e in raw_entities
+                    ]
+                    relations: list[dict[str, str]] = [
+                        {k: str(v) for k, v in r.items()}
+                        if isinstance(r, dict)
+                        else {"label": str(r)}
+                        for r in raw_relations
+                    ]
                     logger.info(
                         f"Local extraction successful: {len(entities)} entities, {len(relations)} relations"
                     )
@@ -314,7 +331,7 @@ class GraphBuilder:
             logger.error(f"Graph extraction failed: {e}")
             raise
 
-    def _extract_with_llm(self, content: str) -> tuple[list[str], list[dict]]:
+    def _extract_with_llm(self, content: str) -> tuple[list[str], list[dict[str, str]]]:
         """Extract entities and relations using LLM."""
         try:
             prompt = format_extraction_prompt(content, self.taxonomy)
@@ -633,7 +650,7 @@ class GraphBuilder:
 
         # Extract entities and relations in parallel
         all_entities: set[str] = set()
-        all_relations: list[dict] = []
+        all_relations: list[dict[str, str]] = []
 
         with ThreadPoolExecutor(max_workers=self.max_workers) as executor:
             futures = {

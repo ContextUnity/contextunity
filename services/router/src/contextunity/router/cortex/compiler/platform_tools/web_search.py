@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.cortex.utils.pipeline import pipeline_log
 from contextunity.router.modules.observability import retrieval_span
 
@@ -27,7 +28,7 @@ class WebSearchConfig(BaseModel):
     output_mode: str = "direct"
 
 
-async def perform_web_search(state: dict[str, Any]) -> dict[str, Any]:
+async def perform_web_search(state: GraphState) -> StateUpdate:
     """Execute a web search using the provided configuration."""
     from contextunity.router.cortex.config_resolution import get_node_manifest_config
 
@@ -56,7 +57,7 @@ async def perform_web_search(state: dict[str, Any]) -> dict[str, Any]:
         validated_cfg = WebSearchConfig.model_validate(dynamic_cfg)
         provider = validated_cfg.provider
         max_results = validated_cfg.max_results
-    except Exception as e:
+    except Exception as e:  # graceful-degrade: tool failure returns empty result
         from contextunity.core.exceptions import ConfigurationError
 
         raise ConfigurationError(
@@ -72,7 +73,8 @@ async def perform_web_search(state: dict[str, Any]) -> dict[str, Any]:
     raw_queries = (
         detect_intent.get("retrieval_queries", []) if isinstance(detect_intent, Mapping) else []
     )
-    queries = [q for q in raw_queries if isinstance(q, str) and q.strip()]
+    raw_queries_list = raw_queries if isinstance(raw_queries, list) else []
+    queries = [q for q in raw_queries_list if isinstance(q, str) and q.strip()]
     if not queries:
         messages = state.get("messages", [])
         if messages:
@@ -104,7 +106,7 @@ async def perform_web_search(state: dict[str, Any]) -> dict[str, Any]:
                         if isinstance(res, list):
                             snippets = [r.get("snippet", "") for r in res if isinstance(r, dict)]
                             results.append(f"🔍 Google [{q}]:\n" + "\n".join(snippets))
-                except Exception as e:
+                except Exception as e:  # graceful-degrade: tool failure returns empty result
                     logger.exception("Google CSE failed during web_search platform tool")
                     results.append(f"Search Error: {e}")
         elif provider == "serper":

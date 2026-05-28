@@ -9,7 +9,6 @@ from typing import AsyncIterator
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
-from openai import NOT_GIVEN
 
 from contextunity.router.core import RouterConfig
 
@@ -49,9 +48,9 @@ class GroqLLM(BaseModel):
                 "GroqLLM requires `openai` package. Install with `pip install openai`."
             ) from e
 
+        resolved_name = (model_name or "").strip() or "llama-3.3-70b-versatile"
+        super().__init__(provider="groq", model_name=resolved_name)
         self._cfg = config
-        self._model_name = (model_name or "").strip() or "llama-3.3-70b-versatile"
-        self._model_key = f"groq/{self._model_name}"
         self._base_url = (config.groq.base_url or "").strip() or "https://api.groq.com/openai/v1"
 
         self._client = AsyncOpenAI(
@@ -119,8 +118,8 @@ class GroqLLM(BaseModel):
                 messages=messages,
                 timeout=request.timeout_sec,
                 stream=True,
-                temperature=pc.temperature if pc.temperature is not None else NOT_GIVEN,
-                max_tokens=pc.get_max_tokens() or NOT_GIVEN,
+                temperature=pc.temperature if pc.temperature is not None else None,
+                max_tokens=pc.get_max_tokens() or None,
             )
             async for chunk in stream:
                 if chunk.choices and len(chunk.choices) > 0:

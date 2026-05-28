@@ -150,7 +150,9 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
         manager = _get_stream_executor_manager()
 
         # Token is always injected into state by secure_node — guaranteed non-None.
-        ctx_token = state["__token__"]
+        ctx_token = state.get("__token__")
+        if ctx_token is None:
+            raise RouterGraphBuilderError(message="Context token missing in state")
         project_id = ctx_token.allowed_tenants[0] if ctx_token.allowed_tenants else "default"
 
         # ── Build tool args from state ──

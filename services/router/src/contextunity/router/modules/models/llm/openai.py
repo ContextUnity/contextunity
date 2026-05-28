@@ -8,7 +8,7 @@ tool for real-time web search capabilities.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, AsyncIterator
+from typing import TYPE_CHECKING, Any, AsyncIterator
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 logger = get_contextunit_logger(__name__)
 
 
-def _build_chat_kwargs(**kwargs: object) -> dict[str, object]:
+def _build_chat_kwargs(**kwargs: object) -> dict[str, Any]:
     """Build kwargs dict for the chat completion call."""
     return {k: v for k, v in kwargs.items() if v is not None}
 
@@ -88,9 +88,9 @@ class OpenAILLM(BaseModel):
         **kwargs: object,
     ) -> None:
         """Create an ``AsyncOpenAI`` client using the direct OpenAI API key and org settings."""
+        resolved_name = (model_name or "gpt-5.1").strip() or "gpt-5.1"
+        super().__init__(provider="openai", model_name=resolved_name)
         self._cfg = config
-        self._model_name = (model_name or "gpt-5.1").strip() or "gpt-5.1"
-        self._model_key = f"openai/{self._model_name}"
         self._enable_web_search = enable_web_search
         self._openai_client: AsyncOpenAI | None = None
 
@@ -275,7 +275,7 @@ class OpenAILLM(BaseModel):
 
         try:
             client = self._get_client()
-            create_kwargs: dict[str, object] = _build_chat_kwargs(
+            create_kwargs: dict[str, Any] = _build_chat_kwargs(
                 model=self._model_name,
                 messages=messages,
                 timeout=request.timeout_sec,
@@ -284,7 +284,7 @@ class OpenAILLM(BaseModel):
                 max_completion_tokens=max_completion_tokens,
                 reasoning_effort=reasoning_effort,
             )
-            response = await client.chat.completions.create(**create_kwargs)  # type: ignore[arg-type]
+            response = await client.chat.completions.create(**create_kwargs)
         except Exception as e:
             _raise_typed_openai_error(e, provider_info)
             raise
@@ -358,7 +358,7 @@ class OpenAILLM(BaseModel):
             """Yield ``TextDelta`` / ``UsageEvent`` from the openai SDK stream."""
             full = ""
             client = self._get_client()
-            create_kwargs = _build_chat_kwargs(
+            create_kwargs: dict[str, Any] = _build_chat_kwargs(
                 model=self._model_name,
                 messages=messages,
                 timeout=request.timeout_sec,
@@ -368,7 +368,7 @@ class OpenAILLM(BaseModel):
                 max_completion_tokens=max_completion_tokens,
                 reasoning_effort=reasoning_effort,
             )
-            stream_obj = await client.chat.completions.create(**create_kwargs)  # type: ignore[arg-type]
+            stream_obj = await client.chat.completions.create(**create_kwargs)
             async for chunk in stream_obj:
                 if chunk.choices and len(chunk.choices) > 0:
                     delta = chunk.choices[0].delta.content

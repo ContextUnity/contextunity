@@ -147,7 +147,7 @@ async def tool_telemetry(
             },
         )
         raise
-    except Exception as exc:
+    except Exception as exc:  # graceful-degrade: telemetry must not crash pipeline
         logger.exception("Unhandled exception in tool %s on node %s", tool_binding, node_name)
         _emit(
             "error",
@@ -218,7 +218,8 @@ def _resolve_prompt_version(node_name: str, state: GraphState) -> str | None:
 
     from contextunity.router.cortex.config_resolution import get_node_attr
 
-    return get_node_attr(project_config, node_name, "prompt_version")
+    val = get_node_attr(project_config, node_name, "prompt_version")
+    return str(val) if val is not None else None
 
 
 async def model_telemetry(
@@ -301,11 +302,11 @@ async def model_telemetry(
     # ── llm.generate() ───────────────────────────────────────────────
     try:
         response = await llm.generate(request, retry_policy=retry_policy)
-    except Exception as e:
+    except Exception as e:  # graceful-degrade: telemetry must not crash pipeline
         if run_manager:
             try:
                 await run_manager.on_llm_error(e)
-            except Exception:
+            except Exception:  # graceful-degrade: telemetry must not crash pipeline
                 pass
         raise
 
@@ -343,7 +344,7 @@ async def model_telemetry(
 
             res = LLMResult(generations=[[gen]], llm_output=llm_output)
             await run_manager.on_llm_end(res)
-        except Exception as cb_err:
+        except Exception as cb_err:  # graceful-degrade: telemetry must not crash pipeline
             logger.warning("Failed to end LLM callback: %s", cb_err)
 
     return response

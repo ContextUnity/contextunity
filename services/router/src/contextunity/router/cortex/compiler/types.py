@@ -9,7 +9,8 @@ Defines the structural contracts for the graph compilation pipeline:
 
 from __future__ import annotations
 
-from typing import Literal, NamedTuple, TypeAlias, TypedDict
+from collections.abc import Mapping
+from typing import Any, Literal, NamedTuple, TypeAlias, TypedDict
 
 # ── Tool Binding Configuration Registry ──────────────────────────
 #
@@ -153,7 +154,7 @@ class TemplateNodeOverride(TypedDict, total=False):
     config: dict[str, object]
 
 
-TemplateBuildOverrides: TypeAlias = dict[str, TemplateNodeOverride]
+TemplateBuildOverrides: TypeAlias = Mapping[str, Mapping[str, Any]]
 
 
 # ── Compiler Specs ───────────────────────────────────────────────

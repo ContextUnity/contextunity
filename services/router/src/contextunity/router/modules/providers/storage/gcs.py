@@ -5,7 +5,7 @@ Uses ContextUnit protocol for data transport.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Protocol
 
 from contextunity.core import ContextUnit, get_contextunit_logger
 from contextunity.core.exceptions import ProviderError
@@ -13,6 +13,29 @@ from contextunity.core.exceptions import ProviderError
 from contextunity.router.core.interfaces import BaseProvider, IRead, IWrite
 
 logger = get_contextunit_logger(__name__)
+
+
+class GCSBlob(Protocol):
+    content_type: str | None
+    size: int | None
+
+    def exists(self) -> bool: ...
+
+    def download_as_bytes(self) -> bytes: ...
+
+    def upload_from_string(
+        self,
+        data: str | bytes,
+        content_type: str | None = None,
+    ) -> None: ...
+
+
+class GCSBucket(Protocol):
+    def blob(self, blob_name: str) -> GCSBlob: ...
+
+
+class GCSClient(Protocol):
+    def bucket(self, bucket_name: str) -> GCSBucket: ...
 
 
 class GCSProvider(BaseProvider, IRead, IWrite):
@@ -28,9 +51,9 @@ class GCSProvider(BaseProvider, IRead, IWrite):
     def __init__(self, *, default_bucket: str = "") -> None:
         """Store the default bucket name; GCS client is created lazily on first use."""
         self._default_bucket = default_bucket
-        self._client: Any = None
+        self._client: GCSClient | None = None
 
-    def _get_client(self) -> Any:
+    def _get_client(self) -> GCSClient:
         """Lazily import and return the ``google.cloud.storage`` client.
 
         Raises:
@@ -38,16 +61,18 @@ class GCSProvider(BaseProvider, IRead, IWrite):
         """
         if self._client is None:
             try:
-                from google.cloud import (
-                    storage,  # type: ignore[import-not-found]  # ty: ignore[unresolved-import]
-                )
+                import importlib
 
-                self._client = storage.Client()
+                storage = importlib.import_module("google.cloud.storage")
+                client_class = getattr(storage, "Client")
+                client: GCSClient = client_class()
+                self._client = client
             except ImportError:
                 raise ProviderError(
                     "google-cloud-storage is not installed",
                     code="GCS_MISSING_DEPENDENCY",
                 )
+        assert self._client is not None
         return self._client
 
     async def read(

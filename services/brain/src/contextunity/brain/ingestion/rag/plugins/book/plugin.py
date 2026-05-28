@@ -701,16 +701,15 @@ class BookPlugin(IngestionPlugin):
             )
 
         # Get taxonomy categories for LLM prompt
-        taxonomy_categories = None
+        taxonomy_categories: list[str] | None = None
         if taxonomy and isinstance(taxonomy.get("categories"), dict):
-            taxonomy_categories = [
-                cat_name.replace("_", " ").title()
-                for cat_name in (
-                    dict(taxonomy.get("categories", {})).keys()
-                    if isinstance(taxonomy.get("categories"), dict)
-                    else []
-                )
-            ]
+            cats_raw = taxonomy.get("categories")
+            if isinstance(cats_raw, dict):
+                taxonomy_categories = [
+                    str(cat_name).replace("_", " ").title()
+                    for cat_name in cats_raw
+                    if isinstance(cat_name, str)
+                ]
 
         shadow_records: list[ShadowRecord] = []
 

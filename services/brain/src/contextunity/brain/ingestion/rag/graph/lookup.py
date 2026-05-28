@@ -63,7 +63,7 @@ class GraphEnricher:
                 with open(taxonomy_path, encoding="utf-8") as f:
                     self.taxonomy = json.load(f)
                 # Build reverse lookup: keyword -> category
-                for cat_name, cat_data in self.taxonomy.get("categories", {}).items():
+                for cat_name, cat_data in (self.taxonomy or {}).get("categories", {}).items():
                     for keyword in cat_data.get("keywords", []):
                         self._keyword_to_category[keyword.lower()] = cat_name
                 logger.info(

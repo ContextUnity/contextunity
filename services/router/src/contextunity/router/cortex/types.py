@@ -8,7 +8,7 @@ definitions live in their respective modules (e.g. ``dispatcher_agent/types.py``
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated, Any, NotRequired, Protocol, Union
+from typing import Annotated, Any, NotRequired, Protocol, TypeVar, Union
 
 from contextunity.core import ContextToken
 from langchain_core.messages import BaseMessage
@@ -108,7 +108,10 @@ class GraphState(TypedDict):
     dynamic: Annotated[dict[str, Any], _merge_dicts]
 
 
-class CortexGraph(StateGraph[GraphState]):
+_StateT = TypeVar("_StateT", bound=GraphState)
+
+
+class CortexGraph(StateGraph[_StateT]):
     """StateGraph subclass bound to ``GraphState``.
 
     Inheriting from ``StateGraph[GraphState]`` satisfies ty's
@@ -121,9 +124,9 @@ class CortexGraph(StateGraph[GraphState]):
                     (e.g. ``DispatcherState``) for domain-specific graphs.
     """
 
-    def __init__(self, state_type: type[GraphState] | None = None) -> None:
-        """Delegate to ``StateGraph`` using *state_type* (default: ``GraphState``)."""
-        super().__init__(state_type or GraphState)
+    def __init__(self, state_type: type[_StateT]) -> None:
+        """Delegate to ``StateGraph`` using *state_type*."""
+        super().__init__(state_type)
 
 
 # -- Taxonomy / Ontology JSON schemas ------------------------------------------
@@ -221,7 +224,21 @@ class MessageDict(TypedDict, total=False):
     content: str
 
 
-# -- Execution metadata --------------------------------------------------------
+# -- Tenant project configuration ----------------------------------------------
+
+
+class TenantProjectConfig(ProjectManifest, total=False):
+    """Runtime project configuration stored per tenant after manifest registration.
+
+    Extends :class:`ProjectManifest` with registration-specific fields.
+    At runtime, the dict contains both manifest fields (model, config,
+    nodes, services, edges) and registration state (policy, tools, graph).
+    """
+
+    policy: dict[str, object]  # nested policy schema (models, langfuse, etc.)
+    tools: list[str]
+    graph: dict[str, str]
+    planner_prompt: str
 
 
 class ExecutionMetadata(TypedDict, total=False):
@@ -236,7 +253,7 @@ class ExecutionMetadata(TypedDict, total=False):
     graph_name: str
     model_key: str
     system_prompt: str
-    project_config: ProjectManifest
+    project_config: TenantProjectConfig
 
 
 # -- Security types ------------------------------------------------------------
@@ -280,6 +297,7 @@ __all__ = [
     "NodeResultMap",
     "SecurityFlag",
     "StateUpdate",
+    "TenantProjectConfig",
 ]
 # ── Telemetry Event Schemas ──────────────────────────────────────
 

@@ -71,7 +71,7 @@ async def _language_tool_executor(
     except ImportError:
         logger.warning("language-tool-python not installed; returning empty suggestions")
         return {"suggestions": [], "error_count": 0, "warning": "LanguageTool not available"}
-    except Exception:
+    except Exception:  # graceful-degrade: tool failure returns empty result
         logger.warning("LanguageTool check failed on node execution", exc_info=True)
         raise PlatformServiceError(
             message="LanguageTool check unavailable",

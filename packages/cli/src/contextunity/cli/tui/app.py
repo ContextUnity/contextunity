@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
+import threading
 
 from contextunity.cli.local import (
     LocalSupervisor,
@@ -115,12 +116,12 @@ class SupervisorTUI(App[None]):
         render_config_tab(self.query_one("#config-log", RichLog))
         self._log_external_services()
         for name, proc in self._svc.start_all(SERVICES).items():
-            self._read_subprocess(name, proc)
+            self._start_reader(name, proc)
         self._log_main("[green]All services started.[/green]")
         if self.reload:
             self._start_watcher()
 
-    async def on_unmount(self) -> None:
+    async def on_shutdown(self) -> None:
         self._stopping = True
         if self._watcher_task and not self._watcher_task.done():
             self._watcher_task.cancel()
@@ -128,7 +129,11 @@ class SupervisorTUI(App[None]):
                 await self._watcher_task
             except asyncio.CancelledError:
                 pass
-        self._svc.stop_all()
+        # Close pipes first — unblocks reader threads immediately.
+        # Then kill processes.  No blocking waits here; atexit handles
+        # any stragglers that survive SIGTERM.
+        self._svc.close_pipes()
+        self._svc.kill_all()
 
     # ── Actions ───────────────────────────────────────────────
 
@@ -178,13 +183,27 @@ class SupervisorTUI(App[None]):
         self.call_from_thread(self._log_main, f"[yellow]🔄 {label} changed — restarting...[/yellow]")
         for svc in targets:
             proc = self._svc.restart_one(svc)
-            self._read_subprocess(svc, proc)
+            self._start_reader(svc, proc)
 
     # ── Subprocess I/O ────────────────────────────────────────
 
-    @work(thread=True, exclusive=False, group="readers")
-    def _read_subprocess(self, name: str, proc: subprocess.Popen[bytes]) -> None:
-        """Stream subprocess stdout into the service RichLog tab."""
+    def _start_reader(self, name: str, proc: subprocess.Popen[bytes]) -> None:
+        """Start a daemon thread to stream subprocess output.
+
+        Uses plain daemon threads instead of Textual @work so that
+        Textual's shutdown sequence does not block waiting for readers
+        to finish.  Daemon threads are killed when the interpreter exits.
+        """
+        t = threading.Thread(
+            target=self._reader_loop,
+            args=(name, proc),
+            daemon=True,
+            name=f"reader-{name}",
+        )
+        t.start()
+
+    def _reader_loop(self, name: str, proc: subprocess.Popen[bytes]) -> None:
+        """Read subprocess stdout line-by-line (runs in daemon thread)."""
         if proc.stdout is None:
             return
         try:
@@ -194,21 +213,31 @@ class SupervisorTUI(App[None]):
                 text = raw_line.decode("utf-8", errors="replace").rstrip()
                 if not text or any(p in text for p in _SUPPRESSED):
                     continue
-                self.call_from_thread(self._write_service_log, name, text)
+                if self._stopping:
+                    break
+                try:
+                    self.call_from_thread(self._write_service_log, name, text)
+                except Exception:
+                    break
         except (ValueError, OSError):
             pass
         finally:
+            if self._stopping:
+                return
             exit_code = proc.poll()
-            if exit_code is None or self._stopping:
+            if exit_code is None:
                 return
             if self._svc.is_intentionally_killed(proc.pid):
                 return
             if exit_code > 0:
                 reason = self._summarize_crash_reason(name)
-                self.call_from_thread(
-                    self._log_main,
-                    f"[red]{name} crashed (exit {exit_code})[/red]{reason}",
-                )
+                try:
+                    self.call_from_thread(
+                        self._log_main,
+                        f"[red]{name} crashed (exit {exit_code})[/red]{reason}",
+                    )
+                except Exception:
+                    pass
 
     # ── Log helpers ───────────────────────────────────────────
 

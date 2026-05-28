@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from contextunity.core import get_contextunit_logger
 from contextunity.core.grpc_errors import grpc_error_handler, grpc_stream_error_handler
 from contextunity.core.permissions import Permissions
@@ -20,14 +22,8 @@ from ..helpers import (
 logger = get_contextunit_logger(__name__)
 
 
-from typing import TYPE_CHECKING  # noqa: E402
-
-if TYPE_CHECKING:
-    from contextunity.brain.storage.contracts import KnowledgeStoreProtocol
-
-
 class TraceHandlersMixin:
-    storage: "KnowledgeStoreProtocol"
+    storage: Any = None  # Set by BrainService.__init__
     """Mixin for agent trace handlers."""
 
     @grpc_error_handler

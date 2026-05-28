@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import base64
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ..types import ModelRequest, ModelResponse
@@ -104,7 +104,7 @@ def build_openai_messages(
 
     if has_images:
         # Build multimodal content array for vision models
-        content: list[dict[str, object]] = []
+        content: list[str | dict[str, Any]] = []
 
         # Prepend system message to first text block if reasoning model
         if system_prefix:

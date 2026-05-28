@@ -72,7 +72,7 @@ async def execute_router_graph(graph_name: str, payload: Dict[str, Any], tenant_
     try:
         response = await router.execute_agent(graph_name=graph_name, payload=payload)
         activity_logger.info(f"Successfully executed graph '{graph_name}'")
-        return response if isinstance(response, dict) else {}
+        return dict(response)
     except Exception as e:
         activity_logger.error(f"Failed graph execution '{graph_name}': {str(e)}")
         raise

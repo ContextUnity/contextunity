@@ -13,7 +13,7 @@ Convention:
 
 from __future__ import annotations
 
-from typing import Any, TypedDict
+from typing import Any, TypeAlias, TypedDict, TypeGuard
 
 # ---- Shield responses --------------------------------------------------------
 
@@ -125,10 +125,14 @@ class EpisodeStatsResult(TypedDict, total=False):
 
 
 class DuckDBMatchResult(TypedDict, total=False):
-    """Response from ``BrainClient.match_duckdb()``."""
+    """Response from ``BrainClient.match_duckdb()``.
+
+    Brain returns ``duckdb_matches`` (list of match dicts) and
+    ``duckdb_leftovers_count`` (int count of unmatched items).
+    """
 
     duckdb_matches: list[dict[str, Any]]
-    duckdb_leftovers: list[dict[str, Any]]
+    duckdb_leftovers_count: int
 
 
 # ---- Router responses --------------------------------------------------------
@@ -143,23 +147,85 @@ class ExecuteAgentResult(TypedDict, total=False):
 
 
 class ExecuteNodeResult(TypedDict, total=False):
-    """Response from ``RouterClient.execute_node()``."""
+    """Response from ``RouterClient.execute_node()``.
 
-    graph_name: str
-    node_name: str
-    state: dict[str, Any]
-
-
-class StreamEvent(TypedDict, total=False):
-    """Single event from ``RouterClient.stream_agent()``.
-
-    ``event_type`` is one of ``progress``, ``result``, ``done``, ``error``.
+    Router returns the node execution output, the node name, wall-clock
+    time, and optional Langfuse tracing fields.
     """
 
-    event_type: str
+    output: dict[str, Any] | Any
+    node_name: str
+    execution_ms: int
+    langfuse_trace_id: str
+    langfuse_trace_url: str
+
+
+class StreamProgressEvent(TypedDict, total=False):
+    """Progress event — emitted per graph node on ``on_chain_start``/``on_chain_end``.
+
+    May contain additional state-input keys spilled from the graph at runtime.
+    """
+
+    event_type: str  # "progress"
+    node: str
+    step: dict[str, Any]
+
+
+class StreamResultEvent(TypedDict, total=False):
+    """Result event — final event with the full serialised graph state."""
+
+    event_type: str  # "result"
     response: str
+    messages: list[dict[str, Any]]
+    final_output: Any
+    intermediate_results: dict[str, Any]
     session_id: str
     metadata: dict[str, Any]
+    wall_ms: int
+    langfuse_trace_id: str
+    langfuse_trace_url: str
+
+
+class StreamBrainEvent(TypedDict, total=False):
+    """Brain event — knowledge-graph side-channel."""
+
+    event_type: str  # "brain_event"
+    event: dict[str, Any]
+
+
+class StreamTerminalEvent(TypedDict, total=False):
+    """Terminal event — ``done`` or ``error`` signal."""
+
+    event_type: str  # "done" | "error"
+
+
+StreamEvent: TypeAlias = StreamProgressEvent | StreamResultEvent | StreamBrainEvent | StreamTerminalEvent
+"""Discriminated union of all ``RouterClient.stream_agent()`` event shapes.
+
+Discriminant: ``event_type`` (``"progress"`` | ``"result"`` | ``"brain_event"`` | ``"done"`` | ``"error"``).
+Use the ``is_*`` guards below to narrow a ``dict[str, Any]`` payload to the
+concrete event type without cast.
+"""
+
+
+def is_progress_event(d: dict[str, Any]) -> TypeGuard[StreamProgressEvent]:
+    """Narrow a stream payload to :class:`StreamProgressEvent`."""
+    return d.get("event_type") == "progress"
+
+
+def is_result_event(d: dict[str, Any]) -> TypeGuard[StreamResultEvent]:
+    """Narrow a stream payload to :class:`StreamResultEvent`."""
+    return d.get("event_type") == "result"
+
+
+def is_brain_event(d: dict[str, Any]) -> TypeGuard[StreamBrainEvent]:
+    """Narrow a stream payload to :class:`StreamBrainEvent`."""
+    return d.get("event_type") == "brain_event"
+
+
+def is_terminal_event(d: dict[str, Any]) -> TypeGuard[StreamTerminalEvent]:
+    """Narrow a stream payload to :class:`StreamTerminalEvent`."""
+    return d.get("event_type") in ("done", "error")
 
 
 # ---- Brain trace responses ---------------------------------------------------
@@ -176,7 +242,9 @@ class TraceRecord(TypedDict, total=False):
     tool_calls: list[dict[str, Any]]
     token_usage: dict[str, Any]
     timing_ms: int
+    security_flags: dict[str, Any]
     metadata: dict[str, Any]
+    provenance: list[str]
     created_at: str
 
 
@@ -203,4 +271,12 @@ __all__ = [
     "ExecuteAgentResult",
     "ExecuteNodeResult",
     "StreamEvent",
+    "StreamProgressEvent",
+    "StreamResultEvent",
+    "StreamBrainEvent",
+    "StreamTerminalEvent",
+    "is_progress_event",
+    "is_result_event",
+    "is_brain_event",
+    "is_terminal_event",
 ]

@@ -37,6 +37,7 @@ from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
     needs_table,
 )
 from contextunity.router.cortex.compiler.state_routing import read_state_input
+from contextunity.router.cortex.compiler.types import ProjectManifest
 from contextunity.router.cortex.config_resolution import get_node_config
 from contextunity.router.cortex.types import GraphState, NodeFunc, StateUpdate
 from contextunity.router.modules.models import model_registry
@@ -144,8 +145,11 @@ def make_visualizer_node(
         )
 
         try:
-            project_config_raw = metadata.get("project_config", {})
-            project_config = project_config_raw if isinstance(project_config_raw, Mapping) else {}
+            project_config: ProjectManifest = {}
+            if isinstance(metadata, dict):
+                pc = metadata.get("project_config")
+                if isinstance(pc, dict):
+                    project_config.update(pc)
             planner_intent = _extract_planner_intent(state)
 
             if use_parallel:
@@ -193,7 +197,7 @@ def make_visualizer_node(
                 ],
                 "_token_usage": acc_tokens(state, usage),
             }
-        except Exception as e:
+        except Exception as e:  # wraps-to-domain: re-raises as typed exception
             from contextunity.core.exceptions import ContextUnityError
 
             if isinstance(e, ContextUnityError):
@@ -240,7 +244,7 @@ async def _parallel_path(
     rows: RowList,
     columns: ColList,
     config: RunnableConfig,
-    project_config: Mapping[str, object],
+    project_config: ProjectManifest,
     planner_intent: str = "",
     invoke_model_fn: ModelInvokeFunc = invoke_model,
     state: GraphState | None = None,

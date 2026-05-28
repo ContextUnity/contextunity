@@ -1,7 +1,7 @@
 """Module providing Module docstring is missing capabilities."""
 
 import re
-from typing import List, Optional, Set
+from typing import Any, List, Optional, Set
 
 from contextunity.core import get_contextunit_logger
 
@@ -13,7 +13,7 @@ class KeywordExtractor:
     Modular keyword extraction for Knowledge Base enrichment.
     """
 
-    def __init__(self, taxonomy: Optional[dict] = None):
+    def __init__(self, taxonomy: Optional[dict[str, Any]] = None):
         """Initialize a new instance of KeywordExtractor.
 
         Args:

@@ -113,7 +113,7 @@ async def reflect_interaction(state: GraphState) -> StateUpdate:
                 },
                 tenant_id=tenant_id,
             )
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: tool failure returns empty result
             logger.error("Failed to record episode: %s", e)
 
     # ── 2. Extract Facts (heuristic) ───────────────────────────────
@@ -132,7 +132,7 @@ async def reflect_interaction(state: GraphState) -> StateUpdate:
                             tenant_id=tenant_id,
                         )
                         logger.info("Memory: Extracted preference for %s", color)
-                    except Exception as e:
+                    except Exception as e:  # graceful-degrade: tool failure returns empty result
                         logger.error("Failed to upsert fact: %s", e)
 
     # ── 3. Log Execution Trace ─────────────────────────────────────
@@ -168,7 +168,7 @@ async def reflect_interaction(state: GraphState) -> StateUpdate:
             },
         )
         logger.info("Logged trace for session %s", session_id)
-    except Exception as e:
+    except Exception as e:  # graceful-degrade: tool failure returns empty result
         logger.error("Failed to log trace: %s", e)
 
     return {}

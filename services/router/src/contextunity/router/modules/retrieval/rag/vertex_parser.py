@@ -22,9 +22,10 @@ logger = get_contextunit_logger(__name__)
 
 def _proto_to_dict(proto_obj: object) -> object:
     """Convert protobuf object to dict."""
-    from google.protobuf.json_format import (
-        MessageToDict,  # type: ignore[import-not-found]
-    )
+    import importlib
+
+    _json_format = importlib.import_module("google.protobuf.json_format")
+    MessageToDict = _json_format.MessageToDict
 
     if proto_obj is None:
         return None
@@ -43,7 +44,7 @@ def _proto_to_dict(proto_obj: object) -> object:
         return {str(k): _proto_to_dict(v) for k, v in items}
     if hasattr(proto_obj, "__iter__") and not isinstance(proto_obj, (str, bytes, dict)):
         try:
-            it = list(iter(proto_obj))  # type: ignore[call-overload]
+            it = list(getattr(proto_obj, "__iter__")())
         except Exception:
             it = []
         return [_proto_to_dict(item) for item in it]

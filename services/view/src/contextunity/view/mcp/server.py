@@ -14,14 +14,6 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.config import get_env
 from fastmcp import FastMCP
 
-from contextunity.view.data.brain_db.schemas import (
-    AgentRow,
-    EpisodeRow,
-    EpisodeStats,
-    TraceRow,
-    TraceStats,
-)
-
 
 class SearchResult(TypedDict):
     """Represent and manage Search Result logic within the system."""
@@ -33,7 +25,7 @@ class SearchResult(TypedDict):
 
 
 logger = get_contextunit_logger(__name__)
-MCP_PORT = int(get_env("MCP_PORT", "8301"))  # nosec
+MCP_PORT = int(get_env("MCP_PORT", "8301") or "8301")  # nosec
 
 mcp = FastMCP(
     "contextview",
@@ -74,7 +66,7 @@ async def get_recent_traces(
     tenant_id: str = "default",
     agent_id: str | None = None,
     limit: int = 20,
-) -> list[TraceRow]:
+) -> list[dict[str, Any]]:
     """Get recent execution traces from Brain.
 
     Args:
@@ -92,17 +84,18 @@ async def get_recent_traces(
             agent_id=agent_id,
             limit=limit,
         )
-        for t in traces:
+        trace_dicts: list[dict[str, Any]] = [dict(t) for t in traces]
+        for t in trace_dicts:
             if "tenant_id" not in t:
                 t["tenant_id"] = tenant_id
-        return traces
+        return trace_dicts
     except Exception as e:
         logger.error("get_recent_traces failed: %s", e)
         return [{"error": str(e)}]
 
 
 @mcp.tool(tags={"traces", "query"})
-async def get_trace_stats(tenant_id: str = "default") -> TraceStats:
+async def get_trace_stats(tenant_id: str = "default") -> dict[str, Any]:
     """Get trace statistics — total count, agent breakdown.
 
     Args:
@@ -140,7 +133,7 @@ async def get_trace_stats(tenant_id: str = "default") -> TraceStats:
 
 
 @mcp.tool(tags={"memory", "query"})
-async def get_episode_stats(tenant_id: str = "default") -> EpisodeStats:
+async def get_episode_stats(tenant_id: str = "default") -> dict[str, Any]:
     """Get episodic memory statistics.
 
     Args:
@@ -175,7 +168,7 @@ async def get_recent_episodes(
     tenant_id: str = "default",
     user_id: str = "*",
     limit: int = 10,
-) -> list[EpisodeRow]:
+) -> list[dict[str, Any]]:
     """Get recent episodes from Brain's episodic memory.
 
     Args:
@@ -193,7 +186,7 @@ async def get_recent_episodes(
             user_id=user_id,
             limit=limit,
         )
-        return episodes
+        return [dict(ep) for ep in episodes]
     except Exception as e:
         logger.error("get_recent_episodes failed: %s", e)
         return [{"error": str(e)}]
@@ -205,7 +198,7 @@ async def get_recent_episodes(
 
 
 @mcp.tool(tags={"agents", "query"})
-async def list_agents() -> list[AgentRow]:
+async def list_agents() -> list[dict[str, Any]]:
     """List registered agents from Django DB.
 
     Returns:
@@ -236,7 +229,7 @@ async def list_agents() -> list[AgentRow]:
 
 
 @mcp.tool(tags={"agents", "query"})
-async def get_agent_detail(agent_id: str) -> AgentRow:
+async def get_agent_detail(agent_id: str) -> dict[str, Any]:
     """Get agent details from Django DB.
 
     Args:
@@ -272,7 +265,7 @@ async def brain_search(
     query: str,
     tenant_id: str = "default",
     limit: int = 5,
-) -> list[SearchResult]:
+) -> list[dict[str, Any]]:
     """Semantic search across Brain knowledge.
 
     Args:

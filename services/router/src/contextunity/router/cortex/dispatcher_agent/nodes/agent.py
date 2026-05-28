@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any
 
 from contextunity.core import get_contextunit_logger
 from langchain_core.runnables import RunnableConfig
@@ -16,7 +16,7 @@ from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.tools import discover_all_tools
 
 if TYPE_CHECKING:
-    from langchain_core.language_models.chat_models import BaseChatModel
+    pass
 
 logger = get_contextunit_logger(__name__)
 
@@ -32,7 +32,10 @@ async def agent_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
     core_config = get_core_config()
     model_name = node_config.get("model", core_config.models.default_llm)
 
-    llm = cast("BaseChatModel", model_registry.create_llm(model_name))
+    from contextunity.router.cortex.dispatcher_agent.llm_tool_binding import LLMWithToolBind
+
+    llm_raw: Any = model_registry.create_llm(model_name)
+    llm: LLMWithToolBind = llm_raw
 
     # Self-healing trigger (stub — self_healing graph removed, will be reimplemented as compiled graph)
     if state.get("error_detected") and not state.get("healing_triggered"):

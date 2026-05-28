@@ -404,7 +404,9 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         topic = analysis.get("topic", "Discussion")
 
         interactions_raw = chunk.get("interactions")
-        interactions: list[dict] = interactions_raw if isinstance(interactions_raw, list) else []
+        interactions: list[dict[str, Any]] = (
+            interactions_raw if isinstance(interactions_raw, list) else []
+        )
 
         # Load speaker corrections (from video.corrections or qa.corrections)
         # These handle transcription errors like "John Doe" → "Speaker Name"

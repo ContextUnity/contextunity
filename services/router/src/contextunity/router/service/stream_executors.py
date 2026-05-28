@@ -26,7 +26,7 @@ class PendingRequest:
     """A pending tool execution request awaiting result from project."""
 
     request_id: str
-    future: asyncio.Future
+    future: asyncio.Future[dict[str, object]]
     created_at: float = field(default_factory=time.monotonic)
 
 
@@ -36,7 +36,7 @@ class StreamExecutor:
 
     project_id: str
     tool_names: list[str]
-    send_queue: asyncio.Queue  # Router → Project messages
+    send_queue: asyncio.Queue[dict[str, object] | None]  # Router → Project messages
     pending: dict[str, PendingRequest] = field(default_factory=dict)
 
 
@@ -53,9 +53,9 @@ class StreamExecutorManager:
         self._executors: dict[str, StreamExecutor] = {}
         # stream_id → (send_queue, done_event). Tracks every open bidi stream,
         # including streams that have not sent a valid ready message yet.
-        self._streams: dict[int, tuple[asyncio.Queue, asyncio.Event]] = {}
+        self._streams: dict[int, tuple[asyncio.Queue[dict[str, object] | None], asyncio.Event]] = {}
 
-    def track_stream(self, send_queue: asyncio.Queue) -> asyncio.Event:
+    def track_stream(self, send_queue: asyncio.Queue[dict[str, object] | None]) -> asyncio.Event:
         """Track a raw bidi stream for graceful shutdown draining.
 
         Args:
@@ -68,7 +68,9 @@ class StreamExecutorManager:
         self._streams[id(send_queue)] = (send_queue, done)
         return done
 
-    def untrack_stream(self, send_queue: asyncio.Queue, done: asyncio.Event) -> None:
+    def untrack_stream(
+        self, send_queue: asyncio.Queue[dict[str, object] | None], done: asyncio.Event
+    ) -> None:
         """Mark a bidi stream as closed and signal its done event.
 
         Args:
@@ -82,7 +84,7 @@ class StreamExecutorManager:
         self,
         project_id: str,
         tool_names: list[str],
-        send_queue: asyncio.Queue,
+        send_queue: asyncio.Queue[dict[str, object] | None],
     ) -> StreamExecutor:
         """Register an active bidi stream executor for a project.
 
@@ -181,9 +183,9 @@ class StreamExecutorManager:
         self,
         project_id: str,
         tool_name: str,
-        args: dict,
+        args: dict[str, object],
         timeout: float = 30.0,
-    ) -> dict:
+    ) -> dict[str, object]:
         """Send execution request to project via bidi stream and await result.
 
         Args:
@@ -205,7 +207,7 @@ class StreamExecutorManager:
 
         request_id = str(uuid.uuid4())[:8]
         loop = asyncio.get_running_loop()
-        future: asyncio.Future = loop.create_future()
+        future: asyncio.Future[dict[str, object]] = loop.create_future()
 
         pending = PendingRequest(request_id=request_id, future=future)
         executor.pending[request_id] = pending
@@ -224,7 +226,7 @@ class StreamExecutorManager:
                 user_id = getattr(token, "user_id", "") or ""
         except ImportError:
             raise SecurityError("contextunity.core module unavailable (fail-closed)")
-        except Exception:
+        except Exception:  # graceful-degrade: executor cleanup
             pass  # Best-effort extraction
 
         # Fail-closed: if we can't resolve the caller, reject
@@ -236,7 +238,7 @@ class StreamExecutorManager:
                 f"Caller context is mandatory for stream execution."
             )
 
-        message = {
+        message: dict[str, object] = {
             "action": "execute",
             "tool": tool_name,
             "request_id": request_id,
@@ -264,7 +266,7 @@ class StreamExecutorManager:
         finally:
             executor.pending.pop(request_id, None)
 
-    def resolve_result(self, project_id: str, request_id: str, result: dict) -> None:
+    def resolve_result(self, project_id: str, request_id: str, result: dict[str, object]) -> None:
         """Resolve a pending execution request with the project's response.
 
         Args:
