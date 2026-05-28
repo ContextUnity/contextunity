@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import os
 import signal
 import subprocess
@@ -28,6 +29,7 @@ class ServiceProcessManager:
         self._procs: dict[str, subprocess.Popen[bytes]] = {}
         self._killed_pids: set[int] = set()
         self._on_log = on_log
+        atexit.register(self._atexit_cleanup)
 
     # ── Single-service operations ─────────────────────────────
 
@@ -55,7 +57,7 @@ class ServiceProcessManager:
         self._killed_pids.add(proc.pid)
         try:
             os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
-            proc.wait(timeout=5)
+            proc.wait(timeout=3)
         except (ProcessLookupError, OSError, subprocess.TimeoutExpired):
             try:
                 proc.kill()
@@ -84,13 +86,46 @@ class ServiceProcessManager:
                     proc.terminate()
         for name, proc in self._procs.items():
             try:
-                proc.wait(timeout=5)
+                proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
-                self._on_log(f"[yellow]{name} didn't stop in 5s, sending SIGKILL[/yellow]")
                 try:
                     os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
                 except (ProcessLookupError, OSError):
                     proc.kill()
+        self._procs.clear()
+
+    # ── Fast shutdown (non-blocking) ─────────────────────────
+
+    def close_pipes(self) -> None:
+        """Close stdout pipes to unblock any threads blocked on readline().
+
+        Must be called BEFORE kill_all() during shutdown so that reader
+        threads exit immediately instead of deadlocking on call_from_thread.
+        """
+        for proc in self._procs.values():
+            if proc.stdout:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
+
+    def kill_all(self) -> None:
+        """Send SIGTERM to all process groups without blocking waits.
+
+        Designed for the on_shutdown path where we must not block the
+        event loop.  The atexit handler will SIGKILL any survivors.
+        """
+        for proc in self._procs.values():
+            if proc.poll() is not None:
+                continue
+            self._killed_pids.add(proc.pid)
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+            except (ProcessLookupError, OSError):
+                try:
+                    proc.terminate()
+                except OSError:
+                    pass
         self._procs.clear()
 
     # ── Queries ───────────────────────────────────────────────
@@ -101,3 +136,23 @@ class ServiceProcessManager:
 
     def clear_killed(self) -> None:
         self._killed_pids.clear()
+
+    # ── Safety net ────────────────────────────────────────────
+
+    def _atexit_cleanup(self) -> None:
+        """Last-resort cleanup when the interpreter exits.
+
+        Sends SIGKILL to every managed process group that is still alive.
+        This handles the case where on_shutdown was never called or
+        kill_all left survivors that didn't respond to SIGTERM.
+        """
+        for proc in self._procs.values():
+            if proc.poll() is not None:
+                continue
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except (ProcessLookupError, OSError):
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
