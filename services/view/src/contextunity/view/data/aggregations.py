@@ -1,9 +1,12 @@
 """Aggregation utilities for Brain data."""
 
-from typing import Any, Dict, List
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import Any
 
 
-def aggregate_executions(executions: List[Dict[str, Any]]) -> Dict[str, Any]:
+def aggregate_executions(executions: list[dict[str, Any]]) -> dict[str, Any]:
     """Aggregate agent executions into totals.
 
     Args:
@@ -28,8 +31,8 @@ def aggregate_executions(executions: List[Dict[str, Any]]) -> Dict[str, Any]:
     failed = sum(1 for e in executions if e.get("status") == "failed")
     running = sum(1 for e in executions if e.get("status") == "running")
 
-    total_duration_ms = sum(e.get("duration_ms", 0) or 0 for e in executions)
-    total_tokens = sum(e.get("tokens_used", 0) or 0 for e in executions)
+    total_duration_ms = sum(int(e.get("duration_ms", 0) or 0) for e in executions)
+    total_tokens = sum(int(e.get("tokens_used", 0) or 0) for e in executions)
     total_cost = sum(float(e.get("cost_usd", 0) or 0) for e in executions)
 
     return {
@@ -43,7 +46,20 @@ def aggregate_executions(executions: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def aggregate_by_service(executions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+class _ServiceBucket:
+    """Accumulator for per-service aggregation."""
+
+    __slots__ = ("total", "completed", "failed", "duration_ms", "tokens")
+
+    def __init__(self) -> None:
+        self.total: int = 0
+        self.completed: int = 0
+        self.failed: int = 0
+        self.duration_ms: list[int] = []
+        self.tokens: list[int] = []
+
+
+def aggregate_by_service(executions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Aggregate executions by service.
 
     Args:
@@ -52,48 +68,39 @@ def aggregate_by_service(executions: List[Dict[str, Any]]) -> List[Dict[str, Any
     Returns:
         List of service aggregates
     """
-    from collections import defaultdict
-
-    service_data = defaultdict(
-        lambda: {
-            "total": 0,
-            "completed": 0,
-            "failed": 0,
-            "duration_ms": [],
-            "tokens": [],
-        }
-    )
+    service_data: dict[str, _ServiceBucket] = defaultdict(_ServiceBucket)
 
     for e in executions:
         service = e.get("metadata", {}).get("service", "unknown")
-        service_data[service]["total"] += 1
+        bucket = service_data[service]
+        bucket.total += 1
 
         status = e.get("status")
         if status == "completed":
-            service_data[service]["completed"] += 1
+            bucket.completed += 1
         elif status == "failed":
-            service_data[service]["failed"] += 1
+            bucket.failed += 1
 
         if e.get("duration_ms"):
-            service_data[service]["duration_ms"].append(e["duration_ms"])
+            bucket.duration_ms.append(int(e["duration_ms"]))
         if e.get("tokens_used"):
-            service_data[service]["tokens"].append(e["tokens_used"])
+            bucket.tokens.append(int(e["tokens_used"]))
 
-    services = []
-    for service, data in service_data.items():
+    services: list[dict[str, Any]] = []
+    for service, bucket in service_data.items():
         avg_duration = (
-            sum(data["duration_ms"]) / len(data["duration_ms"]) if data["duration_ms"] else 0
+            sum(bucket.duration_ms) / len(bucket.duration_ms) if bucket.duration_ms else 0
         )
-        total_tokens = sum(data["tokens"])
+        total_tokens = sum(bucket.tokens)
 
         services.append(
             {
                 "service": service,
-                "total": data["total"],
-                "completed": data["completed"],
-                "failed": data["failed"],
+                "total": bucket.total,
+                "completed": bucket.completed,
+                "failed": bucket.failed,
                 "success_rate": round(
-                    (data["completed"] / data["total"] * 100) if data["total"] > 0 else 0,
+                    (bucket.completed / bucket.total * 100) if bucket.total > 0 else 0,
                     1,
                 ),
                 "avg_duration_ms": round(avg_duration),
@@ -104,7 +111,19 @@ def aggregate_by_service(executions: List[Dict[str, Any]]) -> List[Dict[str, Any
     return sorted(services, key=lambda x: x["total"], reverse=True)
 
 
-def aggregate_by_agent(executions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+class _AgentBucket:
+    """Accumulator for per-agent aggregation."""
+
+    __slots__ = ("total", "completed", "failed", "duration_ms")
+
+    def __init__(self) -> None:
+        self.total: int = 0
+        self.completed: int = 0
+        self.failed: int = 0
+        self.duration_ms: list[int] = []
+
+
+def aggregate_by_agent(executions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Aggregate executions by agent.
 
     Args:
@@ -113,44 +132,36 @@ def aggregate_by_agent(executions: List[Dict[str, Any]]) -> List[Dict[str, Any]]
     Returns:
         List of agent aggregates
     """
-    from collections import defaultdict
-
-    agent_data = defaultdict(
-        lambda: {
-            "total": 0,
-            "completed": 0,
-            "failed": 0,
-            "duration_ms": [],
-        }
-    )
+    agent_data: dict[str, _AgentBucket] = defaultdict(_AgentBucket)
 
     for e in executions:
         agent_id = e.get("agent_id", "unknown")
-        agent_data[agent_id]["total"] += 1
+        bucket = agent_data[agent_id]
+        bucket.total += 1
 
         status = e.get("status")
         if status == "completed":
-            agent_data[agent_id]["completed"] += 1
+            bucket.completed += 1
         elif status == "failed":
-            agent_data[agent_id]["failed"] += 1
+            bucket.failed += 1
 
         if e.get("duration_ms"):
-            agent_data[agent_id]["duration_ms"].append(e["duration_ms"])
+            bucket.duration_ms.append(int(e["duration_ms"]))
 
-    agents = []
-    for agent_id, data in agent_data.items():
+    agents: list[dict[str, Any]] = []
+    for agent_id, bucket in agent_data.items():
         avg_duration = (
-            sum(data["duration_ms"]) / len(data["duration_ms"]) if data["duration_ms"] else 0
+            sum(bucket.duration_ms) / len(bucket.duration_ms) if bucket.duration_ms else 0
         )
 
         agents.append(
             {
                 "agent_id": agent_id,
-                "total": data["total"],
-                "completed": data["completed"],
-                "failed": data["failed"],
+                "total": bucket.total,
+                "completed": bucket.completed,
+                "failed": bucket.failed,
                 "success_rate": round(
-                    (data["completed"] / data["total"] * 100) if data["total"] > 0 else 0,
+                    (bucket.completed / bucket.total * 100) if bucket.total > 0 else 0,
                     1,
                 ),
                 "avg_duration_ms": round(avg_duration),

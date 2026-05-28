@@ -41,6 +41,7 @@ class EpisodeRow(TypedDict):
     error: NotRequired[str]
     id: str
     tenant_id: str
+    user_id: NotRequired[str]
     session_id: str
     context_type: str
     content: str

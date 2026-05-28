@@ -106,7 +106,7 @@ class BrainDataClient:
         """Get episode statistics from Brain."""
         try:
             stats = await self.brain.get_episode_stats(tenant_id=tenant_id)
-            return stats
+            return dict(stats)
         except Exception as e:
             logger.error("Episode stats query failed: %s", e, exc_info=True)
             return {"total": 0, "oldest": None, "newest": None}
@@ -124,10 +124,34 @@ class BrainDataClient:
                 user_id=user_id,
                 limit=limit,
             )
-            return episodes
+            return [dict(ep) for ep in episodes]
         except Exception as e:
             logger.error("Recent episodes query failed: %s", e, exc_info=True)
             return []
+
+    async def get_episodic_events(
+        self,
+        user_id: Optional[str] = None,
+        tenant_id: Optional[str] = None,
+        limit: int = 100,
+    ) -> List[Dict[str, Any]]:
+        """Get episodic events from Brain (forwarding to get_recent_episodes).
+
+        This adapter is used by the Admin gRPC service for trace/event browsing.
+
+        Args:
+            user_id: Optional user/agent ID filter.
+            tenant_id: Optional tenant filter.
+            limit: Max results.
+
+        Returns:
+            List of episode dicts.
+        """
+        return await self.get_recent_episodes(
+            tenant_id=tenant_id or "default",
+            user_id=user_id or "*",
+            limit=limit,
+        )
 
     async def brain_search(
         self,
@@ -138,11 +162,11 @@ class BrainDataClient:
         """Semantic search across Brain knowledge."""
         try:
             results = await self.brain.search(
-                query=query,
+                query_text=query,
                 tenant_id=tenant_id,
                 limit=limit,
             )
-            return results
+            return [dict(r) for r in results]
         except Exception as e:
             logger.error("Brain search failed: %s", e, exc_info=True)
             return []
@@ -161,7 +185,7 @@ class BrainDataClient:
                 tenant_id=tenant_id or "default",
                 limit=limit,
             )
-            return traces
+            return [dict(t) for t in traces]
         except Exception as e:
             logger.error("Traces query failed: %s", e, exc_info=True)
             return []

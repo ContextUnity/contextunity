@@ -1,16 +1,16 @@
 """Analytics and dashboard summary layer."""
 
 import json
+from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
 from .helpers import get_db_cursor, is_sqlite, table_name
-from .schemas import DbAnalyticsDict
 
 logger = get_contextunit_logger(__name__)
 
 
-def _empty_analytics() -> DbAnalyticsDict:
+def _empty_analytics() -> dict[str, Any]:
     return {
         "total_traces": 0,
         "traces_24h": 0,
@@ -44,7 +44,7 @@ def _extract_json_int(val: str | None, key: str) -> int:
         return 0
 
 
-def get_analytics_summary() -> DbAnalyticsDict:
+def get_analytics_summary() -> dict[str, Any]:
     """Get rich analytics summary for the dashboard index."""
     try:
         tbl = table_name("agent_traces")

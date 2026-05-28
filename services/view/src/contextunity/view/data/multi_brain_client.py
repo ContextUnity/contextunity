@@ -50,9 +50,6 @@ class MultiBrainClient:
         brain_instance: Optional[str] = None,
         tenant_id: Optional[str] = None,
         user_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-        trace_id: Optional[str] = None,
-        hours: int = 24,
         limit: int = 100,
     ) -> List[Dict[str, Any]]:
         """Get episodic events from Brain(s).
@@ -61,9 +58,6 @@ class MultiBrainClient:
             brain_instance: Specific brain name (None = aggregate from all)
             tenant_id: Filter by tenant
             user_id: Filter by user
-            session_id: Filter by session
-            trace_id: Filter by trace
-            hours: Time range in hours
             limit: Max results per brain (if aggregating)
 
         Returns:
@@ -79,9 +73,6 @@ class MultiBrainClient:
             events = await client.get_episodic_events(
                 tenant_id=tenant_id,
                 user_id=user_id,
-                session_id=session_id,
-                trace_id=trace_id,
-                hours=hours,
                 limit=limit,
             )
             # Add brain instance metadata
@@ -96,9 +87,6 @@ class MultiBrainClient:
                     events = await client.get_episodic_events(
                         tenant_id=tenant_id,
                         user_id=user_id,
-                        session_id=session_id,
-                        trace_id=trace_id,
-                        hours=hours,
                         limit=limit,
                     )
                     # Add brain instance metadata

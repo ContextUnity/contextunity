@@ -21,6 +21,7 @@ from __future__ import annotations
 from contextunity.core.exceptions import ContextUnityError, register_error
 
 
+@register_error("VIEW_ERROR")
 class ContextviewError(ContextUnityError):
     """Base exception for contextunity.view.
 

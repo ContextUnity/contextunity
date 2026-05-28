@@ -1,6 +1,6 @@
 """Episodic events layer."""
 
-from typing import Any, cast
+from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
@@ -15,6 +15,33 @@ from .helpers import (
 from .schemas import EpisodeRow, EpisodeStats
 
 logger = get_contextunit_logger(__name__)
+
+
+def _to_episode_row(d: dict[str, Any]) -> EpisodeRow:
+    """Build an ``EpisodeRow`` from a raw DB dict.
+
+    Extracts only the fields declared in the TypedDict, falling back to
+    sensible defaults for missing optional columns.
+    """
+    row: EpisodeRow = {
+        "id": str(d.get("id", "")),
+        "tenant_id": str(d.get("tenant_id", "")),
+        "session_id": str(d.get("session_id", "")),
+        "context_type": str(d.get("context_type", "")),
+        "content": str(d.get("content", "")),
+        "created_at": str(d.get("created_at", "")),
+    }
+    if "user_id" in d:
+        row["user_id"] = str(d["user_id"])
+    if "metadata" in d:
+        row["metadata"] = d["metadata"]
+    if "error" in d:
+        row["error"] = str(d["error"])
+    if "auth_subject" in d:
+        row["auth_subject"] = str(d["auth_subject"])
+    if "client_ip" in d:
+        row["client_ip"] = str(d["client_ip"])
+    return row
 
 
 def get_episodic_events(
@@ -48,7 +75,7 @@ def get_episodic_events(
             ]
             cur.execute("\n".join(query), params)
             columns = [col[0] for col in cur.description]
-            return [cast(EpisodeRow, _format_row(row, columns)) for row in cur.fetchall()]
+            return [_to_episode_row(_format_row(row, columns)) for row in cur.fetchall()]
     except Exception as e:
         logger.warning("Failed to read brain.episodic_events: %s", e)
         return []
@@ -78,7 +105,7 @@ def get_episode_by_id(episode_id: str) -> EpisodeRow | None:
             row = cur.fetchone()
             if not row:
                 return None
-            return cast(EpisodeRow, _format_row(row, columns))
+            return _to_episode_row(_format_row(row, columns))
     except Exception as e:
         logger.warning("Failed to read episode %s: %s", episode_id, e)
         return None

@@ -1,14 +1,15 @@
 """Agent discovery layer."""
 
+from typing import Any
+
 from contextunity.core import get_contextunit_logger
 
 from .helpers import get_db_cursor, is_sqlite, table_name
-from .schemas import AgentRow
 
 logger = get_contextunit_logger(__name__)
 
 
-def discover_agents_from_traces() -> list[AgentRow]:
+def discover_agents_from_traces() -> list[dict[str, Any]]:
     """Auto-discover unique agents from brain trace data."""
     try:
         with get_db_cursor() as cur:

@@ -326,7 +326,7 @@ def trace_detail(request, trace_id):
                 key = f"checkpoint:dispatcher:{thread_id}:default"
                 raw_state = r.get(key)
                 if raw_state:
-                    state_data = _json.loads(raw_state)
+                    state_data = _json.loads(str(raw_state))
                     checkpoint = state_data.get("checkpoint", {})
                     redis_state = checkpoint.get("channel_values", {})
             except Exception as e:

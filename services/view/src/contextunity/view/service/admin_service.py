@@ -133,15 +133,11 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 },
             )
 
-            if contextunit_pb2:
-                return response_unit.to_protobuf(contextunit_pb2)
-            else:
-                # Fallback: return as bytes if protobuf not available
-                return response_unit.to_protobuf()
+            return response_unit.to_protobuf(contextunit_pb2)
 
         except SecurityError:
             raise
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: gRPC handler fallback
             logger.error(f"ListAgents failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={
@@ -149,9 +145,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error_type": type(e).__name__,
                 },
             )
-            if contextunit_pb2:
-                return error_unit.to_protobuf(contextunit_pb2)
-            return error_unit.to_protobuf()
+            return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
     async def GetTraceDetails(self, request, context):
@@ -178,8 +172,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
 
             # Query Brain for trace events
             events = await self.brain_client.get_episodic_events(
-                trace_id=trace_id,
-                hours=168,  # 7 days
                 limit=1000,
             )
 
@@ -231,13 +223,11 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 },
             )
 
-            if contextunit_pb2:
-                return response_unit.to_protobuf(contextunit_pb2)
-            return response_unit.to_protobuf()
+            return response_unit.to_protobuf(contextunit_pb2)
 
         except SecurityError:
             raise
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: gRPC handler fallback
             logger.error(f"GetTraceDetails failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={
@@ -245,9 +235,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error_type": type(e).__name__,
                 },
             )
-            if contextunit_pb2:
-                return error_unit.to_protobuf(contextunit_pb2)
-            return error_unit.to_protobuf()
+            return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
     async def GetAgentConfig(self, request, context):
@@ -259,6 +247,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
         Response payload:
             - agent: Agent configuration
         """
+        agent_id = ""
         try:
             _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="GetAgentConfig")
 
@@ -292,9 +281,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 },
             )
 
-            if contextunit_pb2:
-                return response_unit.to_protobuf(contextunit_pb2)
-            return response_unit.to_protobuf()
+            return response_unit.to_protobuf(contextunit_pb2)
 
         except Agent.DoesNotExist:
             error_unit = ContextUnit(
@@ -303,12 +290,10 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error_type": "NotFoundError",
                 },
             )
-            if contextunit_pb2:
-                return error_unit.to_protobuf(contextunit_pb2)
-            return error_unit.to_protobuf()
+            return error_unit.to_protobuf(contextunit_pb2)
         except SecurityError:
             raise
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: gRPC handler fallback
             logger.error(f"GetAgentConfig failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={
@@ -316,9 +301,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error_type": type(e).__name__,
                 },
             )
-            if contextunit_pb2:
-                return error_unit.to_protobuf(contextunit_pb2)
-            return error_unit.to_protobuf()
+            return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
     async def GetServiceHealth(self, request, context):
@@ -334,19 +317,15 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "timestamp": datetime.now().isoformat(),
                 },
             )
-            if contextunit_pb2:
-                return response_unit.to_protobuf(contextunit_pb2)
-            return response_unit.to_protobuf()
+            return response_unit.to_protobuf(contextunit_pb2)
         except SecurityError:
             raise
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: gRPC handler fallback
             logger.error(f"GetServiceHealth failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if contextunit_pb2:
-                return error_unit.to_protobuf(contextunit_pb2)
-            return error_unit.to_protobuf()
+            return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
     async def GetMemoryStats(self, request, context):
@@ -366,19 +345,17 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             try:
                 episodic_events = await self.brain_client.get_episodic_events(
                     tenant_id=tenant_id,
-                    hours=720,  # 30 days
                     limit=1,  # We only need a count indicator
                 )
-            except Exception:
+            except Exception:  # graceful-degrade: gRPC handler fallback
                 logger.debug("Could not fetch episodic stats from Brain")
 
             try:
                 entity_facts = await self.brain_client.get_episodic_events(
                     tenant_id=tenant_id,
-                    hours=720,
                     limit=1,
                 )
-            except Exception:
+            except Exception:  # graceful-degrade: gRPC handler fallback
                 logger.debug("Could not fetch entity stats from Brain")
 
             response_unit = ContextUnit(
@@ -414,19 +391,15 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "timestamp": datetime.now().isoformat(),
                 },
             )
-            if contextunit_pb2:
-                return response_unit.to_protobuf(contextunit_pb2)
-            return response_unit.to_protobuf()
+            return response_unit.to_protobuf(contextunit_pb2)
         except SecurityError:
             raise
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: gRPC handler fallback
             logger.error(f"GetMemoryStats failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if contextunit_pb2:
-                return error_unit.to_protobuf(contextunit_pb2)
-            return error_unit.to_protobuf()
+            return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
     async def SearchTraces(self, request, context):
@@ -461,19 +434,15 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     },
                 },
             )
-            if contextunit_pb2:
-                return response_unit.to_protobuf(contextunit_pb2)
-            return response_unit.to_protobuf()
+            return response_unit.to_protobuf(contextunit_pb2)
         except SecurityError:
             raise
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: gRPC handler fallback
             logger.error(f"SearchTraces failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if contextunit_pb2:
-                return error_unit.to_protobuf(contextunit_pb2)
-            return error_unit.to_protobuf()
+            return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
     async def GetAgentActivity(self, request, context):
@@ -484,9 +453,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             hours = unit.payload.get("hours", 24)
             if not agent_id:
                 raise ViewValidationError("agent_id is required")
-            events = await self.brain_client.get_episodic_events(
-                user_id=agent_id, hours=hours, limit=100
-            )
+            events = await self.brain_client.get_episodic_events(user_id=agent_id, limit=100)
             executions = await self.brain_client.get_agent_executions(
                 agent_id=agent_id, hours=hours, limit=100
             )
@@ -500,23 +467,20 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "hours": hours,
                 },
             )
-            if contextunit_pb2:
-                return response_unit.to_protobuf(contextunit_pb2)
-            return response_unit.to_protobuf()
+            return response_unit.to_protobuf(contextunit_pb2)
         except SecurityError:
             raise
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: gRPC handler fallback
             logger.error(f"GetAgentActivity failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if contextunit_pb2:
-                return error_unit.to_protobuf(contextunit_pb2)
-            return error_unit.to_protobuf()
+            return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
     async def UpdateAgentPermissions(self, request, context):
         """Update permissions for an agent."""
+        agent_id = ""
         try:
             _require_admin(
                 context, permission=Permissions.ADMIN_WRITE, rpc_name="UpdateAgentPermissions"
@@ -537,9 +501,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "permissions": permissions,
                 },
             )
-            if contextunit_pb2:
-                return response_unit.to_protobuf(contextunit_pb2)
-            return response_unit.to_protobuf()
+            return response_unit.to_protobuf(contextunit_pb2)
         except Agent.DoesNotExist:
             error_unit = ContextUnit(
                 payload={
@@ -547,23 +509,20 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error_type": "NotFoundError",
                 },
             )
-            if contextunit_pb2:
-                return error_unit.to_protobuf(contextunit_pb2)
-            return error_unit.to_protobuf()
+            return error_unit.to_protobuf(contextunit_pb2)
         except SecurityError:
             raise
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: gRPC handler fallback
             logger.error(f"UpdateAgentPermissions failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if contextunit_pb2:
-                return error_unit.to_protobuf(contextunit_pb2)
-            return error_unit.to_protobuf()
+            return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
     async def UpdateAgentTools(self, request, context):
         """Update allowed/denied tools for an agent."""
+        agent_id = ""
         try:
             _require_admin(context, permission=Permissions.ADMIN_WRITE, rpc_name="UpdateAgentTools")
 
@@ -587,9 +546,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "denied_tools": agent.denied_tools,
                 },
             )
-            if contextunit_pb2:
-                return response_unit.to_protobuf(contextunit_pb2)
-            return response_unit.to_protobuf()
+            return response_unit.to_protobuf(contextunit_pb2)
         except Agent.DoesNotExist:
             error_unit = ContextUnit(
                 payload={
@@ -597,19 +554,15 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error_type": "NotFoundError",
                 },
             )
-            if contextunit_pb2:
-                return error_unit.to_protobuf(contextunit_pb2)
-            return error_unit.to_protobuf()
+            return error_unit.to_protobuf(contextunit_pb2)
         except SecurityError:
             raise
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: gRPC handler fallback
             logger.error(f"UpdateAgentTools failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if contextunit_pb2:
-                return error_unit.to_protobuf(contextunit_pb2)
-            return error_unit.to_protobuf()
+            return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
     async def BrowseMemory(self, request, context):
@@ -642,7 +595,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 memories = await self.brain_client.get_episodic_events(
                     user_id=user_id,
                     tenant_id=tenant_id,
-                    hours=hours,
                     limit=limit,
                 )
             elif memory_type == "entity":
@@ -650,7 +602,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 memories = await self.brain_client.get_episodic_events(
                     user_id=user_id,
                     tenant_id=tenant_id,
-                    hours=hours,
                     limit=limit,
                 )
 
@@ -666,19 +617,15 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     },
                 },
             )
-            if contextunit_pb2:
-                return response_unit.to_protobuf(contextunit_pb2)
-            return response_unit.to_protobuf()
+            return response_unit.to_protobuf(contextunit_pb2)
         except SecurityError:
             raise
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: gRPC handler fallback
             logger.error(f"BrowseMemory failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if contextunit_pb2:
-                return error_unit.to_protobuf(contextunit_pb2)
-            return error_unit.to_protobuf()
+            return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
     async def GetTraceLangfuse(self, request, context):
@@ -719,16 +666,12 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "langfuse_host": langfuse_host,
                 },
             )
-            if contextunit_pb2:
-                return response_unit.to_protobuf(contextunit_pb2)
-            return response_unit.to_protobuf()
+            return response_unit.to_protobuf(contextunit_pb2)
         except SecurityError:
             raise
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: gRPC handler fallback
             logger.error(f"GetTraceLangfuse failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if contextunit_pb2:
-                return error_unit.to_protobuf(contextunit_pb2)
-            return error_unit.to_protobuf()
+            return error_unit.to_protobuf(contextunit_pb2)
