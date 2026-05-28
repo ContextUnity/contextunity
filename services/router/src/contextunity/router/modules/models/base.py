@@ -129,7 +129,7 @@ class BaseModel(ABC):
 # ---------------------------------------------------------------------------
 
 
-class BaseLLM(BaseModel):
+class BaseLLM(BaseModel, ABC):
     """Multimodal LLM interface.
 
     Brain events (``llm_start`` / ``llm_end``) are emitted automatically
@@ -318,7 +318,7 @@ class BaseLLM(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class BaseEmbeddings(BaseModel):
+class BaseEmbeddings(BaseModel, ABC):
     """Vectorization model interface."""
 
     model_type: ClassVar[ModelType] = ModelType.EMBEDDINGS

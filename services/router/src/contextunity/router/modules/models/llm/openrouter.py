@@ -47,9 +47,9 @@ class OpenRouterLLM(BaseModel):
                 "OpenRouterLLM requires `openai` package. Install with `pip install openai`."
             ) from e
 
+        resolved_name = (model_name or "").strip() or "openai/gpt-5.1"
+        super().__init__(provider="openrouter", model_name=resolved_name)
         self._cfg = config
-        self._model_name = (model_name or "").strip() or "openai/gpt-5.1"
-        self._model_key = f"openrouter/{self._model_name}"
         self._base_url = (
             config.openrouter.base_url or ""
         ).strip() or "https://openrouter.ai/api/v1"

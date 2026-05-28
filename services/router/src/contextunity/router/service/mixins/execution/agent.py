@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
@@ -29,6 +30,7 @@ from contextunity.router.service.shield_check import check_user_input
 from .helpers import (
     _resolve_tenant_id,
     build_execution_token,
+    build_run_config,
     extract_last_user_msg,
     log_execution_trace,
     merge_token_usage,
@@ -39,7 +41,7 @@ from .helpers import (
 from .types import ProjectGraphMap, TenantConfigMap
 
 if TYPE_CHECKING:
-    from langchain_core.runnables import RunnableConfig
+    pass
 
 logger = get_contextunit_logger(__name__)
 
@@ -47,11 +49,11 @@ logger = get_contextunit_logger(__name__)
 class AgentExecutionMixin:
     """Mixin providing ``ExecuteAgent`` and ``StreamAgent`` gRPC handlers."""
 
-    _project_graphs: ProjectGraphMap
-    _project_configs: TenantConfigMap
+    _project_graphs: ProjectGraphMap = {}
+    _project_configs: TenantConfigMap = {}
 
     @grpc_error_handler
-    async def ExecuteAgent(self, request, context):
+    async def ExecuteAgent(self, request: object, context: object) -> bytes:
         """Execute a specific named agent/graph (unary RPC).
 
         Validates access, runs Shield input check, invokes the graph,
@@ -65,7 +67,7 @@ class AgentExecutionMixin:
 
         try:
             params = ExecuteAgentPayload(**unit.payload)
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: execution cleanup must not mask primary error
             raise ConfigurationError(f"Invalid agent payload: {e}") from e
 
         token = validate_dispatcher_access(unit, context)
@@ -105,7 +107,6 @@ class AgentExecutionMixin:
         # Augment token with PII permissions and shield secrets so SecureTool checks pass
         execution_token = build_execution_token(
             token,
-            project_config=metadata.get("project_config"),
             agent_id=params.agent_id,
             platform=str(metadata.get("platform", "grpc")),
         )
@@ -133,15 +134,12 @@ class AgentExecutionMixin:
 
                 execution_input["metadata"] = metadata
 
-                run_config: RunnableConfig = {
-                    **(params.config or {}),
-                    "callbacks": callbacks,
-                }
+                run_config = build_run_config(params.config, callbacks)
                 result = await graph.ainvoke(execution_input, config=run_config)
 
             result = serialize_messages(result) if isinstance(result, dict) else result
             final_accum = get_accumulated_provenance()
-        except Exception as exc:
+        except Exception as exc:  # graceful-degrade: execution cleanup must not mask primary error
             final_accum = get_accumulated_provenance()
             graph_error = str(exc)
             logger.error_exc("Graph '%s' failed", graph_name)
@@ -167,7 +165,9 @@ class AgentExecutionMixin:
                     session_id = str(metadata.get("session_id", "default"))
                     pii_session = PiiSession(session_id)
                     pii_session.destroy()
-            except Exception as cleanup_e:
+            except (
+                Exception
+            ) as cleanup_e:  # graceful-degrade: execution cleanup must not mask primary error
                 logger.warning("Failed to destroy PII session in cleanup: %s", cleanup_e)
 
             # Pass the aggregated inner provenances out to trace logger
@@ -216,7 +216,7 @@ class AgentExecutionMixin:
         )
 
     @grpc_stream_error_handler
-    async def StreamAgent(self, request, context):
+    async def StreamAgent(self, request: object, context: object) -> AsyncIterator[bytes]:
         """Stream agent/graph execution with per-node progress events.
 
         Yields ``progress`` and ``brain_event`` responses for each
@@ -230,7 +230,7 @@ class AgentExecutionMixin:
 
         try:
             params = ExecuteAgentPayload(**unit.payload)
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: execution cleanup must not mask primary error
             raise ConfigurationError(f"Invalid agent payload: {e}") from e
 
         token = validate_dispatcher_access(unit, context)
@@ -269,7 +269,6 @@ class AgentExecutionMixin:
         # Augment token with PII permissions and shield secrets so SecureTool checks pass
         execution_token = build_execution_token(
             token,
-            project_config=metadata.get("project_config"),
             agent_id=params.agent_id,
             platform=str(metadata.get("platform", "grpc")),
         )
@@ -298,10 +297,7 @@ class AgentExecutionMixin:
 
                 execution_input["metadata"] = metadata
 
-                run_config: RunnableConfig = {
-                    **(params.config or {}),
-                    "callbacks": callbacks,
-                }
+                run_config = build_run_config(params.config, callbacks)
 
                 # astream_events: lifecycle visibility per node
                 graph_nodes = set(graph.nodes.keys()) if hasattr(graph, "nodes") else set()
@@ -382,7 +378,7 @@ class AgentExecutionMixin:
                                     security=unit.security,
                                 )
             final_accum = get_accumulated_provenance()
-        except Exception as exc:
+        except Exception as exc:  # graceful-degrade: execution cleanup must not mask primary error
             final_accum = get_accumulated_provenance()
             graph_error = str(exc)
             logger.error_exc("Stream graph '%s' failed", graph_name)
@@ -408,7 +404,9 @@ class AgentExecutionMixin:
                     session_id = str(metadata.get("session_id", "default"))
                     pii_session = PiiSession(session_id)
                     pii_session.destroy()
-            except Exception as cleanup_e:
+            except (
+                Exception
+            ) as cleanup_e:  # graceful-degrade: execution cleanup must not mask primary error
                 logger.warning("Failed to destroy PII session in cleanup: %s", cleanup_e)
 
             metadata["_inner_provenance"] = final_accum

@@ -88,7 +88,7 @@ async def generate_with_node_privacy(
                 {"entities_masked": pii_session.entities_masked_total()},
                 node_name=node_name,
             )
-        except Exception as exc:
+        except Exception as exc:  # wraps-to-domain: re-raises as typed exception
             pii_session.destroy()
             raise RouterLLMError(
                 message=f"Node '{node_name or 'llm'}' prompt anonymization failed",
@@ -116,7 +116,7 @@ async def generate_with_node_privacy(
                     {"text_restored": response.text != ""},
                     node_name=node_name,
                 )
-            except Exception as exc:
+            except Exception as exc:  # wraps-to-domain: re-raises as typed exception
                 raise RouterLLMError(
                     message=f"Node '{node_name or 'llm'}' response deanonymization failed",
                     node_name=node_name or "llm",

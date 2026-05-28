@@ -96,7 +96,7 @@ async def no_results_response(
             out = _strip_leading_translation_json(full_content)
             span_ctx["output"] = {"response_len": len(out)}
             return AIMessage(content=out)
-        except Exception:
+        except Exception:  # graceful-degrade: tool failure returns empty result
             logger.exception("No-results LLM generation failed")
             span_ctx["output"] = {"error": "generation_failed"}
             return AIMessage(content=NO_RESULTS_RESPONSE)

@@ -13,6 +13,8 @@ Security by Construction Invariants:
        permissions to enforce the principle of least privilege.
 """
 
+from typing import Any
+
 from contextunity.core import get_contextunit_logger
 from langgraph.graph import END, START, StateGraph
 
@@ -49,7 +51,7 @@ def build_local_graph(
     *,
     max_nodes: int = MAX_NODES_DEFAULT,
     router_defaults: NodeConfig | None = None,
-) -> StateGraph:
+) -> StateGraph[Any]:
     """Build an uncompiled LangGraph StateGraph from manifest node and edge specifications.
 
     Resolves the provided graph topology, injects auxiliary system/memory nodes, performs
@@ -165,7 +167,7 @@ def build_from_template(
     *,
     max_nodes: int = MAX_NODES_DEFAULT,
     router_defaults: NodeConfig | None = None,
-) -> StateGraph:
+) -> StateGraph[Any]:
     """Build an uncompiled StateGraph from a named declarative template with overrides.
 
     This function coordinates the complete template expansion pipeline:

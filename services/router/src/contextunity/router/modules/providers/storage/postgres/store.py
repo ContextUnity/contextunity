@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Iterable, List
 
+import psycopg
 from contextunity.core.exceptions import SecurityError
 from psycopg import sql
 from psycopg.rows import dict_row
@@ -28,14 +29,16 @@ class PostgresKnowledgeStore(KnowledgeStoreInterface):
         pool_max_size: int = 10,
     ) -> None:
         """Create a deferred ``AsyncConnectionPool`` with the given *dsn* and size bounds."""
-        self._pool = AsyncConnectionPool(
-            dsn,
-            min_size=pool_min_size,
-            max_size=pool_max_size,
-            open=False,
+        self._pool: AsyncConnectionPool[psycopg.AsyncConnection[tuple[object, ...]]] = (
+            AsyncConnectionPool(
+                dsn,
+                min_size=pool_min_size,
+                max_size=pool_max_size,
+                open=False,
+            )
         )
 
-    async def _get_pool(self) -> AsyncConnectionPool:
+    async def _get_pool(self) -> AsyncConnectionPool[psycopg.AsyncConnection[tuple[object, ...]]]:
         """Return the connection pool, lazily opening it on first call."""
         if getattr(self._pool, "closed", True):
             await self._pool.open()
@@ -293,7 +296,7 @@ class PostgresKnowledgeStore(KnowledgeStoreInterface):
         )
 
     async def _fetch_scores(
-        self, *, conn, sql: sql.Composed, params: list, score_key: str
+        self, *, conn, sql: sql.Composed, params: list[object], score_key: str
     ) -> dict[str, float]:
         """Execute a scoring query and collect ``{id: score}`` from the result rows."""
         rows = await conn.execute(sql, params)
@@ -383,13 +386,13 @@ class PostgresKnowledgeStore(KnowledgeStoreInterface):
         user_id: str | None,
         scope: TaxonomyPath | None,
         source_types: List[str] | None,
-    ) -> tuple[list[sql.Composable], list]:
+    ) -> tuple[list[sql.Composable], list[object]]:
         """Build WHERE clauses for tenant, user, taxonomy scope, and source type.
 
         Returns a ``(clauses, params)`` pair ready for ``sql.SQL.join``.
         """
         where: list[sql.Composable] = [sql.SQL("tenant_id = %s")]
-        params: list = [tenant_id]
+        params: list[object] = [tenant_id]
         if user_id:
             where.append(sql.SQL("(user_id = %s OR user_id IS NULL)"))
             params.append(user_id)

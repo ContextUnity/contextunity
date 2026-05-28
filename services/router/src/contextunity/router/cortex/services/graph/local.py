@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 import joblib
+import networkx as nx
 from contextunity.core import get_contextunit_logger
 
 from contextunity.router.cortex.types import (
@@ -20,7 +21,6 @@ from contextunity.router.cortex.types import (
 try:
     from contextunity.brain.ingestion.rag.graph.serialization import load_graph_secure
 except ImportError:
-    import networkx as nx
 
     def load_graph_secure(file_path: Path, hash_file_path: Path | None = None) -> nx.Graph[str]:
         """Fallback implementation if contextunity.brain is not available."""
@@ -64,8 +64,6 @@ class GraphService:
             taxonomy_path: Path to taxonomy.json
             ontology_path: Path to ontology.json
         """
-        import networkx as nx
-
         self.graph: nx.Graph[str] = nx.Graph()
         self.taxonomy: TaxonomyData = {}
         self._keyword_to_category: KeywordIndex = {}
@@ -111,7 +109,7 @@ class GraphService:
                 logger.warning("Failed to load graph: %s. Graph service disabled.", e)
                 self._graph_enabled = False
                 self._node_index = {}
-                self.graph = None
+                self.graph = nx.Graph()
         else:
             logger.warning("Graph file not found: %s. Graph service disabled.", graph_path)
             self._graph_enabled = False
@@ -127,7 +125,9 @@ class GraphService:
             try:
                 with open(taxonomy_path, encoding="utf-8") as f:
                     raw_taxonomy = json.load(f)
-                    self.taxonomy = raw_taxonomy if isinstance(raw_taxonomy, dict) else {}
+                    self.taxonomy = (
+                        TaxonomyData(**raw_taxonomy) if isinstance(raw_taxonomy, dict) else {}
+                    )
                 cats = self.taxonomy.get("categories", {})
                 for cat_name, cat_data in cats.items():
                     keywords = cat_data.get("keywords", [])
@@ -162,7 +162,9 @@ class GraphService:
             try:
                 with open(ontology_path, encoding="utf-8") as f:
                     raw_ontology = json.load(f)
-                    self.ontology = raw_ontology if isinstance(raw_ontology, dict) else {}
+                    self.ontology = (
+                        OntologyData(**raw_ontology) if isinstance(raw_ontology, dict) else {}
+                    )
                 rel = self.ontology.get("relations", {})
                 labels = rel.get("runtime_fact_labels", [])
                 self._fact_labels = {x.strip() for x in labels if isinstance(x, str) and x.strip()}

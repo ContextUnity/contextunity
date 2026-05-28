@@ -39,6 +39,7 @@ def sanitize_for_struct(obj: object) -> object:
             Returns:
                 Dict of field name to value.
             """
+            ...
 
     @runtime_checkable
     class Dictable(Protocol):
@@ -50,6 +51,7 @@ def sanitize_for_struct(obj: object) -> object:
             Returns:
                 Dict of field name to value.
             """
+            ...
 
     if isinstance(obj, ModelDumpable):
         return sanitize_for_struct(obj.model_dump())

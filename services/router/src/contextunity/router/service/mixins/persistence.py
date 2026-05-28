@@ -40,10 +40,10 @@ def _validate_graph_key_field_consistency(
 class PersistenceMixin:
     """Mixin providing Redis-backed registration persistence and recovery."""
 
-    _project_graphs: ProjectGraphMap
-    _project_configs: TenantConfigMap
-    _project_tools: ProjectToolMap
-    _project_router_callbacks: RouterCallbackMap
+    _project_graphs: ProjectGraphMap = {}
+    _project_configs: TenantConfigMap = {}
+    _project_tools: ProjectToolMap = {}
+    _project_router_callbacks: RouterCallbackMap = {}
 
     if TYPE_CHECKING:
 
@@ -76,11 +76,11 @@ class PersistenceMixin:
                 socket_connect_timeout=3,
                 socket_timeout=3,
             )
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: Redis optional, continue without
             logger.warning("Redis not available for persistence: %s", e)
             return None
 
-    async def _persist_registration(self, project_id: str, payload: dict):
+    async def _persist_registration(self, project_id: str, payload: dict[str, object]) -> None:
         """Save registration payload to Redis for restart recovery."""
         r = await self._get_redis()
         if not r:
@@ -89,7 +89,7 @@ class PersistenceMixin:
             key = f"{_REDIS_PREFIX}:{project_id}"
             await r.set(key, json.dumps(payload, default=str))
             logger.debug("Persisted registration for '%s' to Redis", project_id)
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: Redis optional, continue without
             logger.warning("Failed to persist registration to Redis: %s", e)
         finally:
             await r.aclose()
@@ -107,7 +107,7 @@ class PersistenceMixin:
             logger.debug(
                 "Removed persisted registration for '%s' (deleted=%s)", project_id, deleted
             )
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: Redis optional, continue without
             logger.warning("Failed to remove registration from Redis: %s", e)
         finally:
             await r.aclose()
@@ -134,7 +134,7 @@ class PersistenceMixin:
         try:
             stored_hash = await r.get(f"{_REDIS_PREFIX}:{project_id}:hash")
             return stored_hash == current_hash
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: Redis optional, continue without
             logger.warning("Failed to check manifest hash in Redis: %s", e)
             return False
         finally:
@@ -150,7 +150,7 @@ class PersistenceMixin:
             return
         try:
             await r.set(f"{_REDIS_PREFIX}:{project_id}:hash", new_hash)
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: Redis optional, continue without
             logger.warning("Failed to save manifest hash to Redis: %s", e)
         finally:
             await r.aclose()
@@ -260,7 +260,7 @@ class PersistenceMixin:
                         len(self._project_tools[project_id]),
                         graph_name or "none",
                     )
-                except Exception as e:
+                except Exception as e:  # graceful-degrade: Redis optional, continue without
                     restore_error = self._to_restore_error(project_id, e)
                     logger.warning(
                         "Skipped restoring project '%s' and deleted stale Redis record (%s): %s",
@@ -270,7 +270,7 @@ class PersistenceMixin:
                     )
                     # Auto-delete invalid/outdated registrations
                     await self._remove_persisted_registration(project_id)
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: Redis optional, continue without
             logger.error("Failed to scan Redis for registrations: %s", e)
         finally:
             await r.aclose()

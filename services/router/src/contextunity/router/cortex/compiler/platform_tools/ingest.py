@@ -199,7 +199,7 @@ async def _router_file_download_executor(
 
     except PlatformServiceError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # wraps-to-domain: re-raises as typed exception
         raise PlatformServiceError(
             message="router_file_download execution failed",
             tool_binding="router_file_download",

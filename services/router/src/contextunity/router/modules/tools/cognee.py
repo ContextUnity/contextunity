@@ -4,6 +4,7 @@ This tool provides LLM-free graph building capabilities using cognee library.
 
 from __future__ import annotations
 
+import importlib
 from typing import Any
 
 from contextunity.core import get_contextunit_logger
@@ -24,7 +25,7 @@ class CogneeGraphBuilder:
 
         try:
             # Try to import cognee
-            import cognee  # type: ignore
+            cognee = importlib.import_module("cognee")
 
             self._cognee = cognee
             self._cognee_available = True

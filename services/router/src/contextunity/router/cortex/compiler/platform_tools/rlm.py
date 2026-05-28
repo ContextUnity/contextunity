@@ -167,7 +167,7 @@ async def _router_rlm_process_executor(
         }
     except PlatformServiceError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # wraps-to-domain: re-raises as typed exception
         raise PlatformServiceError(
             message="router_rlm_process execution failed",
             tool_binding="router_rlm_process",

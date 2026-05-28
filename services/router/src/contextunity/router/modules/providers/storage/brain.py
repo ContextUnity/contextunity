@@ -110,6 +110,15 @@ class BrainProvider(BaseProvider, IRead):
             logger.error("Brain gRPC upsert failed: %s", e)
             raise
 
+    async def sink(self, unit: ContextUnit) -> None:
+        """Sink delegates to brain upsert via protobuf stub."""
+        try:
+            req = unit.to_protobuf(contextunit_pb2)
+            await self._stub.Upsert(req)
+        except grpc.RpcError as e:
+            logger.error("Brain gRPC sink failed: %s", e)
+            raise
+
     async def close(self):
         """Clean up resources."""
         if hasattr(self, "_channel") and self._channel:

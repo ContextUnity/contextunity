@@ -169,6 +169,7 @@ class SupportsStream(Protocol):
         Returns:
             Async iterator of stream events.
         """
+        ...
 
 
 async def _run_generation(model_instance: SupportsStream, request: ModelRequest) -> str:
@@ -256,6 +257,7 @@ class IntentStrategy(Protocol):
         Returns:
             State update containing generated messages and metadata.
         """
+        ...
 
 
 class RAGStrategy(IntentStrategy):
@@ -470,7 +472,7 @@ async def generate_response(state: GraphState) -> StateUpdate:
 
     try:
         return await strategy.generate(state)
-    except Exception:
+    except Exception:  # graceful-degrade: tool failure returns empty result
         logger.exception("Generation failed for intent: %s", intent)
         return {
             "messages": [

@@ -28,7 +28,10 @@ Caching Lifecycle:
 from __future__ import annotations
 
 import importlib
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Protocol, TypeAlias, runtime_checkable
+
+if TYPE_CHECKING:
+    from contextunity.router.cortex.dispatcher_agent.types import DispatcherState
 
 from langgraph.graph import StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -36,11 +39,33 @@ from langgraph.graph.state import CompiledStateGraph
 from contextunity.router.core import get_core_config
 from contextunity.router.core.exceptions import RouterGraphBuilderError
 from contextunity.router.core.registry import graph_registry
+from contextunity.router.cortex.types import GraphState
 
-_compiled_graph: CompiledStateGraph | None = None
+# Type aliases — the builder factory can produce either state variant.
+_DefaultGraph: TypeAlias = StateGraph[GraphState, None, GraphState, GraphState]
+_DispatcherGraph: TypeAlias = "StateGraph[DispatcherState, None, DispatcherState, DispatcherState]"
+_AnyGraph: TypeAlias = _DefaultGraph | _DispatcherGraph
+
+_DefaultCompiled: TypeAlias = CompiledStateGraph[GraphState, None, GraphState, GraphState]
+_DispatcherCompiled: TypeAlias = (
+    "CompiledStateGraph[DispatcherState, None, DispatcherState, DispatcherState]"
+)
+_AnyCompiled: TypeAlias = _DefaultCompiled | _DispatcherCompiled
 
 
-def build_graph(graph_name: str | None = None) -> StateGraph:
+@runtime_checkable
+class _GraphBuilderProtocol(Protocol):
+    """Structural protocol for dynamic override objects that expose ``build_graph()``."""
+
+    def build_graph(self) -> _DefaultGraph: ...
+
+
+_compiled_graph: _AnyCompiled | None = None
+
+
+def build_graph(
+    graph_name: str | None = None,
+) -> _AnyGraph:
     """Resolve, load, and build an uncompiled StateGraph configuration.
 
     This function performs structural lookup of the requested topology name. It merges
@@ -74,8 +99,8 @@ def build_graph(graph_name: str | None = None) -> StateGraph:
         else:
             mod_name, attr = raw.rsplit(".", 1)
         mod = importlib.import_module(mod_name)
-        obj: Any = getattr(mod, attr)
-        if hasattr(obj, "build_graph"):
+        obj: object = getattr(mod, attr)
+        if isinstance(obj, _GraphBuilderProtocol):
             graph = obj.build_graph()
             if isinstance(graph, StateGraph):
                 return graph
@@ -104,7 +129,12 @@ def build_graph(graph_name: str | None = None) -> StateGraph:
     # Built-in graphs
     from .dispatcher_agent import build_dispatcher_graph
 
-    builtin_graphs: dict[str, Callable[[], StateGraph]] = {
+    # Dispatcher uses DispatcherState (extends GraphState) — handle separately
+    # because StateGraph type params are invariant.
+    if key == "dispatcher":
+        return build_dispatcher_graph()
+
+    builtin_graphs = {
         "rag_retrieval": lambda: build_from_template("retrieval_augmented"),
         "sql_analytics": lambda: build_from_template("retrieval_augmented"),
         # Domain templates (compose universal router_* platform tools)
@@ -112,17 +142,20 @@ def build_graph(graph_name: str | None = None) -> StateGraph:
         "enricher": lambda: build_from_template("enricher"),
         "news_pipeline": lambda: build_from_template("news_pipeline"),
         "rlm_bulk_matcher": lambda: build_from_template("rlm_bulk_matcher"),
-        "dispatcher": build_dispatcher_graph,
     }
 
     if key not in builtin_graphs:
-        known = sorted(set(graph_registry.list_keys()) | set(builtin_graphs.keys()))
+        known = sorted(
+            set(graph_registry.list_keys()) | set(builtin_graphs.keys()) | {"dispatcher"}
+        )
         raise RouterGraphBuilderError(f"Unknown graph='{key}'. Known: {known}")
 
     return builtin_graphs[key]()
 
 
-def compile_graph(graph_name: str | None = None) -> CompiledStateGraph:
+def compile_graph(
+    graph_name: str | None = None,
+) -> _AnyCompiled:
     """Compile the resolved StateGraph and cache the compiled result.
 
     Compiles the target topology into a runtime-ready `CompiledStateGraph` capable of

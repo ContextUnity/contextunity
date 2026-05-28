@@ -20,15 +20,7 @@ class ConnectorTool:
 
     async def run(self) -> list[ContextUnit]:
         """Run the core execution loop."""
-        out: list[ContextUnit] = []
-        stream = self.connector.connect()
-        # If connect() is an async generator, iterate directly.
-        # If it's a coroutine returning AsyncIterator, await first.
-        if not hasattr(stream, "__aiter__"):
-            stream = await stream
-        async for env in stream:
-            out.append(env)
-        return out
+        return [env async for env in self.connector.connect()]
 
 
 __all__ = ["ConnectorTool"]

@@ -106,9 +106,9 @@ class AnthropicLLM(BaseModel):
         Raises:
             ModuleNotFoundError: If the ``langchain-anthropic`` extra is missing.
         """
+        resolved_name = (model_name or "").strip() or "claude-sonnet-4.5"
+        super().__init__(provider="anthropic", model_name=resolved_name)
         self._cfg = config
-        self._model_name = (model_name or "").strip() or "claude-sonnet-4.5"
-        self._model_key = f"anthropic/{self._model_name}"
         api_key = kwargs.pop("api_key", config.anthropic.api_key or None)
         # Claude supports text and images natively
         self._capabilities = ModelCapabilities(
@@ -120,7 +120,10 @@ class AnthropicLLM(BaseModel):
             set_env_default("ANTHROPIC_API_KEY", api_key)
 
         try:
-            from langchain_anthropic import ChatAnthropic  # type: ignore[import-not-found]
+            import importlib
+
+            _mod = importlib.import_module("langchain_anthropic")
+            ChatAnthropic = _mod.ChatAnthropic
         except ModuleNotFoundError as e:  # pragma: no cover
             raise ModuleNotFoundError(
                 "Anthropic provider requires `contextunity.router[models-anthropic]`."

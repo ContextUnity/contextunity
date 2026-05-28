@@ -14,9 +14,9 @@ from contextunity.router.service.mixins.execution.types import (
 logger = get_contextunit_logger(__name__)
 
 
-def _sanitize_node(node: dict) -> dict:
+def _sanitize_node(node: dict[str, object]) -> dict[str, object]:
     """Strip secrets from a node dict, keep observable fields."""
-    result: dict = {
+    result: dict[str, object] = {
         "name": node.get("name", "?"),
         "type": node.get("type", "?"),
     }
@@ -31,9 +31,9 @@ def _sanitize_node(node: dict) -> dict:
     return result
 
 
-def _sanitize_edge(edge: dict) -> dict:
+def _sanitize_edge(edge: dict[str, object]) -> dict[str, object]:
     """Keep edge structure, drop internals."""
-    result: dict = {"from": edge.get("from", "?")}
+    result: dict[str, object] = {"from": edge.get("from", "?")}
     if edge.get("to"):
         result["to"] = edge["to"]
     if edge.get("condition_key"):
@@ -42,9 +42,9 @@ def _sanitize_edge(edge: dict) -> dict:
     return result
 
 
-def _sanitize_graph(graph_key: str, gdata: dict) -> dict:
+def _sanitize_graph(graph_key: str, gdata: dict[str, object]) -> dict[str, object]:
     """Sanitize a single graph entry."""
-    result: dict = {"name": graph_key}
+    result: dict[str, object] = {"name": graph_key}
 
     if gdata.get("template"):
         result["source"] = gdata["template"]
@@ -53,43 +53,43 @@ def _sanitize_graph(graph_key: str, gdata: dict) -> dict:
     else:
         result["source"] = "inline"
 
-    nodes = gdata.get("nodes") or []
-    if nodes:
+    nodes = gdata.get("nodes")
+    if isinstance(nodes, list):
         result["nodes"] = [_sanitize_node(n) for n in nodes if isinstance(n, dict)]
 
-    edges = gdata.get("edges") or []
-    if edges:
+    edges = gdata.get("edges")
+    if isinstance(edges, list):
         result["edges"] = [_sanitize_edge(e) for e in edges if isinstance(e, dict)]
 
     return result
 
 
-def _sanitize_policy(policy: dict) -> dict:
+def _sanitize_policy(policy: dict[str, object]) -> dict[str, object]:
     """Strip secret refs from policy."""
-    result: dict = {}
-    models = policy.get("models", {})
-    if models:
-        llm = models.get("llm", {})
-        if llm:
-            result["default_llm"] = llm.get("default")
-            fallbacks = llm.get("fallback", [])
-            if fallbacks:
+    result: dict[str, object] = {}
+    models_raw = policy.get("models")
+    if isinstance(models_raw, dict):
+        llm_raw = models_raw.get("llm")
+        if isinstance(llm_raw, dict):
+            result["default_llm"] = llm_raw.get("default")
+            fallbacks = llm_raw.get("fallback")
+            if isinstance(fallbacks, list):
                 result["fallback_llms"] = fallbacks
-        embeddings = models.get("embeddings", {})
-        if embeddings:
-            result["default_embeddings"] = embeddings.get("default")
-    langfuse = policy.get("langfuse", {})
-    if langfuse:
-        result["langfuse_tracing"] = langfuse.get("tracing_enabled", False)
+        embeddings_raw = models_raw.get("embeddings")
+        if isinstance(embeddings_raw, dict):
+            result["default_embeddings"] = embeddings_raw.get("default")
+    langfuse_raw = policy.get("langfuse")
+    if isinstance(langfuse_raw, dict):
+        result["langfuse_tracing"] = langfuse_raw.get("tracing_enabled", False)
     return result
 
 
 class IntrospectionMixin:
     """Mixin providing IntrospectRegistrations RPC."""
 
-    _project_graphs: ProjectGraphMap
-    _project_configs: TenantConfigMap
-    _project_tools: ProjectToolMap
+    _project_graphs: ProjectGraphMap = {}
+    _project_configs: TenantConfigMap = {}
+    _project_tools: ProjectToolMap = {}
 
     async def IntrospectRegistrations(self, request, context):
         """Return sanitized manifest data for registered projects.

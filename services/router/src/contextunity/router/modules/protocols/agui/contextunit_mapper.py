@@ -6,7 +6,7 @@ This is intentionally minimal and additive (does not change existing SSE shapes)
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 from contextunity.core import ContextUnit
 
@@ -21,22 +21,17 @@ def contextunit_to_agui_event(unit: ContextUnit) -> AguiEventDict:
     payload = unit.payload or {}
     token_id = payload.get("token_id") if isinstance(payload, dict) else None
 
-    return cast(
-        AguiEventDict,
-        {
-            "type": "ContextUnit",
-            "tokenId": token_id,
-            "provenance": list(unit.provenance or []),
-            "citations": cast(
-                "list[dict[str, Any]]",
-                format_citations_to_ui(
-                    payload.get("citations", []) if isinstance(payload, dict) else []
-                ),
-            ),
-            "metadata": payload.get("metadata", {}) if isinstance(payload, dict) else {},
-            "data": payload.get("data") or payload.get("content"),
-        },
-    )
+    d: dict[str, Any] = {
+        "type": "ContextUnit",
+        "tokenId": token_id,
+        "provenance": list(unit.provenance or []),
+        "citations": format_citations_to_ui(
+            payload.get("citations", []) if isinstance(payload, dict) else []
+        ),
+        "metadata": payload.get("metadata", {}) if isinstance(payload, dict) else {},
+        "data": payload.get("data") or payload.get("content"),
+    }
+    return AguiEventDict(**d)
 
 
 __all__ = ["contextunit_to_agui_event"]

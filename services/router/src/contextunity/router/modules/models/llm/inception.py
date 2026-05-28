@@ -6,7 +6,7 @@ Docs: https://docs.inceptionlabs.ai/get-started/models
 
 from __future__ import annotations
 
-from typing import AsyncIterator
+from typing import Any, AsyncIterator
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
@@ -55,9 +55,9 @@ class InceptionLLM(BaseModel):
                 "InceptionLLM requires `openai` package. Install with `pip install openai`."
             ) from e
 
+        resolved_name = (model_name or "").strip() or "mercury-2"
+        super().__init__(provider="inception", model_name=resolved_name)
         self._cfg = config
-        self._model_name = (model_name or "").strip() or "mercury-2"
-        self._model_key = f"inception/{self._model_name}"
 
         # Support kwargs overrides (e.g. from ContextUnit metadata/payload)
         kw_api_key = kwargs.pop("api_key", None)
@@ -102,7 +102,7 @@ class InceptionLLM(BaseModel):
 
         # Pass reasoning_effort from config only if valid for OpenAI-compatible API.
         reasoning_effort = parse_reasoning_effort(self._cfg.inception.reasoning_effort)
-        _kwargs: dict[str, object] = {}
+        _kwargs: dict[str, Any] = {}
         if pc.response_format == "json_object":
             _kwargs["response_format"] = {"type": "json_object"}
         if reasoning_effort is not None:

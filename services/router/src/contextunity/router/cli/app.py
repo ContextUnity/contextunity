@@ -58,11 +58,14 @@ def cli(
 
     # Keep CLI output readable
     if not verbose:
+        deprecation_cls: type[Warning] = Warning
         try:
             from langchain_core._api.deprecation import LangChainDeprecationWarning
+
+            deprecation_cls = LangChainDeprecationWarning
         except Exception:
-            LangChainDeprecationWarning = Warning  # type: ignore
-        warnings.filterwarnings("ignore", category=LangChainDeprecationWarning)
+            pass
+        warnings.filterwarnings("ignore", category=deprecation_cls)
 
     # Suppress verbose HTTP logging
     for logger_name in [

@@ -11,13 +11,19 @@ Result parsing is delegated to ``modules/retrieval/rag/vertex_parser.py``.
 from __future__ import annotations
 
 import time
+from typing import AsyncIterable, Protocol
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ProviderError
 
 logger = get_contextunit_logger(__name__)
 
-_async_clients: dict[str, object] = {}
+
+class DiscoveryEngineSearchClient(Protocol):
+    async def search(self, request: object) -> AsyncIterable[object]: ...
+
+
+_async_clients: dict[str, DiscoveryEngineSearchClient] = {}
 
 
 def _endpoint_for_location(location: str) -> str:
@@ -34,16 +40,18 @@ def _endpoint_for_location(location: str) -> str:
     return f"{loc}-discoveryengine.googleapis.com"
 
 
-def _get_async_client(*, api_endpoint: str):
+def _get_async_client(*, api_endpoint: str) -> DiscoveryEngineSearchClient:
     """Get or create async Discovery Engine client."""
     global _async_clients
     ep = (api_endpoint or "").strip() or "discoveryengine.googleapis.com"
     if ep not in _async_clients:
-        from google.cloud import discoveryengine_v1 as discoveryengine  # type: ignore
+        import importlib
 
-        _async_clients[ep] = discoveryengine.SearchServiceAsyncClient(
-            client_options={"api_endpoint": ep}
-        )
+        discoveryengine = importlib.import_module("google.cloud.discoveryengine_v1")
+
+        client_class = getattr(discoveryengine, "SearchServiceAsyncClient")
+        client: DiscoveryEngineSearchClient = client_class(client_options={"api_endpoint": ep})
+        _async_clients[ep] = client
         logger.debug("Created async SearchServiceAsyncClient (endpoint=%s)", ep)
     return _async_clients[ep]
 
@@ -53,24 +61,30 @@ def _build_search_request(
     max_results: int,
     source_type_filter: str | None,
     serving_config: str,
-):
-    from google.cloud import discoveryengine_v1 as discoveryengine  # type: ignore
+) -> object:
+    import importlib
+
+    discoveryengine = importlib.import_module("google.cloud.discoveryengine_v1")
 
     filter_expr = f'source_type: ANY("{source_type_filter}")' if source_type_filter else ""
-    return discoveryengine.SearchRequest(
+
+    SearchRequest = discoveryengine.SearchRequest
+    ContentSearchSpec = SearchRequest.ContentSearchSpec
+
+    content_spec = ContentSearchSpec(
+        snippet_spec=ContentSearchSpec.SnippetSpec(return_snippet=True),
+        extractive_content_spec=ContentSearchSpec.ExtractiveContentSpec(
+            max_extractive_answer_count=1,
+            max_extractive_segment_count=1,
+        ),
+    )
+
+    return SearchRequest(
         serving_config=serving_config,
         query=query,
         page_size=max_results,
         filter=filter_expr,
-        content_search_spec=discoveryengine.SearchRequest.ContentSearchSpec(
-            snippet_spec=discoveryengine.SearchRequest.ContentSearchSpec.SnippetSpec(
-                return_snippet=True,
-            ),
-            extractive_content_spec=discoveryengine.SearchRequest.ContentSearchSpec.ExtractiveContentSpec(
-                max_extractive_answer_count=1,
-                max_extractive_segment_count=1,
-            ),
-        ),
+        content_search_spec=content_spec,
     )
 
 
@@ -82,7 +96,7 @@ async def search_vertex_ai_async(
     project_id: str,
     location: str = "global",
     data_store_id: str,
-) -> list:
+) -> list[object]:
     """Execute a Discovery Engine search and return parsed results.
 
     Args:

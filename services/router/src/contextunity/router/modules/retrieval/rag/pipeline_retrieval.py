@@ -24,7 +24,8 @@ logger = get_contextunit_logger(__name__)
 class RetrievalMixin:
     """Mixin providing retrieval methods for RetrievalPipeline."""
 
-    _base: BaseRetrievalPipeline
+    def __init__(self) -> None:
+        self._base = BaseRetrievalPipeline()
 
     def _get_active_providers(self, cfg: RagRetrievalSettings) -> list[str]:
         """Get active providers list, preferring cfg.provider if set."""

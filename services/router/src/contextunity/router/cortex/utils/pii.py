@@ -327,7 +327,9 @@ class PiiSession:
         revealed = self._anonymizer.deanonymize(content)
         model_copy = getattr(msg, "model_copy", None)
         if callable(model_copy):
-            return model_copy(update={"content": revealed})
+            new_msg = model_copy(update={"content": revealed})
+            if isinstance(new_msg, BaseMessage):
+                return new_msg
         # Fallback for non-Pydantic message implementations
         if isinstance(msg, HumanMessage):
             return HumanMessage(content=revealed)
@@ -350,7 +352,9 @@ class PiiSession:
         masked = self.hide_text(content)
         model_copy = getattr(msg, "model_copy", None)
         if callable(model_copy):
-            return model_copy(update={"content": masked})
+            new_msg = model_copy(update={"content": masked})
+            if isinstance(new_msg, BaseMessage):
+                return new_msg
         if isinstance(msg, HumanMessage):
             return HumanMessage(content=masked)
         if isinstance(msg, AIMessage):
@@ -376,5 +380,6 @@ class PiiSession:
         self._anonymizer.reset()
         # Wipe ephemeral AES-256 keys if the backend supports it
         store = self._anonymizer._store
-        if hasattr(store._enc, "destroy_all_keys"):
-            store._enc.destroy_all_keys()
+        destroy_fn = getattr(store._enc, "destroy_all_keys", None)
+        if callable(destroy_fn):
+            destroy_fn()

@@ -57,7 +57,7 @@ def _get_grpc_stub():
     return _grpc_stub
 
 
-def _grpc_call(rpc_name: str, payload: dict) -> dict:
+def _grpc_call(rpc_name: str, payload: dict[str, object]) -> dict[str, object]:
     """Make a gRPC call to ShieldService and return response payload."""
     from contextunity.core import ContextUnit, contextunit_pb2
 
@@ -87,6 +87,32 @@ def _grpc_call(rpc_name: str, payload: dict) -> dict:
 def _use_rpc() -> bool:
     """Whether to use gRPC mode (remote Shield service)."""
     return _get_grpc_stub() is not None
+
+
+def _get_bool(d: dict[str, object], key: str, default: bool = False) -> bool:
+    val = d.get(key)
+    return bool(val) if isinstance(val, bool) else default
+
+
+def _get_float(d: dict[str, object], key: str, default: float = 0.0) -> float:
+    val = d.get(key)
+    return float(val) if isinstance(val, (int, float, str)) else default
+
+
+def _get_str(d: dict[str, object], key: str, default: str = "") -> str:
+    val = d.get(key)
+    return str(val) if val is not None else default
+
+
+def _get_list_of_dicts(d: dict[str, object], key: str) -> list[dict[str, str]]:
+    raw = d.get(key)
+    if not isinstance(raw, list):
+        return []
+    res: list[dict[str, str]] = []
+    for item in raw:
+        if isinstance(item, dict):
+            res.append({str(k): str(v) for k, v in item.items()})
+    return res
 
 
 # ============================================================================
@@ -130,15 +156,15 @@ async def shield_scan(
                 "validators": validators or [],
             },
         )
-        return SecurityResult(
-            success=True,
-            allowed=resp.get("allowed", False),
-            blocked=resp.get("blocked", False),
-            threats=resp.get("threats", []),
-            risk_score=resp.get("risk_score", 0.0),
-            severity=resp.get("severity", ""),
-            latency_ms=resp.get("latency_ms", 0.0),
-        )
+        return {
+            "success": True,
+            "allowed": _get_bool(resp, "allowed"),
+            "blocked": _get_bool(resp, "blocked"),
+            "threats": _get_list_of_dicts(resp, "threats"),
+            "risk_score": _get_float(resp, "risk_score"),
+            "severity": _get_str(resp, "severity"),
+            "latency_ms": _get_float(resp, "latency_ms"),
+        }
 
     # Local mode — direct package call
     from contextunity.shield import Shield
@@ -159,11 +185,11 @@ async def shield_scan(
 
     result = shield.check(user_input=text, context=context)
 
-    return SecurityResult(
-        success=True,
-        allowed=result.allowed,
-        blocked=result.blocked,
-        threats=[
+    return {
+        "success": True,
+        "allowed": result.allowed,
+        "blocked": result.blocked,
+        "threats": [
             {
                 "validator": f.validator,
                 "reason": f.reason,
@@ -171,10 +197,10 @@ async def shield_scan(
             }
             for f in result.flags
         ],
-        risk_score=result.severity.value / 3.0,  # Normalize to 0-1 range
-        severity=result.severity.name,
-        latency_ms=result.latency_ms,
-    )
+        "risk_score": result.severity.value / 3.0,  # Normalize to 0-1 range
+        "severity": result.severity.name,
+        "latency_ms": result.latency_ms,
+    }
 
 
 # ============================================================================
@@ -226,13 +252,13 @@ async def check_policy(
                 "resource": resource,
             },
         )
-        return SecurityResult(
-            success=True,
-            allowed=resp.get("allowed", False),
-            reason=resp.get("reason", ""),
-            matched_policy=resp.get("matched_policy", ""),
-            evaluation_ms=resp.get("evaluation_ms", 0.0),
-        )
+        return {
+            "success": True,
+            "allowed": _get_bool(resp, "allowed"),
+            "reason": _get_str(resp, "reason"),
+            "matched_policy": _get_str(resp, "matched_policy"),
+            "evaluation_ms": _get_float(resp, "evaluation_ms"),
+        }
 
     # Local mode — construct ContextToken and evaluate
     from contextunity.core.tokens import ContextToken
@@ -267,13 +293,13 @@ async def check_policy(
         context={"operation": action, "resource": resource, "tenant_id": tenant_id},
     )
 
-    return SecurityResult(
-        success=True,
-        allowed=result.allowed,
-        reason=result.reason,
-        matched_policy=result.matched_policy or "",
-        evaluation_ms=result.evaluation_ms,
-    )
+    return {
+        "success": True,
+        "allowed": result.allowed,
+        "reason": result.reason,
+        "matched_policy": result.matched_policy or "",
+        "evaluation_ms": result.evaluation_ms,
+    }
 
 
 # ============================================================================
@@ -312,13 +338,13 @@ async def check_compliance(
                 "standards": standards or [],
             },
         )
-        return SecurityResult(
-            success=True,
-            compliant=resp.get("compliant", False),
-            score=resp.get("score", 0),
-            findings=resp.get("findings", []),
-            summary=resp.get("summary", ""),
-        )
+        return {
+            "success": True,
+            "compliant": _get_bool(resp, "compliant"),
+            "score": _get_float(resp, "score"),
+            "findings": _get_list_of_dicts(resp, "findings"),
+            "summary": _get_str(resp, "summary"),
+        }
 
     # Local mode
     from contextunity.shield import ComplianceChecker
@@ -326,11 +352,11 @@ async def check_compliance(
     checker = ComplianceChecker(standards=standards)
     report = checker.check()
 
-    return SecurityResult(
-        success=True,
-        compliant=report.passed,
-        score=report.overall_score,
-        findings=[
+    return {
+        "success": True,
+        "compliant": report.passed,
+        "score": report.overall_score,
+        "findings": [
             {
                 "check_id": f.check_id,
                 "standard": f.standard.value if hasattr(f.standard, "value") else str(f.standard),
@@ -339,8 +365,8 @@ async def check_compliance(
             }
             for f in report.findings
         ],
-        summary=report.summary(),
-    )
+        "summary": report.summary(),
+    }
 
 
 # ============================================================================

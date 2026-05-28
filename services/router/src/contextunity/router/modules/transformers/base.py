@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from abc import abstractmethod
+from abc import ABC, abstractmethod
 
 from contextunity.core import ContextUnit
 
 from contextunity.router.core.interfaces import BaseTransformer
 
 
-class Transformer(BaseTransformer):
+class Transformer(BaseTransformer, ABC):
     """Convenience base class for transformers."""
 
     name: str = "transformer"

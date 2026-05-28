@@ -11,6 +11,7 @@ Usage:
 
 from __future__ import annotations
 
+import importlib
 import time
 
 from contextunity.core import get_contextunit_logger
@@ -30,7 +31,7 @@ def _get_rank_client():
     """Singleton async RankServiceAsyncClient (reuses gRPC channel)."""
     global _rank_client
     if _rank_client is None:
-        from google.cloud import discoveryengine_v1 as discoveryengine  # type: ignore
+        discoveryengine = importlib.import_module("google.cloud.discoveryengine_v1")
 
         _rank_client = discoveryengine.RankServiceAsyncClient()
     return _rank_client
@@ -96,7 +97,7 @@ async def rerank_documents(
         input_data={"query": query, "source_type": source_type, "doc_count": len(docs_to_rank)},
     ) as span_ctx:
         try:
-            from google.cloud import discoveryengine_v1 as discoveryengine  # type: ignore
+            discoveryengine = importlib.import_module("google.cloud.discoveryengine_v1")
 
             cfg = get_core_config()
             project_id = cfg.vertex.project_id
@@ -114,7 +115,7 @@ async def rerank_documents(
             )
 
             # Build ranking records from documents
-            records: list[discoveryengine.RankingRecord] = []
+            records: list[object] = []
             doc_id_map: dict[str, RetrievedDoc] = {}
 
             for i, doc in enumerate(docs_to_rank):

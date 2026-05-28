@@ -134,8 +134,11 @@ def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> 
         # 1. Lookup tool in registry (raises PlatformServiceError if unknown)
         registration = registry.get(tool_name)
 
-        # Token is always injected by secure_node — guaranteed non-None.
-        token = state["__token__"]
+        token = state.get("__token__")
+        if token is None:
+            from contextunity.core.exceptions import PlatformServiceError
+
+            raise PlatformServiceError("Context token missing in state")
         registry.check_scopes(tool_name, token)
 
         # 3. Validate config against tool's Pydantic schema

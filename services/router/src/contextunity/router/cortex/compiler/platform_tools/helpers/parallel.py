@@ -88,8 +88,10 @@ async def run_parallel_llm_calls(
         comps: list[ParsedComponent] = list(raw_comps) if isinstance(raw_comps, list) else []
         # Fallback: LLM returned a raw component without {"components": [...]} wrapper
         if not comps and isinstance(data, dict) and "type" in data:
-            fallback: ParsedComponent = {"type": str(data["type"])}
-            fallback.update(((k, v) for k, v in data.items() if k != "type"))
+            fallback = ParsedComponent(
+                type=str(data["type"]),
+                **{k: v for k, v in data.items() if k != "type"},
+            )
             comps = [fallback]
         return name, comps, usage
 
@@ -103,7 +105,10 @@ async def run_parallel_llm_calls(
             continue
         if not isinstance(item, tuple) or len(item) != 3:
             continue
-        name, comps, usage = item  # type: str, list[ParsedComponent], TokenUsageDict
+        name: str
+        comps: list[ParsedComponent]
+        usage: TokenUsageDict
+        name, comps, usage = item
         results[name] = (comps, usage)
     return results
 

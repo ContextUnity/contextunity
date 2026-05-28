@@ -6,7 +6,10 @@ These tools expose episodic memory and entity (fact) storage to LLM agents.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from contextunity.core.sdk import BrainClient
 
 from contextunity.core import get_contextunit_logger
 from langchain_core.tools import tool
@@ -16,10 +19,10 @@ from contextunity.router.modules.tools.schemas import MemoryRecallResult, Memory
 logger = get_contextunit_logger(__name__)
 
 # Per-tenant BrainClient cache — each tenant gets a properly scoped client
-_brain_clients: dict[str, object] = {}
+_brain_clients: dict[str, BrainClient] = {}
 
 
-def _get_brain_client(tenant_id: str):
+def _get_brain_client(tenant_id: str) -> BrainClient:
     """Get or create BrainClient for a specific tenant.
 
     Uses the verified ``ContextToken`` from the current gRPC auth context.
@@ -130,7 +133,7 @@ async def recall_episodes(
         logger.info("Retrieved %d episodes for user %s", len(episodes), user_id)
         return MemoryStoreResult(
             success=True,
-            episodes=episodes,
+            episodes=[dict(ep) for ep in episodes],
             count=len(episodes),
             user_id=user_id,
         )

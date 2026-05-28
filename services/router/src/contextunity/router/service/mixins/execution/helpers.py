@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from langchain_core.callbacks.base import BaseCallbackHandler
+    from langchain_core.runnables import RunnableConfig
     from langgraph.graph.state import CompiledStateGraph
+
 
 from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
@@ -23,6 +27,7 @@ from .types import (
     ExecutionMetadata,
     GraphInput,
     GraphResult,
+    ProjectGraphMap,
     SecurityFlags,
     TenantConfigMap,
 )
@@ -30,7 +35,7 @@ from .types import (
 logger = get_contextunit_logger(__name__)
 
 
-def _resolve_tenant_id(token) -> str:
+def _resolve_tenant_id(token: ContextToken | None) -> str:
     """Derive tenant_id from token. Token is the single point of truth."""
     if token and getattr(token, "allowed_tenants", ()):
         return token.allowed_tenants[0]
@@ -38,11 +43,11 @@ def _resolve_tenant_id(token) -> str:
 
 
 def build_execution_token(
-    token,
-    project_config: object = None,
+    token: ContextToken,
+    *,
     agent_id: str | None = None,
     platform: str | None = None,
-):
+) -> ContextToken:
     """Attenuate a project token for graph execution.
 
     Pure attenuation — NO permission augmentation.
@@ -51,9 +56,6 @@ def build_execution_token(
     privacy:*, graph:*). This function only sets the agent_id for
     provenance tracking.
     """
-    if token is None:
-        return token
-
     from contextunity.core.tokens import TokenBuilder
 
     # Determine the provenance identity for this execution entry
@@ -88,7 +90,7 @@ def build_execution_token(
     return token
 
 
-def extract_last_user_msg(input_data: GraphInput) -> str:
+def extract_last_user_msg(input_data: Mapping[str, object]) -> str:
     """Extract the last user message from execution input."""
     messages = input_data.get("messages")
     if isinstance(messages, list):
@@ -109,8 +111,8 @@ def extract_last_user_msg(input_data: GraphInput) -> str:
 
 
 def resolve_graph(
-    graph_name: str, tenant_id: str, project_graphs: dict
-) -> tuple[str, CompiledStateGraph]:
+    graph_name: str, tenant_id: str, project_graphs: ProjectGraphMap
+) -> tuple[str, CompiledStateGraph[Any]]:
     """Resolve graph name and build graph instance.
 
     Returns:
@@ -139,18 +141,20 @@ def resolve_graph(
         if len(parts) > 1:
             # Explicit sub-graph requested (e.g. "my_project:gardener")
             sub_graph = parts[1]
-            graph_name = graph_entry.get(sub_graph)
-            if not graph_name:
+            resolved = graph_entry.get(sub_graph)
+            if not resolved:
                 raise ConfigurationError(
                     message=f"Graph '{sub_graph}' not registered in multi-graph map for '{project_id}'",
                 )
+            graph_name = resolved
         else:
             # Fallback to default
-            graph_name = graph_entry.get("default")
-            if not graph_name:
+            resolved = graph_entry.get("default")
+            if not resolved:
                 raise ConfigurationError(
                     message=f"No default graph configured in multi-graph map for '{project_id}'",
                 )
+            graph_name = resolved
 
         if not graph_registry.has(graph_name):
             raise ConfigurationError(
@@ -191,7 +195,7 @@ _LANGFUSE_KEYS = (
 )
 
 
-def _clean_for_trace(metadata: dict) -> dict:
+def _clean_for_trace(metadata: dict[str, object]) -> dict[str, object]:
     """Prepare execution metadata for Brain trace persistence.
 
     Domain boundary: contextunity.router (Execution) -> contextunity.brain (Observability).
@@ -378,7 +382,7 @@ def _build_security_flags(
         flags["redis_enabled"] = bool(cfg.redis.enabled and redis_url)
         flags["redis_tls"] = redis_url.startswith("rediss://")
         flags["redis_encrypted"] = _should_encrypt()
-    except Exception:
+    except Exception:  # graceful-degrade: trace error must not crash execution
         pass  # Redis flags simply absent — view dashboard handles missing keys
 
     if error:
@@ -477,5 +481,26 @@ async def log_execution_trace(
             provenance=provenance_flat,
             security_flags=sec_flags,
         )
-    except Exception as tr_err:
+    except Exception as tr_err:  # graceful-degrade: trace error must not crash execution
         logger.warning("Trace logging failed: %s", tr_err, exc_info=True)
+
+
+def build_run_config(
+    user_config: Mapping[str, object] | None,
+    callbacks: list[BaseCallbackHandler],
+) -> RunnableConfig:
+    """Build a ``RunnableConfig`` from raw payload dict and callbacks.
+
+    Copies only keys defined by ``RunnableConfig`` (TypedDict) from *base*,
+    then injects *callbacks*.
+    """
+    from langchain_core.runnables import RunnableConfig
+
+    valid_keys = frozenset(RunnableConfig.__annotations__)
+    filtered: dict[str, Any] = (
+        {k: user_config[k] for k in valid_keys if k in user_config and k != "callbacks"}
+        if user_config
+        else {}
+    )
+    filtered["callbacks"] = callbacks
+    return RunnableConfig(**filtered)

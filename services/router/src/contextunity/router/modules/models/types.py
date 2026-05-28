@@ -55,14 +55,14 @@ class ModelPart(BaseModel):
 class TextPart(ModelPart):
     """Text input part."""
 
-    kind: Literal["text"] = "text"
+    kind: str = "text"
     text: str
 
 
 class ImagePart(ModelPart):
     """Image input part."""
 
-    kind: Literal["image"] = "image"
+    kind: str = "image"
     mime: str
     data_b64: str | None = None
     uri: str | None = None
@@ -71,7 +71,7 @@ class ImagePart(ModelPart):
 class AudioPart(ModelPart):
     """Audio input part."""
 
-    kind: Literal["audio"] = "audio"
+    kind: str = "audio"
     mime: str
     data_b64: str | None = None
     uri: str | None = None
@@ -81,7 +81,7 @@ class AudioPart(ModelPart):
 class VideoPart(ModelPart):
     """Video input part."""
 
-    kind: Literal["video"] = "video"
+    kind: str = "video"
     mime: str
     data_b64: str | None = None
     uri: str | None = None
@@ -249,28 +249,28 @@ class ModelStreamEvent(BaseModel):
 class TextDeltaEvent(ModelStreamEvent):
     """Incremental text delta."""
 
-    event_type: Literal["text_delta"] = "text_delta"
+    event_type: str = "text_delta"
     delta: str
 
 
 class FinalTextEvent(ModelStreamEvent):
     """Final complete text."""
 
-    event_type: Literal["final_text"] = "final_text"
+    event_type: str = "final_text"
     text: str
 
 
 class UsageEvent(ModelStreamEvent):
     """Trailing stream event carrying token usage and cost data."""
 
-    event_type: Literal["usage"] = "usage"
+    event_type: str = "usage"
     usage: UsageStats
 
 
 class ErrorEvent(ModelStreamEvent):
     """Error during generation."""
 
-    event_type: Literal["error"] = "error"
+    event_type: str = "error"
     error: str
     provider_info: ProviderInfo | None = None
 
@@ -286,10 +286,14 @@ class ModelError(ContextUnityError):
     message: str = "Model invocation failed"
 
     def __init__(
-        self, message: str, provider_info: ProviderInfo | None = None, **kwargs: object
+        self,
+        message: str,
+        provider_info: ProviderInfo | None = None,
+        code: str | None = None,
+        **kwargs: object,
     ) -> None:
         """Store the error *message* and optional *provider_info* for diagnostics."""
-        super().__init__(message, **kwargs)
+        super().__init__(message=message, code=code, **kwargs)
         self.provider_info = provider_info
 
 

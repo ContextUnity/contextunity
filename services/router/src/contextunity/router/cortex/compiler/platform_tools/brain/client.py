@@ -4,11 +4,9 @@ from typing import Protocol
 
 from contextunity.core import ContextToken
 from contextunity.core.sdk.models import SearchResult
+from contextunity.core.sdk.responses import EpisodeRecord
 
 from contextunity.router.cortex.types import JsonMetadata
-
-# Episode record: dict with id, content, metadata, created_at
-EpisodeRecord = dict[str, object]
 
 
 class _BrainClientProtocol(Protocol):
@@ -33,6 +31,7 @@ class _BrainClientProtocol(Protocol):
         Returns:
             Ranked list of search results with content and metadata.
         """
+        ...
 
     async def upsert(
         self,
@@ -54,6 +53,7 @@ class _BrainClientProtocol(Protocol):
         Returns:
             Persisted document ID.
         """
+        ...
 
     # MemoryMixin
     async def add_episode(
@@ -70,6 +70,7 @@ class _BrainClientProtocol(Protocol):
         Returns:
             Episode ID string.
         """
+        ...
 
     async def get_recent_episodes(
         self,
@@ -83,6 +84,7 @@ class _BrainClientProtocol(Protocol):
         Returns:
             Chronologically ordered list of episode dicts.
         """
+        ...
 
     async def get_user_facts(
         self,
@@ -95,6 +97,7 @@ class _BrainClientProtocol(Protocol):
         Returns:
             Dict of fact key-value pairs.
         """
+        ...
 
     # NOTE: write_blackboard, read_blackboard, query_kg are planned SDK
     # methods (not yet in core.sdk). The corresponding executors below

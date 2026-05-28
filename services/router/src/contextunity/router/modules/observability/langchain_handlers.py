@@ -16,7 +16,7 @@ from uuid import UUID
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.router.modules.observability.contracts import SpanDict, run_key
+from contextunity.router.modules.observability.contracts import TracerHost, run_key
 
 logger = get_contextunit_logger(__name__)
 
@@ -32,15 +32,20 @@ class LangchainCallbackMixin:
     """
 
     if TYPE_CHECKING:
-        root_spans: list[SpanDict]
-        _spans: dict[str, SpanDict]
+        from typing import Protocol
 
-        def _get_active_parent_list(self, parent_run_id: UUID | None) -> list[SpanDict]:
-            """Resolve the active parent span's children list for nesting."""
-            ...
+        class LangchainCallbackMixinHost(TracerHost, Protocol):
+            async def _handle_model_end(
+                self,
+                response: Any,
+                *,
+                run_id: UUID,
+                parent_run_id: UUID | None = None,
+                **kwargs: Any,
+            ) -> None: ...
 
     async def on_chain_start(
-        self,
+        self: LangchainCallbackMixinHost,
         serialized: dict[str, Any],
         inputs: dict[str, Any],
         *,
@@ -91,7 +96,7 @@ class LangchainCallbackMixin:
         self._get_active_parent_list(parent_run_id).append(span)
 
     async def on_chain_end(
-        self,
+        self: LangchainCallbackMixinHost,
         outputs: dict[str, Any],
         *,
         run_id: UUID,
@@ -127,7 +132,7 @@ class LangchainCallbackMixin:
             parent["cumulative_tokens"] += span.get("cumulative_tokens", 0)
 
     async def on_tool_start(
-        self,
+        self: LangchainCallbackMixinHost,
         serialized: dict[str, Any],
         input_str: str,
         *,
@@ -154,7 +159,12 @@ class LangchainCallbackMixin:
         self._get_active_parent_list(parent_run_id).append(span)
 
     async def on_tool_end(
-        self, output: Any, *, run_id: UUID, parent_run_id: UUID | None = None, **kwargs: Any
+        self: LangchainCallbackMixinHost,
+        output: Any,
+        *,
+        run_id: UUID,
+        parent_run_id: UUID | None = None,
+        **kwargs: Any,
     ) -> None:
         """On tool end."""
         span = self._spans.get(run_key(run_id))
@@ -173,7 +183,7 @@ class LangchainCallbackMixin:
             parent["cumulative_ms"] += timing
 
     async def on_chat_model_start(
-        self,
+        self: LangchainCallbackMixinHost,
         serialized: dict[str, Any],
         messages: list[list[Any]],
         *,
@@ -227,7 +237,12 @@ class LangchainCallbackMixin:
         self._get_active_parent_list(parent_run_id).append(span)
 
     async def _handle_model_end(
-        self, response: Any, *, run_id: UUID, parent_run_id: UUID | None = None, **kwargs: Any
+        self: LangchainCallbackMixinHost,
+        response: Any,
+        *,
+        run_id: UUID,
+        parent_run_id: UUID | None = None,
+        **kwargs: Any,
     ) -> None:
         """Shared logic for LLM completion — token extraction, timing, cost.
 
@@ -345,13 +360,23 @@ class LangchainCallbackMixin:
                 parent["cumulative_usd"] += span["cost_usd"]
 
     async def on_chat_model_end(
-        self, response: Any, *, run_id: UUID, parent_run_id: UUID | None = None, **kwargs: Any
+        self: LangchainCallbackMixinHost,
+        response: Any,
+        *,
+        run_id: UUID,
+        parent_run_id: UUID | None = None,
+        **kwargs: Any,
     ) -> None:
         """On chat model end."""
         await self._handle_model_end(response, run_id=run_id, parent_run_id=parent_run_id, **kwargs)
 
     async def on_llm_end(
-        self, response: Any, *, run_id: UUID, parent_run_id: UUID | None = None, **kwargs: Any
+        self: LangchainCallbackMixinHost,
+        response: Any,
+        *,
+        run_id: UUID,
+        parent_run_id: UUID | None = None,
+        **kwargs: Any,
     ) -> None:
         """On llm end."""
         await self._handle_model_end(response, run_id=run_id, parent_run_id=parent_run_id, **kwargs)

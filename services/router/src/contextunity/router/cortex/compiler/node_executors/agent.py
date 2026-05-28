@@ -213,7 +213,7 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
 
         try:
             llm = model_registry.create_llm(model_name)
-        except Exception as exc:
+        except Exception as exc:  # wraps-to-domain: re-raises as typed exception
             raise RouterLLMError(
                 message=f"Agent node '{node_name}' failed to create LLM '{model_name}': {exc}",
                 node_name=node_name,
@@ -246,7 +246,10 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
             inner_config = manifest_config.get("config", manifest_config)
             ref_prompt = inner_config.get(f"{node_name}_prompt")
             if ref_prompt:
-                system_prompt = f"{system_prompt}\n\n{ref_prompt}" if system_prompt else ref_prompt
+                ref_prompt_str = str(ref_prompt)
+                system_prompt = (
+                    f"{system_prompt}\n\n{ref_prompt_str}" if system_prompt else ref_prompt_str
+                )
 
         if system_prompt:
             messages = [SystemMessage(content=system_prompt), *messages]

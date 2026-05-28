@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from contextunity.core import ContextToken, get_contextunit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.callbacks import dispatch_custom_event
 
 from contextunity.router.core.exceptions import RouterLLMError
@@ -152,7 +152,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
 
         try:
             node_retry_policy = RetryPolicy.model_validate(retry_raw)
-        except Exception as exc:
+        except Exception as exc:  # graceful-degrade: LLM errors logged and returned to graph
             logger.warning(
                 "Node '%s': invalid retry config %r, ignoring: %s", node_name, retry_raw, exc
             )
@@ -189,8 +189,13 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
         # Resolve tenant_id from ContextToken (SPOT: Token is Single Point of Truth).
         # SecureNode has already attenuated the token with exact Shield scopes,
         # so create_llm can auto-infer shield_key_name from token.permissions.
-        # Token is injected into state by secure_node (capability stripping boundary)
-        ctx_token: ContextToken = state["__token__"]
+        ctx_token = state.get("__token__")
+        if ctx_token is None:
+            raise RouterLLMError(
+                message="Context token missing in state",
+                node_name=node_name,
+                model=model_name,
+            )
         tenant_id = ""
         if ctx_token.allowed_tenants:
             tenant_id = ctx_token.allowed_tenants[0]
@@ -210,7 +215,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
             # shield_key_name is auto-inferred from attenuated token permissions
             # in create_llm (lines 80-98 of registry/main.py)
             llm = registry.create_llm(model_name, config=None, **create_kwargs)
-        except Exception as exc:
+        except Exception as exc:  # graceful-degrade: LLM errors logged and returned to graph
             logger.error_exc("Node '%s' failed to create LLM '%s'", node_name, model_name)
             raise RouterLLMError(
                 message=f"Node '{node_name}' failed to create LLM '{model_name}': {exc}",

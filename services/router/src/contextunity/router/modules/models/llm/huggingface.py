@@ -59,9 +59,9 @@ class HuggingFaceLLM(BaseModel):
         **_kwargs: object,
     ) -> None:
         """Resolve the local base URL and HF-tokenizer model name from config."""
+        resolved_name = model_name or "distilgpt2"
+        super().__init__(provider="hf", model_name=resolved_name)
         self._cfg = config
-        self._model_name = model_name or "distilgpt2"  # Default small model
-        self._model_key = f"hf/{self._model_name}"
         self._task = (task or "text-generation").strip() or "text-generation"
 
         # Lazy initialization - load model only when needed

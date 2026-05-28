@@ -153,7 +153,7 @@ async def _router_classify_executor(state: PlatformState, config: ClassifyConfig
         return {config.output_key: generated}
     except PlatformServiceError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # wraps-to-domain: re-raises as typed exception
         raise PlatformServiceError(
             message="router_classify execution failed",
             tool_binding="router_classify",
@@ -185,7 +185,7 @@ async def _router_generate_content_executor(
         return {config.output_key: generated}
     except PlatformServiceError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # wraps-to-domain: re-raises as typed exception
         raise PlatformServiceError(
             message="router_generate_content execution failed",
             tool_binding="router_generate_content",
@@ -221,7 +221,7 @@ async def _router_review_content_executor(
         return {config.output_key: generated}
     except PlatformServiceError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # wraps-to-domain: re-raises as typed exception
         raise PlatformServiceError(
             message="router_review_content execution failed",
             tool_binding="router_review_content",
@@ -255,7 +255,7 @@ async def _router_filter_content_executor(
         return {config.output_key: generated}
     except PlatformServiceError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # wraps-to-domain: re-raises as typed exception
         raise PlatformServiceError(
             message="router_filter_content execution failed",
             tool_binding="router_filter_content",
@@ -291,7 +291,7 @@ async def _router_plan_content_executor(
         return {config.output_key: generated}
     except PlatformServiceError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # wraps-to-domain: re-raises as typed exception
         raise PlatformServiceError(
             message="router_plan_content execution failed",
             tool_binding="router_plan_content",
@@ -329,7 +329,7 @@ async def _router_match_semantic_executor(
         return {config.output_key: generated}
     except PlatformServiceError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # wraps-to-domain: re-raises as typed exception
         raise PlatformServiceError(
             message="router_match_semantic execution failed",
             tool_binding="router_match_semantic",

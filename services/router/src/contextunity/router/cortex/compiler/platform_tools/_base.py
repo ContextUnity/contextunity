@@ -120,7 +120,7 @@ def make_platform_executor(
             return result if isinstance(result, dict) else {}
         except PlatformServiceError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # wraps-to-domain: re-raises as typed exception
             raise PlatformServiceError(
                 message=f"{binding} execution failed",
                 tool_binding=binding,

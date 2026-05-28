@@ -8,23 +8,7 @@ from typing import TYPE_CHECKING, AsyncIterator
 from contextunity.core import get_contextunit_logger
 from contextunity.core.manifest.router import RetryPolicy
 
-try:
-    # Python 3.10+ has builtin anext, no need to import from asyncio
-    anext_fn = anext
-except NameError:
-    from typing import AsyncIterator as _AI
-    from typing import TypeVar
-
-    T = TypeVar("T")
-
-    async def anext_fn(iterator: _AI[T], default: T | None = None) -> T | None:
-        """Polyfill for anext on older python versions."""
-        try:
-            return await iterator.__anext__()
-        except StopAsyncIteration:
-            return default
-
-
+# Using native anext directly
 from contextunity.router.core import RouterConfig
 
 from ..base import BaseLLM
@@ -62,6 +46,8 @@ class FallbackModel(BaseLLM):
         **kwargs: object,
     ) -> None:
         """Store candidate keys, selection strategy, and optional per-node cost budget."""
+        resolved_name = "/".join(candidate_keys)
+        super().__init__(provider="fallback", model_name=resolved_name)
         self._registry = registry
         self._candidate_keys = candidate_keys
         self._strategy = strategy
@@ -69,7 +55,6 @@ class FallbackModel(BaseLLM):
         self._budget_usd = budget_usd
         self._kwargs = kwargs
         self._candidates: list[tuple[str, BaseLLM]] | None = None
-        self._model_key = f"fallback/{'/'.join(candidate_keys)}"
 
     @property
     def capabilities(self) -> ModelCapabilities:
@@ -282,7 +267,7 @@ class FallbackModel(BaseLLM):
             try:
                 logger.debug("Trying model %s for streaming", key)
                 event_iterator = model.stream(request)
-                first_event = await anext_fn(event_iterator, None)
+                first_event = await anext(event_iterator, None)
 
                 if first_event is not None:
                     # Model started streaming successfully

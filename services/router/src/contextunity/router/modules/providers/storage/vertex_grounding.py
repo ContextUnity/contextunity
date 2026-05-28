@@ -123,11 +123,14 @@ async def generate_with_grounding(
 
     try:
         # Use google-genai SDK (modern, non-deprecated API)
-        import google.genai as genai  # type: ignore
-        import google.genai.types as types  # type: ignore
+        import importlib
+
+        genai = importlib.import_module("google.genai")
+        types = importlib.import_module("google.genai.types")
 
         # Initialize client with Vertex AI
-        client = genai.Client(
+        client_class = getattr(genai, "Client")
+        client = client_class(
             vertexai=True,
             project=project_id,
             location=cfg.vertex.location
@@ -144,16 +147,19 @@ async def generate_with_grounding(
             vertex_ai_search_kwargs["filter"] = filter
             logger.info("Vertex Grounding: applying hard filter: %r", filter)
 
-        vertex_ai_search = types.VertexAISearch(**vertex_ai_search_kwargs)
+        vertex_ai_search_class = getattr(types, "VertexAISearch")
+        vertex_ai_search = vertex_ai_search_class(**vertex_ai_search_kwargs)
 
         # Create Retrieval instance with VertexAISearch
-        retrieval = types.Retrieval(
+        retrieval_class = getattr(types, "Retrieval")
+        retrieval = retrieval_class(
             vertex_ai_search=vertex_ai_search,
             disable_attribution=False,
         )
 
         # Create Tool with Retrieval
-        grounding_tool = types.Tool(
+        tool_class = getattr(types, "Tool")
+        grounding_tool = tool_class(
             retrieval=retrieval,
         )
 
@@ -202,8 +208,8 @@ async def generate_with_grounding(
                 if isinstance(msg, dict) and msg.get("type") == "system":
                     continue
 
-                if hasattr(msg, "content"):
-                    content = msg.content
+                if not isinstance(msg, dict) and hasattr(msg, "content"):
+                    content = getattr(msg, "content")
                     if isinstance(content, str):
                         contents_list.append(content)
                     else:
@@ -215,7 +221,7 @@ async def generate_with_grounding(
         contents_list.append(query)
 
         # Build config with system_instruction if available
-        config_dict = {
+        config_dict: dict[str, object] = {
             "temperature": 0.7,
             "max_output_tokens": 8192,
             "tools": [grounding_tool],
@@ -224,10 +230,11 @@ async def generate_with_grounding(
             config_dict["system_instruction"] = system_instruction
 
         # Generate with grounding using google-genai
+        generate_content_config_class = getattr(types, "GenerateContentConfig")
         response = client.models.generate_content(
             model="gemini-2.0-flash-exp",  # Use latest grounding-capable model
             contents=contents_list,
-            config=types.GenerateContentConfig(**config_dict),
+            config=generate_content_config_class(**config_dict),
         )
 
         # Extract response text and citations from candidate

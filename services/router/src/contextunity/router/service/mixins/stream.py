@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import secrets
 import threading
+from typing import Protocol
 
 import grpc
 from contextunity.core import ContextUnit, contextunit_pb2, get_contextunit_logger
@@ -17,13 +18,24 @@ from contextunity.router.service.stream_executors import get_stream_executor_man
 logger = get_contextunit_logger(__name__)
 
 
-class StreamMixin:
-    """Mixin providing ToolExecutorStream bidi RPC handler."""
-
+class StreamHost(Protocol):
     _stream_secrets: dict[str, str]
     _stream_secrets_lock: threading.Lock
 
-    async def ToolExecutorStream(self, request_iterator, context):
+    async def _stream_reader(
+        self,
+        request_iterator,
+        manager,
+        send_queue: asyncio.Queue[dict[str, object] | None],
+        context,
+        auth_ctx,
+    ) -> None: ...
+
+
+class StreamMixin:
+    """Mixin providing ToolExecutorStream bidi RPC handler."""
+
+    async def ToolExecutorStream(self: StreamHost, request_iterator, context):
         """Handle bidirectional stream for project-side tool execution.
 
         This is an async generator: yields ContextUnit messages to the project
@@ -36,7 +48,7 @@ class StreamMixin:
         """
         manager = get_stream_executor_manager()
         project_id: str | None = None
-        send_queue: asyncio.Queue = asyncio.Queue()
+        send_queue: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
         stream_done = manager.track_stream(send_queue)
 
         # Start background task to read incoming messages from project
@@ -74,7 +86,8 @@ class StreamMixin:
 
                 # Extract project_id from ready message for logging
                 if message.get("action") == "_registered":
-                    project_id = message.get("project_id")
+                    pid = message.get("project_id")
+                    project_id = pid if isinstance(pid, str) else None
                     continue
 
                 unit = ContextUnit(
@@ -88,7 +101,7 @@ class StreamMixin:
                 "ToolExecutorStream sender stopped (server shutdown/cancel): project_id=%s",
                 project_id or "unknown",
             )
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: stream cleanup must not crash
             logger.warning(
                 "ToolExecutorStream sender ended: project=%s error=%s",
                 project_id or "unknown",
@@ -107,10 +120,10 @@ class StreamMixin:
             manager.untrack_stream(send_queue, stream_done)
 
     async def _stream_reader(
-        self,
+        self: StreamHost,
         request_iterator,
         manager,
-        send_queue: asyncio.Queue,
+        send_queue: asyncio.Queue[dict[str, object] | None],
         context,
         auth_ctx,
     ):
@@ -273,7 +286,7 @@ class StreamMixin:
                 project_id or "unknown",
             )
             return
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: stream cleanup must not crash
             logger.warning(
                 "ToolExecutorStream reader ended: project=%s error=%s",
                 project_id or "unknown",

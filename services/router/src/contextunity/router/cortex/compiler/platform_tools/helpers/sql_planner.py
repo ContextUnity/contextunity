@@ -138,7 +138,7 @@ async def plan_sql(state: GraphState, config: RunnableConfig) -> StateUpdate:
             "messages": [response],
             "_token_usage": token_acc,
         }
-    except Exception as e:
+    except Exception as e:  # graceful-degrade: SQL error returns empty result
         return {
             **base_update,
             "dynamic": {

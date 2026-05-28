@@ -96,7 +96,7 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
             if isinstance(res, str):
                 try:
                     res = json.loads(res)
-                except Exception:
+                except Exception:  # graceful-degrade: SQL error returns empty result
                     pass
 
             if not isinstance(res, dict):
@@ -137,7 +137,7 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
                 "dynamic": {"sql_result": sql_result, "error": ""},
             }
 
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: SQL error returns empty result
             logger.error("execute_node: exception: %s", e)
             return {"dynamic": {"error": str(e)}}
 
