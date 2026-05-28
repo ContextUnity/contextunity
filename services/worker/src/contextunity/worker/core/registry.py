@@ -7,7 +7,7 @@ Modules are discovered from configured or built-in Python packages.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Type
+from typing import Any, Callable, Optional
 
 from contextunity.core import get_contextunit_logger
 
@@ -20,8 +20,8 @@ class ModuleConfig:
 
     name: str
     queue: str
-    workflows: List[Type] = field(default_factory=list)
-    activities: List[Callable] = field(default_factory=list)
+    workflows: list[type[Any]] = field(default_factory=list)
+    activities: list[Callable[..., Any]] = field(default_factory=list)
     enabled: bool = True
 
 
@@ -37,15 +37,15 @@ class WorkerRegistry:
 
     def __init__(self):
         """Initialize the worker registry."""
-        self._modules: Dict[str, ModuleConfig] = {}
+        self._modules: dict[str, ModuleConfig] = {}
         self._discovered: bool = False
 
     def register(
         self,
         name: str,
         queue: str,
-        workflows: List[Type] = None,
-        activities: List[Callable] = None,
+        workflows: list[type[Any]] | None = None,
+        activities: list[Callable[..., Any]] | None = None,
     ) -> None:
         """Register a worker module.
 
@@ -78,7 +78,7 @@ class WorkerRegistry:
         """
         return self._modules.get(name)
 
-    def get_all_modules(self) -> List[ModuleConfig]:
+    def get_all_modules(self) -> list[ModuleConfig]:
         """Get all registered modules.
 
         Returns:
@@ -86,7 +86,7 @@ class WorkerRegistry:
         """
         return list(self._modules.values())
 
-    def get_enabled_modules(self) -> List[ModuleConfig]:
+    def get_enabled_modules(self) -> list[ModuleConfig]:
         """Get all enabled modules.
 
         Returns:
@@ -94,13 +94,13 @@ class WorkerRegistry:
         """
         return [m for m in self._modules.values() if m.enabled]
 
-    def get_queues(self) -> Dict[str, List[ModuleConfig]]:
+    def get_queues(self) -> dict[str, list[ModuleConfig]]:
         """Get unique queues and their modules.
 
         Returns:
             Dict[str, List[ModuleConfig]]: A list of Dict[str, List[ModuleConfig]].
         """
-        queues: Dict[str, List[ModuleConfig]] = {}
+        queues: dict[str, list[ModuleConfig]] = {}
         for module in self.get_enabled_modules():
             if module.queue not in queues:
                 queues[module.queue] = []
@@ -138,7 +138,7 @@ class WorkerRegistry:
         self._discovered = True
 
         # Base packages — only real importable Python packages
-        KNOWN_PACKAGES = [
+        known_packages = [
             "contextunity.worker.jobs",  # Built-in platform jobs
         ]
 
@@ -148,10 +148,10 @@ class WorkerRegistry:
 
         if env_modules := get_config().worker_modules:
             custom = [m.strip() for m in env_modules.split(",") if m.strip()]
-            KNOWN_PACKAGES = custom + KNOWN_PACKAGES
+            known_packages = custom + known_packages
 
         discovered_any = False
-        for package in KNOWN_PACKAGES:
+        for package in known_packages:
             try:
                 import importlib
 

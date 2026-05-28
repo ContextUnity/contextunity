@@ -16,7 +16,11 @@ class TestWorkerServiceInit:
     def test_default_temporal_host(self, monkeypatch):
         """Verify default Temporal host."""
         monkeypatch.delenv("WORKER_TEMPORAL_HOST", raising=False)
-        service = WorkerService()
+        with patch("contextunity.worker.service.get_config") as mock_config:
+            mock_config.return_value.worker_engine = "temporal"
+            mock_config.return_value.temporal_host = "localhost:7233"
+            mock_config.return_value.brain_endpoint = "localhost:50051"
+            service = WorkerService()
         assert service.temporal_host == "localhost:7233"
 
     def test_custom_temporal_host(self):

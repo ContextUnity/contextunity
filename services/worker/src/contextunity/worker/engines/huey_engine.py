@@ -38,13 +38,13 @@ def get_huey():
         from huey import RedisHuey
 
         core_cfg = get_core_config()
-        if not core_cfg.redis_url:
+        if not core_cfg.redis.url:
             raise ConfigurationError("REDIS_URL must be set to use Huey task engine.")
 
         # Import URL parser
         from urllib.parse import urlparse
 
-        parsed_url = urlparse(core_cfg.redis_url)
+        parsed_url = urlparse(core_cfg.redis.url)
         host = parsed_url.hostname or "localhost"
         port = parsed_url.port or 6379
         password = parsed_url.password

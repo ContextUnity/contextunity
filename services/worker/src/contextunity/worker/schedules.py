@@ -49,7 +49,7 @@ class ScheduleConfig:
 DEFAULT_SCHEDULES: List[ScheduleConfig] = []
 
 
-async def get_temporal_client(host: str = None) -> Client:
+async def get_temporal_client(host: str | None = None) -> Client:
     """Get Temporal client (host from config if not provided).
 
     Args:
@@ -68,7 +68,7 @@ async def get_temporal_client(host: str = None) -> Client:
 async def create_schedule(
     client: Client,
     schedule_id: str,
-    workflow: Callable,
+    workflow: Callable[..., Any],
     task_queue: str,
     cron: str,
     args: Optional[List[Any]] = None,
@@ -115,9 +115,9 @@ async def create_schedule(
 
 
 async def list_schedules(
-    client: Client = None,
-    temporal_host: str = None,
-) -> List[dict]:
+    client: Client | None = None,
+    temporal_host: str | None = None,
+) -> list[dict[str, Any]]:
     """List all schedules.
 
     Args:
@@ -131,11 +131,14 @@ async def list_schedules(
         client = await get_temporal_client(temporal_host)
 
     schedules = []
-    async for schedule in client.list_schedules():
+    async for schedule in await client.list_schedules():
+        info = schedule.info
+        action = getattr(info, "action", None) if info else None
+        workflow_name = getattr(action, "workflow", None) if action else None
         schedules.append(
             {
                 "id": schedule.id,
-                "workflow": schedule.info.action.workflow if schedule.info.action else None,
+                "workflow": workflow_name,
             }
         )
 
@@ -144,8 +147,8 @@ async def list_schedules(
 
 async def delete_schedule(
     schedule_id: str,
-    client: Client = None,
-    temporal_host: str = None,
+    client: Client | None = None,
+    temporal_host: str | None = None,
 ) -> bool:
     """Delete a schedule by ID.
 
@@ -172,8 +175,8 @@ async def delete_schedule(
 
 async def pause_schedule(
     schedule_id: str,
-    client: Client = None,
-    temporal_host: str = None,
+    client: Client | None = None,
+    temporal_host: str | None = None,
 ) -> bool:
     """Pause a schedule.
 
@@ -200,8 +203,8 @@ async def pause_schedule(
 
 async def unpause_schedule(
     schedule_id: str,
-    client: Client = None,
-    temporal_host: str = None,
+    client: Client | None = None,
+    temporal_host: str | None = None,
 ) -> bool:
     """Unpause a schedule.
 

@@ -28,13 +28,15 @@ async def _call_router_agent(
     """
     from contextunity.core.sdk import RouterClient
 
-    client = RouterClient()
-    response = await client.execute_agent(
-        agent_id=agent_id,
-        instructions=instructions,
-        input_payload=input_payload,
-    )
-    return response
+    async with RouterClient() as client:
+        result = await client.execute_agent(
+            graph_name=agent_id,
+            payload={"instructions": instructions},
+        )
+    # Return serialized response bytes
+    import json
+
+    return json.dumps(dict(result)).encode()
 
 
 class AgenticWorkflow:
