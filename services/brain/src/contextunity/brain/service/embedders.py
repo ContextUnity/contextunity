@@ -150,7 +150,7 @@ class EmbeddingCache:
             )
 
     @property
-    def stats(self) -> dict:
+    def stats(self) -> dict[str, object]:
         """Stats.
 
         Returns:

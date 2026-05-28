@@ -6,6 +6,8 @@ from typing import Iterable
 
 from psycopg.rows import dict_row
 
+from .models import GraphTraversalEdge, GraphTraversalNode, GraphTraversalResult
+
 
 async def fetch_kg_facts(
     *,
@@ -23,7 +25,7 @@ async def fetch_kg_facts(
     """
     if not entrypoints:
         return []
-    conn.row_factory = dict_row
+    cur = conn.cursor(row_factory=dict_row)
     sql = """
     WITH RECURSIVE walk AS (
         SELECT source_id, target_id, relation, 1 AS depth
@@ -54,7 +56,7 @@ async def fetch_kg_facts(
         allowed_relations,
         max_facts,
     ]
-    rows = await conn.execute(sql, params)
+    rows = await cur.execute(sql, params)
     out: list[tuple[str, str, str]] = []
     async for row in rows:
         out.append((row["source_id"], row["target_id"], row["relation"]))
@@ -69,7 +71,7 @@ async def graph_search(
     allowed_relations: list[str] | None,
     max_hops: int,
     max_results: int = 200,
-) -> dict:
+) -> GraphTraversalResult:
     """Structural graph traversal returning nodes and edges.
 
     Uses recursive CTE to walk the knowledge_edges table starting from
@@ -82,7 +84,7 @@ async def graph_search(
     if not entrypoint_ids:
         return {"nodes": [], "edges": []}
 
-    conn.row_factory = dict_row
+    cur = conn.cursor(row_factory=dict_row)
 
     # Step 1: Recursive edge traversal
     edge_sql = """
@@ -118,8 +120,8 @@ async def graph_search(
         max_results,
     ]
 
-    edge_rows = await conn.execute(edge_sql, edge_params)
-    edges: list[dict] = []
+    edge_rows = await cur.execute(edge_sql, edge_params)
+    edges: list[GraphTraversalEdge] = []
     node_ids: set[str] = set(entrypoint_ids)
 
     async for row in edge_rows:
@@ -145,9 +147,9 @@ async def graph_search(
     FROM knowledge_nodes
     WHERE tenant_id = %s AND id = ANY(%s::text[])
     """
-    node_rows = await conn.execute(node_sql, [tenant_id, list(node_ids)])
+    node_rows = await cur.execute(node_sql, [tenant_id, list(node_ids)])
 
-    nodes: list[dict] = []
+    nodes: list[GraphTraversalNode] = []
     async for row in node_rows:
         nodes.append(
             {

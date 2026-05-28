@@ -1,7 +1,7 @@
 """Module providing Module docstring is missing capabilities."""
 
 import json
-from typing import Dict, List
+from typing import Any, Dict, List
 
 from pydantic import BaseModel
 
@@ -39,7 +39,7 @@ class MatchEvaluator:
         """
         self.ground_truth = self._load_ground_truth(ground_truth_path)
 
-    def _load_ground_truth(self, path: str) -> List[Dict]:
+    def _load_ground_truth(self, path: str) -> List[Dict[str, Any]]:
         """Load JSONL ground truth file.
 
         Args:

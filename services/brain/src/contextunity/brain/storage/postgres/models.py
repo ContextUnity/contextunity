@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List
+from typing import Any, Dict, List, TypedDict
 
 from pydantic import BaseModel, Field
 
@@ -52,6 +52,35 @@ class SearchResult(BaseModel):
     connected_nodes: List[GraphNode] = Field(default_factory=list)
 
 
+class GraphTraversalNode(TypedDict):
+    """Node projection returned by structural graph traversal."""
+
+    id: str
+    node_kind: str
+    source_type: str
+    title: str
+    content: str
+    taxonomy_path: str
+    metadata: dict[str, Any]
+
+
+class GraphTraversalEdge(TypedDict):
+    """Edge projection returned by structural graph traversal."""
+
+    source_id: str
+    target_id: str
+    relation: str
+    weight: float
+    depth: int
+
+
+class GraphTraversalResult(TypedDict):
+    """Result of ``graph_search`` — nodes and traversed edges."""
+
+    nodes: list[GraphTraversalNode]
+    edges: list[GraphTraversalEdge]
+
+
 class KnowledgeStoreInterface(ABC):
     """Abstract interface for knowledge storage."""
 
@@ -88,4 +117,13 @@ class KnowledgeStoreInterface(ABC):
         """
 
 
-__all__ = ["TaxonomyPath", "GraphNode", "GraphEdge", "SearchResult", "KnowledgeStoreInterface"]
+__all__ = [
+    "TaxonomyPath",
+    "GraphNode",
+    "GraphEdge",
+    "GraphTraversalEdge",
+    "GraphTraversalNode",
+    "GraphTraversalResult",
+    "SearchResult",
+    "KnowledgeStoreInterface",
+]

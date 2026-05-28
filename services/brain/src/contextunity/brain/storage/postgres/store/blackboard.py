@@ -8,17 +8,19 @@ from __future__ import annotations
 
 import json
 import uuid
+from abc import ABC
 from datetime import datetime, timezone
 from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from psycopg import sql
 
 from .base import PostgresStoreBase
 
 logger = get_contextunit_logger(__name__)
 
 
-class BlackboardStoreMixin(PostgresStoreBase):
+class BlackboardStoreMixin(PostgresStoreBase, ABC):
     """Mixin that adds blackboard CRUD operations to the PostgresStore.
 
     Requires the host class to provide `tenant_connection(tenant_id)`.
@@ -111,18 +113,17 @@ class BlackboardStoreMixin(PostgresStoreBase):
             return []
 
         # Build parameterized IN clause
-        placeholders = ", ".join(["%s"] * len(ids))
+        placeholders = sql.SQL(", ").join([sql.Placeholder()] * len(ids))
 
         async with await self.tenant_connection(tenant_id) as conn:
             cursor = await conn.execute(
-                f"""
-                SELECT id, content, metadata, scope_path::text, created_at, created_by
-                FROM blackboard_records
-                WHERE id IN ({placeholders})
-                  AND tenant_id = %s
-                  AND (ttl_until IS NULL OR ttl_until > now())
-                ORDER BY created_at
-                """,
+                sql.SQL(
+                    "SELECT id, content, metadata, scope_path::text, created_at, created_by"
+                    " FROM blackboard_records"
+                    " WHERE id IN ({}) AND tenant_id = %s"
+                    " AND (ttl_until IS NULL OR ttl_until > now())"
+                    " ORDER BY created_at"
+                ).format(placeholders),
                 (*ids, tenant_id),
             )
             rows = await cursor.fetchall()

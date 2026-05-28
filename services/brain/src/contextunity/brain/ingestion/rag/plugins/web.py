@@ -105,7 +105,9 @@ class WebPlugin(IngestionPlugin):
                 try:
                     import tomllib
                 except ImportError:
-                    import tomli as tomllib  # type: ignore[import-not-found]
+                    import importlib
+
+                    tomllib = importlib.import_module("tomli")
 
                 with open(url_file, "rb") as f:
                     toml_data = tomllib.load(f)
@@ -437,7 +439,10 @@ class WebPlugin(IngestionPlugin):
             list[str]: A list of list[str].
         """
         try:
-            from bs4 import BeautifulSoup  # type: ignore[import-not-found]
+            import importlib
+
+            _bs4 = importlib.import_module("bs4")
+            BeautifulSoup = _bs4.BeautifulSoup
 
             soup = BeautifulSoup(html, "html.parser")
             links: list[str] = []
@@ -522,7 +527,10 @@ class WebPlugin(IngestionPlugin):
             tuple[str, str]: An instance of tuple[str, str].
         """
         try:
-            from bs4 import BeautifulSoup  # type: ignore[import-not-found]
+            import importlib
+
+            _bs4 = importlib.import_module("bs4")
+            BeautifulSoup = _bs4.BeautifulSoup
 
             soup = BeautifulSoup(html, "html.parser")
             title = ""
@@ -566,7 +574,9 @@ class WebPlugin(IngestionPlugin):
 
         # Prefer trafilatura for boilerplate removal when available
         try:
-            trafilatura = __import__("trafilatura")  # type: ignore[import-not-found]
+            import importlib
+
+            trafilatura = importlib.import_module("trafilatura")
 
             content = trafilatura.extract(html, include_comments=False, include_tables=False) or ""
             if content.strip():
@@ -581,7 +591,10 @@ class WebPlugin(IngestionPlugin):
 
         # Fallback: BeautifulSoup text extraction
         try:
-            from bs4 import BeautifulSoup  # type: ignore[import-not-found]
+            import importlib
+
+            _bs4 = importlib.import_module("bs4")
+            BeautifulSoup = _bs4.BeautifulSoup
 
             soup = BeautifulSoup(html, "html.parser")
             for tag in soup(["script", "style", "noscript"]):
@@ -775,6 +788,8 @@ class WebPlugin(IngestionPlugin):
         matches: list[tuple[str, int]] = []
 
         for keyword in all_keywords:
+            if not isinstance(keyword, str):
+                continue
             keyword_lower = keyword.lower()
             count = content_lower.count(keyword_lower)
             if count > 0:

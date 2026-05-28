@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from contextunity.core import get_contextunit_logger
 from contextunity.core.grpc_errors import grpc_error_handler, grpc_stream_error_handler
 from contextunity.core.permissions import Permissions
@@ -29,13 +31,12 @@ logger = get_contextunit_logger(__name__)
 from typing import TYPE_CHECKING  # noqa: E402
 
 if TYPE_CHECKING:
-    from contextunity.brain.service.embedders import ApiEmbedder, LocalEmbedder
-    from contextunity.brain.storage.contracts import KnowledgeStoreProtocol
+    pass
 
 
 class KnowledgeHandlersMixin:
-    storage: "KnowledgeStoreProtocol"
-    embedder: "ApiEmbedder | LocalEmbedder"
+    storage: Any = None  # Set by BrainService.__init__
+    embedder: Any = None  # Set by BrainService.__init__
     """Mixin for core knowledge gRPC handlers."""
 
     @grpc_stream_error_handler

@@ -1,5 +1,9 @@
 """Prompts for knowledge graph extraction."""
 
+from __future__ import annotations
+
+from typing import Any
+
 # Base prompt template - taxonomy context is injected dynamically
 # Uses TOON-style schema header for explicit column contract
 GRAPH_EXTRACTION_PROMPT = """Extract entities and relationships from this text.
@@ -39,7 +43,7 @@ Text:
 """
 
 
-def build_taxonomy_context(taxonomy: dict | None) -> str:
+def build_taxonomy_context(taxonomy: dict[str, Any] | None) -> str:
     """Build taxonomy context string for the extraction prompt.
 
     Args:
@@ -82,7 +86,7 @@ def build_taxonomy_context(taxonomy: dict | None) -> str:
     return "\n".join(context_parts)
 
 
-def format_extraction_prompt(text: str, taxonomy: dict | None = None) -> str:
+def format_extraction_prompt(text: str, taxonomy: dict[str, Any] | None = None) -> str:
     """Format the extraction prompt with text and taxonomy context.
 
     Args:

@@ -88,6 +88,7 @@ class IRead(Protocol):
         Returns:
             Ordered list of matching ContextUnits.
         """
+        ...
 
 
 @runtime_checkable

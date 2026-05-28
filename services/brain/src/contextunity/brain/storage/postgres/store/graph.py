@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+from abc import ABC
 from typing import List
 
 from contextunity.brain.core.exceptions import BrainValidationError
 
-from ..models import GraphEdge, GraphNode
+from ..models import GraphEdge, GraphNode, GraphTraversalResult
 from .base import PostgresStoreBase
 from .helpers import Json, execute, vec
 
 
-class GraphMixin(PostgresStoreBase):
+class GraphMixin(PostgresStoreBase, ABC):
     """Mixin for knowledge graph operations."""
 
     async def upsert_graph(
@@ -89,7 +90,7 @@ class GraphMixin(PostgresStoreBase):
         max_hops: int = 2,
         allowed_relations: list[str] | None = None,
         max_results: int = 200,
-    ) -> dict:
+    ) -> GraphTraversalResult:
         """Structural graph traversal.
 
         Walks knowledge_edges from entrypoint_ids up to max_hops.

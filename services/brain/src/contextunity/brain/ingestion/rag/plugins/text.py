@@ -242,6 +242,8 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
         matches: list[tuple[str, int]] = []
 
         for keyword in all_keywords:
+            if not isinstance(keyword, str):
+                continue
             keyword_lower = keyword.lower()
             count = content_lower.count(keyword_lower)
             if count > 0:

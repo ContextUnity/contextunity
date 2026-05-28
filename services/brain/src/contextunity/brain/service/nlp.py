@@ -59,13 +59,13 @@ class EnrichmentResult:
         """
         return self.categories[0][0] if self.categories else None
 
-    def to_metadata(self) -> dict:
+    def to_metadata(self) -> dict[str, object]:
         """Convert to flat metadata dict for storage.
 
         Returns:
             dict: The dictionary payload containing results.
         """
-        meta: dict = {}
+        meta: dict[str, object] = {}
         if self.topics:
             meta["topics"] = self.topics
         if self.categories:
@@ -124,7 +124,10 @@ class EntityExtractor:
                 # Model not downloaded yet — try to download it
                 logger.info("Downloading spaCy model: %s", model_name)
                 try:
-                    spacy.cli.download(model_name)  # type: ignore[attr-defined]
+                    download_fn = getattr(spacy.cli, "download", None)
+                    if download_fn is None:
+                        raise OSError(f"spacy.cli.download not available for {model_name}")
+                    download_fn(model_name)
                     self._nlp = spacy.load(model_name)
                     logger.info("spaCy model downloaded and loaded: %s", model_name)
                 except Exception as dl_err:

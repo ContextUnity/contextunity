@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
@@ -44,7 +45,7 @@ def extract_cognee_kg(
         logger.warning("Cognee not available; KG extraction skipped")
         return {"nodes_path": str(nodes_path), "edges_path": str(edges_path)}
 
-    def _run_one(t: str) -> tuple[list[dict], list[dict]]:
+    def _run_one(t: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """run one.
 
         Args:
@@ -55,12 +56,15 @@ def extract_cognee_kg(
         """
         clean_path = paths["clean_text"] / f"{t}.jsonl"
         records = read_raw_data_jsonl(clean_path)
-        nodes: list[dict] = []
-        edges: list[dict] = []
+        nodes: list[dict[str, Any]] = []
+        edges: list[dict[str, Any]] = []
         for rec in records:
             import asyncio
 
-            entities, relations = asyncio.run(builder.build_graph(rec.content or ""))
+            result = asyncio.run(builder.build_graph(rec.content or ""))
+            if result is None:
+                continue
+            entities, relations = result
             for ent in entities:
                 name = str(ent.get("name") or ent.get("id") or "").strip()
                 if not name:
@@ -93,8 +97,8 @@ def extract_cognee_kg(
 
     w = resolve_workers(config=config, workers=workers)
     results = parallel_map(only_types, _run_one, workers=w, ordered=False, swallow_exceptions=False)
-    all_nodes: list[dict] = []
-    all_edges: list[dict] = []
+    all_nodes: list[dict[str, Any]] = []
+    all_edges: list[dict[str, Any]] = []
     for r in results:
         if not r:
             continue
@@ -108,7 +112,7 @@ def extract_cognee_kg(
     return {"nodes_path": str(nodes_path), "edges_path": str(edges_path)}
 
 
-def _write_jsonl(path: Path, rows: list[dict]) -> None:
+def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     """write jsonl.
 
     Args:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from contextunity.core import get_contextunit_logger
 
@@ -13,7 +14,7 @@ logger = get_contextunit_logger(__name__)
 DEFAULT_KEYWORDS_PATH = Path("assets/taxonomy.json")
 
 
-def load_keyword_taxonomy(path: Path | None = None) -> dict | None:
+def load_keyword_taxonomy(path: Path | None = None) -> dict[str, Any] | None:
     """Load keyword taxonomy.
 
     Args:
@@ -37,7 +38,7 @@ def load_keyword_taxonomy(path: Path | None = None) -> dict | None:
         return None
 
 
-def get_taxonomy_keywords(taxonomy: dict | None) -> list[str]:
+def get_taxonomy_keywords(taxonomy: dict[str, Any] | None) -> list[str]:
     """Retrieve the taxonomy keywords information.
 
     Args:

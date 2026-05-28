@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from abc import ABC
 from typing import Any, List
 
 from contextunity.core.logging import get_contextunit_logger
@@ -13,7 +14,7 @@ from .helpers import Json, execute, fetch_all
 logger = get_contextunit_logger(__name__)
 
 
-class TracesMixin(PostgresStoreBase):
+class TracesMixin(PostgresStoreBase, ABC):
     """Mixin for agent trace persistence and retrieval."""
 
     async def log_trace(
@@ -78,7 +79,7 @@ class TracesMixin(PostgresStoreBase):
         session_id: str | None = None,
         limit: int = 20,
         since: str | None = None,
-    ) -> List[dict]:
+    ) -> List[dict[str, Any]]:
         """Get agent traces with optional filters.
 
         Args:

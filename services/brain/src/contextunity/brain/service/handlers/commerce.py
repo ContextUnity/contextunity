@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import StorageError
@@ -21,14 +22,8 @@ from ..helpers import (
 logger = get_contextunit_logger(__name__)
 
 
-from typing import TYPE_CHECKING  # noqa: E402
-
-if TYPE_CHECKING:
-    from contextunity.brain.storage.contracts import KnowledgeStoreProtocol
-
-
 class CommerceHandlersMixin:
-    storage: "KnowledgeStoreProtocol"
+    storage: Any = None  # Set by BrainService.__init__
     """Mixin for Commerce/Gardener operations on BrainService."""
 
     @grpc_stream_error_handler
@@ -159,7 +154,7 @@ class CommerceHandlersMixin:
 
         except StorageError:
             raise
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: commerce query failure returns error result
             logger.exception("DuckDB Matching failed")
             raise StorageError(f"DuckDB Matching failed: {type(e).__name__}") from e
 

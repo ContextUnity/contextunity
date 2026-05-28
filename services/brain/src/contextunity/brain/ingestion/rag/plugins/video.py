@@ -6,7 +6,7 @@ import html
 import json
 import re
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
@@ -63,7 +63,7 @@ def extract_youtube_id_from_filename(filename: str) -> tuple[str | None, str]:
     return None, filename.strip()
 
 
-def smart_glue_words(words: list[dict]) -> list[dict]:
+def smart_glue_words(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Combine words into sentences using smart gluing logic.
 
     Args:
@@ -73,7 +73,7 @@ def smart_glue_words(words: list[dict]) -> list[dict]:
         list[dict]: A list of list[dict].
     """
     sentences = []
-    current: list[dict] = []
+    current: list[dict[str, Any]] = []
     start_time = 0.0
 
     for i, w in enumerate(words):
@@ -583,11 +583,11 @@ class VideoPlugin(IngestionPlugin):
                         )
 
                     window = sentences_timed[i : i + 3]
-                    window_text = " ".join(w.get("text", "") for w in window).strip()
+                    window_text = " ".join(str(w.get("text", "")) for w in window).strip()
                     if not window_text:
                         continue
 
-                    start_seconds = int(max(0, window[0].get("start", 0.0)))
+                    start_seconds = int(max(0, float(window[0].get("start", 0.0))))
                     ts = format_timestamp(start_seconds)
 
                     # Enrichment

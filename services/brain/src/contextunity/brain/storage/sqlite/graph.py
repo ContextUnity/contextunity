@@ -119,8 +119,8 @@ class GraphMixin(SqliteConnectionMixin):
             return {"nodes": [], "edges": []}
 
         with self._get_connection() as db:
-            edges: list[dict] = []
-            visited_edges: set[tuple] = set()
+            edges: list[dict[str, Any]] = []
+            visited_edges: set[tuple[str, str, str]] = set()
             frontier = set(entrypoint_ids)
             all_node_ids = set(entrypoint_ids)
 

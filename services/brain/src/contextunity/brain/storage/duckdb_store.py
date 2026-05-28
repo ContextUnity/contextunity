@@ -45,7 +45,7 @@ class DuckDBStore:
         )
         logger.info(f"Imported Parquet data to table {table_name}")
 
-    def query(self, sql: str) -> List[Dict]:
+    def query(self, sql: str) -> List[Dict[str, object]]:
         """Execute analytical query.
 
         Args:

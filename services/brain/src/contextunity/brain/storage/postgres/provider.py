@@ -175,7 +175,7 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         metadata = coerce_struct_data(node.metadata or {})
         if not isinstance(metadata, dict):
             metadata = {}
-        doc_data = {
+        doc_data: dict[str, object] = {
             "source_type": node.source_type or "unknown",
             "content": node.content,
             "title": node.title,

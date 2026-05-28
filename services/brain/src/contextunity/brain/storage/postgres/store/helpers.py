@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, List
 
+from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from psycopg.types.json import Json
 
@@ -15,15 +16,17 @@ def vec(v: List[float]) -> str:
     return "[" + ",".join(f"{float(x):.8f}" for x in v) + "]"
 
 
-async def execute(conn, query: str, params: dict) -> Any:
+async def execute(conn: AsyncConnection[Any], query: str, params: dict[str, Any]) -> Any:
     """Execute query with params."""
-    return await conn.execute(query, params)
+    return await conn.execute(query.encode(), params)
 
 
-async def fetch_all(conn, query: str, params: dict) -> List[dict]:
+async def fetch_all(
+    conn: AsyncConnection[Any], query: str, params: dict[str, Any]
+) -> List[dict[str, Any]]:
     """Execute query and fetch all rows as dicts."""
-    conn.row_factory = dict_row
-    result = await conn.execute(query, params)
+    cur = conn.cursor(row_factory=dict_row)
+    result = await cur.execute(query.encode(), params)
     return await result.fetchall()
 
 

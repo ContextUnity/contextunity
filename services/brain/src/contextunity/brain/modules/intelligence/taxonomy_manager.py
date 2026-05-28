@@ -92,7 +92,7 @@ class TaxonomyManager:
 
         return _search(self.categories)
 
-    def resolve_size(self, size_text: str, category_context: str = "") -> Dict[str, Any]:
+    def resolve_size(self, size_text: str, category_context: str = "") -> dict[str, Any]:
         """Resolve size.
 
         Args:
@@ -117,7 +117,7 @@ class TaxonomyManager:
 
         return {"resolved": size_text, "standard": "alpha"}
 
-    def get_pending_for_ui(self) -> List[Dict]:
+    def get_pending_for_ui(self) -> List[Dict[str, Any]]:
         """Retrieve the pending for ui information.
 
         Returns:
