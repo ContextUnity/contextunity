@@ -1,8 +1,9 @@
 """Typed Redis client adapter for discovery operations.
+
 The ``redis-py`` stubs type ``.get()`` as ``Awaitable[Any] | Any`` because
 the ``Redis`` class unifies sync and async.  This adapter narrows the return
-types so all downstream code receives clean ``str | None`` and ``list[str]``
-without any ``# type: ignore`` leaking beyond this file.
+types via ``isinstance`` checks so all downstream code receives clean
+``str | None`` and ``list[str]``.
 """
 
 from __future__ import annotations
@@ -21,8 +22,7 @@ class SyncRedisClient:
     """Typed sync Redis client with ``decode_responses=True``.
 
     Wraps ``redis.Redis`` and exposes only the methods used by discovery,
-    with accurate return types.  The two ``# type: ignore`` comments below
-    are the **only** place in the codebase that suppresses Redis stub errors.
+    with accurate return types narrowed via ``isinstance`` checks.
     """
 
     def __init__(self, url: str) -> None:
@@ -56,7 +56,7 @@ class SyncRedisClient:
         Returns:
             str | None: The key value if it exists, otherwise None.
         """
-        val = self._r.get(key)  # type: ignore[return-value]
+        val: object = self._r.get(key)
         if val is None:
             return None
         return val if isinstance(val, str) else str(val)
@@ -70,10 +70,10 @@ class SyncRedisClient:
         Returns:
             list[str]: A list of matching key names.
         """
-        result = self._r.keys(pattern)  # type: ignore[return-value]
-        if not isinstance(result, list):
+        raw: object = self._r.keys(pattern)
+        if not isinstance(raw, list):
             return []
-        return [item if isinstance(item, str) else str(item) for item in result]
+        return [item if isinstance(item, str) else str(item) for item in raw]
 
     # ── passthrough mutations (types are fine in stubs) ──────────
 

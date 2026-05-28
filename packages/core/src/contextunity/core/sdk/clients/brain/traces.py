@@ -115,11 +115,11 @@ class TraceMixin(_MixinBase):
 
         req = unit.to_protobuf(self._cu_pb2)
         grpc_metadata = self._get_metadata()
-        traces = []
+        traces: list[TraceRecord] = []
         with wrap_client_error("Brain", "GetTraces"):
             async for response_pb in self._stub.GetTraces(req, metadata=grpc_metadata):
                 result = ContextUnit.from_protobuf(response_pb)
-                traces.append(result.payload)  # type: ignore[arg-type]
+                traces.append(TraceRecord(**result.payload))
                 if len(traces) >= limit:
                     break
         return traces

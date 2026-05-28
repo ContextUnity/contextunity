@@ -73,6 +73,34 @@ def test_router_execute_node_rejects_removed_tenant_id_kwarg():
         )
 
 
+@pytest.mark.asyncio
+async def test_router_stream_agent_yields_brain_events():
+    class _Stub:
+        async def StreamAgent(self, req, metadata=None, timeout=None):
+            yield ContextUnit(payload={"event_type": "brain_event", "event": {"type": "node_start"}}).to_protobuf(
+                contextunit_pb2
+            )
+
+    client = router_module.RouterClient.__new__(router_module.RouterClient)
+    client._stub = _Stub()
+    client._cu_pb2 = contextunit_pb2
+    client._get_metadata = lambda: []
+
+    events = [
+        item
+        async for item in client.stream_agent(
+            graph_name="graph-a",
+            payload={"value": 1},
+        )
+    ]
+
+    assert len(events) == 1
+    event_type, event_data, metrics = events[0]
+    assert event_type == "brain_event"
+    assert event_data == {"event_type": "brain_event", "event": {"type": "node_start"}}
+    assert metrics is not None
+
+
 def test_worker_client_has_no_dead_local_mode():
     init_vars = WorkerClient.__init__.__code__.co_varnames
     assert "mode" not in init_vars

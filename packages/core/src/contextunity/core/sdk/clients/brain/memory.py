@@ -93,11 +93,11 @@ class MemoryMixin(_MixinBase):
 
         req = unit.to_protobuf(self._cu_pb2)
         grpc_metadata = self._get_metadata()
-        episodes = []
+        episodes: list[EpisodeRecord] = []
         with wrap_client_error("Brain", "GetRecentEpisodes"):
             async for response_pb in self._stub.GetRecentEpisodes(req, metadata=grpc_metadata):
                 result = ContextUnit.from_protobuf(response_pb)
-                episodes.append(result.payload)  # type: ignore[arg-type]
+                episodes.append(EpisodeRecord(**result.payload))
                 if len(episodes) >= limit:
                     break
         return episodes
@@ -256,7 +256,7 @@ class MemoryMixin(_MixinBase):
         with wrap_client_error("Brain", "GetEpisodeStats"):
             response_pb = await self._stub.GetEpisodeStats(req, metadata=grpc_metadata)
         result = ContextUnit.from_protobuf(response_pb)
-        return result.payload  # type: ignore[return-value]
+        return EpisodeStatsResult(**result.payload)
 
 
 __all__ = ["MemoryMixin"]

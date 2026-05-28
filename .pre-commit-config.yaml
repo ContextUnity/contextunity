@@ -7,3 +7,11 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+
+      - id: basedpyright
+        name: basedpyright type check
+        entry: .venv/bin/basedpyright --level error
+        language: system
+        pass_filenames: false
+        always_run: true
+        types: [python]

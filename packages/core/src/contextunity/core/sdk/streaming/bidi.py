@@ -19,9 +19,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from contextunity.core.logging import get_contextunit_logger
-from contextunity.core.sdk.types import ToolHandler
 
 if TYPE_CHECKING:
+    from contextunity.core.sdk.types import ToolHandler
     from contextunity.core.signing import AuthBackend
     from contextunity.core.tokens import ContextToken
 

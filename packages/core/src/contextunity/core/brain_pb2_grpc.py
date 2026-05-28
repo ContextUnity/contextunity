@@ -361,7 +361,7 @@ class BrainServiceServicer(object):
 
         Execute high-speed DuckDB string/fuzzy matching on Parquet files
         Request payload: {tenant_id, unmatched_uri, canonical_uri}
-        Response payload: {duckdb_matches: [...], duckdb_leftovers: [...]}
+        Response payload: {duckdb_matches: [...], duckdb_leftovers_count: int}
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")

@@ -50,7 +50,7 @@ class CommerceMixin(_MixinBase):
             parent_provenance: Optional provenance chain.
 
         Returns:
-            Dictionary containing 'duckdb_matches' and 'duckdb_leftovers' lists.
+            Dictionary containing 'duckdb_matches' (list) and 'duckdb_leftovers_count' (int).
         """
         from uuid import UUID
 
@@ -77,7 +77,7 @@ class CommerceMixin(_MixinBase):
         with wrap_client_error("Brain", "MatchDuckDB"):
             response_pb = await self._stub.MatchDuckDB(req, metadata=grpc_metadata)
         result = ContextUnit.from_protobuf(response_pb)
-        return result.payload  # type: ignore[return-value]
+        return DuckDBMatchResult(**result.payload)
 
 
 __all__ = ["CommerceMixin"]

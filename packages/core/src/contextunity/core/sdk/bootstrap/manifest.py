@@ -10,11 +10,12 @@ from __future__ import annotations
 import importlib
 import sys
 from pathlib import Path
+from typing import TypeGuard
 
 import yaml
 from contextunity.core.logging import get_contextunit_logger
 
-from ..types import JsonDict
+from ..types import JsonDict, JsonValue
 
 logger = get_contextunit_logger(__name__)
 
@@ -42,6 +43,11 @@ def _load_manifest(manifest_path: str) -> JsonDict | None:
         return None
 
 
+def _is_json_value(val: object) -> TypeGuard[JsonValue]:
+    """Type guard to check if a value is a valid JsonValue."""
+    return isinstance(val, (str, int, float, bool, dict, list)) or val is None
+
+
 def _resolve_prompt_refs(
     manifest_dict: JsonDict,
     prompt_map: dict[str, object],
@@ -60,7 +66,7 @@ def _resolve_prompt_refs(
         return
 
     # Collect all (graph_entry, nodes) pairs — handles both structures
-    graph_entries: list[dict[str, object]] = []
+    graph_entries: list[JsonDict] = []
     if "nodes" in graph:
         # Single-graph: router.graph.nodes
         graph_entries.append(graph)
@@ -72,7 +78,7 @@ def _resolve_prompt_refs(
 
     for entry in graph_entries:
         config_raw = entry.get("config")
-        config: dict[str, object]
+        config: JsonDict
         if isinstance(config_raw, dict):
             config = dict(config_raw)
         else:
@@ -86,18 +92,22 @@ def _resolve_prompt_refs(
         for node_obj in nodes:
             if not isinstance(node_obj, dict):
                 continue
-            node: dict[str, object] = dict(node_obj)
+            node: JsonDict = dict(node_obj)
             node_name = node.get("name")
             if not isinstance(node_name, str) or not node_name:
                 continue
 
             prompt_ref = node.get("prompt_ref")
             if isinstance(prompt_ref, str) and prompt_ref in prompt_map:
-                config[f"{node_name}_prompt"] = prompt_map[prompt_ref]
+                val = prompt_map[prompt_ref]
+                if _is_json_value(val):
+                    config[f"{node_name}_prompt"] = val
 
             variants_ref = node.get("prompt_variants_ref")
             if isinstance(variants_ref, str) and variants_ref in prompt_map:
-                config[f"{node_name}_sub_prompts"] = prompt_map[variants_ref]
+                val = prompt_map[variants_ref]
+                if _is_json_value(val):
+                    config[f"{node_name}_sub_prompts"] = val
 
 
 def _auto_resolve_prompt_refs(
@@ -121,7 +131,7 @@ def _auto_resolve_prompt_refs(
         return {}
 
     # Collect nodes from both single-graph and multi-graph structures
-    nodes: list[dict[str, object]] = []
+    nodes: list[JsonDict] = []
     if "nodes" in graph:
         raw_nodes = graph.get("nodes", [])
         if isinstance(raw_nodes, list):
@@ -304,19 +314,21 @@ def _sign_prompt_integrity(
         return
 
     # Collect (config, nodes) pairs — handles both single and multi-graph
-    graph_entries: list[tuple[dict[str, object], list[dict[str, object]]]] = []
+    graph_entries: list[tuple[JsonDict, list[JsonDict]]] = []
     if "nodes" in graph:
         graph_config = graph.get("config", {})
         graph_nodes = graph.get("nodes", [])
         if isinstance(graph_config, dict) and isinstance(graph_nodes, list):
-            graph_entries.append((graph_config, graph_nodes))
+            nodes_list = [n for n in graph_nodes if isinstance(n, dict)]
+            graph_entries.append((graph_config, nodes_list))
     else:
         for entry in graph.values():
             if isinstance(entry, dict) and "nodes" in entry:
                 entry_config = entry.get("config", {})
                 entry_nodes = entry.get("nodes", [])
                 if isinstance(entry_config, dict) and isinstance(entry_nodes, list):
-                    graph_entries.append((entry_config, entry_nodes))
+                    nodes_list = [n for n in entry_nodes if isinstance(n, dict)]
+                    graph_entries.append((entry_config, nodes_list))
 
     if not graph_entries:
         return

@@ -9,7 +9,6 @@ from __future__ import annotations
 import base64
 import secrets
 import sys
-from typing import cast
 
 from contextunity.core.logging import get_contextunit_logger
 
@@ -150,15 +149,19 @@ def mint_rotate_redis_key(redis_url: str = "") -> None:
         print("❌ Error: No REDIS_URL provided or found in environment.", file=sys.stderr)
         sys.exit(1)
 
-    r = redis_sync.Redis.from_url(url, decode_responses=True)  # type: ignore[arg-type]
+    r = redis_sync.Redis.from_url(url, decode_responses=True)
 
     # 1. Fetch all project keys
     cursor: int = 0
     matches: list[str] = []
     while True:
-        scan_result = cast(tuple[int, list[str]], r.scan(cursor=cursor, match=f"{PROJECTS_PREFIX}:*", count=100))
-        cursor, res = scan_result
-        matches.extend(res)
+        scan_raw: object = r.scan(cursor=cursor, match=f"{PROJECTS_PREFIX}:*", count=100)
+        if not isinstance(scan_raw, tuple) or len(scan_raw) != 2:
+            break
+        cursor = int(scan_raw[0])
+        res = scan_raw[1]
+        if isinstance(res, list):
+            matches.extend(str(item) for item in res)
         if cursor == 0:
             break
 
@@ -168,8 +171,8 @@ def mint_rotate_redis_key(redis_url: str = "") -> None:
 
     count = 0
     for key in set(matches):
-        raw_val = cast(str | None, r.get(key))
-        if not raw_val:
+        raw_val: object = r.get(key)
+        if not raw_val or not isinstance(raw_val, str):
             continue
 
         # Decrypt with OLD key

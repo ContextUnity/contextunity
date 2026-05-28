@@ -10,7 +10,7 @@ revocation are delegated to ``backend_resolver``.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import grpc
 from contextunity.core.logging import get_contextunit_logger
@@ -158,9 +158,9 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
 
     async def intercept_service(
         self,
-        continuation: Callable[[grpc.HandlerCallDetails], Awaitable[grpc.RpcMethodHandler[object, object]]],
+        continuation: Callable[[grpc.HandlerCallDetails], Awaitable[grpc.RpcMethodHandler[Any, Any] | None]],
         handler_call_details: grpc.HandlerCallDetails,
-    ) -> grpc.RpcMethodHandler[object, object]:
+    ) -> grpc.RpcMethodHandler[Any, Any] | None:
         """Intercept incoming gRPC calls for permission validation.
 
         Args:

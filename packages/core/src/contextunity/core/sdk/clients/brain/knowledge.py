@@ -224,10 +224,10 @@ class KnowledgeMixin(_MixinBase):
         with wrap_client_error("Brain", "GraphSearch"):
             response_pb = await self._stub.GraphSearch(req, metadata=grpc_metadata)
         result = ContextUnit.from_protobuf(response_pb)
-        return {  # type: ignore[return-value]
-            "nodes": result.payload.get("nodes", []),
-            "edges": result.payload.get("edges", []),
-        }
+        return GraphSearchResult(
+            nodes=result.payload.get("nodes", []),
+            edges=result.payload.get("edges", []),
+        )
 
 
 __all__ = ["KnowledgeMixin"]

@@ -10,18 +10,22 @@ from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
 from contextunity.core.grpc_client_errors import wrap_client_error
+from contextunity.core.sdk.responses import (
+    ExecuteAgentResult,
+    ExecuteNodeResult,
+    StreamEvent,
+    is_brain_event,
+    is_progress_event,
+    is_result_event,
+    is_terminal_event,
+)
 
 from .._base import BaseServiceClient
 from .base import ContextUnit, build_default_metadata
 
 if TYPE_CHECKING:
     from contextunity.core import ContextToken
-    from contextunity.core.contextunit import Metrics
-    from contextunity.core.sdk.responses import (
-        ExecuteAgentResult,
-        ExecuteNodeResult,
-        StreamEvent,
-    )
+    from contextunity.core.sdk.models import UnitMetrics
 
 
 class RouterClient(BaseServiceClient):
@@ -88,7 +92,8 @@ class RouterClient(BaseServiceClient):
             response_pb = await self._stub.ExecuteNode(req, metadata=grpc_metadata)
 
         response = ContextUnit.from_protobuf(response_pb)
-        return dict(response.payload)  # type: ignore[return-value]
+        payload = response.payload
+        return ExecuteNodeResult(**payload)
 
     async def execute_agent(
         self,
@@ -134,14 +139,15 @@ class RouterClient(BaseServiceClient):
             response_pb = await self._stub.ExecuteAgent(req, metadata=grpc_metadata)
 
         response = ContextUnit.from_protobuf(response_pb)
-        return dict(response.payload)  # type: ignore[return-value]
+        payload = response.payload
+        return ExecuteAgentResult(**payload)
 
     async def stream_agent(
         self,
         graph_name: str,
         payload: dict[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
-    ) -> AsyncIterator[tuple[str, StreamEvent, Metrics | None]]:
+    ) -> AsyncIterator[tuple[str, StreamEvent, UnitMetrics | None]]:
         """Stream a LangGraph agent via the Router.
 
         Args:
@@ -188,14 +194,16 @@ class RouterClient(BaseServiceClient):
                 event_type = res.get("event_type", "unknown")
                 metrics = response.metrics
 
-                if event_type == "progress":
+                if is_progress_event(res):
                     yield ("progress", res, None)
-                elif event_type == "result":
+                elif is_result_event(res):
                     wall_ms = (time.monotonic() - t0) * 1000
                     if metrics and not metrics.latency_ms:
                         metrics.latency_ms = int(wall_ms)
                     yield ("result", res, metrics)
-                elif event_type in ("done", "error"):
+                elif is_brain_event(res):
+                    yield ("brain_event", res, metrics)
+                elif is_terminal_event(res):
                     yield (event_type, res, metrics)
 
 
