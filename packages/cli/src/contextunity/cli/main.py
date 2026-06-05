@@ -8,7 +8,9 @@ Provides `contextunity` command for local development:
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
 
 import typer
 from contextunity.cli.command_contracts import list_command_contracts, render_contracts_markdown
@@ -26,6 +28,20 @@ app = typer.Typer(
 console = Console()
 
 
+@dataclass
+class CliContext:
+    """Mutable state shared across Typer subcommands."""
+
+    config_dir: str | None = None
+
+
+_CLI_STATE = CliContext()
+
+
+def _cli_context(_ctx: typer.Context) -> CliContext:
+    return _CLI_STATE
+
+
 @app.command()
 def version() -> None:
     """Show ContextUnity version."""
@@ -36,22 +52,15 @@ def version() -> None:
 
 @app.callback()
 def main_callback(
-    ctx: typer.Context,
-    config_dir: str | None = typer.Option(
-        None,
-        "--config-dir",
-        help="Path to the directory containing configuration files.",
-    ),
+    _ctx: typer.Context,
+    config_dir: Annotated[
+        str | None,
+        typer.Option("--config-dir", help="Path to the directory containing configuration files."),
+    ] = None,
 ) -> None:
-    """Global callback — passes CLI-level options to subcommands via context.
-
-    Args:
-        ctx (typer.Context): The ctx parameter.
-        config_dir (str | None): The config dir parameter.
-    """
-    ctx.ensure_object(dict)
-    if config_dir:
-        ctx.obj["config_dir"] = config_dir
+    """Global callback — passes CLI-level options to subcommands via context."""
+    if config_dir is not None:
+        _CLI_STATE.config_dir = config_dir
 
 
 logger = get_contextunit_logger(__name__)
@@ -60,26 +69,17 @@ logger = get_contextunit_logger(__name__)
 @app.command()
 def up(
     ctx: typer.Context,
-    reload: bool = typer.Option(
-        False,
-        "--reload",
-        "-r",
-        help="Auto-reload services on code changes (dev mode).",
-    ),
-    tui: bool = typer.Option(
-        False,
-        "--tui",
-        help="Launch TUI with per-service log tabs.",
-    ),
+    reload: Annotated[
+        bool,
+        typer.Option("--reload", "-r", help="Auto-reload services on code changes (dev mode)."),
+    ] = False,
+    tui: Annotated[
+        bool,
+        typer.Option("--tui", help="Launch TUI with per-service log tabs."),
+    ] = False,
 ) -> None:
-    """Start local platform with config-driven Redis/Shield wiring.
-
-    Args:
-        ctx (typer.Context): The ctx parameter.
-        reload (bool): The reload parameter.
-        tui (bool): The tui parameter.
-    """
-    config_dir = (ctx.obj or {}).get("config_dir")
+    """Start local platform with config-driven Redis/Shield wiring."""
+    config_dir = _cli_context(ctx).config_dir
     target = "local"
 
     try:
@@ -105,8 +105,9 @@ def up(
         _local_up(reload=reload, tui=tui)
     elif target.startswith("stack:"):
         console.print(
-            f"[red]Error: Target '{target}' requires stack deployment, which is not "
-            "supported by plain 'contextunity up'.[/red]"
+            "[red]Error: Target '"
+            + target
+            + "' requires stack deployment, which is not supported by plain 'contextunity up'.[/red]"
         )
         raise typer.Exit(1)
     else:
@@ -121,24 +122,16 @@ app.add_typer(local_app, name="local")
 
 @local_app.command("up")
 def local_up_command(
-    reload: bool = typer.Option(
-        False,
-        "--reload",
-        "-r",
-        help="Auto-reload services on code changes (dev mode).",
-    ),
-    tui: bool = typer.Option(
-        False,
-        "--tui",
-        help="Launch TUI with per-service log tabs.",
-    ),
+    reload: Annotated[
+        bool,
+        typer.Option("--reload", "-r", help="Auto-reload services on code changes (dev mode)."),
+    ] = False,
+    tui: Annotated[
+        bool,
+        typer.Option("--tui", help="Launch TUI with per-service log tabs."),
+    ] = False,
 ) -> None:
-    """Start the fully local, gracefully degraded platform.
-
-    Args:
-        reload (bool): The reload parameter.
-        tui (bool): The tui parameter.
-    """
+    """Start the fully local, gracefully degraded platform."""
     _local_up(reload=reload, tui=tui)
 
 
@@ -164,31 +157,20 @@ def _local_up(*, reload: bool = False, tui: bool = False) -> None:
 
 @local_app.command("brain-export")
 def local_brain_export(
-    output: str = typer.Option(
-        "./brain-export-v1",
-        "--output",
-        "-o",
-        help="Output directory for the portable archive.",
-    ),
-    tenant: list[str] = typer.Option(
-        ["default"],
-        "--tenant",
-        "-t",
-        help="Tenant IDs to export (repeatable).",
-    ),
-    db_path: str = typer.Option(
-        "~/.contextunity/brain_local.sqlite3",
-        "--db-path",
-        help="Path to local SQLite brain database.",
-    ),
+    output: Annotated[
+        str,
+        typer.Option("--output", "-o", help="Output directory for the portable archive."),
+    ] = "./brain-export-v1",
+    tenant: Annotated[
+        list[str] | None,
+        typer.Option("--tenant", "-t", help="Tenant IDs to export (repeatable)."),
+    ] = None,
+    db_path: Annotated[
+        str,
+        typer.Option("--db-path", help="Path to local SQLite brain database."),
+    ] = "~/.contextunity/brain_local.sqlite3",
 ) -> None:
-    """Export local Brain data to a portable archive (v1).
-
-    Args:
-        output (str): The output parameter.
-        tenant (list[str]): The tenant parameter.
-        db_path (str): The db path parameter.
-    """
+    """Export local Brain data to a portable archive (v1)."""
     import asyncio
     from pathlib import Path
 
@@ -205,7 +187,8 @@ def local_brain_export(
     store = SqliteVecStorageBackend(db_path=str(db))
     writer = BrainPortableArchiveWriter(Path(output))
 
-    manifest = asyncio.run(writer.export(store, tenant_ids=tenant))
+    tenant_ids = tenant if tenant else ["default"]
+    manifest = asyncio.run(writer.export(store, tenant_ids=tenant_ids))
 
     console.print(f"[green]✓ Archive exported to {output}[/green]")
     console.print(f"  Tenants: {manifest.tenants}")
@@ -215,16 +198,9 @@ def local_brain_export(
 
 @local_app.command("brain-validate")
 def local_brain_validate(
-    archive: str = typer.Argument(
-        ...,
-        help="Path to the portable archive directory.",
-    ),
+    archive: Annotated[str, typer.Argument(help="Path to the portable archive directory.")],
 ) -> None:
-    """Validate a portable Brain archive before import.
-
-    Args:
-        archive (str): The archive parameter.
-    """
+    """Validate a portable Brain archive before import."""
     from pathlib import Path
 
     from contextunity.brain.storage.portable import (
@@ -302,30 +278,17 @@ def status() -> None:
 
 @app.command("contracts")
 def contracts(
-    json: bool = typer.Option(
-        False,
-        "--json",
-        help="Output contracts in JSON format.",
-    ),
-    out: str | None = typer.Option(
-        None,
-        "--out",
-        "-o",
-        help="Write contracts export to a manual file path.",
-    ),
-    format: str = typer.Option(
-        "markdown",
-        "--format",
-        help="Export format for --out: markdown or json.",
-    ),
+    json: Annotated[bool, typer.Option("--json", help="Output contracts in JSON format.")] = False,
+    out: Annotated[
+        str | None,
+        typer.Option("--out", "-o", help="Write contracts export to a manual file path."),
+    ] = None,
+    format: Annotated[
+        str,
+        typer.Option("--format", help="Export format for --out: markdown or json."),
+    ] = "markdown",
 ) -> None:
-    """Show typed command behavior contracts for implemented CLI commands.
-
-    Args:
-        json (bool): The json parameter.
-        out (str | None): The out parameter.
-        format (str): The format parameter.
-    """
+    """Show typed command behavior contracts for implemented CLI commands."""
     command_contracts = list_command_contracts()
     if out:
         output_path = Path(out).expanduser()
@@ -340,9 +303,9 @@ def contracts(
             import json as json_lib
 
             payload = [contract.model_dump(mode="json") for contract in command_contracts]
-            output_path.write_text(json_lib.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            _ = output_path.write_text(json_lib.dumps(payload, indent=2) + "\n", encoding="utf-8")
         else:
-            output_path.write_text(render_contracts_markdown(command_contracts), encoding="utf-8")
+            _ = output_path.write_text(render_contracts_markdown(command_contracts), encoding="utf-8")
 
         console.print(f"[green]✓ Contracts exported to {output_path} ({fmt})[/green]")
         return

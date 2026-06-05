@@ -2,6 +2,17 @@
 
 Unified developer command-line interface for local service lifecycle orchestration, configurations management, and portable data migrations.
 
+**Types & payloads:** [docs/architecture/type-boundaries.md](../../docs/architecture/type-boundaries.md)
+**Code quality:** [docs/architecture/code-quality.md](../../docs/architecture/code-quality.md)
+
+## Entry & verification
+
+| Task | Command |
+|------|---------|
+| Workspace | `packages/cli/` |
+| Types (cli scope) | `uv run basedpyright packages/cli/src --warnings` |
+| Monorepo gate | `uv run basedpyright --project pyrightconfig.json --warnings` |
+
 ## Always-On Invariants
 
 1. **No Business Logic**: CLI commands must act only as thin orchestration wrappers. Do not embed domain business logic here.
@@ -16,11 +27,12 @@ Unified developer command-line interface for local service lifecycle orchestrati
 Choose at most **1 primary skill** based on the target task:
 - **Adding or modifying Typer commands** → `acdd-feature-development`
 - **Implementing/verifying Python code & tests** → `tdd`
-- **Python typing, schema validation, & Pydantic models** → `type-validation`
+- **Python typing, config/CLI payloads, basedpyright** → **`contract-boundaries`** (primary) → **`type-validation`**
 - **Debugging, traceback analysis, & fixing bugs** → `diagnose`
 - **Configuration or env parsing** → `core-contract-change`
 - **File additions / structural updates** → `mempalace-files-changed`
 
 ## Workflow Routing Table (Slash Commands)
 
-- **Documentation Standards** → [/documentation-standard](file:///.agents/workflows/documentation-standard.md)
+- **Contract boundaries** → [/contract-boundaries](../../.agents/workflows/contract-boundaries.md)
+- **Documentation Standards** → [/documentation-standard](../../.agents/workflows/documentation-standard.md)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import os
 import signal
 import subprocess
@@ -10,6 +11,8 @@ import sys
 import time
 from datetime import datetime
 
+import grpc.aio
+from contextunity.cli.io_stdio import read_binary_line
 from contextunity.cli.local.env import (
     GRPC_SERVICE_SPECS,
     SERVICE_COLORS,
@@ -20,6 +23,7 @@ from contextunity.cli.local.env import (
     redact_endpoint_for_display,
     setup_cli_logging,
 )
+from contextunity.cli.local.runtime_env import build_runtime_env_overrides
 from contextunity.cli.local.view import start_view_service
 from rich.console import Console
 
@@ -37,11 +41,11 @@ class LocalSupervisor:
     - Optionally watches for file changes and restarts services (reload mode).
     """
 
-    def __init__(self, reload: bool = False):
-        self.reload = reload
-        self.grpc_servers: list = []
+    def __init__(self, reload: bool = False) -> None:
+        self.reload: bool = reload
+        self.grpc_servers: list[grpc.aio.Server] = []
         self.subprocesses: dict[str, subprocess.Popen[bytes]] = {}
-        self._shutdown_event = asyncio.Event()
+        self._shutdown_event: asyncio.Event = asyncio.Event()
         self._watcher_task: asyncio.Task[None] | None = None
         self._reader_tasks: dict[str, asyncio.Task[None]] = {}
 
@@ -50,24 +54,11 @@ class LocalSupervisor:
 
     # ── Environment ───────────────────────────────────────────
 
-    @staticmethod
-    def _build_runtime_env_overrides() -> dict[str, str]:
-        """Build canonical runtime env overrides from CliConfig."""
-        from contextunity.cli.config import get_cli_config
-
-        cli_config = get_cli_config()
-        shield_url = cli_config.shield.url.strip() if cli_config.shield.enabled else ""
-        return {
-            "CU_LOCAL_MODE": "1",
-            "PYTHONUNBUFFERED": "1",
-            "REDIS_ENABLED": "1" if cli_config.redis.enabled else "0",
-            "REDIS_URL": cli_config.redis.url if cli_config.redis.enabled else "",
-            "CU_SHIELD_GRPC_URL": shield_url,
-        }
-
     def _apply_runtime_env_from_cli(self) -> None:
         """Apply runtime overrides to current process (embedded mode)."""
-        os.environ.update(self._build_runtime_env_overrides())
+        from contextunity.cli.local.runtime_env import apply_runtime_env_overrides
+
+        apply_runtime_env_overrides()
         for reset_path, reset_fn in (
             ("contextunity.core.config", "reset_core_config"),
             ("contextunity.router.core.config.main", "reset_core_config"),
@@ -75,8 +66,10 @@ class LocalSupervisor:
             ("contextunity.worker.config", "reset_config"),
         ):
             try:
-                mod = __import__(reset_path, fromlist=[reset_fn])
-                getattr(mod, reset_fn)()
+                mod = importlib.import_module(reset_path)
+                reset_callable = getattr(mod, reset_fn, None)
+                if callable(reset_callable):
+                    _ = reset_callable()
             except Exception:
                 pass
 
@@ -131,7 +124,7 @@ class LocalSupervisor:
             router_srv = await create_local_router()
             worker_srv = await create_local_worker()
             self.grpc_servers.extend([brain_srv, router_srv, worker_srv])
-            await asyncio.gather(*(srv.start() for srv in self.grpc_servers))
+            _ = await asyncio.gather(*(srv.start() for srv in self.grpc_servers))
         except ImportError as e:
             console.print(f"[red]Failed to import local factories: {e}[/red]")
             raise
@@ -148,8 +141,13 @@ class LocalSupervisor:
 
         ports = {k: v[1] for k, v in GRPC_SERVICE_SPECS.items()}
         console.print(
-            f"[green]✓ gRPC subprocesses (Brain :{ports['brain']}, "
-            f"Router :{ports['router']}, Worker :{ports['worker']})[/green]"
+            "[green]✓ gRPC subprocesses (Brain :"
+            + str(ports["brain"])
+            + ", Router :"
+            + str(ports["router"])
+            + ", Worker :"
+            + str(ports["worker"])
+            + ")[/green]"
         )
 
     # ── Subprocess management ─────────────────────────────────
@@ -176,19 +174,22 @@ class LocalSupervisor:
 
     async def _stream_output(self, name: str, proc: subprocess.Popen[bytes]) -> None:
         """Read subprocess stdout line-by-line and print with colored prefix."""
-        if proc.stdout is None:
+        stdout = proc.stdout
+        if stdout is None:
             return
         color = SERVICE_COLORS.get(name, "white")
         prefix = f"[{color}]\\[{name}][/{color}]"
         loop = asyncio.get_running_loop()
+
+        def _read_stdout_line() -> bytes:
+            return read_binary_line(stdout)
+
         try:
             while proc.poll() is None:
-                if proc.stdout is None:
+                line_obj = await loop.run_in_executor(None, _read_stdout_line)
+                if not line_obj:
                     break
-                line = await loop.run_in_executor(None, proc.stdout.readline)
-                if not line:
-                    break
-                text = line.decode("utf-8", errors="replace").rstrip()
+                text = line_obj.decode("utf-8", errors="replace").rstrip()
                 if not text or any(p in text for p in SUPPRESSED_PATTERNS):
                     continue
                 console.print(f"{prefix} {text}")
@@ -200,7 +201,7 @@ class LocalSupervisor:
     def _start_view(self, mode: str) -> None:
         start_view_service(
             mode=mode,
-            env_overrides=self._build_runtime_env_overrides(),
+            env_overrides=build_runtime_env_overrides(),
             subprocesses=self.subprocesses,
             reader_tasks=self._reader_tasks,
             stream_output_fn=self._stream_output,
@@ -224,7 +225,7 @@ class LocalSupervisor:
         await self.start_grpc_servers(mode="embedded")
         self._start_view(mode="embedded")
         console.print("\n[bold green]ContextUnity Local Platform is running. Press Ctrl+C to stop.[/bold green]\n")
-        await self._shutdown_event.wait()
+        _ = await self._shutdown_event.wait()
         console.print("\n[yellow]Shutdown signal received. Stopping services...[/yellow]")
         await self.shutdown()
 
@@ -240,12 +241,12 @@ class LocalSupervisor:
 
         self._watcher_task = asyncio.create_task(watch_and_reload(on_change=self._on_file_change))
         try:
-            await self._shutdown_event.wait()
+            _ = await self._shutdown_event.wait()
         finally:
             if self._watcher_task:
-                self._watcher_task.cancel()
+                _ = self._watcher_task.cancel()
                 try:
-                    await self._watcher_task
+                    _ = await self._watcher_task
                 except asyncio.CancelledError:
                     pass
         console.print("\n[yellow]Shutdown signal received. Stopping services...[/yellow]")
@@ -268,7 +269,7 @@ class LocalSupervisor:
             return
         old_reader = self._reader_tasks.pop(name, None)
         if old_reader and not old_reader.done():
-            old_reader.cancel()
+            _ = old_reader.cancel()
 
         proc = self.subprocesses[name]
         if proc.poll() is None:
@@ -277,7 +278,7 @@ class LocalSupervisor:
             except (ProcessLookupError, OSError):
                 proc.terminate()
             try:
-                proc.wait(timeout=5)
+                _ = proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 try:
                     os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
@@ -304,7 +305,7 @@ class LocalSupervisor:
     async def shutdown(self):
         """Gracefully stop all managed services."""
         for task in self._reader_tasks.values():
-            task.cancel()
+            _ = task.cancel()
         self._reader_tasks.clear()
 
         for name, proc in self.subprocesses.items():
@@ -315,7 +316,7 @@ class LocalSupervisor:
                 except (ProcessLookupError, OSError):
                     proc.terminate()
                 try:
-                    proc.wait(timeout=5)
+                    _ = proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     try:
                         os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
@@ -324,5 +325,5 @@ class LocalSupervisor:
         self.subprocesses.clear()
 
         if self.grpc_servers:
-            await asyncio.gather(*(srv.stop(grace=3) for srv in self.grpc_servers))
+            _ = await asyncio.gather(*(srv.stop(grace=3) for srv in self.grpc_servers))
         console.print("[green]All local services stopped.[/green]")

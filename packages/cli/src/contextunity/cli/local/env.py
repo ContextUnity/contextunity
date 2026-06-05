@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import socket
 import sys
 from pathlib import Path
+from typing import ClassVar, override
 from urllib.parse import urlsplit, urlunsplit
+from weakref import WeakKeyDictionary
 
 from rich.console import Console
 
@@ -75,10 +78,10 @@ def build_service_env() -> dict[str, str]:
 
     Single source of truth — used by both LocalSupervisor and SupervisorTUI.
     """
-    from contextunity.cli.local.supervisor import LocalSupervisor
+    from contextunity.cli.local.runtime_env import build_runtime_env_overrides
 
     env = os.environ.copy()
-    env.update(LocalSupervisor._build_runtime_env_overrides())
+    env.update(build_runtime_env_overrides())
     env["CU_EMBEDDED"] = "0"
     return env
 
@@ -148,25 +151,27 @@ def redact_endpoint_for_display(endpoint: str) -> str:
 # ── Logging setup ─────────────────────────────────────────────────
 
 
+_CLI_COLORED_HANDLERS: WeakKeyDictionary[logging.Handler, bool] = WeakKeyDictionary()
+
+
 def setup_cli_logging() -> None:
     """Configure colored CLI logs once per process."""
-    import logging
-
     from contextunity.core.logging import ContextUnitFormatter, setup_logging
 
     setup_logging(json_format=False, redact_secrets=True)
 
     class CLIColoredFormatter(ContextUnitFormatter):
-        _SVC_NAMES = ("router", "brain", "worker", "shield", "view")
-        COLORS = {
+        _SVC_NAMES: ClassVar[tuple[str, ...]] = ("router", "brain", "worker", "shield", "view")
+        COLORS: ClassVar[dict[str, str]] = {
             "router": "\033[94m",  # blue
             "brain": "\033[95m",  # magenta
             "worker": "\033[92m",  # green
             "shield": "\033[91m",  # red
             "view": "\033[93m",  # yellow
         }
-        RESET = "\033[0m"
+        RESET: ClassVar[str] = "\033[0m"
 
+        @override
         def format(self, record: logging.LogRecord) -> str:
             msg = super().format(record)
             if self.json_format:
@@ -185,13 +190,20 @@ def setup_cli_logging() -> None:
     for handler in root_logger.handlers:
         if not isinstance(handler, logging.StreamHandler):
             continue
-        if getattr(handler, "_contextunity_cli_colored", False):
+        if handler in _CLI_COLORED_HANDLERS:
             continue
         old_fmt = handler.formatter
+        include_trace_id = True
+        json_format = False
+        redact_secrets = True
+        if isinstance(old_fmt, ContextUnitFormatter):
+            include_trace_id = old_fmt.include_trace_id
+            json_format = old_fmt.json_format
+            redact_secrets = old_fmt.redact_secrets
         new_fmt = CLIColoredFormatter(
-            include_trace_id=getattr(old_fmt, "include_trace_id", True),
-            json_format=getattr(old_fmt, "json_format", False),
-            redact_secrets=getattr(old_fmt, "redact_secrets", True),
+            include_trace_id=include_trace_id,
+            json_format=json_format,
+            redact_secrets=redact_secrets,
         )
         handler.setFormatter(new_fmt)
-        setattr(handler, "_contextunity_cli_colored", True)
+        _CLI_COLORED_HANDLERS[handler] = True

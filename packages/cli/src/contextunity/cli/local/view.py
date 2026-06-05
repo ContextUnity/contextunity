@@ -5,9 +5,8 @@ from __future__ import annotations
 import asyncio
 import subprocess
 import sys
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
 
 from contextunity.cli.local.env import VIEW_PORT, build_service_command
 from rich.console import Console
@@ -21,7 +20,7 @@ def start_view_service(
     env_overrides: dict[str, str],
     subprocesses: dict[str, subprocess.Popen[bytes]],
     reader_tasks: dict[str, asyncio.Task[None]],
-    stream_output_fn: Callable[[str, subprocess.Popen[bytes]], Coroutine[Any, Any, None]],
+    stream_output_fn: Callable[[str, subprocess.Popen[bytes]], Awaitable[None]],
 ) -> None:
     """Spawn the Django development server as a subprocess.
 
