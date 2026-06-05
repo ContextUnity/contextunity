@@ -11,6 +11,7 @@ from contextunity.core.config import (
     get_env,
     load_service_config,
 )
+from contextunity.core.types import JsonDict
 from pydantic import Field
 
 
@@ -75,6 +76,7 @@ class WorkshopConfig(ServiceConfig):
                     Permissions.MEMORY_READ,
                     Permissions.MEMORY_WRITE,
                 ),
+                allowed_tenants=(self.brain_tenant,),
             )
         except ImportError:
             return None
@@ -82,7 +84,7 @@ class WorkshopConfig(ServiceConfig):
 
 def load_config(config_path: str | None = None) -> WorkshopConfig:
     """Load workshop config through the unified config loader."""
-    extra = {}
+    extra: JsonDict = {}
     if v := get_env("MONOREPO_ROOT"):
         extra["monorepo_root"] = v
     if v := get_env("MCP_PORT"):
@@ -105,7 +107,7 @@ reset_config = _registry.reset
 
 
 # Backward compatibility — `from contextunity.workshop.config import config`
-def __getattr__(name):
+def __getattr__(name: str) -> WorkshopConfig:
     if name == "config":
         return get_config()
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

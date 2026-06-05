@@ -1,6 +1,8 @@
 """Shared schemas for contextunity.workshop tools."""
 
-from typing import Any, NotRequired, TypedDict
+from typing import NotRequired, TypedDict
+
+from contextunity.core.types import JsonDict
 
 
 class DocItem(TypedDict):
@@ -9,7 +11,7 @@ class DocItem(TypedDict):
     path: str
     content: NotRequired[str]
     title: NotRequired[str]
-    metadata: NotRequired[dict[str, Any]]
+    metadata: NotRequired[JsonDict]
     error: NotRequired[str]
 
 
@@ -37,6 +39,49 @@ class CommandResult(TypedDict):
     stdout: str
     stderr: str
     exit_code: int
+    error: NotRequired[str]
+
+
+class RuffToolResult(CommandResult):
+    """Ruff linter MCP tool result."""
+
+    service: str
+    error_count: int
+
+
+class TestToolResult(CommandResult):
+    """Pytest MCP tool result."""
+
+    service: str
+    summary_line: NotRequired[str]
+
+
+class ServiceListing(TypedDict):
+    """Service directory listing entry."""
+
+    service: str
+    path: str
+    has_fulldoc: bool
+    has_tests: bool
+    has_mcp: bool
+    has_pyproject: bool
+
+
+class ServiceStructureResult(TypedDict):
+    """Directory tree for a service."""
+
+    service: str
+    tree: str
+    key_files: dict[str, str]
+
+
+class ServiceFulldocResult(TypedDict):
+    """Fulldoc read result."""
+
+    service: str
+    source_path: NotRequired[str]
+    content: NotRequired[str]
+    line_count: NotRequired[int]
     error: NotRequired[str]
 
 

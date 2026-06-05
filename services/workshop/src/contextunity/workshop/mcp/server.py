@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
 
 from contextunity.core.logging import get_contextunit_logger
 from fastmcp import FastMCP
@@ -33,7 +33,7 @@ async def monitor_brain_loop() -> None:
     # Silence noisy fastmcp internals (docket task runner)
     get_contextunit_logger("docket").setLevel(logging.WARNING)
 
-    brain_url = config.context_brain_url
+    brain_url = config.brain_url
     logger.info("Brain monitor started (target: %s)", brain_url)
 
     client = BrainClient(host=brain_url, token=config.get_system_token())
@@ -71,11 +71,11 @@ async def monitor_brain_loop() -> None:
 
 
 @asynccontextmanager
-async def server_lifespan(server: FastMCP) -> AsyncIterator[None]:
+async def server_lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     """Manage background tasks for the MCP server."""
     monitor_task = asyncio.create_task(monitor_brain_loop())
     yield
-    monitor_task.cancel()
+    _ = monitor_task.cancel()
     try:
         await monitor_task
     except asyncio.CancelledError:
