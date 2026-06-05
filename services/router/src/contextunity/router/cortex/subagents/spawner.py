@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from contextunity.core import ContextToken, ContextUnit, get_contextunit_logger
+from contextunity.core import ContextToken, WorkerClient, get_contextunit_logger
 
 from contextunity.router.modules.grpc import get_worker_client
 
@@ -21,6 +21,10 @@ class SubAgentSpawner:
     delegates execution to the Worker service via gRPC ``StartWorkflow``.
     """
 
+    _worker_client: WorkerClient | None
+    _worker_token: ContextToken | None
+    prompt_generator: SubAgentPromptGenerator
+
     def __init__(self, brain_endpoint: str = "brain.contextunity.ts.net:50051"):
         """Initialize spawner.
 
@@ -28,16 +32,24 @@ class SubAgentSpawner:
             brain_endpoint: Brain gRPC endpoint for prompt generation
         """
         self._worker_client = None
+        self._worker_token = None
         self.prompt_generator = SubAgentPromptGenerator(brain_endpoint=brain_endpoint)
 
-    async def _get_worker_client(self, token: ContextToken | None = None):
+    async def _get_worker_client(self, token: ContextToken | None = None) -> WorkerClient:
         """Get Worker gRPC client.
 
         Args:
             token: ContextToken for authorization
         """
-        if self._worker_client is None or (token and self._worker_client._token != token):
-            self._worker_client = await get_worker_client(token=token)
+        if token is not None:
+            if self._worker_client is None or self._worker_token != token:
+                self._worker_client = await get_worker_client(token=token)
+                self._worker_token = token
+            return self._worker_client
+
+        if self._worker_client is None or self._worker_token is not None:
+            self._worker_client = await get_worker_client()
+            self._worker_token = None
         return self._worker_client
 
     async def spawn_subagent(
@@ -141,8 +153,9 @@ class SubAgentSpawner:
 
             client = await self._get_worker_client(token=token)
 
-            unit = ContextUnit(
-                payload={
+            response = await client.start_workflow(
+                workflow_type="subagent",
+                wire={
                     "subagent_id": subagent_id,
                     "task": task,
                     "agent_type": agent_type,
@@ -153,15 +166,10 @@ class SubAgentSpawner:
                 trace_id=uuid.UUID(isolation_context.trace_id),
             )
 
-            # Call Worker StartWorkflow with workflow_type="subagent"
-            # Note: This uses StartWorkflow as a generic spawn mechanism
-            unit.payload["workflow_type"] = "subagent"
-            response = await client.start_workflow(unit)
-
             logger.info(
                 "Spawned sub-agent %s via Worker: %s",
                 subagent_id,
-                response.payload.get("workflow_id"),
+                response.get("workflow_id"),
             )
 
         except Exception as e:

@@ -19,14 +19,19 @@ Security by Construction:
 from __future__ import annotations
 
 import copy
-from typing import Any
+
+from contextunity.router.cortex.compiler.types import (
+    CompilerEdgeSpec,
+    CompilerNodeSpec,
+    ProjectManifest,
+)
 
 # ── Trace Node Spec ───────────────────────────────────────────────
 
 _TRACE_NODE_NAME = "_trace"
 
 
-def _make_trace_node() -> dict[str, Any]:
+def _make_trace_node() -> CompilerNodeSpec:
     """Create the _trace platform-bound tool node spec.
 
     Calls brain_upsert to persist execution telemetry:
@@ -51,10 +56,10 @@ def _make_trace_node() -> dict[str, Any]:
 
 
 def inject_trace_node(
-    nodes: list[dict[str, Any]],
-    edges: list[dict[str, Any]],
-    graph_config: dict[str, Any],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    nodes: list[CompilerNodeSpec],
+    edges: list[CompilerEdgeSpec],
+    graph_config: ProjectManifest,
+) -> tuple[list[CompilerNodeSpec], list[CompilerEdgeSpec]]:
     """Auto-inject _trace node before __end__ in compiled graphs.
 
     Rewires:
@@ -70,6 +75,7 @@ def inject_trace_node(
     Returns:
         (new_nodes, new_edges) — copies with injected trace node.
     """
+    _ = graph_config
     # Idempotency: if already injected, return as-is
     if any(n.get("name") == _TRACE_NODE_NAME for n in nodes):
         return nodes, edges
@@ -87,8 +93,8 @@ def inject_trace_node(
 
     for edge in new_edges:
         # Direct edge to __end__
-        if edge.get("to_node") == "__end__" and edge.get("from_node"):
-            from_node = edge["from_node"]
+        from_node = edge.get("from_node")
+        if edge.get("to_node") == "__end__" and from_node:
             if from_node == _TRACE_NODE_NAME:
                 continue
             edge["to_node"] = _TRACE_NODE_NAME

@@ -7,28 +7,36 @@ Router-managed graphs and callbacks remotely.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, ClassVar
 
 from contextunity.core.grpc_client_errors import wrap_client_error
+from contextunity.core.router_pb2_grpc import RouterServiceStub
+from contextunity.core.sdk.payload import copy_wire_payload, get_dict, get_str
 from contextunity.core.sdk.responses import (
-    ExecuteAgentResult,
-    ExecuteNodeResult,
-    StreamEvent,
+    StreamPayload,
     is_brain_event,
     is_progress_event,
     is_result_event,
     is_terminal_event,
 )
+from contextunity.core.types import ContextUnitPayload, JsonDict
 
 from .._base import BaseServiceClient
 from .base import ContextUnit, build_default_metadata
 
 if TYPE_CHECKING:
+    from typing import TypeAlias
+
     from contextunity.core import ContextToken
+    from contextunity.core.router_pb2_grpc import RouterServiceAsyncStub
     from contextunity.core.sdk.models import UnitMetrics
 
+    _RouterBase: TypeAlias = BaseServiceClient[RouterServiceAsyncStub]
+else:
+    _RouterBase = BaseServiceClient
 
-class RouterClient(BaseServiceClient):
+
+class RouterClient(_RouterBase):
     """Async client for interacting with contextunity.router using ContextUnit protocol.
 
     Example:
@@ -39,16 +47,16 @@ class RouterClient(BaseServiceClient):
             )
     """
 
-    _service_name = "router"
-    _default_port = "50051"
-    _config_url_attr = "router_url"
-    _stub_class_name = "RouterServiceStub"
+    _service_name: ClassVar[str] = "router"
+    _default_port: ClassVar[str] = "50051"
+    _config_url_attr: ClassVar[str] = "router_url"
+    _stub_class: ClassVar[type] = RouterServiceStub
 
     def __init__(
         self,
         host: str | None = None,
-        token: "ContextToken | None" = None,
-    ):
+        token: ContextToken | None = None,
+    ) -> None:
         """Initialize the async RouterClient.
 
         Args:
@@ -61,9 +69,9 @@ class RouterClient(BaseServiceClient):
         self,
         graph_name: str,
         node_name: str,
-        state: dict[str, Any],
-        metadata: dict[str, Any] | None = None,
-    ) -> ExecuteNodeResult:
+        state: ContextUnitPayload,
+        metadata: JsonDict | None = None,
+    ) -> ContextUnitPayload:
         """Execute a specific graph node via Router.
 
         Args:
@@ -74,13 +82,15 @@ class RouterClient(BaseServiceClient):
                 the ContextToken on the server — never passed in-band.
 
         Returns:
-            Updated state dict after node execution.
+            Full ExecuteNode wire payload (``output``, ``node_name``, tracing, …).
         """
-        input_payload = {
+        input_payload: ContextUnitPayload = {
             "graph_name": graph_name,
             "node_name": node_name,
             "state": state,
         }
+        if metadata:
+            input_payload["metadata"] = dict(metadata)
 
         unit = ContextUnit(
             payload=input_payload,
@@ -92,15 +102,14 @@ class RouterClient(BaseServiceClient):
             response_pb = await self._stub.ExecuteNode(req, metadata=grpc_metadata)
 
         response = ContextUnit.from_protobuf(response_pb)
-        payload = response.payload
-        return ExecuteNodeResult(**payload)
+        return copy_wire_payload(response.payload)
 
     async def execute_agent(
         self,
         graph_name: str,
-        payload: dict[str, Any] | None = None,
-        metadata: dict[str, Any] | None = None,
-    ) -> ExecuteAgentResult:
+        payload: ContextUnitPayload | None = None,
+        metadata: JsonDict | None = None,
+    ) -> ContextUnitPayload:
         """Execute a LangGraph agent via Router.
 
         Args:
@@ -113,15 +122,13 @@ class RouterClient(BaseServiceClient):
                       derived from the ContextToken — never passed in-band.
 
         Returns:
-            Graph execution result as a dict.
+            Full graph execution state from the Router wire payload.
         """
         input_payload = dict(payload or {})
         default_meta = build_default_metadata()
 
         if metadata or default_meta:
-            existing_meta = input_payload.get("metadata", {})
-            if not isinstance(existing_meta, dict):
-                existing_meta = {}
+            existing_meta = get_dict(input_payload, "metadata")
             # caller metadata and explicit input override defaults
             input_payload["metadata"] = {**default_meta, **existing_meta, **(metadata or {})}
 
@@ -139,15 +146,14 @@ class RouterClient(BaseServiceClient):
             response_pb = await self._stub.ExecuteAgent(req, metadata=grpc_metadata)
 
         response = ContextUnit.from_protobuf(response_pb)
-        payload = response.payload
-        return ExecuteAgentResult(**payload)
+        return copy_wire_payload(response.payload)
 
     async def stream_agent(
         self,
         graph_name: str,
-        payload: dict[str, Any] | None = None,
-        metadata: dict[str, Any] | None = None,
-    ) -> AsyncIterator[tuple[str, StreamEvent, UnitMetrics | None]]:
+        payload: ContextUnitPayload | None = None,
+        metadata: JsonDict | None = None,
+    ) -> AsyncIterator[tuple[str, StreamPayload, UnitMetrics | None]]:
         """Stream a LangGraph agent via the Router.
 
         Args:
@@ -157,8 +163,8 @@ class RouterClient(BaseServiceClient):
                 Tenant identity is implicitly derived from the ContextToken.
 
         Yields:
-            tuple: (event_type: str, event_data: dict, metrics: Any)
-                Where `event_type` is 'progress', 'result', 'done', or 'error'.
+            tuple[str, StreamPayload, UnitMetrics | None]: ``event_type`` tag (for SSE),
+            open Router stream payload (discriminant ``payload["event_type"]``), metrics.
 
         Raises:
             PlatformServiceError: If the remote stream execution fails.
@@ -169,9 +175,7 @@ class RouterClient(BaseServiceClient):
         default_meta = build_default_metadata()
 
         if metadata or default_meta:
-            existing_meta = input_payload.get("metadata", {})
-            if not isinstance(existing_meta, dict):
-                existing_meta = {}
+            existing_meta = get_dict(input_payload, "metadata")
             # caller metadata and explicit input override defaults
             input_payload["metadata"] = {**default_meta, **existing_meta, **(metadata or {})}
 
@@ -191,7 +195,7 @@ class RouterClient(BaseServiceClient):
             async for response_pb in self._stub.StreamAgent(req, metadata=grpc_metadata, timeout=120):
                 response = ContextUnit.from_protobuf(response_pb)
                 res = response.payload
-                event_type = res.get("event_type", "unknown")
+                event_type = get_str(res, "event_type", "unknown")
                 metrics = response.metrics
 
                 if is_progress_event(res):

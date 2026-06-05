@@ -7,13 +7,14 @@ Blackboard is ephemeral scratch data for graph-level pass-by-reference.
 from __future__ import annotations
 
 import re
-from typing import Any
 
-from contextunity.core import get_contextunit_logger
+import grpc
+from contextunity.core import contextunit_pb2, get_contextunit_logger
 from contextunity.core.grpc_errors import grpc_error_handler
 from contextunity.core.permissions import Permissions
 
 from ...payloads import ReadBlackboardPayload, WriteBlackboardPayload
+from ..handler_base import BrainHandlerBase
 from ..helpers import (
     extract_token_from_context,
     make_response,
@@ -29,12 +30,15 @@ logger = get_contextunit_logger(__name__)
 _LTREE_PATTERN = re.compile(r"^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)*$")
 
 
-class BlackboardHandlersMixin:
-    storage: Any = None  # Set by BrainService.__init__
+class BlackboardHandlersMixin(BrainHandlerBase):
     """Mixin for blackboard read/write handlers."""
 
     @grpc_error_handler
-    async def WriteBlackboard(self, request, context):
+    async def WriteBlackboard(
+        self,
+        request: contextunit_pb2.ContextUnit,
+        context: grpc.ServicerContext,
+    ) -> contextunit_pb2.ContextUnit:
         """Write data to the blackboard, return UUID reference.
 
         Enables pass-by-reference pattern: agents write data to Brain,
@@ -43,7 +47,7 @@ class BlackboardHandlersMixin:
         unit = parse_unit(request)
         token = extract_token_from_context(context)
         validate_token_for_write(unit, token, context, required_permission=Permissions.BRAIN_WRITE)
-        params = WriteBlackboardPayload(**unit.payload)
+        params = WriteBlackboardPayload.model_validate(unit.payload or {})
         validate_tenant_access(token, params.tenant_id, context)
 
         # Validate scope_path format (ltree)
@@ -73,7 +77,11 @@ class BlackboardHandlersMixin:
         )
 
     @grpc_error_handler
-    async def ReadBlackboard(self, request, context):
+    async def ReadBlackboard(
+        self,
+        request: contextunit_pb2.ContextUnit,
+        context: grpc.ServicerContext,
+    ) -> contextunit_pb2.ContextUnit:
         """Read blackboard records by UUID(s) — strictly batched.
 
         Used by graph nodes to resolve pass-by-reference UUIDs to actual data.
@@ -82,7 +90,7 @@ class BlackboardHandlersMixin:
         unit = parse_unit(request)
         token = extract_token_from_context(context)
         validate_token_for_read(unit, token, context, required_permission=Permissions.BRAIN_READ)
-        params = ReadBlackboardPayload(**unit.payload)
+        params = ReadBlackboardPayload.model_validate(unit.payload or {})
 
         # Resolve tenant from token
         tenant_id = token.allowed_tenants[0] if token and token.allowed_tenants else "default"

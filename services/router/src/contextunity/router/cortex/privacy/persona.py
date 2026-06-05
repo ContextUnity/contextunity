@@ -251,7 +251,8 @@ class PersonaEngine:
         Args:
             session_id: The session to unbind.
         """
-        self._active_personas.pop(session_id, None)
+        removed = self._active_personas.pop(session_id, None)
+        _ = removed
 
     def switch_persona(
         self,
@@ -269,5 +270,5 @@ class PersonaEngine:
         Returns:
             New active Persona instance.
         """
-        self.deactivate_persona(session_id)
+        _ = self.deactivate_persona(session_id)
         return self.create_persona(new_template_name, session_id, custom_traits)

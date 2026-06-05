@@ -106,7 +106,7 @@ def _patch_shield_metadata(monkeypatch):
     """Skip real token minting — return empty metadata for tests."""
     monkeypatch.setattr(
         "contextunity.router.service.shield_client._shield_metadata",
-        lambda: [],
+        lambda **_kwargs: [],
     )
 
 
@@ -190,21 +190,11 @@ class TestShieldVerifySecretGrpc:
 
 
 class TestShieldTenantIsolation:
-    """Tenant-scoped secrets: payload carries tenant_id through the wire."""
+    """Path-scoped secrets round-trip without in-band tenant_id."""
 
-    def test_tenant_id_propagated_in_payload(self, shield_server):
-        """PutSecret with tenant_id completes the round-trip without error."""
-        shield_put_secret(
-            "tenant/key",
-            "val",
-            tenant_id="acme",
-            shield_url=shield_server,
-        )
-        value = shield_get_secret(
-            "tenant/key",
-            tenant_id="acme",
-            shield_url=shield_server,
-        )
+    def test_path_scoped_roundtrip(self, shield_server):
+        shield_put_secret("tenant/key", "val", shield_url=shield_server)
+        value = shield_get_secret("tenant/key", shield_url=shield_server)
         assert value == "val"
 
 

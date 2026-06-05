@@ -8,12 +8,22 @@ framework layout.
 
 from __future__ import annotations
 
-from typing import Any, Sequence, TypeAlias
+from collections.abc import Sequence
+from typing import TypeAlias
 
+from contextunity.core.narrowing import as_str
+from contextunity.core.types import is_json_dict
 from langchain_core.messages import BaseMessage, HumanMessage
 
-GraphState: TypeAlias = dict[str, Any]
+GraphState: TypeAlias = dict[str, object]
 """Universal runtime state alias for graph execution (brain domain)."""
+
+
+def _message_content_as_str(message: BaseMessage) -> str:
+    content: object = getattr(message, "content", "")
+    if isinstance(content, str):
+        return content
+    return str(content)
 
 
 def get_last_user_query(messages: Sequence[BaseMessage]) -> str:
@@ -21,12 +31,10 @@ def get_last_user_query(messages: Sequence[BaseMessage]) -> str:
 
     for msg in reversed(messages):
         if isinstance(msg, HumanMessage):
-            content = msg.content
-            return content if isinstance(content, str) else str(content)
+            return _message_content_as_str(msg)
         # Handle dict format if needed (sometimes used in internal state)
-        if isinstance(msg, dict) and msg.get("type") == "human":
-            content = msg.get("content", "")
-            return content if isinstance(content, str) else str(content)
+        if is_json_dict(msg) and msg.get("type") == "human":
+            return as_str(msg.get("content", ""))
     return ""
 
 

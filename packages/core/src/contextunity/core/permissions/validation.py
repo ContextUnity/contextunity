@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable, Sequence
+from collections.abc import Iterable, Sequence
 
 from contextunity.core.permissions.inheritance import expand_permissions
 
@@ -34,7 +34,7 @@ def validate_attenuation_permissions(
     excess = set(child_expanded - parent_expanded)
 
     if excess:
-        unauthorized = set()
+        unauthorized: set[str] = set()
         for perm in excess:
             parts = perm.split(":")
             if len(parts) >= 2:
@@ -60,3 +60,47 @@ def validate_attenuation_permissions(
             )
 
     return tuple(requested_permissions)
+
+
+def validate_attenuation_tenants(
+    parent_tenants: Iterable[str],
+    requested_tenants: Sequence[str] | None,
+    *,
+    parent_is_admin: bool = False,
+) -> tuple[str, ...]:
+    """Validate tenant narrowing for delegated/attenuated tokens.
+
+    An explicitly administrative parent may adopt ``requested_tenants`` verbatim.
+    Otherwise ``requested_tenants`` must be a subset of the parent set.
+
+    Args:
+        parent_tenants: Tenants on the parent token.
+        requested_tenants: Narrower tenant set for the child token.
+        parent_is_admin: Whether the parent has the explicit ``admin:all`` capability.
+
+    Returns:
+        Effective tenant tuple for the child token.
+
+    Raises:
+        SecurityError: If requested tenants exceed the parent scope.
+    """
+    if requested_tenants is None:
+        return tuple(parent_tenants)
+
+    requested = tuple(requested_tenants)
+    parent = tuple(parent_tenants)
+    if parent_is_admin:
+        return requested
+
+    parent_set = set(parent)
+    excess = [tenant for tenant in requested if tenant not in parent_set]
+    if excess:
+        from contextunity.core.exceptions import SecurityError
+
+        raise SecurityError(
+            (
+                "Delegation violation: requested tenants exceed parent scope: "
+                f"{sorted(excess)}. Parent allows: {sorted(parent_set)}"
+            )
+        )
+    return requested

@@ -1,15 +1,14 @@
 """Agent discovery layer."""
 
-from typing import Any
-
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import JsonDict
 
 from .helpers import get_db_cursor, is_sqlite, table_name
 
 logger = get_contextunit_logger(__name__)
 
 
-def discover_agents_from_traces() -> list[dict[str, Any]]:
+def discover_agents_from_traces() -> list[JsonDict]:
     """Auto-discover unique agents from brain trace data."""
     try:
         with get_db_cursor() as cur:
@@ -49,7 +48,7 @@ def discover_agents_from_traces() -> list[dict[str, Any]]:
                     ORDER BY COUNT(*) DESC
                     """
                 )
-            agents = []
+            agents: list[JsonDict] = []
             for row in cur.fetchall():
                 agent_id = row[0]
                 graph = row[1]
@@ -94,7 +93,7 @@ def sync_agents_from_traces() -> int:
     discovered = discover_agents_from_traces()
     synced = 0
     for agent_data in discovered:
-        _, created = Agent.objects.update_or_create(
+        _, _created = Agent.objects.update_or_create(
             agent_id=agent_data["agent_id"],
             defaults={
                 "agent_name": agent_data["agent_name"],

@@ -7,11 +7,15 @@ Returns ``SearchResult`` models in the same shape as Postgres.
 
 from __future__ import annotations
 
-from typing import Any
+import sqlite3
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_str
+from contextunity.core.types import is_json_dict
 
-from .codecs import json_loads, vec_to_bytes
+from contextunity.brain.storage.postgres.models import GraphNode, SearchResult, TaxonomyPath
+
+from .codecs import json_loads, sqlite_cell, vec_to_bytes
 from .connection import SqliteConnectionMixin
 
 logger = get_contextunit_logger(__name__)
@@ -28,15 +32,15 @@ class SearchMixin(SqliteConnectionMixin):
         tenant_id: str,
         candidate_k: int = 50,
         limit: int = 8,
-        scope: Any | None = None,
+        scope: TaxonomyPath | None = None,
         source_types: list[str] | None = None,
         user_id: str | None = None,
         fusion: str = "weighted",
         rrf_k: int = 60,
         vector_weight: float = 0.8,
         text_weight: float = 0.2,
-        **_: Any,
-    ) -> list[Any]:
+        **_: object,
+    ) -> list[SearchResult]:
         """Hybrid vector + text search with configurable fusion.
 
         Local approximation:
@@ -44,8 +48,6 @@ class SearchMixin(SqliteConnectionMixin):
         - Text search via SQLite ``LIKE`` (no tsvector/trigrams)
         - Results fused using weighted sum or RRF
         """
-        from contextunity.brain.storage.postgres.models import GraphNode, SearchResult
-
         if not tenant_id or candidate_k <= 0 or limit <= 0:
             return []
 
@@ -55,7 +57,7 @@ class SearchMixin(SqliteConnectionMixin):
         with self._get_connection() as db:
             # Vector search (if sqlite-vec available)
             if self.has_sqlite_vec() and query_vec:
-                vec_params: list[Any] = [vec_to_bytes(query_vec), candidate_k]
+                vec_params: list[object] = [vec_to_bytes(query_vec), candidate_k]
                 cursor = db.execute(
                     """
                     SELECT node_id, distance
@@ -66,10 +68,11 @@ class SearchMixin(SqliteConnectionMixin):
                     """,
                     vec_params,
                 )
-                for row in cursor.fetchall():
-                    # Filter by tenant via join
-                    node_id = row["node_id"]
-                    dist = float(row["distance"])
+                vec_rows: list[sqlite3.Row] = list(cursor.fetchall())
+                for row in vec_rows:
+                    node_id = as_str(sqlite_cell(row, "node_id"))
+                    dist_cell = sqlite_cell(row, "distance")
+                    dist = float(dist_cell) if isinstance(dist_cell, (int, float)) else 0.0
                     vec_hits[node_id] = 1.0 / (1.0 + dist)
 
                 # Post-filter by tenant/scope/source_type
@@ -79,7 +82,7 @@ class SearchMixin(SqliteConnectionMixin):
                         SELECT id FROM knowledge_nodes
                         WHERE tenant_id = ? AND id IN ({node_placeholders})
                     """
-                    filter_params: list[Any] = [tenant_id, *vec_hits.keys()]
+                    filter_params: list[object] = [tenant_id, *vec_hits.keys()]
 
                     if user_id:
                         filter_q += " AND (user_id = ? OR user_id IS NULL)"
@@ -93,7 +96,8 @@ class SearchMixin(SqliteConnectionMixin):
                         filter_params.append(f"{scope.path}%")
 
                     cursor = db.execute(filter_q, filter_params)
-                    valid_ids = {row["id"] for row in cursor.fetchall()}
+                    filter_rows: list[sqlite3.Row] = list(cursor.fetchall())
+                    valid_ids = {as_str(sqlite_cell(row, "id")) for row in filter_rows}
                     vec_hits = {k: v for k, v in vec_hits.items() if k in valid_ids}
 
             # Text search (LIKE fallback)
@@ -104,7 +108,7 @@ class SearchMixin(SqliteConnectionMixin):
                       AND (content LIKE ? OR keywords_text LIKE ? OR title LIKE ?)
                 """
                 like_pat = f"%{query_text.strip()}%"
-                text_params: list[Any] = [tenant_id, like_pat, like_pat, like_pat]
+                text_params: list[object] = [tenant_id, like_pat, like_pat, like_pat]
 
                 if user_id:
                     text_q += " AND (user_id = ? OR user_id IS NULL)"
@@ -114,8 +118,9 @@ class SearchMixin(SqliteConnectionMixin):
                 text_params.append(candidate_k)
 
                 cursor = db.execute(text_q, text_params)
-                for rank, row in enumerate(cursor.fetchall(), 1):
-                    text_hits[row["id"]] = 1.0 / rank
+                text_rows: list[sqlite3.Row] = list(cursor.fetchall())
+                for rank, row in enumerate(text_rows, 1):
+                    text_hits[as_str(sqlite_cell(row, "id"))] = 1.0 / rank
 
             # Fuse results
             all_ids = set(vec_hits) | set(text_hits)
@@ -155,18 +160,22 @@ class SearchMixin(SqliteConnectionMixin):
             )
 
             node_map: dict[str, GraphNode] = {}
-            for row in cursor.fetchall():
-                node_map[row["id"]] = GraphNode(
-                    id=row["id"],
-                    node_kind=row["node_kind"],
-                    content=row["content"] or "",
-                    source_type=row["source_type"],
-                    source_id=row["source_id"],
-                    title=row["title"],
-                    metadata=json_loads(row["struct_data"]),
-                    taxonomy_path=row["taxonomy_path"],
-                    tenant_id=row["tenant_id"],
-                    user_id=row["user_id"],
+            node_rows: list[sqlite3.Row] = list(cursor.fetchall())
+            for row in node_rows:
+                struct_cell = sqlite_cell(row, "struct_data")
+                meta = json_loads(struct_cell if isinstance(struct_cell, str) else None)
+                node_id = as_str(sqlite_cell(row, "id"))
+                node_map[node_id] = GraphNode(
+                    id=node_id,
+                    node_kind=as_str(sqlite_cell(row, "node_kind")),
+                    content=as_str(sqlite_cell(row, "content")),
+                    source_type=as_str(sqlite_cell(row, "source_type")) or None,
+                    source_id=as_str(sqlite_cell(row, "source_id")) or None,
+                    title=as_str(sqlite_cell(row, "title")) or None,
+                    metadata=meta if is_json_dict(meta) else {},
+                    taxonomy_path=as_str(sqlite_cell(row, "taxonomy_path")) or None,
+                    tenant_id=as_str(sqlite_cell(row, "tenant_id")) or None,
+                    user_id=as_str(sqlite_cell(row, "user_id")) or None,
                 )
 
         return [

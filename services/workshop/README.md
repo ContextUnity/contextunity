@@ -32,6 +32,17 @@ ContextWorkshop/
 | [ContextWorker](https://contextworker.dev) | Durable workflows — Temporal infrastructure |
 | **ContextWorkshop** | CI/CD toolkit ← *you are here* |
 
+## Development
+
+From monorepo root:
+
+```bash
+uv run basedpyright services/workshop/src/contextunity/workshop --warnings
+uv run --package contextunity-workshop pytest services/workshop/tests -q
+```
+
+See [website docs](https://cu.core.dev/roadmap/workshop/) and `services/workshop/AGENTS.md`.
+
 ## License
 
 Apache License 2.0

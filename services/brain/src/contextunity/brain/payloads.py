@@ -8,14 +8,13 @@ Example usage in service:
 
     async def Search(self, request, context):
         unit = ContextUnit.from_protobuf(request)
-        params = SearchPayload(**unit.payload)
+        params = SearchPayload.model_validate(unit.payload or {})
         # params.tenant_id, params.query_text, etc.
 """
 
-from typing import Any, Optional
-
 from contextunity.core.sdk.types import StrictPayloadModel
-from pydantic import Field
+from contextunity.core.types import JsonDict, JsonValue, is_object_dict
+from pydantic import Field, model_validator
 
 # =====================================================
 # Core Knowledge Operations
@@ -26,7 +25,7 @@ class SearchPayload(StrictPayloadModel):
     """Payload for Search RPC."""
 
     tenant_id: str
-    user_id: Optional[str] = None
+    user_id: str | None = None
     query_text: str
     limit: int = 10
     min_score: float = 0.0
@@ -41,7 +40,7 @@ class GraphSearchPayload(StrictPayloadModel):
     """
 
     tenant_id: str
-    user_id: Optional[str] = None
+    user_id: str | None = None
     entrypoint_ids: list[str]
     max_hops: int = Field(default=2, ge=1, le=10)
     allowed_relations: list[str] = Field(default_factory=list)
@@ -52,7 +51,7 @@ class CreateKGRelationPayload(StrictPayloadModel):
     """Payload for CreateKGRelation RPC."""
 
     tenant_id: str
-    user_id: Optional[str] = None
+    user_id: str | None = None
     source_type: str
     source_id: str
     relation: str
@@ -64,19 +63,19 @@ class UpsertPayload(StrictPayloadModel):
     """Payload for Upsert RPC."""
 
     tenant_id: str
-    user_id: Optional[str] = None
+    user_id: str | None = None
     content: str
     source_type: str
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    metadata: JsonDict = Field(default_factory=dict)
 
 
 class QueryMemoryPayload(StrictPayloadModel):
     """Payload for QueryMemory RPC."""
 
     tenant_id: str
-    user_id: Optional[str] = None
+    user_id: str | None = None
     content: str
-    filters: dict[str, Any] = Field(default_factory=dict)
+    filters: JsonDict = Field(default_factory=dict)
 
 
 # Episodic & Entity Memory
@@ -87,10 +86,10 @@ class AddEpisodePayload(StrictPayloadModel):
     """Payload for AddEpisode RPC."""
 
     tenant_id: str
-    user_id: Optional[str] = None
-    session_id: Optional[str] = None
+    user_id: str | None = None
+    session_id: str | None = None
     content: str
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    metadata: JsonDict = Field(default_factory=dict)
 
 
 class UpsertFactPayload(StrictPayloadModel):
@@ -99,9 +98,9 @@ class UpsertFactPayload(StrictPayloadModel):
     user_id: str
     tenant_id: str
     key: str
-    value: Any
+    value: JsonValue
     confidence: float = 1.0
-    source_id: Optional[str] = None
+    source_id: str | None = None
 
 
 class GetRecentEpisodesPayload(StrictPayloadModel):
@@ -143,14 +142,14 @@ class LogTracePayload(StrictPayloadModel):
 
     tenant_id: str
     agent_id: str
-    session_id: Optional[str] = None
-    user_id: Optional[str] = None
-    graph_name: Optional[str] = None
-    tool_calls: list[dict[str, Any]] = Field(default_factory=list)
-    token_usage: dict[str, Any] = Field(default_factory=dict)
-    timing_ms: Optional[int] = None
-    security_flags: dict[str, Any] = Field(default_factory=dict)
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    session_id: str | None = None
+    user_id: str | None = None
+    graph_name: str | None = None
+    tool_calls: list[JsonDict] = Field(default_factory=list)
+    token_usage: JsonDict = Field(default_factory=dict)
+    timing_ms: int | None = None
+    security_flags: JsonDict = Field(default_factory=dict)
+    metadata: JsonDict = Field(default_factory=dict)
     provenance: list[str] = Field(default_factory=list)
 
 
@@ -158,11 +157,11 @@ class GetTracesPayload(StrictPayloadModel):
     """Payload for GetTraces RPC."""
 
     tenant_id: str
-    agent_id: Optional[str] = None
-    session_id: Optional[str] = None
-    user_id: Optional[str] = None
+    agent_id: str | None = None
+    session_id: str | None = None
+    user_id: str | None = None
     limit: int = 20
-    since: Optional[str] = None  # ISO datetime
+    since: str | None = None  # ISO datetime
 
 
 # =====================================================
@@ -176,16 +175,16 @@ class UpsertTaxonomyPayload(StrictPayloadModel):
     tenant_id: str
     domain: str = "general"
     name: str
-    path: Optional[str] = None
+    path: str | None = None
     keywords: list[str] = Field(default_factory=list)
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    metadata: JsonDict = Field(default_factory=dict)
 
 
 class GetTaxonomyPayload(StrictPayloadModel):
     """Payload for GetTaxonomy RPC."""
 
     tenant_id: str
-    domain: Optional[str] = None
+    domain: str | None = None
 
 
 # =====================================================
@@ -198,10 +197,10 @@ class WriteBlackboardPayload(StrictPayloadModel):
 
     tenant_id: str
     scope_path: str  # LTREE path: 'tenant.project.session.step'
-    content: dict[str, Any]
-    metadata: dict[str, Any] = Field(default_factory=dict)
-    ttl_seconds: Optional[int] = None
-    created_by: Optional[str] = None
+    content: JsonDict
+    metadata: JsonDict = Field(default_factory=dict)
+    ttl_seconds: int | None = None
+    created_by: str | None = None
 
 
 class ReadBlackboardPayload(StrictPayloadModel):
@@ -229,6 +228,33 @@ class SubmitVerificationPayload(StrictPayloadModel):
     enrichment_json: str
 
 
+class MatchDuckDBPayload(StrictPayloadModel):
+    """Payload for MatchDuckDB RPC (presigned Parquet URLs)."""
+
+    tenant_id: str
+    unmatched_url: str
+    canonical_url: str
+    leftovers_put_url: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_legacy_url_keys(cls, data: object) -> object:
+        """Accept legacy alias keys (``url_unmatched``, etc.) from older clients."""
+        if not is_object_dict(data):
+            return data
+        raw = dict(data)
+        if "unmatched_url" not in raw and "url_unmatched" in raw:
+            raw["unmatched_url"] = raw["url_unmatched"]
+        if "canonical_url" not in raw and "url_canonical" in raw:
+            raw["canonical_url"] = raw["url_canonical"]
+        if "leftovers_put_url" not in raw and "url_leftovers_put" in raw:
+            raw["leftovers_put_url"] = raw["url_leftovers_put"]
+        _ = raw.pop("url_unmatched", None)
+        _ = raw.pop("url_canonical", None)
+        _ = raw.pop("url_leftovers_put", None)
+        return raw
+
+
 # =====================================================
 # Experience Memory (Flat Memory Phase B)
 # =====================================================
@@ -240,13 +266,13 @@ class RecordExperiencePayload(StrictPayloadModel):
     tenant_id: str
     agent_id: str
     action_type: str
-    action_data: dict[str, Any]
-    graph_name: Optional[str] = None
-    graph_run_id: Optional[str] = None
-    context_summary: Optional[str] = None
-    client_id: Optional[str] = None
+    action_data: JsonDict
+    graph_name: str | None = None
+    graph_run_id: str | None = None
+    context_summary: str | None = None
+    client_id: str | None = None
     node_role: str = "worker"
-    scope_path: Optional[str] = None
+    scope_path: str | None = None
     q_action: float = 0.5
     q_hypothesis: float = 0.5
     q_relevance: float = 0.5
@@ -256,21 +282,21 @@ class QueryExperiencesPayload(StrictPayloadModel):
     """Payload for QueryExperiences RPC."""
 
     tenant_id: str
-    action_type: Optional[str] = None
-    context_embedding: Optional[list[float]] = None
+    action_type: str | None = None
+    context_embedding: list[float] | None = None
     min_q: float = Field(default=0.6, ge=0.0, le=1.0)
     limit: int = Field(default=5, ge=1, le=50)
     exploration_rate: float = Field(default=0.1, ge=0.0, le=1.0)
-    agent_id: Optional[str] = None
-    scope_path: Optional[str] = None
+    agent_id: str | None = None
+    scope_path: str | None = None
 
 
 class UpdateExperienceQPayload(StrictPayloadModel):
     """Payload for UpdateExperienceQ RPC."""
 
     experience_id: str
-    q_action: Optional[float] = None
-    q_hypothesis: Optional[float] = None
-    q_relevance: Optional[float] = None
-    fault_class: Optional[str] = None
-    status: Optional[str] = None
+    q_action: float | None = None
+    q_hypothesis: float | None = None
+    q_relevance: float | None = None
+    fault_class: str | None = None
+    status: str | None = None

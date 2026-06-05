@@ -6,10 +6,9 @@ before any implementation exists.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
 import pytest
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
+from contextunity.core.tokens import ContextToken
 from pydantic import BaseModel
 
 
@@ -190,8 +189,22 @@ class TestPlatformToolScopeEnforcement:
         registry.register("brain_search", noop, SampleToolConfig, ["brain:read"])
 
         # Token with matching scope — should not raise
-        token = MagicMock()
-        token.permissions = ["brain:read", "brain:write"]
+        token = ContextToken(token_id="test-token", permissions=("brain:read", "brain:write"))
+        registry.check_scopes("brain_search", token)
+
+    def test_inherited_scope_passes(self):
+        """brain:write expands to brain:read via permission inheritance."""
+        from contextunity.router.cortex.compiler.platform_registry import (
+            PlatformToolRegistry,
+        )
+
+        registry = PlatformToolRegistry()
+
+        async def noop(state, config):
+            return {}
+
+        registry.register("brain_search", noop, SampleToolConfig, ["brain:read"])
+        token = ContextToken(token_id="test-token", permissions=("brain:write",))
         registry.check_scopes("brain_search", token)
 
     def test_missing_scope_raises_security_error(self):
@@ -206,8 +219,7 @@ class TestPlatformToolScopeEnforcement:
 
         registry.register("brain_search", noop, SampleToolConfig, ["brain:read"])
 
-        token = MagicMock()
-        token.permissions = ["memory:write"]  # no brain:read
+        token = ContextToken(token_id="test-token", permissions=("memory:write",))
 
         with pytest.raises(SecurityError, match="brain:read"):
             registry.check_scopes("brain_search", token)

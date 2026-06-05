@@ -7,11 +7,12 @@ from collections.abc import Sequence
 from typing import TypedDict
 
 from contextunity.core.manifest.router import RetryPolicy
+from contextunity.core.types import is_object_dict
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables.config import RunnableConfig
 
 from contextunity.router.core.exceptions import RouterLLMError
-from contextunity.router.cortex.types import GraphState
+from contextunity.router.cortex.types import GraphState, extract_message_content
 from contextunity.router.modules.models.base import BaseLLM
 from contextunity.router.modules.models.types import ModelRequest, ModelResponse, TextPart
 
@@ -28,8 +29,9 @@ class TokenUsageDict(TypedDict, total=False):
 
 
 def _session_id_for_node(state: GraphState | None, node_name: str | None) -> str:
-    if state and isinstance(state.get("metadata"), dict):
-        raw = state["metadata"].get("session_id")
+    if state:
+        metadata = state.get("metadata")
+        raw = metadata.get("session_id") if is_object_dict(metadata) else None
         if raw:
             return str(raw)
     return f"pii-{node_name or 'llm'}-{uuid.uuid4().hex[:12]}"
@@ -41,15 +43,12 @@ def _build_request_from_messages(messages: Sequence[BaseMessage]) -> ModelReques
 
     for msg in messages:
         if isinstance(msg, SystemMessage):
-            if isinstance(msg.content, str):
-                system_parts.append(msg.content.strip())
-            elif isinstance(msg.content, list):
-                system_parts.append(str(msg.content).strip())
+            system_parts.append(extract_message_content(msg).strip())
         elif isinstance(msg, (HumanMessage, AIMessage)):
             role = "user" if isinstance(msg, HumanMessage) else "assistant"
-            parts_text.append(f"{role}: {msg.content}")
+            parts_text.append(f"{role}: {extract_message_content(msg)}")
         else:
-            parts_text.append(str(msg.content))
+            parts_text.append(extract_message_content(msg))
 
     return ModelRequest(
         parts=[TextPart(text="\n\n".join(parts_text))],

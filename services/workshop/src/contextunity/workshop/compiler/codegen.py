@@ -2,9 +2,8 @@
 Code generation orchestrator for parsing Pipeline models into code.
 """
 
-from typing import Dict
-
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_str
 from jinja2 import DictLoader, Environment
 
 from .parser import Pipeline, Stage
@@ -130,7 +129,7 @@ def _get_template_for_stage(stage: Stage) -> str:
         )
 
 
-def generate_code(pipeline: Pipeline) -> Dict[str, str]:
+def generate_code(pipeline: Pipeline) -> dict[str, str]:
     """Generate Python files from a Pipeline model."""
     # autoescape=False is intentional here — we're generating Python source,
     # not HTML. Templates contain Python/Jinja syntax, not user data. nosec B701
@@ -139,14 +138,15 @@ def generate_code(pipeline: Pipeline) -> Dict[str, str]:
     # 1. Generate workflow.py
     workflow_template = env.get_template("workflow.py")
 
+    pipeline_name = as_str(pipeline.metadata.get("name", "Generated")).replace("-", "").title()
     workflow_code = workflow_template.render(
-        pipeline_name=pipeline.metadata.get("name", "Generated").replace("-", "").title(),
-        pipeline_description=pipeline.metadata.get("description", "Generated pipeline"),
+        pipeline_name=pipeline_name,
+        pipeline_description=as_str(pipeline.metadata.get("description", "Generated pipeline")),
         stages=pipeline.stages,
     )
 
     # 2. Generate activities.py
-    activities_sources = []
+    activities_sources: list[str] = []
     for stage in pipeline.stages:
         template_name = _get_template_for_stage(stage)
         stage_template = env.get_template(template_name)

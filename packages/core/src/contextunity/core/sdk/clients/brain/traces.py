@@ -5,10 +5,12 @@ All operations are delegated to the Brain gRPC service.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from contextunity.core.grpc_client_errors import wrap_client_error
+from contextunity.core.sdk.payload import get_dict_list, get_int, get_json_dict, get_str, get_str_list
 from contextunity.core.sdk.responses import TraceRecord
+from contextunity.core.types import ContextUnitPayload, JsonDict
 
 from ...contextunit import ContextUnit
 
@@ -29,11 +31,11 @@ class TraceMixin(_MixinBase):
         session_id: str | None = None,
         user_id: str | None = None,
         graph_name: str | None = None,
-        tool_calls: list[dict[str, Any]] | None = None,
-        token_usage: dict[str, Any] | None = None,
+        tool_calls: list[ContextUnitPayload] | None = None,
+        token_usage: JsonDict | None = None,
         timing_ms: int | None = None,
-        security_flags: dict[str, Any] | None = None,
-        metadata: dict[str, Any] | None = None,
+        security_flags: JsonDict | None = None,
+        metadata: JsonDict | None = None,
         provenance: list[str] | None = None,
     ) -> str:
         """Log an agent execution trace.
@@ -79,7 +81,7 @@ class TraceMixin(_MixinBase):
         with wrap_client_error("Brain", "LogTrace"):
             response_pb = await self._stub.LogTrace(req, metadata=grpc_metadata)
         result = ContextUnit.from_protobuf(response_pb)
-        return result.payload.get("id", str(result.unit_id))
+        return get_str(result.payload, "id", str(result.unit_id))
 
     async def get_traces(
         self,
@@ -119,7 +121,23 @@ class TraceMixin(_MixinBase):
         with wrap_client_error("Brain", "GetTraces"):
             async for response_pb in self._stub.GetTraces(req, metadata=grpc_metadata):
                 result = ContextUnit.from_protobuf(response_pb)
-                traces.append(TraceRecord(**result.payload))
+                p = result.payload
+                traces.append(
+                    TraceRecord(
+                        id=get_str(p, "id"),
+                        agent_id=get_str(p, "agent_id"),
+                        graph_name=get_str(p, "graph_name"),
+                        session_id=get_str(p, "session_id"),
+                        user_id=get_str(p, "user_id"),
+                        tool_calls=get_dict_list(p, "tool_calls"),
+                        token_usage=get_json_dict(p, "token_usage"),
+                        timing_ms=get_int(p, "timing_ms"),
+                        security_flags=get_json_dict(p, "security_flags"),
+                        metadata=get_json_dict(p, "metadata"),
+                        provenance=get_str_list(p, "provenance"),
+                        created_at=get_str(p, "created_at"),
+                    )
+                )
                 if len(traces) >= limit:
                     break
         return traces

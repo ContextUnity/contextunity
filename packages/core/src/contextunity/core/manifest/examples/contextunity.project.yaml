@@ -27,7 +27,6 @@ services:
   router: { enabled: true }
   brain: { enabled: true }
   shield: { enabled: true }
-  zero: { enabled: true }
 
 # ── Router ─────────────────────────────────────────────────────
 # graph is a map: <graph_id> → RouterGraph. Inline graphs omit template/builtin.

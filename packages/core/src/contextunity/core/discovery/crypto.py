@@ -55,7 +55,7 @@ def _log_crypto_status_once() -> None:
     else:
         logger.warning(
             "REDIS_SECRET_KEY not set (or 'false'). Project secrets stored UNENCRYPTED in Redis. "
-            "Generate a key with 'mise run mint redis' and set the REDIS_SECRET_KEY env var for production use."
+            + "Generate a key with 'mise run mint redis' and set the REDIS_SECRET_KEY env var for production use."
         )
 
 

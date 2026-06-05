@@ -14,6 +14,7 @@ CLI search chain (when ``CU_CONFIG_DIR`` is not set)::
 from __future__ import annotations
 
 from pathlib import Path
+from typing import ClassVar
 
 from contextunity.core.config import load_service_config
 from contextunity.core.config.models import ServiceConfig
@@ -24,7 +25,7 @@ _project_root: Path | None = None
 
 # CLI fallback dirs — searched when CU_CONFIG_DIR is not set.
 # Services default to [CWD]; CLI adds user-level config dirs.
-_CLI_FALLBACK_DIRS = [
+CLI_FALLBACK_DIRS: list[Path] = [
     Path.cwd() / ".contextunity",
     Path.home() / ".contextunity",
 ]
@@ -49,12 +50,14 @@ def get_project_root() -> Path:
 class TuiSection(BaseModel):
     """TUI-specific settings from ``contextunity.yml → cli.tui:`` section."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     max_log_lines: int = Field(
         default=1000,
-        description="Maximum number of log lines kept per service tab (ring buffer). "
-        "Older lines are evicted when the limit is reached.",
+        description=(
+            "Maximum number of log lines kept per service tab (ring buffer). "
+            "Older lines are evicted when the limit is reached."
+        ),
         ge=100,
         le=50000,
     )
@@ -63,7 +66,7 @@ class TuiSection(BaseModel):
 class CliSection(BaseModel):
     """CLI-specific settings from ``contextunity.yml → cli:`` section."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     default_target: str = Field(
         default="local",
@@ -75,7 +78,7 @@ class CliSection(BaseModel):
 class ExternalServiceSection(BaseModel):
     """Optional external service connectivity for local CLI runtime."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     enabled: bool = Field(
         default=False,
@@ -118,7 +121,7 @@ def get_cli_config() -> CliConfig:
         _cli_config = load_service_config(
             CliConfig,
             "contextunity",
-            fallback_dirs=_CLI_FALLBACK_DIRS,
+            fallback_dirs=CLI_FALLBACK_DIRS,
         )
     return _cli_config
 

@@ -2,66 +2,32 @@
 
 from __future__ import annotations
 
-import functools
-import uuid
-from typing import Any
-
-# Import generated protobuf stubs — fail-closed: service MUST NOT start
-# without gRPC contracts (Secure by Default).
 from contextunity.core import (
-    ContextUnit,
     contextunit_pb2,
     get_contextunit_logger,
     worker_pb2_grpc,
 )
 from contextunity.core.exceptions import SecurityError
-from contextunity.core.grpc_errors import grpc_error_handler as core_unary_handler
-from contextunity.core.sdk.service_helpers import parse_unit
-from contextunity.worker.core.exceptions import WorkerValidationError
+from contextunity.core.sdk.payload import (
+    get_dict_list,
+    get_object_list,
+    get_optional_str,
+    get_required_str,
+)
+from contextunity.core.tokens import ContextToken
+from contextunity.worker.decorators import grpc_error_handler
+from contextunity.worker.helpers import make_response, parse_unit
+from grpc.aio import ServicerContext
 
 from .config import get_config
+from .engines.base import BaseTaskEngine
 
 logger = get_contextunit_logger(__name__)
 
-
-def _worker_error_response_factory(request: Any, context: Any, error: Exception) -> bytes:
-    """Factory to create standardized ContextUnit error responses for Worker.
-
-    Security errors return a generic message to avoid leaking internal details
-    (tenant lists, scope mismatches, auth reasons). Full details are logged
-    server-side and available via gRPC trailing metadata ``error-code``.
-    """
-    if isinstance(error, SecurityError):
-        error_type = "permission_denied"
-        # Never leak internal auth details in response payload
-        error_msg = "Permission denied"
-    elif isinstance(error, ValueError):
-        error_type = "validation"
-        error_msg = str(error) or "Validation error"
-    elif isinstance(error, PermissionError):
-        error_type = "permission_denied"
-        error_msg = "Permission denied"
-    else:
-        error_type = type(error).__name__
-        error_msg = f"Internal error: {type(error).__name__}"
-
-    try:
-        unit = parse_unit(request)
-        trace_id = str(unit.trace_id)
-    except Exception:
-        trace_id = str(uuid.uuid4())
-
-    response_unit = ContextUnit(
-        payload={"error": error_msg, "error_type": error_type},
-        trace_id=uuid.UUID(trace_id) if trace_id else uuid.uuid4(),
-    )
-    return response_unit.to_protobuf(contextunit_pb2)
+ContextUnitProto = contextunit_pb2.ContextUnit
 
 
-grpc_error_handler = functools.partial(core_unary_handler, response_factory=_worker_error_response_factory)
-
-
-def _get_verified_token(context):
+def _get_verified_token(_context: ServicerContext[ContextUnitProto, ContextUnitProto]) -> ContextToken:
     """Get the verified token from VerifiedAuthContext (set by interceptor).
 
     Always fail-closed: no token = SecurityError → UNAUTHENTICATED.
@@ -84,7 +50,11 @@ def _get_verified_token(context):
     )
 
 
-def _resolve_tenant_id(context, token, payload_tenant_id: str | None) -> str:
+def _resolve_tenant_id(
+    _context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    token: ContextToken,
+    payload_tenant_id: str | None,
+) -> str:
     """Derive the canonical tenant_id from the token (SPOT).
 
     The ``ContextToken`` is the single source of truth. ``payload_tenant_id``
@@ -92,7 +62,7 @@ def _resolve_tenant_id(context, token, payload_tenant_id: str | None) -> str:
     ``allowed_tenants`` — otherwise the RPC is rejected.
 
     Args:
-        context: gRPC servicer context (for abort).
+        _context: gRPC servicer context (reserved for future abort hooks).
         token: Verified ContextToken.
         payload_tenant_id: Optional legacy tenant_id from the payload.
 
@@ -116,11 +86,18 @@ def _resolve_tenant_id(context, token, payload_tenant_id: str | None) -> str:
     )
 
 
-def _authorize_worker(context, token, *, permission: str, rpc_name: str, tenant_id: str | None = None):
+def _authorize_worker(
+    _context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    token: ContextToken,
+    *,
+    permission: str,
+    rpc_name: str,
+    tenant_id: str | None = None,
+) -> None:
     """Run canonical authorization check for a Worker RPC.
 
     Args:
-        context: gRPC servicer context (for abort).
+        _context: gRPC servicer context (reserved for future abort hooks).
         token: Verified ContextToken.
         permission: Required permission string.
         rpc_name: RPC method name (for audit).
@@ -154,8 +131,15 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
     2. Handler-level — tenant binding and resource-level checks
     """
 
+    brain_endpoint: str
+    engine: BaseTaskEngine
+    temporal_host: str | None
+
     def __init__(
-        self, temporal_host: str | None = None, brain_endpoint: str | None = None, engine_override: Any = None
+        self,
+        temporal_host: str | None = None,
+        brain_endpoint: str | None = None,
+        engine_override: BaseTaskEngine | None = None,
     ):
         """Initialize WorkerService.
 
@@ -167,6 +151,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
         """
         cfg = get_config()
         self.brain_endpoint = brain_endpoint or cfg.brain_endpoint
+        self.temporal_host = None
 
         if engine_override is not None:
             self.engine = engine_override
@@ -184,26 +169,20 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             logger.info("Worker is using TemporalEngine (Production Mode)")
 
     @grpc_error_handler
-    async def StartWorkflow(self, request, context):
-        """Start a durable workflow via Temporal or Huey.
-
-        Request payload:
-            - workflow_type: registered workflow name
-            - args: workflow arguments
-            - task_queue: target Temporal/Huey queue
-
-        Tenant identity is derived from the ContextToken (SPOT). A legacy
-        ``tenant_id`` in payload is accepted but MUST match the token.
-
-        Response payload:
-            - workflow_id: Temporal workflow ID
-            - run_id: Temporal run ID
-            - status: "started"
-        """
+    async def StartWorkflow(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        """Start a durable workflow via Temporal or Huey."""
         unit = parse_unit(request)
         token = _get_verified_token(context)
 
-        tenant_id = _resolve_tenant_id(context, token, unit.payload.get("tenant_id") or None)
+        tenant_id = _resolve_tenant_id(
+            context,
+            token,
+            get_optional_str(unit.payload, "tenant_id"),
+        )
         _authorize_worker(
             context,
             token,
@@ -212,19 +191,16 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             tenant_id=tenant_id,
         )
 
-        # Unit-level scope check
         if unit.security and not token.can_write(unit.security):
             raise SecurityError(
                 f"Token cannot write to SecurityScopes: {unit.security.write}",
             )
 
-        workflow_type = unit.payload.get("workflow_type")
-        if not workflow_type or not isinstance(workflow_type, str):
-            raise WorkerValidationError("workflow_type is required")
-        task_queue = str(unit.payload.get("task_queue", f"{tenant_id}-tasks"))
-        workflow_args = unit.payload.get("args", [])
+        workflow_type = get_required_str(unit.payload, "workflow_type")
+        task_queue_raw = unit.payload.get("task_queue")
+        task_queue = task_queue_raw if isinstance(task_queue_raw, str) else f"{tenant_id}-tasks"
+        workflow_args = get_object_list(unit.payload, "args")
 
-        # Delegate to selected engine
         response_payload = await self.engine.start_workflow(
             unit=unit,
             workflow_type=workflow_type,
@@ -233,31 +209,25 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             workflow_args=workflow_args,
         )
 
-        # Create response unit
-        response_unit = ContextUnit(
+        return make_response(
             payload=response_payload,
-            trace_id=unit.trace_id,
+            parent_unit=unit,
         )
 
-        return response_unit.to_protobuf(contextunit_pb2)
-
     @grpc_error_handler
-    async def GetTaskStatus(self, request, context):
-        """Get status of a running workflow/task.
-
-        Request payload:
-            - workflow_id: Temporal/Huey workflow ID
-
-        Tenant identity is derived from the ContextToken (SPOT).
-
-        Response payload:
-            - status: "running", "completed", "failed"
-            - result: Workflow result (if completed)
-            - error: Error message (if failed)
-        """
+    async def GetTaskStatus(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        """Get status of a running workflow/task."""
         unit = parse_unit(request)
         token = _get_verified_token(context)
-        tenant_id = _resolve_tenant_id(context, token, unit.payload.get("tenant_id") or None)
+        tenant_id = _resolve_tenant_id(
+            context,
+            token,
+            get_optional_str(unit.payload, "tenant_id"),
+        )
 
         _authorize_worker(
             context,
@@ -267,43 +237,34 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             tenant_id=tenant_id,
         )
 
-        # Unit-level scope check
         if unit.security and not token.can_read(unit.security):
             raise SecurityError(
                 f"Token cannot read from SecurityScopes: {unit.security.read}",
             )
 
-        workflow_id = unit.payload.get("workflow_id")
-        if not workflow_id:
-            raise WorkerValidationError("workflow_id is required")
-
+        workflow_id = get_required_str(unit.payload, "workflow_id")
         payload = await self.engine.get_task_status(workflow_id)
 
-        response_unit = ContextUnit(
+        return make_response(
             payload=payload,
-            trace_id=unit.trace_id,
+            parent_unit=unit,
         )
 
-        return response_unit.to_protobuf(contextunit_pb2)
-
     @grpc_error_handler
-    async def RegisterSchedules(self, request, context):
-        """Register project schedules into Temporal.
-
-        Request payload:
-            - project_id: Project identifier
-            - schedules: List of schedule dictionaries
-
-        Tenant identity is derived from the ContextToken (SPOT).
-
-        Response payload:
-            - status: "ok"
-            - registered_count: Number of schedules registered
-        """
+    async def RegisterSchedules(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        """Register project schedules into Temporal."""
         unit = parse_unit(request)
         token = _get_verified_token(context)
 
-        tenant_id = _resolve_tenant_id(context, token, unit.payload.get("tenant_id") or None)
+        tenant_id = _resolve_tenant_id(
+            context,
+            token,
+            get_optional_str(unit.payload, "tenant_id"),
+        )
         _authorize_worker(
             context,
             token,
@@ -312,40 +273,30 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             tenant_id=tenant_id,
         )
 
-        project_id = unit.payload.get("project_id")
-        schedules = unit.payload.get("schedules", [])
-
-        if not project_id:
-            raise WorkerValidationError("project_id is required")
+        project_id = get_required_str(unit.payload, "project_id")
+        schedules = get_dict_list(unit.payload, "schedules")
 
         registered_count = await self.engine.register_schedules(
-            project_id=project_id, tenant_id=tenant_id, schedules=schedules
+            project_id=project_id,
+            tenant_id=tenant_id,
+            schedules=schedules,
         )
 
-        response_unit = ContextUnit(
+        return make_response(
             payload={
                 "status": "ok",
                 "registered_count": registered_count,
             },
-            trace_id=unit.trace_id,
+            parent_unit=unit,
         )
 
-        return response_unit.to_protobuf(contextunit_pb2)
-
     @grpc_error_handler
-    async def ExecuteCode(self, request, context):
-        """Execute a small segment of agent-generated code (sandboxed).
-
-        Request payload:
-            - code: Code to execute
-            - language: "python" (default)
-            - timeout: Timeout in seconds (default: 30)
-
-        Response payload:
-            - result: Execution result
-            - stdout: Standard output
-            - stderr: Standard error
-        """
+    async def ExecuteCode(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        """Execute a small segment of agent-generated code (sandboxed)."""
         unit = parse_unit(request)
         token = _get_verified_token(context)
 
@@ -356,30 +307,23 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             rpc_name="ExecuteCode",
         )
 
-        # Unit-level scope check
         if unit.security and not token.can_write(unit.security):
             raise SecurityError(
                 f"Token cannot write to SecurityScopes: {unit.security.write}",
             )
 
-        code = unit.payload.get("code")
-        if not code:
-            raise WorkerValidationError("code is required")
+        _ = get_required_str(unit.payload, "code")
 
-        # TODO: Implement sandboxed code execution
-        # For now, return placeholder
         logger.warning("ExecuteCode not yet implemented, returning placeholder")
 
-        response_unit = ContextUnit(
+        return make_response(
             payload={
                 "result": None,
                 "stdout": "",
                 "stderr": "ExecuteCode not yet implemented",
             },
-            trace_id=unit.trace_id,
+            parent_unit=unit,
         )
-
-        return response_unit.to_protobuf(contextunit_pb2)
 
 
 __all__ = ["WorkerService"]

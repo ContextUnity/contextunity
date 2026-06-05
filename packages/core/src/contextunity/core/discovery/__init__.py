@@ -13,8 +13,11 @@ Redis dependency is OPTIONAL — if redis is not installed, registration/discove
 are no-ops (graceful degradation).
 """
 
-from .config import PROJECTS_PREFIX, _get_redis_url, _redis_key
+from .client import SyncRedisClient
+from .config import PROJECTS_PREFIX, get_prefix, get_redis_url, get_ttl, project_key, redis_key
+from .contracts import ProjectStore
 from .project_keys import (
+    get_or_create_project_stream_secret,
     get_project_key,
     get_project_stream_secret,
     update_project_public_key,
@@ -37,11 +40,13 @@ from .services import (
 )
 from .store import (
     InMemoryProjectStore,
-    ProjectStore,
     get_project_store,
     reset_project_store,
     set_project_store,
 )
+
+_get_redis_url = get_redis_url
+_redis_key = redis_key
 
 __all__ = [
     # Types
@@ -50,6 +55,7 @@ __all__ = [
     "ProjectRecord",
     "ProjectStore",
     "InMemoryProjectStore",
+    "SyncRedisClient",
     # Service registration & discovery
     "register_service",
     "deregister_service",
@@ -64,12 +70,18 @@ __all__ = [
     "update_project_public_key",
     "update_project_stream_secret",
     "get_project_stream_secret",
+    "get_or_create_project_stream_secret",
     "get_project_key",
     "get_project_store",
     "set_project_store",
     "reset_project_store",
     # Private but consumed by cli/mint.py
     "PROJECTS_PREFIX",
+    "get_redis_url",
+    "redis_key",
+    "get_prefix",
+    "get_ttl",
+    "project_key",
     "_get_redis_url",
     "_redis_key",
 ]

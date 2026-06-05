@@ -11,9 +11,10 @@ Regex:  ^[A-Z]{2,5}_[a-f0-9]{4,12}$
 from __future__ import annotations
 
 import secrets
-from typing import Literal
+from typing import Literal, final
 
 
+@final
 class TokenGenerator:
     """Generate PII replacement tokens with configurable style."""
 

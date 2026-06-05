@@ -6,11 +6,12 @@ Provides async file watching with debounce and service-specific callbacks.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
-from typing import Callable
 
 from contextunity.cli.config import get_project_root
 from rich.console import Console
+from watchfiles.main import Change
 
 console = Console()
 
@@ -35,11 +36,23 @@ SERVICE_PATHS: dict[str, list[str]] = {
 }
 
 
+async def _iter_path_changes(
+    paths: list[str],
+    *,
+    debounce_ms: int,
+) -> AsyncIterator[set[tuple[Change, str]]]:
+    """Yield debounced watchfiles change batches with an explicit async iterator type."""
+    from watchfiles import awatch
+
+    async for changes in awatch(*paths, debounce=debounce_ms):
+        yield changes
+
+
 def _get_existing_paths(project_root: Path) -> list[str]:
     """Get list of existing paths to watch."""
     all_paths: list[str] = []
 
-    for service, rel_paths in SERVICE_PATHS.items():
+    for _service, rel_paths in SERVICE_PATHS.items():
         for rel_path in rel_paths:
             full_path = project_root / rel_path
             if full_path.exists():
@@ -53,7 +66,7 @@ def _get_existing_paths(project_root: Path) -> list[str]:
 def _changed_under(changed_path: Path, watch_root: Path) -> bool:
     """Return True when changed_path is inside watch_root."""
     try:
-        changed_path.relative_to(watch_root)
+        _ = changed_path.relative_to(watch_root)
         return True
     except ValueError:
         return False
@@ -83,16 +96,12 @@ async def watch_and_reload(
         console.print("  [yellow]⚠ No paths to watch. File watching disabled.[/yellow]")
         # Sleep forever (or until cancelled)
         try:
-            await asyncio.Event().wait()
+            _ = await asyncio.Event().wait()
         except asyncio.CancelledError:
             pass
         return
 
     console.print(f"  [cyan]👁 Watching {len(all_paths)} paths for changes...[/cyan]")
-
-    # Use async watchfiles — sync watch() blocks the event loop and
-    # prevents Ctrl+C shutdown from being processed.
-    from watchfiles import awatch
 
     core_roots = [project_root / p for p in SERVICE_PATHS.get("core", [])]
     service_roots: dict[str, list[Path]] = {
@@ -100,7 +109,7 @@ async def watch_and_reload(
     }
 
     try:
-        async for changes in awatch(*all_paths, debounce=debounce_ms):
+        async for changes in _iter_path_changes(all_paths, debounce_ms=debounce_ms):
             if not changes:
                 continue
 

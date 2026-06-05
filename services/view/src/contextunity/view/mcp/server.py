@@ -47,13 +47,16 @@ mcp = FastMCP(
 )
 
 
-def _get_brain_client():
+def _get_brain_client(tenant_id: str):
     """Create a BrainClient connected to the configured Brain endpoint."""
     from contextunity.core import BrainClient
 
     from contextunity.view.core.brain_token import get_brain_service_token
 
-    return BrainClient(tenant_id=None, token=get_brain_service_token())
+    return BrainClient(
+        tenant_id=tenant_id,
+        token=get_brain_service_token(allowed_tenants=(tenant_id,)),
+    )
 
 
 # ============================================================================
@@ -77,7 +80,7 @@ async def get_recent_traces(
     Returns:
         List of traces with agent_id, graph_name, tool_calls, timing_ms, etc.
     """
-    brain = _get_brain_client()
+    brain = _get_brain_client(tenant_id)
     try:
         traces = await brain.get_traces(
             tenant_id=tenant_id,
@@ -104,7 +107,7 @@ async def get_trace_stats(tenant_id: str = "default") -> dict[str, Any]:
     Returns:
         Dict with total traces, per-agent counts, average timing.
     """
-    brain = _get_brain_client()
+    brain = _get_brain_client(tenant_id)
     try:
         traces = await brain.get_traces(tenant_id=tenant_id, limit=100)
         if not traces:
@@ -142,7 +145,7 @@ async def get_episode_stats(tenant_id: str = "default") -> dict[str, Any]:
     Returns:
         Dict with total episodes, oldest, newest timestamps.
     """
-    brain = _get_brain_client()
+    brain = _get_brain_client(tenant_id)
     try:
         # GetEpisodeStats RPC not in proto yet — derive from recent episodes
         episodes = await brain.get_recent_episodes(
@@ -179,7 +182,7 @@ async def get_recent_episodes(
     Returns:
         List of episode dicts with content, metadata, created_at.
     """
-    brain = _get_brain_client()
+    brain = _get_brain_client(tenant_id)
     try:
         episodes = await brain.get_recent_episodes(
             tenant_id=tenant_id,
@@ -276,7 +279,7 @@ async def brain_search(
     Returns:
         List of search results with content, score, metadata.
     """
-    brain = _get_brain_client()
+    brain = _get_brain_client(tenant_id)
     try:
         results = await brain.search(
             tenant_id=tenant_id,
@@ -342,11 +345,11 @@ def start_mcp_background():
 if __name__ == "__main__":
     import sys
 
+    from django import setup as django_setup
+
     # Initialize Django when running standalone (separate systemd unit)
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
-    import django
-
-    django.setup()
+    django_setup()
 
     if "--sse" in sys.argv:
         port = MCP_PORT

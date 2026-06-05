@@ -8,6 +8,8 @@ Provides:
 
 from __future__ import annotations
 
+from typing import ClassVar, Final, override
+
 
 class ToolScope:
     """Operation scope within a tool.
@@ -19,12 +21,11 @@ class ToolScope:
     Higher scope implies all lower scopes.
     """
 
-    READ = "read"  # Safe, no side effects (SELECT, ls, cat)
-    WRITE = "write"  # Modifications, reversible (INSERT/UPDATE, sed, mv)
-    ADMIN = "admin"  # Destructive, irreversible (DELETE/DROP, rm -rf, chmod)
+    READ: ClassVar[str] = "read"
+    WRITE: ClassVar[str] = "write"
+    ADMIN: ClassVar[str] = "admin"
 
-    # Hierarchy: higher scope implies lower scopes
-    HIERARCHY = ("read", "write", "admin")
+    HIERARCHY: ClassVar[tuple[str, ...]] = ("read", "write", "admin")
 
 
 class ToolRisk:
@@ -33,9 +34,9 @@ class ToolRisk:
     Determines what happens when an operation at a given scope is attempted.
     """
 
-    SAFE = "safe"  # Auto-execute without confirmation
-    CONFIRM = "confirm"  # Requires human-in-the-loop approval
-    DENY = "deny"  # Blocked entirely, even with permission
+    SAFE: ClassVar[str] = "safe"
+    CONFIRM: ClassVar[str] = "confirm"
+    DENY: ClassVar[str] = "deny"
 
 
 class ToolPolicy:
@@ -72,7 +73,11 @@ class ToolPolicy:
         )
     """
 
-    __slots__ = ("tool_name", "scope_risk", "denied_patterns")
+    __slots__: Final[tuple[str, ...]] = ("tool_name", "scope_risk", "denied_patterns")
+
+    tool_name: str
+    scope_risk: dict[str, str]
+    denied_patterns: tuple[str, ...]
 
     def __init__(
         self,
@@ -109,6 +114,7 @@ class ToolPolicy:
         """
         return self.scope_risk.get(scope, ToolRisk.DENY)
 
+    @override
     def __repr__(self) -> str:
         """Return a string representation of the ToolPolicy instance.
 

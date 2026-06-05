@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from contextunity.core import get_contextunit_logger
-from pydantic import BaseModel, Field
+from contextunity.core.types import is_object_list
+from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.cortex.types import GraphState, StateUpdate
 
@@ -11,7 +14,7 @@ from contextunity.router.cortex.types import GraphState, StateUpdate
 class RetrieveConfig(BaseModel, frozen=True):
     """Platform tool config for registry validation."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     top_k: int = Field(default=10, ge=1, le=100)
     rerank: bool = True
@@ -37,7 +40,8 @@ async def retrieve_documents(state: GraphState) -> StateUpdate:
     # Lazy import: avoids pulling RAG modules when capability is disabled.
     from contextunity.router.modules.retrieval.rag import RagPipeline
 
-    queries = dyn.get("retrieval_queries", [])
+    queries_raw = dyn.get("retrieval_queries", [])
+    queries = [str(query) for query in queries_raw] if is_object_list(queries_raw) else []
     logger.debug("Retrieve: queries=%d", len(queries))
 
     try:

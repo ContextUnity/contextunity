@@ -109,7 +109,7 @@ async def check_user_input(
         from contextunity.core import contextunit_pb2, shield_pb2_grpc
         from contextunity.core.sdk import ContextUnit
 
-        from contextunity.router.service.shield_client import _shield_metadata
+        from contextunity.router.service.shield_client import shield_metadata
 
         unit = ContextUnit(
             payload={"text": user_input},
@@ -121,7 +121,7 @@ async def check_user_input(
         stub = shield_pb2_grpc.ShieldServiceStub(channel)
 
         # Shield firewall scan relies on SPOT caller token metadata
-        resp = await stub.Scan(req, timeout=5.0, metadata=_shield_metadata())
+        resp = await stub.Scan(req, timeout=5.0, metadata=shield_metadata())
 
         resp_unit = ContextUnit.from_protobuf(resp)
         payload = resp_unit.payload or {}

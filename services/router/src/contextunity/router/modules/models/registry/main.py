@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Callable, cast
+from typing import Callable, Protocol, TypeGuard
 
 from contextunity.core import get_contextunit_logger
 
@@ -17,15 +17,35 @@ from .types import BUILTIN_EMBEDDINGS, BUILTIN_LLMS, ModelSelectionStrategy
 logger = get_contextunit_logger(__name__)
 
 
+class _LLMProviderCtor(Protocol):
+    def __call__(self, config: RouterConfig, /, **kwargs: object) -> BaseLLM: ...
+
+
+class _EmbeddingsProviderCtor(Protocol):
+    def __call__(self, config: RouterConfig, /, **kwargs: object) -> BaseEmbeddings: ...
+
+
+def _is_llm_provider_ctor(cls: type[BaseLLM]) -> TypeGuard[_LLMProviderCtor]:
+    return callable(cls)
+
+
+def _is_embeddings_provider_ctor(cls: type[BaseEmbeddings]) -> TypeGuard[_EmbeddingsProviderCtor]:
+    return callable(cls)
+
+
 class ModelRegistry:
     """Registry for AI models."""
 
     def __init__(self) -> None:
         """Create empty LLM and embeddings registries with lazy builtin import maps."""
         # Lazy builtin import maps: keep startup fast and avoid importing optional deps.
-        self._llms: Registry[type[BaseLLM]] = Registry(name="llms", builtin_map=BUILTIN_LLMS)
-        self._embeddings: Registry[type[BaseEmbeddings]] = Registry(
-            name="embeddings", builtin_map=BUILTIN_EMBEDDINGS
+        self._llms: Registry[BaseLLM] = Registry(
+            name="llms", builtin_map=BUILTIN_LLMS, item_base=BaseLLM
+        )
+        self._embeddings: Registry[BaseEmbeddings] = Registry(
+            name="embeddings",
+            builtin_map=BUILTIN_EMBEDDINGS,
+            item_base=BaseEmbeddings,
         )
 
     def register_llm(self, provider: str, name: str) -> Callable[[type[BaseLLM]], type[BaseLLM]]:
@@ -69,17 +89,18 @@ class ModelRegistry:
         cls = self._llms.get(k)
         _provider, name = k.split("/", 1)
         kwargs: dict[str, object] = {"model_name": name}
-        ctor = cast(Callable[..., BaseLLM], cls)
-        return ctor(cfg, **kwargs)
+        if not _is_llm_provider_ctor(cls):
+            raise RouterRegistryError(f"LLM registry entry '{k}' is not callable")
+        return cls(cfg, **kwargs)
 
     def create_llm(
         self, key: str, *, config: RouterConfig | None = None, **kwargs: object
     ) -> BaseLLM:
         """Instantiate an LLM by explicit key, resolving API credentials via Shield or inline secrets.
 
-        If ``tenant_id`` is passed in *kwargs*, the method attempts Shield-based secret
-        lookup first, then falls back to Redis-stored inline keys before constructing
-        the provider.
+        If ``tenant_id`` is passed in *kwargs*, the method attempts Shield-based
+        secret lookup first. Inline Redis keys are looked up by ``project_id``
+        when supplied, falling back to ``tenant_id`` for legacy registrations.
 
         Raises:
             ValueError: If the key is not in ``provider/name`` format.
@@ -95,6 +116,8 @@ class ModelRegistry:
         # intercept and process tenant_id/shield_key_name for api_key retrieval
         _tid = kwargs.pop("tenant_id", None)
         tenant_id: str | None = str(_tid) if _tid else None
+        _pid = kwargs.pop("project_id", None)
+        project_id: str | None = str(_pid) if _pid else None
 
         if tenant_id and "api_key" not in kwargs:
             _skn = kwargs.pop("shield_key_name", None)
@@ -141,28 +164,30 @@ class ModelRegistry:
                 try:
                     from contextunity.core.discovery import get_project_key
 
-                    key_data = get_project_key(tenant_id)
+                    secret_owner_id = project_id or tenant_id
+                    key_data = get_project_key(secret_owner_id)
                     if key_data and "api_keys" in key_data:
                         fallback_key = key_data["api_keys"].get(path_suffix)
                         if fallback_key:
                             kwargs["api_key"] = fallback_key
                             logger.debug(
                                 "Using inline API key for %s/%s (Redis fallback)",
-                                tenant_id,
+                                secret_owner_id,
                                 path_suffix,
                             )
                 except Exception as e:
-                    logger.debug("Failed inline key lookup for %s: %s", tenant_id, e)
+                    logger.debug("Failed inline key lookup for %s: %s", project_id or tenant_id, e)
 
         else:
-            kwargs.pop("shield_key_name", None)
+            _ = kwargs.pop("shield_key_name", None)
 
         if "model_name" not in kwargs and "/" in k:
             _provider, name = k.split("/", 1)
             kwargs = dict(kwargs)
             kwargs["model_name"] = name
-        ctor = cast(Callable[..., BaseLLM], cls)
-        return ctor(cfg, **kwargs)
+        if not _is_llm_provider_ctor(cls):
+            raise RouterRegistryError(f"LLM registry entry '{k}' is not callable")
+        return cls(cfg, **kwargs)
 
     def get_embeddings(
         self, key: str | None = None, *, config: RouterConfig | None = None
@@ -174,8 +199,9 @@ class ModelRegistry:
         cfg = config or get_core_config()
         k = key or cfg.models.default_embeddings
         cls = self._embeddings.get(k)
-        ctor = cast(Callable[..., BaseEmbeddings], cls)
-        return ctor(cfg)
+        if not _is_embeddings_provider_ctor(cls):
+            raise RouterRegistryError(f"Embeddings registry entry '{k}' is not callable")
+        return cls(cfg)
 
     def create_embeddings(
         self, key: str, *, config: RouterConfig | None = None, **kwargs: object
@@ -184,8 +210,9 @@ class ModelRegistry:
         cfg = config or get_core_config()
         k = key.strip()
         cls = self._embeddings.get(k)
-        ctor = cast(Callable[..., BaseEmbeddings], cls)
-        return ctor(cfg, **kwargs)
+        if not _is_embeddings_provider_ctor(cls):
+            raise RouterRegistryError(f"Embeddings registry entry '{k}' is not callable")
+        return cls(cfg, **kwargs)
 
     def get_llm_with_fallback(
         self,
@@ -221,8 +248,8 @@ class ModelRegistry:
             candidate_keys.extend(cfg.models.fallback_llms)
 
         # Remove duplicates while preserving order
-        seen = set()
-        unique_keys = []
+        seen: set[str] = set()
+        unique_keys: list[str] = []
         for k in candidate_keys:
             if k not in seen:
                 seen.add(k)

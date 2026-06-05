@@ -96,9 +96,15 @@ class TestRLMProcessExecutor:
                 )
 
         stub = _StubRLMLLM()
+        create_kwargs = {}
+
+        def _create_llm(_self, _key, **kwargs):
+            create_kwargs.update(kwargs)
+            return stub
+
         monkeypatch.setattr(
             "contextunity.router.cortex.compiler.platform_tools.rlm.model_registry",
-            type("R", (), {"create_llm": lambda self, key, **kw: stub})(),
+            type("R", (), {"create_llm": _create_llm})(),
         )
 
         config = RLMProcessConfig(model="rlm/gpt-5-mini", output_key="my_result")
@@ -115,6 +121,7 @@ class TestRLMProcessExecutor:
         assert result["rlm_usage"]["total_tokens"] == 1500
         # Custom tools passed through
         assert stub._last_kwargs.get("custom_tools") == {"products": [{"id": 1}]}
+        assert create_kwargs["environment"] == "docker"
 
     @pytest.mark.asyncio
     async def test_executor_system_prompt_and_temperature(self, monkeypatch):

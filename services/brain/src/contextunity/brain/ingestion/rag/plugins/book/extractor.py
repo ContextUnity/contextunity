@@ -3,9 +3,19 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import JsonDict
+
+from ...protocols import (
+    fitz_get_toc,
+    fitz_is_available,
+    fitz_open,
+    fitz_page_count,
+    fitz_page_text,
+    pymupdf4llm_to_markdown,
+    toc_entry_to_json,
+)
 
 logger = get_contextunit_logger(__name__)
 
@@ -15,58 +25,24 @@ class PDFExtractor:
 
     def __init__(self) -> None:
         """Initialize a new instance of PDFExtractor."""
-        self._fitz_available = self._check_fitz_availability()
+        self._fitz_available: bool = fitz_is_available()
 
-    def _check_fitz_availability(self) -> bool:
-        """Check if PyMuPDF (fitz) is available.
-
-        Returns:
-            bool: True if the operation was successful, False otherwise.
-        """
-        try:
-            __import__("fitz")
-
-            return True
-        except ImportError:
-            try:
-                __import__("pymupdf")
-
-                return True
-            except ImportError:
-                logger.warning("PyMuPDF not available, using markdown fallback")
-                return False
-
-    def extract_toc(self, pdf_path: Path) -> list[dict[str, Any]]:
+    def extract_toc(self, pdf_path: Path) -> list[JsonDict]:
         """Extract table of contents from PDF.
 
         Args:
             pdf_path (Path): The pdf path parameter.
 
         Returns:
-            list[dict[str, Any]]: A list of list[dict[str, Any]].
+            list[JsonDict]: A list of list[JsonDict].
         """
         if not self._fitz_available:
             return []
 
         try:
-            fitz = __import__("fitz")
-
-            doc = fitz.open(str(pdf_path))
-            toc = doc.get_toc()
-
-            # Convert to our format
-            chapters = []
-            for level, title, page in toc:
-                chapters.append(
-                    {
-                        "level": level,
-                        "title": title,
-                        "page": page,
-                        "start_page": page,
-                    }
-                )
-
-            doc.close()
+            chapters: list[JsonDict] = []
+            for level, title, page in fitz_get_toc(pdf_path):
+                chapters.append(toc_entry_to_json(level, title, page))
             return chapters
 
         except Exception as e:
@@ -83,11 +59,7 @@ class PDFExtractor:
             str: The resulting string value.
         """
         try:
-            pymupdf4llm = __import__("pymupdf4llm")
-
-            # Extract with layout preservation
-            text = pymupdf4llm.to_markdown(str(pdf_path))
-            return text
+            return pymupdf4llm_to_markdown(pdf_path)
 
         except ImportError:
             logger.warning("pymupdf4llm not available, using basic extraction")
@@ -109,16 +81,14 @@ class PDFExtractor:
             return ""
 
         try:
-            fitz = __import__("fitz")
-
-            doc = fitz.open(str(pdf_path))
-            text = ""
-
-            for page in doc:
-                text += page.get_text() + "\n"
-
-            doc.close()
-            return text
+            doc = fitz_open(pdf_path)
+            try:
+                parts: list[str] = []
+                for page_index in range(doc.page_count):
+                    parts.append(fitz_page_text(doc, page_index))
+                return "\n".join(parts)
+            finally:
+                _ = doc.close()
 
         except Exception as e:
             logger.error("Basic PDF extraction failed: %s", e)
@@ -137,11 +107,6 @@ class PDFExtractor:
             return 0
 
         try:
-            fitz = __import__("fitz")
-
-            doc = fitz.open(str(pdf_path))
-            count = len(doc)
-            doc.close()
-            return count
+            return fitz_page_count(pdf_path)
         except Exception:
             return 0

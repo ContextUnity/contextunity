@@ -6,7 +6,7 @@ import logging
 from abc import ABC
 
 from contextunity.core import get_contextunit_logger
-from psycopg import sql
+from psycopg import AsyncConnection, sql
 from psycopg_pool import AsyncConnectionPool
 
 from ..models import KnowledgeStoreInterface
@@ -39,10 +39,10 @@ class PostgresStoreBase(KnowledgeStoreInterface, ABC):
         schema: str = "brain",
     ):
         """Initialize a new instance of PostgresStoreBase."""
-        self._dsn = dsn
-        self._pool_min_size = pool_min_size
-        self._pool_max_size = pool_max_size
-        self._schema = schema
+        self._dsn: str = dsn
+        self._pool_min_size: int = pool_min_size
+        self._pool_max_size: int = pool_max_size
+        self._schema: str = schema
         self._pool: AsyncConnectionPool | None = None
 
     async def _get_pool(self) -> AsyncConnectionPool:
@@ -67,18 +67,18 @@ class PostgresStoreBase(KnowledgeStoreInterface, ABC):
                     "keepalives_count": 5,
                 },
             )
-        if not self._pool._opened:
+        if self._pool.closed:
             await self._pool.open()
         return self._pool
 
-    async def _configure_connection(self, conn):
+    async def _configure_connection(self, conn: AsyncConnection[object]) -> None:
         """Configure each connection from the pool.
 
         Args:
             conn (Any): The conn parameter.
         """
         await conn.set_autocommit(True)
-        await conn.execute(
+        _ = await conn.execute(
             sql.SQL("SET search_path TO {}, public").format(sql.Identifier(self._schema))
         )
         await conn.set_autocommit(False)
@@ -121,8 +121,10 @@ class PostgresStoreBase(KnowledgeStoreInterface, ABC):
                     # if set_tenant_context fails.  Application-level
                     # WHERE tenant_id = %s still provides isolation.
                     logger.warning(
-                        "Failed to set RLS tenant context for '%s': %s. "
-                        "Application-level tenant filtering still active.",
+                        (
+                            "Failed to set RLS tenant context for '%s': %s. "
+                            "Application-level tenant filtering still active."
+                        ),
                         tenant_id,
                         e,
                     )
@@ -169,23 +171,25 @@ class PostgresStoreBase(KnowledgeStoreInterface, ABC):
             await conn.set_autocommit(True)
             try:
                 # 1. Ensure schema namespace exists
-                await conn.execute(
+                _ = await conn.execute(
                     sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(self._schema))
                 )
 
                 # 2. Extensions (require superuser — graceful if pre-provisioned)
                 for ext_stmt in build_extension_sql():
                     try:
-                        await conn.execute(ext_stmt.encode())
+                        _ = await conn.execute(ext_stmt.encode())
                     except Exception as ext_err:
                         logger.warning(
-                            "Cannot create extension (needs superuser): %s — "
-                            "ensure extensions are pre-provisioned",
+                            (
+                                "Cannot create extension (needs superuser): %s — "
+                                "ensure extensions are pre-provisioned"
+                            ),
                             ext_err,
                         )
 
                 # 3. Set search_path for this session
-                await conn.execute(
+                _ = await conn.execute(
                     sql.SQL("SET search_path TO {}, public").format(sql.Identifier(self._schema))
                 )
 
@@ -195,14 +199,14 @@ class PostgresStoreBase(KnowledgeStoreInterface, ABC):
                     include_commerce=include_commerce,
                 )
                 for stmt in statements:
-                    await conn.execute(stmt.encode())
+                    _ = await conn.execute(stmt.encode())
 
                 # 5. Column backfill + constraint upgrades
                 # Handles columns/constraints added in code but missing
                 # from tables that already existed on disk.
                 for stmt in build_column_backfill_sql():
                     try:
-                        await conn.execute(stmt.encode())
+                        _ = _ = await conn.execute(stmt.encode())
                     except Exception as backfill_err:
                         logger.warning("Column backfill skipped: %s", backfill_err)
 
@@ -211,7 +215,7 @@ class PostgresStoreBase(KnowledgeStoreInterface, ABC):
                 # bypassed, PostgreSQL blocks cross-tenant data access.
                 for stmt in build_rls_sql():
                     try:
-                        await conn.execute(stmt.encode())
+                        _ = _ = await conn.execute(stmt.encode())
                     except Exception as rls_err:
                         logger.warning(
                             "RLS policy skipped (needs superuser or table owner): %s",

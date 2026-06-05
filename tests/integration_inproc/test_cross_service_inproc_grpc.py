@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import contextunity.router.service.mixins.execution.node as node_module
 import pytest
-from contextunity.core import ContextToken, ContextUnit
+from contextunity.core import ContextToken
+from contextunity.router.service.mixins.execution.types import ResolvedGraph
 
 pytestmark = pytest.mark.inproc
 
@@ -33,6 +34,7 @@ async def test_same_token_worker_and_router_roundtrips(
     token: ContextToken = token_builder.mint_root(
         user_ctx={},
         permissions=("worker:execute", "worker:read", "router:execute_node"),
+        allowed_tenants=("test-project",),
         ttl_s=3600.0,
     )
 
@@ -41,7 +43,7 @@ async def test_same_token_worker_and_router_roundtrips(
     monkeypatch.setattr(
         node_module,
         "resolve_graph",
-        lambda graph_id, tenant, project_graphs: ("project:tenant-1:test_graph", _MockGraph()),
+        lambda graph_id, tenant, project_graphs: ResolvedGraph("project:tenant-1:test_graph", _MockGraph()),
     )
     monkeypatch.setattr(
         node_module,
@@ -61,15 +63,10 @@ async def test_same_token_worker_and_router_roundtrips(
     r = RouterClient(host=router_grpc_addr, token=token)
     try:
         wf = await w.start_workflow(
-            ContextUnit(
-                payload={
-                    "workflow_type": "sync",
-                    "tenant_id": "tenant-b",
-                    "args": [],
-                },
-            )
+            workflow_type="sync",
+            args=[],
         )
-        assert wf.payload.get("workflow_id") == "wf-inproc"
+        assert wf.get("workflow_id") == "wf-inproc"
 
         node_out = await r.execute_node("test_graph", "allowed_node", state={"val": "cross"})
         assert node_out.get("output") == {"result": "mocked_cross"}

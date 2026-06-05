@@ -84,6 +84,7 @@ class TestResolvePromptVersion:
         state = {
             "metadata": {
                 "project_config": {
+                    "graph": {},
                     "nodes": [{"name": "node_a", "prompt_version": "v2.1"}],
                 }
             }
@@ -95,6 +96,7 @@ class TestResolvePromptVersion:
         state = {
             "metadata": {
                 "project_config": {
+                    "graph": {},
                     "nodes": [{"name": "other_node", "prompt_version": "v1"}],
                 }
             }

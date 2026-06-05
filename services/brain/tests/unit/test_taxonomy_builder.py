@@ -6,10 +6,11 @@ finalization, and helper utilities.
 
 from __future__ import annotations
 
+from contextunity.core.narrowing import as_int
+
 from contextunity.brain.ingestion.rag.processors.taxonomy_builder import (
     _build_taxonomy_structure,
     _finalize_taxonomy,
-    _int_or,
     _load_predefined_categories,
     _merge_taxonomy,
     _parse_terms_tsv,
@@ -42,22 +43,22 @@ class TestToSnakeCase:
 
 
 # ═══════════════════════════════════════════════════════════════════
-# _int_or
+# as_int (taxonomy int coercion)
 # ═══════════════════════════════════════════════════════════════════
 
 
-class TestIntOr:
+class TestAsInt:
     def test_valid_int(self):
-        assert _int_or(42, 0) == 42
+        assert as_int(42, default=0) == 42
 
     def test_valid_string(self):
-        assert _int_or("10", 0) == 10
+        assert as_int("10", default=0) == 10
 
     def test_invalid_string(self):
-        assert _int_or("abc", 99) == 99
+        assert as_int("abc", default=99) == 99
 
     def test_none(self):
-        assert _int_or(None, 5) == 5
+        assert as_int(None, default=5) == 5
 
 
 # ═══════════════════════════════════════════════════════════════════

@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 import subprocess
 import threading
+from typing import ClassVar, override
 
+from contextunity.cli.io_stdio import read_binary_line
 from contextunity.cli.local import (
     LocalSupervisor,
     redact_endpoint_for_display,
 )
-from contextunity.cli.project_registry_schema import ProjectRegistration
 from contextunity.cli.tui.config import render_config_tab
 from contextunity.cli.tui.projects import (
     ProjectCard,
@@ -19,9 +20,10 @@ from contextunity.cli.tui.projects import (
 )
 from contextunity.cli.tui.services import ServiceProcessManager
 from contextunity.cli.tui.widgets import BufferedRichLog
+from contextunity.router.service.introspection_contract import IntrospectionProjectWire
 from textual import work
 from textual.app import App, ComposeResult
-from textual.binding import Binding
+from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, ScrollableContainer
 from textual.widgets import (
     Footer,
@@ -44,8 +46,8 @@ _SUPPRESSED = (
 class SupervisorTUI(App[None]):
     """ContextUnity Local Platform — TUI."""
 
-    TITLE = "ContextUnity Local Platform"
-    CSS = """
+    TITLE: str | None = "ContextUnity Local Platform"
+    CSS: ClassVar[str] = """
     TabbedContent { height: 1fr; }
     TabPane { padding: 0; }
     RichLog { height: 1fr; scrollbar-size: 1 1; }
@@ -53,7 +55,7 @@ class SupervisorTUI(App[None]):
     #projects-row { height: 1fr; }
     """
 
-    BINDINGS = [
+    BINDINGS: ClassVar[list[BindingType]] = [
         Binding("q", "quit", "Quit", priority=True),
         Binding("R", "restart_all", "Restart"),
         Binding("m", "switch_tab('main')", "Main"),
@@ -67,18 +69,19 @@ class SupervisorTUI(App[None]):
 
     def __init__(self, reload: bool = False) -> None:
         super().__init__()
-        self.reload = reload
-        self._svc = ServiceProcessManager(on_log=self._log_main)
-        self._stopping = False
+        self.reload: bool = reload
+        self._svc: ServiceProcessManager = ServiceProcessManager(on_log=self._log_main)
+        self._stopping: bool = False
         self._known_projects: set[str] = set()
         self._watcher_task: asyncio.Task[None] | None = None
 
         from contextunity.cli.config import get_cli_config
 
-        self._max_log_lines = get_cli_config().cli.tui.max_log_lines
+        self._max_log_lines: int = get_cli_config().cli.tui.max_log_lines
 
     # ── Layout ────────────────────────────────────────────────
 
+    @override
     def compose(self) -> ComposeResult:
         ml = self._max_log_lines
         yield Header()
@@ -124,9 +127,9 @@ class SupervisorTUI(App[None]):
     async def on_shutdown(self) -> None:
         self._stopping = True
         if self._watcher_task and not self._watcher_task.done():
-            self._watcher_task.cancel()
+            _ = self._watcher_task.cancel()
             try:
-                await self._watcher_task
+                _ = await self._watcher_task
             except asyncio.CancelledError:
                 pass
         # Close pipes first — unblocks reader threads immediately.
@@ -147,10 +150,10 @@ class SupervisorTUI(App[None]):
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
         """Refresh projects whenever the Projects tab is activated."""
         if event.pane and event.pane.id == "projects":
-            self._load_projects()
+            _ = self._load_projects()
 
     def action_restart_all(self) -> None:
-        self._do_restart("core")
+        _ = self._do_restart("core")
 
     # ── File watcher ──────────────────────────────────────────
 
@@ -173,7 +176,7 @@ class SupervisorTUI(App[None]):
         """
         if self._stopping:
             return
-        self._do_restart(service)
+        _ = self._do_restart(service)
 
     @work(thread=True, exclusive=True, group="restarter")
     def _do_restart(self, service: str) -> None:
@@ -204,11 +207,19 @@ class SupervisorTUI(App[None]):
 
     def _reader_loop(self, name: str, proc: subprocess.Popen[bytes]) -> None:
         """Read subprocess stdout line-by-line (runs in daemon thread)."""
-        if proc.stdout is None:
+        stdout = proc.stdout
+        if stdout is None:
             return
         try:
-            for raw_line in iter(proc.stdout.readline, b""):
+
+            def _read_stdout_line() -> bytes:
+                return read_binary_line(stdout)
+
+            while proc.poll() is None:
                 if self._stopping:
+                    break
+                raw_line = _read_stdout_line()
+                if not raw_line:
                     break
                 text = raw_line.decode("utf-8", errors="replace").rstrip()
                 if not text or any(p in text for p in _SUPPRESSED):
@@ -243,13 +254,13 @@ class SupervisorTUI(App[None]):
 
     def _log_main(self, text: str) -> None:
         try:
-            self.query_one("#log-main", BufferedRichLog).write(text)
+            _ = self.query_one("#log-main", BufferedRichLog).write(text)
         except Exception:
             pass
 
     def _write_service_log(self, name: str, text: str) -> None:
         try:
-            self.query_one(f"#log-{name}", BufferedRichLog).write(text)
+            _ = self.query_one(f"#log-{name}", BufferedRichLog).write(text)
         except Exception:
             pass
 
@@ -257,7 +268,7 @@ class SupervisorTUI(App[None]):
         """Return user-facing crash hint using recent service output."""
         try:
             widget = self.query_one(f"#log-{name}", BufferedRichLog)
-            buf = widget._buffer
+            buf = widget.iter_buffer_lines()
         except Exception:
             return ""
         if not buf:
@@ -293,7 +304,7 @@ class SupervisorTUI(App[None]):
             return
         self.call_from_thread(self._apply_projects, registrations)
 
-    def _apply_projects(self, registrations: list[ProjectRegistration]) -> None:
+    def _apply_projects(self, registrations: list[IntrospectionProjectWire]) -> None:
         """Mount/update project cards (must run on the event loop)."""
         for proj in registrations:
             pid = proj.get("project_id", "")
@@ -305,7 +316,7 @@ class SupervisorTUI(App[None]):
                     render_project_content(pid, proj),
                     id=f"proj-{pid}",
                 )
-                self.query_one("#projects-row", Horizontal).mount(card)
+                _ = self.query_one("#projects-row", Horizontal).mount(card)
                 self._log_main(f"[green]Project registered: {pid}[/green]")
             else:
                 try:

@@ -33,10 +33,8 @@ def _token(
     t.user_id = user_id
     t.is_expired = lambda: expired
     t.permissions = ("brain:read", "brain:write")
-    if tenants:
-        t.can_access_tenant = lambda tid: tid in tenants
-    else:
-        t.can_access_tenant = lambda tid: True
+    tenant_set = tuple(tenants or ())
+    t.can_access_tenant = lambda tid: tid in tenant_set
     return t
 
 
@@ -101,6 +99,10 @@ class TestValidateTenantAccess:
     def test_cross_tenant_rejected(self):
         with pytest.raises(SecurityError, match="Tenant access denied"):
             validate_tenant_access(_token(tenants=["acme"]), "evil", _context())
+
+    def test_empty_token_scope_rejects_payload_tenant(self):
+        with pytest.raises(SecurityError, match="Tenant access denied"):
+            validate_tenant_access(_token(tenants=[]), "acme", _context())
 
 
 # ═══════════════════════════════════════════════════════════════════

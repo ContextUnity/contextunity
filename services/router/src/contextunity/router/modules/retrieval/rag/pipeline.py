@@ -9,10 +9,9 @@ import time
 from dataclasses import dataclass
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import is_object_list
 
-from contextunity.router.core import (
-    get_core_config,
-)
+from contextunity.router.core import RouterConfig, get_core_config
 from contextunity.router.cortex.core_state import get_last_user_query
 from contextunity.router.cortex.types import GraphState
 
@@ -48,26 +47,32 @@ class RetrievalPipeline(RetrievalMixin):
     def __init__(self) -> None:
         """Load core config and create the base provider retrieval pipeline."""
         super().__init__()
-        self.core_cfg = get_core_config()
+        self.core_cfg: RouterConfig = get_core_config()
 
     async def execute(self, state: GraphState) -> RetrievalResult:
         """Execute retrieval pipeline and return results."""
         pipeline_start = time.perf_counter()
         cfg = get_rag_retrieval_settings()
         dyn = state.get("dynamic", {})
-        user_query = (
+        user_query_raw = (
             dyn.get("user_query")
             or state.get("user_query")
             or get_last_user_query(state.get("messages", []))
             or ""
-        ).strip()
+        )
+        user_query = user_query_raw.strip() if isinstance(user_query_raw, str) else ""
         if not user_query:
             return RetrievalResult(retrieved_docs=[], citations=[], graph_facts=[])
 
         retrieval_queries = normalize_queries(state, user_query)
 
         # Log taxonomy_concepts availability
-        taxonomy_concepts = state.get("taxonomy_concepts") or []
+        taxonomy_raw: object = state.get("taxonomy_concepts") or []
+        taxonomy_concepts = (
+            [concept for concept in taxonomy_raw if isinstance(concept, str)]
+            if is_object_list(taxonomy_raw)
+            else []
+        )
         logger.debug(
             "RAG Pipeline: taxonomy_concepts in state: count=%d concepts=%s",
             len(taxonomy_concepts),

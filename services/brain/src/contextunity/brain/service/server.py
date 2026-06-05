@@ -26,13 +26,12 @@ async def serve():
     # Build interceptor list: security + domain permission checks
     from .interceptors import BrainPermissionInterceptor
 
-    interceptors = []
-    interceptors.append(
+    interceptors: list[grpc.aio.ServerInterceptor] = [
         BrainPermissionInterceptor(
             shield_url=brain_config.shield_url,
             config=brain_config,
-        )
-    )
+        ),
+    ]
 
     server = grpc.aio.server(
         interceptors=interceptors,

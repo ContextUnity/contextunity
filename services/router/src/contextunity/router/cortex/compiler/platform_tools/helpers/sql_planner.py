@@ -8,11 +8,13 @@ make_secure_node at the graph compilation layer.
 from __future__ import annotations
 
 import time
+from typing import ClassVar
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import is_object_list
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables.config import RunnableConfig
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.cortex.compiler.state_routing import (
     read_state_dict,
@@ -20,7 +22,7 @@ from contextunity.router.cortex.compiler.state_routing import (
     read_state_int,
     read_state_str,
 )
-from contextunity.router.cortex.types import GraphState, StateUpdate
+from contextunity.router.cortex.types import GraphState, StateUpdate, extract_message_content
 from contextunity.router.modules.models import model_registry
 
 from .sql import acc_tokens, extract_json, invoke_model
@@ -29,7 +31,7 @@ from .sql import acc_tokens, extract_json, invoke_model
 class SqlPlannerConfig(BaseModel, frozen=True):
     """Platform tool config for registry validation."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     max_retries: int = Field(default=2, ge=0, le=10)
     pii_masking: bool = False
@@ -78,7 +80,7 @@ async def plan_sql(state: GraphState, config: RunnableConfig) -> StateUpdate:
         )
     elif validation and not validation.get("valid", True) and prev_sql:
         raw_issues = validation.get("issues", [])
-        issues = raw_issues if isinstance(raw_issues, list) else []
+        issues = [str(issue) for issue in raw_issues] if is_object_list(raw_issues) else []
         issues_text = "\n".join(f"- {i}" for i in issues[:5])
         history.append(
             HumanMessage(
@@ -94,9 +96,7 @@ async def plan_sql(state: GraphState, config: RunnableConfig) -> StateUpdate:
             llm, [sys_msg, *history], config=config, node_name="planner", state=state
         )
 
-        raw_content = (
-            response.content if isinstance(response.content, str) else str(response.content or "")
-        )
+        raw_content = extract_message_content(response)
         logger.info(
             "plan_sql: LLM response len=%d, first_500=%s",
             len(raw_content),

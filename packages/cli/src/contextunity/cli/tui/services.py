@@ -6,12 +6,9 @@ import atexit
 import os
 import signal
 import subprocess
-from typing import TYPE_CHECKING
+from collections.abc import Callable
 
 from contextunity.cli.local import build_service_command, build_service_env
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 
 class ServiceProcessManager:
@@ -28,8 +25,8 @@ class ServiceProcessManager:
     ) -> None:
         self._procs: dict[str, subprocess.Popen[bytes]] = {}
         self._killed_pids: set[int] = set()
-        self._on_log = on_log
-        atexit.register(self._atexit_cleanup)
+        self._on_log: Callable[[str], None] = on_log
+        _ = atexit.register(self._atexit_cleanup)
 
     # ── Single-service operations ─────────────────────────────
 
@@ -57,7 +54,7 @@ class ServiceProcessManager:
         self._killed_pids.add(proc.pid)
         try:
             os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
-            proc.wait(timeout=3)
+            _ = proc.wait(timeout=3)
         except (ProcessLookupError, OSError, subprocess.TimeoutExpired):
             try:
                 proc.kill()
@@ -84,9 +81,9 @@ class ServiceProcessManager:
                     os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
                 except (ProcessLookupError, OSError):
                     proc.terminate()
-        for name, proc in self._procs.items():
+        for _name, proc in self._procs.items():
             try:
-                proc.wait(timeout=3)
+                _ = proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 try:
                     os.killpg(os.getpgid(proc.pid), signal.SIGKILL)

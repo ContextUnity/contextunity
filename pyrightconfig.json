@@ -1,59 +1,96 @@
 {
+  "extends": "types/django/pyrightconfig.base.json",
   "include": [
     "packages/core/src",
+    "packages/cli/src",
     "services/router/src",
     "services/brain/src",
     "services/worker/src",
-    "services/shield/src"
+    "services/shield/src",
+    "services/view/src",
+    "services/workshop/src",
+    "extensions/commerce/src",
+    "extensions/rag/src",
+    "extensions/spatial/src"
   ],
   "exclude": [
     "**/*_pb2.py",
     "**/*_pb2_grpc.py",
     "**/*_pb2.pyi",
     "**/*_pb2_grpc.pyi",
-    "**/__pycache__"
+    "**/__pycache__",
+    "**/tests/**",
+    "**/migrations/**",
+    "**/compiled/**"
   ],
-  "reportMissingImports": "error",
-  "reportMissingTypeStubs": false,
-  "reportImportCycles": "none",
-  "pythonVersion": "3.12",
-  "pythonPlatform": "Linux",
+  "stubPath": "types/django/stubs",
+  "venvPath": ".",
+  "venv": ".venv",
   "executionEnvironments": [
     {
       "root": "packages/core/src",
+      "extraPaths": ["packages/core/src"]
+    },
+    {
+      "root": "packages/cli/src",
       "extraPaths": [
-        "packages/core/src"
+        "packages/core/src",
+        "packages/cli/src",
+        "packages/cli/stubs"
       ]
     },
     {
       "root": "services/router/src",
       "extraPaths": [
         "packages/core/src",
-        "services/router/src"
+        "services/router/src",
+        "services/router/stubs"
       ]
     },
     {
       "root": "services/brain/src",
-      "extraPaths": [
-        "packages/core/src",
-        "services/brain/src"
-      ]
+      "extraPaths": ["packages/core/src", "services/brain/src"]
     },
     {
       "root": "services/worker/src",
       "extraPaths": [
         "packages/core/src",
-        "services/worker/src"
+        "services/worker/src",
+        "types/django/stubs"
       ]
     },
     {
       "root": "services/shield/src",
+      "extraPaths": ["packages/core/src", "services/shield/src"]
+    },
+    {
+      "root": "services/view/src",
       "extraPaths": [
         "packages/core/src",
-        "services/shield/src"
+        "services/router/src",
+        "types/django/stubs",
+        "services/view/src"
       ]
+    },
+    {
+      "root": "services/workshop/src",
+      "extraPaths": ["packages/core/src", "services/workshop/src"]
+    },
+    {
+      "root": "extensions/commerce/src",
+      "extraPaths": [
+        "packages/core/src",
+        "types/django/stubs",
+        "extensions/commerce/src"
+      ]
+    },
+    {
+      "root": "extensions/rag/src",
+      "extraPaths": ["packages/core/src", "extensions/rag/src"]
+    },
+    {
+      "root": "extensions/spatial/src",
+      "extraPaths": ["packages/core/src", "extensions/spatial/src"]
     }
-  ],
-  "venvPath": ".",
-  "venv": ".venv"
+  ]
 }

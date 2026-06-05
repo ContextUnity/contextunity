@@ -16,6 +16,7 @@ import asyncio
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.manifest.helpers import parse_tool_ref
+from contextunity.core.types import is_json_dict, is_object_dict
 from langchain_core.runnables import RunnableConfig
 
 from contextunity.router.cortex.compiler.node_executors.telemetry import tool_telemetry
@@ -94,16 +95,16 @@ def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> 
     """
     node_name = node_spec.get("name", "unnamed_platform")
     tool_binding = node_spec.get("tool_binding", "")
-    _kind, parsed_tool_name = (
-        parse_tool_ref(tool_binding) if isinstance(tool_binding, str) else ("", "")
-    )
-    tool_name = node_spec.get("tool_name", parsed_tool_name)
+    _ = config
+    _kind, parsed_tool_name = parse_tool_ref(tool_binding)
+    tool_name_value = node_spec.get("tool_name")
+    tool_name = tool_name_value if isinstance(tool_name_value, str) else parsed_tool_name
     tool_kind = node_spec.get("tool_kind", "platform")
     node_config = node_spec.get("config", {})
     node_meta: NodeMeta = node_spec.get("meta") or {}
-    if isinstance(tool_name, str) and tool_name.startswith("platform:"):
+    if tool_name.startswith("platform:"):
         tool_name = tool_name[len("platform:") :]
-    elif isinstance(tool_name, str) and tool_name.startswith("federated:"):
+    elif tool_name.startswith("federated:"):
         tool_name = tool_name[len("federated:") :]
 
     # Extract routing keys from config
@@ -127,6 +128,7 @@ def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> 
             PlatformServiceError: On scope violation, config validation
                 failure, or execution timeout.
         """
+        _ = config
         registry = _get_platform_registry()
 
         logger.debug("Executing Platform Node: %s -> %s", node_name, tool_binding)
@@ -143,9 +145,10 @@ def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> 
 
         # 3. Validate config against tool's Pydantic schema
         tool_config_dict = node_config.get("tool_config", {})
-        if not isinstance(tool_config_dict, dict):
-            tool_config_dict = {}
-        validated_config = registry.validate_config(tool_name, dict(tool_config_dict))
+        validated_config = registry.validate_config(
+            tool_name,
+            dict(tool_config_dict) if is_json_dict(tool_config_dict) else {},
+        )
 
         # 4. Execute tool with telemetry
         async def _execute():
@@ -173,10 +176,23 @@ def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> 
         # 5. Route output — direct mode for router_* tools (state field updates),
         #    wrapped mode (default) for brain/shield/worker/privacy tools.
         if output_mode == "direct":
-            if isinstance(result, dict):
-                result["_last_node"] = node_name
-            return result
-        return {str(state_output_key): result, "_last_node": node_name}
+            if not is_object_dict(result):
+                from contextunity.core.exceptions import PlatformServiceError
+
+                raise PlatformServiceError(
+                    message=f"Platform tool '{tool_name}' returned non-object result",
+                    node_name=node_name,
+                    tool_binding=tool_binding,
+                )
+            direct_update: StateUpdate = dict(result)
+            direct_update["_last_node"] = node_name
+            direct_update["intermediate_results"] = {node_name: result}
+            return direct_update
+        return {
+            str(state_output_key): result,
+            "intermediate_results": {node_name: result},
+            "_last_node": node_name,
+        }
 
     return platform_executor
 

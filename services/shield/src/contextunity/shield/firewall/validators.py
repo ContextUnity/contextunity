@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import Enum, auto
+from typing import ClassVar
 
 
 class Severity(Enum):
@@ -108,7 +109,7 @@ class InjectionValidator:
     injection patterns.
     """
 
-    name = "injection"
+    name: ClassVar[str] = "injection"
 
     def check(self, text: str) -> ValidatorResult:
         """Check text for prompt injection patterns.
@@ -193,7 +194,7 @@ class JailbreakValidator:
     emotional manipulation, encoding bypasses.
     """
 
-    name = "jailbreak"
+    name: ClassVar[str] = "jailbreak"
 
     def check(self, text: str) -> ValidatorResult:
         """Check text for jailbreak attempt patterns.

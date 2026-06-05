@@ -7,8 +7,7 @@ imports and enforces a standard contract pattern (e.g. ``BaseToolResult``).
 
 from __future__ import annotations
 
-from typing import Any
-
+from contextunity.core.types import JsonDict, JsonValue
 from typing_extensions import NotRequired, TypedDict
 
 
@@ -29,7 +28,7 @@ class ToolCallSummary(TypedDict):
 
     tool: str
     status: NotRequired[str]
-    args: NotRequired[dict[str, Any]]
+    args: NotRequired[JsonDict]
 
 
 class TraceTokens(TypedDict):
@@ -89,7 +88,7 @@ class MemoryStoreResult(BaseToolResult):
     keys: NotRequired[list[str]]
     knowledge_id: NotRequired[str]
     episode_id: NotRequired[str]
-    episodes: NotRequired[list[dict[str, Any]]]
+    episodes: NotRequired[list[JsonDict]]
     count: NotRequired[int]
     user_id: NotRequired[str]
 
@@ -99,7 +98,7 @@ class MemoryRecord(TypedDict, total=False):
 
     id: str
     content: str
-    metadata: dict[str, Any]
+    metadata: JsonDict
     score: float
     created_at: str
 
@@ -121,6 +120,15 @@ class MemoryRecallResult(BaseToolResult):
 # ============================================================================
 
 
+class GCSBlobEntry(TypedDict):
+    """Serialised blob metadata for GCS list operations."""
+
+    name: str
+    size: int | None
+    content_type: str | None
+    updated: str | None
+
+
 class GCSResult(BaseToolResult):
     """Result of GCS storage operations (upload/download/list)."""
 
@@ -133,7 +141,7 @@ class GCSResult(BaseToolResult):
     content_type: NotRequired[str]
     prefix: NotRequired[str]
     count: NotRequired[int]
-    blobs: NotRequired[list[dict[str, Any]]]
+    blobs: NotRequired[list[GCSBlobEntry]]
     found: NotRequired[bool]
 
 
@@ -148,7 +156,7 @@ class SQLResult(BaseToolResult):
     valid: NotRequired[bool]
     sql: NotRequired[str]
     columns: NotRequired[list[str]]
-    rows: NotRequired[list[list[Any]]]
+    rows: NotRequired[list[list[JsonValue]]]
     row_count: NotRequired[int]
     elapsed_ms: NotRequired[float]
     sql_executed: NotRequired[str]
@@ -219,7 +227,7 @@ class RedisMemoryResult(BaseToolResult):
     query: NotRequired[str]
     result: NotRequired[str]
     session_id: NotRequired[str]
-    data: NotRequired[dict[str, Any]]
+    data: NotRequired[JsonDict]
     cleared: NotRequired[str]
 
 
@@ -246,6 +254,6 @@ class SubAgentResult(BaseToolResult):
 class CogneeResult(BaseToolResult):
     """Result of cognee graph extraction."""
 
-    entities: NotRequired[list[dict[str, Any]]]
-    relations: NotRequired[list[dict[str, Any]]]
+    entities: NotRequired[list[JsonDict]]
+    relations: NotRequired[list[JsonDict]]
     method: NotRequired[str]

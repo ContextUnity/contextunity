@@ -9,7 +9,7 @@ This document establishes the canonical standards for Python static typing, lint
 To maintain runtime predictability and clean compile-time validation:
 - **Zero `Any`**: The `Any` type is strictly forbidden across service, package, and module boundaries. Always replace `Any` with specific types, union types, `TypedDict`, generics (`TypeVar`), or `Protocol`.
 - **Strong SDK Returns**: All client SDK methods (e.g., `BrainClient`, `RouterClient`) must return strongly-typed models or `TypedDict` objects. Never return generic dictionaries or `dict[str, Any]`.
-- **Type Narrowing**: Rely on pattern matching, `isinstance` checks, or specialized guards to narrow union types down to concrete shapes at runtime.
+- **Type Narrowing**: Rely on pattern matching, `isinstance` checks, L2 `TypeGuard`s (`is_json_dict`), or **`contextunity.core.narrowing`** for bare `object` at service boundaries. For L3 `ContextUnit.payload` keys use `contextunity.core.sdk.payload.get_*`. See [type-boundaries.md §4.5](type-boundaries.md).
 
 ---
 
@@ -38,4 +38,5 @@ All Pydantic models defined or modified within ContextUnity must conform to thes
 ## 4. Tooling & Conformance Checks
 
 - **Linter**: Python code must format and lint cleanly under `ruff` with standard configurations.
+- **Type boundaries**: Follow [type-boundaries.md](type-boundaries.md) and the **`contract-boundaries`** skill (design) → **`type-validation`** skill (toolchain). Tier checklists: [services/router/AGENTS.md](../../services/router/AGENTS.md), [packages/core/AGENTS.md](../../packages/core/AGENTS.md), and each `services/*/AGENTS.md` / `extensions/*/AGENTS.md`. Public summary: [website Code Quality & Types](https://cu.core.dev/development/code-quality/) (`website/src/content/docs/development/code-quality.md`).
 - **Imports Boundary Test**: Global package import boundaries are automatically validated by conformance checks. Run `pytest tests/test_architecture_conformance.py` to ensure no service imports extensions or crosses boundary seams.

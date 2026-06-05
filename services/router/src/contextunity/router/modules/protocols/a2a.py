@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from contextunity.core import ContextUnit
 from pydantic import BaseModel, ConfigDict
 
@@ -9,7 +11,7 @@ from pydantic import BaseModel, ConfigDict
 class A2AMessage(BaseModel):
     """Delegation message between agents."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     from_agent: str
     to_agent: str

@@ -6,8 +6,8 @@ or Inference Endpoints.
 from __future__ import annotations
 
 import base64
-from importlib import import_module
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
+from typing import override
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
@@ -16,6 +16,7 @@ from contextunity.router.core import RouterConfig
 from contextunity.router.modules.models.types import ModelError
 
 from ..base import BaseLLM as BaseModel
+from ..boundary_common import first_list_item, resolve_max_output_tokens, resolve_temperature
 from ..registry import model_registry
 from ..types import (
     AudioPart,
@@ -29,14 +30,56 @@ from ..types import (
     TextDeltaEvent,
     TextPart,
 )
+from .hf_hub_boundary import HFHubAsyncClient, load_async_inference_client
 from .types import HFHubProviderConfig
 
 logger = get_contextunit_logger(__name__)
 
 
+def _optional_attr(obj: object, name: str) -> object | None:
+    value: object = getattr(obj, name, None)
+    return value
+
+
+def _object_text(obj: object, attr: str, default: str = "") -> str:
+    val = _optional_attr(obj, attr)
+    if val is None:
+        return default
+    return str(val)
+
+
+def _first_choice(obj: object) -> object | None:
+    choices_obj: object = _optional_attr(obj, "choices")
+    return first_list_item(choices_obj)
+
+
+def _chat_completion_text(resp: object) -> str:
+    first = _first_choice(resp)
+    if first is None:
+        return ""
+    message = _optional_attr(first, "message")
+    if message is None:
+        return ""
+    content = _optional_attr(message, "content")
+    return str(content) if content is not None else ""
+
+
+def _chat_delta_content(chunk: object) -> str:
+    first = _first_choice(chunk)
+    if first is None:
+        return ""
+    delta = _optional_attr(first, "delta")
+    if delta is None:
+        return ""
+    content = _optional_attr(delta, "content")
+    return str(content) if content is not None else ""
+
+
 @model_registry.register_llm("hf-hub", "*")
 class HuggingFaceHubLLM(BaseModel):
     """HuggingFace Hub provider (Remote Inference API)."""
+
+    _client: HFHubAsyncClient
 
     def __init__(
         self,
@@ -47,48 +90,46 @@ class HuggingFaceHubLLM(BaseModel):
         **kwargs: object,
     ) -> None:
         """Create an ``AsyncInferenceClient`` and resolve the HF API key and optional endpoint URL."""
-        try:
-            async_inference_client = import_module("huggingface_hub").AsyncInferenceClient
-        except ImportError as e:  # pragma: no cover
-            raise ConfigurationError(
-                "HuggingFaceHubLLM requires `contextunity.router[models-hf-hub]`."
-            ) from e
-
         resolved_name = (model_name or "").strip() or "mistralai/Mistral-7B-Instruct-v0.2"
         super().__init__(provider="hf-hub", model_name=resolved_name)
-        self._cfg = config
-        self._task = (task or "text-generation").strip() or "text-generation"
+        self._cfg: RouterConfig = config
+        self._task: str = (task or "text-generation").strip() or "text-generation"
 
         api_key = config.hf_hub.api_key or ""
         base_url = config.hf_hub.base_url
 
-        # huggingface_hub throws ValueError if both model and base_url are provided
-        hf_kwargs = {}
+        hf_kwargs: dict[str, object] = {}
         if base_url:
             hf_kwargs["base_url"] = base_url
         else:
             hf_kwargs["model"] = self._model_name
 
-        self._client = async_inference_client(
-            token=(api_key or None),
-            **hf_kwargs,
-            **kwargs,
-        )
+        try:
+            self._client = load_async_inference_client(
+                token=(api_key or None),
+                **hf_kwargs,
+                **kwargs,
+            )
+        except ImportError as e:  # pragma: no cover
+            raise ConfigurationError(
+                "HuggingFaceHubLLM requires `contextunity.router[models-hf-hub]`."
+            ) from e
 
-        # Capabilities depend on task - we only claim what we actually implement
         image_tasks = {"image-to-text", "visual-question-answering", "image-classification"}
-        self._capabilities = ModelCapabilities(
+        self._capabilities: ModelCapabilities = ModelCapabilities(
             supports_text=True,
             supports_image=(self._task in image_tasks),
             supports_audio=(self._task == "automatic-speech-recognition"),
-            supports_video=False,  # Video tasks not yet implemented
+            supports_video=False,
         )
 
     @property
+    @override
     def capabilities(self) -> ModelCapabilities:
         """Declare modality support for the HuggingFace Hub backend."""
         return self._capabilities
 
+    @override
     async def _generate(self, request: ModelRequest) -> ModelResponse:
         """Call the InferenceClient HTTP API and return a complete response."""
         if self._task == "automatic-speech-recognition":
@@ -98,23 +139,33 @@ class HuggingFaceHubLLM(BaseModel):
         if self._task == "image-to-text" or any(isinstance(p, ImagePart) for p in request.parts):
             return await self._generate_image_to_text(request)
 
-        pc = HFHubProviderConfig(**request.provider_config)
-        # For text generation, we prefer chat_completion if available
+        pc = HFHubProviderConfig.model_validate(request.provider_config)
+        temperature = resolve_temperature(
+            request_temperature=request.temperature,
+            provider_temperature=pc.temperature,
+        )
+        max_tokens = (
+            resolve_max_output_tokens(
+                request_max_output_tokens=request.max_output_tokens,
+                provider_max_tokens=pc.get_max_tokens(),
+            )
+            or 512
+        )
         try:
             prompt = request.to_text_prompt()
-            messages = []
+            messages: list[dict[str, str]] = []
             if request.system:
                 messages.append({"role": "system", "content": request.system})
             messages.append({"role": "user", "content": prompt})
 
             resp = await self._client.chat_completion(
                 messages=messages,
-                max_tokens=pc.get_max_tokens() or 512,
-                temperature=pc.temperature or 0.7,
+                max_tokens=max_tokens,
+                temperature=temperature if temperature is not None else 0.7,
             )
-            text = resp.choices[0].message.content
+            text = _chat_completion_text(resp)
             return ModelResponse(
-                text=str(text or ""),
+                text=text,
                 raw_provider=ProviderInfo(
                     provider="hf-hub",
                     model_name=self._model_name,
@@ -123,15 +174,14 @@ class HuggingFaceHubLLM(BaseModel):
             )
         except Exception as e:
             logger.debug("chat_completion failed, falling back to text_generation: %s", e)
-            # Fallback to plain text generation if chat template is not supported
             prompt = request.to_text_prompt()
             if request.system:
                 prompt = f"{request.system}\n\n{prompt}"
 
             resp_text = await self._client.text_generation(
                 prompt,
-                max_new_tokens=pc.get_max_tokens() or 512,
-                temperature=pc.temperature or 0.7,
+                max_new_tokens=max_tokens,
+                temperature=temperature if temperature is not None else 0.7,
             )
             return ModelResponse(
                 text=str(resp_text or ""),
@@ -151,8 +201,6 @@ class HuggingFaceHubLLM(BaseModel):
         part = audio_parts[0]
         data: bytes
         if part.uri:
-            # InferenceClient can take a URL or a file path
-            # But let's be safe and pass bytes if it's base64 or read it if it's local
             import httpx
 
             async with httpx.AsyncClient() as client:
@@ -163,12 +211,9 @@ class HuggingFaceHubLLM(BaseModel):
         else:
             raise ModelError("AudioPart must have uri or data_b64")
 
-        # InferenceClient.automatic_speech_recognition is synchronous in some versions,
-        # but AsyncInferenceClient should have it async.
-        # Check current implementation of AsyncInferenceClient
         out = await self._client.automatic_speech_recognition(data)
         return ModelResponse(
-            text=str(getattr(out, "text", out)),
+            text=_object_text(out, "text", str(out)),
             raw_provider=ProviderInfo(
                 provider="hf-hub",
                 model_name=self._model_name,
@@ -180,7 +225,6 @@ class HuggingFaceHubLLM(BaseModel):
         """Run the text-classification endpoint and return raw label/score output."""
         prompt = request.to_text_prompt(include_system=True)
         out = await self._client.text_classification(prompt)
-        # out is usually list of dicts with label/score
         return ModelResponse(
             text=str(out),
             raw_provider=ProviderInfo(
@@ -209,17 +253,14 @@ class HuggingFaceHubLLM(BaseModel):
         else:
             raise ModelError("ImagePart must have uri or data_b64")
 
-        # Use image_to_text or visual_question_answering depending on parts
         text_parts = [p for p in request.parts if isinstance(p, TextPart)]
         if text_parts:
-            # VQA path
             prompt = text_parts[0].text
             out = await self._client.visual_question_answering(data, prompt)
-            text = str(getattr(out, "answer", out))
+            text = _object_text(out, "answer", str(out))
         else:
-            # Captioning path
             out = await self._client.image_to_text(data)
-            text = str(getattr(out, "generated_text", out))
+            text = _object_text(out, "generated_text", str(out))
 
         return ModelResponse(
             text=text,
@@ -230,6 +271,7 @@ class HuggingFaceHubLLM(BaseModel):
             ),
         )
 
+    @override
     def _stream(
         self,
         request: ModelRequest,
@@ -237,31 +279,41 @@ class HuggingFaceHubLLM(BaseModel):
         """Stream token deltas from the InferenceClient HTTP API."""
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
-            # Try chat_completion streaming
             """Yield ``TextDelta`` / ``UsageEvent`` from the InferenceClient HTTP API stream."""
             try:
-                pc = HFHubProviderConfig(**request.provider_config)
+                pc = HFHubProviderConfig.model_validate(request.provider_config)
+                temperature = resolve_temperature(
+                    request_temperature=request.temperature,
+                    provider_temperature=pc.temperature,
+                )
+                max_tokens = (
+                    resolve_max_output_tokens(
+                        request_max_output_tokens=request.max_output_tokens,
+                        provider_max_tokens=pc.get_max_tokens(),
+                    )
+                    or 512
+                )
                 prompt = request.to_text_prompt()
-                messages = []
+                messages: list[dict[str, str]] = []
                 if request.system:
                     messages.append({"role": "system", "content": request.system})
                 messages.append({"role": "user", "content": prompt})
 
                 full = ""
-                async for chunk in await self._client.chat_completion(
+                stream = await self._client.chat_completion(
                     messages=messages,
-                    max_tokens=pc.get_max_tokens() or 512,
-                    temperature=pc.temperature or 0.7,
+                    max_tokens=max_tokens,
+                    temperature=temperature if temperature is not None else 0.7,
                     stream=True,
-                ):
-                    delta = chunk.choices[0].delta.content
+                )
+                async for chunk in stream:
+                    delta = _chat_delta_content(chunk)
                     if delta:
                         full += delta
                         yield TextDeltaEvent(delta=delta)
                 yield FinalTextEvent(text=full)
             except Exception as e:
                 logger.debug("chat_completion streaming failed for HF Hub: %s", e)
-                # Fallback to non-streaming generate if everything fails
                 res = await self._generate(request)
                 yield TextDeltaEvent(delta=res.text)
                 yield FinalTextEvent(text=res.text)

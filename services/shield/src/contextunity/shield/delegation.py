@@ -18,11 +18,12 @@ import base64
 import json
 import time
 from dataclasses import dataclass
-from typing import Protocol, cast
+from typing import Protocol
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.signing import SignedPayload, VerifierBackend
+from contextunity.core.types import is_json_dict, is_object_list
 
 logger = get_contextunit_logger(__name__)
 
@@ -90,14 +91,41 @@ class AttenuationBlock:
         Returns:
             AttenuationBlock: An instance of AttenuationBlock.
         """
+        index_raw = d.get("index")
+        if not isinstance(index_raw, int) or isinstance(index_raw, bool):
+            raise ValueError("attenuation block index must be int")
+
+        permissions_raw = d.get("permissions")
+        allowed_raw = d.get("allowed_tenants")
+        if not is_object_list(permissions_raw) or not is_object_list(allowed_raw):
+            raise ValueError("attenuation block permissions/allowed_tenants must be lists")
+
+        permissions = tuple(entry for entry in permissions_raw if isinstance(entry, str))
+        allowed_tenants = tuple(entry for entry in allowed_raw if isinstance(entry, str))
+
+        exp_raw = d.get("exp_unix")
+        exp_unix: float | None = None
+        if exp_raw is not None:
+            if not isinstance(exp_raw, (int, float)) or isinstance(exp_raw, bool):
+                raise ValueError("attenuation block exp_unix must be numeric")
+            exp_unix = float(exp_raw)
+
+        kid_raw = d.get("kid")
+        signature_raw = d.get("signature")
+        if not isinstance(kid_raw, str) or not isinstance(signature_raw, str):
+            raise ValueError("attenuation block kid/signature must be str")
+
+        payload_raw = d.get("payload_b64", "")
+        payload_b64 = payload_raw if isinstance(payload_raw, str) else ""
+
         return cls(
-            index=cast(int, d["index"]),
-            permissions=tuple(cast(list[str], d["permissions"])),
-            allowed_tenants=tuple(cast(list[str], d["allowed_tenants"])),
-            exp_unix=cast(float | None, d.get("exp_unix")),
-            kid=cast(str, d["kid"]),
-            signature=cast(str, d["signature"]),
-            payload_b64=cast(str, d.get("payload_b64", "")),
+            index=index_raw,
+            permissions=permissions,
+            allowed_tenants=allowed_tenants,
+            exp_unix=exp_unix,
+            kid=kid_raw,
+            signature=signature_raw,
+            payload_b64=payload_b64,
         )
 
 
@@ -190,15 +218,32 @@ class ChainToken:
         Returns:
             ChainToken: An instance of ChainToken.
         """
-        data = json.loads(base64.b64decode(raw))
+        from contextunity.core.parsing import json_loads
+
+        data_raw = json_loads(base64.b64decode(raw).decode())
+        if not is_json_dict(data_raw):
+            raise ValueError("delegation chain payload must be a JSON object")
+        token_id_raw = data_raw.get("token_id")
+        if not isinstance(token_id_raw, str):
+            raise ValueError("delegation chain token_id must be str")
+        revocation_raw = data_raw.get("revocation_id")
+        revocation_id = revocation_raw if isinstance(revocation_raw, str) else None
+        chain_raw = data_raw.get("chain")
+        if not is_object_list(chain_raw):
+            raise ValueError("delegation chain must be a list")
+        blocks: list[AttenuationBlock] = []
+        for entry in chain_raw:
+            if is_json_dict(entry):
+                blocks.append(AttenuationBlock.from_dict(dict(entry)))
         return cls(
-            token_id=data["token_id"],
-            revocation_id=data.get("revocation_id"),
-            chain=tuple(AttenuationBlock.from_dict(b) for b in data["chain"]),
+            token_id=token_id_raw,
+            revocation_id=revocation_id,
+            chain=tuple(blocks),
         )
 
 
 class DelegationChain:
+    _signer: _SignerBackend | None
     """Creates and validates cryptographic delegation chains.
 
     Signer mode: can create root blocks and attenuate.

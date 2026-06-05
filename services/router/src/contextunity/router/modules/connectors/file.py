@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import AsyncIterator
+from typing import override
 
 from contextunity.core import ContextUnit
 
@@ -21,13 +22,17 @@ class FileConnector(BaseConnector):
         recursive: bool = True,
     ) -> None:
         """Set the scan *root*, optional extension filter, and recursion flag."""
-        self._root = Path(root)
-        self._extensions = [
-            e.lower() for e in (extensions or []) if isinstance(e, str) and e.strip()
+        self._root: Path = Path(root)
+        self._extensions: list[str] = [
+            extension.lower() for extension in (extensions or []) if extension.strip()
         ]
-        self._recursive = bool(recursive)
+        self._recursive: bool = recursive
 
-    async def connect(self) -> AsyncIterator[ContextUnit]:
+    @override
+    def connect(self) -> AsyncIterator[ContextUnit]:
+        return self._connect()
+
+    async def _connect(self) -> AsyncIterator[ContextUnit]:
         """Glob the root directory, read each matching file as raw bytes, and yield a ``ContextUnit`` per file."""
         # Minimal async generator wrapper; downstream decides how to parse bytes/text.
         it = self._root.rglob("*") if self._recursive else self._root.glob("*")

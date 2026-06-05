@@ -6,7 +6,11 @@ Config: `ANTHROPIC_API_KEY` env var or `config.anthropic.api_key`
 
 from __future__ import annotations
 
-from typing import Any, AsyncIterator
+from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING, override
+
+if TYPE_CHECKING:
+    from langchain_core.language_models.chat_models import BaseChatModel
 
 from contextunity.core import get_contextunit_logger
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
@@ -15,6 +19,7 @@ from contextunity.router.core import RouterConfig, set_env_default
 from contextunity.router.modules.models.types import ModelError
 
 from ..base import BaseLLM as BaseModel
+from ..boundary_common import resolve_max_output_tokens, resolve_temperature
 from ..registry import model_registry
 from ..types import (
     FinalTextEvent,
@@ -51,7 +56,7 @@ def _build_anthropic_messages(
 
     if has_images:
         # Build multimodal content for Claude
-        content: list[str | dict[str, Any]] = []
+        content: list[str | dict[str, object]] = []
         for part in request.parts:
             if isinstance(part, TextPart):
                 content.append({"type": "text", "text": part.text})
@@ -99,7 +104,7 @@ class AnthropicLLM(BaseModel):
         model_name: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
-        **kwargs: Any,
+        **kwargs: object,
     ) -> None:
         """Configure the Claude client via ``langchain-anthropic``.
 
@@ -108,10 +113,11 @@ class AnthropicLLM(BaseModel):
         """
         resolved_name = (model_name or "").strip() or "claude-sonnet-4.5"
         super().__init__(provider="anthropic", model_name=resolved_name)
-        self._cfg = config
-        api_key = kwargs.pop("api_key", config.anthropic.api_key or None)
+        self._cfg: RouterConfig = config
+        api_key_raw = kwargs.pop("api_key", config.anthropic.api_key or None)
+        api_key = api_key_raw if isinstance(api_key_raw, str) else None
         # Claude supports text and images natively
-        self._capabilities = ModelCapabilities(
+        self._capabilities: ModelCapabilities = ModelCapabilities(
             supports_text=True, supports_image=True, supports_audio=False
         )
 
@@ -119,41 +125,40 @@ class AnthropicLLM(BaseModel):
         if isinstance(api_key, str) and api_key:
             set_env_default("ANTHROPIC_API_KEY", api_key)
 
-        try:
-            import importlib
+        from .langchain_anthropic_boundary import load_chat_anthropic_factory
 
-            _mod = importlib.import_module("langchain_anthropic")
-            ChatAnthropic = _mod.ChatAnthropic
-        except ModuleNotFoundError as e:  # pragma: no cover
-            raise ModuleNotFoundError(
-                "Anthropic provider requires `contextunity.router[models-anthropic]`."
-            ) from e
+        chat_anthropic_cls = load_chat_anthropic_factory()
 
-        kwargs_init: dict[str, Any] = {
+        resolved_temperature = self._cfg.llm.temperature if temperature is None else temperature
+        resolved_max_tokens = (
+            self._cfg.llm.max_output_tokens if max_output_tokens is None else max_output_tokens
+        )
+
+        if kwargs:
+            logger.debug("Ignoring unsupported AnthropicLLM kwargs: %s", sorted(kwargs.keys()))
+
+        client_kwargs: dict[str, object] = {
             "model": self._model_name,
-            "temperature": self._cfg.llm.temperature if temperature is None else temperature,
-            "max_tokens": self._cfg.llm.max_output_tokens
-            if max_output_tokens is None
-            else max_output_tokens,
+            "temperature": resolved_temperature,
+            "max_tokens": resolved_max_tokens,
             "timeout": self._cfg.llm.timeout_sec,
         }
-
-        # Some versions accept `api_key`, some rely on env; try both.
         if isinstance(api_key, str) and api_key:
-            kwargs_init["api_key"] = api_key
-        kwargs_init.update(kwargs)
+            client_kwargs["api_key"] = api_key
 
         try:
-            self._client = ChatAnthropic(**kwargs_init)
+            self._client: BaseChatModel = chat_anthropic_cls(**client_kwargs)
         except TypeError:
-            kwargs_init.pop("api_key", None)
-            self._client = ChatAnthropic(**kwargs_init)
+            _ = client_kwargs.pop("api_key", None)
+            self._client = chat_anthropic_cls(**client_kwargs)
 
     @property
+    @override
     def capabilities(self) -> ModelCapabilities:
         """Return text + image capability flags."""
         return self._capabilities
 
+    @override
     async def _generate(
         self,
         request: ModelRequest,
@@ -166,19 +171,26 @@ class AnthropicLLM(BaseModel):
             messages.append(SystemMessage(content=system))
         messages.extend(user_messages)
 
-        pc = AnthropicProviderConfig(**request.provider_config)
-        bind_kwargs: dict[str, Any] = {}
-        if pc.temperature is not None:
-            bind_kwargs["temperature"] = pc.temperature
-        _max = pc.get_max_tokens()
+        pc = AnthropicProviderConfig.model_validate(request.provider_config)
+        bind_kwargs: dict[str, object] = {}
+        temperature = resolve_temperature(
+            request_temperature=request.temperature,
+            provider_temperature=pc.temperature,
+        )
+        if temperature is not None:
+            bind_kwargs["temperature"] = temperature
+        _max = resolve_max_output_tokens(
+            request_max_output_tokens=request.max_output_tokens,
+            provider_max_tokens=pc.get_max_tokens(),
+        )
         if _max is not None:
             bind_kwargs["max_tokens"] = _max
         if request.timeout_sec is not None:
             bind_kwargs["timeout"] = request.timeout_sec
         client = self._client.bind(**bind_kwargs) if bind_kwargs else self._client
         msg = await client.ainvoke(messages)
-        content = getattr(msg, "content", "")
-        text = content if isinstance(content, str) else str(content)
+        content_obj: object = getattr(msg, "content", "")
+        text = content_obj if isinstance(content_obj, str) else str(content_obj)
 
         return ModelResponse(
             text=text,
@@ -189,6 +201,7 @@ class AnthropicLLM(BaseModel):
             ),
         )
 
+    @override
     def _stream(
         self,
         request: ModelRequest,
@@ -200,11 +213,18 @@ class AnthropicLLM(BaseModel):
             messages.append(SystemMessage(content=system))
         messages.extend(user_messages)
 
-        pc = AnthropicProviderConfig(**request.provider_config)
-        bind_kwargs: dict[str, Any] = {}
-        if pc.temperature is not None:
-            bind_kwargs["temperature"] = pc.temperature
-        _max = pc.get_max_tokens()
+        pc = AnthropicProviderConfig.model_validate(request.provider_config)
+        bind_kwargs: dict[str, object] = {}
+        temperature = resolve_temperature(
+            request_temperature=request.temperature,
+            provider_temperature=pc.temperature,
+        )
+        if temperature is not None:
+            bind_kwargs["temperature"] = temperature
+        _max = resolve_max_output_tokens(
+            request_max_output_tokens=request.max_output_tokens,
+            provider_max_tokens=pc.get_max_tokens(),
+        )
         if _max is not None:
             bind_kwargs["max_tokens"] = _max
         if request.timeout_sec is not None:
@@ -224,6 +244,7 @@ class AnthropicLLM(BaseModel):
 
         return _event_stream()
 
+    @override
     def get_token_count(self, text: str) -> int:
         """Estimate token count via a conservative heuristic."""
         if not text:

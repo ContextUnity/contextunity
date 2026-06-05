@@ -13,12 +13,16 @@ Priority for reads: dynamic[key] → default
 
 from __future__ import annotations
 
+from contextunity.core.narrowing import as_int
+from contextunity.core.types import is_object_dict
+
 from contextunity.router.cortex.types import GraphState, StateUpdate
 
 # Top-level keys that bypass the dynamic bucket (reducer-managed fields)
-_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
+STATE_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
     {"messages", "final_output", "intermediate_results", "tenant_id", "_last_node"}
 )
+_TOP_LEVEL_KEYS = STATE_TOP_LEVEL_KEYS
 
 
 def read_state_input(
@@ -40,13 +44,13 @@ def read_state_input(
         The resolved value, or default.
     """
     raw_dynamic = state.get("dynamic")
-    dynamic: dict[str, object] = raw_dynamic if isinstance(raw_dynamic, dict) else {}
+    dynamic = raw_dynamic if is_object_dict(raw_dynamic) else {}
     if key in dynamic:
         return dynamic[key]
 
     # Reducer-managed keys (messages, final_output, etc.) live at the top level.
     if key in _TOP_LEVEL_KEYS:
-        val = state.get(key)
+        val: object | None = state.get(key)
         if val is not None:
             return val
 
@@ -112,7 +116,9 @@ def read_state_str(
 ) -> str | None:
     """Read a string value from state, returning default if absent or wrong type."""
     val = read_state_input(state, key)
-    return val if isinstance(val, str) else default
+    if isinstance(val, str):
+        return val
+    return default
 
 
 def read_state_int(
@@ -123,7 +129,7 @@ def read_state_int(
 ) -> int:
     """Read an int value from state, returning default if absent or wrong type."""
     val = read_state_input(state, key)
-    return val if isinstance(val, int) else default
+    return as_int(val, default=default)
 
 
 def read_state_dict(
@@ -134,8 +140,8 @@ def read_state_dict(
 ) -> dict[str, object]:
     """Read a dict value from state, returning default if absent or wrong type."""
     val = read_state_input(state, key)
-    if isinstance(val, dict):
-        return {str(k): v for k, v in val.items()}
+    if is_object_dict(val):
+        return dict(val)
     return default if default is not None else {}
 
 

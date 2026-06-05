@@ -6,9 +6,18 @@ import asyncio
 import time
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import (
+    as_json_dict,
+    as_str,
+    as_str_list,
+    json_dict_list_as_json,
+    str_list_as_json,
+)
+from contextunity.core.types import JsonDict, is_json_dict, is_object_list
 
 from contextunity.brain.core import BrainConfig
 from contextunity.brain.ingestion.rag.config import get_assets_paths
+from contextunity.brain.ingestion.rag.core.types import RawData
 from contextunity.brain.ingestion.rag.core.utils import resolve_workers
 from contextunity.brain.ingestion.rag.settings import RagIngestionConfig
 from contextunity.brain.ingestion.rag.stages.store import (
@@ -22,21 +31,9 @@ logger = get_contextunit_logger(__name__)
 
 
 def _merge_keywords(existing: object, new: object) -> list[str]:
-    """merge keywords.
-
-    Args:
-        existing (object): The existing parameter.
-        new (object): The new parameter.
-
-    Returns:
-        list[str]: A list of list[str].
-    """
-    base = (
-        [str(x).strip() for x in (existing or []) if str(x).strip()]
-        if isinstance(existing, list)
-        else []
-    )
-    add = [str(x).strip() for x in (new or []) if str(x).strip()] if isinstance(new, list) else []
+    """Merge keyword lists preserving order and case-insensitive uniqueness."""
+    base = as_str_list(existing) if is_object_list(existing) else []
+    add = as_str_list(new) if is_object_list(new) else []
     merged: list[str] = []
     seen: set[str] = set()
     for item in base + add:
@@ -56,11 +53,8 @@ async def enrich_clean_text(
     overwrite: bool = True,
     workers: int = 1,
 ) -> dict[str, str]:
-    """Enrich clean text.
-
-    Returns:
-        dict[str, str]: A dictionary containing the results.
-    """
+    """Enrich clean text."""
+    _ = core_cfg
     if not config.enrichment.ner_enabled and not config.enrichment.keyphrases_enabled:
         logger.info("enrich: disabled (enrichment.ner_enabled/keyphrases_enabled=false)")
         return {}
@@ -72,81 +66,72 @@ async def enrich_clean_text(
     paths = get_assets_paths(config)
     out_paths: dict[str, str] = {}
 
-    async def _enrich_items(items):
-        """enrich items.
-
-        Args:
-            items (Any): The items parameter.
-        """
-        ner = None
+    async def _enrich_items(items: list[RawData]) -> list[RawData]:
+        ner: EntityExtractor | None = None
         if config.enrichment.ner_enabled:
             ner = EntityExtractor(default_mode=config.enrichment.ner.mode)
 
-        keyphrases = None
+        keyphrases: KeyphraseExtractor | None = None
         if config.enrichment.keyphrases_enabled:
             keyphrases = KeyphraseExtractor()
 
-        enriched = []
+        enriched: list[RawData] = []
         for item in items:
-            metadata = dict(item.metadata or {})
+            metadata: JsonDict = as_json_dict(item.metadata)
             try:
                 if ner:
                     entities = await ner.extract(item.content, mode=config.enrichment.ner.mode)
                     if entities:
-                        # Assuming entities is a list of Entity objects
-                        metadata["ner_entities"] = [
+                        entity_rows: list[JsonDict] = [
                             {
-                                "text": e.text,
-                                "label": e.label,
-                                "confidence": getattr(e, "confidence", 1.0),
+                                "text": ent.text,
+                                "label": ent.label,
+                                "confidence": ent.confidence,
                             }
-                            for e in entities
+                            for ent in entities
                         ]
+                        metadata["ner_entities"] = json_dict_list_as_json(entity_rows)
                         metadata["ner_entity_count"] = len(entities)
-                        metadata["ner_entities_by_type"] = {}
-                        for e in entities:
-                            metadata["ner_entities_by_type"].setdefault(e.label, []).append(
-                                {"text": e.text, "confidence": getattr(e, "confidence", 1.0)}
+                        by_type: dict[str, list[JsonDict]] = {}
+                        for ent in entities:
+                            by_type.setdefault(ent.label, []).append(
+                                {"text": ent.text, "confidence": ent.confidence}
                             )
+                        metadata["ner_entities_by_type"] = {
+                            label: json_dict_list_as_json(rows) for label, rows in by_type.items()
+                        }
                 if keyphrases:
                     phrases = keyphrases.extract(
                         item.content, limit=config.enrichment.keyphrases.max_phrases
                     )
-                    metadata["keyphrase_texts"] = phrases
+                    metadata["keyphrase_texts"] = str_list_as_json(phrases)
             except Exception:
                 logger.exception("enrich: failed to enrich item, keeping original metadata")
 
-            ner_entities = metadata.get("ner_entities")
-            if isinstance(ner_entities, list):
-                ner_texts = [
-                    str(ent.get("text", "")).strip()
-                    for ent in ner_entities
-                    if isinstance(ent, dict)
-                ]
-                metadata["keywords"] = _merge_keywords(metadata.get("keywords"), ner_texts)
+            ner_entities_obj = metadata.get("ner_entities")
+            if is_object_list(ner_entities_obj):
+                ner_texts: list[str] = []
+                for ent in ner_entities_obj:
+                    if is_json_dict(ent):
+                        text = as_str(ent.get("text")).strip()
+                        if text:
+                            ner_texts.append(text)
+                metadata["keywords"] = str_list_as_json(
+                    _merge_keywords(metadata.get("keywords"), ner_texts)
+                )
             if keyphrases:
-                metadata["keywords"] = _merge_keywords(
-                    metadata.get("keywords"), metadata.get("keyphrase_texts")
+                metadata["keywords"] = str_list_as_json(
+                    _merge_keywords(metadata.get("keywords"), metadata.get("keyphrase_texts"))
                 )
             item.metadata = metadata
             enriched.append(item)
         return enriched
 
     async def _run_one(t: str, sem: asyncio.Semaphore) -> tuple[str, str]:
-        """run one.
-
-        Args:
-            t (str): The t parameter.
-            sem (asyncio.Semaphore): The sem parameter.
-
-        Returns:
-            tuple[str, str]: An instance of tuple[str, str].
-        """
         async with sem:
             t0 = time.perf_counter()
             in_path = paths["clean_text"] / f"{t}.jsonl"
 
-            # Blocking IO -> Thread
             try:
                 items = await asyncio.to_thread(read_raw_data_jsonl, in_path)
             except Exception:
@@ -157,12 +142,10 @@ async def enrich_clean_text(
                 logger.warning("enrich: no clean_text items for type=%s at %s", t, in_path)
                 return (t, "")
 
-            # Async Logic
             enriched = await _enrich_items(items)
 
             out_path = paths["clean_text"] / f"{t}.jsonl"
 
-            # Blocking IO -> Thread
             count = await asyncio.to_thread(
                 write_raw_data_jsonl, enriched, out_path, overwrite=True
             )

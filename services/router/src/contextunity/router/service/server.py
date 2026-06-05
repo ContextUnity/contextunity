@@ -34,13 +34,12 @@ async def serve():
     # Build interceptor list: security + domain permission checks
     from .interceptors import RouterPermissionInterceptor
 
-    interceptors = []
-    interceptors.append(
+    interceptors: list[grpc.aio.ServerInterceptor] = [
         RouterPermissionInterceptor(
             shield_url=cfg.shield_url,
             config=cfg,
         )
-    )
+    ]
 
     server = grpc.aio.server(
         interceptors=interceptors,

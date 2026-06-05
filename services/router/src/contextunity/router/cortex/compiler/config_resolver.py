@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import logging
 
+from contextunity.core.types import is_object_dict
+
 from contextunity.router.cortex.compiler.node_config import (
     NODE_CONFIG_FIELD_NAMES,
     NodeConfig,
@@ -44,15 +46,17 @@ def _graph_wide_node_defaults(graph_config: ProjectManifest) -> dict[str, object
     Graph-only keys in the blob (prompts, visualizer, …) are intentionally
     ignored here — they're consumed by executors via ``ProjectManifest``.
     """
-    if not isinstance(graph_config, dict):
-        return None
     if graph_config.get("nodes") is not None or graph_config.get("edges") is not None:
         blob = graph_config.get("config")
-        if not isinstance(blob, dict):
+        if blob is None:
             return None
+    elif is_object_dict(graph_config.get("config")):
+        blob = graph_config.get("config")
     else:
         blob = graph_config
 
+    if not is_object_dict(blob):
+        return None
     return {str(k): v for k, v in blob.items() if str(k) in NODE_CONFIG_FIELD_NAMES} or None
 
 
@@ -80,7 +84,7 @@ def resolve_node_config(
         )
 
     node_level = node_spec.get("config")
-    if isinstance(node_level, dict) and node_level:
+    if is_object_dict(node_level) and node_level:
         merged = merge_node_config_dicts(
             merged,
             NodeConfig.from_mapping(node_level).as_manifest_dict(),
@@ -103,12 +107,12 @@ def resolve_model(
         4. ``""`` when nothing is configured
     """
     model = node_spec.get("model")
-    if model:
+    if isinstance(model, str) and model.strip():
         return model
 
     graph_level = graph_config or {}
     model = graph_level.get("default_model")
-    if model:
+    if isinstance(model, str) and model.strip():
         return model
 
     dm = router_defaults.default_model
@@ -132,12 +136,12 @@ def resolve_model_secret_ref(
         4. ``None``
     """
     ref = node_spec.get("model_secret_ref")
-    if ref:
+    if isinstance(ref, str) and ref.strip():
         return ref
 
     graph_level = graph_config or {}
     ref = graph_level.get("default_model_secret_ref")
-    if ref:
+    if isinstance(ref, str) and ref.strip():
         return ref
 
     dsr = router_defaults.default_model_secret_ref

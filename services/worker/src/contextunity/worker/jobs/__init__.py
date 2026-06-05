@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
+from contextunity.worker.core.registry import WorkerRegistry
+
 from .orchestrator import register_all as register_orchestrator
 
 
-def register_all(registry):
-    """Register all job workflows and activities into the worker registry.
-
-    Args:
-        registry (Any): The registry parameter.
-    """
+def register_all(registry: WorkerRegistry) -> None:
+    """Register all job workflows and activities into the worker registry."""
     register_orchestrator(registry)
 
 

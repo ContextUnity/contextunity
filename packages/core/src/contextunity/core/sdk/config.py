@@ -26,7 +26,7 @@ Usage:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, ClassVar
 
 if TYPE_CHECKING:
     from contextunity.core.manifest.models import ContextUnityProject
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 from contextunity.core.config import get_env
 from contextunity.core.logging import get_contextunit_logger
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 logger = get_contextunit_logger(__name__)
 
@@ -46,7 +46,6 @@ _SERVICE_ENV: dict[str, tuple[str, str]] = {
     "brain": ("CU_BRAIN_GRPC_URL", "localhost:50051"),
     "worker": ("CU_WORKER_GRPC_URL", "localhost:50052"),
     "shield": ("CU_SHIELD_GRPC_URL", ""),
-    "commerce": ("CU_COMMERCE_GRPC_URL", "localhost:50056"),
 }
 
 
@@ -60,7 +59,7 @@ class ProjectBootstrapConfig(BaseModel):
     Projects can subclass to add project-specific required env vars.
     """
 
-    model_config = {"extra": "ignore"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     # ── Project identity ──
     project_id: str = Field(
@@ -81,7 +80,6 @@ class ProjectBootstrapConfig(BaseModel):
     brain_url: str = Field(default="", description="contextunity.brain gRPC URL")
     worker_url: str = Field(default="", description="contextunity.worker gRPC URL")
     shield_url: str = Field(default="", description="contextunity.shield gRPC URL")
-    commerce_url: str = Field(default="", description="contextunity.commerce gRPC URL")
 
     def get_auth_backend(self, shield_enabled: bool = False) -> AuthBackend:
         """Get the authentication backend based on config.
@@ -105,7 +103,7 @@ class ProjectBootstrapConfig(BaseModel):
         )
 
     @classmethod
-    def from_env(cls, **overrides: Any) -> ProjectBootstrapConfig:
+    def from_env(cls, **overrides: str) -> ProjectBootstrapConfig:
         """Load config from os.environ with optional overrides.
 
         Reads standard ContextUnity env vars and fills in defaults.
@@ -120,7 +118,7 @@ class ProjectBootstrapConfig(BaseModel):
         Raises:
             ConfigurationError: If the bootstrap configuration is invalid.
         """
-        env_values: dict[str, Any] = {}
+        env_values: dict[str, str] = {}
 
         # Manifest path
         manifest = get_env("CU_MANIFEST_PATH", "")
@@ -143,7 +141,7 @@ class ProjectBootstrapConfig(BaseModel):
 
             raise ConfigurationError(f"Bootstrap config invalid: {str(e)}") from e
 
-    def resolve_secrets(self, manifest: "ContextUnityProject") -> dict[str, str]:
+    def resolve_secrets(self, manifest: ContextUnityProject) -> dict[str, str]:
         """Resolve API key secrets from manifest into Shield path suffixes.
 
         Path convention:
@@ -255,7 +253,7 @@ class ProjectBootstrapConfig(BaseModel):
 
         return secrets
 
-    def validate_service_urls(self, manifest: "ContextUnityProject") -> None:
+    def validate_service_urls(self, manifest: ContextUnityProject) -> None:
         """Validate that URLs are set for all services enabled in manifest.
 
         Call this after loading the manifest to get actionable error messages.
@@ -277,12 +275,17 @@ class ProjectBootstrapConfig(BaseModel):
             "brain": self.brain_url,
             "worker": self.worker_url,
             "shield": self.shield_url,
-            "commerce": self.commerce_url,
+        }
+        service_flags = {
+            "router": services.router,
+            "brain": services.brain,
+            "worker": services.worker,
+            "shield": services.shield,
         }
 
         for service_name, url_value in url_map.items():
-            svc = getattr(services, service_name, None)
-            if svc and getattr(svc, "enabled", False) and not url_value:
+            svc = service_flags.get(service_name)
+            if svc is not None and svc.enabled and not url_value:
                 env_var = _SERVICE_ENV.get(service_name, ("", ""))[0]
                 missing.append(f"{service_name} (set {env_var})")
 

@@ -1,12 +1,12 @@
 """Local factory for ContextBrain gracefully degraded execution."""
 
-from unittest.mock import MagicMock
-
 import grpc
 from contextunity.core import brain_pb2_grpc, get_contextunit_logger
 
+from ..storage.duckdb_store import DuckDBStore
 from ..storage.sqlite import SqliteVecStorageBackend
 from .brain_service import BrainService
+from .embedders import get_embedder
 
 logger = get_contextunit_logger(__name__)
 
@@ -20,10 +20,11 @@ async def create_local_brain() -> grpc.aio.Server:
     brain_config = get_brain_config()
 
     storage = SqliteVecStorageBackend()
-    duckdb = MagicMock()
-    embedder = MagicMock()
-
-    brain = BrainService(storage=storage, duckdb=duckdb, embedder=embedder)
+    brain = BrainService(
+        storage=storage,
+        duckdb=DuckDBStore(),
+        embedder=get_embedder(brain_config),
+    )
 
     from .interceptors import BrainPermissionInterceptor
 
@@ -32,7 +33,7 @@ async def create_local_brain() -> grpc.aio.Server:
 
     server = grpc.aio.server(interceptors=[BrainPermissionInterceptor(shield_url=shield_url)])
     brain_pb2_grpc.add_BrainServiceServicer_to_server(brain, server)
-    server.add_insecure_port(f"[::]:{brain_config.port}")
+    _ = server.add_insecure_port(f"[::]:{brain_config.port}")
 
     return server
 
@@ -46,9 +47,9 @@ if __name__ == "__main__":
 
     async def _run() -> None:
         server = await create_local_brain()
-        await server.start()
+        _ = await server.start()
         print("Brain gRPC listening (local)")
-        await server.wait_for_termination()
+        _ = await server.wait_for_termination()
 
     try:
         asyncio.run(_run())

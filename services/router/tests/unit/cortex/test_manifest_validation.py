@@ -1,13 +1,13 @@
 """Tests for manifest security validation.
 
 Zero-mock tests for the compile-time graph security gate:
-- Reserved node names rejected (M1.2)
-- Node count limits (M7.1)
+- Reserved node names rejected
+- Node count limits
 - Node name format validation
-- Edge integrity — dangling references (M3.8)
-- Cycle detection with max_retries guard (M3.9)
-- Service dependency validation (M3.5)
-- Tool binding format validation (M3.6)
+- Edge integrity — dangling references
+- Cycle detection with max_retries guard
+- Service dependency validation
+- Tool binding format validation
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def _manifest(**kwargs) -> dict:
 
 
 # ═══════════════════════════════════════════════════════════════════
-# M7.1: Node count limits
+# Node count limits
 # ═══════════════════════════════════════════════════════════════════
 
 
@@ -77,7 +77,7 @@ class TestNodeCountLimit:
 
 
 # ═══════════════════════════════════════════════════════════════════
-# M1.2: Reserved node names
+# Reserved node names
 # ═══════════════════════════════════════════════════════════════════
 
 
@@ -158,7 +158,29 @@ class TestNodeType:
 
 
 # ═══════════════════════════════════════════════════════════════════
-# M3.1: model_secret_ref — no path traversal
+class TestPromptRefResolution:
+    """LLM/agent prompt_ref declarations must be resolved before graph compilation."""
+
+    def test_llm_prompt_ref_without_resolved_prompt_rejected(self):
+        nodes = [_node("planner", prompt_ref="src/chat/prompts.py::PLANNER_PROMPT")]
+        with pytest.raises(RouterGraphBuilderError, match="no resolved 'planner_prompt'"):
+            validate_manifest_security(nodes, [], _manifest(config={}))
+
+    def test_agent_prompt_ref_without_resolved_prompt_rejected(self):
+        nodes = [_agent_node("agent_node", prompt_ref="src/chat/prompts.py::AGENT_PROMPT")]
+        with pytest.raises(RouterGraphBuilderError, match="no resolved 'agent_node_prompt'"):
+            validate_manifest_security(nodes, [], _manifest(config={}))
+
+    def test_prompt_ref_with_resolved_prompt_passes(self):
+        nodes = [_node("planner", prompt_ref="src/chat/prompts.py::PLANNER_PROMPT")]
+        validate_manifest_security(
+            nodes,
+            [],
+            _manifest(config={"planner_prompt": "Respond with JSON."}),
+        )
+
+
+# model_secret_ref — no path traversal
 # ═══════════════════════════════════════════════════════════════════
 
 
@@ -182,7 +204,7 @@ class TestSecretRefValidation:
 
 
 # ═══════════════════════════════════════════════════════════════════
-# M3.8: Edge integrity — dangling references
+# Edge integrity — dangling references
 # ═══════════════════════════════════════════════════════════════════
 
 
@@ -219,7 +241,7 @@ class TestEdgeIntegrity:
 
 
 # ═══════════════════════════════════════════════════════════════════
-# M3.9: Cycle detection
+# Cycle detection
 # ═══════════════════════════════════════════════════════════════════
 
 
@@ -256,7 +278,7 @@ class TestCycleDetection:
 
 
 # ═══════════════════════════════════════════════════════════════════
-# M3.5: Service dependency validation
+# Service dependency validation
 # ═══════════════════════════════════════════════════════════════════
 
 
@@ -272,6 +294,12 @@ class TestServiceDependency:
         nodes = [_tool_node("a", "platform:brain_search")]
         manifest = _manifest(services={"brain": {"enabled": True}})
         validate_manifest_security(nodes, [], manifest)
+
+    def test_truthy_non_bool_enabled_rejected(self):
+        nodes = [_tool_node("a", "platform:brain_search")]
+        manifest = _manifest(services={"brain": {"enabled": "true"}})
+        with pytest.raises(RouterGraphBuilderError, match="service 'brain'"):
+            validate_manifest_security(nodes, [], manifest)
 
     def test_shield_tool_requires_shield_service(self):
         nodes = [_tool_node("a", "platform:shield_check")]
@@ -293,7 +321,7 @@ class TestServiceDependency:
 
 
 # ═══════════════════════════════════════════════════════════════════
-# M3.6: Tool binding format
+# Tool binding format
 # ═══════════════════════════════════════════════════════════════════
 
 
@@ -327,6 +355,11 @@ class TestAgentToolRefs:
     def test_non_string_tool_ref_rejected(self):
         nodes = [{"name": "a", "type": "agent", "tools": [123]}]
         with pytest.raises(RouterGraphBuilderError, match="non-string tool reference"):
+            validate_manifest_security(nodes, [], _manifest())
+
+    def test_non_list_tools_rejected(self):
+        nodes = [{"name": "a", "type": "agent", "tools": {"platform:brain_search": True}}]
+        with pytest.raises(RouterGraphBuilderError, match="invalid tools list"):
             validate_manifest_security(nodes, [], _manifest())
 
     def test_invalid_tool_ref_format_rejected(self):

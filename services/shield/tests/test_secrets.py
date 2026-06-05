@@ -36,3 +36,18 @@ async def test_get_secret_rejects_max_depth(handler):
     request = ContextUnit(payload={"path": "a/b/c/d/e", "tenant_id": "test_tenant"})
     with pytest.raises(ContextUnityError, match="Path depth exceeds maximum"):
         await handler.get_secret(request)
+
+
+@pytest.mark.asyncio
+async def test_put_secret_rejects_non_string_tags(handler):
+    request = ContextUnit(
+        payload={
+            "path": "valid/path",
+            "value": "secret",
+            "tenant_id": "test_tenant",
+            "tags": {"keep": "yes", "drop": 1},
+        }
+    )
+
+    with pytest.raises(ContextUnityError, match="tags"):
+        await handler.put_secret(request)

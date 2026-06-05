@@ -5,11 +5,19 @@ and generators for deployment artifacts (systemd units, env templates).
 """
 
 from .generators import ArtifactGenerator
-from .models import ContextUnityMigrationOverlay, ContextUnityProject, SecretResolver
+from .models import (
+    ContextUnityMigrationOverlay,
+    ContextUnityProject,
+    RouterRegistrationBundle,
+    SecretResolver,
+    WorkerBindingsBundle,
+)
 
 __all__ = [
     "ArtifactGenerator",
     "ContextUnityProject",
     "ContextUnityMigrationOverlay",
+    "RouterRegistrationBundle",
     "SecretResolver",
+    "WorkerBindingsBundle",
 ]

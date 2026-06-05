@@ -134,7 +134,7 @@ class ComplianceChecker:
         Args:
             standards (list[str] | None): The standards parameter.
         """
-        self._standards = [ComplianceStandard(s) for s in (standards or ["soc2", "gdpr"])]
+        self._standards: list[ComplianceStandard] = [ComplianceStandard(s) for s in (standards or ["soc2", "gdpr"])]
 
     def check(self) -> ComplianceReport:
         """Run all compliance checks.
@@ -145,9 +145,15 @@ class ComplianceChecker:
         findings: list[ComplianceFinding] = []
 
         for standard in self._standards:
-            method = getattr(self, f"_check_{standard.value}", None)
-            if method:
-                findings.extend(method())
+            match standard:
+                case ComplianceStandard.SOC2:
+                    findings.extend(self._check_soc2())
+                case ComplianceStandard.GDPR:
+                    findings.extend(self._check_gdpr())
+                case ComplianceStandard.HIPAA:
+                    findings.extend(self._check_hipaa())
+                case ComplianceStandard.PCI_DSS:
+                    findings.extend(self._check_pci_dss())
 
         # Calculate score
         total = len(findings)
@@ -168,9 +174,8 @@ class ComplianceChecker:
         Returns:
             list[ComplianceFinding]: A list of list[ComplianceFinding].
         """
-        findings = []
+        findings: list[ComplianceFinding] = []
 
-        # SC-1: Encryption at rest
         findings.append(self._check_encryption_config("soc2"))
 
         # SC-2: Signing enabled
@@ -195,7 +200,7 @@ class ComplianceChecker:
         Returns:
             list[ComplianceFinding]: A list of list[ComplianceFinding].
         """
-        findings = []
+        findings: list[ComplianceFinding] = []
 
         # GDPR-1: PII detection enabled
         findings.append(
@@ -245,7 +250,7 @@ class ComplianceChecker:
         Returns:
             list[ComplianceFinding]: A list of list[ComplianceFinding].
         """
-        findings = []
+        findings: list[ComplianceFinding] = []
 
         # HIPAA-1: PHI encryption
         findings.append(self._check_encryption_config("hipaa"))
@@ -280,7 +285,7 @@ class ComplianceChecker:
         Returns:
             list[ComplianceFinding]: A list of list[ComplianceFinding].
         """
-        findings = []
+        findings: list[ComplianceFinding] = []
 
         # PCI-1: Cardholder data protection
         findings.append(self._check_encryption_config("pci_dss"))

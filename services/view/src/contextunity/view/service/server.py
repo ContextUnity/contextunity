@@ -60,10 +60,10 @@ async def serve():
 if __name__ == "__main__":
     import asyncio
 
-    import django
+    from django import setup as django_setup
 
     # Setup Django
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
-    django.setup()
+    django_setup()
 
     asyncio.run(serve())

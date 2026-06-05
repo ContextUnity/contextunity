@@ -6,7 +6,9 @@ import sqlite3
 from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
+from contextunity.shield.db.sqlite_access import fetch_one, sql_bytes, sql_optional_text, sql_text
 from contextunity.shield.exceptions import ShieldValidationError
+from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, load_pem_private_key
 
@@ -15,6 +17,9 @@ logger = get_contextunit_logger(__name__)
 
 class ShieldDBCore:
     """Core sqlite and cryptography operations for Shield PKI."""
+
+    _db_path: str
+    _fernet: Fernet | None
 
     def __init__(self, db_path: str, *, master_key: str = "") -> None:
         """Initialize a new instance of ShieldDBCore.
@@ -26,9 +31,7 @@ class ShieldDBCore:
         self._fernet = None
 
         if master_key:
-            from cryptography.fernet import Fernet
-
-            self._fernet = Fernet(master_key.encode() if isinstance(master_key, str) else master_key)
+            self._fernet = Fernet(master_key.encode())
             logger.info("ShieldDB: encryption enabled")
         else:
             logger.warning("ShieldDB: no SHIELD_MASTER_KEY \u2014 private keys stored UNENCRYPTED")
@@ -39,7 +42,7 @@ class ShieldDBCore:
     def _init_schema(self) -> None:
         """init schema."""
         conn = self._conn()
-        conn.executescript("""
+        _ = conn.executescript("""
             CREATE TABLE IF NOT EXISTS project_keys (
                 project_id TEXT PRIMARY KEY, kid TEXT NOT NULL, algorithm TEXT NOT NULL DEFAULT 'ed25519',
                 public_key_b64 TEXT NOT NULL, private_key_encrypted BLOB NOT NULL,
@@ -56,11 +59,21 @@ class ShieldDBCore:
             );
             CREATE INDEX IF NOT EXISTS idx_revoked_project ON revoked_tokens(project_id);
         """)
-        existing_cols = {row[1] for row in conn.execute("PRAGMA table_info(project_keys)").fetchall()}
+        from .sqlite_access import fetch_all
+
+        existing_cols: set[str] = set()
+        for pragma_row in fetch_all(conn, "PRAGMA table_info(project_keys)"):
+            existing_cols.add(sql_text(pragma_row, 1))
         if "admin_token_hash" not in existing_cols:
-            conn.execute("ALTER TABLE project_keys ADD COLUMN admin_token_hash TEXT")
+            _ = conn.execute("ALTER TABLE project_keys ADD COLUMN admin_token_hash TEXT")
         conn.commit()
         conn.close()
+
+    def open_connection(self) -> sqlite3.Connection:
+        """Open a new sqlite connection for the Shield PKI database."""
+        conn = sqlite3.connect(self._db_path)
+        conn.row_factory = sqlite3.Row
+        return conn
 
     def _conn(self) -> sqlite3.Connection:
         """conn.
@@ -68,7 +81,36 @@ class ShieldDBCore:
         Returns:
             sqlite3.Connection: An instance of sqlite3.Connection.
         """
-        return sqlite3.connect(self._db_path)
+        return self.open_connection()
+
+    def decrypt_private_blob(self, encrypted: bytes) -> bytes:
+        """Decrypt a private-key blob using the configured Fernet key."""
+        if self._fernet is None:
+            return encrypted
+        return self._fernet.decrypt(encrypted)
+
+    def decrypt_hmac_secret_text(self, encrypted: str | None) -> str | None:
+        """Decrypt an HMAC secret column value."""
+        if not encrypted:
+            return encrypted
+        if self._fernet is None:
+            return encrypted
+        return self._fernet.decrypt(encrypted.encode()).decode()
+
+    def fetch_project_key_blobs(self, project_id: str) -> tuple[bytes, str | None] | None:
+        """Load encrypted private key and HMAC secret blobs for a project."""
+        conn = self._conn()
+        try:
+            row = fetch_one(
+                conn,
+                "SELECT private_key_encrypted, hmac_secret_encrypted FROM project_keys WHERE project_id = ?",
+                (project_id,),
+            )
+            if row is None:
+                return None
+            return sql_bytes(row, 0), sql_optional_text(row, 1)
+        finally:
+            conn.close()
 
     def _encrypt_key(self, private_key: Ed25519PrivateKey) -> bytes:
         """encrypt key.

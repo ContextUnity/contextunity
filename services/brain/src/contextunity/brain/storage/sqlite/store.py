@@ -39,6 +39,9 @@ class SqliteVecStorageBackend(
     Uses sqlite-vec for vector similarity when available.
     """
 
+    db_path: Path
+    vector_dim: int
+
     def __init__(
         self,
         db_path: str = "~/.contextunity/brain_local.sqlite3",
@@ -59,23 +62,25 @@ class SqliteVecStorageBackend(
         """Create tables if they don't exist."""
         if not self.has_sqlite_vec():
             logger.warning(
-                "sqlite-vec not installed — vector search disabled. "
-                "Install with: pip install sqlite-vec"
+                (
+                    "sqlite-vec not installed — vector search disabled. "
+                    "Install with: pip install sqlite-vec"
+                )
             )
 
         with self._get_connection() as db:
             for stmt in build_core_ddl():
-                db.execute(stmt)
+                _ = db.execute(stmt)
 
             if self.has_sqlite_vec():
                 for stmt in build_vector_ddl(self.vector_dim):
                     try:
-                        db.execute(stmt)
+                        _ = db.execute(stmt)
                     except sqlite3.OperationalError as e:
                         logger.debug("Vector table init: %s", e)
 
             # Track schema version
-            db.execute(
+            _ = db.execute(
                 "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)",
                 ("schema_version", str(SCHEMA_VERSION)),
             )
@@ -92,6 +97,7 @@ class SqliteVecStorageBackend(
         self, *, include_commerce: bool = False, vector_dim: int = 1536
     ) -> None:
         """Schema is ensured on ``__init__``."""
+        _ = include_commerce, vector_dim
         logger.info("SQLite schema already initialized at %s", self.db_path)
 
     async def close(self) -> None:

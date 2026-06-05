@@ -6,17 +6,15 @@ worker_register_schedules into PlatformToolRegistry.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import ClassVar, Literal
 
-from contextunity.core import ContextUnit, get_contextunit_logger
-from pydantic import BaseModel, Field
+from contextunity.core import get_contextunit_logger
+from contextunity.core.types import JsonDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from .helpers.base import resolve_tenant_from_state
 from .helpers.contracts import PlatformResult, PlatformState
-from .helpers.registration import (
-    ToolRegistrationSpec,
-    register_tool_specs,
-)
+from .helpers.registration import PlatformRegistry, ToolRegistrationSpec, register_tool_specs
 from .helpers.state import get_text_from_state
 
 logger = get_contextunit_logger(__name__)
@@ -28,18 +26,18 @@ logger = get_contextunit_logger(__name__)
 class WorkerStartWorkflowConfig(BaseModel, frozen=True):
     """Config for worker_start_workflow tool."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     workflow_type: str
     task_queue: str = "default"
     timeout_seconds: int = Field(default=300, ge=1, le=3600)
-    args: dict[str, Any] = Field(default_factory=dict)
+    args: JsonDict = Field(default_factory=dict)
 
 
 class WorkerGetStatusConfig(BaseModel, frozen=True):
     """Config for worker_get_status tool."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     workflow_id: str = ""
 
@@ -47,7 +45,7 @@ class WorkerGetStatusConfig(BaseModel, frozen=True):
 class WorkerExecuteCodeConfig(BaseModel, frozen=True):
     """Config for worker_execute_code tool."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     language: Literal["python", "javascript", "typescript"] = "python"
     timeout_seconds: int = Field(default=30, ge=1, le=300)
@@ -57,7 +55,7 @@ class WorkerExecuteCodeConfig(BaseModel, frozen=True):
 class WorkerRegisterSchedulesConfig(BaseModel, frozen=True):
     """Config for worker_register_schedules tool."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     schedule_name: str = ""
     cron_expression: str = ""
@@ -73,7 +71,10 @@ def _get_worker_client(tenant_id: str):
 
     from contextunity.router.core.brain_token import get_brain_service_token
 
-    return WorkerClient(tenant_id=tenant_id, token=get_brain_service_token())
+    return WorkerClient(
+        tenant_id=tenant_id,
+        token=get_brain_service_token(allowed_tenants=(tenant_id,)),
+    )
 
 
 async def _worker_start_workflow_executor(
@@ -84,18 +85,13 @@ async def _worker_start_workflow_executor(
 
     client = _get_worker_client(tenant_id)
     result = await client.start_workflow(
-        ContextUnit(
-            payload={
-                "workflow_type": config.workflow_type,
-                "tenant_id": tenant_id,
-                "task_queue": config.task_queue,
-                "args": [config.args] if config.args else [],
-                "timeout_seconds": config.timeout_seconds,
-            },
-            provenance=["router:platform_tool:worker_start_workflow"],
-        )
+        workflow_type=config.workflow_type,
+        task_queue=config.task_queue,
+        args=[config.args] if config.args else [],
+        timeout_seconds=config.timeout_seconds,
+        provenance=["router:platform_tool:worker_start_workflow"],
     )
-    payload = dict(result.payload)
+    payload = dict(result)
     return {
         "workflow_id": payload.get("workflow_id", ""),
         "started": payload.get("status") == "started",
@@ -111,7 +107,7 @@ async def _worker_get_status_executor(
 
     client = _get_worker_client(tenant_id)
     result = await client.get_task_status(workflow_id=workflow_id)
-    return dict(result.payload)
+    return dict(result)
 
 
 async def _worker_execute_code_executor(
@@ -128,7 +124,7 @@ async def _worker_execute_code_executor(
         timeout_seconds=config.timeout_seconds,
         sandbox=config.sandbox,
     )
-    return dict(result.payload)
+    return dict(result)
 
 
 async def _worker_register_schedules_executor(
@@ -139,24 +135,19 @@ async def _worker_register_schedules_executor(
 
     client = _get_worker_client(tenant_id)
     result = await client.register_schedules(
-        ContextUnit(
-            payload={
-                "project_id": tenant_id,
-                "tenant_id": tenant_id,
-                "schedules": [
-                    {
-                        "schedule_id": config.schedule_name,
-                        "workflow_name": config.workflow_type,
-                        "workflow_class": None,
-                        "task_queue": f"{tenant_id}-tasks",
-                        "cron": config.cron_expression,
-                    }
-                ],
-            },
-            provenance=["router:platform_tool:worker_register_schedules"],
-        )
+        project_id=tenant_id,
+        schedules=[
+            {
+                "schedule_id": config.schedule_name,
+                "workflow_name": config.workflow_type,
+                "workflow_class": None,
+                "task_queue": f"{tenant_id}-tasks",
+                "cron": config.cron_expression,
+            }
+        ],
+        provenance=["router:platform_tool:worker_register_schedules"],
     )
-    payload = dict(result.payload)
+    payload = dict(result)
     return {
         "registered": payload.get("status") == "ok",
         "registered_count": payload.get("registered_count", 0),
@@ -166,7 +157,7 @@ async def _worker_register_schedules_executor(
 # ── Registration ────────────────────────────────────────────────────
 
 
-def register_worker_tools(registry) -> None:
+def register_worker_tools(registry: PlatformRegistry) -> None:
     """Register all Worker tools into a PlatformToolRegistry."""
     register_tool_specs(
         registry,

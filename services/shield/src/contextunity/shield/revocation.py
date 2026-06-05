@@ -11,9 +11,9 @@ Usage:
 
 from __future__ import annotations
 
-from typing import Optional
-
 from contextunity.core import get_contextunit_logger
+from contextunity.shield.redis_access import RedisWireClient, redis_get_text, redis_key_exists
+from redis.asyncio import Redis
 
 logger = get_contextunit_logger(__name__)
 
@@ -22,6 +22,10 @@ REVOCATION_KEY_PREFIX = "contextunity:revoked"
 
 
 class RevocationStore:
+    _redis_url: str
+    _key_prefix: str
+    _socket_connect_timeout: int
+    _redis: Redis | None
     """Redis-backed token revocation store.
 
     Provides O(1) check for revoked tokens. Entries auto-expire
@@ -45,7 +49,7 @@ class RevocationStore:
         self._socket_connect_timeout = socket_connect_timeout
         self._redis = None
 
-    async def _get_redis(self):
+    async def _get_redis(self) -> Redis:
         """Lazy Redis connection."""
         if self._redis is None:
             try:
@@ -99,7 +103,7 @@ class RevocationStore:
             return False
         r = await self._get_redis()
         key = f"{self._key_prefix}:{revocation_id}"
-        return await r.exists(key) > 0
+        return await redis_key_exists(RedisWireClient(r), key)
 
     async def revoke_batch(
         self,
@@ -124,8 +128,8 @@ class RevocationStore:
         pipe = r.pipeline()
         for rev_id in revocation_ids:
             key = f"{self._key_prefix}:{rev_id}"
-            pipe.set(key, reason or "revoked", ex=ttl)
-        await pipe.execute()
+            _ = pipe.set(key, reason or "revoked", ex=ttl)
+        _ = await pipe.execute()
         logger.info(
             "Batch revoked %d tokens (reason=%s)",
             len(revocation_ids),
@@ -133,7 +137,7 @@ class RevocationStore:
         )
         return len(revocation_ids)
 
-    async def get_reason(self, revocation_id: str) -> Optional[str]:
+    async def get_reason(self, revocation_id: str) -> str | None:
         """Get revocation reason (for audit).
 
         Args:
@@ -144,7 +148,7 @@ class RevocationStore:
         """
         r = await self._get_redis()
         key = f"{self._key_prefix}:{revocation_id}"
-        return await r.get(key)
+        return await redis_get_text(RedisWireClient(r), key)
 
     async def close(self) -> None:
         """Close Redis connection."""

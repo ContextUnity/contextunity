@@ -3,26 +3,67 @@
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
+from typing import Protocol, runtime_checkable
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import is_object_dict
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import BaseTool
 
 from contextunity.router.core import get_core_config
 from contextunity.router.cortex.config_resolution import get_node_manifest_config
 from contextunity.router.cortex.dispatcher_agent.prompts import SYSTEM_PROMPT
-from contextunity.router.cortex.types import GraphState, StateUpdate
+from contextunity.router.cortex.types import GraphState, StateUpdate, extract_message_content
 from contextunity.router.modules.models import model_registry
-from contextunity.router.modules.tools import discover_all_tools
-
-if TYPE_CHECKING:
-    pass
 
 logger = get_contextunit_logger(__name__)
 
 
+@runtime_checkable
+class _RunnableToolBinding(Protocol):
+    """Bound-tool runnable surface used by dispatcher."""
+
+    async def ainvoke(self, input: object, /, **kwargs: object) -> object: ...
+
+
+@runtime_checkable
+class _LLMWithToolBind(Protocol):
+    """Runtime-checkable dispatcher subset for tool-capable LLMs."""
+
+    def bind_tools(self, tools: Sequence[BaseTool], /) -> _RunnableToolBinding: ...
+
+
+def _message_text(message: BaseMessage) -> str:
+    """Normalize LangChain message content to plain text."""
+    return extract_message_content(message)
+
+
+def _resolve_system_prompt(state: GraphState) -> str:
+    """Read the dispatcher system prompt from execution metadata when present."""
+    metadata = state.get("metadata")
+    system_prompt = metadata.get("system_prompt") if is_object_dict(metadata) else None
+    if not isinstance(system_prompt, str) or not system_prompt:
+        meta = state.get("meta")
+        system_prompt = meta.get("system_prompt") if is_object_dict(meta) else None
+    if isinstance(system_prompt, str) and system_prompt:
+        return system_prompt
+    return SYSTEM_PROMPT
+
+
+def _coerce_ai_message(response: object) -> AIMessage:
+    """Narrow model output to the ``AIMessage`` contract used by dispatcher state."""
+    if isinstance(response, AIMessage):
+        return response
+    if isinstance(response, BaseMessage):
+        return AIMessage(content=_message_text(response))
+    return AIMessage(content=str(response))
+
+
 async def agent_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
     """LLM reasoning node — decides which tools to use."""
+    _ = config
     # Record pipeline start time on first iteration
     updates: dict[str, object] = {}
     if not state.get("_start_ts"):
@@ -32,18 +73,27 @@ async def agent_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
     core_config = get_core_config()
     model_name = node_config.get("model", core_config.models.default_llm)
 
-    from contextunity.router.cortex.dispatcher_agent.llm_tool_binding import LLMWithToolBind
+    from contextunity.router.cortex.config_resolution import metadata_project_id
 
-    llm_raw: Any = model_registry.create_llm(model_name)
-    llm: LLMWithToolBind = llm_raw
+    llm = model_registry.create_llm(
+        model_name,
+        project_id=metadata_project_id(state),
+        tenant_id=state.get("tenant_id", ""),
+    )
+    if not isinstance(llm, _LLMWithToolBind):
+        logger.warning("Model '%s' does not support tool binding", model_name)
+        return {
+            **updates,
+            "messages": [AIMessage(content="The selected model does not support tool usage.")],
+            "iteration": state["iteration"] + 1,
+            "error_detected": True,
+        }
 
     # Self-healing trigger (stub — self_healing graph removed, will be reimplemented as compiled graph)
     if state.get("error_detected") and not state.get("healing_triggered"):
         logger.warning(
             "Self-healing requested but self_healing graph is not yet reimplemented. Skipping."
         )
-        from langchain_core.messages import AIMessage
-
         return {
             "messages": [
                 AIMessage(
@@ -54,12 +104,12 @@ async def agent_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
             "healing_triggered": True,
         }
 
-    # Discover and optionally filter tools
-    tools = discover_all_tools()
+    from contextunity.router.cortex.dispatcher_agent.tool_resolution import (
+        dispatcher_tools_for_state,
+    )
+
+    tools = dispatcher_tools_for_state(state)
     allowed = state.get("allowed_tools", [])
-    if allowed and "*" not in allowed:
-        allowed_set = set(allowed)
-        tools = [t for t in tools if t.name in allowed_set]
 
     logger.info(
         "Dispatcher agent loaded %d tools (allowed_filter=%d entries)",
@@ -69,8 +119,6 @@ async def agent_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
 
     if not tools:
         logger.warning("No tools available for dispatcher agent")
-        from langchain_core.messages import AIMessage
-
         return {
             **updates,
             "messages": [
@@ -82,15 +130,16 @@ async def agent_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
         }
 
     llm_with_tools = llm.bind_tools(tools)
-
-    from langchain_core.messages import SystemMessage
-
-    system_prompt = (state.get("meta") or {}).get("system_prompt") or SYSTEM_PROMPT
+    system_prompt = _resolve_system_prompt(state)
     full_messages = [SystemMessage(content=system_prompt)] + list(state["messages"])
 
     response = await llm_with_tools.ainvoke(full_messages)
 
-    return {**updates, "messages": [response], "iteration": state["iteration"] + 1}
+    return {
+        **updates,
+        "messages": [_coerce_ai_message(response)],
+        "iteration": state["iteration"] + 1,
+    }
 
 
 __all__ = ["agent_node"]

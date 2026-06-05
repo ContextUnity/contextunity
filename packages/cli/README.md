@@ -15,7 +15,7 @@ The CLI package orchestrates all core services (Brain, Router, Worker, View) in 
 | Command | Description |
 |---------|-------------|
 | `contextunity up` | Start the local platform (resolves target from `contextunity.yml`) |
-| `contextunity status` | Check running services + external Shield/Zero probes |
+| `contextunity status` | Check running services + external Shield probes |
 | `contextunity version` | Show CLI version |
 
 ### `contextunity local` — Local platform management

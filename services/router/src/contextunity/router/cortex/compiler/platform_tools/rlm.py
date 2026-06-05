@@ -22,16 +22,19 @@ Model Resolution:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
-from pydantic import BaseModel, Field
+from contextunity.core.types import is_json_dict
+from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.models.types import ModelRequest, TextPart
 
+from .helpers.contracts import PlatformResult, PlatformState
 from .helpers.registration import ToolRegistrationSpec, register_tool_specs
+from .helpers.state import as_text
 
 if TYPE_CHECKING:
     from ..platform_registry import PlatformToolRegistry
@@ -51,17 +54,20 @@ class RLMProcessConfig(BaseModel, frozen=True):
     - All numeric fields have bounds
     """
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     model: str = Field(
         default="",
-        description="RLM model key (e.g., 'rlm/gpt-5-mini'). "
-        "Falls back to state['model_key'] or graph defaults.",
+        description=(
+            "RLM model key (e.g., 'rlm/gpt-5-mini'). "
+            "Falls back to state['model_key'] or graph defaults."
+        ),
     )
     system_prompt: str = Field(
         default="",
-        description="System prompt for the RLM session. "
-        "Overridden by state['system_prompt'] if present.",
+        description=(
+            "System prompt for the RLM session. Overridden by state['system_prompt'] if present."
+        ),
     )
     input_key: str = Field(
         default="rlm_prompt",
@@ -73,8 +79,10 @@ class RLMProcessConfig(BaseModel, frozen=True):
     )
     custom_tools_key: str = Field(
         default="rlm_data",
-        description="State key holding dict of REPL variables (large data). "
-        "Passed as custom_tools to model.generate().",
+        description=(
+            "State key holding dict of REPL variables (large data). "
+            "Passed as custom_tools to model.generate()."
+        ),
     )
     max_output_tokens: int = Field(
         default=50000,
@@ -104,8 +112,8 @@ class RLMProcessConfig(BaseModel, frozen=True):
 
 
 async def _router_rlm_process_executor(
-    state: dict[str, Any], config: RLMProcessConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: RLMProcessConfig
+) -> PlatformResult:
     """Execute RLM deep-context processing.
 
     Reads prompt from state[config.input_key] and large data from
@@ -116,26 +124,33 @@ async def _router_rlm_process_executor(
         Dict with config.output_key (response text) and rlm_usage (token stats).
     """
     try:
-        model_key = config.model or state.get("model_key", "")
+        model_key = config.model or as_text(state.get("model_key", ""))
         if not model_key:
             raise PlatformServiceError(
-                message="router_rlm_process requires a model key "
-                "(config.model or state.model_key). "
-                "Use rlm/<base_model> format, e.g. 'rlm/gpt-5-mini'.",
+                message=(
+                    "router_rlm_process requires a model key "
+                    "(config.model or state.model_key). "
+                    "Use rlm/<base_model> format, e.g. 'rlm/gpt-5-mini'."
+                ),
                 tool_binding="router_rlm_process",
             )
 
-        prompt_text = state.get(config.input_key, "")
-        system = config.system_prompt or state.get("system_prompt", "")
-        custom_tools = state.get(config.custom_tools_key)
+        prompt_text = as_text(state.get(config.input_key, ""))
+        system = config.system_prompt or as_text(state.get("system_prompt", ""))
+        custom_tools_raw = state.get(config.custom_tools_key)
+        custom_tools: dict[str, object] | None = (
+            dict(custom_tools_raw) if is_json_dict(custom_tools_raw) else None
+        )
 
-        # Build create_llm kwargs
-        create_kwargs: dict[str, Any] = {}
         reasoning = config.reasoning_effort
         if reasoning and reasoning != "none":
-            create_kwargs["reasoning_effort"] = reasoning
-
-        llm = model_registry.create_llm(model_key, **create_kwargs)
+            llm = model_registry.create_llm(
+                model_key,
+                reasoning_effort=reasoning,
+                environment="docker",
+            )
+        else:
+            llm = model_registry.create_llm(model_key, environment="docker")
 
         request = ModelRequest(
             system=system or None,
@@ -144,13 +159,11 @@ async def _router_rlm_process_executor(
             max_output_tokens=config.max_output_tokens,
         )
 
-        generate_kwargs: dict[str, Any] = {}
-        if custom_tools:
-            generate_kwargs["custom_tools"] = custom_tools
+        if custom_tools is not None:
+            response = await llm.generate(request, custom_tools=custom_tools)
+        else:
+            response = await llm.generate(request)
 
-        response = await llm.generate(request, **generate_kwargs)
-
-        # Extract usage stats
         usage = response.usage
         input_tokens = usage.input_tokens if usage and usage.input_tokens is not None else 0
         output_tokens = usage.output_tokens if usage and usage.output_tokens is not None else 0

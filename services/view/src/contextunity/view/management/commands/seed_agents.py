@@ -4,13 +4,30 @@ Usage:
     python manage.py seed_agents
 """
 
+from __future__ import annotations
+
+from argparse import ArgumentParser
+from typing import TypedDict
+
+from contextunity.core.narrowing import str_list_as_json
+from contextunity.core.types import JsonDict
 from django.core.management.base import BaseCommand
 
 from contextunity.view.models import Agent
 
-# ── Known ecosystem agents ────────────────────────────────────────
-AGENTS = [
-    # contextunity.router agents
+
+class SeedAgentRecord(TypedDict):
+    agent_id: str
+    agent_name: str
+    service: str
+    agent_type: str
+    status: str
+    permissions: list[str]
+    allowed_tools: list[str]
+    config: JsonDict
+
+
+AGENTS: list[SeedAgentRecord] = [
     {
         "agent_id": "router:dispatcher",
         "agent_name": "Dispatcher",
@@ -31,7 +48,6 @@ AGENTS = [
         "allowed_tools": ["*"],
         "config": {"graph": "rag_retrieval", "mode": "agent", "reflect": True},
     },
-    # contextunity.brain agents
     {
         "agent_id": "brain:knowledge_handler",
         "agent_name": "Knowledge Handler",
@@ -62,7 +78,6 @@ AGENTS = [
         "allowed_tools": [],
         "config": {"layers": ["episodic", "entity", "knowledge"]},
     },
-    # contextunity.worker agents
     {
         "agent_id": "worker:temporal_orchestrator",
         "agent_name": "Temporal Orchestrator",
@@ -73,9 +88,6 @@ AGENTS = [
         "allowed_tools": [],
         "config": {},
     },
-    # NOTE: External project agents (e.g. NSZU, Traverse) self-register
-    # dynamically via Router's RegisterManifest gRPC call on project startup.
-    # Do NOT add project-specific entries here — this file must stay platform-agnostic.
 ]
 
 
@@ -84,20 +96,14 @@ class Command(BaseCommand):
 
     help = "Seed Agent table with known ContextUnity ecosystem agents."
 
-    def add_arguments(self, parser):
-        """Define command arguments.
-
-        Args:
-            parser (Any): The parser parameter.
-        """
+    def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument(
             "--reset",
             action="store_true",
             help="Delete all existing agents before seeding.",
         )
 
-    def handle(self, *args, **options):
-        """Execute the seed command."""
+    def handle(self, *args: object, **options: object) -> None:
         if options["reset"]:
             deleted, _ = Agent.objects.all().delete()
             self.stdout.write(self.style.WARNING(f"Deleted {deleted} existing agents."))
@@ -106,10 +112,18 @@ class Command(BaseCommand):
         updated = 0
 
         for agent_data in AGENTS:
-            agent_id = agent_data.pop("agent_id")
-            obj, was_created = Agent.objects.update_or_create(
+            agent_id = agent_data["agent_id"]
+            defaults: JsonDict = {
+                "agent_name": agent_data["agent_name"],
+                "agent_type": agent_data["agent_type"],
+                "status": agent_data["status"],
+                "permissions": str_list_as_json(agent_data["permissions"]),
+                "allowed_tools": str_list_as_json(agent_data["allowed_tools"]),
+                "config": agent_data["config"],
+            }
+            _, was_created = Agent.objects.update_or_create(
                 agent_id=agent_id,
-                defaults=agent_data,
+                defaults=defaults,
             )
             if was_created:
                 created += 1

@@ -5,13 +5,15 @@ Registers only the Shield operations that exist in the live gRPC contract.
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .helpers.base import resolve_tenant_from_state
 from .helpers.contracts import PlatformResult, PlatformState
-from .helpers.registration import ToolRegistrationSpec, register_tool_specs
+from .helpers.registration import PlatformRegistry, ToolRegistrationSpec, register_tool_specs
 from .helpers.state import get_text_from_state
 
 logger = get_contextunit_logger(__name__)
@@ -20,7 +22,7 @@ logger = get_contextunit_logger(__name__)
 class ShieldScanConfig(BaseModel, frozen=True):
     """Config for shield_scan tool."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     categories: list[str] = Field(default_factory=list)
 
@@ -34,7 +36,10 @@ def _get_shield_client(tenant_id: str):
 
     from contextunity.router.core.brain_token import get_brain_service_token
 
-    return ShieldClient(tenant_id=tenant_id, token=get_brain_service_token())
+    return ShieldClient(
+        tenant_id=tenant_id,
+        token=get_brain_service_token(allowed_tenants=(tenant_id,)),
+    )
 
 
 async def _shield_scan_executor(state: PlatformState, config: ShieldScanConfig) -> PlatformResult:
@@ -59,7 +64,7 @@ async def _shield_scan_executor(state: PlatformState, config: ShieldScanConfig) 
 # ── Registration ────────────────────────────────────────────────────
 
 
-def register_shield_tools(registry) -> None:
+def register_shield_tools(registry: PlatformRegistry) -> None:
     """Register live Shield tools into a PlatformToolRegistry."""
     register_tool_specs(
         registry,

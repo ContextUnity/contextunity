@@ -10,17 +10,44 @@ from __future__ import annotations
 import importlib
 import sys
 from pathlib import Path
-from typing import TypeGuard
 
-import yaml
 from contextunity.core.logging import get_contextunit_logger
+from contextunity.core.parsing import yaml_load
+from contextunity.core.sdk.payload import get_json_dict, get_json_dict_list, get_str
+from contextunity.core.types import JsonDict, is_json_dict, is_json_value
 
-from ..types import JsonDict, JsonValue
+from ..types import PromptMap
 
 logger = get_contextunit_logger(__name__)
 
 
-def _load_manifest(manifest_path: str) -> JsonDict | None:
+def _as_json_dict(value: object) -> JsonDict | None:
+    """Return ``value`` when it is a recursive JSON object mapping."""
+    return value if is_json_dict(value) else None
+
+
+def _router_graph(manifest_dict: JsonDict) -> JsonDict | None:
+    router = _as_json_dict(manifest_dict.get("router", {}))
+    if router is None:
+        return None
+    graph = _as_json_dict(router.get("graph", {}))
+    if graph is None:
+        return None
+    return graph
+
+
+def _graph_node_entries(graph: JsonDict) -> list[JsonDict]:
+    if "nodes" in graph:
+        return [graph]
+    entries: list[JsonDict] = []
+    for entry in graph.values():
+        entry_dict = _as_json_dict(entry)
+        if entry_dict is not None and "nodes" in entry_dict:
+            entries.append(entry_dict)
+    return entries
+
+
+def load_manifest(manifest_path: str) -> JsonDict | None:
     """Load and return manifest dict from YAML file.
 
     Args:
@@ -31,8 +58,8 @@ def _load_manifest(manifest_path: str) -> JsonDict | None:
     """
     try:
         with open(manifest_path, encoding="utf-8") as f:
-            loaded = yaml.safe_load(f)
-            if isinstance(loaded, dict):
+            loaded: object = yaml_load(f)
+            if is_json_dict(loaded):
                 return loaded
             return None
     except FileNotFoundError:
@@ -43,14 +70,12 @@ def _load_manifest(manifest_path: str) -> JsonDict | None:
         return None
 
 
-def _is_json_value(val: object) -> TypeGuard[JsonValue]:
-    """Type guard to check if a value is a valid JsonValue."""
-    return isinstance(val, (str, int, float, bool, dict, list)) or val is None
+_load_manifest = load_manifest
 
 
-def _resolve_prompt_refs(
+def resolve_prompt_refs(
     manifest_dict: JsonDict,
-    prompt_map: dict[str, object],
+    prompt_map: PromptMap,
 ) -> None:
     """Resolve prompt_ref and config refs in-place inside the manifest dict.
 
@@ -58,62 +83,36 @@ def _resolve_prompt_refs(
         manifest_dict: The manifest dictionary to update in-place.
         prompt_map: Mapping of resolved prompt references to their text values.
     """
-    router = manifest_dict.get("router", {})
-    if not isinstance(router, dict):
-        return
-    graph = router.get("graph", {})
-    if not isinstance(graph, dict):
+    graph = _router_graph(manifest_dict)
+    if graph is None:
         return
 
-    # Collect all (graph_entry, nodes) pairs — handles both structures
-    graph_entries: list[JsonDict] = []
-    if "nodes" in graph:
-        # Single-graph: router.graph.nodes
-        graph_entries.append(graph)
-    else:
-        # Multi-graph: router.graph.{key}.nodes
-        for entry in graph.values():
-            if isinstance(entry, dict) and "nodes" in entry:
-                graph_entries.append(entry)
-
-    for entry in graph_entries:
-        config_raw = entry.get("config")
-        config: JsonDict
-        if isinstance(config_raw, dict):
-            config = dict(config_raw)
-        else:
-            config = {}
+    for entry in _graph_node_entries(graph):
+        config = dict(get_json_dict(entry, "config"))
         entry["config"] = config
 
-        nodes = entry.get("nodes", [])
-        if not isinstance(nodes, list):
-            continue
-
-        for node_obj in nodes:
-            if not isinstance(node_obj, dict):
-                continue
-            node: JsonDict = dict(node_obj)
-            node_name = node.get("name")
-            if not isinstance(node_name, str) or not node_name:
+        for node in get_json_dict_list(entry, "nodes"):
+            node_name = get_str(node, "name")
+            if not node_name:
                 continue
 
-            prompt_ref = node.get("prompt_ref")
-            if isinstance(prompt_ref, str) and prompt_ref in prompt_map:
+            prompt_ref = get_str(node, "prompt_ref")
+            if prompt_ref and prompt_ref in prompt_map:
                 val = prompt_map[prompt_ref]
-                if _is_json_value(val):
+                if is_json_value(val):
                     config[f"{node_name}_prompt"] = val
 
-            variants_ref = node.get("prompt_variants_ref")
-            if isinstance(variants_ref, str) and variants_ref in prompt_map:
+            variants_ref = get_str(node, "prompt_variants_ref")
+            if variants_ref and variants_ref in prompt_map:
                 val = prompt_map[variants_ref]
-                if _is_json_value(val):
+                if is_json_value(val):
                     config[f"{node_name}_sub_prompts"] = val
 
 
-def _auto_resolve_prompt_refs(
+def auto_resolve_prompt_refs(
     manifest_dict: JsonDict,
     manifest_path: str,
-) -> dict[str, object]:
+) -> dict[str, str | JsonDict]:
     """Auto-resolve prompt_ref values from Python modules or YAML files.
 
     Args:
@@ -121,56 +120,47 @@ def _auto_resolve_prompt_refs(
         manifest_path: The path to the manifest file (used to resolve project root).
 
     Returns:
-        dict[str, object]: A dictionary mapping prompt refs to their resolved content.
+        dict[str, str | JsonDict]: Mapping of prompt refs to resolved content.
     """
-    router = manifest_dict.get("router", {})
-    if not isinstance(router, dict):
-        return {}
-    graph = router.get("graph", {})
-    if not isinstance(graph, dict):
+    graph = _router_graph(manifest_dict)
+    if graph is None:
         return {}
 
-    # Collect nodes from both single-graph and multi-graph structures
     nodes: list[JsonDict] = []
     if "nodes" in graph:
-        raw_nodes = graph.get("nodes", [])
-        if isinstance(raw_nodes, list):
-            nodes = [node for node in raw_nodes if isinstance(node, dict)]
+        nodes = get_json_dict_list(graph, "nodes")
     else:
         for entry in graph.values():
-            if isinstance(entry, dict):
-                raw_nodes = entry.get("nodes", [])
-                if isinstance(raw_nodes, list):
-                    nodes.extend(node for node in raw_nodes if isinstance(node, dict))
+            entry_dict = _as_json_dict(entry)
+            if entry_dict is not None:
+                nodes.extend(get_json_dict_list(entry_dict, "nodes"))
     if not nodes:
         return {}
 
-    # Collect all refs that need resolving
     refs: list[str] = []
     for node in nodes:
-        pr = node.get("prompt_ref")
-        if isinstance(pr, str) and pr:
-            refs.append(pr)
-        vr = node.get("prompt_variants_ref")
-        if isinstance(vr, str) and vr:
-            refs.append(vr)
+        prompt_ref = get_str(node, "prompt_ref")
+        if prompt_ref:
+            refs.append(prompt_ref)
+        variants_ref = get_str(node, "prompt_variants_ref")
+        if variants_ref:
+            refs.append(variants_ref)
     if not refs:
         return {}
 
     project_root = Path(manifest_path).resolve().parent
-    prompt_map: dict[str, object] = {}
+    prompt_map: dict[str, str | JsonDict] = {}
 
     for ref in refs:
         if ref in prompt_map:
             continue
 
         if "::" in ref:
-            # Python module ref: "src/chat/prompts.py::VARIABLE_NAME"
             resolved = _resolve_python_ref(ref, project_root)
-            if resolved is not None:
-                prompt_map[ref] = resolved
+            if resolved is not None and is_json_value(resolved):
+                if isinstance(resolved, str) or is_json_dict(resolved):
+                    prompt_map[ref] = resolved
         else:
-            # Short key: "tech_reporter" → prompts YAML file
             resolved = _resolve_yaml_prompt(ref, project_root)
             if resolved is not None:
                 prompt_map[ref] = resolved
@@ -197,20 +187,16 @@ def _resolve_python_ref(ref: str, project_root: Path) -> object | None:
         logger.warning("Invalid Python prompt_ref format: %s (expected 'path::VAR')", ref)
         return None
 
-    # Convert file path to module path: "src/chat/prompts.py" → "chat.prompts"
-    # or "src/chat/prompts.py" if under src/
     file_path = project_root / file_part
     if not file_path.exists():
         logger.debug("Prompt ref file not found: %s", file_path)
         return None
 
-    # Find the Python root (first parent that's in sys.path or has __init__.py chain)
     module_path = _file_to_module_path(file_path, project_root)
     if not module_path:
         logger.warning("Cannot determine module path for: %s", file_path)
         return None
 
-    # Ensure project root or src/ is on sys.path
     src_dir = project_root / "src"
     search_root = str(src_dir) if src_dir.is_dir() else str(project_root)
     if search_root not in sys.path:
@@ -218,11 +204,21 @@ def _resolve_python_ref(ref: str, project_root: Path) -> object | None:
 
     try:
         module = importlib.import_module(module_path)
-        value = getattr(module, var_name, None)
+        value: object = getattr(module, var_name, None)
         if value is None:
             logger.warning("Variable '%s' not found in module '%s'", var_name, module_path)
             return None
-        return value
+        if isinstance(value, str):
+            return value
+        if is_json_dict(value):
+            variants: JsonDict = {}
+            for key, item in value.items():
+                if isinstance(item, str):
+                    variants[key] = item
+            if variants:
+                return variants
+        logger.warning("Prompt ref %s resolved to unsupported value in module '%s'", ref, module_path)
+        return None
     except Exception as e:
         logger.warning("Failed to import prompt ref %s: %s", ref, e)
         return None
@@ -238,7 +234,6 @@ def _file_to_module_path(file_path: Path, project_root: Path) -> str | None:
     Returns:
         str | None: The dotted module path, or None if it cannot be determined.
     """
-    # Try relative to src/ first, then project root
     src_dir = project_root / "src"
     for base in [src_dir, project_root]:
         if not base.is_dir():
@@ -246,7 +241,6 @@ def _file_to_module_path(file_path: Path, project_root: Path) -> str | None:
         try:
             rel = file_path.relative_to(base)
             parts = list(rel.parts)
-            # Remove .py extension from last part
             if parts[-1].endswith(".py"):
                 parts[-1] = parts[-1][:-3]
             return ".".join(parts)
@@ -269,7 +263,6 @@ def _resolve_yaml_prompt(key: str, project_root: Path) -> str | None:
         project_root / "prompts" / "agents" / f"{key}.yaml",
         project_root / "prompts" / f"{key}.yaml",
     ]
-    # Also try under src/*/prompts/
     src_dir = project_root / "src"
     if src_dir.is_dir():
         for pkg_dir in src_dir.iterdir():
@@ -281,15 +274,23 @@ def _resolve_yaml_prompt(key: str, project_root: Path) -> str | None:
         if candidate.exists():
             try:
                 with open(candidate, encoding="utf-8") as f:
-                    data = yaml.safe_load(f)
-                if isinstance(data, dict):
-                    return data.get("system_prompt") or data.get("base_prompt") or ""
+                    loaded: object = yaml_load(f)
+                loaded_dict = _as_json_dict(loaded)
+                if loaded_dict is None:
+                    continue
+                system_prompt = get_str(loaded_dict, "system_prompt")
+                if system_prompt:
+                    return system_prompt
+                base_prompt = get_str(loaded_dict, "base_prompt")
+                if base_prompt:
+                    return base_prompt
+                return ""
             except Exception as e:
                 logger.warning("Failed to read prompt YAML %s: %s", candidate, e)
     return None
 
 
-def _sign_prompt_integrity(
+def sign_prompt_integrity(
     manifest_dict: JsonDict,
     project_id: str,
 ) -> None:
@@ -306,29 +307,20 @@ def _sign_prompt_integrity(
         logger.debug("CU_PROJECT_SECRET not set — skipping prompt signing")
         return
 
-    router = manifest_dict.get("router", {})
-    if not isinstance(router, dict):
-        return
-    graph = router.get("graph", {})
-    if not isinstance(graph, dict):
+    graph = _router_graph(manifest_dict)
+    if graph is None:
         return
 
-    # Collect (config, nodes) pairs — handles both single and multi-graph
     graph_entries: list[tuple[JsonDict, list[JsonDict]]] = []
     if "nodes" in graph:
-        graph_config = graph.get("config", {})
-        graph_nodes = graph.get("nodes", [])
-        if isinstance(graph_config, dict) and isinstance(graph_nodes, list):
-            nodes_list = [n for n in graph_nodes if isinstance(n, dict)]
-            graph_entries.append((graph_config, nodes_list))
+        graph_config = dict(get_json_dict(graph, "config"))
+        graph_entries.append((graph_config, get_json_dict_list(graph, "nodes")))
     else:
         for entry in graph.values():
-            if isinstance(entry, dict) and "nodes" in entry:
-                entry_config = entry.get("config", {})
-                entry_nodes = entry.get("nodes", [])
-                if isinstance(entry_config, dict) and isinstance(entry_nodes, list):
-                    nodes_list = [n for n in entry_nodes if isinstance(n, dict)]
-                    graph_entries.append((entry_config, nodes_list))
+            entry_dict = _as_json_dict(entry)
+            if entry_dict is not None and "nodes" in entry_dict:
+                entry_config = dict(get_json_dict(entry_dict, "config"))
+                graph_entries.append((entry_config, get_json_dict_list(entry_dict, "nodes")))
 
     if not graph_entries:
         return
@@ -340,30 +332,31 @@ def _sign_prompt_integrity(
     signed_count = 0
 
     for config, nodes in graph_entries:
-        # Pre-compute hashes and signatures directly into the node object
         for node in nodes:
-            node_name = node.get("name")
+            node_name = get_str(node, "name")
             if not node_name:
                 continue
 
-            # Single prompts
             prompt_key = f"{node_name}_prompt"
-            prompt_value = config.get(prompt_key)
-            if isinstance(prompt_value, str):
-                prompt_val = prompt_value
-                node["prompt_version"] = compute_prompt_version(prompt_val)
-                node["prompt_signature"] = sign_prompt(prompt_val, backend)
+            prompt_value = get_str(config, prompt_key)
+            if prompt_value:
+                node["prompt_version"] = compute_prompt_version(prompt_value)
+                node["prompt_signature"] = sign_prompt(prompt_value, backend)
                 signed_count += 1
 
-            # Variants map
             sub_prompts_key = f"{node_name}_sub_prompts"
-            sub_prompts_value = config.get(sub_prompts_key)
-            if isinstance(sub_prompts_value, dict):
+            sub_prompts_dict = get_json_dict(config, sub_prompts_key)
+            if sub_prompts_dict:
                 node["prompt_variants_versions"] = {}
-                for sub_key, sub_text in sub_prompts_value.items():
+                for sub_key, sub_text in sub_prompts_dict.items():
                     if isinstance(sub_text, str):
                         node["prompt_variants_versions"][sub_key] = compute_prompt_version(sub_text)
                         signed_count += 1
 
     if signed_count:
         logger.info("Signed %d prompt(s) for project '%s'", signed_count, project_id)
+
+
+_resolve_prompt_refs = resolve_prompt_refs
+_auto_resolve_prompt_refs = auto_resolve_prompt_refs
+_sign_prompt_integrity = sign_prompt_integrity

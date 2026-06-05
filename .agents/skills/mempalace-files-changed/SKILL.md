@@ -20,7 +20,7 @@ The sync script strictly **deletes** obsolete files. It does not index new conte
 If you **moved** or **created** a new file, use the MemPalace MCP tool `mempalace_add_drawer` to insert the raw verbatim text so other agents can discover it.
 
 ## 3. Update Repository Map
-Regenerate the repository map to reflect structural changes:
+Regenerate the Griffe-backed API reference and compact repository map to reflect structural changes:
 ```bash
-OPENAI_API_KEY=dummy aider --show-repo-map > docs/repo_map.txt
+python .agents/skills/griffe-api-docs/scripts/generate_api_docs.py
 ```

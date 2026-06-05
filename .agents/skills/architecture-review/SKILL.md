@@ -5,7 +5,9 @@ description: "Use this skill to analyze modularity, directory boundaries, import
 
 # Architecture Review Skill (Procedural Workflow)
 
-Use this skill when refactoring codebase structures, checking file scale, adding packages, or introducing dependencies. Refer to the canonical specifications in [code-quality.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/code-quality.md) and [platform-boundary.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/platform-boundary.md).
+Use this skill when refactoring codebase structures, checking file scale, adding packages, or introducing dependencies. Refer to [code-quality.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/code-quality.md), [platform-boundary.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/platform-boundary.md), and [type-boundaries.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/type-boundaries.md).
+
+If the refactor touches types, payloads, or JSON seams, use **`contract-boundaries`** as the primary skill first.
 
 ## Steps
 

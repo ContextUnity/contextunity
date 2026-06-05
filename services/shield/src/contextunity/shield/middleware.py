@@ -16,10 +16,15 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
 from contextunity.shield.firewall.rag import RAGCheckResult
 from contextunity.shield.firewall.shield import Shield, ShieldResult
+
+if TYPE_CHECKING:
+    from contextunity.shield.firewall.pii import PIIValidator
+    from contextunity.shield.firewall.rag import RAGContextValidator
 
 logger = get_contextunit_logger(__name__)
 
@@ -67,6 +72,10 @@ class MiddlewareResult:
 
 
 class ShieldMiddleware:
+    _config: MiddlewareConfig
+    _shield: Shield
+    _pii_validator: PIIValidator | None
+    _rag_validator: RAGContextValidator | None
     """Pre-LLM guard layer for contextunity.router.
 
     Checks:
@@ -170,7 +179,7 @@ class ShieldMiddleware:
 
             # Check 4: RAG context validation
             if self._rag_validator and rag_chunks:
-                safe, flagged = self._rag_validator.filter_chunks(rag_chunks)
+                _safe_chunks, flagged = self._rag_validator.filter_chunks(rag_chunks)
                 result.rag_flagged = flagged
                 if flagged:
                     logger.warning(

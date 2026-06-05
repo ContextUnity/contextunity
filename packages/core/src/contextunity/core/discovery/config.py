@@ -23,7 +23,8 @@ def _get_prefix() -> str:
         str: The configured key prefix, falling back to DEFAULT_PREFIX.
     """
     config = get_core_config()
-    return getattr(config, "service_discovery_prefix", None) or DEFAULT_PREFIX
+    prefix = getattr(config, "service_discovery_prefix", None)
+    return prefix if isinstance(prefix, str) and prefix else DEFAULT_PREFIX
 
 
 def _get_ttl() -> int:
@@ -34,7 +35,7 @@ def _get_ttl() -> int:
     """
     config = get_core_config()
     ttl = getattr(config, "service_discovery_ttl", None)
-    return int(ttl) if ttl else DEFAULT_TTL
+    return ttl if isinstance(ttl, int) and ttl > 0 else DEFAULT_TTL
 
 
 def _get_redis_url(redis_url: str | None) -> str | None:
@@ -69,12 +70,16 @@ def _redis_key(service: str, instance: str) -> str:
 
 
 def _project_key(project_id: str) -> str:
-    """Generate a Redis key for a project.
-
-    Args:
-        project_id: The unique project identifier.
-
-    Returns:
-        str: The generated Redis key.
-    """
+    """Generate a Redis key for a project."""
     return f"{PROJECTS_PREFIX}:{project_id}"
+
+
+def project_key(project_id: str) -> str:
+    """Public Redis key builder for project registry entries."""
+    return _project_key(project_id)
+
+
+get_prefix = _get_prefix
+get_ttl = _get_ttl
+get_redis_url = _get_redis_url
+redis_key = _redis_key

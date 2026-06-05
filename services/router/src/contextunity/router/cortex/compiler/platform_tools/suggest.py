@@ -2,21 +2,24 @@
 
 from __future__ import annotations
 
-import json
+from typing import ClassVar
 
 from contextunity.core import get_contextunit_logger
-from pydantic import BaseModel
+from contextunity.core.parsing import json_loads
+from contextunity.core.types import is_object_dict, is_object_list
+from pydantic import BaseModel, ConfigDict
 
 from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.cortex.utils.json import strip_json_fence
 from contextunity.router.cortex.utils.pipeline import pipeline_log
 from contextunity.router.modules.observability import retrieval_span
+from contextunity.router.modules.retrieval.rag.models import RetrievedDoc
 
 
 class SuggestConfig(BaseModel, frozen=True):
     """Platform tool config for registry validation."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     model: str | None = None
 
@@ -24,17 +27,38 @@ class SuggestConfig(BaseModel, frozen=True):
 logger = get_contextunit_logger(__name__)
 
 
+def _dynamic_state(state: GraphState) -> dict[str, object]:
+    """Return the dynamic state bag."""
+    dynamic_raw = state.get("dynamic")
+    if is_object_dict(dynamic_raw):
+        return dict(dynamic_raw)
+    return {}
+
+
 def _build_suggestions_context(state: GraphState, *, max_docs: int = 12) -> str:
-    dyn = state.get("dynamic", {})
-    retrieved_docs = dyn.get("retrieved_docs") or []
-    graph_facts = dyn.get("graph_facts") or []
-    taxonomy_concepts = dyn.get("taxonomy_concepts") or []
+    dyn = _dynamic_state(state)
+    retrieved_docs_raw: object = dyn.get("retrieved_docs") or []
+    retrieved_docs = (
+        [doc for doc in retrieved_docs_raw if isinstance(doc, RetrievedDoc)]
+        if is_object_list(retrieved_docs_raw)
+        else []
+    )
+    graph_facts_raw: object = dyn.get("graph_facts") or []
+    graph_facts = (
+        [f for f in graph_facts_raw if isinstance(f, str)]
+        if is_object_list(graph_facts_raw)
+        else []
+    )
+    taxonomy_raw: object = dyn.get("taxonomy_concepts") or []
+    taxonomy_concepts = (
+        [c for c in taxonomy_raw if isinstance(c, str)] if is_object_list(taxonomy_raw) else []
+    )
 
     parts: list[str] = []
     if taxonomy_concepts:
         parts.append(f"Taxonomy concepts: {', '.join(taxonomy_concepts[:12])}")
     if graph_facts:
-        facts = [str(f).strip() for f in graph_facts if isinstance(f, str) and f.strip()]
+        facts = [f.strip() for f in graph_facts if f.strip()]
         if facts:
             parts.append("Graph facts:\n- " + "\n- ".join(facts[:12]))
 
@@ -67,12 +91,13 @@ def _build_suggestions_context(state: GraphState, *, max_docs: int = 12) -> str:
 async def generate_search_suggestions(state: GraphState) -> StateUpdate:
     """Generate search suggestions for the next user turn."""
 
-    dyn = state.get("dynamic", {})
+    dyn = _dynamic_state(state)
     enabled = dyn.get("enable_suggestions", True)
     if not enabled:
         return {"dynamic": {"search_suggestions": []}}
 
-    user_query = dyn.get("user_query")
+    user_query_raw = dyn.get("user_query")
+    user_query = user_query_raw if isinstance(user_query_raw, str) else ""
     if not user_query:
         return {"dynamic": {"search_suggestions": []}}
 
@@ -125,14 +150,17 @@ async def generate_search_suggestions(state: GraphState) -> StateUpdate:
     pipeline_log("suggest.raw", text=raw[:200])
 
     try:
-        data = json.loads(raw)
-        suggestions = data.get("suggestions") or []
+        payload = json_loads(raw)
+        if is_object_dict(payload):
+            suggestions: object = payload.get("suggestions") or []
+        else:
+            suggestions = []
     except Exception:  # graceful-degrade: tool failure returns empty result
         logger.warning("Failed to parse suggestions JSON: %s", raw[:200])
         suggestions = []
 
     out: list[str] = []
-    if isinstance(suggestions, list):
+    if is_object_list(suggestions):
         for s in suggestions:
             if isinstance(s, str) and s.strip():
                 out.append(s.strip()[:100])

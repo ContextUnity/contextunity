@@ -8,14 +8,15 @@ manifest, compiles tool/prompt bindings, acquires a Shield session token
 from __future__ import annotations
 
 import threading
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from contextunity.core.logging import get_contextunit_logger
 from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_binding
+from contextunity.core.types import JsonDict, is_json_dict, is_object_dict
 
-from ..types import JsonDict, PromptMap, ToolHandler, ToolPayload
-from .loop import _bootstrap_loop
-from .manifest import _auto_resolve_prompt_refs, _load_manifest, _resolve_prompt_refs, _sign_prompt_integrity
+from ..types import PromptMap, ToolHandler, ToolPayload
+from .loop import bootstrap_loop
+from .manifest import auto_resolve_prompt_refs, load_manifest, resolve_prompt_refs, sign_prompt_integrity
 
 if TYPE_CHECKING:
     from contextunity.core.manifest import ContextUnityProject
@@ -119,7 +120,7 @@ def _register_and_start_impl(
         logger.warning("router_url not set — skipping ContextUnity registration")
         return None
 
-    manifest_dict_or_none = _load_manifest(config.manifest_path)
+    manifest_dict_or_none = load_manifest(config.manifest_path)
     if manifest_dict_or_none is None:
         from contextunity.core.exceptions import ConfigurationError
 
@@ -128,7 +129,7 @@ def _register_and_start_impl(
 
     # Early-validate project section for identity (typed, before raw dict mutations)
     raw_project = manifest_dict.get("project")
-    if not raw_project or not isinstance(raw_project, dict):
+    if not is_json_dict(raw_project):
         from contextunity.core.exceptions import ConfigurationError
 
         raise ConfigurationError("Manifest missing required 'project' section")
@@ -144,21 +145,23 @@ def _register_and_start_impl(
 
     config.project_id = project.id
 
+    from contextunity.core.manifest.tenants import resolve_project_allowed_tenants
     from contextunity.core.sdk.identity import set_project_identity
 
+    allowed_tenants = resolve_project_allowed_tenants(project)
     set_project_identity(
         project_id=project.id,
-        tenant_id=project.tenant,
+        allowed_tenants=tuple(allowed_tenants),
     )
 
     if not prompt_map:
         # Auto-resolve prompt_ref values from project Python modules / YAML files
-        prompt_map = _auto_resolve_prompt_refs(manifest_dict, config.manifest_path)
+        prompt_map = auto_resolve_prompt_refs(manifest_dict, config.manifest_path)
 
     if prompt_map:
-        _resolve_prompt_refs(manifest_dict, dict(prompt_map))
+        resolve_prompt_refs(manifest_dict, dict(prompt_map))
 
-    _sign_prompt_integrity(manifest_dict, config.project_id)
+    sign_prompt_integrity(manifest_dict, config.project_id)
 
     try:
         from contextunity.core.manifest import ArtifactGenerator, ContextUnityProject
@@ -175,7 +178,10 @@ def _register_and_start_impl(
 
     resolved_secrets = config.resolve_secrets(manifest)
     generator = ArtifactGenerator(manifest)
-    bundle = generator.generate_router_registration_bundle()
+    shield_enabled = bool(manifest.services and manifest.services.shield and manifest.services.shield.enabled)
+
+    inline_secrets = resolved_secrets if resolved_secrets and not shield_enabled else None
+    bundle = generator.generate_router_registration_bundle(resolved_secrets=inline_secrets)
     worker_bindings = generator.generate_worker_bindings()
 
     from contextunity.core.sdk.identity import set_required_services, set_worker_bindings
@@ -186,31 +192,35 @@ def _register_and_start_impl(
     if manifest.services:
         svc_flags: dict[str, bool] = {}
         for svc_name in ("router", "brain", "worker", "shield"):
-            svc = getattr(manifest.services, svc_name, None)
-            if svc and svc.enabled:
-                svc_flags[svc_name] = True
+            svc: object = getattr(manifest.services, svc_name, None)
+            if svc is not None:
+                enabled_raw: object = getattr(svc, "enabled", False)
+                if isinstance(enabled_raw, bool) and enabled_raw:
+                    svc_flags[svc_name] = True
         set_required_services(svc_flags)
 
-    if not bundle:
+    if not bundle.enabled:
         from contextunity.core.exceptions import ConfigurationError
 
         raise ConfigurationError("Empty bundle — manifest has no router config")
 
-    shield_enabled = bool(manifest.services and manifest.services.shield and manifest.services.shield.enabled)
-
-    if resolved_secrets and not shield_enabled:
-        bundle["secrets"] = resolved_secrets
+    if inline_secrets:
         logger.warning(
             "Shield disabled — %d API key(s) included inline in bundle (insecure). "
-            "Enable Shield in manifest for production use.",
-            len(resolved_secrets),
+            + "Enable Shield in manifest for production use.",
+            len(inline_secrets),
         )
 
-    payload: ToolPayload = {"bundle": cast(object, bundle)}
+    payload: ToolPayload = {"bundle": bundle.model_dump(exclude_none=True)}
 
-    tool_names = sorted(
-        {str(tool.get("name")) for tool in bundle.get("tools", []) if isinstance(tool, dict) and tool.get("name")}
-    )
+    from contextunity.core.manifest.bundle_hash import compute_registration_bundle_hash
+
+    bundle_dict = payload["bundle"]
+    if is_object_dict(bundle_dict):
+        bundle_payload: dict[str, object] = {str(key): value for key, value in bundle_dict.items()}
+        payload["hash"] = compute_registration_bundle_hash(bundle_payload)
+
+    tool_names = sorted(name for tool in bundle.tools for name in [tool.get("name")] if isinstance(name, str) and name)
 
     if shield_enabled:
         # In Shield mode, pass HMAC backend — the bootstrap loop will
@@ -243,7 +253,7 @@ def _register_and_start_impl(
 
     if background:
         thread = threading.Thread(
-            target=_bootstrap_loop,
+            target=bootstrap_loop,
             args=bootstrap_args,
             daemon=True,
             name=f"cu-bootstrap-{config.project_id}",
@@ -252,7 +262,7 @@ def _register_and_start_impl(
         logger.info("Bootstrap started | project=%s router=%s", config.project_id, config.router_url)
         return thread
     else:
-        _bootstrap_loop(*bootstrap_args)
+        bootstrap_loop(*bootstrap_args)
         return None
 
 
@@ -268,7 +278,7 @@ def _resolve_toolkits(manifest: ContextUnityProject) -> None:
     if not manifest.router:
         return
 
-    from contextunity.core.manifest.models import RouterNodeMeta
+    from contextunity.core.manifest.models import RouterNodeMeta, ToolkitOverride, ToolkitRef
     from contextunity.core.sdk.toolkit import FederatedToolkit, ToolkitResolutionError
     from contextunity.core.sdk.tools import ToolRegistry
 
@@ -277,7 +287,7 @@ def _resolve_toolkits(manifest: ContextUnityProject) -> None:
 
     for graph_key, graph in manifest.router.graph.items():
         # Merge global, per-graph, and agent-node toolkit refs.
-        node_refs = []
+        node_refs: list[str | ToolkitRef] = []
         for node in graph.nodes or []:
             node_refs.extend(node.toolkits or [])
         graph_refs = global_refs + (graph.toolkits or []) + node_refs
@@ -290,8 +300,8 @@ def _resolve_toolkits(manifest: ContextUnityProject) -> None:
             # Normalize to ToolkitRef-like structure
             if isinstance(tk_ref_or_str, str):
                 tk_name = tk_ref_or_str
-                exclude = set()
-                overrides = {}
+                exclude: set[str] = set()
+                overrides: dict[str, ToolkitOverride] = {}
             else:
                 tk_name = tk_ref_or_str.name
                 exclude = set(tk_ref_or_str.exclude or [])
@@ -333,7 +343,7 @@ def _resolve_toolkits(manifest: ContextUnityProject) -> None:
 
                     # Inject configuration overrides dynamically to the execution
                     # To strictly respect the override at execution time, we attach the modified config
-                    setattr(defn.fn, "_tool_config", defn.config)
+                    setattr(defn.fn, "tool_config", defn.config)
                     ToolRegistry.register(FunctionTool(global_tool_name, defn.fn))
                     logger.debug("Registered federated tool '%s' from toolkit '%s'", global_tool_name, tk_name)
                 except ValueError:

@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from .core import ShieldDBCore
 from .models import ProjectKeyRecord
+from .sqlite_access import fetch_all, fetch_one, sql_bytes, sql_float, sql_int, sql_text
 
 logger = get_contextunit_logger(__name__)
 
@@ -58,11 +59,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
         """
         _validate_project_id(project_id)
         conn = self._conn()
-        existing = conn.execute(
-            "SELECT project_id FROM project_keys WHERE project_id = ?",
-            (project_id,),
-        ).fetchone()
-        if existing:
+        if fetch_one(conn, "SELECT project_id FROM project_keys WHERE project_id = ?", (project_id,)) is not None:
             conn.close()
             raise ShieldPKIError(f"Project '{project_id}' already exists. Use rotate_key() to rotate.")
 
@@ -85,7 +82,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
         admin_token = f"shield-admin:{project_id}:{token_b64}"
         admin_token_hash = hashlib.sha256(admin_token.encode()).hexdigest()
 
-        conn.execute(
+        _ = conn.execute(
             """INSERT INTO project_keys
             (project_id, kid, algorithm, public_key_b64, private_key_encrypted,
              hmac_secret_encrypted, admin_token_hash, created_at, rotated_at, rotation_count)
@@ -93,7 +90,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
             (project_id, kid, "ed25519", pub_b64, encrypted_private, encrypted_hmac, admin_token_hash, now, now, 0),
         )
 
-        conn.execute(
+        _ = conn.execute(
             """INSERT OR IGNORE INTO project_policies
             (project_id, max_ttl_seconds, allowed_permissions,
              created_at, updated_at)
@@ -134,14 +131,13 @@ class ShieldDBPKIMixin(ShieldDBCore):
             bool: True if the operation was successful, False otherwise.
         """
         conn = self._conn()
-        row = conn.execute("SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)).fetchone()
-        if not row:
+        if fetch_one(conn, "SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)) is None:
             conn.close()
             return False
 
-        conn.execute("DELETE FROM project_keys WHERE project_id = ?", (project_id,))
-        conn.execute("DELETE FROM project_policies WHERE project_id = ?", (project_id,))
-        conn.execute("DELETE FROM revoked_tokens WHERE project_id = ?", (project_id,))
+        _ = conn.execute("DELETE FROM project_keys WHERE project_id = ?", (project_id,))
+        _ = conn.execute("DELETE FROM project_policies WHERE project_id = ?", (project_id,))
+        _ = conn.execute("DELETE FROM revoked_tokens WHERE project_id = ?", (project_id,))
         conn.commit()
         conn.close()
 
@@ -158,13 +154,14 @@ class ShieldDBPKIMixin(ShieldDBCore):
             tuple[str, str, str] | None: An instance of tuple[str, str, str] | None.
         """
         conn = self._conn()
-        row = conn.execute(
+        row = fetch_one(
+            conn,
             "SELECT public_key_b64, algorithm, kid FROM project_keys WHERE project_id = ?",
             (project_id,),
-        ).fetchone()
+        )
         conn.close()
-        if row:
-            return row[0], row[1], row[2]
+        if row is not None:
+            return sql_text(row, 0), sql_text(row, 1), sql_text(row, 2)
         return None
 
     def get_private_key(self, project_id: str) -> Ed25519PrivateKey | None:
@@ -177,15 +174,16 @@ class ShieldDBPKIMixin(ShieldDBCore):
             Ed25519PrivateKey | None: An instance of Ed25519PrivateKey | None.
         """
         conn = self._conn()
-        row = conn.execute(
+        row = fetch_one(
+            conn,
             "SELECT private_key_encrypted FROM project_keys WHERE project_id = ?",
             (project_id,),
-        ).fetchone()
+        )
         conn.close()
 
-        if not row:
+        if row is None:
             return None
-        return self._decrypt_key(row[0])
+        return self._decrypt_key(sql_bytes(row, 0))
 
     def rotate_key(self, project_id: str) -> ProjectKeyRecord:
         """Rotate Ed25519 keypair for a project.
@@ -200,14 +198,15 @@ class ShieldDBPKIMixin(ShieldDBCore):
             ValueError: If parameter values are invalid.
         """
         conn = self._conn()
-        row = conn.execute(
+        row = fetch_one(
+            conn,
             "SELECT rotation_count, hmac_secret_encrypted FROM project_keys WHERE project_id = ?",
             (project_id,),
-        ).fetchone()
-        if not row:
+        )
+        if row is None:
             conn.close()
             raise ShieldNotFoundError(f"Project '{project_id}' not found")
-        rotation_count = row[0] + 1
+        rotation_count = sql_int(row, 0) + 1
 
         private_key = Ed25519PrivateKey.generate()
         public_key = private_key.public_key()
@@ -220,7 +219,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
         now = time.time()
         encrypted_private = self._encrypt_key(private_key)
 
-        conn.execute(
+        _ = conn.execute(
             """UPDATE project_keys
             SET kid = ?, public_key_b64 = ?, private_key_encrypted = ?,
                 rotated_at = ?, rotation_count = ?
@@ -256,8 +255,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
             ValueError: If parameter values are invalid.
         """
         conn = self._conn()
-        row = conn.execute("SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)).fetchone()
-        if not row:
+        if fetch_one(conn, "SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)) is None:
             conn.close()
             raise ShieldNotFoundError(f"Project '{project_id}' not found")
 
@@ -266,7 +264,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
         secret = hmac_secret if hmac_secret else generate_hmac_secret(urlsafe=True)
         encrypted_hmac = self._encrypt_secret(secret)
 
-        conn.execute(
+        _ = conn.execute(
             "UPDATE project_keys SET hmac_secret_encrypted = ? WHERE project_id = ?",
             (encrypted_hmac, project_id),
         )
@@ -290,8 +288,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
         """
         _validate_project_id(project_id)
         conn = self._conn()
-        row = conn.execute("SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)).fetchone()
-        if not row:
+        if fetch_one(conn, "SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)) is None:
             conn.close()
             raise ShieldNotFoundError(f"Project '{project_id}' not found")
 
@@ -300,7 +297,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
         admin_token = f"shield-admin:{project_id}:{token_b64}"
         admin_token_hash = hashlib.sha256(admin_token.encode()).hexdigest()
 
-        conn.execute(
+        _ = conn.execute(
             "UPDATE project_keys SET admin_token_hash = ? WHERE project_id = ?", (admin_token_hash, project_id)
         )
         conn.commit()
@@ -319,12 +316,11 @@ class ShieldDBPKIMixin(ShieldDBCore):
             bool: True if the operation was successful, False otherwise.
         """
         conn = self._conn()
-        row = conn.execute("SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)).fetchone()
-        if not row:
+        if fetch_one(conn, "SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)) is None:
             conn.close()
             return False
 
-        conn.execute("UPDATE project_keys SET admin_token_hash = NULL WHERE project_id = ?", (project_id,))
+        _ = conn.execute("UPDATE project_keys SET admin_token_hash = NULL WHERE project_id = ?", (project_id,))
         conn.commit()
         conn.close()
 
@@ -338,20 +334,25 @@ class ShieldDBPKIMixin(ShieldDBCore):
             list[ProjectKeyRecord]: A list of list[ProjectKeyRecord].
         """
         conn = self._conn()
-        rows = conn.execute(
-            "SELECT project_id, kid, algorithm, public_key_b64, created_at, rotated_at, rotation_count "
-            "FROM project_keys ORDER BY project_id"
-        ).fetchall()
+        rows = fetch_all(
+            conn,
+            (
+                "SELECT project_id, kid, algorithm, public_key_b64, created_at, rotated_at, rotation_count "
+                "FROM project_keys ORDER BY project_id"
+            ),
+        )
         conn.close()
-        return [
-            ProjectKeyRecord(
-                project_id=r[0],
-                kid=r[1],
-                algorithm=r[2],
-                public_key_b64=r[3],
-                created_at=r[4],
-                rotated_at=r[5],
-                rotation_count=r[6],
+        records: list[ProjectKeyRecord] = []
+        for row in rows:
+            records.append(
+                ProjectKeyRecord(
+                    project_id=sql_text(row, 0),
+                    kid=sql_text(row, 1),
+                    algorithm=sql_text(row, 2),
+                    public_key_b64=sql_text(row, 3),
+                    created_at=sql_float(row, 4),
+                    rotated_at=sql_float(row, 5),
+                    rotation_count=sql_int(row, 6),
+                )
             )
-            for r in rows
-        ]
+        return records

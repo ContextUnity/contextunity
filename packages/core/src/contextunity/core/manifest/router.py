@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, Self
+from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class RouterManifestModel(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+
+class RouterStrictModel(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", strict=True)
 
 
 def _validate_provider_qualified(value: str) -> str:
@@ -24,28 +32,25 @@ def _validate_provider_qualified(value: str) -> str:
     return value
 
 
-class ToolkitOverride(BaseModel):
+class ToolkitOverride(RouterManifestModel):
     """Per-tool config override within a toolkit reference."""
 
-    model_config = ConfigDict(extra="forbid")
     timeout: int | None = Field(None, ge=1, le=300, description="Tool timeout in seconds")
     retries: int | None = Field(None, ge=0, le=10, description="Max retry attempts")
     retry_policy: Literal["exponential", "linear", "none"] | None = None
 
 
-class ToolkitRef(BaseModel):
+class ToolkitRef(RouterManifestModel):
     """Reference to a FederatedToolkit class with optional overrides."""
 
-    model_config = ConfigDict(extra="forbid")
     name: str = Field(..., min_length=1, max_length=128)
     exclude: list[str] | None = None
     overrides: dict[str, ToolkitOverride] | None = None
 
 
-class RouterNodeMeta(BaseModel):
+class RouterNodeMeta(RouterStrictModel):
     """Optional resolver metadata for tool-bound nodes."""
 
-    model_config = ConfigDict(extra="forbid", strict=True)
     handler: str | None = Field(
         default=None,
         min_length=1,
@@ -71,10 +76,9 @@ RouterNodeMode = Literal["default", "sql_visualizer", "parallel"]
 RouterGraphBuiltin = Literal["dispatcher"]
 
 
-class RouterNode(BaseModel):
+class RouterNode(RouterManifestModel):
     """Configuration for an individual node within a Router graph."""
 
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
     name: str
     type: RouterNodeType | None = None
     model: str | None = None
@@ -114,8 +118,12 @@ class RouterNode(BaseModel):
     )
     toolkits: list[str | ToolkitRef] | None = None
     meta: RouterNodeMeta | None = None
-    config: dict[str, Any] | None = None
+    config: dict[str, object] | None = None
     description: str | None = None
+    allowed_tenants: list[str] | None = Field(
+        default=None,
+        description="Optional tenant scope override for this node (must be ⊆ graph/project scope).",
+    )
 
     @field_validator("tool_binding", mode="before")
     @classmethod
@@ -137,10 +145,11 @@ class RouterNode(BaseModel):
 
         values = v if isinstance(v, list) else [v]
         for ref in values:
-            if not isinstance(ref, str) or not TOOL_BINDING_RE.match(ref.strip()):
+            if not TOOL_BINDING_RE.match(ref.strip()):
                 raise ValueError(
-                    f"Invalid tool_binding '{ref}'. Expected '<platform_tool>', "
-                    f"'platform:<tool_name>', or 'federated:<tool_name>'."
+                    "Invalid tool_binding "
+                    + f"'{ref}'. Expected '<platform_tool>', "
+                    + "'platform:<tool_name>', or 'federated:<tool_name>'."
                 )
         return v
 
@@ -163,7 +172,7 @@ class RouterNode(BaseModel):
         from contextunity.core.manifest.helpers import TOOL_REF_RE
 
         for ref in v:
-            if not isinstance(ref, str) or not TOOL_REF_RE.match(ref):
+            if not TOOL_REF_RE.match(ref):
                 raise ValueError(f"Invalid tool ref '{ref}'. Expected format: [platform:|federated:]<snake_case_name>")
         return v
 
@@ -183,10 +192,9 @@ class RouterNode(BaseModel):
         return self
 
 
-class RouterEdge(BaseModel):
+class RouterEdge(RouterManifestModel):
     """Configuration for a routing edge between nodes in a Router graph."""
 
-    model_config = ConfigDict(extra="forbid")
     from_node: str
     to_node: str | None = None
     condition_key: str | None = None
@@ -211,10 +219,9 @@ class RouterEdge(BaseModel):
         return self
 
 
-class RouterGraph(BaseModel):
+class RouterGraph(RouterManifestModel):
     """Configuration for a complete Router execution graph."""
 
-    model_config = ConfigDict(extra="forbid")
     id: str | None = None
     goal: str | None = Field(
         default=None,
@@ -236,19 +243,23 @@ class RouterGraph(BaseModel):
         None,
         description="Platform-owned graph source, e.g. dispatcher.",
     )
-    overrides: dict[str, dict[str, Any]] | None = Field(
+    overrides: dict[str, dict[str, object]] | None = Field(
         None,
         description="Per-node override map for yaml templates. Keys must reference template nodes.",
     )
     nodes: list[RouterNode] | None = None
     edges: list[RouterEdge] | None = None
     config_ref: str | None = None
-    config: dict[str, Any] | None = None
+    config: dict[str, object] | None = None
     toolkits: list[str | ToolkitRef] | None = Field(
         None, description="List of Toolkit class names attached to this graph"
     )
     router_callbacks: list[str] | None = Field(
         None, description="List of nodes allowed to be executed externally via ExecuteNode RPC"
+    )
+    allowed_tenants: list[str] | None = Field(
+        default=None,
+        description="Optional tenant scope override for this graph (must be ⊆ project scope).",
     )
 
     @model_validator(mode="after")
@@ -287,7 +298,7 @@ RetryTrigger = Literal["rate_limit", "timeout", "network", "response_format"]
 _DEFAULT_RETRY_TRIGGERS: list[RetryTrigger] = ["rate_limit", "timeout", "network"]
 
 
-class RetryPolicy(BaseModel):
+class RetryPolicy(RouterManifestModel):
     """Retry policy for model generation.
 
     Controls how many times and how long a single model candidate
@@ -301,8 +312,6 @@ class RetryPolicy(BaseModel):
           retry_on: [rate_limit, timeout, network, response_format]
           timeout_sec: 30
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     max_attempts: int = Field(
         default=2,
@@ -352,10 +361,9 @@ class RetryPolicy(BaseModel):
         return self
 
 
-class ModelsLLMPolicy(BaseModel):
+class ModelsLLMPolicy(RouterManifestModel):
     """LLM model selection policy."""
 
-    model_config = ConfigDict(extra="forbid")
     default: str
     secret_ref: str | None = None
     fallback: list[str] | None = None
@@ -388,7 +396,7 @@ class ModelsLLMPolicy(BaseModel):
         """
         if value:
             for item in value:
-                _validate_provider_qualified(item)
+                _ = _validate_provider_qualified(item)
         return value
 
     @model_validator(mode="after")
@@ -404,17 +412,16 @@ class ModelsLLMPolicy(BaseModel):
         if self.fallback and self.fallback_secret_refs:
             if len(self.fallback) != len(self.fallback_secret_refs):
                 raise ValueError(
-                    f"fallback ({len(self.fallback)}) and "
-                    f"fallback_secret_refs ({len(self.fallback_secret_refs)}) "
-                    f"must have equal length"
+                    "fallback "
+                    + f"({len(self.fallback)}) and fallback_secret_refs "
+                    + f"({len(self.fallback_secret_refs)}) must have equal length"
                 )
         return self
 
 
-class ModelsEmbeddingsPolicy(BaseModel):
+class ModelsEmbeddingsPolicy(RouterManifestModel):
     """Embeddings model selection policy."""
 
-    model_config = ConfigDict(extra="forbid")
     default: str
     secret_ref: str | None = None
     retry: RetryPolicy | None = None
@@ -433,7 +440,7 @@ class ModelsEmbeddingsPolicy(BaseModel):
         return _validate_provider_qualified(value)
 
 
-class ModelsPolicy(BaseModel):
+class ModelsPolicy(RouterManifestModel):
     """Per-type model selection policy.
 
     Groups model configuration by type (``llm``, ``embeddings``)
@@ -455,7 +462,6 @@ class ModelsPolicy(BaseModel):
             default: vertex/text-embedding-005
     """
 
-    model_config = ConfigDict(extra="forbid")
     budget_usd: float | None = Field(
         default=None,
         ge=0.0,
@@ -471,20 +477,18 @@ class ModelsPolicy(BaseModel):
     embeddings: ModelsEmbeddingsPolicy | None = None
 
 
-class RouterLangfusePolicy(BaseModel):
+class RouterLangfusePolicy(RouterManifestModel):
     """Langfuse observability toggle and secret refs."""
 
-    model_config = ConfigDict(extra="forbid")
     tracing_enabled: bool | None = None
     public_key_ref: str | None = None
     secret_key_ref: str | None = None
     host_ref: str | None = None
 
 
-class RouterPolicy(BaseModel):
+class RouterPolicy(RouterManifestModel):
     """Global execution policies for the Router, including allowed tools and model selection."""
 
-    model_config = ConfigDict(extra="forbid")
     allowed_tools: list[str] | None = None
     models_ref: str | None = None
     models: ModelsPolicy | None = None
@@ -508,10 +512,9 @@ class RouterPolicy(BaseModel):
         return self
 
 
-class RouterSection(BaseModel):
+class RouterSection(RouterManifestModel):
     """The root configuration section for the Router service."""
 
-    model_config = ConfigDict(extra="forbid")
     default_graph: str | None = None
     toolkits: list[str | ToolkitRef] | None = Field(
         None, description="Global Toolkit class names attached to all graphs"

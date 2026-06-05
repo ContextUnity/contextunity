@@ -7,7 +7,7 @@ transparent anonymization layer for outbound LLM calls.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import final
 
 from contextunity.core import get_contextunit_logger
 
@@ -47,6 +47,7 @@ class AnonymizationResult:
         return self.entities_masked > 0
 
 
+@final
 class Anonymizer:
     """Privacy proxy that masks PII before LLM calls and restores it after.
 
@@ -115,8 +116,8 @@ class Anonymizer:
             import re
 
             token_pattern = re.compile(r"[A-Z]{2,5}_[0-9a-f]{4,}")
-            tokens_in_output = set(token_pattern.findall(masked_text))
-            tokens_in_input = set(token_pattern.findall(text))
+            tokens_in_output: set[str] = set(token_pattern.findall(masked_text))
+            tokens_in_input: set[str] = set(token_pattern.findall(text))
             new_tokens = tokens_in_output - tokens_in_input
             entities_masked = len(new_tokens)
 
@@ -161,7 +162,7 @@ class Anonymizer:
         logger.debug("Deanonymized: %d chars", len(restored))
         return restored
 
-    def anonymize_dict(self, data: dict[str, Any]) -> dict[str, Any]:
+    def anonymize_dict(self, data: dict[str, object]) -> dict[str, object]:
         """Mask PII in a dictionary (e.g. ContextUnit payload).
 
         Args:

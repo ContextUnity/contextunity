@@ -13,9 +13,11 @@ Usage:
 from __future__ import annotations
 
 import sys
+from typing import Annotated, TypedDict
 
 import typer
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import is_object_list
 
 logger = get_contextunit_logger(__name__)
 
@@ -68,18 +70,27 @@ def _get_shield_db():
     return ShieldDB(db_path, master_key=master_key)
 
 
+class _PolicyUpdateKwargs(TypedDict, total=False):
+    max_ttl_seconds: int
+    only_permissions: list[str]
+    add_allow: list[str]
+    remove_allow: list[str]
+
+
 @app.command("project-create")
 def project_create(
     project_id: str,
-    services: str = typer.Option(None, help="Comma-separated list of services (brain,router,worker,shield...)"),
-    hmac_secret: str = typer.Option(None, help="Exact HMAC secret to use"),
+    services: Annotated[
+        str | None, typer.Option(help="Comma-separated list of services (brain,router,worker,shield...)")
+    ] = None,
+    hmac_secret: Annotated[str | None, typer.Option(help="Exact HMAC secret to use")] = None,
 ):
     """Create project and generate PKI keys"""
     db = _get_shield_db()
 
     from contextunity.core.cli.mint import generate_hmac_secret
 
-    SERVICE_PERMISSIONS_MAP = {
+    SERVICE_PERMISSIONS_MAP: dict[str, list[str]] = {
         "brain": ["brain:read", "brain:write", "trace:read", "trace:write", "memory:read", "memory:write"],
         "router": ["router:execute", "tools:register", "privacy:*"],
         "worker": ["worker:execute", "worker:schedule"],
@@ -91,7 +102,7 @@ def project_create(
     else:
         hmac_secret = generate_hmac_secret(urlsafe=True)
 
-    permissions = set()
+    permissions: set[str] = set()
     if services:
         for s in services.split(","):
             if s.strip() in SERVICE_PERMISSIONS_MAP:
@@ -145,7 +156,7 @@ def project_rotate(project_id: str):
 @app.command("project-reset-hmac")
 def project_reset_hmac(
     project_id: str,
-    hmac_secret: str = typer.Option(None, help="Optional specific HMAC secret to set"),
+    hmac_secret: Annotated[str | None, typer.Option(help="Optional specific HMAC secret to set")] = None,
 ):
     """Reset (regenerate) the HMAC secret for a project"""
     db = _get_shield_db()
@@ -176,11 +187,13 @@ def project_delete(project_id: str):
 @app.command("project-policy")
 def project_policy(
     project_id: str,
-    ttl: int = typer.Option(None, help="Set max TTL in seconds"),
-    set_permissions: str = typer.Option(None, "--set", help="Comma-separated list of allowed permissions"),
-    allow: str = typer.Option(None, help="Permissions to add"),
-    deny: str = typer.Option(None, help="Permissions to remove"),
-    admin_token: str = typer.Option(None, help="Use remote RPC authenticated with admin token"),
+    ttl: Annotated[int | None, typer.Option(help="Set max TTL in seconds")] = None,
+    set_permissions: Annotated[
+        str | None, typer.Option("--set", help="Comma-separated list of allowed permissions")
+    ] = None,
+    allow: Annotated[str | None, typer.Option(help="Permissions to add")] = None,
+    deny: Annotated[str | None, typer.Option(help="Permissions to remove")] = None,
+    admin_token: Annotated[str | None, typer.Option(help="Use remote RPC authenticated with admin token")] = None,
 ):
     """Manage project's token policy.
 
@@ -188,8 +201,8 @@ def project_policy(
     Otherwise, runs directly against the local DB (auto-loads .env).
     """
 
-    kwargs = {}
-    if ttl:
+    kwargs: _PolicyUpdateKwargs = {}
+    if ttl is not None:
         kwargs["max_ttl_seconds"] = ttl
     if set_permissions is not None:
         kwargs["only_permissions"] = set_permissions.split(",") if set_permissions else []
@@ -220,9 +233,9 @@ def project_policy(
 
             print(f"   Max TTL:         {policy.get('max_ttl_seconds', 'unknown')} seconds")
             allowed_permissions = policy.get("allowed_permissions", [])
-            allowed_display = (
-                ", ".join(str(item) for item in allowed_permissions) if isinstance(allowed_permissions, list) else ""
-            )
+            allowed_display = ""
+            if is_object_list(allowed_permissions):
+                allowed_display = ", ".join(str(item) for item in allowed_permissions if isinstance(item, str))
             print(f"   Allowed:         {allowed_display or '(none)'}")
 
         except Exception as e:
@@ -281,7 +294,7 @@ def admin_delete(project_id: str):
 
 
 @app.command("create-view")
-def create_view(hmac_secret: str = typer.Option(None, help="Exact HMAC secret to use")):
+def create_view(hmac_secret: Annotated[str | None, typer.Option(help="Exact HMAC secret to use")] = None):
     """Create the 'contextview' project in Shield with predefined admin permissions"""
     db = _get_shield_db()
 
@@ -343,7 +356,11 @@ def rotate_master_key():
 
 
 @app.command("serve")
-def serve(port: int = typer.Option(None, help="Port to bind the gRPC service (default: from config or 50054)")):
+def serve(
+    port: Annotated[
+        int | None, typer.Option(help="Port to bind the gRPC service (default: from config or 50054)")
+    ] = None,
+):
     """Start the contextunity.shield gRPC service"""
     import asyncio
 

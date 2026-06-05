@@ -11,9 +11,9 @@ members = [
   # packages (foundational libraries)
   "packages/core",
   "packages/cli",
+  "types/django",
   # extensions (optional domain modules)
   "extensions/commerce",
-  "extensions/django-grid",
   "extensions/rag",
   "extensions/spatial",
   # services (autonomous processes)
@@ -26,7 +26,9 @@ members = [
 ]
 
 [tool.uv.sources]
+contextunity-cli = { workspace = true }
 contextunity-core = { workspace = true }
+contextunity-types-django = { workspace = true }
 contextunity-brain = { workspace = true }
 contextunity-router = { workspace = true }
 contextunity-worker = { workspace = true }
@@ -39,7 +41,9 @@ contextunity-spatial = { workspace = true }
 
 [dependency-groups]
 dev = [
+  "contextunity-cli",
   "contextunity-core",
+  "contextunity-types-django",
   "contextunity-brain",
   "contextunity-router",
   "contextunity-worker",
@@ -54,6 +58,9 @@ dev = [
   "pytest-gremlins>=1.8.0",
   "pytest-xdist>=3.8.0",
   "ruff>=0.8",
+  "sentry-sdk>=2.61.0",
+  "basedpyright>=1.39.6",
+  "django-stubs>=6.0.5",
 ]
 
 [tool.pytest.ini_options]
@@ -66,6 +73,10 @@ markers = [
   "inproc: strict in-process gRPC (real servicer + interceptor + SDK on localhost:0)",
   "integration: optional cross-process or legacy integration (prefer contract/inproc)",
   "integration_live: requires Postgres, Redis, or other real infra — not a default CI gate",
+  "unit: fast isolated unit tests (packages/core convention)",
+  "e2e: full user/system flow tests",
+  "slow: slow tests",
+  "flaky: unstable tests that need investigation",
 ]
 
 [tool.ruff]
@@ -77,3 +88,5 @@ exclude = ["*_pb2.py", "*_pb2_grpc.py", "*/migrations/*"]
 select = ["E", "F", "W", "I"]
 ignore = ["E501"]             # Line length enforced by formatter
 
+[tool.ruff.lint.per-file-ignores]
+"extensions/commerce/src/contextunity/commerce/catalogue/models.py" = ["E402"]

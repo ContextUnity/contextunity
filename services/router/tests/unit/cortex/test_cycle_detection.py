@@ -7,7 +7,7 @@ import pytest
 
 
 class TestCycleDetection:
-    """M3.9: Back-edges require config.max_retries to prevent infinite loops."""
+    """Back-edges require config.max_retries to prevent infinite loops."""
 
     def test_simple_cycle_without_max_retries_rejected(self):
         """A→B→A without max_retries must be rejected."""
@@ -105,6 +105,44 @@ class TestCycleDetection:
         # Should not raise
         _validate_manifest_security(nodes, edges, config)
 
+    def test_cycle_with_float_max_retries_accepted(self):
+        """Whole-number float max_retries from gRPC wire payloads is accepted."""
+        from contextunity.router.cortex.compiler.builder import (
+            _validate_manifest_security,
+        )
+
+        nodes = [
+            {"name": "node_a", "type": "llm", "config": {}},
+            {"name": "node_b", "type": "llm", "config": {}},
+        ]
+        edges = [
+            {"from_node": "__start__", "to_node": "node_a"},
+            {"from_node": "node_a", "to_node": "node_b"},
+            {"from_node": "node_b", "to_node": "node_a"},
+        ]
+        config = {"max_retries": 2.0, "services": {}}
+
+        _validate_manifest_security(nodes, edges, config)
+
+    def test_cycle_with_zero_max_retries_accepted(self):
+        """max_retries=0 is an explicit guard (no retries), not a missing value."""
+        from contextunity.router.cortex.compiler.builder import (
+            _validate_manifest_security,
+        )
+
+        nodes = [
+            {"name": "node_a", "type": "llm", "config": {}},
+            {"name": "node_b", "type": "llm", "config": {}},
+        ]
+        edges = [
+            {"from_node": "__start__", "to_node": "node_a"},
+            {"from_node": "node_a", "to_node": "node_b"},
+            {"from_node": "node_b", "to_node": "node_a"},
+        ]
+        config = {"max_retries": 0, "services": {}}
+
+        _validate_manifest_security(nodes, edges, config)
+
     def test_linear_graph_no_cycle(self):
         """Linear graph (no back-edges) should always pass."""
         from contextunity.router.cortex.compiler.builder import (
@@ -146,7 +184,7 @@ class TestCycleDetection:
 
 
 class TestProvenanceHMAC:
-    """M1.4: Provenance HMAC signing for compiled graphs."""
+    """Provenance HMAC signing for compiled graphs."""
 
     def test_compute_provenance_hmac(self):
         """HMAC computed from graph metadata."""

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
+from contextunity.core.types import is_object_dict
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 from contextunity.router.cortex.types import MessageDict
@@ -22,11 +23,12 @@ def get_last_human_text(messages: Sequence[BaseMessage] | None) -> str:
         return ""
     for msg in reversed(messages):
         if isinstance(msg, HumanMessage):
-            content = getattr(msg, "content", "")
-            return (content if isinstance(content, str) else str(content)).strip()
-        if isinstance(msg, dict) and msg.get("type") == "human":
-            content = msg.get("content")
-            return (content if isinstance(content, str) else str(content or "")).strip()
+            return msg.text.strip()
+        if is_object_dict(msg):
+            role = msg.get("role")
+            msg_type = msg.get("type")
+            if role == "user" or role == "human" or msg_type == "human":
+                return _stringify_content(msg.get("content")).strip()
     return ""
 
 
@@ -81,8 +83,11 @@ def _resolve_role(msg: BaseMessage | MessageDict) -> str:
         return "User"
     if isinstance(msg, AIMessage):
         return "Assistant"
-    if isinstance(msg, dict):
-        return "User" if msg.get("type") == "human" else "Assistant"
+    if is_object_dict(msg):
+        role = msg.get("role")
+        if role == "user" or role == "human" or msg.get("type") == "human":
+            return "User"
+        return "Assistant"
     msg_type = getattr(msg, "type", "")
     return "User" if msg_type == "human" else "Assistant"
 
@@ -96,8 +101,13 @@ def _resolve_content(msg: BaseMessage | MessageDict) -> str:
     Returns:
         The string content of the message.
     """
-    if isinstance(msg, dict):
+    if is_object_dict(msg):
         raw = msg.get("content", "")
     else:
         raw = getattr(msg, "content", str(msg))
+    return _stringify_content(raw)
+
+
+def _stringify_content(raw: object) -> str:
+    """Convert message content to display text."""
     return raw if isinstance(raw, str) else str(raw or "")

@@ -6,9 +6,10 @@ No LangChain tools, no gRPC — direct function calls.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import is_object_dict, is_object_list
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 logger = get_contextunit_logger(__name__)
@@ -16,10 +17,20 @@ logger = get_contextunit_logger(__name__)
 __all__ = ["PiiSession", "should_apply_prompt_pii"]
 
 if TYPE_CHECKING:
+    from contextunity.router.cortex.privacy.anonymizer import Anonymizer
     from contextunity.router.modules.models.types import ModelRequest
 
 _INFRA_KEYS: frozenset[str] = frozenset({"__token__", "metadata"})
-_JSON_SAFE = (str, int, float, bool, list, dict, type(None))
+_JSON_SCALAR_SAFE = (str, int, float, bool, type(None))
+
+
+@runtime_checkable
+class _KeyDestroyer(Protocol):
+    """Encryption backend surface that supports key destruction."""
+
+    def destroy_all_keys(self) -> None:
+        """Destroy all ephemeral keys."""
+        ...
 
 
 def _user_roles(role: str) -> bool:
@@ -65,10 +76,14 @@ class PiiSession:
     PII operations are captured by BrainAutoTracer via callbacks.
     """
 
+    session_id: str
+    _anonymizer: Anonymizer
+    _destroy_keys: _KeyDestroyer | None
+
     def __init__(self, session_id: str) -> None:
         """Store *session_id* and create an in-process ``Anonymizer`` with ephemeral AES-256 encryption."""
         self.session_id = session_id
-        self._anonymizer = self._create_anonymizer(session_id)
+        self._anonymizer, self._destroy_keys = self._create_anonymizer(session_id)
 
     @staticmethod
     def _pii_encryption_ttl_seconds() -> int:
@@ -85,7 +100,7 @@ class PiiSession:
             return 60
 
     @staticmethod
-    def _create_anonymizer(session_id: str):
+    def _create_anonymizer(session_id: str) -> tuple[Anonymizer, _KeyDestroyer | None]:
         """Create an in-process Anonymizer with ephemeral AES-256 encryption.
 
         Args:
@@ -107,8 +122,7 @@ class PiiSession:
             encryption = EphemeralAES256Backend(key_ttl_seconds=ttl)
         except ImportError:
             logger.warning(
-                "cryptography not installed — PII values stored without encryption. "
-                "Install `cryptography` for AES-256-GCM protection."
+                "cryptography not installed; PII values stored without encryption. Install `cryptography` for AES-256-GCM protection."
             )
             encryption = PlaintextBackend()
 
@@ -117,9 +131,10 @@ class PiiSession:
             db_path=":memory:",
             encryption=encryption,
         )
-        return Anonymizer(store=store, config=DEFAULT_MASKING_CONFIG)
+        destroy_keys = encryption if isinstance(encryption, _KeyDestroyer) else None
+        return Anonymizer(store=store, config=DEFAULT_MASKING_CONFIG), destroy_keys
 
-    def hide_messages(self, messages: list[Any]) -> list[Any]:
+    def hide_messages(self, messages: list[object]) -> list[object]:
         """Anonymize a list of conversation messages by masking user string content.
 
         Args:
@@ -128,17 +143,18 @@ class PiiSession:
         Returns:
             A new list containing anonymized messages with PII values masked.
         """
-        res: list[Any] = []
+        res: list[object] = []
         for item in messages:
-            if isinstance(item, HumanMessage) and isinstance(item.content, str):
-                text = self._anonymizer.anonymize(item.content).text
+            if isinstance(item, HumanMessage):
+                text = self._anonymizer.anonymize(item.text).text
                 res.append(HumanMessage(content=text))
-            elif isinstance(item, dict):
-                role = str(item.get("role", "user"))
+            elif is_object_dict(item):
+                role_value = item.get("role", "user")
+                role = role_value if isinstance(role_value, str) else "user"
                 content = item.get("content")
                 if _user_roles(role) and isinstance(content, str):
                     masked = self._anonymizer.anonymize(content).text
-                    new_item = dict(item)
+                    new_item: dict[str, object] = dict(item)
                     new_item["content"] = masked
                     res.append(new_item)
                 else:
@@ -157,7 +173,10 @@ class PiiSession:
             A new dictionary with PII values replaced by surrogate tokens, excluding
             metadata and authorization keys.
         """
-        return {k: v if k in _INFRA_KEYS else self.hide_value(v) for k, v in data.items()}
+        hidden: dict[str, object] = {}
+        for key, value in data.items():
+            hidden[key] = value if key in _INFRA_KEYS else self.hide_value(value)
+        return hidden
 
     def hide_value(self, value: object) -> object:
         """Anonymize PII inside arbitrary JSON-like values (scalars, lists, dicts).
@@ -170,13 +189,17 @@ class PiiSession:
         """
         if isinstance(value, str):
             return self.hide_text(value)
-        if isinstance(value, dict):
-            return {
-                str(k): v if str(k) in _INFRA_KEYS else self.hide_value(v) for k, v in value.items()
-            }
-        if isinstance(value, list):
-            return [self.hide_value(v) for v in value]
-        if isinstance(value, _JSON_SAFE):
+        if is_object_dict(value):
+            hidden: dict[str, object] = {}
+            for key, item in value.items():
+                hidden[key] = item if key in _INFRA_KEYS else self.hide_value(item)
+            return hidden
+        if is_object_list(value):
+            hidden_items: list[object] = []
+            for item in value:
+                hidden_items.append(self.hide_value(item))
+            return hidden_items
+        if isinstance(value, _JSON_SCALAR_SAFE):
             return value
         return value
 
@@ -206,7 +229,7 @@ class PiiSession:
         if request.system:
             update["system"] = self.hide_text(request.system)
 
-        parts = []
+        parts: list[object] = []
         for part in request.parts:
             if isinstance(part, TextPart):
                 parts.append(part.model_copy(update={"text": self.hide_text(part.text)}))
@@ -306,10 +329,16 @@ class PiiSession:
             return self._anonymizer.deanonymize(value)
         if isinstance(value, BaseMessage):
             return self._reveal_message(value)
-        if isinstance(value, dict):
-            return {ik: self._reveal_value(iv) for ik, iv in value.items()}
-        if isinstance(value, list):
-            return [self._reveal_value(iv) for iv in value]
+        if is_object_dict(value):
+            revealed: dict[str, object] = {}
+            for key, item in value.items():
+                revealed[key] = self._reveal_value(item)
+            return revealed
+        if is_object_list(value):
+            revealed_items: list[object] = []
+            for item in value:
+                revealed_items.append(self._reveal_value(item))
+            return revealed_items
         return value
 
     def _reveal_message(self, msg: BaseMessage) -> BaseMessage:
@@ -378,8 +407,5 @@ class PiiSession:
         After this call, no PII values from this session can be recovered.
         """
         self._anonymizer.reset()
-        # Wipe ephemeral AES-256 keys if the backend supports it
-        store = self._anonymizer._store
-        destroy_fn = getattr(store._enc, "destroy_all_keys", None)
-        if callable(destroy_fn):
-            destroy_fn()
+        if self._destroy_keys is not None:
+            self._destroy_keys.destroy_all_keys()

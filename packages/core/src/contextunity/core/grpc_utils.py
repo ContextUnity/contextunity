@@ -12,12 +12,14 @@ Environment variables (read only when ``GRPC_TLS_ENABLED=true``):
 
 from __future__ import annotations
 
-import json
+import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import grpc
 import grpc.aio
+from contextunity.core.parsing import json_dumps
+from contextunity.core.types import AsyncShutdownHook, JsonDict
 
 from .logging import get_contextunit_logger
 
@@ -40,7 +42,7 @@ logger = get_contextunit_logger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def _effective_config(config: "SharedConfig | None" = None) -> "SharedConfig":
+def _effective_config(config: SharedConfig | None = None) -> SharedConfig:
     """Return explicit config or fall back to the process-wide core config."""
     if config is not None:
         return config
@@ -50,7 +52,7 @@ def _effective_config(config: "SharedConfig | None" = None) -> "SharedConfig":
     return get_core_config()
 
 
-def tls_enabled(config: "SharedConfig | None" = None) -> bool:
+def tls_enabled(config: SharedConfig | None = None) -> bool:
     """Check if TLS transport is enabled in the provided/effective configuration.
 
     Args:
@@ -81,7 +83,7 @@ def _read_file(path: str) -> bytes:
     return p.read_bytes()
 
 
-def _require_tls_path(field: str, env_name: str, config: "SharedConfig | None" = None) -> str:
+def _require_tls_path(field: str, env_name: str, config: SharedConfig | None = None) -> str:
     """Retrieve a configured TLS file path, raising an error if it is not set.
 
     Args:
@@ -95,9 +97,10 @@ def _require_tls_path(field: str, env_name: str, config: "SharedConfig | None" =
     Raises:
         EnvironmentError: If the path is not configured.
     """
-    value = getattr(_effective_config(config), field)
-    if not value:
-        raise EnvironmentError(f"TLS is enabled but {env_name} is not set")
+    config_obj: object = _effective_config(config)
+    value: object = getattr(config_obj, field, None)
+    if not value or not isinstance(value, str):
+        raise OSError(f"TLS is enabled but {env_name} is not set")
     return value
 
 
@@ -105,22 +108,22 @@ def _require_tls_path(field: str, env_name: str, config: "SharedConfig | None" =
 # Client-side: channel creation
 # ---------------------------------------------------------------------------
 
-_SERVICE_CONFIG = json.dumps(
-    {
-        "methodConfig": [
-            {
-                "name": [{}],
-                "retryPolicy": {
-                    "maxAttempts": 4,
-                    "initialBackoff": "0.1s",
-                    "maxBackoff": "1s",
-                    "backoffMultiplier": 2,
-                    "retryableStatusCodes": ["UNAVAILABLE", "INTERNAL"],
-                },
-            }
-        ]
-    }
-)
+_grpc_service_config: JsonDict = {
+    "methodConfig": [
+        {
+            "name": [{}],
+            "retryPolicy": {
+                "maxAttempts": 4,
+                "initialBackoff": "0.1s",
+                "maxBackoff": "1s",
+                "backoffMultiplier": 2,
+                "retryableStatusCodes": ["UNAVAILABLE", "INTERNAL"],
+            },
+        }
+    ]
+}
+
+_SERVICE_CONFIG = json_dumps(_grpc_service_config)
 
 _GRPC_OPTIONS = [
     ("grpc.max_send_message_length", 50 * 1024 * 1024),
@@ -136,7 +139,7 @@ _GRPC_OPTIONS = [
 ]
 
 
-def create_channel(target: str, config: "SharedConfig | None" = None) -> grpc.aio.Channel:
+def create_channel(target: str, config: SharedConfig | None = None) -> grpc.aio.Channel:
     """Create an async gRPC channel — TLS if configured, insecure otherwise.
 
     For mTLS, reads the effective config's CA certificate path, and optionally
@@ -181,7 +184,7 @@ def create_channel(target: str, config: "SharedConfig | None" = None) -> grpc.ai
     return grpc.aio.secure_channel(target, credentials, options=_GRPC_OPTIONS)
 
 
-def create_channel_sync(target: str, config: "SharedConfig | None" = None) -> grpc.Channel:
+def create_channel_sync(target: str, config: SharedConfig | None = None) -> grpc.Channel:
     """Create a synchronous gRPC channel, applying TLS credentials if configured.
 
     Handles root CA certificates and client cert/key for mutual TLS (mTLS)
@@ -229,7 +232,7 @@ def create_channel_sync(target: str, config: "SharedConfig | None" = None) -> gr
 # ---------------------------------------------------------------------------
 
 
-def create_server_credentials(config: "SharedConfig | None" = None) -> grpc.ServerCredentials | None:
+def create_server_credentials(config: SharedConfig | None = None) -> grpc.ServerCredentials | None:
     """Create gRPC server TLS credentials based on current configuration.
 
     Reads root CA certificate, server certificate, and private key files.
@@ -275,7 +278,7 @@ def bind_server_port(
     *,
     host: str = "0.0.0.0",
     instance_name: str = "",
-    config: "SharedConfig | None" = None,
+    config: SharedConfig | None = None,
 ) -> None:
     """Bind gRPC server to port with TLS if configured, log security status.
 
@@ -305,10 +308,10 @@ def bind_server_port(
     instance_suffix = f" (instance={instance_name})" if instance_name else ""
     try:
         if tls_creds:
-            server.add_secure_port(f"{host}:{port}", tls_creds)
+            _ = server.add_secure_port(f"{host}:{port}", tls_creds)
             logger.info("%s starting on %s:%s with TLS%s", service_name, host, port, instance_suffix)
         else:
-            server.add_insecure_port(f"{host}:{port}")
+            _ = server.add_insecure_port(f"{host}:{port}")
             logger.info("%s starting on %s:%s%s", service_name, host, port, instance_suffix)
     except RuntimeError as exc:
         raise ServiceStartupError(
@@ -333,7 +336,7 @@ async def start_grpc_server(
     instance_name: str = "",
     tenants: list[str] | None = None,
     redis_url: str | None = None,
-    config: "SharedConfig | None" = None,
+    config: SharedConfig | None = None,
 ):
     """Bind port, start server, register in Redis for discovery.
 
@@ -428,7 +431,7 @@ async def start_grpc_server(
 # Server lifecycle: graceful shutdown
 # ---------------------------------------------------------------------------
 
-_shutdown_events = []
+_shutdown_events: list[asyncio.Event] = []
 
 
 def _global_signal_handler() -> None:
@@ -441,8 +444,8 @@ async def graceful_shutdown(
     server: grpc.aio.Server,
     service_name: str = "service",
     *,
-    heartbeat_task=None,
-    before_stop=None,
+    heartbeat_task: asyncio.Task[None] | None = None,
+    before_stop: AsyncShutdownHook | None = None,
     grace: float = 2,
 ) -> None:
     """Wait for SIGINT/SIGTERM, then gracefully stop the gRPC server.
@@ -457,7 +460,6 @@ async def graceful_shutdown(
         before_stop: Optional asynchronous callback to run before server teardown.
         grace: Grace period in seconds allowing in-flight requests to complete.
     """
-    import asyncio
     import signal
 
     loop = asyncio.get_running_loop()
@@ -466,11 +468,11 @@ async def graceful_shutdown(
 
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
-            loop.add_signal_handler(sig, _global_signal_handler)
+            _ = loop.add_signal_handler(sig, _global_signal_handler)
         except NotImplementedError:
             pass  # Windows
 
-    await stop_event.wait()
+    _ = await stop_event.wait()
     logger.info("Shutdown signal received, stopping %s...", service_name)
 
     # Pre-shutdown hook (e.g. drain bidi streams)
@@ -484,6 +486,6 @@ async def graceful_shutdown(
     await server.stop(grace=grace)
 
     if heartbeat_task:
-        heartbeat_task.cancel()
+        _ = heartbeat_task.cancel()
 
     logger.info("%s server stopped.", service_name)

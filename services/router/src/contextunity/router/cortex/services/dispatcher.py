@@ -2,25 +2,31 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 from collections.abc import AsyncIterator, Sequence
+from typing import Protocol, runtime_checkable
 
 from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, RedisNotAvailable
+from contextunity.core.parsing import json_dumps
+from contextunity.core.types import is_object_list
 from langchain_core.messages import BaseMessage
 from langchain_core.runnables.config import RunnableConfig
-from langgraph.graph.state import CompiledStateGraph
 
 from contextunity.router.core import get_core_config
-from contextunity.router.cortex.dispatcher_agent import compile_dispatcher_graph
+from contextunity.router.cortex.dispatcher_agent.types import (
+    DispatcherState,
+    is_dispatcher_state,
+    make_dispatcher_state,
+    validated_dispatcher_stream_event,
+)
+from contextunity.router.cortex.types import ExecutionMetadata, StateUpdate, extract_message_content
 from contextunity.router.modules.observability import (
     LangfuseRequestCtx,
     get_langfuse_callbacks,
     trace_context,
 )
-
-from ..dispatcher_agent.types import DispatcherState, make_dispatcher_state
-from ..types import ExecutionMetadata, StateUpdate
 
 logger = get_contextunit_logger(__name__)
 
@@ -28,6 +34,76 @@ logger = get_contextunit_logger(__name__)
 # Global dispatcher instance
 _dispatcher_instance: "DispatcherService | None" = None
 _dispatcher_lock = threading.Lock()
+
+
+class _DispatcherStateSnapshot(Protocol):
+    """Typed subset of LangGraph state snapshots used by the dispatcher service."""
+
+    values: dict[str, object]
+
+
+@runtime_checkable
+class _AGetStateMethod(Protocol):
+    async def __call__(self, config: RunnableConfig, /) -> _DispatcherStateSnapshot: ...
+
+
+@runtime_checkable
+class _AInvokeMethod(Protocol):
+    async def __call__(
+        self, input: DispatcherState, /, *, config: RunnableConfig | None = None
+    ) -> object: ...
+
+
+@runtime_checkable
+class _AStreamMethod(Protocol):
+    def __call__(
+        self,
+        input: DispatcherState,
+        /,
+        *,
+        config: RunnableConfig | None = None,
+    ) -> AsyncIterator[StateUpdate]: ...
+
+
+class _DispatcherGraphAdapter:
+    """Narrow adapter over the compiled LangGraph surface used here."""
+
+    _graph_obj: object
+    checkpointer: object | None
+
+    def __init__(self, graph_obj: object) -> None:
+        self._graph_obj = graph_obj
+        self.checkpointer = getattr(graph_obj, "checkpointer", None)
+
+    async def aget_state(self, config: RunnableConfig, /) -> _DispatcherStateSnapshot:
+        method = getattr(self._graph_obj, "aget_state", None)
+        if not isinstance(method, _AGetStateMethod):
+            raise TypeError("Dispatcher graph missing aget_state")
+        return await method(config)
+
+    async def ainvoke(
+        self,
+        input: DispatcherState,
+        /,
+        *,
+        config: RunnableConfig | None = None,
+    ) -> object:
+        method = getattr(self._graph_obj, "ainvoke", None)
+        if not isinstance(method, _AInvokeMethod):
+            raise TypeError("Dispatcher graph missing ainvoke")
+        return await method(input, config=config)
+
+    def astream(
+        self,
+        input: DispatcherState,
+        /,
+        *,
+        config: RunnableConfig | None = None,
+    ) -> AsyncIterator[StateUpdate]:
+        method = getattr(self._graph_obj, "astream", None)
+        if not isinstance(method, _AStreamMethod):
+            raise TypeError("Dispatcher graph missing astream")
+        return method(input, config=config)
 
 
 class DispatcherService:
@@ -42,11 +118,9 @@ class DispatcherService:
 
         The underlying LangGraph graph is compiled lazily on first use.
         """
-        self._graph: (
-            CompiledStateGraph[DispatcherState, None, DispatcherState, DispatcherState] | None
-        ) = None
-        self._initialized = False
-        self._lock = threading.Lock()
+        self._graph: _DispatcherGraphAdapter | None = None
+        self._initialized: bool = False
+        self._lock: threading.Lock = threading.Lock()
 
     def _ensure_initialized(self) -> None:
         """Lazily compile the dispatcher graph with an appropriate checkpointer.
@@ -62,6 +136,8 @@ class DispatcherService:
                 return
 
             logger.info("Initializing dispatcher agent graph...")
+
+            from contextunity.router.cortex.dispatcher_agent import compile_dispatcher_graph
 
             # Enable checkpointing for session persistence
             checkpointer = None
@@ -83,13 +159,16 @@ class DispatcherService:
                         "%s: falling back to in-memory checkpointing",
                         RedisNotAvailable("redis_saver dependency is not installed"),
                     )
-                except Exception:
+                except Exception as e:  # graceful-degrade: Redis checkpointer → MemorySaver
                     from langgraph.checkpoint.memory import MemorySaver
 
                     checkpointer = MemorySaver()
                     logger.warning(
-                        "%s: falling back to in-memory checkpointing",
-                        ConfigurationError("failed to initialize Redis checkpointer"),
+                        (
+                            "DispatcherService: failed to init Redis checkpointer: %s. "
+                            "Falling back to in-memory checkpointing."
+                        ),
+                        e,
                         exc_info=True,
                     )
             else:
@@ -97,12 +176,13 @@ class DispatcherService:
 
                 checkpointer = MemorySaver()
 
-            self._graph = compile_dispatcher_graph(checkpointer=checkpointer)
+            compiled_graph_obj: object = compile_dispatcher_graph(checkpointer=checkpointer)
+            self._graph = _DispatcherGraphAdapter(compiled_graph_obj)
             self._initialized = True
             logger.info("Dispatcher agent graph initialized")
 
     @property
-    def graph(self) -> CompiledStateGraph[DispatcherState, None, DispatcherState, DispatcherState]:
+    def graph(self) -> _DispatcherGraphAdapter:
         """Access the compiled LangGraph state graph, initializing if needed.
 
         Raises:
@@ -130,31 +210,21 @@ class DispatcherService:
 
         If no checkpointer or no overlap → return original messages unchanged.
         """
-        if self._graph is None or not self._graph.checkpointer or not messages:
+        if self._graph is None or self._graph.checkpointer is None or not messages:
             return messages
 
         try:
             state_now = await self._graph.aget_state(config)
-            existing_msgs = state_now.values.get("messages", [])
-            if not existing_msgs:
+            existing_raw = state_now.values.get("messages", [])
+            if not is_object_list(existing_raw) or not existing_raw:
                 return messages
-        except Exception as e:
+            existing_msgs = existing_raw
+        except Exception as e:  # graceful-degrade: dedup falls back to full message list
             logger.warning("Dedup: failed to read state: %s", e)
             return messages
 
-        def _content(m: object) -> str:
-            """Extract comparable content string from any message format."""
-            if isinstance(m, BaseMessage):
-                c = m.content
-                if isinstance(c, str):
-                    return c
-                return str(c)
-            if isinstance(m, dict):
-                return m.get("content", "")
-            return str(m)
-
-        existing_contents = [_content(m) for m in existing_msgs]
-        incoming_contents = [_content(m) for m in messages]
+        existing_contents = [extract_message_content(message) for message in existing_msgs]
+        incoming_contents = [extract_message_content(message) for message in messages]
 
         # Find the longest overlap: the tail of existing that matches a
         # prefix of incoming.  We want the earliest point in incoming
@@ -175,6 +245,8 @@ class DispatcherService:
 
         if cut_point >= 0:
             new_msgs = messages[cut_point + 1 :]
+            if not new_msgs:
+                return messages
             if len(new_msgs) < len(messages):
                 logger.debug(
                     "Dedup: stripped %d existing msgs, keeping %d new",
@@ -226,23 +298,45 @@ class DispatcherService:
         metadata: ExecutionMetadata | None,
         access_token: ContextToken,
     ) -> RunnableConfig:
-        """Build a LangGraph RunnableConfig with Langfuse observability callbacks.
+        """Build RunnableConfig with Langfuse + BrainAutoTracer callbacks.
 
-        The config's thread_id is ``{tenant_id}:{session_id}`` so that the
-        checkpointer can persist per-conversation state.
+        The checkpointer thread is isolated by tenant, trusted project,
+        authenticated principal, and client session.
         """
         effective_user_id: str | None = getattr(access_token, "user_id", None)
         meta = metadata or ExecutionMetadata()
+        project_id = meta.get("project_id", "")
+        principal = (
+            effective_user_id
+            or getattr(access_token, "agent_id", None)
+            or getattr(access_token, "token_id", None)
+            or ""
+        )
+        checkpoint_scope = json_dumps(
+            {
+                "tenant_id": tenant_id,
+                "project_id": project_id,
+                "principal": principal,
+                "session_id": session_id,
+            },
+            sort_keys=True,
+        )
+        thread_id = "dispatcher:" + hashlib.sha256(checkpoint_scope.encode()).hexdigest()
 
         langfuse_ctx = LangfuseRequestCtx.from_metadata(dict(meta))
-        callbacks = get_langfuse_callbacks(
-            session_id=session_id,
-            user_id=effective_user_id,
-            platform=platform,
-            langfuse_ctx=langfuse_ctx,
+        callbacks = list(
+            get_langfuse_callbacks(
+                session_id=session_id,
+                user_id=effective_user_id,
+                platform=platform,
+                langfuse_ctx=langfuse_ctx,
+            )
         )
+        from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
+
+        callbacks.append(BrainAutoTracer())
         return RunnableConfig(
-            configurable={"thread_id": f"{tenant_id}:{session_id}"},
+            configurable={"thread_id": thread_id},
             callbacks=callbacks,
         )
 
@@ -270,7 +364,7 @@ class DispatcherService:
             platform: Platform identifier (api, web, telegram, etc.)
             metadata: Additional metadata
             max_iterations: Maximum number of agent iterations
-            allowed_tools: List of allowed tool names (empty = all allowed)
+            allowed_tools: Explicit tool allowlist. ``None`` derives from token; empty denies all.
             denied_tools: List of denied tool names (blacklist)
             trace_id: Distributed trace ID (auto-generated if not provided)
 
@@ -280,6 +374,12 @@ class DispatcherService:
         import uuid
 
         self._ensure_initialized()
+
+        from contextunity.router.service.mixins.execution.helpers import (
+            resolve_dispatcher_tenant_id,
+        )
+
+        tenant_id = resolve_dispatcher_tenant_id(tenant_id, access_token)
 
         if trace_id is None:
             trace_id = uuid.uuid4().hex
@@ -319,11 +419,16 @@ class DispatcherService:
             graph_name=meta.get("graph_name"),
             langfuse_ctx=langfuse_ctx,
         ):
-            result_dict = await self.graph.ainvoke(state, config=config)
+            result_raw = await self.graph.ainvoke(state, config=config)
 
-        if isinstance(result_dict, dict):
-            return DispatcherState(**result_dict)
-        return result_dict
+        if is_dispatcher_state(result_raw):
+            return result_raw
+        raise ConfigurationError(
+            message=(
+                "Dispatcher graph returned invalid state "
+                f"({type(result_raw).__name__}); refusing to discard graph output."
+            )
+        )
 
     async def stream(
         self,
@@ -349,7 +454,7 @@ class DispatcherService:
             platform: Platform identifier
             metadata: Additional metadata
             max_iterations: Maximum number of agent iterations
-            allowed_tools: List of allowed tool names (empty = all allowed)
+            allowed_tools: Explicit tool allowlist. ``None`` derives from token; empty denies all.
             denied_tools: List of denied tool names (blacklist)
 
         Yields:
@@ -358,6 +463,12 @@ class DispatcherService:
         self._ensure_initialized()
 
         import uuid
+
+        from contextunity.router.service.mixins.execution.helpers import (
+            resolve_dispatcher_tenant_id,
+        )
+
+        tenant_id = resolve_dispatcher_tenant_id(tenant_id, access_token)
 
         if trace_id is None:
             trace_id = uuid.uuid4().hex
@@ -398,24 +509,24 @@ class DispatcherService:
             langfuse_ctx=langfuse_ctx,
         ):
             async for event in self.graph.astream(state, config=config):
-                yield event
+                yield validated_dispatcher_stream_event(event)
 
     @staticmethod
     def _resolve_allowed_tools(
         explicit: list[str] | None,
         token: ContextToken,
     ) -> list[str]:
-        """Merge explicit allowed_tools with token permissions.
+        """Resolve explicit allowlist and token-derived tool permissions.
 
-        Priority: explicit list > token permissions > empty (all allowed).
+        Priority: explicit list > token tool permissions > empty (no tools allowed).
         """
-        if explicit:
+        if explicit is not None:
             return explicit
         if hasattr(token, "permissions") and token.permissions:
             from contextunity.core.permissions import extract_tool_names
 
             names = extract_tool_names(token.permissions)
-            return sorted(names)  # deterministic ordering
+            return sorted(names)
         return []
 
     def reset(self) -> None:
@@ -441,13 +552,10 @@ def get_dispatcher_service() -> DispatcherService:
         return _dispatcher_instance
 
     with _dispatcher_lock:
-        if _dispatcher_instance is not None:
-            return _dispatcher_instance
-
-        _dispatcher_instance = DispatcherService()
-        logger.info("Dispatcher service singleton created")
-
-    return _dispatcher_instance
+        if _dispatcher_instance is None:
+            _dispatcher_instance = DispatcherService()
+            logger.info("Dispatcher service singleton created")
+        return _dispatcher_instance
 
 
 def reset_dispatcher_service() -> None:

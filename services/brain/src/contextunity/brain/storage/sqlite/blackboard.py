@@ -8,13 +8,15 @@ Contract-compatible with ``postgres/store/blackboard.py``:
 
 from __future__ import annotations
 
+import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_str
+from contextunity.core.types import JsonDict, is_json_dict
 
-from .codecs import json_dumps, json_loads
+from .codecs import json_dumps, json_loads, sqlite_cell
 from .connection import SqliteConnectionMixin
 
 logger = get_contextunit_logger(__name__)
@@ -28,11 +30,11 @@ class BlackboardMixin(SqliteConnectionMixin):
         *,
         tenant_id: str,
         scope_path: str,
-        content: dict[str, Any],
-        metadata: dict[str, Any] | None = None,
+        content: JsonDict,
+        metadata: JsonDict | None = None,
         ttl_seconds: int | None = None,
         created_by: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> JsonDict:
         """Write a blackboard record, return its UUID."""
         record_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
@@ -42,7 +44,7 @@ class BlackboardMixin(SqliteConnectionMixin):
             ttl_until = (now + timedelta(seconds=ttl_seconds)).isoformat()
 
         with self._get_connection() as db:
-            db.execute(
+            _ = db.execute(
                 """
                 INSERT INTO blackboard_records
                     (id, tenant_id, scope_path, content, metadata,
@@ -81,7 +83,7 @@ class BlackboardMixin(SqliteConnectionMixin):
         *,
         ids: list[str],
         tenant_id: str,
-    ) -> list[dict[str, Any]]:
+    ) -> list[JsonDict]:
         """Read blackboard records by UUIDs, excluding expired TTL."""
         if not ids:
             return []
@@ -101,20 +103,25 @@ class BlackboardMixin(SqliteConnectionMixin):
                 """,
                 (*ids, tenant_id, now),
             )
-            rows = cursor.fetchall()
+            rows: list[sqlite3.Row] = list(cursor.fetchall())
 
-        records = []
+        records: list[JsonDict] = []
         for row in rows:
-            records.append(
-                {
-                    "id": row["id"],
-                    "content": json_loads(row["content"]),
-                    "metadata": json_loads(row["metadata"]),
-                    "scope_path": row["scope_path"],
-                    "created_at": row["created_at"],
-                    "created_by": row["created_by"],
-                }
-            )
+            content_cell = sqlite_cell(row, "content")
+            meta_cell = sqlite_cell(row, "metadata")
+            content_raw = json_loads(content_cell if isinstance(content_cell, str) else None)
+            meta_raw = json_loads(meta_cell if isinstance(meta_cell, str) else None)
+            created_by_cell = sqlite_cell(row, "created_by")
+            created_by: str | None = created_by_cell if isinstance(created_by_cell, str) else None
+            record: JsonDict = {
+                "id": as_str(sqlite_cell(row, "id")),
+                "content": content_raw if is_json_dict(content_raw) else {},
+                "metadata": meta_raw if is_json_dict(meta_raw) else {},
+                "scope_path": as_str(sqlite_cell(row, "scope_path")),
+                "created_at": as_str(sqlite_cell(row, "created_at")),
+                "created_by": created_by,
+            }
+            records.append(record)
 
         logger.debug(
             "Blackboard read: requested=%d found=%d tenant=%s",

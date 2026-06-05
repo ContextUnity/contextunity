@@ -14,7 +14,7 @@ from __future__ import annotations
 import os
 import time
 import warnings
-from typing import Protocol
+from typing import ClassVar, Protocol, final
 
 from contextunity.core import get_contextunit_logger
 
@@ -88,6 +88,7 @@ class _AESGCMSeal(Protocol):
         ...
 
 
+@final
 class EphemeralAES256Backend:
     """AES-256-GCM encryption with ephemeral keys stored ONLY in RAM.
 
@@ -105,8 +106,8 @@ class EphemeralAES256Backend:
     """
 
     # Wire format: key_id (4 bytes) + nonce (12 bytes) + ciphertext + tag (16 bytes)
-    _KEY_ID_LEN = 4
-    _NONCE_LEN = 12
+    _KEY_ID_LEN: ClassVar[int] = 4
+    _NONCE_LEN: ClassVar[int] = 12
 
     def __init__(self, key_ttl_seconds: int = 3600) -> None:
         """Create a new ephemeral AES-256-GCM backend.
@@ -123,7 +124,9 @@ class EphemeralAES256Backend:
             ImportError: If the ``cryptography`` package is not installed.
         """
         try:
-            from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: F401
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+            _ = AESGCM
         except ImportError as e:
             raise ImportError(
                 "EphemeralAES256Backend requires `cryptography`. Install via: pip install cryptography"
@@ -210,7 +213,7 @@ class EphemeralAES256Backend:
         if entry is None:
             raise RouterPIIError(
                 "Unknown key_id — the ephemeral key has been rotated out. "
-                "This happens when encrypted data is older than 3x key_ttl."
+                + "This happens when encrypted data is older than 3x key_ttl."
             )
         aesgcm = entry[0]
         return aesgcm.decrypt(nonce, ct, None).decode("utf-8")
@@ -231,6 +234,7 @@ class EphemeralAES256Backend:
         return len(self._keys)
 
 
+@final
 class FernetBackend:
     """Production encryption using cryptography.fernet.
 
@@ -275,6 +279,7 @@ class FernetBackend:
         return self._fernet.decrypt(ciphertext).decode("utf-8")
 
 
+@final
 class PlaintextBackend:
     """Development/testing only — NO real encryption.
 

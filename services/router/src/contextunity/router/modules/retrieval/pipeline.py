@@ -7,9 +7,9 @@ Specialized pipelines (e.g. RAG) should compose this and add their own steps.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 from contextunity.core import ContextUnit
+from contextunity.core.types import JsonDict
 
 from contextunity.router.core.types import QueryLike
 
@@ -28,14 +28,14 @@ class BaseRetrievalPipeline:
 
     def __init__(self, *, orchestrator: RetrievalOrchestrator | None = None) -> None:
         """Accept or create the default ``RetrievalOrchestrator``."""
-        self._orch = orchestrator or RetrievalOrchestrator()
+        self._orch: RetrievalOrchestrator = orchestrator or RetrievalOrchestrator()
 
     async def execute(
         self,
         query: QueryLike,
         *,
         limit: int = 5,
-        filters: dict[str, Any] | None = None,
+        filters: JsonDict | None = None,
         providers: list[str] | None = None,
     ) -> PipelineResult:
         """Execute the operation task."""

@@ -2,111 +2,103 @@
 
 import argparse
 import sys
-from typing import Mapping, TypedDict, cast
+from collections.abc import Mapping
 
 from contextunity.core.logging import get_contextunit_logger
 from contextunity.core.manifest import ArtifactGenerator, ContextUnityProject
-from contextunity.core.sdk.bootstrap.manifest import _load_manifest
+from contextunity.core.sdk.bootstrap.manifest import load_manifest
 from contextunity.core.sdk.config import ProjectBootstrapConfig
+from contextunity.core.types import JsonDict, is_json_dict, is_object_list
 
 logger = get_contextunit_logger(__name__)
 
 
-class _ServiceSettings(TypedDict, total=False):
-    """Represent and manage Service Settings logic within the system."""
-
-    enabled: bool
+def _json_dict(value: object) -> JsonDict | None:
+    return value if is_json_dict(value) else None
 
 
-class _ToolItem(TypedDict, total=False):
-    """Represent and manage Tool Item logic within the system."""
-
-    name: str
-    tools: list["_ToolItem"]
+def _service_enabled(services: JsonDict, service: str) -> bool:
+    service_cfg = _json_dict(services.get(service))
+    return service_cfg is not None and service_cfg.get("enabled") is True
 
 
-class _GraphNode(TypedDict, total=False):
-    """Represent and manage Graph Node logic within the system."""
-
-    type: str
-    tool_binding: str | list[str]
-
-
-class _GraphSettings(TypedDict, total=False):
-    """Represent and manage Graph Settings logic within the system."""
-
-    template: str
-    nodes: list[_GraphNode]
-
-
-class _RouterSettings(TypedDict, total=False):
-    """Represent and manage Router Settings logic within the system."""
-
-    graph: _GraphSettings
-    tools: list[_ToolItem]
-
-
-class _ManifestDict(TypedDict, total=False):
-    """Represent and manage Manifest Dict logic within the system."""
-
-    services: dict[str, _ServiceSettings]
-    router: _RouterSettings
+def _tool_name_from_binding(tool_binding: object) -> str | None:
+    if isinstance(tool_binding, str):
+        return tool_binding.split(":")[0] if ":" in tool_binding else tool_binding
+    if is_object_list(tool_binding):
+        for item in tool_binding:
+            if isinstance(item, str):
+                return item.split(":")[0] if ":" in item else item
+    return None
 
 
 def _derive_permissions(manifest_dict: Mapping[str, object]) -> list[str]:
-    """Derive Shield permissions from manifest dict. Returns sorted list.
+    """Derive Shield permissions from manifest dict. Returns sorted list."""
+    if not is_json_dict(manifest_dict):
+        return []
 
-    Args:
-        manifest_dict (Mapping[str, object]): The manifest dict parameter.
-
-    Returns:
-        list[str]: A list of list[str].
-    """
-    manifest = cast(_ManifestDict, cast(object, manifest_dict))
-
-    SERVICE_PERMISSIONS_MAP = {
+    service_permissions_map = {
         "brain": ["brain:read", "brain:write", "trace:read", "trace:write", "memory:read", "memory:write"],
         "router": ["router:execute", "tools:register", "privacy:*"],
         "worker": ["worker:execute", "worker:schedule"],
         "shield": ["shield:secrets:read", "shield:secrets:write"],
     }
 
-    permissions = set()
-    services_dict = manifest.get("services", {})
+    permissions: set[str] = set()
+    services = _json_dict(manifest_dict.get("services")) or {}
 
-    for service, perms in SERVICE_PERMISSIONS_MAP.items():
+    for service, perms in service_permissions_map.items():
         if service == "shield":
             permissions.update(perms)
-        elif services_dict.get(service, {}).get("enabled"):
+        elif _service_enabled(services, service):
             permissions.update(perms)
 
-    router = manifest.get("router", {})
-    graph = router.get("graph", {})
+    router = _json_dict(manifest_dict.get("router")) or {}
+    graph = _json_dict(router.get("graph")) or {}
     template = graph.get("template")
-    if template:
+    if isinstance(template, str):
         permissions.add(f"graph:{template}")
 
-    for tool_group in router.get("tools", []):
-        tools_list = tool_group.get("tools", [tool_group]) if "tools" in tool_group else [tool_group]
-        for tool in tools_list:
-            tool_name = tool.get("name")
-            if tool_name:
-                permissions.add(f"tool:{tool_name}")
-                permissions.add(f"tool:{tool_name}_validate")
+    tools_raw = router.get("tools")
+    if not is_object_list(tools_raw):
+        tool_groups: list[object] = []
+    else:
+        tool_groups = tools_raw
+    for tool_group_raw in tool_groups:
+        if not is_json_dict(tool_group_raw):
+            continue
+        tool_group = tool_group_raw
+        if "tools" in tool_group:
+            nested_tools = tool_group.get("tools")
+            if is_object_list(nested_tools):
+                tools_list: list[object] = nested_tools
+            else:
+                tools_list = [tool_group]
+        else:
+            tools_list = [tool_group]
 
-    for node in graph.get("nodes", []):
-        if node.get("type") == "tool":
-            tool_binding = node.get("tool_binding")
-            if tool_binding:
-                if isinstance(tool_binding, list):
-                    for tb in tool_binding:
-                        tool_name = tb.split(":")[0] if ":" in tb else tb
-                        permissions.add(f"tool:{tool_name}")
-                        permissions.add(f"tool:{tool_name}_validate")
-                else:
-                    tool_name = tool_binding.split(":")[0] if ":" in tool_binding else tool_binding
-                    permissions.add(f"tool:{tool_name}")
-                    permissions.add(f"tool:{tool_name}_validate")
+        for tool_raw in tools_list:
+            if not is_json_dict(tool_raw):
+                continue
+            tool_name_raw = tool_raw.get("name")
+            if isinstance(tool_name_raw, str) and tool_name_raw:
+                permissions.add(f"tool:{tool_name_raw}")
+                permissions.add(f"tool:{tool_name_raw}_validate")
+
+    nodes_raw = graph.get("nodes")
+    if not is_object_list(nodes_raw):
+        nodes: list[object] = []
+    else:
+        nodes = nodes_raw
+    for node_raw in nodes:
+        if not is_json_dict(node_raw):
+            continue
+        if node_raw.get("type") != "tool":
+            continue
+        tool_name = _tool_name_from_binding(node_raw.get("tool_binding"))
+        if tool_name:
+            permissions.add(f"tool:{tool_name}")
+            permissions.add(f"tool:{tool_name}_validate")
 
     return sorted(permissions)
 
@@ -136,13 +128,13 @@ def cmd_validate(args: argparse.Namespace) -> int:
         print(f"❌ Fail: Environment/config loading failed: {e}", file=sys.stderr)
         return 1
 
-    manifest_dict = _load_manifest(manifest_path)
+    manifest_dict = load_manifest(manifest_path)
     if not manifest_dict:
         print(f"❌ Fail: file not found or invalid YAML -> {manifest_path}", file=sys.stderr)
         return 1
 
-    project_section = manifest_dict.get("project")
-    if not project_section or not isinstance(project_section, dict) or "id" not in project_section:
+    project_section = _json_dict(manifest_dict.get("project"))
+    if project_section is None or "id" not in project_section:
         print("❌ Fail: missing required 'project.id' field", file=sys.stderr)
         return 1
 
@@ -173,7 +165,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
         print(f"✅ 3. Router Artifact Generator: PASS (Payload proxy size: {len(str(bundle))} bytes)")
 
         worker_bindings = generator.generate_worker_bindings()
-        print(f"✅ 4. Worker Bindings Generator: PASS ({len(worker_bindings)} bindings)")
+        print(f"✅ 4. Worker Bindings Generator: PASS ({len(worker_bindings.schedules)} schedules)")
     except Exception as e:
         print(f"❌ 3. Artifact Generator compilation: FAIL\n{e}", file=sys.stderr)
         return 1
@@ -206,14 +198,14 @@ def main(argv: list[str] | None = None) -> int:
         description="Validate a contextunity.project.yaml manifest strictly against v1alpha schema.",
     )
 
-    parser.add_argument(
+    _ = parser.add_argument(
         "manifest_path",
         nargs="?",
         default="contextunity.project.yaml",
         help="Path to the manifest file (default: contextunity.project.yaml)",
     )
 
-    parser.add_argument(
+    _ = parser.add_argument(
         "--quiet",
         "-q",
         action="store_true",

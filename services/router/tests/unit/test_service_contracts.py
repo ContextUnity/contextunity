@@ -123,7 +123,7 @@ class TestRouterPayloadContract:
         assert payload.platform == "grpc"
         assert payload.max_iterations == 10
         assert payload.metadata == {}
-        assert payload.allowed_tools == []
+        assert payload.allowed_tools is None
         assert payload.denied_tools == []
 
     def test_execute_dispatcher_rejects_tenant_id(self):
@@ -185,10 +185,10 @@ class TestTokenSPOTContract:
         assert token.can_access_tenant("other") is False
 
     def test_admin_token_accesses_all_tenants(self):
-        """Empty allowed_tenants = admin token, can access anything."""
+        """admin:all explicitly grants access to every tenant."""
         from contextunity.core.tokens import ContextToken
 
-        token = ContextToken(token_id="admin", allowed_tenants=())
+        token = ContextToken(token_id="admin", permissions=("admin:all",), allowed_tenants=())
         assert token.can_access_tenant("any_tenant") is True
 
 
@@ -347,6 +347,6 @@ class TestRouterGraphLocalContract:
         )
 
         bundle = ArtifactGenerator(manifest).generate_router_registration_bundle()
-        graph_config = bundle["graph"]["main"]["config"]
+        graph_config = bundle.graph["main"]["config"]
         assert graph_config["goal"] == "Graph goal"
         assert graph_config["persona"] == "Graph persona"

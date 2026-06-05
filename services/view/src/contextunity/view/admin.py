@@ -3,10 +3,11 @@
 from django.contrib import admin
 
 from contextunity.view.models import Agent
+from contextunity.view.typing import TypedModelAdmin
 
 
 @admin.register(Agent)
-class AgentAdmin(admin.ModelAdmin):
+class AgentAdmin(TypedModelAdmin[Agent]):
     """Admin interface for Agent configuration."""
 
     list_display = [

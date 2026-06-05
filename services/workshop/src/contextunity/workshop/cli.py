@@ -5,9 +5,11 @@ from __future__ import annotations
 import logging
 import sys
 from pathlib import Path
+from typing import Annotated
 
 import typer
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_str
 from rich.console import Console
 
 from contextunity.workshop.compiler.codegen import generate_code
@@ -22,10 +24,13 @@ console = Console()
 logger = get_contextunit_logger(__name__)
 
 
-def setup_logging(level: str = "INFO"):
+def setup_logging(level: str = "INFO") -> None:
     """Setup logging configuration."""
+    numeric = getattr(logging, level.upper(), None)
+    if not isinstance(numeric, int):
+        numeric = logging.INFO
     logging.basicConfig(
-        level=getattr(logging, level.upper()),
+        level=numeric,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
@@ -33,8 +38,11 @@ def setup_logging(level: str = "INFO"):
 
 @app.command("compile")
 def compile_yaml(
-    blueprint: str = typer.Argument(..., help="Path to the YAML blueprint file"),
-    output: str = typer.Option("compiled", "--output", "-o", help="Output directory"),
+    blueprint: Annotated[str, typer.Argument(help="Path to the YAML blueprint file")],
+    output: Annotated[
+        str,
+        typer.Option("compiled", "--output", "-o", help="Output directory"),
+    ] = "compiled",
 ):
     """Compile a YAML blueprint into Python code."""
     setup_logging()
@@ -50,16 +58,17 @@ def compile_yaml(
         logger.info(f"Parsing blueprint: {blueprint_path}")
         pipeline = parse_blueprint(yaml_content)
 
-        logger.info(f"Generating code for pipeline: {pipeline.metadata.get('name')}")
+        pipeline_name = as_str(pipeline.metadata.get("name", "pipeline"))
+        logger.info("Generating code for pipeline: %s", pipeline_name)
         files = generate_code(pipeline)
 
-        output_dir = Path(output) / pipeline.metadata.get("name", "pipeline")
+        output_dir = Path(output) / pipeline_name
         output_dir.mkdir(parents=True, exist_ok=True)
 
         for filename, content in files.items():
             file_path = output_dir / filename
             with file_path.open("w", encoding="utf-8") as f:
-                f.write(content)
+                _ = f.write(content)
             logger.info(f"Created: {file_path}")
 
         logger.info("Compilation successful 🚀")
@@ -71,22 +80,26 @@ def compile_yaml(
 
 @app.command("mcp")
 def serve_mcp(
-    http: bool = typer.Option(False, "--http", help="Start MCP server in streamable-http mode"),
-    sse: bool = typer.Option(False, "--sse", help="Start MCP server in SSE mode"),
-):
+    http: Annotated[
+        bool,
+        typer.Option("--http", help="Start MCP server in streamable-http mode"),
+    ] = False,
+    sse: Annotated[
+        bool,
+        typer.Option("--sse", help="Start MCP server in SSE mode"),
+    ] = False,
+) -> None:
     """Start MCP server (stdio mode by default)."""
-    from contextunity.workshop.mcp.server import create_server
+    from contextunity.workshop.mcp.server import mcp
 
-    server = create_server()
     if http:
         logger.info("Starting MCP server in streamable-http mode")
-        server.run("http")
+        mcp.run("http")
     elif sse:
         logger.info("Starting MCP server in SSE mode")
-        server.run("sse")
+        mcp.run("sse")
     else:
-        # stdio default (silent logs in stdio mode to avoid breaking protocol)
-        server.run("stdio")
+        mcp.run("stdio")
 
 
 if __name__ == "__main__":

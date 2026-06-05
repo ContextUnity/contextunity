@@ -7,17 +7,24 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import TYPE_CHECKING, Awaitable, Callable, TypeVar
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING, TypeVar
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import (
     ContextUnityError,
     PlatformServiceError,
 )
+from contextunity.core.types import is_object_dict, is_object_list
 from langchain_core.callbacks import dispatch_custom_event
 
 from contextunity.router.core.exceptions import RouterToolTimeout
-from contextunity.router.cortex.types import ToolErrorData, ToolTelemetryPayload
+from contextunity.router.cortex.config_resolution import get_node_attr
+from contextunity.router.cortex.types import (
+    ToolErrorData,
+    ToolTelemetryPayload,
+    is_registered_project_config,
+)
 
 from ...compiler.types import NodeMeta
 from ...events import BrainEvent
@@ -69,6 +76,7 @@ async def tool_telemetry(
     Raises:
         PlatformServiceError: Wraps unhandled exceptions with context.
     """
+    _ = state
     started_at = time.perf_counter()
     tool_name = node_meta.get("tool_name", tool_binding)
     handler = node_meta.get("handler", tool_name)
@@ -185,9 +193,11 @@ def _resolve_llm_display_name(llm: BaseLLM, fallback_model_name: str = "") -> st
     # model_key is always set by BaseModel.__init__; check _candidate_keys
     # first because FallbackModel.__init__ sets _model_key to a synthetic
     # "fallback/..." composite — the first candidate is the actual primary.
-    candidates = getattr(llm, "_candidate_keys", None)
-    if candidates and isinstance(candidates, list) and candidates:
-        return candidates[0]
+    candidate_keys = getattr(llm, "_candidate_keys", None)
+    if is_object_list(candidate_keys) and candidate_keys:
+        first_candidate = candidate_keys[0]
+        if isinstance(first_candidate, str):
+            return first_candidate
 
     model_key = getattr(llm, "model_key", None)
     if isinstance(model_key, str) and model_key and not model_key.startswith("fallback/"):
@@ -210,15 +220,13 @@ def _resolve_prompt_version(node_name: str, state: GraphState) -> str | None:
         Prompt version hash, or ``None`` if not configured.
     """
     metadata = state.get("metadata")
-    if not isinstance(metadata, dict):
+    if not is_object_dict(metadata):
         return None
-    project_config = metadata.get("project_config")
-    if not isinstance(project_config, dict):
+    project_config_raw = metadata.get("project_config")
+    if not is_registered_project_config(project_config_raw):
         return None
 
-    from contextunity.router.cortex.config_resolution import get_node_attr
-
-    val = get_node_attr(project_config, node_name, "prompt_version")
+    val = get_node_attr(project_config_raw, node_name, "prompt_version")
     return str(val) if val is not None else None
 
 

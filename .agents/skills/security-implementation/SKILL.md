@@ -13,6 +13,15 @@ Use this skill when implementing or modifying service authorization logic, handl
    - Trace the gRPC interceptors or handlers to verify that incoming requests are bound to a verified `ContextToken`.
    - Ensure the required capability scope checks are performed at the service boundary.
    - Confirm that no raw/inline HMAC or signature parsing is implemented; rely on `contextunity.core.token_utils`.
+   - **`invocation_metadata` normalization** (`ServicePermissionInterceptor` / `_metadata_as_dict`):
+     must accept **any iterable of `(key, value)` pairs** — real gRPC uses `tuple` or
+     `grpc.aio.Metadata`, not only `list`. Never gate on `is_object_list()` alone.
+   - After interceptor changes, run:
+     ```bash
+     uv run pytest packages/core/tests/test_security.py -q
+     ```
+     New tests must parametrize metadata as `list`, `tuple`, and `grpc.aio.Metadata`
+     (see `_METADATA_KINDS` in that file).
 
 2. **Sanitize Logging**:
    - Scan all newly added or modified log statements.

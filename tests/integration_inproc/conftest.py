@@ -33,7 +33,7 @@ def inproc_auth_env(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(ServicePermissionInterceptor, "_is_token_revoked", _AsyncMock(return_value=False))
     monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret-1234")
 
-    set_project_identity(project_id="test-project", tenant_id="test-project")
+    set_project_identity(project_id="test-project", allowed_tenants=("test-project",))
     set_signing_backend(HmacBackend("test-project", "test-secret-1234"))
 
 
@@ -47,6 +47,7 @@ def worker_token(token_builder: TokenBuilder) -> ContextToken:
     return token_builder.mint_root(
         user_ctx={},
         permissions=("worker:execute", "worker:read"),
+        allowed_tenants=("test-project",),
         ttl_s=3600.0,
     )
 

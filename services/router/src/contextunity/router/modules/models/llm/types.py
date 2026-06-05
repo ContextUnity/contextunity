@@ -12,13 +12,20 @@ its own config from that dict.
 
 from __future__ import annotations
 
-from typing import Literal, cast, get_args
+from typing import ClassVar, Literal, get_args, override
 
 from pydantic import BaseModel, ConfigDict
 
 #: Valid reasoning effort levels for o-series and GPT-5 models.
 ReasoningEffort = Literal["none", "minimal", "low", "medium", "high"]
 _REASONING_EFFORTS: frozenset[str] = frozenset(get_args(ReasoningEffort))
+_REASONING_EFFORT_BY_KEY: dict[str, ReasoningEffort] = {
+    "none": "none",
+    "minimal": "minimal",
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+}
 
 
 def parse_reasoning_effort(raw: object) -> ReasoningEffort | None:
@@ -26,8 +33,8 @@ def parse_reasoning_effort(raw: object) -> ReasoningEffort | None:
 
     Returns None if the value is not a recognized effort level.
     """
-    if isinstance(raw, str) and raw in _REASONING_EFFORTS:
-        return cast(ReasoningEffort, raw)
+    if isinstance(raw, str):
+        return _REASONING_EFFORT_BY_KEY.get(raw)
     return None
 
 
@@ -43,7 +50,7 @@ class BaseLLMProviderConfig(BaseModel):
     this to ``extra="forbid"`` once stabilised.
     """
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     temperature: float | None = None
     max_output_tokens: int | None = None
@@ -56,10 +63,21 @@ class BaseLLMProviderConfig(BaseModel):
         return self.max_output_tokens or self.max_tokens
 
 
+class _OpenAICompletionTokensMixin(BaseLLMProviderConfig):
+    """OpenAI-style providers that accept ``max_completion_tokens``."""
+
+    max_completion_tokens: int | None = None
+
+    @override
+    def get_max_tokens(self) -> int | None:
+        """Return max output tokens, including ``max_completion_tokens``."""
+        return self.max_output_tokens or self.max_tokens or self.max_completion_tokens
+
+
 # ── OpenAI ────────────────────────────────────────────────────────
 
 
-class OpenAIProviderConfig(BaseLLMProviderConfig):
+class OpenAIProviderConfig(_OpenAICompletionTokensMixin):
     """OpenAI-specific generation parameters.
 
     Covers GPT-5 reasoning models (``reasoning_effort``,
@@ -68,7 +86,6 @@ class OpenAIProviderConfig(BaseLLMProviderConfig):
     """
 
     reasoning_effort: ReasoningEffort | None = None
-    max_completion_tokens: int | None = None
 
 
 # ── Anthropic ─────────────────────────────────────────────────────

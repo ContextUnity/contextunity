@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import override
+
 from ..models import RetrievedDoc
 from .base import BaseReranker
 
@@ -9,6 +11,7 @@ from .base import BaseReranker
 class NoopReranker(BaseReranker):
     """Pass-through reranker — returns documents as-is (used when reranking is disabled)."""
 
+    @override
     async def rerank(
         self,
         *,

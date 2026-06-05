@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
-import json
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any, Callable
+from typing import Callable, Protocol
 from urllib.parse import urldefrag, urljoin, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.narrowing import as_json_dict_list, as_str, as_str_list, str_list_as_json
+from contextunity.core.parsing import json_loads
+from contextunity.core.types import JsonDict, is_json_dict
+from typing_extensions import override
 
 from contextunity.brain.core import BrainConfig
 from contextunity.brain.core.exceptions import BrainValidationError
@@ -30,6 +33,16 @@ from ..core.utils import (
     get_graph_enrichment,
     load_taxonomy_safe,
     normalize_clean_text,
+)
+from ..protocols import (
+    bs4_parse,
+    soup_anchor_hrefs,
+    soup_decompose_tags,
+    soup_meta_content,
+    soup_plain_text,
+    soup_title_text,
+    trafilatura_extract,
+    urlopen_response,
 )
 from ..settings import RagIngestionConfig
 from ..utils.llm import llm_generate
@@ -56,6 +69,7 @@ class WebPlugin(IngestionPlugin):
     """Plugin for processing web content."""
 
     @property
+    @override
     def source_type(self) -> str:
         """Source type.
 
@@ -64,6 +78,7 @@ class WebPlugin(IngestionPlugin):
         """
         return "web"
 
+    @override
     def load(self, assets_path: str, config: RagIngestionConfig | None = None) -> list[RawData]:
         """Load web content from multiple supported formats.
 
@@ -80,7 +95,7 @@ class WebPlugin(IngestionPlugin):
             return []
 
         raw_data: list[RawData] = []
-        sources: list[dict[str, Any]] = []
+        sources: list[JsonDict] = []
 
         # BrainConfig to get web settings (prefer caller-provided config from preprocess stage)
         if config is None:
@@ -111,14 +126,10 @@ class WebPlugin(IngestionPlugin):
 
                 with open(url_file, "rb") as f:
                     toml_data = tomllib.load(f)
-                    # TOML structure: sources = [{"url": "...", "tags": [...], "force_reindex": bool}]
-                    # Or: [[sources]] format
-                    if isinstance(toml_data, dict):
-                        sources = toml_data.get("sources", [])
-                    elif isinstance(toml_data, list):
-                        sources = toml_data
+                    if is_json_dict(toml_data):
+                        sources = as_json_dict_list(toml_data.get("sources", []))
                     else:
-                        sources = []
+                        sources = as_json_dict_list(toml_data)
                 logger.info("Loaded %d web sources from %s", len(sources), url_file)
             except Exception as e:
                 logger.warning("Failed to load %s: %s", url_file, e)
@@ -129,13 +140,11 @@ class WebPlugin(IngestionPlugin):
             sources_json = source_dir / "sources.json"
             if sources_json.exists():
                 try:
-                    payload = json.loads(sources_json.read_text(encoding="utf-8"))
-                    if isinstance(payload, dict):
-                        sources = payload.get("sources", []) or []
-                    elif isinstance(payload, list):
-                        sources = payload
+                    payload = json_loads(sources_json.read_text(encoding="utf-8"))
+                    if is_json_dict(payload):
+                        sources = as_json_dict_list(payload.get("sources", []))
                     else:
-                        sources = []
+                        sources = as_json_dict_list(payload)
                     logger.info("Loaded %d web sources from %s", len(sources), sources_json)
                 except Exception as e:
                     logger.warning("Failed to load %s: %s", sources_json, e)
@@ -156,14 +165,16 @@ class WebPlugin(IngestionPlugin):
             for url_f in source_dir.glob("*.url"):
                 url = url_f.read_text().strip()
                 if url:
-                    sources.append({"url": url, "tags": [], "force_reindex": False})
+                    _ = sources.append({"url": url, "tags": [], "force_reindex": False})
 
         # Filter out example/placeholder entries
-        sources = [s for s in sources if s.get("url") and "example.com" not in s.get("url", "")]
+        sources = [
+            s for s in sources if as_str(s.get("url")) and "example.com" not in as_str(s.get("url"))
+        ]
 
         for source in sources:
-            url = source.get("url", "")
-            tags = source.get("tags", [])
+            url = as_str(source.get("url"))
+            tags = as_str_list(source.get("tags"))
             # force_reindex = source.get("force_reindex", False)  # For future caching
 
             try:
@@ -210,11 +221,11 @@ class WebPlugin(IngestionPlugin):
                     normalized_content = normalize_ambiguous_unicode(content)
                     normalized_title = normalize_ambiguous_unicode(title or final_url)
 
-                    metadata: dict[str, object] = {
+                    metadata: JsonDict = {
                         "url": normalized_final_url,  # Use normalized final URL (after redirects)
                         "title": normalized_title,
                         "summary": summary or "",
-                        "keywords": tags,  # Pass tags as initial keywords
+                        "keywords": str_list_as_json(tags),  # Pass tags as initial keywords
                         "crawl_seed_url": url,
                     }
 
@@ -406,7 +417,7 @@ class WebPlugin(IngestionPlugin):
         path = urlparse(url).path.lower()
         url_l = url.lower()
         for s in skip_url_substrings:
-            if isinstance(s, str) and s and s.lower() in url_l:
+            if s and s.lower() in url_l:
                 return True
         # Skip obvious non-HTML assets
         for ext in (
@@ -439,27 +450,21 @@ class WebPlugin(IngestionPlugin):
             list[str]: A list of list[str].
         """
         try:
-            import importlib
-
-            _bs4 = importlib.import_module("bs4")
-            BeautifulSoup = _bs4.BeautifulSoup
-
-            soup = BeautifulSoup(html, "html.parser")
+            soup = bs4_parse(html)
             links: list[str] = []
-            for a in soup.find_all("a"):
-                href = a.get("href")
-                if not isinstance(href, str) or not href.strip():
-                    continue
+            for href in soup_anchor_hrefs(soup):
                 if href.startswith(("mailto:", "tel:", "javascript:")):
                     continue
-                abs_url = urljoin(base_url, href)
-                links.append(abs_url)
+                links.append(urljoin(base_url, href))
             return links
         except Exception:
             return []
 
+    class _WebUserAgentConfig(Protocol):
+        user_agent: str
+
     @staticmethod
-    def _get_user_agent(web_config: Any) -> str:
+    def _get_user_agent(web_config: _WebUserAgentConfig) -> str:
         """Extract user agent from WebSection config.
 
         Args:
@@ -502,8 +507,7 @@ class WebPlugin(IngestionPlugin):
             },
         )
         final_url = url
-        with urlopen(req, timeout=timeout_s) as resp:  # nosec B310
-            # Get final URL after redirects
+        with urlopen_response(req, timeout=timeout_s) as resp:
             final_url = resp.geturl()
             raw = resp.read()
             try:
@@ -527,24 +531,11 @@ class WebPlugin(IngestionPlugin):
             tuple[str, str]: An instance of tuple[str, str].
         """
         try:
-            import importlib
-
-            _bs4 = importlib.import_module("bs4")
-            BeautifulSoup = _bs4.BeautifulSoup
-
-            soup = BeautifulSoup(html, "html.parser")
-            title = ""
-            if soup.title and soup.title.string:
-                title = str(soup.title.string).strip()
-
-            summary = ""
-            meta_desc = soup.find("meta", attrs={"name": "description"})
-            if meta_desc and meta_desc.get("content"):
-                summary = str(meta_desc.get("content")).strip()
+            soup = bs4_parse(html)
+            title = soup_title_text(soup)
+            summary = soup_meta_content(soup, name="description")
             if not summary:
-                meta_og = soup.find("meta", attrs={"property": "og:description"})
-                if meta_og and meta_og.get("content"):
-                    summary = str(meta_og.get("content")).strip()
+                summary = soup_meta_content(soup, prop="og:description")
 
             if not title:
                 title = urlparse(url).path or url
@@ -574,11 +565,7 @@ class WebPlugin(IngestionPlugin):
 
         # Prefer trafilatura for boilerplate removal when available
         try:
-            import importlib
-
-            trafilatura = importlib.import_module("trafilatura")
-
-            content = trafilatura.extract(html, include_comments=False, include_tables=False) or ""
+            content = trafilatura_extract(html)
             if content.strip():
                 return (
                     _normalize_text(content),
@@ -591,15 +578,9 @@ class WebPlugin(IngestionPlugin):
 
         # Fallback: BeautifulSoup text extraction
         try:
-            import importlib
-
-            _bs4 = importlib.import_module("bs4")
-            BeautifulSoup = _bs4.BeautifulSoup
-
-            soup = BeautifulSoup(html, "html.parser")
-            for tag in soup(["script", "style", "noscript"]):
-                tag.decompose()
-            content = soup.get_text(" ", strip=True)
+            soup = bs4_parse(html)
+            soup_decompose_tags(soup, ["script", "style", "noscript"])
+            content = soup_plain_text(soup)
             return (
                 _normalize_text(content),
                 _normalize_text(title),
@@ -610,6 +591,7 @@ class WebPlugin(IngestionPlugin):
             logger.error("HTML text extraction failed for %s: %s", final_url, e)
             return "", "", "", final_url
 
+    @override
     def transform(
         self,
         data: list[RawData],
@@ -642,10 +624,7 @@ class WebPlugin(IngestionPlugin):
             url = str(raw.metadata.get("url", ""))
             title = str(raw.metadata.get("title", "Web Content"))
             base_summary = str(raw.metadata.get("summary", ""))
-            kw_raw = raw.metadata.get("keywords", [])
-            initial_keywords: list[str] = (
-                [str(k) for k in kw_raw if isinstance(k, str)] if isinstance(kw_raw, list) else []
-            )
+            initial_keywords = as_str_list(raw.metadata.get("keywords", []))
 
             # Chunk by paragraphs (~1000 chars)
             paragraphs = [p.strip() for p in raw.content.split("\n\n") if p.strip()]
@@ -713,6 +692,8 @@ class WebPlugin(IngestionPlugin):
         Returns:
             ShadowRecord: An instance of ShadowRecord.
         """
+        _ = config
+
         # Graph enrichment
         graph_keywords, enrichment_summary, parent_categories = get_graph_enrichment(
             text=chunk, enrichment_func=enrichment_func
@@ -871,7 +852,7 @@ class WebPlugin(IngestionPlugin):
 
         # Add taxonomy categories from graph enrichment (QA-style)
         if parent_categories:
-            cats = [c for c in parent_categories if isinstance(c, str) and c.strip()]
+            cats = [c for c in parent_categories if c.strip()]
             if cats:
                 cat_str = ", ".join(cats[:5])
                 parts.append(f"Categories: {cat_str}")

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
+from typing import final
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import SecurityError
@@ -24,6 +25,13 @@ from contextunity.router.cortex.privacy.masking.contracts import (
 logger = get_contextunit_logger(__name__)
 
 
+def _row_label(value: object) -> int | str:
+    """Normalize dataframe row identifiers for leak reports."""
+    if isinstance(value, (int, str)):
+        return value
+    return str(value)
+
+
 @dataclass
 class PIILeak:
     """A detected PII leak in masked data."""
@@ -35,6 +43,7 @@ class PIILeak:
     entities: list[str] = field(default_factory=list)  # Presidio entity types
 
 
+@final
 class PostMaskScanner:
     """Scan masked data for residual PII.
 
@@ -75,8 +84,7 @@ class PostMaskScanner:
                 logger.info("Presidio analyzer initialized for language: %s", presidio_language)
             except ImportError:
                 logger.warning(
-                    "presidio-analyzer not installed — ML-based PII detection disabled. "
-                    "Install with: pip install presidio-analyzer"
+                    "presidio-analyzer not installed — ML-based PII detection disabled. Install with: pip install presidio-analyzer"
                 )
 
     @staticmethod
@@ -149,7 +157,7 @@ class PostMaskScanner:
                             entities=[result.entity_type],
                         )
                     )
-            except Exception as e:
+            except Exception as e:  # graceful-degrade: Presidio optional; scan continues
                 logger.warning("Presidio analysis failed: %s", e)
 
         return leaks
@@ -180,7 +188,7 @@ class PostMaskScanner:
                     leaks.append(
                         PIILeak(
                             column=col,
-                            row=idx,
+                            row=_row_label(idx),
                             leak_type="known_value",
                             value_preview=value[:20],
                         )
@@ -194,17 +202,26 @@ class PostMaskScanner:
                             leaks.append(
                                 PIILeak(
                                     column=col,
-                                    row=idx,
+                                    row=_row_label(idx),
                                     leak_type="presidio",
                                     entities=[result.entity_type],
                                 )
                             )
-                    except Exception:
-                        pass
+                    except Exception as e:  # graceful-degrade: one bad row must not abort scan
+                        # Log the failure so silent Per-row drops are
+                        # diagnosable in production. A single bad row
+                        # must not abort the whole DataFrame scan.
+                        logger.warning(
+                            "PostMaskScanner: presidio analyze failed for %s[%s]: %s",
+                            col,
+                            _row_label(idx),
+                            e,
+                        )
 
         return leaks
 
 
+@final
 class PIILeakageError(SecurityError):
     """Raised when PII is detected in masked data.
 

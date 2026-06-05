@@ -1,12 +1,14 @@
 """Provider configurations for external services."""
 
+from typing import ClassVar
+
 from pydantic import BaseModel, ConfigDict
 
 
 class PostgresConfig(BaseModel):
     """Configuration settings for PostgresConfig."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     dsn: str = ""
     pool_min_size: int = 2
@@ -18,7 +20,7 @@ class PostgresConfig(BaseModel):
 class OpenAIConfig(BaseModel):
     """Configuration settings for OpenAIConfig."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     api_key: str = ""
     organization: str | None = None
@@ -28,7 +30,7 @@ class OpenAIConfig(BaseModel):
 class LocalOpenAIConfig(BaseModel):
     """Base URLs for local OpenAI-compatible servers."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     ollama_base_url: str = "http://localhost:11434/v1"
     vllm_base_url: str = "http://localhost:8000/v1"

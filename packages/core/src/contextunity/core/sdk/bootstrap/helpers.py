@@ -14,9 +14,11 @@ import threading
 from pathlib import Path
 
 from contextunity.core.logging import get_contextunit_logger
+from contextunity.core.types import JsonDict, is_json_dict, is_object_list
 
 from ..types import PromptMap
 from .api import register_and_start
+from .manifest import load_manifest
 
 logger = get_contextunit_logger(__name__)
 
@@ -89,36 +91,40 @@ def _build_prompt_map(
         return prompts
 
     # Short-key mode: introspect manifest to build mapping
-    try:
-        import yaml
-
-        with open(manifest_path, encoding="utf-8") as f:
-            manifest_dict = yaml.safe_load(f)
-    except Exception as e:
-        logger.warning("Cannot read manifest for prompt mapping: %s — using keys as-is", e)
+    manifest = load_manifest(manifest_path)
+    if manifest is None:
         return prompts
 
-    router = manifest_dict.get("router", {})
-    graph = router.get("graph", {})
-    nodes = graph.get("nodes", [])
+    router_raw = manifest.get("router")
+    router = router_raw if is_json_dict(router_raw) else None
+    if router is None:
+        return prompts
+    graph_raw = router.get("graph")
+    graph = graph_raw if is_json_dict(graph_raw) else None
+    if graph is None:
+        return prompts
+    nodes_raw = graph.get("nodes", [])
+    if not is_object_list(nodes_raw):
+        return prompts
 
-    full_map: dict[str, object] = {}
+    full_map: dict[str, str | JsonDict] = {}
 
-    for node in nodes:
-        node_name = node.get("name", "")
-        if not node_name:
+    for node_raw in nodes_raw:
+        if not is_json_dict(node_raw):
             continue
+        node_name_raw = node_raw.get("name", "")
+        if not isinstance(node_name_raw, str) or not node_name_raw:
+            continue
+        node_name = node_name_raw
 
-        # Single prompt: "planner" → prompt_ref value
-        prompt_ref = node.get("prompt_ref", "")
-        if prompt_ref and node_name in prompts:
-            full_map[prompt_ref] = prompts[node_name]
+        prompt_ref_raw = node_raw.get("prompt_ref", "")
+        if isinstance(prompt_ref_raw, str) and prompt_ref_raw and node_name in prompts:
+            full_map[prompt_ref_raw] = prompts[node_name]
 
-        # Sub-prompts: "visualizer_sub_prompts" key
-        variants_ref = node.get("prompt_variants_ref", "")
+        variants_ref_raw = node_raw.get("prompt_variants_ref", "")
         sub_key = f"{node_name}_sub_prompts"
-        if variants_ref and sub_key in prompts:
-            full_map[variants_ref] = prompts[sub_key]
+        if isinstance(variants_ref_raw, str) and variants_ref_raw and sub_key in prompts:
+            full_map[variants_ref_raw] = prompts[sub_key]
 
     # Tool config refs: match by stripped ref key name
     if not full_map:
@@ -154,11 +160,11 @@ def bootstrap_django(
         try:
             import importlib
 
-            django_conf = importlib.import_module("django.conf")
-            django_settings = getattr(django_conf, "settings", None)
-            base_dir = getattr(django_settings, "BASE_DIR", None) if django_settings else None
-            if base_dir is not None:
-                manifest_path = str(Path(base_dir) / "contextunity.project.yaml")
+            django_conf: object = importlib.import_module("django.conf")
+            settings_obj: object = getattr(django_conf, "settings", None)
+            base_dir_raw: object = getattr(settings_obj, "BASE_DIR", None) if settings_obj is not None else None
+            if isinstance(base_dir_raw, (str, Path)):
+                manifest_path = str(Path(base_dir_raw) / "contextunity.project.yaml")
         except Exception:
             pass
 
@@ -169,7 +175,7 @@ def bootstrap_django(
 
     tool_handler = ToolRegistry.build_handler()
 
-    register_and_start(
+    _ = register_and_start(
         manifest_path=resolved_path,
         prompt_map=prompt_map,
         tool_handler=tool_handler,
@@ -214,7 +220,7 @@ def bootstrap_standalone(
 
         tool_handler = ToolRegistry.build_handler()
 
-        register_and_start(
+        _ = register_and_start(
             manifest_path=resolved_path,
             prompt_map=prompt_map,
             tool_handler=tool_handler,

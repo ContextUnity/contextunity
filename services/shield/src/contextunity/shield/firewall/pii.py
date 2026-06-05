@@ -18,9 +18,10 @@ from __future__ import annotations
 import re
 from importlib import import_module
 from pathlib import Path
-from typing import Literal, Protocol, cast
+from typing import ClassVar, Literal, Protocol, TypedDict, TypeGuard
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import is_json_dict, is_object_list
 from contextunity.shield.firewall.validators import Severity, ValidatorResult
 
 logger = get_contextunit_logger(__name__)
@@ -50,6 +51,18 @@ class _PresidioAnalyzerLike(Protocol):
         ...
 
 
+def _is_presidio_analyzer(value: object) -> TypeGuard[_PresidioAnalyzerLike]:
+    analyze = getattr(value, "analyze", None)
+    return callable(analyze)
+
+
+class _PIIDetection(TypedDict):
+    entity: str
+    severity: Severity
+    count: int
+    strategy: str
+
+
 def load_pii_rules(yaml_path: str | Path | None = None) -> list[tuple[re.Pattern[str], str, Severity]]:
     """Load PII patterns from a YAML file.
 
@@ -68,18 +81,28 @@ def load_pii_rules(yaml_path: str | Path | None = None) -> list[tuple[re.Pattern
         import yaml
 
         with open(yaml_path, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
+            data_obj: object = yaml.safe_load(f) or {}
 
-        for rule in data.get("rules", []):
-            pattern = rule.get("pattern")
-            name = rule.get("name")
-            severity_str = rule.get("severity", "MEDIUM")
+        if not is_json_dict(data_obj):
+            return compiled_rules
 
-            if not pattern or not name:
+        rules_obj = data_obj.get("rules", [])
+        if not is_object_list(rules_obj):
+            return compiled_rules
+
+        for rule_obj in rules_obj:
+            if not is_json_dict(rule_obj):
                 continue
+            pattern_obj = rule_obj.get("pattern")
+            name_obj = rule_obj.get("name")
+            severity_obj = rule_obj.get("severity", "MEDIUM")
+
+            if not isinstance(pattern_obj, str) or not isinstance(name_obj, str):
+                continue
+            severity_str = severity_obj if isinstance(severity_obj, str) else "MEDIUM"
 
             severity = getattr(Severity, severity_str.upper(), Severity.MEDIUM)
-            compiled_rules.append((re.compile(pattern, re.UNICODE), name, severity))
+            compiled_rules.append((re.compile(pattern_obj, re.UNICODE), name_obj, severity))
     except Exception as e:
         logger.warning("Failed to load PII rules from %s: %s", yaml_path, e)
 
@@ -107,7 +130,15 @@ class PIIValidator:
         rules_path: Optional path to a custom YAML rules file.
     """
 
-    name = "pii"
+    name: ClassVar[str] = "pii"
+    _strategy: Literal["pattern", "presidio", "both"]
+    _language: str
+    _block: bool
+    _min_severity: Severity
+    _denylist: set[str] | None
+    _allowlist: set[str]
+    _presidio: _PresidioAnalyzerLike | None
+    _compiled_pii: list[tuple[re.Pattern[str], str, Severity]]
 
     def __init__(
         self,
@@ -127,19 +158,24 @@ class PIIValidator:
         self._min_severity = min_severity
         self._denylist = entity_denylist
         self._allowlist = entity_allowlist or set()
-        self._presidio: _PresidioAnalyzerLike | None = None
+        self._presidio = None
         self._compiled_pii = load_pii_rules(rules_path) if rules_path else _COMPILED_PII
 
         if strategy in ("presidio", "both"):
             try:
                 presidio_module = import_module("presidio_analyzer")
-                analyzer_engine = getattr(presidio_module, "AnalyzerEngine")
-                self._presidio = analyzer_engine()
-                logger.info("PIIValidator: Presidio engine initialized (lang=%s)", language)
+                analyzer_ctor = getattr(presidio_module, "AnalyzerEngine", None)
+                if callable(analyzer_ctor):
+                    analyzer_obj: object = analyzer_ctor()
+                    if _is_presidio_analyzer(analyzer_obj):
+                        self._presidio = analyzer_obj
+                        logger.info("PIIValidator: Presidio engine initialized (lang=%s)", language)
+                else:
+                    raise ImportError("AnalyzerEngine not found in presidio_analyzer")
             except ImportError:
                 logger.warning(
                     "presidio-analyzer not installed — falling back to pattern-only. "
-                    "Install with: pip install 'contextunity.shield[presidio]'"
+                    + "Install with: pip install 'contextunity.shield[presidio]'"
                 )
                 self._strategy = "pattern"
 
@@ -155,7 +191,7 @@ class PIIValidator:
         if not text:
             return ValidatorResult(validator=self.name, passed=True)
 
-        detections: list[dict[str, object]] = []
+        detections: list[_PIIDetection] = []
 
         # Strategy 1: Pattern-based
         if self._strategy in ("pattern", "both"):
@@ -166,10 +202,10 @@ class PIIValidator:
             detections.extend(self._check_presidio(text))
 
         # Filter by severity and allow/deny lists
-        filtered = []
-        for d in detections:
-            entity = d["entity"]
-            severity = cast(Severity, d["severity"])
+        filtered: list[_PIIDetection] = []
+        for detection in detections:
+            entity = detection["entity"]
+            severity = detection["severity"]
 
             if entity in self._allowlist:
                 continue
@@ -177,13 +213,16 @@ class PIIValidator:
                 continue
             if severity.value < self._min_severity.value:
                 continue
-            filtered.append(d)
+            filtered.append(detection)
 
         if not filtered:
             return ValidatorResult(validator=self.name, passed=True)
 
-        max_severity = max(filtered, key=lambda d: d["severity"].value)["severity"]
-        entities = list({d["entity"] for d in filtered})
+        def _severity_value(detection: _PIIDetection) -> int:
+            return detection["severity"].value
+
+        max_severity = max(filtered, key=_severity_value)["severity"]
+        entities = list({detection["entity"] for detection in filtered})
 
         return ValidatorResult(
             validator=self.name,
@@ -193,16 +232,16 @@ class PIIValidator:
             score=0.9,
         )
 
-    def _check_patterns(self, text: str) -> list[dict[str, object]]:
+    def _check_patterns(self, text: str) -> list[_PIIDetection]:
         """Fast regex-based PII detection.
 
         Args:
             text (str): The text parameter.
 
         Returns:
-            list[dict[str, object]]: A list of list[dict[str, object]].
+            list[_PIIDetection]: A list of list[_PIIDetection].
         """
-        results = []
+        results: list[_PIIDetection] = []
         for pattern, entity_name, severity in self._compiled_pii:
             matches = pattern.findall(text)
             if matches:
@@ -216,14 +255,14 @@ class PIIValidator:
                 )
         return results
 
-    def _check_presidio(self, text: str) -> list[dict[str, object]]:
+    def _check_presidio(self, text: str) -> list[_PIIDetection]:
         """ML-based PII detection via Presidio.
 
         Args:
             text (str): The text parameter.
 
         Returns:
-            list[dict[str, object]]: A list of list[dict[str, object]].
+            list[_PIIDetection]: A list of list[_PIIDetection].
         """
         if not self._presidio:
             return []
@@ -239,7 +278,6 @@ class PIIValidator:
                     "severity": Severity.HIGH,
                     "count": 1,
                     "strategy": "presidio",
-                    "score": r.score,
                 }
                 for r in results
             ]

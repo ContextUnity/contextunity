@@ -2,23 +2,25 @@
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TypedDict
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.parsing import json_dumps, json_loads
+from contextunity.core.types import is_object_dict
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables.config import RunnableConfig
 
 from contextunity.router.core import get_core_config
+from contextunity.router.cortex.types import GraphState, extract_message_content
 from contextunity.router.modules.models.base import BaseLLM as LLMBaseModel
 from contextunity.router.modules.models.types import ModelRequest, TextPart
 
-if TYPE_CHECKING:
-    from contextunity.router.cortex.types import GraphState
-
 logger = get_contextunit_logger(__name__)
+
+
+JsonMap = dict[str, object]
 
 
 # ── SQL schemas ──────────────────────────────────────────────────────
@@ -27,7 +29,7 @@ logger = get_contextunit_logger(__name__)
 class SqlResultDict(TypedDict, total=False):
     """Result of executing SQL query."""
 
-    rows: list[dict[str, Any]]
+    rows: list[JsonMap]
     columns: list[str]
     row_count: int
     duration_ms: float
@@ -70,12 +72,14 @@ def is_debug() -> bool:
     return _dbg_cache
 
 
-def extract_json(text: str) -> dict[str, Any]:
+def extract_json(text: str) -> JsonMap:
     """Robust JSON extraction from LLM response text."""
     text = text.strip()
     try:
-        return json.loads(text)
-    except json.JSONDecodeError:
+        payload = json_loads(text)
+        if is_object_dict(payload):
+            return {str(key): value for key, value in payload.items()}
+    except Exception:
         pass
 
     # Try extracting from markdown code block
@@ -83,8 +87,10 @@ def extract_json(text: str) -> dict[str, Any]:
         m = re.search(pattern, text)
         if m:
             try:
-                return json.loads(m.group(1).strip())
-            except json.JSONDecodeError:
+                payload = json_loads(m.group(1).strip())
+                if is_object_dict(payload):
+                    return {str(key): value for key, value in payload.items()}
+            except Exception:
                 continue
 
     # Last resort: bracket-counting extraction
@@ -98,8 +104,10 @@ def extract_json(text: str) -> dict[str, Any]:
                 depth -= 1
                 if depth == 0:
                     try:
-                        return json.loads(text[start : i + 1])
-                    except json.JSONDecodeError:
+                        payload = json_loads(text[start : i + 1])
+                        if is_object_dict(payload):
+                            return {str(key): value for key, value in payload.items()}
+                    except Exception:
                         break
     return {}
 
@@ -132,16 +140,12 @@ async def invoke_model(
 
     for msg in messages:
         if isinstance(msg, SystemMessage):
-            if isinstance(msg.content, str):
-                system_parts.append(msg.content.strip())
-            elif isinstance(msg.content, list):
-                # Handle edge cases where content might be a list
-                system_parts.append(str(msg.content).strip())
+            system_parts.append(extract_message_content(msg).strip())
         elif isinstance(msg, (HumanMessage, AIMessage)):
             role = "user" if isinstance(msg, HumanMessage) else "assistant"
-            parts_text.append(f"{role}: {msg.content}")
+            parts_text.append(f"{role}: {extract_message_content(msg)}")
         else:
-            parts_text.append(str(msg.content))
+            parts_text.append(extract_message_content(msg))
 
     system = "\n\n".join(system_parts) if system_parts else None
 
@@ -211,14 +215,21 @@ async def invoke_model(
 
 def acc_tokens(state: GraphState, usage: TokenUsageDict) -> TokenUsageDict:
     """Merge new usage into accumulated _token_usage."""
-    prev = state.get("_token_usage") or {}
-    in_tok = prev.get("input_tokens", 0) + usage.get("input_tokens", 0)
-    out_tok = prev.get("output_tokens", 0) + usage.get("output_tokens", 0)
+    prev_raw: object = state.get("_token_usage")
+    prev = prev_raw if is_object_dict(prev_raw) else {}
+    prev_input = prev.get("input_tokens", 0)
+    prev_output = prev.get("output_tokens", 0)
+    prev_total_cost = prev.get("total_cost", 0.0)
+    in_tok = (prev_input if isinstance(prev_input, int) else 0) + usage.get("input_tokens", 0)
+    out_tok = (prev_output if isinstance(prev_output, int) else 0) + usage.get("output_tokens", 0)
+    total_cost = (
+        prev_total_cost if isinstance(prev_total_cost, (int, float)) else 0.0
+    ) + usage.get("total_cost", 0.0)
     return {
         "input_tokens": in_tok,
         "output_tokens": out_tok,
         "total_tokens": in_tok + out_tok,
-        "total_cost": prev.get("total_cost", 0.0) + usage.get("total_cost", 0.0),
+        "total_cost": total_cost,
     }
 
 
@@ -239,9 +250,6 @@ def validate_sql_syntax(sql: str) -> str | None:
 # ── SQL data analysis utilities ──────────────────────────────────────
 
 
-JsonMap = dict[str, object]
-
-
 def needs_chart(rows: list[JsonMap], columns: list[str]) -> bool:
     """Charts are useful when there are numeric columns and >1 row."""
     if len(rows) < 2:
@@ -249,13 +257,13 @@ def needs_chart(rows: list[JsonMap], columns: list[str]) -> bool:
     numeric_count = 0
     for col in columns:
         for r in rows[:5]:
-            v = r.get(col) if isinstance(r, dict) else None
+            v = r.get(col)
             if isinstance(v, (int, float)):
                 numeric_count += 1
                 break
             if v is not None:
                 try:
-                    float(str(v))
+                    _ = float(str(v))
                     numeric_count += 1
                     break
                 except (ValueError, TypeError):
@@ -274,9 +282,9 @@ def compute_column_summary(rows: list[JsonMap], columns: list[str]) -> dict[str,
     if not rows or not columns:
         return summary
     for col in columns:
-        nums = []
+        nums: list[float] = []
         for r in rows:
-            v = r.get(col) if isinstance(r, dict) else None
+            v = r.get(col)
             if isinstance(v, (int, float)):
                 nums.append(float(v))
             elif v is not None:
@@ -306,13 +314,13 @@ def build_data_context(
     """Build the shared data context string for LLM prompts."""
     parts = [
         f"User Question: {user_q}",
-        f"Columns: {json.dumps(columns, default=str)}",
+        f"Columns: {json_dumps(columns, default=str)}",
         f"Total rows: {len(rows)}",
     ]
     if summary:
-        parts.append(f"Column stats (for KPI cards): {json.dumps(summary, ensure_ascii=False)}")
+        parts.append(f"Column stats (for KPI cards): {json_dumps(summary, ensure_ascii=False)}")
     parts.append(
-        f"Data ({data_note}): {json.dumps(data_rows, ensure_ascii=False, default=str)[:4000]}"
+        f"Data ({data_note}): {json_dumps(data_rows, ensure_ascii=False, default=str)[:4000]}"
     )
     return "\n".join(parts)
 

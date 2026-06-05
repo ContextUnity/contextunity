@@ -5,10 +5,11 @@ registered ContextUnity services.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
-
 from contextunity.core import get_contextunit_logger
+from contextunity.core.sdk.payload import get_dict, get_int, get_json_dict_list, get_str
+from contextunity.core.types import JsonDict, is_json_dict
 
+from contextunity.view.analytics_types import ErrorPatternAnalysis, ServiceErrorRecord
 from contextunity.view.api.admin_client import AdminClient
 
 logger = get_contextunit_logger(__name__)
@@ -30,7 +31,7 @@ class ErrorDetector:
         """
         self.admin_client = admin_client
 
-    async def detect_all(self) -> List[Dict[str, Any]]:
+    async def detect_all(self) -> list[ServiceErrorRecord]:
         """Scans all registered services and logs to compile an active error inventory.
 
         Aggregates unhealthy statuses, latency threshold failures, and recurring error
@@ -47,15 +48,16 @@ class ErrorDetector:
                 - latency_ms (int, optional): Latency in milliseconds if latency check failed.
                 - error_count (int, optional): Frequency count of recent errors if log check failed.
         """
-        errors = []
+        errors: list[ServiceErrorRecord] = []
 
-        # Get service health
         health_result = await self.admin_client.get_service_health()
-        services = health_result.payload.get("services", {})
+        services = get_dict(health_result.payload, "services")
 
-        # Check each service
-        for endpoint, health in services.items():
-            status = health.get("status")
+        for endpoint, health_raw in services.items():
+            if not is_json_dict(health_raw):
+                continue
+            health: JsonDict = health_raw
+            status = get_str(health, "status")
 
             if status == "unhealthy":
                 errors.append(
@@ -78,9 +80,8 @@ class ErrorDetector:
                     }
                 )
 
-            # Check latency
-            latency_ms = health.get("latency_ms", 0)
-            if latency_ms > 1000:  # > 1 second
+            latency_ms = get_int(health, "latency_ms", 0)
+            if latency_ms > 1000:
                 errors.append(
                     {
                         "service_endpoint": endpoint,
@@ -91,19 +92,18 @@ class ErrorDetector:
                     }
                 )
 
-        # Get error analytics
         try:
             error_analytics = await self.admin_client.get_error_analytics(hours=1)
-            recent_errors = error_analytics.payload.get("recent_errors", [])
+            recent_errors = get_json_dict_list(error_analytics.payload, "recent_errors")
 
             for error in recent_errors:
-                error_type = error.get("error_type")
-                count = error.get("count", 0)
+                error_type = get_str(error, "error_type")
+                count = get_int(error, "count", 0)
 
-                if count > 10:  # Threshold
+                if count > 10:
                     errors.append(
                         {
-                            "service_endpoint": error.get("service"),
+                            "service_endpoint": get_str(error, "service"),
                             "error_type": error_type,
                             "severity": "high" if count > 50 else "medium",
                             "description": f"High error rate for {error_type}: {count} errors",
@@ -115,7 +115,7 @@ class ErrorDetector:
 
         return errors
 
-    def analyze_patterns(self, errors: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def analyze_patterns(self, errors: list[ServiceErrorRecord]) -> ErrorPatternAnalysis:
         """Groups and counts error records by service, error type, and severity.
 
         Args:
@@ -127,7 +127,7 @@ class ErrorDetector:
                 - by_type (dict): Mapping of error type strings to occurrence counts.
                 - by_severity (dict): Mapping of severity level strings to counts.
         """
-        patterns = {
+        patterns: ErrorPatternAnalysis = {
             "by_service": {},
             "by_type": {},
             "by_severity": {},
@@ -138,17 +138,14 @@ class ErrorDetector:
             error_type = error.get("error_type", "unknown")
             severity = error.get("severity", "unknown")
 
-            # By service
             if service not in patterns["by_service"]:
                 patterns["by_service"][service] = 0
             patterns["by_service"][service] += 1
 
-            # By type
             if error_type not in patterns["by_type"]:
                 patterns["by_type"][error_type] = 0
             patterns["by_type"][error_type] += 1
 
-            # By severity
             if severity not in patterns["by_severity"]:
                 patterns["by_severity"][severity] = 0
             patterns["by_severity"][severity] += 1

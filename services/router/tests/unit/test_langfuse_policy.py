@@ -30,3 +30,17 @@ def test_langfuse_ctx_from_metadata_coerces_strings() -> None:
     }
     ctx = LangfuseRequestCtx.from_metadata(meta_str)
     assert ctx.enabled is False
+
+
+def test_langfuse_ctx_ignores_request_controlled_credentials_and_host() -> None:
+    ctx = LangfuseRequestCtx.from_metadata(
+        {
+            "langfuse_secret_key": "attacker-secret",
+            "langfuse_public_key": "attacker-public",
+            "langfuse_host": "http://attacker.invalid",
+        }
+    )
+
+    assert ctx.secret_key == ""
+    assert ctx.public_key == ""
+    assert ctx.host == ""

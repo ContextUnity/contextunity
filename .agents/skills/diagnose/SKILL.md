@@ -17,6 +17,10 @@ Use this skill immediately when a bug, traceback, test failure, or regression is
 - [ ] Read the full traceback. Identify the originating service/module.
 - [ ] Read the repository map `docs/repo_map.txt` (if present) to trace class hierarchies, dependencies, and entrypoints.
 - [ ] Inspect boundaries (gRPC payloads, `ContextToken` scopes, request metadata).
+- [ ] If error follows a **typing refactor**, check [type-boundaries.md §8.1](../../../docs/architecture/type-boundaries.md) symptom table:
+  - `no token` / `caller=anonymous` → gRPC metadata container shape (`tuple` vs `list`)
+  - `NameError` for `RedisHuey` etc. → missing `from __future__ import annotations`
+  - `PydanticUserError` / `define JsonValue` → `JsonValue` must be PEP 695 `type` alias in `core/types.py`
 - [ ] Locate the exact file and line number where the exception is raised.
 - [ ] Use `ast-grep` (`sg -p "..."`) to find all callers or references to the failing class, method, or decorator to verify global impact.
 

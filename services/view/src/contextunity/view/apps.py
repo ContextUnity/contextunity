@@ -1,7 +1,5 @@
 """Django app config for ContextUnity."""
 
-import os
-
 from contextunity.core import get_contextunit_logger
 from django.apps import AppConfig
 
@@ -21,11 +19,11 @@ class ContextviewConfig(AppConfig):
 
         MCP server runs as a separate systemd unit in production
         (contextunity-view-mcp.service). Under Django dev server,
-        MCP is started in-process via RUN_MAIN guard.
+        MCP is started in-process via CU_VIEW_APP_READY (set in config/settings.py).
         """
-        # Only start in the reloader child (dev server) — not the parent process.
-        # Under Gunicorn, signing is initialized per-request or externally.
-        if os.environ.get("RUN_MAIN") != "true":  # nosec
+        from django.conf import settings
+
+        if not getattr(settings, "CU_VIEW_APP_READY", False):
             return
 
         import threading

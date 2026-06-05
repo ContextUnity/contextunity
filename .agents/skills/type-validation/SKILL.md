@@ -1,42 +1,58 @@
 ---
 name: type-validation
-description: "Use this skill to run static typing verification, linting checks, and architecture conformance validation on Python files."
+description: "Use AFTER contract-boundaries design is applied — run ruff, basedpyright (--warnings for core), architecture conformance, and targeted pytest. Not a substitute for docs/architecture/type-boundaries.md."
 ---
 
 # Type Validation Skill (Procedural Workflow)
 
-Use this skill to run the validation toolchain and verify code quality against the invariants in `docs/architecture/code-quality.md`.
+**Prerequisite:** Apply `.agents/skills/contract-boundaries/SKILL.md` first for any typing or payload boundary change.
+
+Use this skill to run the validation toolchain. Invariants: [type-boundaries.md](../../../docs/architecture/type-boundaries.md), [code-quality.md](../../../docs/architecture/code-quality.md).
 
 ## Steps
 
-1. **Self-Review**:
-   - Check all added or modified signatures to verify they do not use `Any`.
-   - Verify Pydantic models follow the configurations specified in [code-quality.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/code-quality.md).
-   - Ensure all new or modified functions, methods, and classes have docstrings following the [docstring-standardization](file:///home/oleksii/ContextUnity/contextunity/.agents/skills/docstring-standardization/SKILL.md) skill.
+1. **Self-Review** (against [type-boundaries.md](../../../docs/architecture/type-boundaries.md)):
+   - No `Any`, `cast`, or `# type: ignore` for boundary fixes.
+   - L2 guards (`is_json_dict` / `is_json_value`) on config/manifest/JSON load paths.
+   - SDK call sites use `ContextUnitPayload` / `JsonDict`, not bare `dict[str, object]`.
+   - Bare `object` reads use `contextunity.core.narrowing` or `sdk.payload.get_*` per §4.5 — no service re-exports or inline `cast`.
+   - Pydantic bundle fields use `WireValue`, not recursive `JsonValue`.
+   - Docstrings on new/changed public APIs per `docstring-standardization` skill.
 
 2. **Execute Linting**:
-   - Run the fast linter to verify formatting and syntax:
-     ```bash
-     uv run ruff check .
-     ```
+   ```bash
+   uv run ruff check packages/core/src packages/core/tests
+   ```
 
-3. **Run Type Checker** (`basedpyright`):
-   - Run the static type checker against the affected scope:
-     ```bash
-     .venv/bin/basedpyright --level error <paths>
-     ```
-   - For a full project check (uses `pyrightconfig.json` include/exclude):
-     ```bash
-     .venv/bin/basedpyright --level error
-     ```
-   - **Excluded from checking** (Django-heavy, requires `django-stubs`):
-     `extensions/commerce`, `services/view`
+3. **Run Type Checker** (`basedpyright`) from monorepo root:
 
-4. **Validate Codebase Architecture**:
-   - Run the conformance tests to ensure no packages import extensions, exceptions inherit correctly, and PIM core boundaries are clean:
-     ```bash
-     uv run pytest tests/test_architecture_conformance.py
-     ```
+   ```bash
+   uv run basedpyright --project pyrightconfig.json --warnings
+   ```
+
+   Optional stricter pass on core only: `uv run basedpyright packages/core/src --warnings`
+
+   After changing `types/django/stubs/*`, re-run the full project command above.
+
+4. **Validate Architecture**:
+   ```bash
+   uv run pytest tests/test_architecture_conformance.py
+   ```
+   Includes `TestJsonParsingBoundary` (json only in `parsing.py`).
 
 5. **Verify Behavior**:
-   - If model validation rules changed, run the service-specific test suite (e.g. `uv run pytest services/router/tests/`) to ensure no payload parse failures were introduced.
+   ```bash
+   uv run pytest packages/core/tests/ -q --tb=short
+   ```
+
+5b. **Runtime regression guards** (when scope touched `types.py`, interceptors, Pydantic+`StructDataValue`, or engine `TYPE_CHECKING` annotations — see [type-boundaries.md §8.1](../../../docs/architecture/type-boundaries.md)):
+   ```bash
+   uv run pytest packages/core/tests/test_contract_boundaries.py packages/core/tests/test_security.py -q
+   uv run --package contextunity-worker pytest services/worker/tests/test_engine_imports.py -q
+   ```
+   Do not claim typing work complete if only `basedpyright` passed.
+
+6. **Refresh API Index** (if public surface changed):
+   ```bash
+   python .agents/skills/griffe-api-docs/scripts/generate_api_docs.py
+   ```

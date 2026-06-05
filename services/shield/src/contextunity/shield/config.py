@@ -9,7 +9,7 @@ from contextunity.core.config import (
     ServiceConfigRegistry,
     load_service_config,
 )
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationInfo, field_validator
 
 
 class SecretBackendType(StrEnum):
@@ -78,16 +78,8 @@ class ShieldConfig(ServiceConfig):
 
     @field_validator("shield_encryption_key")
     @classmethod
-    def validate_master_key(cls, v: str, _info) -> str:
-        """Validate the given master key.
-
-        Args:
-            v (str): The v parameter.
-            _info (Any): The  info parameter.
-
-        Returns:
-            str: The resulting string value.
-        """
+    def validate_master_key(cls, v: str, _info: ValidationInfo) -> str:
+        """Validate the given master key."""
         # We can implement basic validation here if needed
         # For now, allow empty string only if backend is plaintext or env (which doesn't use it)
         return v

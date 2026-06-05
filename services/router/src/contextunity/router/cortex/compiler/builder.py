@@ -13,9 +13,10 @@ Security by Construction Invariants:
        permissions to enforce the principle of least privilege.
 """
 
-from typing import Any
+from collections.abc import Hashable
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import is_object_dict
 from langgraph.graph import END, START, StateGraph
 
 from contextunity.router.core.exceptions import RouterGraphBuilderError
@@ -39,6 +40,7 @@ from contextunity.router.cortex.compiler.validation import (
 from contextunity.router.cortex.types import CortexGraph, GraphState
 
 logger = get_contextunit_logger(__name__)
+type CompilerGraph = StateGraph[GraphState, None, GraphState, GraphState]
 
 # Re-export for existing compiler tests that validate the security gate directly.
 _validate_manifest_security = validate_manifest_security
@@ -51,7 +53,7 @@ def build_local_graph(
     *,
     max_nodes: int = MAX_NODES_DEFAULT,
     router_defaults: NodeConfig | None = None,
-) -> StateGraph[Any]:
+) -> CompilerGraph:
     """Build an uncompiled LangGraph StateGraph from manifest node and edge specifications.
 
     Resolves the provided graph topology, injects auxiliary system/memory nodes, performs
@@ -103,9 +105,7 @@ def build_local_graph(
 
     entry_nodes, json_required_nodes = analyze_topology(edges)
 
-    from contextunity.router.cortex.types import ProjectManifest
-
-    manifest = ProjectManifest(**config) if isinstance(config, dict) else config
+    manifest = config
 
     # 1. Add Nodes — every node gets make_secure_node() unconditionally
     for node_spec in nodes:
@@ -135,7 +135,7 @@ def build_local_graph(
             logger.debug("Adding custom conditional edge from %s (key: %s)", from_node, cond_key)
 
             # map internal __end__ and __start__ representation
-            mapped_cond_map = {}
+            mapped_cond_map: dict[str, str] = {}
             for k, v in cond_map.items():
                 if v == "__end__":
                     mapped_cond_map[k] = END
@@ -144,14 +144,19 @@ def build_local_graph(
                 else:
                     mapped_cond_map[k] = v
 
-            graph.add_conditional_edges(
-                from_node, create_condition(cond_key, mapped_cond_map), mapped_cond_map
+            path_map: dict[Hashable, str] = {
+                condition: target for condition, target in mapped_cond_map.items()
+            }
+            _ = graph.add_conditional_edges(
+                from_node,
+                create_condition(cond_key, mapped_cond_map),
+                path_map,
             )
         elif to_node:
             if to_node == "__end__":
                 to_node = END
             logger.debug("Adding custom edge: %s -> %s", from_node, to_node)
-            graph.add_edge(from_node, to_node)
+            _ = graph.add_edge(from_node, to_node)
         else:
             raise RouterGraphBuilderError(
                 message=f"Edge from '{from_node}' missing both 'to_node' and 'condition_key'."
@@ -167,7 +172,7 @@ def build_from_template(
     *,
     max_nodes: int = MAX_NODES_DEFAULT,
     router_defaults: NodeConfig | None = None,
-) -> StateGraph[Any]:
+) -> CompilerGraph:
     """Build an uncompiled StateGraph from a named declarative template with overrides.
 
     This function coordinates the complete template expansion pipeline:
@@ -206,20 +211,23 @@ def build_from_template(
     # Apply deprecation aliases (Phase 6.8)
     if template_name in ("rag_retrieval", "sql_analytics"):
         logger.warning(
-            "DEPRECATED: Template '%s' is deprecated. "
-            "It will seamlessly alias to 'retrieval_augmented'. "
-            "Please migrate to 'retrieval_augmented' with data_sources.",
+            (
+                "DEPRECATED: Template '%s' is deprecated. "
+                "It will seamlessly alias to 'retrieval_augmented'. "
+                "Please migrate to 'retrieval_augmented' with data_sources."
+            ),
             template_name,
         )
         # Ensure config provides legacy fallback data source
         config = config or {}
-        inner_config = config.get("config", {})
+        inner_config_raw = config.get("config")
+        inner_config = dict(inner_config_raw) if is_object_dict(inner_config_raw) else {}
         if "data_sources" not in inner_config:
             if template_name == "rag_retrieval":
                 inner_config["data_sources"] = [{"type": "vector", "binding": "default_vector"}]
             else:
                 inner_config["data_sources"] = [{"type": "sql", "binding": "default_sql"}]
-            config["config"] = inner_config
+            _ = config.setdefault("config", inner_config)
         template_name = "retrieval_augmented"
 
     # Load + validate template
@@ -236,14 +244,34 @@ def build_from_template(
     # Merge template defaults into config
     merged_config: ProjectManifest = {**config} if config else {}
     if template.defaults.model:
-        merged_config.setdefault("model", template.defaults.model)
+        _ = merged_config.setdefault("model", template.defaults.model)
     if template.defaults.model_secret_ref:
-        merged_config.setdefault("model_secret_ref", template.defaults.model_secret_ref)
+        _ = merged_config.setdefault("model_secret_ref", template.defaults.model_secret_ref)
 
-    # Merge template graph-level configuration (e.g. max_retries for cycle detection)
-    for key, val in template.config.model_dump().items():
-        if val is not None and key not in merged_config:
-            merged_config[key] = val
+    # Merge template graph-level configuration (e.g. max_retries for cycle detection).
+    if "max_retries" not in merged_config:
+        merged_config["max_retries"] = template.config.max_retries
+    if "timeout" not in merged_config:
+        merged_config["timeout"] = template.config.timeout
+    if "data_sources" not in merged_config:
+        merged_config["data_sources"] = [
+            {
+                "type": data_source.type,
+                "binding": data_source.binding,
+                "description": data_source.description,
+                "config": dict(data_source.config),
+            }
+            for data_source in template.config.data_sources
+        ]
+    if "pipeline" not in merged_config:
+        merged_config["pipeline"] = {
+            "memory": template.config.pipeline.memory,
+            "memory_depth": "standard",
+            "reflection": template.config.pipeline.reflection,
+            "verification": template.config.pipeline.verification,
+            "visualization": template.config.pipeline.visualization,
+            "suggestions": template.config.pipeline.suggestions,
+        }
 
     logger.info(
         "📋 Building graph from template '%s' v%s (%d nodes, %d edges)",

@@ -1,6 +1,9 @@
 """Configuration management commands for ContextUnity CLI."""
 
+from __future__ import annotations
+
 from pathlib import Path
+from typing import Annotated
 
 import typer
 import yaml
@@ -42,12 +45,10 @@ def _display_value(field_name: str, value: str, *, show_secrets: bool) -> str:
 
 @config_app.command("init")
 def config_init(
-    yes: bool = typer.Option(
-        False,
-        "--yes",
-        "-y",
-        help="Auto-confirm overwrite prompts for existing config/env files.",
-    ),
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", "-y", help="Auto-confirm overwrite prompts for existing config/env files."),
+    ] = False,
 ) -> None:
     """Create local config skeleton in CU_CONFIG_DIR or ~/.contextunity."""
     from contextunity.core.config import get_env
@@ -62,20 +63,12 @@ def config_init(
 
     # ── Unified config: contextunity.yml ──
     # Port defaults come from each service's ServiceConfig subclass.
+    from contextunity.brain.core.config.main import BrainConfig
     from contextunity.core.config import ServiceConfig
+    from contextunity.router.core.config.main import RouterConfig
+    from contextunity.worker.config import WorkerConfig
 
-    def _port(module_path: str, config_cls: str) -> int:
-        """Import a ServiceConfig subclass and return its default port."""
-        try:
-            import importlib
-
-            mod = importlib.import_module(module_path)
-            cls = getattr(mod, config_cls)
-            if issubclass(cls, ServiceConfig):
-                return cls.model_fields["port"].default
-        except (ImportError, AttributeError, KeyError):
-            pass
-        return 0
+    service_defaults = ServiceConfig()
 
     # Skeleton: CLI + runnable services first; optional wiring (shield/redis) last.
     unified_config = {
@@ -83,18 +76,18 @@ def config_init(
             "default_target": "local",
         },
         "brain": {
-            "host": ServiceConfig.model_fields["host"].default,
-            "port": _port("contextunity.brain.core.config.main", "BrainConfig"),
+            "host": service_defaults.host,
+            "port": BrainConfig().port,
             "tenants": ["default_tenant"],
         },
         "router": {
-            "host": ServiceConfig.model_fields["host"].default,
-            "port": _port("contextunity.router.core.config.main", "RouterConfig"),
+            "host": service_defaults.host,
+            "port": RouterConfig().port,
             "default_model": "gemini-2.5-flash",
         },
         "worker": {
-            "host": ServiceConfig.model_fields["host"].default,
-            "port": _port("contextunity.worker.config", "WorkerConfig"),
+            "host": service_defaults.host,
+            "port": WorkerConfig().port,
             "worker_engine": "huey",
         },
         "view": {
@@ -122,18 +115,18 @@ def config_init(
         console.print(f"[yellow]Skipped existing config: {config_file}[/yellow]")
     else:
         with open(config_file, "w", encoding="utf-8") as f:
-            f.write("# ContextUnity Platform Configuration\n")
-            f.write("# Each section maps to a service. Per-service files (brain.yml, etc.) override these.\n\n")
-            f.write("# Optional wiring (shield, redis) — kept at the bottom of this file.\n")
-            f.write("# Strict rule: integrations are OFF unless enabled: true.\n")
-            f.write("# If enabled: true for shield, url must be non-empty (host:port).\n")
-            f.write("# A url alone never enables wiring; omit extra keys — unknown keys are rejected.\n\n")
+            _ = f.write("# ContextUnity Platform Configuration\n")
+            _ = f.write("# Each section maps to a service. Per-service files (brain.yml, etc.) override these.\n\n")
+            _ = f.write("# Optional wiring (shield, redis) — kept at the bottom of this file.\n")
+            _ = f.write("# Strict rule: integrations are OFF unless enabled: true.\n")
+            _ = f.write("# If enabled: true for shield, url must be non-empty (host:port).\n")
+            _ = f.write("# A url alone never enables wiring; omit extra keys — unknown keys are rejected.\n\n")
             yaml_text = yaml.dump(unified_config, default_flow_style=False, sort_keys=False)
             yaml_text = yaml_text.replace(
                 "redis:\n  enabled: false\n",
                 "redis:\n  enabled: false\n  # url: redis://localhost:6379/0  # use rediss:// for TLS\n",
             )
-            f.write(yaml_text)
+            _ = f.write(yaml_text)
         if config_existed:
             console.print(f"[green]Overwritten {config_file}[/green]")
         else:
@@ -151,16 +144,16 @@ def config_init(
 
     if not env_existed or write_env:
         with open(cwd_env, "w", encoding="utf-8") as f:
-            f.write("# ContextUnity Local Environment Variables\n")
-            f.write("# Automatically loaded by tools and services\n")
-            f.write(f"CU_CONFIG_DIR={target_dir.absolute()}\n")
-            f.write("CU_LOCAL_MODE=1\n")
-            f.write("\n")
-            f.write("# Redis encryption key for project secrets stored in Redis.\n")
-            f.write(
+            _ = f.write("# ContextUnity Local Environment Variables\n")
+            _ = f.write("# Automatically loaded by tools and services\n")
+            _ = f.write(f"CU_CONFIG_DIR={target_dir.absolute()}\n")
+            _ = f.write("CU_LOCAL_MODE=1\n")
+            _ = f.write("\n")
+            _ = f.write("# Redis encryption key for project secrets stored in Redis.\n")
+            _ = f.write(
                 '# Generate with: python -c "import secrets,base64; print(base64.b64encode(secrets.token_bytes(32)).decode())"\n'
             )
-            f.write("# REDIS_SECRET_KEY=\n")
+            _ = f.write("# REDIS_SECRET_KEY=\n")
         if env_existed:
             console.print(f"[green]Overwritten default .env: {cwd_env}[/green]")
         else:
@@ -173,17 +166,17 @@ def config_init(
 
 @config_app.command("show")
 def config_show(
-    json: bool = typer.Option(False, "--json", help="Output in JSON format."),
-    show_secrets: bool = typer.Option(
-        False,
-        "--show-secrets",
-        help="Show full secret values (default: masked in output).",
-    ),
+    json: Annotated[bool, typer.Option("--json", help="Output in JSON format.")] = False,
+    show_secrets: Annotated[
+        bool,
+        typer.Option("--show-secrets", help="Show full secret values (default: masked in output)."),
+    ] = False,
 ) -> None:
     """Show resolved profiles and configuration status."""
     from contextunity.cli.config import get_cli_config
     from contextunity.cli.local import LocalSupervisor
     from contextunity.core.config import get_env
+    from contextunity.core.config.models import SharedSecurityConfig
 
     config_dir_env = get_env("CU_CONFIG_DIR")
     target_dir = Path(config_dir_env) if config_dir_env else Path("~/.contextunity").expanduser()
@@ -227,23 +220,27 @@ def config_show(
 
     console.print(
         Panel.fit(
-            f"[bold]Configuration Status[/bold]\n\n"
-            f"CU_CONFIG_DIR: [cyan]{config_dir_env or 'Not set'}[/cyan]\n"
-            f"Resolved Config Dir: [green]{target_dir}[/green]\n"
-            f"Found Configs: [cyan]{', '.join(found_files) if found_files else 'None'}[/cyan]\n"
-            f"Redis: [cyan]{'enabled' if cli_config.redis.enabled else 'disabled'}[/cyan]\n"
-            f"Shield (external): [cyan]{'enabled' if cli_config.shield.enabled else 'disabled'}[/cyan], "
-            f"url=[green]{_display_value('url', cli_config.shield.url, show_secrets=show_secrets) or '(empty)'}[/green]\n",
+            "[bold]Configuration Status[/bold]\n\n"
+            + f"CU_CONFIG_DIR: [cyan]{config_dir_env or 'Not set'}[/cyan]\n"
+            + f"Resolved Config Dir: [green]{target_dir}[/green]\n"
+            + f"Found Configs: [cyan]{', '.join(found_files) if found_files else 'None'}[/cyan]\n"
+            + f"Redis: [cyan]{'enabled' if cli_config.redis.enabled else 'disabled'}[/cyan]\n"
+            + "Shield (external): [cyan]"
+            + ("enabled" if cli_config.shield.enabled else "disabled")
+            + "[/cyan], url=[green]"
+            + (_display_value("url", cli_config.shield.url, show_secrets=show_secrets) or "(empty)")
+            + "[/green]\n",
             title="ContextUnity Config",
         )
     )
 
     console.print("\n[bold]Security[/bold]")
-    security = cli_config.security.model_dump()
-    if not security:
+    security_fields = SharedSecurityConfig.model_fields
+    if not security_fields:
         console.print("  [dim](none)[/dim]")
     else:
-        for key, val in security.items():
+        for key in security_fields:
+            val = getattr(cli_config.security, key, None)
             rendered = _display_value(key, str(val or ""), show_secrets=show_secrets)
             console.print(f"  [cyan]{key}[/cyan] = [green]{rendered}[/green]")
 

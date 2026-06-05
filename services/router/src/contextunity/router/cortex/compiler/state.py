@@ -5,11 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import is_object_dict, is_object_list
 from langgraph.types import Send
 
 from contextunity.router.cortex.types import GraphState
-
-from ..types import NodeResultMap
 
 logger = get_contextunit_logger(__name__)
 
@@ -17,17 +16,6 @@ logger = get_contextunit_logger(__name__)
 
 ConditionResult = str | list[Send]
 """Resolved routing target: a single node name or a fan-out list of Sends."""
-
-
-# -- Reducers ------------------------------------------------------------------
-
-
-def _merge_results(a: NodeResultMap, b: NodeResultMap) -> NodeResultMap:
-    """LangGraph state annotation reducer that shallow-merges node result dictionaries."""
-    return {**a, **b}
-
-
-# -- Graph state ---------------------------------------------------------------
 
 
 # -- Condition routing ---------------------------------------------------------
@@ -53,7 +41,7 @@ def create_condition(
 
     def _condition_func(state: GraphState) -> ConditionResult:
         final = state.get("final_output")
-        val = final.get(condition_key) if isinstance(final, dict) else None
+        val = final.get(condition_key) if is_object_dict(final) else None
 
         if val == "selected_sources_fanout":
             # selected_sources and config come from previous nodes via
@@ -61,15 +49,18 @@ def create_condition(
             ir = state.get("intermediate_results", {})
             raw_selected = state.get("selected_sources") or ir.get("selected_sources")
             selected: list[str] = (
-                [str(s) for s in raw_selected] if isinstance(raw_selected, list) else []
+                [str(source) for source in raw_selected] if is_object_list(raw_selected) else []
             )
 
-            raw_config = state.get("config") or ir.get("config")
+            raw_config = state.get("config")
+            config_candidate = raw_config if is_object_dict(raw_config) else ir.get("config")
             config_dict: dict[str, object] = (
-                dict(raw_config) if isinstance(raw_config, dict) else {}
+                dict(config_candidate) if is_object_dict(config_candidate) else {}
             )
             raw_ds = config_dict.get("data_sources")
-            data_sources: list[object] = list(raw_ds) if isinstance(raw_ds, list) else []
+            data_sources: list[dict[str, object]] = (
+                [dict(ds) for ds in raw_ds if is_object_dict(ds)] if is_object_list(raw_ds) else []
+            )
 
             from contextunity.router.cortex.compiler.template_loader import (
                 DataSourceDefinition,
@@ -77,16 +68,15 @@ def create_condition(
 
             ds_type_map: dict[str, str] = {}
             for ds in data_sources:
-                if isinstance(ds, dict):
-                    try:
-                        validated_ds = DataSourceDefinition.model_validate(ds)
-                        ds_type_map[validated_ds.binding] = validated_ds.type
-                    except Exception as exc:  # graceful-degrade: state merge failure logged
-                        logger.warning(
-                            "Invalid data source skipped in fan-out: %s | error: %s",
-                            ds,
-                            exc,
-                        )
+                try:
+                    validated_ds = DataSourceDefinition.model_validate(ds)
+                    ds_type_map[validated_ds.binding] = validated_ds.type
+                except Exception as exc:  # graceful-degrade: state merge failure logged
+                    logger.warning(
+                        "Invalid data source skipped in fan-out: %s | error: %s",
+                        ds,
+                        exc,
+                    )
 
             sends: list[Send] = []
             for src in selected:
@@ -116,8 +106,7 @@ def create_condition(
                 else list(cond_map.keys())[-1]
             )
             logger.warning(
-                "Condition '%s' resolved to '%s' which is not in condition_map %s. "
-                "Falling back to '%s'.",
+                "Condition '%s' resolved to '%s' which is not in condition_map %s. Falling back to '%s'.",
                 condition_key,
                 resolved,
                 list(cond_map.keys()),

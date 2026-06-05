@@ -8,7 +8,8 @@ Sandwich Architecture:
 from __future__ import annotations
 
 import re
-from typing import Any
+from collections.abc import Callable
+from typing import final
 
 from contextunity.core import get_contextunit_logger
 
@@ -18,14 +19,20 @@ from contextunity.router.cortex.privacy.masking.store import MappingStore
 
 logger = get_contextunit_logger(__name__)
 
+
 # Transforms for special columns
-TRANSFORMS = {
-    "age_bucket": lambda v: (
-        f"{(int(v) // 10) * 10}-{(int(v) // 10) * 10 + 9}" if str(v).isdigit() else str(v)
-    ),
-}
+def _age_bucket(value: object) -> str:
+    raw = str(value)
+    if raw.isdigit():
+        decade = (int(raw) // 10) * 10
+        return f"{decade}-{decade + 9}"
+    return raw
 
 
+TRANSFORMS: dict[str, Callable[[object], str]] = {"age_bucket": _age_bucket}
+
+
+@final
 class PIIMasker:
     """Mask PII values in text and DataFrames.
 
@@ -158,8 +165,8 @@ class PIIMasker:
         return result
 
     def mask_dict(
-        self, data: dict[str, Any], column_rules: dict[str, EntityRule] | None = None
-    ) -> dict[str, Any]:
+        self, data: dict[str, object], column_rules: dict[str, EntityRule] | None = None
+    ) -> dict[str, object]:
         """Mask PII values in a dict using column_rules.
 
         Args:
@@ -170,7 +177,7 @@ class PIIMasker:
             New dict with PII values replaced by tokens.
         """
         rules = column_rules or self._config.column_rules
-        result: dict[str, Any] = {}
+        result: dict[str, object] = {}
         for key, value in data.items():
             if key in rules and value is not None and str(value).strip():
                 rule = rules[key]

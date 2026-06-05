@@ -8,15 +8,16 @@ Unknown top-level keys are rejected (``extra="forbid"``).
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Self
+from typing import ClassVar, Self
 
+from contextunity.core.types import is_object_dict
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class NodeConfig(BaseModel):
     """Per-node ``nodes[].config`` and graph-wide node-default layers."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     # ── Routing ──
     state_input_key: str | None = None
@@ -79,24 +80,30 @@ def merge_node_config_dicts(
     base: Mapping[str, object], overlay: Mapping[str, object]
 ) -> dict[str, object]:
     """Shallow-merge *overlay* onto *base*; deep-merge ``tool_config`` and ``provider_config``."""
+
+    def _string_object_dict(value: object) -> dict[str, object]:
+        if not is_object_dict(value):
+            return {}
+        return {str(key): item for key, item in value.items()}
+
     out: dict[str, object] = dict(base)
     for key, val in overlay.items():
-        if key == "tool_config" and isinstance(val, dict):
+        if key == "tool_config" and is_object_dict(val):
             prev = out.get("tool_config")
-            if isinstance(prev, dict):
-                prev_m: dict[str, object] = {str(pk): pv for pk, pv in prev.items()}
-                val_m: dict[str, object] = {str(vk): vv for vk, vv in val.items()}
+            val_m = _string_object_dict(val)
+            if is_object_dict(prev):
+                prev_m = _string_object_dict(prev)
                 out["tool_config"] = {**prev_m, **val_m}
             else:
-                out["tool_config"] = {str(vk): vv for vk, vv in val.items()}
-        elif key == "provider_config" and isinstance(val, dict):
+                out["tool_config"] = val_m
+        elif key == "provider_config" and is_object_dict(val):
             prev = out.get("provider_config")
-            if isinstance(prev, dict):
-                prev_m = {str(pk): pv for pk, pv in prev.items()}
-                val_m = {str(vk): vv for vk, vv in val.items()}
+            val_m = _string_object_dict(val)
+            if is_object_dict(prev):
+                prev_m = _string_object_dict(prev)
                 out["provider_config"] = {**prev_m, **val_m}
             else:
-                out["provider_config"] = {str(vk): vv for vk, vv in val.items()}
+                out["provider_config"] = val_m
         else:
             out[key] = val
     return out

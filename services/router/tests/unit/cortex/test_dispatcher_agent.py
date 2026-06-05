@@ -9,6 +9,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 # ---------------------------------------------------------------------------
 # DispatcherState — shape & defaults
 # ---------------------------------------------------------------------------
@@ -88,7 +90,28 @@ class TestShouldContinue:
 class TestBuilderStructure:
     """Test that build_dispatcher_graph returns a valid StateGraph."""
 
-    @patch("contextunity.router.cortex.dispatcher_agent.builder.discover_all_tools")
+    @patch("contextunity.router.modules.tools.discover_all_tools")
+    @patch("contextunity.router.cortex.secure_node.make_secure_node")
+    def test_agent_node_does_not_grant_all_tool_scopes(self, mock_secure, mock_tools):
+        """Built-in dispatcher agent must not attenuate to every discovered tool."""
+        from langchain_core.tools import StructuredTool
+
+        from contextunity.router.cortex.dispatcher_agent.builder import build_dispatcher_graph
+
+        tool = StructuredTool.from_function(
+            func=lambda x: x,
+            name="secret_tool",
+            description="A test tool",
+        )
+        mock_tools.return_value = [tool]
+        mock_secure.side_effect = lambda name, fn, spec=None, **kwargs: fn
+
+        build_dispatcher_graph()
+
+        agent_call = next(call for call in mock_secure.call_args_list if call.args[0] == "agent")
+        assert agent_call.kwargs.get("execute_tools") in (None, [])
+
+    @patch("contextunity.router.modules.tools.discover_all_tools")
     def test_build_returns_state_graph(self, mock_tools):
         from langgraph.graph import StateGraph
 
@@ -100,7 +123,7 @@ class TestBuilderStructure:
         graph = build_dispatcher_graph()
         assert isinstance(graph, StateGraph)
 
-    @patch("contextunity.router.cortex.dispatcher_agent.builder.discover_all_tools")
+    @patch("contextunity.router.modules.tools.discover_all_tools")
     def test_build_graph_has_required_nodes(self, mock_tools):
         from contextunity.router.cortex.dispatcher_agent.builder import (
             build_dispatcher_graph,
@@ -113,7 +136,7 @@ class TestBuilderStructure:
         assert "security" in node_names
         assert "reflect" in node_names
 
-    @patch("contextunity.router.cortex.dispatcher_agent.builder.discover_all_tools")
+    @patch("contextunity.router.modules.tools.discover_all_tools")
     def test_build_graph_with_tools_has_tools_node(self, mock_tools):
         from langchain_core.tools import StructuredTool
 
@@ -131,7 +154,7 @@ class TestBuilderStructure:
         graph = build_dispatcher_graph()
         assert "tools" in graph.nodes
 
-    @patch("contextunity.router.cortex.dispatcher_agent.builder.discover_all_tools")
+    @patch("contextunity.router.modules.tools.discover_all_tools")
     def test_compile_returns_runnable(self, mock_tools):
         from contextunity.router.cortex.dispatcher_agent.builder import (
             compile_dispatcher_graph,
@@ -140,6 +163,35 @@ class TestBuilderStructure:
         mock_tools.return_value = []
         compiled = compile_dispatcher_graph()
         assert hasattr(compiled, "ainvoke") or hasattr(compiled, "invoke")
+
+
+class TestValidatedDispatcherStreamEvent:
+    def test_partial_node_update_without_hitl_approved(self):
+        """Security node partial updates omit hitl_approved; stream must still forward."""
+        from contextunity.router.cortex.dispatcher_agent.types import (
+            validated_dispatcher_stream_event,
+        )
+
+        event = {
+            "security": {
+                "messages": [],
+                "security_flags": [{"event": "permission_denied", "tool": "search"}],
+            }
+        }
+        result = validated_dispatcher_stream_event(event)
+        assert result == event
+
+    def test_rejects_wrong_hitl_approved_type(self):
+        from contextunity.core.exceptions import ConfigurationError
+
+        from contextunity.router.cortex.dispatcher_agent.types import (
+            validated_dispatcher_stream_event,
+        )
+
+        with pytest.raises(ConfigurationError, match="hitl_approved"):
+            validated_dispatcher_stream_event(
+                {"hitl_approved": "yes", "messages": [], "security_flags": []}
+            )
 
 
 # ---------------------------------------------------------------------------

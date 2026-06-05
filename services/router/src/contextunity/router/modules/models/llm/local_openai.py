@@ -5,7 +5,8 @@ to locally-running OpenAI-compatible servers.
 
 from __future__ import annotations
 
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING, override
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
@@ -13,6 +14,14 @@ from contextunity.core.exceptions import ConfigurationError
 from contextunity.router.core import RouterConfig
 
 from ..base import BaseLLM as BaseModel
+from ..boundary_common import (
+    invoke_openai_chat_create,
+    iter_openai_stream_text,
+    openai_first_choice_text,
+    resolve_json_object_mode,
+    resolve_max_output_tokens,
+    resolve_temperature,
+)
 from ..registry import model_registry
 from ..types import (
     FinalTextEvent,
@@ -25,6 +34,9 @@ from ..types import (
 )
 from .openai_compat import build_native_openai_messages
 from .types import LocalProviderConfig
+
+if TYPE_CHECKING:
+    from openai import AsyncOpenAI
 
 logger = get_contextunit_logger(__name__)
 
@@ -50,13 +62,13 @@ class _BaseLocalOpenAI(BaseModel):
                 "Local OpenAI-compatible providers require `openai` package."
             ) from e
 
-        self._provider = provider
+        self._provider: str = provider
         resolved_name = (model_name or "").strip() or "llama3.1"
         super().__init__(provider=provider, model_name=resolved_name)
-        self._base_url = base_url.strip()
+        self._base_url: str = base_url.strip()
 
         api_key_value = api_key if isinstance(api_key, str) and api_key else "local-key"
-        self._client = AsyncOpenAI(
+        self._client: AsyncOpenAI = AsyncOpenAI(
             base_url=self._base_url,
             api_key=api_key_value,
             max_retries=config.llm.max_retries,
@@ -65,28 +77,41 @@ class _BaseLocalOpenAI(BaseModel):
             logger.debug("Ignoring unsupported local provider kwargs: %s", sorted(kwargs.keys()))
 
         # Local servers support images for vision models; audio requires separate endpoint.
-        self._capabilities = ModelCapabilities(
+        self._capabilities: ModelCapabilities = ModelCapabilities(
             supports_text=True, supports_image=True, supports_audio=False
         )
 
     @property
+    @override
     def capabilities(self) -> ModelCapabilities:
         """Declare modality support for the local OpenAI-compatible backend."""
         return self._capabilities
 
+    @override
     async def _generate(self, request: ModelRequest) -> ModelResponse:
         """Call the local vLLM/Ollama endpoint and return a complete response."""
         messages = build_native_openai_messages(request)
-        pc = LocalProviderConfig(**request.provider_config)
-        response = await self._client.chat.completions.create(
+        pc = LocalProviderConfig.model_validate(request.provider_config)
+        json_mode = resolve_json_object_mode(
+            request_response_format=request.response_format,
+            provider_response_format=pc.response_format,
+        )
+        response_obj = await invoke_openai_chat_create(
+            self._client,
             model=self._model_name,
             messages=messages,
             timeout=request.timeout_sec,
-            temperature=pc.temperature if pc.temperature is not None else None,
-            max_tokens=pc.get_max_tokens() or None,
+            temperature=resolve_temperature(
+                request_temperature=request.temperature,
+                provider_temperature=pc.temperature,
+            ),
+            max_tokens=resolve_max_output_tokens(
+                request_max_output_tokens=request.max_output_tokens,
+                provider_max_tokens=pc.get_max_tokens(),
+            ),
+            response_format={"type": "json_object"} if json_mode else None,
         )
-        choice = response.choices[0]
-        text = str(choice.message.content or "")
+        text = openai_first_choice_text(response_obj)
 
         return ModelResponse(
             text=text,
@@ -97,6 +122,7 @@ class _BaseLocalOpenAI(BaseModel):
             ),
         )
 
+    @override
     def _stream(
         self,
         request: ModelRequest,
@@ -107,21 +133,30 @@ class _BaseLocalOpenAI(BaseModel):
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
             """Yield ``TextDelta`` / ``UsageEvent`` from the local vLLM/Ollama endpoint stream."""
             full = ""
-            _pc = LocalProviderConfig(**request.provider_config)
-            stream = await self._client.chat.completions.create(
+            _pc = LocalProviderConfig.model_validate(request.provider_config)
+            json_mode = resolve_json_object_mode(
+                request_response_format=request.response_format,
+                provider_response_format=_pc.response_format,
+            )
+            stream_obj = await invoke_openai_chat_create(
+                self._client,
                 model=self._model_name,
                 messages=messages,
                 timeout=request.timeout_sec,
                 stream=True,
-                temperature=_pc.temperature if _pc.temperature is not None else None,
-                max_tokens=_pc.get_max_tokens() or None,
+                temperature=resolve_temperature(
+                    request_temperature=request.temperature,
+                    provider_temperature=_pc.temperature,
+                ),
+                max_tokens=resolve_max_output_tokens(
+                    request_max_output_tokens=request.max_output_tokens,
+                    provider_max_tokens=_pc.get_max_tokens(),
+                ),
+                response_format={"type": "json_object"} if json_mode else None,
             )
-            async for chunk in stream:
-                if chunk.choices and len(chunk.choices) > 0:
-                    delta = chunk.choices[0].delta.content
-                    if delta:
-                        full += delta
-                        yield TextDeltaEvent(delta=delta)
+            async for delta in iter_openai_stream_text(stream_obj):
+                full += delta
+                yield TextDeltaEvent(delta=delta)
             yield FinalTextEvent(text=full)
 
         return _event_stream()

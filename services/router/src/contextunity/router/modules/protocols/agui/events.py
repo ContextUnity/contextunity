@@ -6,7 +6,9 @@ See: https://docs.ag-ui.com/llms-full.txt
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, NotRequired, TypedDict
+from typing import NotRequired, TypedDict
+
+from contextunity.core.types import JsonDict, JsonValue
 
 
 class AguiEventDict(TypedDict, total=False):
@@ -16,14 +18,14 @@ class AguiEventDict(TypedDict, total=False):
     toolCallId: str
     timestamp: float
     toolName: NotRequired[str]
-    args: NotRequired[dict[str, Any]]
-    result: NotRequired[Any]
+    args: NotRequired[JsonDict]
+    result: NotRequired[JsonValue]
     # ContextUnit extension fields (used by contextunit_mapper)
     tokenId: NotRequired[str | None]
     provenance: NotRequired[list[str]]
-    citations: NotRequired[list[dict[str, Any]]]
-    metadata: NotRequired[dict[str, Any]]
-    data: NotRequired[Any]
+    citations: NotRequired[list[JsonDict]]
+    metadata: NotRequired[JsonDict]
+    data: NotRequired[JsonValue]
 
 
 @dataclass
@@ -49,7 +51,7 @@ class ToolCallArgs:
     """Carries the resolved arguments for a tool invocation."""
 
     toolCallId: str
-    args: dict[str, Any]
+    args: JsonDict
     timestamp: float
 
     def to_dict(self) -> AguiEventDict:
@@ -83,7 +85,7 @@ class ToolCallResult:
     """Carries the return value of a completed tool invocation."""
 
     toolCallId: str
-    result: Any
+    result: JsonValue
     timestamp: float
 
     def to_dict(self) -> AguiEventDict:

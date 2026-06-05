@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import base64
 from importlib import import_module
-from typing import Protocol, cast
+from typing import Protocol
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
@@ -73,6 +73,10 @@ class _KmsModuleLike(Protocol):
 
 
 class KmsBackend:
+    _key_resource: str
+    _kid: str
+    _client: _KmsClientLike
+    _kms: _KmsModuleLike
     """Cloud KMS signing backend.
 
     Signing: delegates to cloud KMS API (private key never leaves HSM).
@@ -97,11 +101,56 @@ class KmsBackend:
         """
         self._key_resource = key_resource
         self._kid = kid
-        self._client: _KmsClientLike
-        self._kms: _KmsModuleLike
 
         try:
-            kms_module = cast(_KmsModuleLike, cast(object, import_module("google.cloud.kms")))
+            kms_module_obj: object = import_module("google.cloud.kms")
+            client_ctor = getattr(kms_module_obj, "KeyManagementServiceClient", None)
+            sign_request_ctor = getattr(kms_module_obj, "AsymmetricSignRequest", None)
+            if not callable(client_ctor) or not callable(sign_request_ctor):
+                raise ConfigurationError("google.cloud.kms is missing required KMS client APIs")
+
+            class _KmsClientAdapter:
+                _client: object
+
+                def __init__(self, client: object) -> None:
+                    self._client = client
+
+                def asymmetric_sign(self, *, request: object) -> _KmsSignResponseLike:
+                    sign = getattr(self._client, "asymmetric_sign", None)
+                    if not callable(sign):
+                        raise ConfigurationError("KMS client is missing asymmetric_sign")
+                    response_obj: object = sign(request=request)
+                    signature_obj = getattr(response_obj, "signature", None)
+                    if not isinstance(signature_obj, bytes):
+                        raise ConfigurationError("KMS sign response missing signature bytes")
+
+                    class _Response:
+                        signature: bytes = signature_obj
+
+                    return _Response()
+
+                def get_public_key(self, *, request: dict[str, str]) -> _KmsPublicKeyResponseLike:
+                    getter = getattr(self._client, "get_public_key", None)
+                    if not callable(getter):
+                        raise ConfigurationError("KMS client is missing get_public_key")
+                    response_obj: object = getter(request=request)
+                    pem_obj = getattr(response_obj, "pem", None)
+                    if not isinstance(pem_obj, str):
+                        raise ConfigurationError("KMS public key response missing pem")
+
+                    class _PublicKeyResponse:
+                        pem: str = pem_obj
+
+                    return _PublicKeyResponse()
+
+            class _KmsModuleAdapter:
+                def KeyManagementServiceClient(self) -> _KmsClientLike:
+                    return _KmsClientAdapter(client_ctor())
+
+                def AsymmetricSignRequest(self, *, name: str, data: bytes) -> object:
+                    return sign_request_ctor(name=name, data=data)
+
+            kms_module: _KmsModuleLike = _KmsModuleAdapter()
             self._kms = kms_module
             self._client = kms_module.KeyManagementServiceClient()
             logger.info("KmsBackend: initialized with key=%s, kid=%s", key_resource, kid)

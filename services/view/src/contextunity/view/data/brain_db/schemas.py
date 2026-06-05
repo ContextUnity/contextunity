@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, NotRequired, TypedDict
 
+from contextunity.core.types import JsonDict
+
 
 class TraceRow(TypedDict):
     """Represent and manage Trace Row logic within the system."""
@@ -45,7 +47,7 @@ class EpisodeRow(TypedDict):
     session_id: str
     context_type: str
     content: str
-    metadata: NotRequired[dict[str, Any]]
+    metadata: NotRequired[JsonDict]
     created_at: str
     auth_subject: NotRequired[str]
     client_ip: NotRequired[str]

@@ -14,14 +14,18 @@ from __future__ import annotations
 import queue
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from contextunity.core.logging import get_contextunit_logger
+from contextunity.core.sdk.payload import get_int, get_str, parse_federated_execute
+from contextunity.core.sdk.types import ManifestRegistrationCallback, ToolHandler, ToolResult
+from contextunity.core.types import ContextUnitPayload
 
 if TYPE_CHECKING:
-    from contextunity.core.sdk.types import ToolHandler
+    from contextunity.core import contextunit_pb2
+    from contextunity.core.sdk.types import GrpcMetadata
     from contextunity.core.signing import AuthBackend
     from contextunity.core.tokens import ContextToken
 
@@ -81,9 +85,9 @@ def format_grpc_error(e: Exception) -> str:
         if isinstance(e, grpc.RpcError):
             code_fn = getattr(e, "code", None)
             details_fn = getattr(e, "details", None)
-            if code_fn is not None:
-                code_val = code_fn()
-                code = code_val.name if hasattr(code_val, "name") else str(code_val)
+            if callable(code_fn):
+                raw_status: object = code_fn()
+                code = raw_status.name if isinstance(raw_status, grpc.StatusCode) else str(raw_status)
             else:
                 code = "UNKNOWN"
             details = details_fn() if details_fn is not None else "no details"
@@ -94,9 +98,9 @@ def format_grpc_error(e: Exception) -> str:
 
 
 def _create_stream_metadata(
-    token: "ContextToken",
-    backend: "AuthBackend | None",
-) -> list[tuple[str, str]]:
+    token: ContextToken,
+    backend: AuthBackend | None,
+) -> GrpcMetadata:
     """Create metadata for ToolExecutorStream using the active auth backend.
 
     Args:
@@ -122,7 +126,7 @@ def run_stream_loop(
     project_id: str,
     tool_names: list[str],
     tool_handler: ToolHandler,
-    register_fn: Callable[[], tuple[str, str]] | None = None,
+    register_fn: ManifestRegistrationCallback | None = None,
     stream_secret: str = "",
     backend: AuthBackend | None = None,
 ) -> None:
@@ -163,7 +167,7 @@ def run_stream_loop(
                 logger.info("Re-registering (session #%d)...", session)
                 result = register_fn()
                 if result:
-                    new_secret = result[0] if isinstance(result, tuple) else result
+                    new_secret = result[0]
                     if new_secret:
                         stream_secret = new_secret
                 logger.info("Re-registration OK (session #%d)", session)
@@ -244,15 +248,14 @@ def _run_stream(
         logger.info("Connected (session #%d) | channel ready", session)
         stub = router_pb2_grpc.RouterServiceStub(channel)
 
-        response_queue: queue.Queue[object] = queue.Queue()
+        response_queue: queue.Queue[contextunit_pb2.ContextUnit | None] = queue.Queue()
         heartbeat_count = 0
 
-        def request_generator():
+        def request_generator() -> Iterator[contextunit_pb2.ContextUnit]:
             """Generate stream of outgoing requests, heartbeats, and responses for the bidirectional stream."""
             nonlocal heartbeat_count
             from contextunity.core import ContextUnit, contextunit_pb2
 
-            # Send 'ready' announcement
             ready_unit = ContextUnit(
                 payload={
                     "action": "ready",
@@ -293,10 +296,10 @@ def _run_stream(
 
         # Process incoming requests from Router
         for msg in responses:
-            from google.protobuf.json_format import MessageToDict
+            from contextunity.core.signing.shield_client import protobuf_payload_dict
 
-            payload_dict = MessageToDict(msg.payload)
-            action = payload_dict.get("action", "")
+            payload_dict = protobuf_payload_dict(msg.payload)
+            action = get_str(payload_dict, "action")
 
             if action == "execute":
                 _handle_execute(
@@ -311,7 +314,7 @@ def _run_stream(
             elif action == "_registered":
                 logger.info("Stream authenticated by Router (session #%d)", session)
             elif action == "error":
-                error_msg = payload_dict.get("error", "unknown")
+                error_msg = get_str(payload_dict, "error", "unknown")
                 logger.warning(
                     "Router error (session #%d): %s",
                     session,
@@ -334,10 +337,10 @@ def _run_stream(
 
 
 def _handle_execute(
-    payload: dict[str, object],
+    payload: ContextUnitPayload,
     tool_handler: ToolHandler,
     project_id: str,
-    response_queue: queue.Queue[object],
+    response_queue: queue.Queue[contextunit_pb2.ContextUnit | None],
     session: int,
 ) -> None:
     """Route tool execute request to the project-provided handler.
@@ -351,26 +354,22 @@ def _handle_execute(
     """
     from contextunity.core import ContextUnit, contextunit_pb2
 
-    request_id = str(payload.get("request_id", ""))
-    tool_name = str(payload.get("tool", ""))
-    raw_args = payload.get("args", {})
-    args: dict[str, object]
-    if isinstance(raw_args, dict):
-        args = dict(raw_args)
-    else:
-        args = {}
+    execute = parse_federated_execute(payload)
+    request_id = execute["request_id"]
+    tool_name = execute["tool"]
+    args = execute["args"]
+    caller_tenant = execute["caller_tenant"]
+    user_id = execute["user_id"]
 
-    caller_tenant = str(payload.get("caller_tenant", ""))
-    user_id_raw = payload.get("user_id", payload.get("caller_user"))
     auth_context = FederatedToolCallContext(
         project_id=project_id,
         tool_name=tool_name,
         request_id=request_id,
         caller_tenant=caller_tenant,
-        user_id=str(user_id_raw) if user_id_raw else None,
+        user_id=user_id,
     )
 
-    sql_preview = str(args.get("sql", "")).replace("\n", " ")[:100]
+    sql_preview = get_str(args, "sql").replace("\n", " ")[:100]
     logger.info(
         "Execute (session #%d) | tool=%s req=%s... sql=%s...",
         session,
@@ -380,19 +379,14 @@ def _handle_execute(
     )
 
     start = time.time()
+    result: ToolResult
     try:
         # Delegate to project-provided handler
         result = tool_handler(tool_name, args, auth_context)
         elapsed_ms = int((time.time() - start) * 1000)
         result["action"] = "result"
         result["request_id"] = request_id
-        row_count_raw = result.get("row_count", 0)
-        if isinstance(row_count_raw, (int, float)):
-            row_count = int(row_count_raw)
-        elif isinstance(row_count_raw, str) and row_count_raw.isdigit():
-            row_count = int(row_count_raw)
-        else:
-            row_count = 0
+        row_count = get_int(result, "row_count", 0)
         logger.info(
             "Result (session #%d) | req=%s... rows=%d time=%dms",
             session,

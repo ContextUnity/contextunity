@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
 [![Temporal](https://img.shields.io/badge/workflows-Temporal-purple.svg)](https://temporal.io/)
 
-ContextWorker is the **Background Processing Engine** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. Built on [Temporal](https://temporal.io/), it provides durable workflows, schedule registration, and orchestration for registered tools and Router graphs.
+ContextWorker is the **Background Processing Engine** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. **Temporal** is the primary durable workflow backend; **Huey** (`engines/huey_engine.py`) supports lightweight local/Redis queues when Temporal is unavailable.
 
 > **Worker contains NO business logic.** It provides infrastructure only.
 

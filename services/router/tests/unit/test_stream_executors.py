@@ -89,6 +89,17 @@ class TestStreamExecutorRegistration:
 
         assert manager.is_available("proj", "tool_B") is True
         assert manager.is_available("proj", "tool_A") is False
+        assert dummy_queue.get_nowait() is None
+
+    async def test_old_stream_cleanup_does_not_remove_replacement(self, manager):
+        old_queue = asyncio.Queue()
+        new_queue = asyncio.Queue()
+        manager.register("proj", ["old"], old_queue)
+        replacement = manager.register("proj", ["new"], new_queue)
+
+        assert manager.unregister("proj", send_queue=old_queue) is False
+        assert manager.get_executor("proj") is replacement
+        assert manager.is_available("proj", "new") is True
 
     async def test_drain_all(self, manager, dummy_queue):
         """Drain sends shutdown sentinels to all queues."""
@@ -235,6 +246,19 @@ class TestStreamExecutorExecution:
         assert result["key"] == "specific_value"
         assert result["count"] == 42
 
+    async def test_resolve_result_rejects_invalid_payload(
+        self, manager, dummy_queue, _set_caller_token
+    ):
+        """Invalid stream payloads fail the waiting future instead of resolving."""
+        manager.register("proj", ["tool"], dummy_queue)
+
+        async def respond_bad():
+            msg = await dummy_queue.get()
+            manager.resolve_result("proj", msg["request_id"], {"bad": object()})
+
+        with pytest.raises(ValueError, match="Invalid stream result"):
+            await asyncio.gather(manager.execute("proj", "tool", {}), respond_bad())
+
 
 class _AsyncIterator:
     def __init__(self, messages):
@@ -255,6 +279,11 @@ class TestToolExecutorStreamHandshake:
         mixin = StreamMixin.__new__(StreamMixin)
         mixin._stream_secrets = {}
         mixin._stream_secrets_lock = threading.Lock()
+        # Mirror DispatcherService's per-project tool map. Tests that
+        # exercise the ready.tools path must populate this; defaulting
+        # to the requested tool set keeps the legacy handshake tests
+        # passing without weakening the validation.
+        mixin._project_tools = {"proj-1": ["tool_A"]}
         return mixin
 
     def _auth_ctx(self, project_id="proj-1"):
@@ -298,7 +327,7 @@ class TestToolExecutorStreamHandshake:
             ]
         )
 
-        await mixin._stream_reader(
+        await mixin.stream_reader(
             request_iterator,
             manager,
             send_queue,
@@ -336,7 +365,7 @@ class TestToolExecutorStreamHandshake:
             "contextunity.router.service.mixins.stream.get_project_stream_secret",
             return_value="secret-1",
         ):
-            await mixin._stream_reader(
+            await mixin.stream_reader(
                 request_iterator,
                 manager,
                 send_queue,
@@ -368,7 +397,7 @@ class TestToolExecutorStreamHandshake:
             ]
         )
 
-        await mixin._stream_reader(
+        await mixin.stream_reader(
             request_iterator,
             manager,
             send_queue,
@@ -380,3 +409,76 @@ class TestToolExecutorStreamHandshake:
         message = await send_queue.get()
         assert message["action"] == "error"
         assert await send_queue.get() is None
+
+
+# ── validate_stream_result ────────────────────────────────────────────────
+
+
+class TestValidateStreamResult:
+    def test_valid_flat_dict(self):
+        from contextunity.router.service.stream_result import validate_stream_result
+
+        result = validate_stream_result({"answer": "hello", "count": 1})
+        assert result == {"answer": "hello", "count": 1}
+
+    def test_valid_nested_dict(self):
+        from contextunity.router.service.stream_result import validate_stream_result
+
+        result = validate_stream_result({"data": {"nested": {"value": True}}})
+        assert result["data"]["nested"]["value"] is True
+
+    def test_valid_list_value(self):
+        from contextunity.router.service.stream_result import validate_stream_result
+
+        result = validate_stream_result({"items": ["a", "b", 3]})
+        assert result["items"] == ["a", "b", 3]
+
+    def test_rejects_non_dict(self):
+        from contextunity.router.service.stream_result import validate_stream_result
+
+        with pytest.raises(ValueError, match="must be a JSON object"):
+            validate_stream_result(["not", "a", "dict"])  # type: ignore[arg-type]
+
+    def test_rejects_too_many_top_level_keys(self):
+        from contextunity.router.service.stream_result import validate_stream_result
+
+        oversized = {str(i): i for i in range(257)}
+        with pytest.raises(ValueError, match="exceeds maximum key count"):
+            validate_stream_result(oversized)
+
+    def test_rejects_nested_dict_too_large(self):
+        from contextunity.router.service.stream_result import validate_stream_result
+
+        big_nested = {str(i): i for i in range(257)}
+        with pytest.raises(ValueError, match="exceeds maximum"):
+            validate_stream_result({"data": big_nested})
+
+    def test_rejects_list_too_large(self):
+        from contextunity.router.service.stream_result import validate_stream_result
+
+        big_list = list(range(257))
+        with pytest.raises(ValueError, match="exceeds maximum"):
+            validate_stream_result({"items": big_list})
+
+    def test_rejects_excess_nesting_depth(self):
+        from contextunity.router.service.stream_result import validate_stream_result
+
+        deep: dict[str, object] = {"v": None}
+        for _ in range(10):
+            deep = {"nested": deep}
+        with pytest.raises(ValueError, match="maximum nesting depth"):
+            validate_stream_result(deep)
+
+    def test_rejects_unsupported_value_type(self):
+        from contextunity.router.service.stream_result import _validate_stream_value
+
+        with pytest.raises(ValueError, match="Unsupported stream result value type"):
+            _validate_stream_value(object(), depth=1)
+
+    def test_returns_copy(self):
+        from contextunity.router.service.stream_result import validate_stream_result
+
+        original = {"key": "value"}
+        result = validate_stream_result(original)
+        result["key"] = "mutated"
+        assert original["key"] == "value"

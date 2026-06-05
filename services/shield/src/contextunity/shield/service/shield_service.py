@@ -3,29 +3,36 @@
 from __future__ import annotations
 
 import time
-from typing import Mapping, cast
+from collections.abc import Mapping
 
 import grpc
 from contextunity.core import contextunit_pb2, get_contextunit_logger, shield_pb2_grpc
 from contextunity.core.authz.context import get_auth_context
 from contextunity.core.grpc_errors import grpc_error_handler
+from contextunity.core.types import ContextUnitPayload
 from contextunity.shield.config import ShieldConfig
+from contextunity.shield.db import ShieldDB
 from contextunity.shield.firewall import Shield
+from contextunity.shield.helpers import (
+    get_int,
+    get_str,
+    request_payload,
+    require_str_dict,
+    struct_to_payload,
+)
 from contextunity.shield.secrets.factory import create_secret_backend
+from contextunity.shield.service.handlers.pki import PKIHandler
 from contextunity.shield.service.handlers.secrets import SecretsHandler
+from grpc.aio import ServicerContext
 
 logger = get_contextunit_logger(__name__)
 
 ContextUnit = contextunit_pb2.ContextUnit
+ShieldServicerContext = ServicerContext[ContextUnit, ContextUnit]
 
 
-async def _validate_tenant_access(context, tenant_id: str) -> None:
-    """Validate that the caller token has access to the requested tenant.
-
-    Args:
-        context (Any): The request context payload.
-        tenant_id (str): The tenant id parameter.
-    """
+async def _resolve_tenant_id(context: ShieldServicerContext, payload_tenant_id: str | None = None) -> str:
+    """Derive canonical tenant from the verified token (SPOT)."""
     auth_ctx = get_auth_context()
     token = auth_ctx.token if auth_ctx else None
 
@@ -35,14 +42,28 @@ async def _validate_tenant_access(context, tenant_id: str) -> None:
             grpc.StatusCode.UNAUTHENTICATED,
             "Missing or invalid ContextToken.",
         )
-        return
 
-    if not tenant_id:
+    allowed = tuple(getattr(token, "allowed_tenants", ()) or ())
+
+    if payload_tenant_id:
+        if allowed and payload_tenant_id not in allowed:
+            await context.abort(
+                grpc.StatusCode.PERMISSION_DENIED,
+                f"Payload tenant_id '{payload_tenant_id}' not in token allowed_tenants={allowed} (SPOT violation)",
+            )
+        tenant_id = payload_tenant_id
+    elif len(allowed) == 1:
+        tenant_id = allowed[0]
+    elif allowed:
         await context.abort(
             grpc.StatusCode.PERMISSION_DENIED,
-            "Missing tenant_id in production mode.",
+            "Cannot resolve tenant_id: token has multiple allowed_tenants; payload tenant_id is required.",
         )
-        return
+    else:
+        await context.abort(
+            grpc.StatusCode.PERMISSION_DENIED,
+            "Cannot resolve tenant_id: token has no allowed_tenants.",
+        )
 
     if hasattr(token, "can_access_tenant") and not token.can_access_tenant(tenant_id):
         await context.abort(
@@ -50,26 +71,24 @@ async def _validate_tenant_access(context, tenant_id: str) -> None:
             f"Tenant access denied: {tenant_id}",
         )
 
+    return tenant_id
 
-async def _validate_secret_path_access(context, requested_path: str) -> None:
-    """Validate if token has path-restricted access to this exact secret.
 
-    Args:
-        context (Any): The request context payload.
-        requested_path (str): The requested path parameter.
-    """
-    from contextunity.core.authz.context import get_auth_context
+_validate_tenant_access = _resolve_tenant_id
 
+
+async def _validate_secret_path_access(context: ShieldServicerContext, requested_path: str) -> None:
+    """Validate if token has path-restricted access to this exact secret."""
     auth_ctx = get_auth_context()
     token = auth_ctx.token if auth_ctx else None
 
     if not token or not requested_path:
         return
 
-    permissions = getattr(token, "permissions", ())
+    permissions: tuple[str, ...] = token.permissions
 
     narrowed_paths = [
-        p.replace("shield:secrets:read:", "") for p in permissions if p.startswith("shield:secrets:read:")
+        perm.replace("shield:secrets:read:", "") for perm in permissions if perm.startswith("shield:secrets:read:")
     ]
 
     if narrowed_paths and requested_path not in narrowed_paths:
@@ -83,7 +102,6 @@ async def _validate_secret_path_access(context, requested_path: str) -> None:
             grpc.StatusCode.PERMISSION_DENIED,
             f"Token scope restricts reading secret: {requested_path}",
         )
-        return
 
     if narrowed_paths:
         return
@@ -92,52 +110,41 @@ async def _validate_secret_path_access(context, requested_path: str) -> None:
         return
 
 
-def make_response(payload: Mapping[str, object], original_unit: ContextUnit | None = None) -> ContextUnit:
-    """Helper to create a response ContextUnit.
-
-    Args:
-        payload (Mapping[str, object]): The payload dictionary to process.
-        original_unit (ContextUnit | None): The original unit parameter.
-
-    Returns:
-        ContextUnit: An instance of ContextUnit.
-    """
+def make_response(payload: Mapping[str, object]) -> ContextUnit:
+    """Helper to create a response ContextUnit."""
     from google.protobuf.json_format import ParseDict
     from google.protobuf.struct_pb2 import Struct
 
-    s = Struct()
-    ParseDict(dict(payload), s)
+    struct = Struct()
+    _ = ParseDict(dict(payload), struct)
 
-    return ContextUnit(payload=s)
+    return ContextUnit(payload=struct)
 
 
 class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
     """contextunity.shield gRPC Service Implementation."""
 
-    def __init__(self, config: ShieldConfig):
-        """Initialize a new instance of ShieldService.
+    config: ShieldConfig
+    firewall: Shield
+    secrets: SecretsHandler
+    _shield_db: ShieldDB
+    _pki: PKIHandler
 
-        Args:
-            config (ShieldConfig): The configuration settings dict or object.
-        """
+    def __init__(self, config: ShieldConfig) -> None:
+        """Initialize ShieldService from configuration."""
         self.config = config
         self.firewall = Shield(
             injection_enabled=True,
             jailbreak_enabled=True,
             fail_closed=True,
         )
-        # Create secret backend from config
         secret_backend = create_secret_backend(
             backend_type=config.shield_secret_backend,
         )
         self.secrets = SecretsHandler(backend=secret_backend)
 
-        # PKI database (for per-project key management)
-        from contextunity.shield.db import ShieldDB
-        from contextunity.shield.service.handlers.pki import PKIHandler
-
-        db_path = getattr(config, "shield_db_path", "") or "/opt/contextunity.shield/data/shield.db"
-        master_key = getattr(config, "shield_master_key", "")
+        db_path = config.shield_db_path or "/opt/contextunity.shield/data/shield.db"
+        master_key = config.shield_master_key
         self._shield_db = ShieldDB(db_path, master_key=master_key)
         self._pki = PKIHandler(self._shield_db, make_response)
 
@@ -147,35 +154,19 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             db_path,
         )
 
-    # --- Firewall RPCs ---
-
     @grpc_error_handler
-    async def Scan(self, request: ContextUnit, context) -> ContextUnit:
-        """Scan text for security threats.
-
-        Args:
-            request (ContextUnit): The request payload containing parameters.
-            context (Any): The request context payload.
-
-        Returns:
-            ContextUnit: An instance of ContextUnit.
-        """
+    async def Scan(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
+        """Scan text for security threats."""
+        _ = context
         start = time.monotonic()
 
-        # Convert Struct to dict
-        req_payload = dict(request.payload.fields)
-        text = ""
-        rag_context = ""
-
-        # Protobuf Struct handling is tricky, simplified access:
-        if "text" in req_payload:
-            text = req_payload["text"].string_value
-        if "context" in req_payload:
-            rag_context = req_payload["context"].string_value
+        payload = struct_to_payload(request.payload)
+        text = get_str(payload, "text")
+        rag_context = get_str(payload, "context")
 
         result = self.firewall.check(user_input=text, context=rag_context)
 
-        response_payload = {
+        response_payload: ContextUnitPayload = {
             "allowed": result.allowed,
             "blocked": result.blocked,
             "reason": result.reason,
@@ -183,58 +174,34 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             "latency_ms": (time.monotonic() - start) * 1000,
             "threats": [
                 {
-                    "validator": f.validator,
-                    "reason": f.reason,
-                    "severity": f.severity.name if hasattr(f.severity, "name") else str(f.severity),
+                    "validator": flag.validator,
+                    "reason": flag.reason,
+                    "severity": flag.severity.name if hasattr(flag.severity, "name") else str(flag.severity),
                 }
-                for f in result.flags
+                for flag in result.flags
             ],
         }
 
         return make_response(response_payload)
 
-    # --- Secret RPCs ---
-
-    def _parse_payload(self, request: ContextUnit) -> dict[str, object]:
-        """Extract dict from protobuf Struct payload.
-
-        Args:
-            request (ContextUnit): The request payload containing parameters.
-
-        Returns:
-            dict[str, object]: A dictionary containing the results.
-        """
-        from google.protobuf.json_format import MessageToDict
-
-        return MessageToDict(request.payload)
-
     @grpc_error_handler
-    async def GetSecret(self, request: ContextUnit, context) -> ContextUnit:
-        """Getsecret.
-
-        Args:
-            request (ContextUnit): The request payload containing parameters.
-            context (Any): The request context payload.
-
-        Returns:
-            ContextUnit: An instance of ContextUnit.
-        """
-        payload = self._parse_payload(request)
-        path = cast(str, payload.get("path", ""))
-        version = int(cast(int | str | float | bool, payload.get("version", 0)))
-        tenant_id = cast(str, payload.get("tenant_id", ""))
-
+    async def GetSecret(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
+        """GetSecret RPC."""
+        payload = request_payload(request)
+        path = get_str(payload, "path")
+        version = get_int(payload, "version", 0)
+        payload_tenant = get_str(payload, "tenant_id") or None
+        tenant_id = await _resolve_tenant_id(context, payload_tenant)
         if not path:
             return make_response({"error": "validation", "message": "Missing 'path'"})
 
-        await _validate_tenant_access(context, tenant_id)
         await _validate_secret_path_access(context, path)
 
-        secret = await self.secrets._backend.get(path, version=version, tenant_id=tenant_id)
+        secret = await self.secrets.backend.get(path, version=version, tenant_id=tenant_id)
         if secret is None:
             return make_response({"error": "not_found", "message": f"Secret '{path}' not found"})
 
-        resp = {
+        resp: ContextUnitPayload = {
             "path": secret.path,
             "value": secret.value,
             "version": secret.version,
@@ -247,32 +214,24 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         return make_response(resp)
 
     @grpc_error_handler
-    async def PutSecret(self, request: ContextUnit, context) -> ContextUnit:
-        """Putsecret.
-
-        Args:
-            request (ContextUnit): The request payload containing parameters.
-            context (Any): The request context payload.
-
-        Returns:
-            ContextUnit: An instance of ContextUnit.
-        """
-        payload = self._parse_payload(request)
-        path = cast(str, payload.get("path", ""))
-        value = cast(str, payload.get("value", ""))
-        tenant_id = cast(str, payload.get("tenant_id", ""))
-        created_by = cast(str, payload.get("created_by", ""))
-        tags = cast(dict[str, str], payload.get("tags", {}))
-        ttl_seconds = int(cast(int | str | float | bool, payload.get("ttl_seconds", 0)))
+    async def PutSecret(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
+        """PutSecret RPC."""
+        payload = request_payload(request)
+        path = get_str(payload, "path")
+        value = get_str(payload, "value")
+        payload_tenant = get_str(payload, "tenant_id") or None
+        created_by = get_str(payload, "created_by")
+        tags = require_str_dict(payload, "tags")
+        ttl_seconds = get_int(payload, "ttl_seconds", 0)
 
         if not path or not value:
             return make_response({"error": "validation", "message": "Missing 'path' or 'value'"})
 
-        await _validate_tenant_access(context, tenant_id)
+        tenant_id = await _resolve_tenant_id(context, payload_tenant)
 
         logger.info("PutSecret path=%s tenant=%s by=%s", path, tenant_id, created_by)
 
-        meta = await self.secrets._backend.put(
+        meta = await self.secrets.backend.put(
             path,
             value,
             tenant_id=tenant_id,
@@ -280,7 +239,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             tags=tags,
             ttl_seconds=ttl_seconds,
         )
-        resp = {
+        resp: ContextUnitPayload = {
             "path": meta.path,
             "version": meta.version,
             "created_at": meta.created_at.isoformat(),
@@ -291,61 +250,44 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         return make_response(resp)
 
     @grpc_error_handler
-    async def ListSecrets(self, request: ContextUnit, context) -> ContextUnit:
-        """Listsecrets.
+    async def ListSecrets(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
+        """ListSecrets RPC."""
+        payload = request_payload(request)
+        prefix = get_str(payload, "prefix")
+        payload_tenant = get_str(payload, "tenant_id") or None
+        tenant_id = await _resolve_tenant_id(context, payload_tenant)
 
-        Args:
-            request (ContextUnit): The request payload containing parameters.
-            context (Any): The request context payload.
-
-        Returns:
-            ContextUnit: An instance of ContextUnit.
-        """
-        payload = self._parse_payload(request)
-        prefix = cast(str, payload.get("prefix", ""))
-        tenant_id = cast(str, payload.get("tenant_id", ""))
-
-        await _validate_tenant_access(context, tenant_id)
-
-        metas = await self.secrets._backend.list(prefix, tenant_id=tenant_id)
+        metas = await self.secrets.backend.list(prefix, tenant_id=tenant_id)
         return make_response(
             {
                 "secrets": [
                     {
-                        "path": m.path,
-                        "version": m.version,
-                        "created_at": m.created_at.isoformat(),
-                        "tenant_id": m.tenant_id,
-                        "tags": m.tags,
+                        "path": meta.path,
+                        "version": meta.version,
+                        "created_at": meta.created_at.isoformat(),
+                        "tenant_id": meta.tenant_id,
+                        "tags": meta.tags,
                     }
-                    for m in metas
+                    for meta in metas
                 ]
             }
         )
 
     @grpc_error_handler
-    async def RotateSecret(self, request: ContextUnit, context) -> ContextUnit:
-        """Rotatesecret.
-
-        Args:
-            request (ContextUnit): The request payload containing parameters.
-            context (Any): The request context payload.
-
-        Returns:
-            ContextUnit: An instance of ContextUnit.
-        """
-        payload = self._parse_payload(request)
-        path = cast(str, payload.get("path", ""))
-        new_value = cast(str, payload.get("new_value", ""))
-        tenant_id = cast(str, payload.get("tenant_id", ""))
-        created_by = cast(str, payload.get("created_by", ""))
+    async def RotateSecret(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
+        """RotateSecret RPC."""
+        payload = request_payload(request)
+        path = get_str(payload, "path")
+        new_value = get_str(payload, "new_value")
+        payload_tenant = get_str(payload, "tenant_id") or None
+        created_by = get_str(payload, "created_by")
 
         if not path or not new_value:
             return make_response({"error": "validation", "message": "Missing 'path' or 'new_value'"})
 
-        await _validate_tenant_access(context, tenant_id)
+        tenant_id = await _resolve_tenant_id(context, payload_tenant)
 
-        old_ver, new_ver = await self.secrets._backend.rotate(
+        old_ver, new_ver = await self.secrets.backend.rotate(
             path,
             new_value,
             tenant_id=tenant_id,
@@ -361,105 +303,48 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         )
 
     @grpc_error_handler
-    async def Encrypt(self, request: ContextUnit, context) -> ContextUnit:
-        """Encrypt.
-
-        Args:
-            request (ContextUnit): The request payload containing parameters.
-            context (Any): The request context payload.
-
-        Returns:
-            ContextUnit: An instance of ContextUnit.
-        """
+    async def Encrypt(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
+        """Encrypt RPC (unimplemented)."""
+        _ = request
         await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Encrypt RPC is not implemented")
-        return make_response({"error": "unimplemented", "message": "Encrypt RPC is not implemented"})
 
     @grpc_error_handler
-    async def Decrypt(self, request: ContextUnit, context) -> ContextUnit:
-        """Decrypt.
-
-        Args:
-            request (ContextUnit): The request payload containing parameters.
-            context (Any): The request context payload.
-
-        Returns:
-            ContextUnit: An instance of ContextUnit.
-        """
+    async def Decrypt(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
+        """Decrypt RPC (unimplemented)."""
+        _ = request
         await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Decrypt RPC is not implemented")
-        return make_response({"error": "unimplemented", "message": "Decrypt RPC is not implemented"})
-
-    # --- GetStats ---
 
     @grpc_error_handler
-    async def GetStats(self, request: ContextUnit, context) -> ContextUnit:
-        """Getstats.
-
-        Args:
-            request (ContextUnit): The request payload containing parameters.
-            context (Any): The request context payload.
-
-        Returns:
-            ContextUnit: An instance of ContextUnit.
-        """
+    async def GetStats(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
+        """GetStats RPC."""
+        _ = request
+        _ = context
+        project_count = len(self._shield_db.list_projects())
         return make_response(
             {
                 "status": "ok",
                 "version": "0.4.0",
                 "service": "contextunity.shield",
-                "projects": len(self._shield_db.list_projects()),
+                "projects": project_count,
             }
         )
 
-    # --- PKI RPCs ---
-
     @grpc_error_handler
-    async def SyncProjectPolicy(self, request: ContextUnit, context) -> ContextUnit:
-        """Syncprojectpolicy.
-
-        Args:
-            request (ContextUnit): The request payload containing parameters.
-            context (Any): The request context payload.
-
-        Returns:
-            ContextUnit: An instance of ContextUnit.
-        """
+    async def SyncProjectPolicy(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
+        """SyncProjectPolicy RPC."""
         return await self._pki.sync_project_policy(request, context)
 
     @grpc_error_handler
-    async def IssueSessionToken(self, request: ContextUnit, context) -> ContextUnit:
-        """Issuesessiontoken.
-
-        Args:
-            request (ContextUnit): The request payload containing parameters.
-            context (Any): The request context payload.
-
-        Returns:
-            ContextUnit: An instance of ContextUnit.
-        """
+    async def IssueSessionToken(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
+        """IssueSessionToken RPC."""
         return await self._pki.issue_session_token(request, context)
 
     @grpc_error_handler
-    async def GetProjectPublicKey(self, request: ContextUnit, context) -> ContextUnit:
-        """Getprojectpublickey.
-
-        Args:
-            request (ContextUnit): The request payload containing parameters.
-            context (Any): The request context payload.
-
-        Returns:
-            ContextUnit: An instance of ContextUnit.
-        """
+    async def GetProjectPublicKey(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
+        """GetProjectPublicKey RPC."""
         return await self._pki.get_project_public_key(request, context)
 
     @grpc_error_handler
-    async def RotateProjectKey(self, request: ContextUnit, context) -> ContextUnit:
-        """Rotateprojectkey.
-
-        Args:
-            request (ContextUnit): The request payload containing parameters.
-            context (Any): The request context payload.
-
-        Returns:
-            ContextUnit: An instance of ContextUnit.
-        """
+    async def RotateProjectKey(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
+        """RotateProjectKey RPC."""
         return await self._pki.rotate_project_key(request, context)

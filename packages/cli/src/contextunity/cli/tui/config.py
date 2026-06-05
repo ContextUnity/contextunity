@@ -31,11 +31,15 @@ def _redact(field_name: str, value: str) -> str:
     return safe_log_value(value, redact=False)
 
 
+def _write(log: RichLog, message: str) -> None:
+    _ = log.write(message)
+
+
 def render_config_tab(log: RichLog) -> None:
     """Render configuration details into the Config tab RichLog widget."""
-    from contextunity.cli.config import _CLI_FALLBACK_DIRS, get_cli_config
+    from contextunity.cli.config import CLI_FALLBACK_DIRS, get_cli_config
     from contextunity.core.config import ServiceConfig, get_env
-    from contextunity.core.config.loader import _SYSTEM_CONFIG_DIR
+    from contextunity.core.config.loader import SYSTEM_CONFIG_DIR
     from contextunity.core.config.models import SharedSecurityConfig
     from contextunity.core.exceptions import ConfigurationError
 
@@ -46,30 +50,30 @@ def render_config_tab(log: RichLog) -> None:
         cwd = Path.cwd()
         cu_config_dir = get_env("CU_CONFIG_DIR")
 
-        log.write("[bold]Working Directory & Config Resolution[/bold]")
-        log.write("─" * 50)
-        log.write(f"  [cyan]CWD[/cyan] = {cwd}")
-        log.write(f"  [cyan]CU_CONFIG_DIR[/cyan] = {cu_config_dir or '[dim]not set[/dim]'}")
+        _write(log, "[bold]Working Directory & Config Resolution[/bold]")
+        _write(log, "─" * 50)
+        _write(log, f"  [cyan]CWD[/cyan] = {cwd}")
+        _write(log, f"  [cyan]CU_CONFIG_DIR[/cyan] = {cu_config_dir or '[dim]not set[/dim]'}")
 
         # Show effective search chain
         if cu_config_dir:
             search_dirs = [Path(cu_config_dir)]
         else:
-            search_dirs = list(_CLI_FALLBACK_DIRS)
-        search_dirs.append(_SYSTEM_CONFIG_DIR)
+            search_dirs = list(CLI_FALLBACK_DIRS)
+        search_dirs.append(SYSTEM_CONFIG_DIR)
 
-        log.write("")
-        log.write("[bold]Config Search Chain[/bold] (CLI)")
-        log.write("─" * 50)
+        _write(log, "")
+        _write(log, "[bold]Config Search Chain[/bold] (CLI)")
+        _write(log, "─" * 50)
         for i, d in enumerate(search_dirs, 1):
             exists = d.exists()
             marker = "[green]✓[/green]" if exists else "[dim]✗[/dim]"
-            log.write(f"  {i}. {marker} {d}")
+            _write(log, f"  {i}. {marker} {d}")
 
         # Show found config files
-        log.write("")
-        log.write("[bold]Discovered Config Files[/bold]")
-        log.write("─" * 50)
+        _write(log, "")
+        _write(log, "[bold]Discovered Config Files[/bold]")
+        _write(log, "─" * 50)
         found_any = False
         for d in search_dirs:
             if not d.exists():
@@ -77,40 +81,40 @@ def render_config_tab(log: RichLog) -> None:
             for ext in (".yml", ".toml"):
                 for f in sorted(d.glob(f"*{ext}")):
                     found_any = True
-                    log.write(f"  [green]●[/green] {f}")
+                    _write(log, f"  [green]●[/green] {f}")
         if not found_any:
-            log.write("  [dim]No config files found[/dim]")
+            _write(log, "  [dim]No config files found[/dim]")
 
         # ── .env ──
         env_file = cwd / ".env"
-        log.write("")
-        log.write("[bold].env[/bold]")
-        log.write("─" * 50)
+        _write(log, "")
+        _write(log, "[bold].env[/bold]")
+        _write(log, "─" * 50)
         if env_file.exists():
-            log.write(f"  [green]●[/green] {env_file} ({env_file.stat().st_size} bytes)")
+            _write(log, f"  [green]●[/green] {env_file} ({env_file.stat().st_size} bytes)")
         else:
-            log.write(f"  [dim]✗[/dim] {env_file} [dim](not found)[/dim]")
+            _write(log, f"  [dim]✗[/dim] {env_file} [dim](not found)[/dim]")
 
         # ── Resolved Values ──
-        log.write("")
-        log.write("[bold]Resolved Configuration[/bold]")
-        log.write("─" * 50)
+        _write(log, "")
+        _write(log, "[bold]Resolved Configuration[/bold]")
+        _write(log, "─" * 50)
 
         for field_name in ServiceConfig.model_fields:
             value = getattr(config, field_name, None)
             if hasattr(value, "model_fields"):
                 continue
             display = _redact(field_name, str(value))
-            log.write(f"  [cyan]{field_name}[/cyan] = {display}")
+            _write(log, f"  [cyan]{field_name}[/cyan] = {display}")
 
-        log.write("")
-        log.write("[bold]Security[/bold]")
-        log.write("─" * 50)
+        _write(log, "")
+        _write(log, "[bold]Security[/bold]")
+        _write(log, "─" * 50)
 
         for field_name in SharedSecurityConfig.model_fields:
             value = getattr(config.security, field_name, None)
             display = _redact(field_name, str(value))
-            log.write(f"  [cyan]{field_name}[/cyan] = {display}")
+            _write(log, f"  [cyan]{field_name}[/cyan] = {display}")
 
     except ConfigurationError as e:
-        log.write(f"[red]Failed to load config: {e}[/red]")
+        _write(log, f"[red]Failed to load config: {e}[/red]")

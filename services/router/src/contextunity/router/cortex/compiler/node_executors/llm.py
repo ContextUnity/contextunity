@@ -9,9 +9,11 @@ Persona resolution (node > global > default):
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.parsing import json_dumps
+from contextunity.core.types import is_object_dict, is_object_list
 from langchain_core.callbacks import dispatch_custom_event
 
 from contextunity.router.core.exceptions import RouterLLMError
@@ -24,6 +26,13 @@ from ...events import BrainEvent, BrainEventPayload, BrainEventType
 from ...types import GraphState, NodeFunc, StateUpdate
 
 logger = get_contextunit_logger(__name__)
+
+
+def _string_object_dict(value: object) -> dict[str, object]:
+    """Return a string-keyed object dict when possible."""
+    if not is_object_dict(value):
+        return {}
+    return {str(key): item for key, item in value.items()}
 
 
 def _system_for_model_request(system_prompt: str | None) -> str | None:
@@ -102,7 +111,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
     model_name = node_spec.get("model", "")
     model_secret_ref = node_spec.get("model_secret_ref")
     _raw_cfg = node_spec.get("config")
-    _cfg_dict = dict(_raw_cfg) if isinstance(_raw_cfg, dict) else {}
+    _cfg_dict = _string_object_dict(_raw_cfg)
     nc = NodeConfig.model_validate(_cfg_dict)
 
     # Mode dispatch: explicit execution mode set at node level.
@@ -123,8 +132,10 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
         prompt = inner_config.get(f"{node_name}_prompt")
         sub_raw = inner_config.get(f"{node_name}_sub_prompts")
         visualizer_sub: dict[str, str] | None = None
-        if isinstance(sub_raw, dict):
-            visualizer_sub = {str(k): str(v) for k, v in sub_raw.items()}
+        if is_object_dict(sub_raw):
+            visualizer_sub = {
+                str(key): str(value) for key, value in sub_raw.items() if isinstance(value, str)
+            }
         return make_visualizer_node(
             node_name=node_name,
             visualizer_prompt=str(prompt) if prompt else None,
@@ -136,9 +147,11 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
 
     if mode == "parallel":
         raise NotImplementedError(
-            f"Node '{node_name}': mode='parallel' is reserved for future "
-            "generic parallel sub-prompt execution. Use 'sql_visualizer' for "
-            "SQL analytics visualization."
+            (
+                f"Node '{node_name}': mode='parallel' is reserved for future "
+                "generic parallel sub-prompt execution. Use 'sql_visualizer' for "
+                "SQL analytics visualization."
+            )
         )
 
     state_input_key = nc.state_input_key or "messages"
@@ -147,7 +160,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
     # Resolve per-node retry policy (3rd tier: node_config overrides global/per-type).
     node_retry_policy = None
     retry_raw = nc.retry
-    if isinstance(retry_raw, dict):
+    if is_object_dict(retry_raw):
         from contextunity.core.manifest.router import RetryPolicy
 
         try:
@@ -208,9 +221,14 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
 
         try:
             registry = _get_model_registry()
-            create_kwargs: dict[str, Any] = {}
+            create_kwargs: dict[str, object] = {}
             if tenant_id:
                 create_kwargs["tenant_id"] = tenant_id
+            from contextunity.router.cortex.config_resolution import metadata_project_id
+
+            project_id = metadata_project_id(state)
+            if project_id:
+                create_kwargs["project_id"] = project_id
 
             # shield_key_name is auto-inferred from attenuated token permissions
             # in create_llm (lines 80-98 of registry/main.py)
@@ -261,18 +279,18 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
                     system_prompt = f"{system_prompt}\n\n{ref_text}" if system_prompt else ref_text
 
         # Read input from state (resolves dynamic → top-level → default)
-        input_data = read_state_input(state, state_input_key, default=[])
+        input_data_obj: object = read_state_input(state, state_input_key, default=[])
 
         # Build ModelRequest from state messages
         from contextunity.router.modules.models.types import ModelPart, ModelRequest, TextPart
 
         parts: list[ModelPart] = []
 
-        if isinstance(input_data, list):
+        if is_object_list(input_data_obj):
             # Entry node: input_data is messages list
-            for msg in input_data:
-                role = msg.get("role", "user") if isinstance(msg, dict) else "user"
-                content = msg.get("content", "") if isinstance(msg, dict) else str(msg)
+            for msg in input_data_obj:
+                role = str(msg.get("role", "user")) if is_object_dict(msg) else "user"
+                content = str(msg.get("content", "")) if is_object_dict(msg) else str(msg)
                 if role == "system":
                     text = str(content).strip()
                     if text:
@@ -280,17 +298,17 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
                 else:
                     if content:
                         parts.append(TextPart(text=content))
-        elif isinstance(input_data, dict):
+        elif is_object_dict(input_data_obj):
             # Downstream node: input_data is the direct predecessor's output
             # (final_output by default) or intermediate_results if explicitly
             # configured. User question is always prepended for LLM context.
-            import json
+            input_data = {str(key): value for key, value in input_data_obj.items()}
 
             # Prepend user's original question for context
             user_messages = state.get("messages", [])
             for msg in user_messages:
-                if isinstance(msg, dict) and msg.get("role") == "user":
-                    user_content = msg.get("content", "")
+                if is_object_dict(msg) and msg.get("role") == "user":
+                    user_content = str(msg.get("content", ""))
                     if user_content:
                         parts.append(TextPart(text=f"User question: {user_content}"))
                         break
@@ -300,7 +318,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
                 sections: list[str] = []
                 for key, value in input_data.items():
                     try:
-                        val_str = json.dumps(value, ensure_ascii=False, default=str)
+                        val_str = json_dumps(value, ensure_ascii=False, default=str)
                     except (TypeError, ValueError):
                         val_str = str(value)
                     sections.append(f"--- {key} ---\n{val_str}")
@@ -310,15 +328,15 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
                 try:
                     parts.append(
                         TextPart(
-                            text=json.dumps(input_data, ensure_ascii=False, default=str),
+                            text=json_dumps(input_data, ensure_ascii=False, default=str),
                         )
                     )
                 except (TypeError, ValueError):
                     parts.append(TextPart(text=str(input_data)))
-        elif isinstance(input_data, str):
-            parts.append(TextPart(text=input_data))
+        elif isinstance(input_data_obj, str):
+            parts.append(TextPart(text=input_data_obj))
         else:
-            parts.append(TextPart(text=str(input_data)))
+            parts.append(TextPart(text=str(input_data_obj)))
 
         if not parts:
             parts.append(TextPart(text=""))
@@ -326,7 +344,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
         # PII anonymization is handled by secure_node wrapper — state
         # arrives with messages already anonymized.
 
-        prov: dict[str, Any] = dict(nc.provider_config)
+        prov: dict[str, object] = dict(nc.provider_config)
         if nc.tool_choice is not None:
             prov["tool_choice"] = nc.tool_choice
         if nc.max_tool_calls is not None:
@@ -336,6 +354,8 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
         resp_fmt: Literal["text", "json_object"] | None = (
             "json_object" if out_fmt == "json" else None
         )
+        if resp_fmt is not None:
+            prov["response_format"] = resp_fmt
 
         model_request = ModelRequest(
             parts=parts,
@@ -411,9 +431,16 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
             from contextunity.router.cortex.compiler.platform_tools.helpers.sql import extract_json
 
             parsed = extract_json(content)
-            if parsed and isinstance(parsed, dict):
-                # Merge: upstream data + LLM verdict (LLM keys win on collision)
-                merged = {**input_data, **parsed} if isinstance(input_data, dict) else parsed
+            if parsed:
+                # Merge: upstream data + LLM verdict (LLM keys win on collision).
+                # Non-dict upstream (e.g. entry-node message lists) is preserved
+                # under ``_upstream_input`` so JSON-only nodes do not drop context.
+                if is_object_dict(input_data_obj):
+                    merged: dict[str, object] = {**input_data_obj, **parsed}
+                else:
+                    merged = dict(parsed)
+                    if input_data_obj is not None:
+                        merged["_upstream_input"] = input_data_obj
                 logger.info(
                     "LLM Node '%s': parsed JSON keys=%s -> state['%s']",
                     node_name,
@@ -431,8 +458,8 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
                 node_name,
                 len(content),
             )
-            if isinstance(input_data, dict):
-                fallback = {**input_data, "_raw_output": content}
+            if is_object_dict(input_data_obj):
+                fallback = {**input_data_obj, "_raw_output": content}
                 return {
                     state_output_key: fallback,
                     "intermediate_results": {node_name: content},

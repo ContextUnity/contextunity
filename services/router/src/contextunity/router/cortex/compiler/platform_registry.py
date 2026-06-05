@@ -13,11 +13,13 @@ Security by Construction:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Coroutine
 
-from contextunity.core import get_contextunit_logger
+from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
+from contextunity.core.types import JsonDict
 from pydantic import BaseModel, ValidationError
+
+from contextunity.router.cortex.compiler.platform_tools.helpers.contracts import PlatformExecutor
 
 logger = get_contextunit_logger(__name__)
 
@@ -30,7 +32,7 @@ class ToolRegistration:
     """Immutable record of a registered platform tool."""
 
     binding: str
-    executor: Callable[..., Coroutine[Any, Any, dict[str, Any]]]
+    executor: PlatformExecutor
     config_schema: type[BaseModel]
     required_scopes: list[str]
     service_prefix: str
@@ -50,7 +52,7 @@ class PlatformToolRegistry:
     def register(
         self,
         binding: str,
-        executor: Callable[..., Coroutine[Any, Any, dict[str, Any]]],
+        executor: PlatformExecutor,
         config_schema: type[BaseModel],
         required_scopes: list[str],
     ) -> None:
@@ -118,7 +120,7 @@ class PlatformToolRegistry:
         """Return all registered tool binding names."""
         return sorted(self._tools.keys())
 
-    def validate_config(self, binding: str, config_dict: dict[str, Any]) -> BaseModel:
+    def validate_config(self, binding: str, config_dict: JsonDict) -> BaseModel:
         """Validate *config_dict* against the Pydantic schema registered for *binding*."""
         registration = self.get(binding)
         try:
@@ -129,7 +131,7 @@ class PlatformToolRegistry:
                 tool_binding=binding,
             ) from e
 
-    def check_scopes(self, binding: str, token: Any) -> None:
+    def check_scopes(self, binding: str, token: ContextToken | None) -> None:
         """Verify token has required scopes for this tool."""
         registration = self.get(binding)
 
@@ -139,25 +141,22 @@ class PlatformToolRegistry:
                 tool_binding=binding,
             )
 
-        token_perms = getattr(token, "permissions", []) or []
+        token_perms = list(token.permissions)
 
         for scope in registration.required_scopes:
-            allowed = scope in token_perms
-            has_permission = getattr(token, "has_permission", None)
-            if not allowed and callable(has_permission):
-                permission_result = has_permission(scope)
-                # ContextToken.has_permission returns bool and supports wildcards.
-                # Ignore mock-like non-bool return values so tests cannot pass by accident.
-                allowed = permission_result if isinstance(permission_result, bool) else False
-            if not allowed:
-                raise SecurityError(
-                    message=(
-                        f"Platform tool '{binding}' requires scope '{scope}'. "
-                        f"Token has: {token_perms}"
-                    ),
-                    tool_binding=binding,
-                    required_scope=scope,
-                )
+            # ``has_permission`` uses pre-expanded ``_effective_permissions``
+            # (inheritance/wildcards). Literal ``scope in token_perms`` alone was
+            # the pre-d9bb324 behaviour; the fallback was added in the compiler
+            # extract so ``brain:write`` tokens satisfy ``brain:read`` tools.
+            if scope in token_perms or token.has_permission(scope):
+                continue
+            raise SecurityError(
+                message=(
+                    f"Platform tool '{binding}' requires scope '{scope}'. Token has: {token_perms}"
+                ),
+                tool_binding=binding,
+                required_scope=scope,
+            )
 
     def has(self, binding: str) -> bool:
         """Check if a binding is registered."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import logging
 import sys
 import warnings
@@ -14,17 +15,17 @@ from contextunity.core.config import get_core_config as get_shared_config
 from rich.console import Console
 from rich.traceback import install as install_rich_traceback
 
-# Trigger builtin command discovery (side-effect imports that call register_command).
-from contextunity.router.cli import commands as _commands  # noqa: F401
 from contextunity.router.cli.registry import iter_commands
 from contextunity.router.core.registry import scan
+
+_ = importlib.import_module("contextunity.router.cli.commands")
 
 logger = get_contextunit_logger(__name__)
 
 # Rich console for CLI error output
 console = Console(stderr=True)
 # Install rich traceback, but only when running CLI
-install_rich_traceback(console=console, show_locals=False, suppress=[typer])
+_ = install_rich_traceback(console=console, show_locals=False, suppress=[typer])
 
 # Typer app definition
 app = typer.Typer(
@@ -93,7 +94,7 @@ def cli(
     # Plugin scanning
     for plugin_path in cfg_obj.plugins.paths or []:
         try:
-            scan(Path(plugin_path))
+            _ = scan(Path(plugin_path))
         except Exception as e:
             logger.warning("Failed to scan plugin directory %s: %s", plugin_path, e)
 

@@ -178,11 +178,11 @@ class TestProjectRegistry:
         fake_redis = FakeRedisDict()
 
         with patch("redis.from_url", return_value=fake_redis):
-            result = register_project("tenant_a", "tenant_a", tools=["execute_test_sql"], redis_url="redis://localhost")
+            result = register_project("tenant_a", tools=["execute_test_sql"], redis_url="redis://localhost")
 
         assert result is True
         data = json.loads(fake_redis.get("contextunity:projects:tenant_a"))
-        assert data["owner_tenant"] == "tenant_a"
+        assert data["owner_project"] == "tenant_a"
         assert data["tools"] == ["execute_test_sql"]
 
     def test_update_project_stream_secret_persists_separately_from_key_material(self):
@@ -197,7 +197,7 @@ class TestProjectRegistry:
         fake_redis = FakeRedisDict()
 
         with patch("redis.from_url", return_value=fake_redis):
-            result = register_project("tenant_a", "tenant_a", redis_url="redis://localhost")
+            result = register_project("tenant_a", redis_url="redis://localhost")
             updated = update_project_stream_secret(
                 "tenant_a",
                 "stream-secret",
@@ -220,7 +220,7 @@ class TestProjectRegistry:
                 "contextunity:projects:tenant_a": json.dumps(
                     {
                         "project_id": "tenant_a",
-                        "owner_tenant": "tenant_a",
+                        "owner_project": "tenant_a",
                         "tools": ["old_tool"],
                     }
                 )
@@ -228,14 +228,14 @@ class TestProjectRegistry:
         )
 
         with patch("redis.from_url", return_value=fake_redis):
-            result = register_project("tenant_a", "tenant_a", tools=["new_tool"], redis_url="redis://localhost")
+            result = register_project("tenant_a", tools=["new_tool"], redis_url="redis://localhost")
 
         assert result is True
         data = json.loads(fake_redis.get("contextunity:projects:tenant_a"))
         assert data["tools"] == ["new_tool"]
 
     def test_register_different_owner_conflict(self):
-        """Registering a project already owned by another tenant fails."""
+        """Registering a project already owned by another project id fails."""
         from contextunity.core.discovery import register_project
 
         fake_redis = FakeRedisDict(
@@ -243,7 +243,7 @@ class TestProjectRegistry:
                 "contextunity:projects:tenant_a": json.dumps(
                     {
                         "project_id": "tenant_a",
-                        "owner_tenant": "tenant_a",
+                        "owner_project": "other_project",
                         "tools": [],
                     }
                 )
@@ -251,12 +251,11 @@ class TestProjectRegistry:
         )
 
         with patch("redis.from_url", return_value=fake_redis):
-            result = register_project("tenant_a", "attacker", tools=[], redis_url="redis://localhost")
+            result = register_project("tenant_a", tools=[], redis_url="redis://localhost")
 
         assert result is False
-        # Verify it wasn't overwritten
         data = json.loads(fake_redis.get("contextunity:projects:tenant_a"))
-        assert data["owner_tenant"] == "tenant_a"
+        assert data["owner_project"] == "other_project"
 
     def test_verify_owner_matches(self):
         """verify_project_owner returns True when owner matches."""
@@ -267,7 +266,7 @@ class TestProjectRegistry:
                 "contextunity:projects:tenant_a": json.dumps(
                     {
                         "project_id": "tenant_a",
-                        "owner_tenant": "tenant_a",
+                        "owner_project": "tenant_a",
                         "tools": [],
                     }
                 )
@@ -275,10 +274,10 @@ class TestProjectRegistry:
         )
 
         with patch("redis.from_url", return_value=fake_redis):
-            assert verify_project_owner("tenant_a", "tenant_a", redis_url="redis://localhost") is True
+            assert verify_project_owner("tenant_a", redis_url="redis://localhost") is True
 
     def test_verify_owner_mismatch(self):
-        """verify_project_owner returns False when owner doesn't match."""
+        """verify_project_owner returns False when stored owner differs from project_id."""
         from contextunity.core.discovery import verify_project_owner
 
         fake_redis = FakeRedisDict(
@@ -286,7 +285,7 @@ class TestProjectRegistry:
                 "contextunity:projects:tenant_a": json.dumps(
                     {
                         "project_id": "tenant_a",
-                        "owner_tenant": "tenant_a",
+                        "owner_project": "other_project",
                         "tools": [],
                     }
                 )
@@ -294,7 +293,7 @@ class TestProjectRegistry:
         )
 
         with patch("redis.from_url", return_value=fake_redis):
-            assert verify_project_owner("tenant_a", "attacker", redis_url="redis://localhost") is False
+            assert verify_project_owner("tenant_a", redis_url="redis://localhost") is False
 
     def test_verify_unregistered_allows(self):
         """verify_project_owner allows unregistered projects (first-time)."""
@@ -303,7 +302,7 @@ class TestProjectRegistry:
         fake_redis = FakeRedisDict()
 
         with patch("redis.from_url", return_value=fake_redis):
-            assert verify_project_owner("new_project", "any_tenant", redis_url="redis://localhost") is True
+            assert verify_project_owner("new_project", redis_url="redis://localhost") is True
 
     def test_get_registered_projects(self):
         """get_registered_projects returns all registered projects."""
@@ -312,10 +311,10 @@ class TestProjectRegistry:
         fake_redis = FakeRedisDict(
             {
                 "contextunity:projects:tenant_a": json.dumps(
-                    {"project_id": "tenant_a", "owner_tenant": "tenant_a", "tools": ["sql"]}
+                    {"project_id": "tenant_a", "owner_project": "tenant_a", "tools": ["sql"]}
                 ),
                 "contextunity:projects:tenant_b": json.dumps(
-                    {"project_id": "tenant_b", "owner_tenant": "tenant_b", "tools": []}
+                    {"project_id": "tenant_b", "owner_project": "tenant_b", "tools": []}
                 ),
             }
         )

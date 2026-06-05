@@ -61,6 +61,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "pytest-randomly>=4.1.0",
     "pytest-timeout>=2.4.0",
+    "mypy-protobuf>=5.1.0",
 ]
 
 [tool.pytest.ini_options]

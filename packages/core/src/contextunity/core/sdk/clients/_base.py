@@ -8,7 +8,7 @@ it connects to, and inherits all connection lifecycle management.
 from __future__ import annotations
 
 import types
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar, Generic, Self, TypeVar
 
 from contextunity.core.grpc_client_errors import wrap_client_error
 from contextunity.core.logging import get_contextunit_logger
@@ -16,50 +16,25 @@ from contextunity.core.logging import get_contextunit_logger
 from ..contextunit import ContextUnit
 
 if TYPE_CHECKING:
+    import grpc.aio
     from contextunity.core import ContextToken
-    from contextunity.core.sdk.types import TokenProviderFactory
+    from contextunity.core.sdk.contextunit import ContextUnitProtoModule
+    from contextunity.core.sdk.types import GrpcMetadata, TokenProviderFactory, UnaryContextUnitRpc
+    from contextunity.core.types import ContextUnitPayload
 
 logger = get_contextunit_logger(__name__)
 
-# Cache of lazily-loaded proto modules, keyed by service name.
-# Avoids module-level globals scattered across every client file.
-_proto_cache: dict[str, tuple[types.ModuleType, types.ModuleType]] = {}
+#: The concrete (async) gRPC stub class a client drives, e.g.
+#: ``BrainServiceAsyncStub``. Subclasses bind it via ``_stub_class``.
+StubT = TypeVar("StubT")
 
 
-def _load_protos(service_name: str) -> tuple[types.ModuleType, types.ModuleType]:
-    """Lazy-load ``contextunit_pb2`` and ``<service>_pb2_grpc`` for a service.
-
-    Results are cached so that repeated calls (e.g. creating multiple
-    client instances) don't re-import.
-
-    Args:
-        service_name: One of "brain", "router", "shield", "worker".
-
-    Returns:
-        (contextunit_pb2, <service>_pb2_grpc) module tuple.
-
-    Raises:
-        ImportError: If the generated proto stubs are not available.
-    """
-    if service_name in _proto_cache:
-        return _proto_cache[service_name]
-
-    try:
-        from contextunity.core import contextunit_pb2 as cu_pb2
-
-        grpc_module = __import__(
-            f"contextunity.core.{service_name}_pb2_grpc",
-            fromlist=[f"{service_name}_pb2_grpc"],
-        )
-    except ImportError as exc:
-        raise ImportError(f"{service_name.title()} gRPC protos not available") from exc
-
-    _proto_cache[service_name] = (cu_pb2, grpc_module)
-    return cu_pb2, grpc_module
-
-
-class BaseServiceClient:
+class BaseServiceClient(Generic[StubT]):
     """Shared base for all ContextUnity gRPC service clients.
+
+    Generic over ``StubT`` — the concrete async gRPC stub class the client
+    drives (e.g. ``BrainServiceAsyncStub``). Subclasses set ``_stub_class`` so
+    that ``self._stub`` and every RPC accessor are fully typed.
 
     Subclasses declare their service identity via class variables:
 
@@ -67,14 +42,18 @@ class BaseServiceClient:
     - ``_default_port``: Fallback port for discovery (e.g. ``"50054"``).
     - ``_config_url_attr``: Attribute on ``SharedConfig`` holding the URL
       (e.g. ``"shield_url"``).
-    - ``_stub_class_name``: Name of the gRPC stub class on the loaded
-      ``<service>_pb2_grpc`` module (e.g. ``"ShieldServiceStub"``).
+    - ``_stub_class``: Generated async stub class (e.g. ``BrainServiceAsyncStub``).
     """
 
     _service_name: ClassVar[str]
     _default_port: ClassVar[str]
     _config_url_attr: ClassVar[str]
-    _stub_class_name: ClassVar[str]
+    _stub_class: ClassVar[type]
+
+    host: str
+    channel: grpc.aio.Channel
+    _cu_pb2: ContextUnitProtoModule
+    _stub: StubT
 
     def __init__(
         self,
@@ -89,12 +68,14 @@ class BaseServiceClient:
             token (ContextToken | TokenProviderFactory | None): The security token for authentication.
             tenant_id (str | None): The tenant id parameter.
         """
+        from contextunity.core import contextunit_pb2
         from contextunity.core.config import get_core_config
         from contextunity.core.discovery import resolve_service_endpoint
         from contextunity.core.grpc_utils import create_channel
         from contextunity.core.sdk.identity import get_tenant_id
+        from contextunity.core.sdk.types import TokenProviderFactory as TokenProviderFactoryProtocol
 
-        self._cu_pb2, grpc_stub_module = _load_protos(self._service_name)
+        self._cu_pb2 = contextunit_pb2
 
         config = get_core_config()
         t_id = tenant_id or get_tenant_id()
@@ -107,25 +88,23 @@ class BaseServiceClient:
             tenant_id=t_id,
         )
 
-        # Token resolution — supports ContextToken instance or factory callable
         from contextunity.core.tokens import ContextToken as _CT
 
         self._token: ContextToken | None = None
         self._token_factory: TokenProviderFactory | None = None
         if isinstance(token, _CT):
             self._token = token
-        elif token is not None:
+        elif isinstance(token, TokenProviderFactoryProtocol):
             self._token_factory = token
 
         self.channel = create_channel(self.host)
-        stub_cls = getattr(grpc_stub_module, self._stub_class_name)
-        self._stub = stub_cls(self.channel)
+        self._stub = self._stub_class(self.channel)
 
-    def _get_metadata(self) -> list[tuple[str, str]]:
+    def _get_metadata(self) -> GrpcMetadata:
         """Build gRPC metadata with signed token for requests.
 
         Returns:
-            list[tuple[str, str]]: A list of list[tuple[str, str]].
+            GrpcMetadata: A tuple of ``(key, value)`` metadata pairs.
         """
         from contextunity.core import create_grpc_metadata_with_token
         from contextunity.core.signing import get_signing_backend
@@ -136,53 +115,60 @@ class BaseServiceClient:
             resolved = self._token
 
         if isinstance(resolved, str):
-            return [("authorization", f"Bearer {resolved}")]
+            return (("authorization", f"Bearer {resolved}"),)
 
         backend = get_signing_backend()
         return create_grpc_metadata_with_token(resolved, backend=backend)
 
-    async def _call(
+    async def _call_unary(
         self,
+        rpc: UnaryContextUnitRpc,
+        payload: ContextUnitPayload,
+        *,
         rpc_name: str,
-        payload: dict[str, object],
-    ) -> dict[str, Any]:
-        """Dispatch a unary gRPC call using the ContextUnit protocol.
+    ) -> ContextUnitPayload:
+        """Dispatch a unary gRPC call using a typed stub RPC method.
 
         Args:
-            rpc_name (str): The rpc name parameter.
-            payload (dict[str, object]): The payload dictionary to process.
+            rpc: Typed unary RPC method from the service stub (e.g. ``self._stub.Scan``).
+            payload: The request payload carried by the ContextUnit envelope.
+            rpc_name: Human-readable RPC label used for provenance and error wrapping.
 
         Returns:
-            dict[str, object]: A dictionary containing the results.
+            ContextUnitPayload: The response ContextUnit payload.
         """
         unit = ContextUnit(
             payload=payload,
             provenance=[f"sdk:{self._service_name}_client:{rpc_name.lower()}"],
         )
         req = unit.to_protobuf(self._cu_pb2)
-        rpc_method = getattr(self._stub, rpc_name)
         with wrap_client_error(self._service_name.title(), rpc_name):
-            response_pb = await rpc_method(req, metadata=self._get_metadata())
-        return dict(ContextUnit.from_protobuf(response_pb).payload)
+            response_pb = await rpc(req, metadata=self._get_metadata())
+        return ContextUnit.from_protobuf(response_pb).payload
 
     async def close(self) -> None:
         """Close the underlying gRPC channel."""
         if self.channel:
             await self.channel.close()
 
-    async def __aenter__(self):
-        """aenter  ."""
+    async def __aenter__(self) -> Self:
+        """Enter the async context manager, returning the connected client."""
         return self
 
-    async def __aexit__(self, exc_type, exc_val, exc_tb):
-        """aexit  .
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: types.TracebackType | None,
+    ) -> None:
+        """Exit the async context manager, closing the gRPC channel.
 
         Args:
-            exc_type (Any): The exc type parameter.
-            exc_val (Any): The exc val parameter.
-            exc_tb (Any): The exc tb parameter.
+            exc_type: The exception type, if one was raised in the context.
+            exc_val: The exception instance, if any.
+            exc_tb: The traceback, if any.
         """
         await self.close()
 
 
-__all__ = ["BaseServiceClient", "_load_protos"]
+__all__ = ["BaseServiceClient"]

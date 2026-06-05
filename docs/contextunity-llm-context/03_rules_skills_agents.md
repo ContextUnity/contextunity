@@ -4157,7 +4157,7 @@ Apply this skill whenever code is changed in `packages/`, `services/`, `extensio
 ## Optimization Heuristics (While Fixing Types)
 
 - Collapse duplicate shape aliases into shared `types.py` modules.
-- Prefer one reusable narrowing helper over repeated inline `cast(...)` blocks.
+- Prefer **`contextunity.core.narrowing`** (`as_str`, `as_json_dict`, …) over repeated inline `cast(...)` blocks for bare `object`; use `sdk.payload.get_*` for L3 payload keys ([type-boundaries.md §4.5](../../docs/architecture/type-boundaries.md)).
 - Replace repeated runtime key checks with schema validation when the same payload shape appears in 3+ places.
 - Promote recurring cross-file conversion logic to dedicated helper bridges (e.g., `PlatformState -> AgentState/SqlState`), then reuse everywhere.
 

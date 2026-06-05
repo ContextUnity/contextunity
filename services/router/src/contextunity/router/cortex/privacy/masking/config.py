@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Literal
+from typing import ClassVar, Literal
 
+from contextunity.core.parsing import yaml_load
+from contextunity.core.types import is_object_dict, is_object_list
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -24,7 +26,7 @@ class EntityRule(BaseModel):
         pattern: Optional regex to detect this entity in free text.
     """
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
 
     entity_type: str
     prefix: str = Field(max_length=5, pattern=r"^[A-Z]{2,5}$")
@@ -51,7 +53,7 @@ class MaskingConfig(BaseModel):
         token_style: How to generate token suffixes.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     column_rules: dict[str, EntityRule] = Field(default_factory=dict)
     text_entity_rules: list[EntityRule] = Field(default_factory=list)
@@ -62,13 +64,15 @@ class MaskingConfig(BaseModel):
     @classmethod
     def from_yaml(cls, path: str | Path) -> MaskingConfig:
         """Load configuration from a YAML file."""
-        import yaml
-
         with open(path, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
+            loaded = yaml_load(f)
 
-        rules = []
-        for r in data.get("rules", []):
-            rules.append(EntityRule(**r))
+        data = loaded if is_object_dict(loaded) else {}
+        rules: list[EntityRule] = []
+        rules_raw = data.get("rules", [])
+        if is_object_list(rules_raw):
+            for rule_raw in rules_raw:
+                if is_object_dict(rule_raw):
+                    rules.append(EntityRule.model_validate(rule_raw))
 
         return cls(text_entity_rules=rules)

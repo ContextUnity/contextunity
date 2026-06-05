@@ -23,6 +23,36 @@ CU_ROUTER_GRPC_URL=localhost:50050
 
 ---
 
+## Token Minting (Where It Lives)
+
+ContextUnity distinguishes **three auth paths**. Do not conflate them.
+
+| Path | Mechanism | Allowed in |
+|------|-----------|------------|
+| **Bootstrap project auth** | `AuthBackend.get_auth_metadata()` → `TokenBuilder.mint_root()` signed by project HMAC/Shield | SDK clients with `token=None` (extensions, Temporal activities, CLI after bootstrap) |
+| **Verified caller token** | HTTP/gRPC metadata → `extract_and_verify_token_*` | Django views, authenticated API handlers |
+| **Platform service identity** | `get_brain_service_token(caller)` in `core/tokens.py` (wraps cached `mint_service_token` with least-privilege map) | Router, Worker, View, Commerce calling Brain only |
+
+### Removed / forbidden in project code
+
+- **`mint_client_token`** — removed from SDK (commit `b466a5aa`). Extensions and
+  commerce modules must **not** mint ad-hoc client tokens; use bootstrap auth or a
+  verified request token.
+- **Direct `mint_service_token` in extensions** — forbidden. CLI dev utilities
+  (`packages/cli`) may mint short-lived tokens for local Router introspection only.
+
+### Outliers (tech debt — migrate to bootstrap or centralized factories)
+
+These still call `mint_service_token` directly outside the CLI:
+
+- `services/view/.../admin_token.py`
+- `services/workshop/.../config.py`
+- `services/router/.../shield_client.py` (background fallback when caller token absent)
+
+New code must not add more direct mint call sites.
+
+---
+
 ## Architecture: Defense in Depth
 ContextUnity implements security at multiple independent layers:
 
@@ -47,15 +77,17 @@ Service tokens scope identity, authorized tenants, and allowed permissions.
 import time
 from contextunity.core.tokens import ContextToken
 from contextunity.core.permissions import Permissions
-from contextunity.core.sdk.identity import get_tenant_id, get_project_id
+from contextunity.core.sdk.identity import get_allowed_tenants, get_project_id
 
 token = ContextToken(
     token_id=f"{get_project_id()}-service",
     permissions=(Permissions.ROUTER_INVOKE, Permissions.DISPATCHER_EXECUTE),
-    allowed_tenants=(get_tenant_id() or "my-project",),
+    allowed_tenants=get_allowed_tenants() or (get_project_id(),),
     exp_unix=time.time() + 3600,
 )
 ```
+
+Registration and tenant scope: see `docs/architecture/project-tenant-registration.md`.
 
 ### Canonical Permissions Table
 | Permission | Who uses it | Grants |

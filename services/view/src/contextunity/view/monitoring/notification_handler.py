@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
-
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_json_dict, as_str
+from contextunity.core.sdk.payload import get_json_dict, get_str
+from contextunity.core.types import ContextUnitPayload, JsonDict
 from contextunity.router.cortex.graphs.self_healing import build_self_healing_graph
 
 from contextunity.view.api.admin_client import AdminClient
@@ -28,29 +29,18 @@ class NotificationHandler:
     async def handle_notification(
         self,
         notification_type: str,
-        payload: Dict[str, Any],
-    ) -> Dict[str, Any]:
-        """Handle a notification and trigger self-healing if needed.
-
-        Args:
-            notification_type: Type of notification (error, alert, health_check, etc.)
-            payload: Notification payload
-
-        Returns:
-            Handling result including whether self-healing was triggered.
-        """
-        logger.info(f"Handling notification: {notification_type}")
+        payload: JsonDict,
+    ) -> JsonDict:
+        """Handle a notification and trigger self-healing if needed."""
+        logger.info("Handling notification: %s", notification_type)
 
         if notification_type == "error":
-            # Trigger self-healing for errors
             return await self._handle_error_notification(payload)
 
-        elif notification_type == "health_check":
-            # Trigger self-healing if service is unhealthy
+        if notification_type == "health_check":
             return await self._handle_health_check_notification(payload)
 
-        elif notification_type == "agent_status":
-            # Trigger self-healing if agent has issues
+        if notification_type == "agent_status":
             return await self._handle_agent_status_notification(payload)
 
         return {
@@ -58,17 +48,9 @@ class NotificationHandler:
             "message": f"Unknown notification type: {notification_type}",
         }
 
-    async def _handle_error_notification(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Handle error notification.
-
-        Args:
-            payload (Dict[str, Any]): The payload dictionary to process.
-
-        Returns:
-            Dict[str, Any]: A dictionary containing the results.
-        """
-        error = payload.get("error")
-        service_endpoint = payload.get("service_endpoint")
+    async def _handle_error_notification(self, payload: JsonDict) -> JsonDict:
+        error = as_json_dict(payload.get("error"))
+        service_endpoint = as_str(payload.get("service_endpoint"))
 
         if not error or not service_endpoint:
             return {
@@ -76,58 +58,48 @@ class NotificationHandler:
                 "message": "Missing error or service_endpoint",
             }
 
-        # Trigger self-healing
-        result = await self.healing_graph.ainvoke(
-            {
-                "detected_errors": [
-                    {
-                        "service_endpoint": service_endpoint,
-                        "error_type": error.get("type", "unknown"),
-                        "severity": error.get("severity", "medium"),
-                        "error_details": error,
-                    }
-                ],
-            }
-        )
+        healing_state: ContextUnitPayload = {
+            "detected_errors": [
+                {
+                    "service_endpoint": service_endpoint,
+                    "error_type": get_str(error, "type", "unknown"),
+                    "severity": get_str(error, "severity", "medium"),
+                    "error_details": error,
+                }
+            ],
+        }
+        result = await self.healing_graph.ainvoke(healing_state)
+        healing_report = get_json_dict(result, "healing_report")
 
         return {
             "handled": True,
             "healing_triggered": True,
-            "healing_result": result.get("healing_report"),
+            "healing_result": healing_report,
         }
 
-    async def _handle_health_check_notification(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Handle health check notification.
+    async def _handle_health_check_notification(self, payload: JsonDict) -> JsonDict:
+        service_endpoint = as_str(payload.get("service_endpoint"))
+        status = as_str(payload.get("status"))
 
-        Args:
-            payload (Dict[str, Any]): The payload dictionary to process.
-
-        Returns:
-            Dict[str, Any]: A dictionary containing the results.
-        """
-        service_endpoint = payload.get("service_endpoint")
-        status = payload.get("status")
-
-        if status == "unhealthy" or status == "degraded":
-            # Trigger self-healing
-            result = await self.healing_graph.ainvoke(
-                {
-                    "detected_errors": [
-                        {
-                            "service_endpoint": service_endpoint,
-                            "error_type": "service_unhealthy"
-                            if status == "unhealthy"
-                            else "service_degraded",
-                            "severity": "critical" if status == "unhealthy" else "high",
-                        }
-                    ],
-                }
-            )
+        if status in {"unhealthy", "degraded"}:
+            healing_state: ContextUnitPayload = {
+                "detected_errors": [
+                    {
+                        "service_endpoint": service_endpoint,
+                        "error_type": (
+                            "service_unhealthy" if status == "unhealthy" else "service_degraded"
+                        ),
+                        "severity": "critical" if status == "unhealthy" else "high",
+                    }
+                ],
+            }
+            result = await self.healing_graph.ainvoke(healing_state)
+            healing_report = get_json_dict(result, "healing_report")
 
             return {
                 "handled": True,
                 "healing_triggered": True,
-                "healing_result": result.get("healing_report"),
+                "healing_result": healing_report,
             }
 
         return {
@@ -136,31 +108,21 @@ class NotificationHandler:
             "message": "Service is healthy",
         }
 
-    async def _handle_agent_status_notification(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Handle agent status notification.
-
-        Args:
-            payload (Dict[str, Any]): The payload dictionary to process.
-
-        Returns:
-            Dict[str, Any]: A dictionary containing the results.
-        """
-        agent_id = payload.get("agent_id")
-        status = payload.get("status")
+    async def _handle_agent_status_notification(self, payload: JsonDict) -> JsonDict:
+        agent_id = as_str(payload.get("agent_id"))
+        status = as_str(payload.get("status"))
         error_count = payload.get("error_count", 0)
+        errors = error_count if isinstance(error_count, int) else 0
 
-        if status == "unhealthy" or error_count > 10:
-            # Trigger self-healing with agent check
-            result = await self.healing_graph.ainvoke(
-                {
-                    "agent_id": agent_id,
-                }
-            )
+        if status == "unhealthy" or errors > 10:
+            healing_state: ContextUnitPayload = {"agent_id": agent_id}
+            result = await self.healing_graph.ainvoke(healing_state)
+            healing_report = get_json_dict(result, "healing_report")
 
             return {
                 "handled": True,
                 "healing_triggered": True,
-                "healing_result": result.get("healing_report"),
+                "healing_result": healing_report,
             }
 
         return {

@@ -16,7 +16,7 @@ ContextView is the **Observability Dashboard** for the [ContextUnity](https://gi
 - **Agent Management** — CRUD for agent configs, permissions, tool policies
 - **Trace Observability** — search/browse traces with Langfuse cross-referencing
 - **Memory Browser** — inspect episodic and entity memory across tenants
-- **gRPC AdminService** — 20 RPCs for programmatic admin access
+- **gRPC AdminService** — 18 RPCs for programmatic admin access (`admin.proto`)
 - **MCP Server** — 7 FastMCP tools for AI-driven queries
 - **Self-Healing** — error detection and automated service recovery
 

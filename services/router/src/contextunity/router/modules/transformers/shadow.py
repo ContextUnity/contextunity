@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import override
 
 from contextunity.brain.core.config import BrainConfig
 from contextunity.brain.ingestion.rag.config import get_assets_paths, load_config
@@ -17,8 +17,14 @@ from contextunity.brain.ingestion.rag.stages.store import (
 )
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.sdk.payload import get_bool, get_int, get_str_list
+from contextunity.core.types import JsonDict
 
 from contextunity.router.core import BaseTransformer, ContextUnit
+from contextunity.router.modules.transformers._ingestion_helpers import (
+    payload_metadata,
+    resolve_rag_ingestion_config,
+)
 
 logger = get_contextunit_logger(__name__)
 
@@ -98,7 +104,7 @@ def build_shadow_records(
 class ShadowTransformer(BaseTransformer):
     """Ingestion-stage transformer: wraps ``build_shadow_records`` as a ContextUnit pipeline step."""
 
-    name = "ingestion.shadow"
+    name: str = "ingestion.shadow"
 
     def __init__(self) -> None:
         """Initialize config slots — populated later via ``configure()``."""
@@ -106,7 +112,8 @@ class ShadowTransformer(BaseTransformer):
         self._config: RagIngestionConfig | None = None
         self._core_cfg: BrainConfig | None = None
 
-    def configure(self, params: dict[str, Any] | None) -> None:
+    @override
+    def configure(self, params: dict[str, object] | None) -> None:
         """Extract ``RagIngestionConfig`` and ``BrainConfig`` from *params* for later use in ``transform``."""
         super().configure(params)
         cfg = (params or {}).get("config")
@@ -119,48 +126,32 @@ class ShadowTransformer(BaseTransformer):
         cc = (params or {}).get("core_cfg")
         self._core_cfg = cc if isinstance(cc, BrainConfig) else None
 
+    @override
     async def transform(self, unit: ContextUnit) -> ContextUnit:
         """Resolve ingestion config (payload → metadata → self._config → default),
         run ``build_shadow_records``, and store output paths in ``metadata.shadow_paths``.
         """
         unit.provenance.append(self.name)
 
-        payload = unit.payload or {}
-        if not isinstance(payload, dict):
-            payload = {}
+        payload, metadata = payload_metadata(unit.payload)
 
-        cfg = None
-        content = payload.get("content")
-        metadata = payload.get("metadata", {}) if isinstance(payload.get("metadata"), dict) else {}
-
-        if isinstance(content, RagIngestionConfig):
-            cfg = content
-        elif isinstance(content, dict):
-            cfg = RagIngestionConfig.model_validate(content)
-        elif isinstance(metadata.get("ingestion_config"), RagIngestionConfig):
-            cfg = metadata["ingestion_config"]
-        elif isinstance(metadata.get("ingestion_config"), dict):
-            cfg = RagIngestionConfig.model_validate(metadata["ingestion_config"])
-        elif isinstance(metadata.get("config"), RagIngestionConfig):
-            cfg = metadata["config"]
-        elif isinstance(metadata.get("config"), dict):
-            cfg = RagIngestionConfig.model_validate(metadata["config"])
-        if cfg is None and self._config is not None:
-            cfg = self._config
-        if cfg is None:
-            cfg = load_config()
+        cfg = resolve_rag_ingestion_config(
+            payload,
+            metadata,
+            configured=self._config,
+            default_loader=load_config,
+        )
         if self._core_cfg is None:
             raise ConfigurationError(
                 "ShadowTransformer requires core_cfg (Config) via configure(params={'core_cfg': ...})"
             )
 
-        only_types = metadata.get("only_types")
-        if not isinstance(only_types, list) or not only_types:
+        only_types = get_str_list(metadata, "only_types")
+        if not only_types:
             only_types = ["video", "book", "qa", "web", "knowledge"]
-        only_types = [t for t in only_types if isinstance(t, str) and t.strip()]
 
-        overwrite = bool(metadata.get("overwrite", self.params.get("overwrite", True)))
-        workers = int(metadata.get("workers", self.params.get("workers", 1)))
+        overwrite = get_bool(metadata, "overwrite", bool(self.params.get("overwrite", True)))
+        workers = get_int(metadata, "workers", get_int(self.params, "workers", 1))
 
         out = build_shadow_records(
             config=cfg,
@@ -169,7 +160,8 @@ class ShadowTransformer(BaseTransformer):
             overwrite=overwrite,
             workers=workers,
         )
-        metadata["shadow_paths"] = out
+        shadow_paths: JsonDict = {k: v for k, v in out.items()}
+        metadata["shadow_paths"] = shadow_paths
         payload["metadata"] = metadata
         unit.payload = payload
         return unit

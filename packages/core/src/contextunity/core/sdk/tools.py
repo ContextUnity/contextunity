@@ -25,10 +25,13 @@ import abc
 import asyncio
 import inspect
 import logging
-from collections.abc import Callable, Coroutine
-from typing import TYPE_CHECKING, Any, TypeVar, cast
+from collections.abc import Callable
+from typing import TYPE_CHECKING, TypeVar, override
 
 from contextunity.core.exceptions import ConfigurationError, ContextUnityError
+from contextunity.core.sdk.payload import normalize_tool_result
+from contextunity.core.sdk.types import FederatedToolHandler, ToolResult
+from contextunity.core.types import ContextUnitPayload
 
 if TYPE_CHECKING:
     from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
@@ -61,9 +64,9 @@ class BaseTool(abc.ABC):
     @abc.abstractmethod
     async def execute(
         self,
-        args: dict[str, object],
+        args: ContextUnitPayload,
         auth_ctx: FederatedToolCallContext,
-    ) -> dict[str, object]:
+    ) -> ToolResult:
         """Async execution — used when a running event loop is available.
 
         Args:
@@ -71,14 +74,14 @@ class BaseTool(abc.ABC):
             auth_ctx: The federated tool call context.
 
         Returns:
-            dict[str, object]: A dictionary containing the execution results.
+            ToolResult: Tool execution payload returned to the Router.
         """
 
     def execute_sync(
         self,
-        args: dict[str, object],
+        args: ContextUnitPayload,
         auth_ctx: FederatedToolCallContext,
-    ) -> dict[str, object]:
+    ) -> ToolResult:
         """Sync execution — used by ``build_handler()`` from a plain thread.
 
         Args:
@@ -86,7 +89,7 @@ class BaseTool(abc.ABC):
             auth_ctx: The federated tool call context.
 
         Returns:
-            dict[str, object]: A dictionary containing the execution results.
+            ToolResult: Tool execution payload returned to the Router.
         """
         return asyncio.run(self.execute(args, auth_ctx))
 
@@ -94,7 +97,12 @@ class BaseTool(abc.ABC):
 class FunctionTool(BaseTool):
     """A tool created by wrapping a plain function via ``@federated_tool``."""
 
-    def __init__(self, name: str, fn: Callable[..., object]) -> None:
+    name: str
+    fn: FederatedToolHandler
+    is_async: bool
+    sig_params: set[str]
+
+    def __init__(self, name: str, fn: FederatedToolHandler) -> None:
         """Initialize a FunctionTool wrapper.
 
         Args:
@@ -103,19 +111,20 @@ class FunctionTool(BaseTool):
         """
         self.name = name
         self.fn = fn
-        self.is_async = inspect.iscoroutinefunction(fn)
+        call_target = fn if inspect.isfunction(fn) or inspect.ismethod(fn) else fn.__call__
+        self.is_async = inspect.iscoroutinefunction(call_target)
         # Cache parameter names for arg injection.
         # follow_wrapped=False preserves the runtime wrapper signature used by
         # Toolkit bridge functions (ctx injection happens there).
         self.sig_params = set(
-            inspect.signature(fn, follow_wrapped=False).parameters.keys(),
+            inspect.signature(call_target, follow_wrapped=False).parameters.keys(),
         )
 
     def _build_call_kwargs(
         self,
-        args: dict[str, object],
+        args: ContextUnitPayload,
         auth_ctx: FederatedToolCallContext,
-    ) -> dict[str, object]:
+    ) -> ContextUnitPayload:
         """Build keyword arguments for the wrapped function.
 
         Args:
@@ -123,9 +132,9 @@ class FunctionTool(BaseTool):
             auth_ctx: The federated tool call context.
 
         Returns:
-            dict[str, object]: The filtered and constructed keyword arguments for calling the function.
+            ContextUnitPayload: Keyword arguments filtered to the wrapped signature.
         """
-        call_kwargs: dict[str, object] = {}
+        call_kwargs: ContextUnitPayload = {}
         for key, value in args.items():
             if key in self.sig_params:
                 call_kwargs[key] = value
@@ -136,7 +145,10 @@ class FunctionTool(BaseTool):
         # Pass through extra kwargs if the function accepts **kwargs
         has_var_keyword = any(
             p.kind == inspect.Parameter.VAR_KEYWORD
-            for p in inspect.signature(self.fn, follow_wrapped=False).parameters.values()
+            for p in inspect.signature(
+                self.fn if inspect.isfunction(self.fn) or inspect.ismethod(self.fn) else self.fn.__call__,
+                follow_wrapped=False,
+            ).parameters.values()
         )
         if has_var_keyword:
             for key, value in args.items():
@@ -146,25 +158,16 @@ class FunctionTool(BaseTool):
         return call_kwargs
 
     @staticmethod
-    def _normalize_result(result: object) -> dict[str, object]:
-        """Normalize the result of a tool execution into a dictionary.
+    def _normalize_result(result: object) -> ToolResult:
+        """Normalize the result of a tool execution into a dictionary."""
+        return normalize_tool_result(result)
 
-        Args:
-            result: The raw result returned by the function.
-
-        Returns:
-            dict[str, object]: The normalized result dictionary. If the result
-                was not a dict, it will be wrapped as `{"result": result}`.
-        """
-        if not isinstance(result, dict):
-            return {"result": result}
-        return dict(result)
-
+    @override
     async def execute(
         self,
-        args: dict[str, object],
+        args: ContextUnitPayload,
         auth_ctx: FederatedToolCallContext,
-    ) -> dict[str, object]:
+    ) -> ToolResult:
         """Execute the wrapped function asynchronously.
 
         Args:
@@ -172,7 +175,7 @@ class FunctionTool(BaseTool):
             auth_ctx: The federated tool call context.
 
         Returns:
-            dict[str, object]: A dictionary containing the execution results.
+            ToolResult: Tool execution payload returned to the Router.
         """
         call_kwargs = self._build_call_kwargs(args, auth_ctx)
         result = self.fn(**call_kwargs)
@@ -180,11 +183,12 @@ class FunctionTool(BaseTool):
             result = await result
         return self._normalize_result(result)
 
+    @override
     def execute_sync(
         self,
-        args: dict[str, object],
+        args: ContextUnitPayload,
         auth_ctx: FederatedToolCallContext,
-    ) -> dict[str, object]:
+    ) -> ToolResult:
         """Sync path — sync tools run directly, async tools via ``asyncio.run()``.
 
         Args:
@@ -192,11 +196,13 @@ class FunctionTool(BaseTool):
             auth_ctx: The federated tool call context.
 
         Returns:
-            dict[str, object]: A dictionary containing the execution results.
+            ToolResult: Tool execution payload returned to the Router.
         """
         call_kwargs = self._build_call_kwargs(args, auth_ctx)
         if self.is_async:
-            coro = cast(Coroutine[Any, Any, object], self.fn(**call_kwargs))
+            coro = self.fn(**call_kwargs)
+            if not inspect.iscoroutine(coro):
+                raise TypeError(f"Async federated tool '{self.name}' must return a coroutine")
             return self._normalize_result(asyncio.run(coro))
         return self._normalize_result(self.fn(**call_kwargs))
 
@@ -255,9 +261,9 @@ class ToolRegistry:
     async def execute(
         cls,
         tool_name: str,
-        args: dict[str, object],
+        args: ContextUnitPayload,
         auth_ctx: FederatedToolCallContext,
-    ) -> dict[str, object]:
+    ) -> ToolResult:
         """Execute a registered tool inside an existing event loop.
 
         Args:
@@ -266,7 +272,7 @@ class ToolRegistry:
             auth_ctx: The federated tool call context.
 
         Returns:
-            dict[str, object]: A dictionary containing the execution results.
+            ToolResult: Tool execution payload returned to the Router.
 
         Raises:
             ValueError: If the tool_name is not registered.
@@ -294,9 +300,9 @@ class ToolRegistry:
 
         def handler(
             tool_name: str,
-            args: dict[str, object],
+            args: ContextUnitPayload,
             auth_ctx: FederatedToolCallContext,
-        ) -> dict[str, object]:
+        ) -> ToolResult:
             """Handle an incoming tool invocation request synchronously.
 
             Args:
@@ -305,7 +311,7 @@ class ToolRegistry:
                 auth_ctx: The federated tool call context.
 
             Returns:
-                dict[str, object]: A dictionary containing the execution results.
+                ToolResult: Tool execution payload returned to the Router.
 
             Raises:
                 ValueError: If the tool_name is not registered.
@@ -329,7 +335,7 @@ class ToolRegistry:
 # @federated_tool decorator
 # ---------------------------------------------------------------------------
 
-_F = TypeVar("_F", bound=Callable[..., object])
+_F = TypeVar("_F", bound=FederatedToolHandler)
 
 
 def federated_tool(name: str) -> Callable[[_F], _F]:

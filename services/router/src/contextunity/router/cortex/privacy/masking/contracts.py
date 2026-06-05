@@ -9,14 +9,17 @@ on those libraries.
 from __future__ import annotations
 
 import importlib
-from collections.abc import Collection, Iterable, Iterator
-from typing import Any, Literal, Mapping, Protocol, TypeAlias, cast
+from collections.abc import Callable, Collection, Iterable, Iterator
+from typing import Literal, Protocol, TypeAlias, runtime_checkable
+
+from contextunity.core.types import JsonDict
 
 
+@runtime_checkable
 class _IlocIndexerLike(Protocol):
     """Protocol mimicking the pandas iloc integer-location based indexer."""
 
-    def __getitem__(self, key: int) -> Any:
+    def __getitem__(self, key: int) -> object:
         """Retrieve a row or value by its integer index.
 
         Args:
@@ -28,11 +31,12 @@ class _IlocIndexerLike(Protocol):
         ...
 
 
+@runtime_checkable
 class PandasSeriesLike(Protocol):
     """Minimal pandas Series interface used by masking and scanning utilities."""
 
     @property
-    def values(self) -> Collection[Any]:
+    def values(self) -> Collection[object]:
         """Get the underlying data values of the series.
 
         Returns:
@@ -49,7 +53,7 @@ class PandasSeriesLike(Protocol):
         """
         ...
 
-    def items(self) -> Iterable[tuple[Any, Any]]:
+    def items(self) -> Iterable[tuple[object, object]]:
         """Iterate over (index, value) tuples.
 
         Returns:
@@ -57,7 +61,7 @@ class PandasSeriesLike(Protocol):
         """
         ...
 
-    def apply(self, func: Any) -> PandasSeriesLike:
+    def apply(self, func: Callable[[object], object]) -> PandasSeriesLike:
         """Apply a function element-wise to the series values.
 
         Args:
@@ -68,7 +72,7 @@ class PandasSeriesLike(Protocol):
         """
         ...
 
-    def __iter__(self) -> Iterator[Any]:
+    def __iter__(self) -> Iterator[object]:
         """Return an iterator over the series values.
 
         Returns:
@@ -77,10 +81,11 @@ class PandasSeriesLike(Protocol):
         ...
 
 
+@runtime_checkable
 class _AtIndexerLike(Protocol):
     """Minimal pandas .at label-based indexer interface used by masking."""
 
-    def __setitem__(self, key: tuple[Any, str], value: Any) -> None:
+    def __setitem__(self, key: tuple[object, str], value: object) -> None:
         """Set the value at a specific row label and column name.
 
         Args:
@@ -90,6 +95,7 @@ class _AtIndexerLike(Protocol):
         ...
 
 
+@runtime_checkable
 class PandasFrameLike(Protocol):
     """Minimal pandas DataFrame interface used by masking and scanning utilities."""
 
@@ -126,7 +132,7 @@ class PandasFrameLike(Protocol):
         """
         ...
 
-    def __setitem__(self, key: str, value: Any) -> None:
+    def __setitem__(self, key: str, value: object) -> None:
         """Assign or update a column's values.
 
         Args:
@@ -155,12 +161,14 @@ class PandasFrameLike(Protocol):
         ...
 
 
+@runtime_checkable
 class PresidioResultLike(Protocol):
     """Minimal interface matching a Presidio AnalyzerEngine recognition result."""
 
     entity_type: str
 
 
+@runtime_checkable
 class PresidioAnalyzerLike(Protocol):
     """Minimal Presidio AnalyzerEngine interface used by the PII scanner."""
 
@@ -179,7 +187,16 @@ class PresidioAnalyzerLike(Protocol):
 
 MaskingOperation = Literal["mask", "unmask", "scan", "destroy"]
 MaskingEntityCounts: TypeAlias = dict[str, int]
-MaskingAuditMetadata: TypeAlias = Mapping[str, object]
+MaskingAuditMetadata = JsonDict
+
+
+@runtime_checkable
+class _NullaryFactory(Protocol):
+    """Runtime-checkable zero-argument factory used for optional imports."""
+
+    def __call__(self) -> object:
+        """Construct and return an object instance."""
+        ...
 
 
 def as_pandas_frame(df: object) -> PandasFrameLike:
@@ -195,15 +212,21 @@ def as_pandas_frame(df: object) -> PandasFrameLike:
         TypeError: If the input object is not an instance of pandas.DataFrame.
     """
     pandas_mod = importlib.import_module("pandas")
-    dataframe_cls = getattr(pandas_mod, "DataFrame")
-    if not isinstance(df, dataframe_cls):
+    dataframe_cls = vars(pandas_mod).get("DataFrame")
+    if not isinstance(dataframe_cls, type) or not isinstance(df, dataframe_cls):
         raise TypeError(f"Expected DataFrame, got {type(df)}")
-    return cast(PandasFrameLike, df)
+    if isinstance(df, PandasFrameLike):
+        return df
+    raise TypeError("Loaded DataFrame does not satisfy PandasFrameLike contract")
 
 
 def load_presidio_analyzer() -> PresidioAnalyzerLike:
     """Import ``presidio_analyzer`` at runtime and return a fresh ``AnalyzerEngine`` instance."""
     presidio_mod = importlib.import_module("presidio_analyzer")
-    analyzer_cls = getattr(presidio_mod, "AnalyzerEngine")
-    analyzer = analyzer_cls()
-    return cast(PresidioAnalyzerLike, analyzer)
+    analyzer_cls = vars(presidio_mod).get("AnalyzerEngine")
+    if not isinstance(analyzer_cls, _NullaryFactory):
+        raise TypeError("presidio_analyzer.AnalyzerEngine is not a class")
+    analyzer: object = analyzer_cls()
+    if isinstance(analyzer, PresidioAnalyzerLike):
+        return analyzer
+    raise TypeError("AnalyzerEngine does not satisfy PresidioAnalyzerLike contract")

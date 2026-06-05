@@ -224,6 +224,12 @@ class TestBrainMemoryReadExecutor:
             await _brain_memory_read_executor(state, BrainMemoryReadConfig())
 
     @pytest.mark.asyncio
+    async def test_rejects_cross_user_config_override(self, fake_brain):
+        state = _state_with_token(user_id="user-1")
+        with pytest.raises(SecurityError, match="must match"):
+            await _brain_memory_read_executor(state, BrainMemoryReadConfig(user_id="user-2"))
+
+    @pytest.mark.asyncio
     async def test_limit_propagated(self, fake_brain):
         state = _state_with_token()
         await _brain_memory_read_executor(state, BrainMemoryReadConfig(last_n=3))
@@ -256,6 +262,12 @@ class TestBrainMemoryWriteExecutor:
         state = _state_with_token(user_id=None)
         with pytest.raises(SecurityError, match="user-bound"):
             await _brain_memory_write_executor(state, BrainMemoryWriteConfig())
+
+    @pytest.mark.asyncio
+    async def test_rejects_cross_user_config_override(self, fake_brain):
+        state = _state_with_token(user_id="user-1")
+        with pytest.raises(SecurityError, match="must match"):
+            await _brain_memory_write_executor(state, BrainMemoryWriteConfig(user_id="user-2"))
 
     @pytest.mark.asyncio
     async def test_session_id_propagated(self, fake_brain):

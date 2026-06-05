@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import override
+
 from ..models import RetrievedDoc
 from ..ranking import rerank_documents
 from .base import BaseReranker
@@ -10,6 +12,7 @@ from .base import BaseReranker
 class VertexReranker(BaseReranker):
     """Reranker backed by Vertex AI Discovery Engine ranking API."""
 
+    @override
     async def rerank(
         self,
         *,

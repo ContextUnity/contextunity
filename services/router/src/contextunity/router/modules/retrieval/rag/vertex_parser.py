@@ -9,9 +9,12 @@ the storage ↔ RAG boundary.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Protocol, runtime_checkable
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import JsonValue, is_json_dict, is_object_dict, is_object_list
+from google.protobuf.json_format import MessageToDict
+from google.protobuf.message import Message
 
 from contextunity.router.core.types import coerce_struct_data
 
@@ -20,56 +23,60 @@ from .models import RetrievedDoc
 logger = get_contextunit_logger(__name__)
 
 
-def _proto_to_dict(proto_obj: object) -> object:
-    """Convert protobuf object to dict."""
-    import importlib
+@runtime_checkable
+class SearchResultEnvelope(Protocol):
+    @property
+    def document(self) -> object: ...
 
-    _json_format = importlib.import_module("google.protobuf.json_format")
-    MessageToDict = _json_format.MessageToDict
+    @property
+    def relevance_score(self) -> object: ...
 
+
+@runtime_checkable
+class SearchDocumentEnvelope(Protocol):
+    @property
+    def derived_struct_data(self) -> object: ...
+
+    @property
+    def struct_data(self) -> object: ...
+
+
+def _proto_to_dict(proto_obj: object) -> JsonValue:
+    """Convert protobuf object to JSON-like tree."""
     if proto_obj is None:
         return None
-    from google.protobuf.message import Message
 
     if isinstance(proto_obj, Message):
         try:
             return MessageToDict(proto_obj, preserving_proto_field_name=True)
         except Exception as e:
             logger.debug("MessageToDict failed, trying fallback conversion: %s", e)
-    if hasattr(proto_obj, "items"):
-        try:
-            items = getattr(proto_obj, "items")() if callable(getattr(proto_obj, "items")) else []
-        except Exception:
-            items = []
-        return {str(k): _proto_to_dict(v) for k, v in items}
-    if hasattr(proto_obj, "__iter__") and not isinstance(proto_obj, (str, bytes, dict)):
-        try:
-            it = list(getattr(proto_obj, "__iter__")())
-        except Exception:
-            it = []
-        return [_proto_to_dict(item) for item in it]
-    return proto_obj
+    if is_object_dict(proto_obj):
+        return {str(k): _proto_to_dict(v) for k, v in proto_obj.items()}
+    if isinstance(proto_obj, (str, int, float, bool)):
+        return proto_obj
+    return str(proto_obj)
+
+
+def _string_dict(data: object) -> dict[str, object]:
+    if not is_object_dict(data):
+        return {}
+    return {str(k): v for k, v in data.items()}
 
 
 def parse_search_result(result: object) -> RetrievedDoc | None:
-    """Parse Discovery Engine search result to RetrievedDoc.
-
-    Applies source_type heuristics and enriches domain-specific fields
-    (book, video, QA).
-    """
+    """Parse Discovery Engine search result to RetrievedDoc."""
     try:
-        doc = getattr(result, "document", None)
+        if not isinstance(result, SearchResultEnvelope):
+            return None
+        doc = result.document
         if doc is None:
             return None
 
-        derived_obj = _proto_to_dict(getattr(doc, "derived_struct_data", None))
-        struct_obj = _proto_to_dict(getattr(doc, "struct_data", None))
-        derived_data: dict[str, object] = (
-            {str(k): v for k, v in derived_obj.items()} if isinstance(derived_obj, dict) else {}
-        )
-        struct_data: dict[str, object] = (
-            {str(k): v for k, v in struct_obj.items()} if isinstance(struct_obj, dict) else {}
-        )
+        derived_raw = doc.derived_struct_data if isinstance(doc, SearchDocumentEnvelope) else None
+        struct_raw = doc.struct_data if isinstance(doc, SearchDocumentEnvelope) else None
+        derived_data = _string_dict(_proto_to_dict(derived_raw))
+        struct_data = _string_dict(_proto_to_dict(struct_raw))
         doc_data: dict[str, object] = {**struct_data, **derived_data}
 
         def _get_str(k: str) -> str:
@@ -86,18 +93,20 @@ def parse_search_result(result: object) -> RetrievedDoc | None:
 
         def _get_list(k: str) -> list[str]:
             v = doc_data.get(k)
-            return [str(x) for x in v] if isinstance(v, list) else []
+            if is_object_list(v):
+                return [str(x) for x in v if x is not None]
+            return []
 
         content = ""
         ea = doc_data.get("extractive_answers")
-        if isinstance(ea, list) and ea and isinstance(ea[0], dict):
-            c = dict(ea[0]).get("content")
-            content = c if isinstance(c, str) else ""
+        if is_object_list(ea) and ea and is_object_dict(ea[0]):
+            content_raw = ea[0].get("content")
+            content = content_raw if isinstance(content_raw, str) else ""
         else:
             snippets = doc_data.get("snippets")
-            if isinstance(snippets, list) and snippets and isinstance(snippets[0], dict):
-                s = dict(snippets[0]).get("snippet")
-                content = s if isinstance(s, str) else ""
+            if is_object_list(snippets) and snippets and is_object_dict(snippets[0]):
+                snippet_raw = snippets[0].get("snippet")
+                content = snippet_raw if isinstance(snippet_raw, str) else ""
 
         if not content:
             c = doc_data.get("content")
@@ -130,10 +139,15 @@ def parse_search_result(result: object) -> RetrievedDoc | None:
             ):
                 source_type = "qa"
 
+        relevance_raw = result.relevance_score
+        relevance = (
+            float(relevance_raw or 0.0) if isinstance(relevance_raw, (int, float, str)) else 0.0
+        )
+
         parsed = RetrievedDoc(
             content=content,
             source_type=source_type,
-            relevance=float(getattr(result, "relevance_score", 0.0) or 0.0),
+            relevance=relevance,
         )
 
         if source_type == "book":
@@ -164,10 +178,8 @@ def parse_search_result(result: object) -> RetrievedDoc | None:
             parsed.answer = _get_str("answer")
             parsed.keywords = _get_list("keywords")
 
-        metadata_val = coerce_struct_data(doc_data) if isinstance(doc_data, dict) else {}
-        parsed.metadata = (
-            {str(k): v for k, v in metadata_val.items()} if isinstance(metadata_val, dict) else {}
-        )
+        metadata_val = coerce_struct_data(doc_data)
+        parsed.metadata = metadata_val if is_json_dict(metadata_val) else {}
         return parsed
     except Exception:
         return None

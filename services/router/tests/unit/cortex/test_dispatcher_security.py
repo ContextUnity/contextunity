@@ -44,13 +44,11 @@ def _make_state(
 ) -> dict:
     state = {
         "messages": [_make_message(tool_calls)],
+        "allowed_tools": ["*"] if allowed_tools is None else allowed_tools,
+        "denied_tools": denied_tools or [],
     }
     if token is not None:
         state["access_token"] = token
-    if allowed_tools is not None:
-        state["allowed_tools"] = allowed_tools
-    if denied_tools is not None:
-        state["denied_tools"] = denied_tools
     if security_flags is not None:
         state["security_flags"] = security_flags
     return state
@@ -70,7 +68,7 @@ class TestSecurityGuardNode:
         """Message without tool_calls returns empty dict."""
         state = _make_state(tool_calls=[])
         with patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.security.discover_all_tools",
+            "contextunity.router.modules.tools.discover_all_tools",
             return_value=AVAILABLE_TOOLS,
         ):
             result = await security_guard_node(state, {})
@@ -81,7 +79,7 @@ class TestSecurityGuardNode:
         """Tool not in available_tools is blocked with tool_not_found."""
         state = _make_state([{"name": "nonexistent_tool", "id": "call-1"}])
         with patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.security.discover_all_tools",
+            "contextunity.router.modules.tools.discover_all_tools",
             return_value=AVAILABLE_TOOLS,
         ):
             result = await security_guard_node(state, {})
@@ -100,7 +98,7 @@ class TestSecurityGuardNode:
             denied_tools=["search"],
         )
         with patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.security.discover_all_tools",
+            "contextunity.router.modules.tools.discover_all_tools",
             return_value=AVAILABLE_TOOLS,
         ):
             result = await security_guard_node(state, {})
@@ -123,7 +121,7 @@ class TestSecurityGuardNode:
             token=token,
         )
         with patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.security.discover_all_tools",
+            "contextunity.router.modules.tools.discover_all_tools",
             return_value=AVAILABLE_TOOLS,
         ):
             result = await security_guard_node(state, {})
@@ -145,7 +143,7 @@ class TestSecurityGuardNode:
             token=token,
         )
         with patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.security.discover_all_tools",
+            "contextunity.router.modules.tools.discover_all_tools",
             return_value=AVAILABLE_TOOLS,
         ):
             result = await security_guard_node(state, {})
@@ -161,7 +159,7 @@ class TestSecurityGuardNode:
             allowed_tools=["calculator"],
         )
         with patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.security.discover_all_tools",
+            "contextunity.router.modules.tools.discover_all_tools",
             return_value=AVAILABLE_TOOLS,
         ):
             result = await security_guard_node(state, {})
@@ -172,13 +170,19 @@ class TestSecurityGuardNode:
 
     @pytest.mark.asyncio
     async def test_whitelist_wildcard_allows_all(self):
-        """allowed_tools=['*'] allows all tools."""
+        """allowed_tools=['*'] allows all tools when token grants access."""
+        token = ContextToken(
+            token_id="test-guard",
+            user_id="user-1",
+            permissions=("tool:search", "tool:search:execute"),
+        )
         state = _make_state(
             [{"name": "search", "id": "call-1"}],
             allowed_tools=["*"],
+            token=token,
         )
         with patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.security.discover_all_tools",
+            "contextunity.router.modules.tools.discover_all_tools",
             return_value=AVAILABLE_TOOLS,
         ):
             result = await security_guard_node(state, {})
@@ -188,14 +192,20 @@ class TestSecurityGuardNode:
     @pytest.mark.asyncio
     async def test_multiple_calls_partial_blocking(self):
         """Mixed tool calls: one allowed, one denied."""
+        token = ContextToken(
+            token_id="test-guard",
+            user_id="user-1",
+            permissions=("tool:search", "tool:search:execute"),
+        )
         state = _make_state(
             [
                 {"name": "search", "id": "call-1"},
                 {"name": "nonexistent", "id": "call-2"},
             ],
+            token=token,
         )
         with patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.security.discover_all_tools",
+            "contextunity.router.modules.tools.discover_all_tools",
             return_value=AVAILABLE_TOOLS,
         ):
             result = await security_guard_node(state, {})
@@ -214,7 +224,7 @@ class TestSecurityGuardNode:
             security_flags=[existing_flag],
         )
         with patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.security.discover_all_tools",
+            "contextunity.router.modules.tools.discover_all_tools",
             return_value=AVAILABLE_TOOLS,
         ):
             result = await security_guard_node(state, {})
@@ -224,22 +234,23 @@ class TestSecurityGuardNode:
         assert existing_flag in flags
 
     @pytest.mark.asyncio
-    async def test_tool_call_without_name_skipped(self):
-        """Tool call with no 'name' or 'tool' key is silently skipped."""
+    async def test_tool_call_without_name_blocked(self):
+        """Tool call with no 'name' or 'tool' key is blocked fail-closed."""
         state = _make_state([{"id": "call-no-name"}])
         with patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.security.discover_all_tools",
+            "contextunity.router.modules.tools.discover_all_tools",
             return_value=AVAILABLE_TOOLS,
         ):
             result = await security_guard_node(state, {})
-        assert result == {} or "messages" not in result
+        assert "messages" in result
+        assert any("unknown" in msg.content for msg in result["messages"])
 
     @pytest.mark.asyncio
     async def test_tool_call_uses_tool_key_fallback(self):
         """Tool call with 'tool' key (no 'name') is resolved correctly."""
         state = _make_state([{"tool": "nonexistent_tool", "id": "call-fb"}])
         with patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.security.discover_all_tools",
+            "contextunity.router.modules.tools.discover_all_tools",
             return_value=AVAILABLE_TOOLS,
         ):
             result = await security_guard_node(state, {})
@@ -253,7 +264,7 @@ class TestSecurityGuardNode:
         """Blocked tool calls carry the original tool_call_id for ToolMessage routing."""
         state = _make_state([{"name": "unknown_tool", "id": "call-42"}])
         with patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.security.discover_all_tools",
+            "contextunity.router.modules.tools.discover_all_tools",
             return_value=AVAILABLE_TOOLS,
         ):
             result = await security_guard_node(state, {})
@@ -265,7 +276,7 @@ class TestSecurityGuardNode:
         """Security flags include 'tool' key with the tool name."""
         state = _make_state([{"name": "phantom", "id": "call-x"}])
         with patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.security.discover_all_tools",
+            "contextunity.router.modules.tools.discover_all_tools",
             return_value=AVAILABLE_TOOLS,
         ):
             result = await security_guard_node(state, {})
@@ -275,15 +286,18 @@ class TestSecurityGuardNode:
         assert flags[-1]["tool"] == "phantom"
 
     @pytest.mark.asyncio
-    async def test_no_token_no_whitelist_allows_known_tool(self):
-        """Known tool without token or whitelist passes through (no security layer blocks)."""
+    async def test_no_token_blocks_known_tool(self):
+        """Known tool without token is blocked (token required for execution)."""
         state = _make_state([{"name": "search", "id": "call-1"}])
         with patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.security.discover_all_tools",
+            "contextunity.router.modules.tools.discover_all_tools",
             return_value=AVAILABLE_TOOLS,
         ):
             result = await security_guard_node(state, {})
 
-        # No blocked messages — search is available and no access control active
         blocked = result.get("messages", [])
-        assert len(blocked) == 0 or "messages" not in result
+        assert len(blocked) >= 1
+        flags = result.get("security_flags", [])
+        assert any(
+            f.get("event") == "permission_denied" and f.get("tool") == "search" for f in flags
+        )

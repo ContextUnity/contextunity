@@ -7,14 +7,17 @@ Shared types (ExecutionMetadata, SecurityFlag, etc.) live in ``cortex/types.py``
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import TypeGuard
 
 from contextunity.core import ContextToken
+from contextunity.core.types import is_object_dict
 from langchain_core.messages import BaseMessage
 
 from ..types import (
     ExecutionMetadata,
     GraphState,
     SecurityFlag,
+    StateUpdate,
 )
 
 
@@ -102,7 +105,79 @@ def make_dispatcher_state(
     )
 
 
+def _validate_dispatcher_field_types(value: StateUpdate) -> None:
+    """Reject wrong runtime types for dispatcher fields that are present."""
+    from contextunity.core.exceptions import ConfigurationError
+
+    hitl = value.get("hitl_approved")
+    if hitl is not None and not isinstance(hitl, bool):
+        raise ConfigurationError(
+            message=(
+                f"Dispatcher state field 'hitl_approved' must be bool, got {type(hitl).__name__}"
+            )
+        )
+    flags = value.get("security_flags")
+    if flags is not None and not isinstance(flags, list):
+        raise ConfigurationError(
+            message=(
+                f"Dispatcher state field 'security_flags' must be list, got {type(flags).__name__}"
+            )
+        )
+    messages = value.get("messages")
+    if messages is not None and not isinstance(messages, list):
+        raise ConfigurationError(
+            message=(
+                f"Dispatcher state field 'messages' must be list, got {type(messages).__name__}"
+            )
+        )
+
+
+def _dispatcher_state_keys_present(value: StateUpdate) -> bool:
+    """Return whether ``value`` carries the full dispatcher state key contract."""
+    return "messages" in value and "security_flags" in value and "hitl_approved" in value
+
+
+def validated_dispatcher_stream_event(event: object) -> StateUpdate:
+    """Validate a LangGraph stream chunk and return it as a plain ``StateUpdate``."""
+    from contextunity.core.exceptions import ConfigurationError
+
+    if not is_object_dict(event):
+        raise ConfigurationError(
+            message=(
+                "Dispatcher stream returned invalid event "
+                f"({type(event).__name__}); refusing to forward graph output."
+            )
+        )
+
+    update: StateUpdate = dict(event)
+    _validate_dispatcher_field_types(update)
+    if _dispatcher_state_keys_present(update):
+        return update
+
+    for node_update in update.values():
+        if is_object_dict(node_update):
+            partial: StateUpdate = dict(node_update)
+            _validate_dispatcher_field_types(partial)
+    return update
+
+
+def is_dispatcher_state(value: object) -> TypeGuard[DispatcherState]:
+    """Return whether ``value`` is a complete, well-typed dispatcher graph state."""
+    if not is_object_dict(value):
+        return False
+    state: StateUpdate = dict(value)
+    if not _dispatcher_state_keys_present(state):
+        return False
+    return (
+        isinstance(state.get("hitl_approved"), bool)
+        and isinstance(state.get("security_flags"), list)
+        and isinstance(state.get("messages"), list)
+    )
+
+
 __all__ = [
     "DispatcherState",
+    "is_dispatcher_state",
     "make_dispatcher_state",
+    "validated_dispatcher_stream_event",
 ]

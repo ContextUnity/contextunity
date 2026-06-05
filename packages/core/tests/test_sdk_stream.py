@@ -73,7 +73,7 @@ class TestFederatedToolStream:
         ):
             metadata = _create_stream_metadata(token, backend)
 
-        assert metadata == [("authorization", "Bearer shield-stream-token")]
+        assert metadata == (("authorization", "Bearer shield-stream-token"),)
 
     def test_stream_metadata_keeps_hmac_token_in_open_source_mode(self):
         from contextunity.core.signing import HmacBackend

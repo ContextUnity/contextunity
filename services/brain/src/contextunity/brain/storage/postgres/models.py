@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, TypedDict
+from typing import TypedDict
 
+from contextunity.core.types import JsonDict
 from pydantic import BaseModel, Field
 
 
@@ -19,12 +20,12 @@ class GraphNode(BaseModel):
 
     id: str
     content: str
-    embedding: List[float] | None = None
+    embedding: list[float] | None = None
     node_kind: str = "concept"
     source_type: str | None = None
     source_id: str | None = None
     taxonomy_path: str | None = None
-    metadata: Dict[str, Any] = Field(default_factory=dict)
+    metadata: JsonDict = Field(default_factory=dict)
     title: str | None = None
     keywords_text: str | None = None
     tenant_id: str | None = None
@@ -38,7 +39,7 @@ class GraphEdge(BaseModel):
     target_id: str
     relation: str
     weight: float = 1.0
-    metadata: Dict[str, Any] = Field(default_factory=dict)
+    metadata: JsonDict = Field(default_factory=dict)
     tenant_id: str | None = None
 
 
@@ -49,7 +50,7 @@ class SearchResult(BaseModel):
     score: float
     vector_score: float | None = None
     text_score: float | None = None
-    connected_nodes: List[GraphNode] = Field(default_factory=list)
+    connected_nodes: list[GraphNode] = Field(default_factory=list)
 
 
 class GraphTraversalNode(TypedDict):
@@ -61,7 +62,7 @@ class GraphTraversalNode(TypedDict):
     title: str
     content: str
     taxonomy_path: str
-    metadata: dict[str, Any]
+    metadata: JsonDict
 
 
 class GraphTraversalEdge(TypedDict):
@@ -87,8 +88,8 @@ class KnowledgeStoreInterface(ABC):
     @abstractmethod
     async def upsert_graph(
         self,
-        nodes: List[GraphNode],
-        edges: List[GraphEdge],
+        nodes: list[GraphNode],
+        edges: list[GraphEdge],
         *,
         tenant_id: str,
         user_id: str | None = None,
@@ -105,11 +106,18 @@ class KnowledgeStoreInterface(ABC):
         self,
         *,
         query_text: str,
-        query_vec: List[float],
+        query_vec: list[float],
         tenant_id: str,
+        candidate_k: int = 50,
         limit: int = 8,
-        **kwargs,
-    ) -> List[SearchResult]:
+        scope: TaxonomyPath | None = None,
+        source_types: list[str] | None = None,
+        user_id: str | None = None,
+        fusion: str = "weighted",
+        rrf_k: int = 60,
+        vector_weight: float = 0.8,
+        text_weight: float = 0.2,
+    ) -> list[SearchResult]:
         """Perform hybrid (semantic + keyword) search over the vector storage.
 
         Returns:

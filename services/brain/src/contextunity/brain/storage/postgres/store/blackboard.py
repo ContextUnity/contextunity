@@ -6,13 +6,15 @@ used by graph execution for pass-by-reference communication.
 
 from __future__ import annotations
 
-import json
 import uuid
 from abc import ABC
 from datetime import datetime, timezone
-from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_str
+from contextunity.core.parsing import json_dumps
+from contextunity.core.parsing import json_loads as parse_wire_json
+from contextunity.core.types import JsonDict, is_json_dict
 from psycopg import sql
 
 from .base import PostgresStoreBase
@@ -31,11 +33,11 @@ class BlackboardStoreMixin(PostgresStoreBase, ABC):
         *,
         tenant_id: str,
         scope_path: str,
-        content: dict[str, Any],
-        metadata: dict[str, Any] | None = None,
+        content: JsonDict,
+        metadata: JsonDict | None = None,
         ttl_seconds: int | None = None,
         created_by: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> JsonDict:
         """Write a blackboard record, return its UUID.
 
         Args:
@@ -59,7 +61,7 @@ class BlackboardStoreMixin(PostgresStoreBase, ABC):
             ttl_until = now + timedelta(seconds=ttl_seconds)
 
         async with await self.tenant_connection(tenant_id) as conn:
-            await conn.execute(
+            _ = await conn.execute(
                 """
                 INSERT INTO blackboard_records
                     (id, tenant_id, scope_path, content, metadata, ttl_until, created_by, created_at)
@@ -70,8 +72,8 @@ class BlackboardStoreMixin(PostgresStoreBase, ABC):
                     record_id,
                     tenant_id,
                     scope_path,
-                    json.dumps(content),
-                    json.dumps(metadata or {}),
+                    json_dumps(content),
+                    json_dumps(metadata or {}),
                     ttl_until,
                     created_by,
                     now,
@@ -97,7 +99,7 @@ class BlackboardStoreMixin(PostgresStoreBase, ABC):
         *,
         ids: list[str],
         tenant_id: str,
-    ) -> list[dict[str, Any]]:
+    ) -> list[JsonDict]:
         """Read blackboard records by UUIDs — strictly batched.
 
         Excludes records whose TTL has expired.
@@ -118,26 +120,49 @@ class BlackboardStoreMixin(PostgresStoreBase, ABC):
         async with await self.tenant_connection(tenant_id) as conn:
             cursor = await conn.execute(
                 sql.SQL(
-                    "SELECT id, content, metadata, scope_path::text, created_at, created_by"
-                    " FROM blackboard_records"
-                    " WHERE id IN ({}) AND tenant_id = %s"
-                    " AND (ttl_until IS NULL OR ttl_until > now())"
-                    " ORDER BY created_at"
+                    (
+                        "SELECT id, content, metadata, scope_path::text, created_at, created_by"
+                        " FROM blackboard_records"
+                        " WHERE id IN ({}) AND tenant_id = %s"
+                        " AND (ttl_until IS NULL OR ttl_until > now())"
+                        " ORDER BY created_at"
+                    )
                 ).format(placeholders),
                 (*ids, tenant_id),
             )
-            rows = await cursor.fetchall()
+            rows: list[tuple[object, ...]] = await cursor.fetchall()
 
-        records = []
+        records: list[JsonDict] = []
         for row in rows:
+            content_cell: object = row[1]
+            if is_json_dict(content_cell):
+                content_val = content_cell
+            elif isinstance(content_cell, str):
+                loaded = parse_wire_json(content_cell)
+                content_val = loaded if is_json_dict(loaded) else {}
+            else:
+                content_val = {}
+            meta_cell: object = row[2]
+            if is_json_dict(meta_cell):
+                meta_val = meta_cell
+            elif isinstance(meta_cell, str):
+                loaded_meta = parse_wire_json(meta_cell)
+                meta_val = loaded_meta if is_json_dict(loaded_meta) else {}
+            else:
+                meta_val = {}
+            created_by_cell: object = row[5]
             records.append(
                 {
-                    "id": str(row[0]),
-                    "content": row[1] if isinstance(row[1], dict) else json.loads(row[1]),
-                    "metadata": row[2] if isinstance(row[2], dict) else json.loads(row[2]),
-                    "scope_path": str(row[3]),
-                    "created_at": str(row[4]),
-                    "created_by": row[5],
+                    "id": as_str(row[0]),
+                    "content": content_val,
+                    "metadata": meta_val,
+                    "scope_path": as_str(row[3]),
+                    "created_at": as_str(row[4]),
+                    "created_by": (
+                        created_by_cell
+                        if isinstance(created_by_cell, (str, type(None)))
+                        else as_str(created_by_cell)
+                    ),
                 }
             )
 

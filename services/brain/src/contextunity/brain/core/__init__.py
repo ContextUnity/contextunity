@@ -62,22 +62,12 @@ __all__ = [
     # Registry
     "agent_registry",  # Direct access for compatibility
     "graph_registry",  # Direct access for compatibility
-    "registry",  # Access via contextunity.brain.core.registry
     # Security
     "ContextToken",
     "TokenBuilder",
     # Models
     "Citation",
     "RetrievedDoc",
-    # Types
-    "UserCtx",
-    # Modules (for backward compatibility)
-    "config",
-    "exceptions",
-    "env",
-    "interfaces",
-    "registry",
-    "types",
 ]
 
 

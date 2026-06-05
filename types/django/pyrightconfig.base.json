@@ -1,0 +1,24 @@
+{
+  "reportMissingImports": "error",
+  "reportMissingTypeStubs": false,
+  "typeCheckingMode": "strict",
+  "pythonVersion": "3.13",
+  "pythonPlatform": "Linux",
+  "stubPath": "stubs",
+  "exclude": [
+    "**/*_pb2.py",
+    "**/*_pb2_grpc.py",
+    "**/*_pb2.pyi",
+    "**/*_pb2_grpc.pyi",
+    "**/migrations/**",
+    "**/locale/**",
+    "**/static/**",
+    "**/media/**",
+    "**/compiled/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/.venv/**",
+    "**/node_modules/**",
+    "**/__pycache__/**"
+  ]
+}

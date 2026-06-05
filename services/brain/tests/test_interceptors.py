@@ -149,11 +149,17 @@ class TestCheckPermission:
         if result is not None:
             assert "tenant access denied" in result
 
-    def test_empty_tenants_means_admin(self):
-        """Empty allowed_tenants = admin (can access all tenants)."""
+    def test_empty_tenants_denies_access(self):
+        """Empty allowed_tenants grants no tenant access unless admin:all."""
         token = self._make_token(("brain:read",), ())
         result = check_permission(token, "brain:read", tenant_id="any-tenant")
-        assert result is None  # admin has access to all
+        assert result is not None
+        assert "tenant access denied" in result
+
+    def test_admin_all_bypasses_empty_tenants(self):
+        token = self._make_token(("admin:all",), ())
+        result = check_permission(token, "brain:read", tenant_id="any-tenant")
+        assert result is None
 
 
 # ── validate_tenant_access ──

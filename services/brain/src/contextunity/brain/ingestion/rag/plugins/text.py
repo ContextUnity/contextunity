@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Callable
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_str_list
+from typing_extensions import override
 
 from contextunity.brain.core.types import StructData
 
@@ -39,6 +41,7 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
     """
 
     @property
+    @override
     def source_type(self) -> str:
         """Source type.
 
@@ -47,6 +50,7 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
         """
         return "knowledge"
 
+    @override
     def load(self, assets_path: str) -> list[RawData]:
         """Load .txt or .md files as-is.
 
@@ -78,6 +82,7 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
             to_raw_data(f) for f in self._load_text_files(source_dir, extensions=(".txt", ".md"))
         ]
 
+    @override
     def transform(
         self,
         data: list[RawData],
@@ -167,11 +172,7 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
         taxonomy_terms = self._extract_taxonomy_terms(chunk, taxonomy)
 
         # Combine metadata + taxonomy + graph keywords, deduplicated
-        base: list[str] = (
-            [str(k) for k in initial_keywords if isinstance(k, str)]
-            if isinstance(initial_keywords, list)
-            else []
-        )
+        base: list[str] = as_str_list(initial_keywords)
         all_keywords: list[str] = list(dict.fromkeys([*base, *taxonomy_terms, *graph_keywords]))[
             :15
         ]

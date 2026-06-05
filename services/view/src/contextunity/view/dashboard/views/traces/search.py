@@ -1,24 +1,100 @@
 """Trace search view."""
 
+from __future__ import annotations
+
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import (
+    as_float,
+    as_int,
+    as_json_dict,
+    as_json_dict_list,
+    as_str,
+)
+from contextunity.core.types import JsonDict
+from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 
 from contextunity.view.data import brain_db
+from contextunity.view.typing import TemplateContext
 
 logger = get_contextunit_logger(__name__)
 
+_LIMIT_BY_RANGE: dict[str, int] = {
+    "1h": 50,
+    "6h": 50,
+    "24h": 100,
+    "7d": 200,
+    "30d": 500,
+}
 
-def traces_search(request):
+
+def _enrich_trace_for_display(trace: JsonDict, service: str) -> bool:
+    """Mutate trace with display fields. Return False to skip the row."""
+    agent_id = as_str(trace.get("agent_id"))
+    if service and service.lower() not in agent_id.lower():
+        return False
+
+    trace["short_id"] = as_str(trace.get("id"))[:12] + "…"
+    tools = as_json_dict_list(trace.get("tool_calls"))
+    trace["tool_count"] = len(tools)
+
+    ms = as_int(trace.get("timing_ms"))
+    if ms > 30000:
+        trace["duration_class"] = "cu-badge-rose"
+    elif ms > 10000:
+        trace["duration_class"] = "cu-badge-amber"
+    elif ms > 3000:
+        trace["duration_class"] = "cu-badge-slate"
+    else:
+        trace["duration_class"] = "cu-badge-emerald"
+
+    tu = as_json_dict(trace.get("token_usage"))
+    inp = as_int(tu.get("input_tokens"))
+    out = as_int(tu.get("output_tokens"))
+    total = inp + out
+
+    meta = as_json_dict(trace.get("metadata"))
+    model_key = as_str(meta.get("model_key"))
+
+    trace["tokens_display"] = f"{total:,}" if total else ""
+    trace["tokens_detail"] = f"{inp:,} in / {out:,} out" if total and (inp or out) else ""
+
+    cost = as_float(tu.get("total_cost"))
+    if cost <= 0:
+        cost = brain_db.estimate_trace_cost(trace)
+    trace["cost_usd"] = f"{cost:.6f}"
+
+    trace["model_key"] = model_key
+    trace["platform"] = as_str(meta.get("platform"))
+    trace["iterations"] = as_int(meta.get("iterations"))
+
+    trace["agent_display"] = (
+        agent_id.split(":")[-1].replace("_", " ").title() if ":" in agent_id else agent_id
+    )
+
+    graph_name = as_str(trace.get("graph_name"))
+    trace["graph_display"] = graph_name.split(":")[-1] if ":" in graph_name else graph_name
+
+    tool_names = [as_str(tc.get("tool")) for tc in tools if as_str(tc.get("tool"))]
+    tool_summary = ", ".join(tool_names[:3])
+    if len(tool_names) > 3:
+        tool_summary += f" +{len(tool_names) - 3}"
+    trace["tool_summary"] = tool_summary
+
+    return True
+
+
+def traces_search(request: HttpRequest) -> HttpResponse:
     """Search traces from Brain agent_traces table."""
-    service = request.GET.get("service", "")
-    agent_id_filter = request.GET.get("agent_id", "")
-    tenant_filter = request.GET.get("tenant_id", "")
-    graph_filter = request.GET.get("graph_name", "")
-    user_filter = request.GET.get("user_id", "")
-    session_filter = request.GET.get("session_id", "")
-    time_range = request.GET.get("range", "7d")
+    service = as_str(request.GET.get("service"))
+    agent_id_filter = as_str(request.GET.get("agent_id"))
+    tenant_filter = as_str(request.GET.get("tenant_id"))
+    graph_filter = as_str(request.GET.get("graph_name"))
+    user_filter = as_str(request.GET.get("user_id"))
+    session_filter = as_str(request.GET.get("session_id"))
+    time_range = as_str(request.GET.get("range"), default="7d")
 
-    limit = {"1h": 50, "6h": 50, "24h": 100, "7d": 200, "30d": 500}.get(time_range, 100)
+    limit = _LIMIT_BY_RANGE.get(time_range, 100)
 
     raw_traces = brain_db.get_traces(
         limit=limit,
@@ -30,70 +106,14 @@ def traces_search(request):
         time_range=time_range,
     )
 
-    # Enrich for display
-    traces = []
-    for t in raw_traces:
-        if service and service.lower() not in (t.get("agent_id") or "").lower():
-            continue
-        t["short_id"] = str(t.get("id", ""))[:12] + "…"
-        tools = t.get("tool_calls") or []
-        t["tool_count"] = len(tools) if isinstance(tools, list) else 0
+    traces: list[JsonDict] = []
+    for trace in raw_traces:
+        if _enrich_trace_for_display(trace, service):
+            traces.append(trace)
 
-        # Pre-compute duration color class
-        ms = t.get("timing_ms") or 0
-        if ms > 30000:
-            t["duration_class"] = "cu-badge-rose"
-        elif ms > 10000:
-            t["duration_class"] = "cu-badge-amber"
-        elif ms > 3000:
-            t["duration_class"] = "cu-badge-slate"
-        else:
-            t["duration_class"] = "cu-badge-emerald"
-
-        # Pre-compute tokens display
-        tu = t.get("token_usage") or {}
-        inp = int(tu.get("input_tokens") or 0)
-        out = int(tu.get("output_tokens") or 0)
-        total = inp + out
-
-        meta = t.get("metadata") or {}
-        model_key = meta.get("model_key", "")
-
-        t["tokens_display"] = f"{total:,}" if total else ""
-        t["tokens_detail"] = f"{inp:,} in / {out:,} out" if total and (inp or out) else ""
-
-        # Cost estimation
-        cost = float(tu.get("total_cost") or 0.0)
-        if cost <= 0:
-            cost = brain_db.estimate_trace_cost(t)
-        t["cost_usd"] = f"{cost:.6f}"
-
-        t["model_key"] = model_key
-        t["platform"] = meta.get("platform", "")
-        t["iterations"] = meta.get("iterations", 0)
-
-        # Agent display name (contextmed:dispatcher -> Dispatcher)
-        agent_id = t.get("agent_id", "")
-        t["agent_display"] = (
-            agent_id.split(":")[-1].replace("_", " ").title() if ":" in agent_id else agent_id
-        )
-
-        # Graph shorter display name
-        graph_name = t.get("graph_name", "")
-        t["graph_display"] = graph_name.split(":")[-1] if ":" in graph_name else graph_name
-
-        # Tool names summary
-        tool_names = [tc.get("tool", "") for tc in tools if tc.get("tool")]
-        t["tool_summary"] = ", ".join(tool_names[:3])
-        if len(tool_names) > 3:
-            t["tool_summary"] += f" +{len(tool_names) - 3}"
-
-        traces.append(t)
-
-    # Get filter options (efficient single query)
     filter_opts = brain_db.get_filter_options()
 
-    context = {
+    context: TemplateContext = {
         "traces": traces,
         "service": service,
         "agent_id": agent_id_filter,
@@ -103,7 +123,6 @@ def traces_search(request):
         "session_id": session_filter,
         "time_range": time_range,
         "total_traces": len(traces),
-        # Dropdown options
         "agent_ids": filter_opts.get("agent_ids", []),
         "tenant_ids": filter_opts.get("tenant_ids", []),
         "graph_names": filter_opts.get("graph_names", []),

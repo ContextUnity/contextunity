@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from contextunity.core.exceptions import PlatformServiceError
 
 from contextunity.router.cortex.compiler.state_routing import read_state_input
@@ -42,15 +40,17 @@ async def run_text_generation(
     )
     llm = model_registry.create_llm(model_key)
 
-    request_kwargs: dict[str, Any] = {
-        "parts": [TextPart(text=prompt)],
-        "temperature": temperature,
-    }
-    if max_output_tokens is not None:
-        request_kwargs["max_output_tokens"] = max_output_tokens
-
-    # Token resolved from context var set by secure_node
-    request = ModelRequest(**request_kwargs)
+    if max_output_tokens is None:
+        request = ModelRequest(
+            parts=[TextPart(text=prompt)],
+            temperature=temperature,
+        )
+    else:
+        request = ModelRequest(
+            parts=[TextPart(text=prompt)],
+            temperature=temperature,
+            max_output_tokens=max_output_tokens,
+        )
     response = await llm.generate(request)
     return response.text
 

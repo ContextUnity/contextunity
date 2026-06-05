@@ -6,17 +6,41 @@ These tools expose episodic memory and entity (fact) storage to LLM agents.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from contextunity.core.sdk import BrainClient
 
 from contextunity.core import get_contextunit_logger
-from langchain_core.tools import tool
+from contextunity.core.types import JsonDict, is_json_dict, is_json_value, is_object_dict
 
+from contextunity.router.langchain_boundaries import tool
 from contextunity.router.modules.tools.schemas import MemoryRecallResult, MemoryStoreResult
 
 logger = get_contextunit_logger(__name__)
+
+
+def _episode_json_rows(episodes: Sequence[object]) -> list[JsonDict]:
+    rows: list[JsonDict] = []
+    for episode in episodes:
+        if is_json_dict(episode):
+            rows.append(episode)
+            continue
+        if not is_object_dict(episode):
+            continue
+        row: JsonDict = {}
+        valid = True
+        for key, value in episode.items():
+            if is_json_value(value):
+                row[str(key)] = value
+            else:
+                valid = False
+                break
+        if valid:
+            rows.append(row)
+    return rows
+
 
 # Per-tenant BrainClient cache — each tenant gets a properly scoped client
 _brain_clients: dict[str, BrainClient] = {}
@@ -63,7 +87,7 @@ async def remember_episode(
     user_id: str,
     session_id: str,
     tenant_id: str = "default",
-    metadata: dict[str, Any] | None = None,
+    metadata: JsonDict | None = None,
 ) -> MemoryStoreResult:
     """Store a conversation episode in long-term memory.
 
@@ -133,7 +157,7 @@ async def recall_episodes(
         logger.info("Retrieved %d episodes for user %s", len(episodes), user_id)
         return MemoryStoreResult(
             success=True,
-            episodes=[dict(ep) for ep in episodes],
+            episodes=_episode_json_rows(episodes),
             count=len(episodes),
             user_id=user_id,
         )
@@ -225,7 +249,7 @@ async def recall_user_facts(
         logger.info("Retrieved %d facts for user %s", len(facts), user_id)
         return MemoryRecallResult(
             success=True,
-            facts=facts,
+            facts={str(k): str(v) for k, v in facts.items()},
             count=len(facts),
             user_id=user_id,
         )

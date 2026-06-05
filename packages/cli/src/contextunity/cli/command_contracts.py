@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -14,7 +14,7 @@ OutputMode = Literal["rich", "json", "jsonl", "quiet"]
 class CommandContract(BaseModel):
     """Typed contract for one CLI command behavior."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
 
     command: str = Field(min_length=1)
     capability: Capability = Field(min_length=1)
@@ -124,19 +124,19 @@ def render_contracts_markdown(contracts: tuple[CommandContract, ...]) -> str:
         "Failure Behavior | Phase |\n"
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
     )
-    rows = []
+    rows: list[str] = []
     for contract in contracts:
         rows.append(
             "| "
-            f"{contract.command} | "
-            f"{contract.capability} | "
-            f"{contract.service_owner} | "
-            f"{contract.api_path} | "
-            f"{contract.tenant_behavior} | "
-            f"{', '.join(contract.output_modes)} | "
-            f"{contract.event_behavior} | "
-            f"{'yes' if contract.local_parity else 'no'} | "
-            f"{contract.failure_behavior} | "
-            f"{contract.phase} |"
+            + f"{contract.command} | "
+            + f"{contract.capability} | "
+            + f"{contract.service_owner} | "
+            + f"{contract.api_path} | "
+            + f"{contract.tenant_behavior} | "
+            + f"{', '.join(contract.output_modes)} | "
+            + f"{contract.event_behavior} | "
+            + f"{'yes' if contract.local_parity else 'no'} | "
+            + f"{contract.failure_behavior} | "
+            + f"{contract.phase} |"
         )
     return f"{header}\n" + "\n".join(rows) + "\n"

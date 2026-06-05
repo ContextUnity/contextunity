@@ -29,10 +29,16 @@ dev = [
     "pytest>=8.0",
     "pytest-django>=4.8",
     "ruff>=0.8",
+    "django-stubs>=6.0.5",
+    "contextunity-types-django",
 ]
+
+[tool.django-stubs]
+django_settings_module = "config.settings"
 
 [tool.uv.sources]
 contextunity-core = { workspace = true }
+contextunity-types-django = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
@@ -51,3 +57,6 @@ select = ["E", "F", "W", "I"]
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
 python_files = ["test_*.py", "*_test.py"]
+markers = [
+    "contract: runtime contract / architecture guards",
+]

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-import json
-from typing import Any
+from typing import TypeVar, overload
+
+from contextunity.core.parsing import json_loads
+from contextunity.core.types import WireValue
+
+_DefaultT = TypeVar("_DefaultT")
 
 
 def strip_json_fence(text: str) -> str:
@@ -25,7 +29,15 @@ def strip_json_fence(text: str) -> str:
     return raw.strip()
 
 
-def safe_json_loads(text: str, default: Any = None) -> Any:
+@overload
+def safe_json_loads(text: str) -> WireValue | None: ...
+
+
+@overload
+def safe_json_loads(text: str, default: _DefaultT) -> WireValue | _DefaultT: ...
+
+
+def safe_json_loads(text: str, default: _DefaultT | None = None) -> WireValue | _DefaultT | None:
     """Safely parse a JSON string, stripping markdown fences and returning a default value on failure.
 
     Args:
@@ -39,6 +51,6 @@ def safe_json_loads(text: str, default: Any = None) -> Any:
         return default
     try:
         cleaned = strip_json_fence(text)
-        return json.loads(cleaned)
-    except (json.JSONDecodeError, TypeError):
+        return json_loads(cleaned)
+    except ValueError:
         return default

@@ -69,7 +69,7 @@ def export_jsonl_per_type(
         mode = "w" if overwrite else "a"
         with open(out_path, mode, encoding="utf-8") as f:
             for r in records:
-                f.write(json.dumps(_to_vertex_record(r), ensure_ascii=False) + "\n")
+                _ = f.write(json.dumps(_to_vertex_record(r), ensure_ascii=False) + "\n")
 
         logger.warning(
             "export: wrote %d records for type=%s -> %s (%.1fs)",

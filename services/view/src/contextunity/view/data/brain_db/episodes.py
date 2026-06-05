@@ -1,11 +1,11 @@
 """Episodic events layer."""
 
-from typing import Any
-
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_json_dict
+from contextunity.core.types import JsonDict
 
 from .helpers import (
-    _format_row,
+    format_row,
     get_db_cursor,
     is_sqlite,
     limit_clause,
@@ -17,7 +17,7 @@ from .schemas import EpisodeRow, EpisodeStats
 logger = get_contextunit_logger(__name__)
 
 
-def _to_episode_row(d: dict[str, Any]) -> EpisodeRow:
+def _to_episode_row(d: JsonDict) -> EpisodeRow:
     """Build an ``EpisodeRow`` from a raw DB dict.
 
     Extracts only the fields declared in the TypedDict, falling back to
@@ -34,7 +34,7 @@ def _to_episode_row(d: dict[str, Any]) -> EpisodeRow:
     if "user_id" in d:
         row["user_id"] = str(d["user_id"])
     if "metadata" in d:
-        row["metadata"] = d["metadata"]
+        row["metadata"] = as_json_dict(d["metadata"])
     if "error" in d:
         row["error"] = str(d["error"])
     if "auth_subject" in d:
@@ -54,8 +54,8 @@ def get_episodic_events(
         with get_db_cursor() as cur:
             p = param_placeholder()
             tbl = table_name("episodic_events")
-            conditions = []
-            params: list[Any] = []
+            conditions: list[str] = []
+            params: list[str | int] = []
             if tenant_id:
                 conditions.append(f"tenant_id = {p}")
                 params.append(tenant_id)
@@ -75,7 +75,7 @@ def get_episodic_events(
             ]
             cur.execute("\n".join(query), params)
             columns = [col[0] for col in cur.description]
-            return [_to_episode_row(_format_row(row, columns)) for row in cur.fetchall()]
+            return [_to_episode_row(format_row(row, columns)) for row in cur.fetchall()]
     except Exception as e:
         logger.warning("Failed to read brain.episodic_events: %s", e)
         return []
@@ -105,7 +105,7 @@ def get_episode_by_id(episode_id: str) -> EpisodeRow | None:
             row = cur.fetchone()
             if not row:
                 return None
-            return _to_episode_row(_format_row(row, columns))
+            return _to_episode_row(format_row(row, columns))
     except Exception as e:
         logger.warning("Failed to read episode %s: %s", episode_id, e)
         return None

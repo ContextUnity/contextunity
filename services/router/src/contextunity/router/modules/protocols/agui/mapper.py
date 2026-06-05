@@ -5,7 +5,8 @@ Maps internal tool events to AG-UI protocol events.
 from __future__ import annotations
 
 import time
-from typing import Any
+
+from contextunity.core.types import JsonDict, JsonValue
 
 from contextunity.router.core.exceptions import RouterStreamError
 
@@ -23,7 +24,7 @@ class AguiMapper:
     def __init__(self) -> None:
         """Initialize tool-call ID tracking and monotonic counter."""
         self._tool_call_ids: dict[str, str] = {}
-        self._call_counter = 0
+        self._call_counter: int = 0
 
     def _tool_key(self, *, tool_name: str, tool_key: str | None) -> str:
         """Build a composite lookup key, namespaced by *tool_key* when present."""
@@ -34,7 +35,7 @@ class AguiMapper:
     def map_tool_start(
         self,
         tool_name: str,
-        args: dict[str, Any] | None = None,
+        args: JsonDict | None = None,
         *,
         tool_key: str | None = None,
     ) -> ToolCallStart:
@@ -50,7 +51,7 @@ class AguiMapper:
     def map_tool_args(
         self,
         tool_name: str,
-        args: dict[str, Any],
+        args: JsonDict,
         *,
         tool_key: str | None = None,
     ) -> ToolCallArgs:
@@ -72,7 +73,7 @@ class AguiMapper:
     def map_tool_result(
         self,
         tool_name: str,
-        result: Any,
+        result: JsonValue,
         *,
         tool_key: str | None = None,
     ) -> ToolCallResult:
@@ -86,7 +87,7 @@ class AguiMapper:
     def clear_tool_call(self, tool_name: str, *, tool_key: str | None = None) -> None:
         """Clear tool call."""
         key = self._tool_key(tool_name=tool_name, tool_key=tool_key)
-        self._tool_call_ids.pop(key, None)
+        _ = self._tool_call_ids.pop(key, None)
 
 
 __all__ = ["AguiMapper"]

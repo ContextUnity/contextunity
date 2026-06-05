@@ -13,21 +13,19 @@ logger = get_contextunit_logger(__name__)
 
 def create_secret_backend(
     backend_type: SecretBackendType | str = SecretBackendType.ENV,
-    **kwargs,
 ) -> SecretBackend:
     """Create a secret backend instance.
 
     Args:
         backend_type: SecretBackendType or string ("env", "postgres", or "vault")
-        **kwargs: Backend-specific configuration
 
     Returns:
         SecretBackend instance
     """
     # Coerce string input to enum member if matching
-    if isinstance(backend_type, str) and not isinstance(backend_type, SecretBackendType):
+    if not isinstance(backend_type, SecretBackendType):
         try:
-            backend_type = SecretBackendType(backend_type.lower())
+            backend_type = SecretBackendType(str(backend_type).lower())
         except ValueError:
             pass
 

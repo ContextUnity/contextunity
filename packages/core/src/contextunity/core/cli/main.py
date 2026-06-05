@@ -4,6 +4,7 @@ Unified CLI for administrative, security, and validation tasks.
 """
 
 import sys
+from typing import Annotated
 
 import typer
 
@@ -45,24 +46,29 @@ def mint_redis():
 
 
 @app.command("rotate")
-def mint_rotate(project_id: str, redis_url: str = typer.Option("", help="Redis connection URL")):
+def mint_rotate(
+    project_id: str,
+    redis_url: Annotated[str | None, typer.Option(help="Redis connection URL")] = None,
+):
     """Rotate the active key for a project in Redis (admin operation).
 
     Args:
         project_id (str): The identifier of the project.
         redis_url (str): The redis url parameter.
     """
-    _mint_rotate(project_id, redis_url)
+    _mint_rotate(project_id, redis_url or "")
 
 
 @app.command("rotate-redis-key")
-def mint_rotate_redis_key(redis_url: str = typer.Option("", help="Redis connection URL")):
+def mint_rotate_redis_key(
+    redis_url: Annotated[str | None, typer.Option(help="Redis connection URL")] = None,
+):
     """Re-encrypt the Redis DB with a new REDIS_SECRET_KEY.
 
     Args:
         redis_url (str): The redis url parameter.
     """
-    _mint_rotate_redis_key(redis_url)
+    _mint_rotate_redis_key(redis_url or "")
 
 
 @app.command("validate")

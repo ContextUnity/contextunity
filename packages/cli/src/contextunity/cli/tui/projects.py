@@ -2,31 +2,26 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from typing import ClassVar
 
-from contextunity.cli.project_registry_schema import (
-    GraphRegistration,
-    ProjectRegistration,
-    extract_project_registrations,
+from contextunity.cli.introspection_client import (
+    fetch_introspection_registrations,
 )
 from contextunity.core import get_contextunit_logger
+from contextunity.core.config import get_core_config
+from contextunity.core.permissions import Permissions
+from contextunity.core.tokens import mint_service_token
+from contextunity.router.service.introspection_contract import (
+    IntrospectionGraphWire,
+    IntrospectionProjectWire,
+)
 from textual.widgets import Static
 
 logger = get_contextunit_logger(__name__)
 
 
-def introspect_registrations() -> list[ProjectRegistration]:
+def introspect_registrations() -> list[IntrospectionProjectWire]:
     """Call IntrospectRegistrations on the local Router via gRPC."""
-    import grpc
-    from contextunity.core import router_pb2_grpc
-    from contextunity.core.config import get_core_config
-    from contextunity.core.contextunit_pb2 import ContextUnit
-    from contextunity.core.permissions import Permissions
-    from contextunity.core.signing import get_signing_backend
-    from contextunity.core.token_utils import create_grpc_metadata_with_token
-    from contextunity.core.tokens import mint_service_token
-    from google.protobuf import struct_pb2
-
     config = get_core_config()
     router_url = config.router_url or "localhost:50050"
 
@@ -38,36 +33,20 @@ def introspect_registrations() -> list[ProjectRegistration]:
     )
 
     try:
-        backend = get_signing_backend(project_id="tui-introspect")
-        metadata = create_grpc_metadata_with_token(token, backend=backend)
-
-        channel = grpc.insecure_channel(router_url)
-        stub = router_pb2_grpc.RouterServiceStub(channel)
-
-        payload = struct_pb2.Struct()
-        unit = ContextUnit(payload=payload)
-
-        response = stub.IntrospectRegistrations(unit, metadata=metadata, timeout=3)
-
-        from google.protobuf.json_format import MessageToDict
-
-        result_raw = MessageToDict(response.payload)
-        channel.close()
-        if not isinstance(result_raw, Mapping):
-            return []
-        return extract_project_registrations(result_raw)
-    except grpc.RpcError as exc:
-        logger.debug("TUI introspection RPC failed: %s", exc)
-        return []
+        return fetch_introspection_registrations(
+            router_url=router_url,
+            token=token,
+            timeout_s=3,
+        )
     except Exception as exc:
-        logger.warning("TUI introspection setup failed: %s", exc)
+        logger.warning("TUI introspection failed: %s", exc)
         return []
 
 
 class ProjectCard(Static):
     """Single project column in the Projects tab."""
 
-    DEFAULT_CSS = """
+    DEFAULT_CSS: ClassVar[str] = """
     ProjectCard {
         width: 1fr;
         min-width: 40;
@@ -80,7 +59,7 @@ class ProjectCard(Static):
     """
 
 
-def _render_tools(lines: list[str], data: ProjectRegistration) -> None:
+def _render_tools(lines: list[str], data: IntrospectionProjectWire) -> None:
     tools = data.get("tools", [])
     if not tools:
         return
@@ -92,7 +71,7 @@ def _render_tools(lines: list[str], data: ProjectRegistration) -> None:
         lines.append(f"  • {tname} [dim]({ttype})[/dim]")
 
 
-def _render_edges(lines: list[str], graph: GraphRegistration) -> None:
+def _render_edges(lines: list[str], graph: IntrospectionGraphWire) -> None:
     edges = graph.get("edges", [])
     if not edges:
         return
@@ -121,7 +100,7 @@ def _render_edges(lines: list[str], graph: GraphRegistration) -> None:
             lines.append(f"{indent}{key} [dim]→[/dim] {value}")
 
 
-def _render_graphs(lines: list[str], data: ProjectRegistration) -> None:
+def _render_graphs(lines: list[str], data: IntrospectionProjectWire) -> None:
     graphs = data.get("graphs", {})
     if not graphs:
         return
@@ -157,18 +136,21 @@ def _render_graphs(lines: list[str], data: ProjectRegistration) -> None:
         _render_edges(lines, graph)
 
 
-def _render_policy(lines: list[str], data: ProjectRegistration) -> None:
+def _render_policy(lines: list[str], data: IntrospectionProjectWire) -> None:
     policy = data.get("policy", {})
     if not policy:
         return
     lines.append("")
     lines.append("[bold]Policy[/bold]")
-    default_model = policy.get("default_ai_model")
+    default_model = policy.get("default_llm")
     if default_model:
-        lines.append(f"  default model: [green]{default_model}[/green]")
-    fallbacks = policy.get("fallback_ai_models", [])
+        lines.append(f"  default LLM: [green]{default_model}[/green]")
+    fallbacks = policy.get("fallback_llms", [])
     if fallbacks:
-        lines.append(f"  fallback models: [green]{', '.join(fallbacks)}[/green]")
+        lines.append(f"  fallback LLMs: [green]{', '.join(fallbacks)}[/green]")
+    default_embeddings = policy.get("default_embeddings")
+    if default_embeddings:
+        lines.append(f"  default embeddings: [green]{default_embeddings}[/green]")
     if "langfuse_tracing" in policy:
         tracing = policy["langfuse_tracing"]
         color = "green" if tracing else "dim"
@@ -176,7 +158,7 @@ def _render_policy(lines: list[str], data: ProjectRegistration) -> None:
         lines.append(f"  langfuse tracing: [{color}]{status}[/{color}]")
 
 
-def render_project_content(project_id: str, data: ProjectRegistration) -> str:
+def render_project_content(project_id: str, data: IntrospectionProjectWire) -> str:
     """Render one project card body."""
     lines = [
         f"[bold]{project_id}[/bold]",

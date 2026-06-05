@@ -6,12 +6,19 @@ from typing import TYPE_CHECKING, Any, List, Optional
 
 from contextunity.core import ContextUnit, admin_pb2_grpc, contextunit_pb2, get_contextunit_logger
 from contextunity.core.grpc_utils import create_channel
+from contextunity.core.sdk.types import GrpcMetadata
 from contextunity.core.token_utils import create_grpc_metadata_with_token
+from contextunity.core.tokens import ContextToken
+from contextunity.core.types import ContextUnitPayload
 
 if TYPE_CHECKING:
     from contextunity.core.config import SharedConfig
 
 logger = get_contextunit_logger(__name__)
+
+
+def _payload(**values: object) -> ContextUnitPayload:
+    return dict(values)
 
 
 class AdminClient:
@@ -26,7 +33,7 @@ class AdminClient:
         self,
         endpoint: str,
         mode: str = "grpc",
-        token=None,
+        token: ContextToken | None = None,
         config: "SharedConfig | None" = None,
     ):
         """Initialize the admin gRPC client.
@@ -34,7 +41,7 @@ class AdminClient:
         Args:
             endpoint (str): The endpoint parameter.
             mode (str): The mode parameter.
-            token (Any): The security token for authentication.
+            token (ContextToken | None): The security token for authentication.
         """
         self.endpoint = endpoint
         self.mode = mode
@@ -42,7 +49,7 @@ class AdminClient:
         if token is None:
             from contextunity.view.api.admin_token import get_view_admin_token
 
-            self._token = get_view_admin_token()
+            self._token: ContextToken = get_view_admin_token()
         else:
             self._token = token
         self._channel: Any = None
@@ -60,14 +67,12 @@ class AdminClient:
         assert self._stub is not None, "Call _ensure_connected() before using the stub."
         return self._stub
 
-    def _metadata(self) -> list[tuple[str, str]] | None:
+    def _metadata(self) -> GrpcMetadata | None:
         """Build gRPC metadata with token if available.
 
         Returns:
             list[tuple[str, str]] | None: A list of list[tuple[str, str]] | None.
         """
-        if self._token is None:
-            return None
         from contextunity.core.signing import get_signing_backend
 
         backend = get_signing_backend()
@@ -81,9 +86,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={},
-        )
+        unit = ContextUnit(payload=_payload())
 
         response = await self._get_stub().GetServiceHealth(
             unit.to_protobuf(contextunit_pb2),
@@ -102,9 +105,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={"service_endpoint": service_endpoint},
-        )
+        unit = ContextUnit(payload=_payload(service_endpoint=service_endpoint))
 
         response = await self._get_stub().GetServiceMetrics(
             unit.to_protobuf(contextunit_pb2),
@@ -123,9 +124,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={"service_endpoint": service_endpoint},
-        )
+        unit = ContextUnit(payload=_payload(service_endpoint=service_endpoint))
 
         response = await self._get_stub().CheckServiceConnectivity(
             unit.to_protobuf(contextunit_pb2),
@@ -145,7 +144,7 @@ class AdminClient:
         await self._ensure_connected()
 
         unit = ContextUnit(
-            payload={"tenant_id": tenant_id} if tenant_id else {},
+            payload=_payload(tenant_id=tenant_id) if tenant_id else _payload(),
         )
 
         response = await self._get_stub().GetMemoryStats(
@@ -170,12 +169,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={
-                "layer": layer,
-                "tenant_id": tenant_id,
-            },
-        )
+        unit = ContextUnit(payload=_payload(layer=layer, tenant_id=tenant_id))
 
         response = await self._get_stub().GetMemoryLayerStats(
             unit.to_protobuf(contextunit_pb2),
@@ -195,7 +189,7 @@ class AdminClient:
         await self._ensure_connected()
 
         unit = ContextUnit(
-            payload={"tenant_id": tenant_id} if tenant_id else {},
+            payload=_payload(tenant_id=tenant_id) if tenant_id else _payload(),
         )
 
         response = await self._get_stub().GetMemoryUsage(
@@ -216,7 +210,7 @@ class AdminClient:
         await self._ensure_connected()
 
         unit = ContextUnit(
-            payload={"service": service} if service else {},
+            payload=_payload(service=service) if service else _payload(),
         )
 
         response = await self._get_stub().ListAgents(
@@ -236,9 +230,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={"agent_id": agent_id},
-        )
+        unit = ContextUnit(payload=_payload(agent_id=agent_id))
 
         response = await self._get_stub().GetAgentConfig(
             unit.to_protobuf(contextunit_pb2),
@@ -262,12 +254,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={
-                "agent_id": agent_id,
-                "permissions": permissions,
-            },
-        )
+        unit = ContextUnit(payload=_payload(agent_id=agent_id, permissions=permissions))
 
         response = await self._get_stub().UpdateAgentPermissions(
             unit.to_protobuf(contextunit_pb2),
@@ -291,12 +278,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={
-                "agent_id": agent_id,
-                "hours": hours,
-            },
-        )
+        unit = ContextUnit(payload=_payload(agent_id=agent_id, hours=hours))
 
         response = await self._get_stub().GetAgentActivity(
             unit.to_protobuf(contextunit_pb2),
@@ -315,9 +297,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={"trace_id": trace_id},
-        )
+        unit = ContextUnit(payload=_payload(trace_id=trace_id))
 
         response = await self._get_stub().GetTraceDetails(
             unit.to_protobuf(contextunit_pb2),
@@ -345,7 +325,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        payload: dict[str, Any] = {"hours": hours}
+        payload: ContextUnitPayload = {"hours": hours}
         if service:
             payload["service"] = service
         if agent_id:
@@ -374,9 +354,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={"trace_id": trace_id},
-        )
+        unit = ContextUnit(payload=_payload(trace_id=trace_id))
 
         response = await self._get_stub().GetTraceChainOfThought(
             unit.to_protobuf(contextunit_pb2),
@@ -395,9 +373,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={"trace_id": trace_id},
-        )
+        unit = ContextUnit(payload=_payload(trace_id=trace_id))
 
         response = await self._get_stub().GetTraceLangfuse(
             unit.to_protobuf(contextunit_pb2),
@@ -427,7 +403,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        payload = {
+        payload: ContextUnitPayload = {
             "memory_type": memory_type,
             "hours": hours,
             "limit": limit,
@@ -458,9 +434,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={"hours": hours},
-        )
+        unit = ContextUnit(payload=_payload(hours=hours))
 
         response = await self._get_stub().GetSystemAnalytics(
             unit.to_protobuf(contextunit_pb2),
@@ -479,9 +453,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={"hours": hours},
-        )
+        unit = ContextUnit(payload=_payload(hours=hours))
 
         response = await self._get_stub().GetErrorAnalytics(
             unit.to_protobuf(contextunit_pb2),
@@ -500,9 +472,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={"hours": hours},
-        )
+        unit = ContextUnit(payload=_payload(hours=hours))
 
         response = await self._get_stub().GetPerformanceAnalytics(
             unit.to_protobuf(contextunit_pb2),
@@ -518,9 +488,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={},
-        )
+        unit = ContextUnit(payload=_payload())
 
         response = await self._get_stub().DetectErrors(
             unit.to_protobuf(contextunit_pb2),
@@ -544,7 +512,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        payload = {"service_endpoint": service_endpoint}
+        payload: ContextUnitPayload = {"service_endpoint": service_endpoint}
         if error_type:
             payload["error_type"] = error_type
 
@@ -573,7 +541,7 @@ class AdminClient:
         await self._ensure_connected()
 
         unit = ContextUnit(
-            payload={"service_endpoint": service_endpoint} if service_endpoint else {},
+            payload=_payload(service_endpoint=service_endpoint) if service_endpoint else _payload(),
         )
 
         response = await self._get_stub().GetHealingStatus(
@@ -598,12 +566,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={
-                "service_endpoint": service_endpoint,
-                "lines": lines,
-            },
-        )
+        unit = ContextUnit(payload=_payload(service_endpoint=service_endpoint, lines=lines))
 
         response = await self._get_stub().GetServiceLogs(
             unit.to_protobuf(contextunit_pb2),
@@ -622,9 +585,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={"agent_id": agent_id},
-        )
+        unit = ContextUnit(payload=_payload(agent_id=agent_id))
 
         response = await self._get_stub().RestartAgent(
             unit.to_protobuf(contextunit_pb2),
@@ -643,9 +604,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={"agent_id": agent_id},
-        )
+        unit = ContextUnit(payload=_payload(agent_id=agent_id))
 
         response = await self._get_stub().PauseAgent(
             unit.to_protobuf(contextunit_pb2),
@@ -664,9 +623,7 @@ class AdminClient:
         """
         await self._ensure_connected()
 
-        unit = ContextUnit(
-            payload={"agent_id": agent_id},
-        )
+        unit = ContextUnit(payload=_payload(agent_id=agent_id))
 
         response = await self._get_stub().ResumeAgent(
             unit.to_protobuf(contextunit_pb2),

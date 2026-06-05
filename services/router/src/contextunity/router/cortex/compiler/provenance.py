@@ -1,6 +1,6 @@
 """Provenance HMAC for compiled graphs.
 
-M1.4: Each compiled graph gets an HMAC signature computed over its
+- Each compiled graph gets an HMAC signature computed over its
 structural identity (graph_name, node_names, tenant_id). Verified
 at execution time to detect graph tampering in the registry.
 
@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-from typing import Sequence
+from collections.abc import Sequence
 
 
 def compute_provenance_hmac(

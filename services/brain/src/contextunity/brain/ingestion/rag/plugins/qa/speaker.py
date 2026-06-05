@@ -21,7 +21,7 @@ class SpeakerProcessor:
         Args:
             core_cfg (BrainConfig): The core cfg parameter.
         """
-        self.core_cfg = core_cfg
+        self.core_cfg: BrainConfig = core_cfg
 
     def split_by_speakers_llm(self, content: str) -> list[dict[str, str]]:
         """Use LLM to split conversation by speakers.
@@ -116,12 +116,12 @@ class SpeakerProcessor:
 
         return merged
 
-    def _split_by_speakers_llm_chunk(self, chunk: str, context: str = "") -> list[dict[str, str]]:
+    def _split_by_speakers_llm_chunk(self, _chunk: str, _context: str = "") -> list[dict[str, str]]:
         """Split a chunk of text by speakers using LLM.
 
         Args:
-            chunk (str): The chunk parameter.
-            context (str): The request context payload.
+            _chunk (str): The chunk parameter.
+            _context (str): The request context payload.
 
         Returns:
             list[dict[str, str]]: A list of list[dict[str, str]].

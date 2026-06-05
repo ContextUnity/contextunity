@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from abc import ABC
-from typing import Any, List, Optional
+
+from contextunity.core.types import JsonDict
 
 from .base import PostgresStoreBase
 from .helpers import Json, execute, fetch_all
@@ -19,12 +20,12 @@ class TaxonomyMixin(PostgresStoreBase, ABC):
         domain: str,
         name: str,
         path: str,
-        keywords: List[str],
-        metadata: dict[str, Any] | None = None,
+        keywords: list[str],
+        metadata: JsonDict | None = None,
     ) -> None:
         """Upsert a taxonomy node."""
         async with await self.tenant_connection(tenant_id) as conn:
-            await execute(
+            _ = await execute(
                 conn,
                 """
                 INSERT INTO catalog_taxonomy (tenant_id, domain, name, path, keywords, metadata, updated_at)
@@ -44,8 +45,8 @@ class TaxonomyMixin(PostgresStoreBase, ABC):
             )
 
     async def get_all_taxonomy(
-        self, *, tenant_id: str, domain: Optional[str] = None
-    ) -> List[dict[str, Any]]:
+        self, *, tenant_id: str, domain: str | None = None
+    ) -> list[JsonDict]:
         """Get all taxonomy nodes."""
         async with await self.tenant_connection(tenant_id) as conn:
             query = "SELECT * FROM catalog_taxonomy WHERE tenant_id = %(tenant_id)s"

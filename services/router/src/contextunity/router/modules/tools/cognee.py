@@ -5,10 +5,11 @@ This tool provides LLM-free graph building capabilities using cognee library.
 from __future__ import annotations
 
 import importlib
-from typing import Any
+from types import ModuleType
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.types import JsonDict
 
 from contextunity.router.modules.tools.schemas import CogneeResult
 
@@ -18,10 +19,10 @@ logger = get_contextunit_logger(__name__)
 class CogneeGraphBuilder:
     """Local graph builder using cognee (no LLM calls required)."""
 
-    def __init__(self, **kwargs: Any) -> None:
+    def __init__(self, **kwargs: object) -> None:
         """Initialize cognee graph builder."""
-        self._cognee_available = False
-        self._cognee = None
+        self._cognee_available: bool = False
+        self._cognee: ModuleType | None = None
 
         try:
             # Try to import cognee
@@ -38,14 +39,11 @@ class CogneeGraphBuilder:
         """Check if cognee is available."""
         return self._cognee_available
 
-    def build_graph(
-        self, content: str, **kwargs: Any
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    def build_graph(self, content: str) -> tuple[list[JsonDict], list[JsonDict]]:
         """Build knowledge graph from text content using cognee.
 
         Args:
             content: Text content to extract graph from
-            **kwargs: Additional configuration options
 
         Returns:
             Tuple of (entities, relations) where:
@@ -61,8 +59,8 @@ class CogneeGraphBuilder:
             logger.info("Building graph from content (%s chars) using cognee", len(content))
 
             # Placeholder implementation - would integrate with actual cognee API
-            entities = []
-            relations = []
+            entities: list[JsonDict] = []
+            relations: list[JsonDict] = []
 
             # Example structure that cognee might return:
             # entities = [
@@ -85,7 +83,7 @@ class CogneeGraphTool:
 
     def __init__(self) -> None:
         """Create the underlying ``CogneeGraphBuilder`` instance."""
-        self.builder = CogneeGraphBuilder()
+        self.builder: CogneeGraphBuilder = CogneeGraphBuilder()
 
     def run(self, content: str) -> CogneeResult:
         """Run cognee graph extraction on content.

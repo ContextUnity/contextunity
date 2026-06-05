@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import hashlib
 import time
-from typing import Any
+from typing import TypedDict, final
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.parsing import json_dumps, json_loads
+from contextunity.core.types import JsonValue, is_json_dict, is_json_value
 
 from contextunity.router.core import get_core_config
 from contextunity.router.modules.providers.redis import RedisProvider
@@ -16,10 +18,40 @@ from contextunity.router.modules.providers.redis import RedisProvider
 logger = get_contextunit_logger(__name__)
 
 
+class _CacheEnvelope(TypedDict):
+    value: JsonValue
+    ttl_seconds: int | None
+
+
+def _parse_cache_envelope(raw: str) -> _CacheEnvelope | None:
+    """Parse Redis cache JSON into a typed envelope."""
+    decoded = json_loads(raw)
+    if not is_json_dict(decoded):
+        return None
+
+    if "value" not in decoded:
+        if not is_json_value(decoded):
+            return None
+        return {"value": decoded, "ttl_seconds": None}
+
+    raw_value = decoded.get("value")
+    if not is_json_value(raw_value):
+        return None
+    ttl_seconds = decoded.get("ttl_seconds")
+    if ttl_seconds is not None and not isinstance(ttl_seconds, int):
+        ttl_seconds = None
+    return {"value": raw_value, "ttl_seconds": ttl_seconds}
+
+
+@final
 class CacheEntry:
     """A single cache entry wrapping a value with an optional time-to-live."""
 
-    def __init__(self, value: Any, ttl_seconds: int | None = None):
+    value: JsonValue
+    created_at: float
+    ttl_seconds: int | None
+
+    def __init__(self, value: JsonValue, ttl_seconds: int | None = None):
         """Initialize a cache entry.
 
         Args:
@@ -41,20 +73,25 @@ class CacheEntry:
         return time.time() - self.created_at > self.ttl_seconds
 
 
+@final
 class InMemoryCache:
     """In-memory cache with optional Redis backing."""
 
-    def __init__(self, redis: RedisProvider | None = None):
+    _cache: dict[str, CacheEntry]
+    _redis: RedisProvider | None
+    _max_size: int
+
+    def __init__(self, redis: RedisProvider | None = None) -> None:
         """Initialize an in-memory cache with optional Redis write-through.
 
         Args:
             redis: Optional RedisProvider for persistence. If None, cache is memory-only.
         """
-        self._cache: dict[str, CacheEntry] = {}
+        self._cache = {}
         self._redis = redis
         self._max_size = 1000  # Maximum entries in memory
 
-    async def get(self, key: str) -> Any | None:
+    async def get(self, key: str) -> JsonValue | None:
         """Retrieve a value by key, checking in-memory cache first, then Redis.
 
         Args:
@@ -74,11 +111,11 @@ class InMemoryCache:
         # Check Redis if available
         if self._redis:
             try:
-                import json
-
                 data_str = await self._redis.get(key)
                 if data_str:
-                    data = json.loads(data_str)
+                    data = _parse_cache_envelope(data_str)
+                    if data is None:
+                        return None
                     # Load into memory cache
                     self._cache[key] = CacheEntry(
                         data["value"], ttl_seconds=data.get("ttl_seconds")
@@ -89,7 +126,7 @@ class InMemoryCache:
 
         return None
 
-    async def set(self, key: str, value: Any, ttl_seconds: int | None = None) -> None:
+    async def set(self, key: str, value: JsonValue, ttl_seconds: int | None = None) -> None:
         """Store a value in both the in-memory cache and the Redis backing store.
 
         Evicts the oldest entry when the in-memory cache reaches max capacity.
@@ -110,10 +147,8 @@ class InMemoryCache:
         # Store in Redis if available
         if self._redis:
             try:
-                import json
-
-                data = {"value": value, "ttl_seconds": ttl_seconds}
-                await self._redis.set(key, json.dumps(data), ex=ttl_seconds)
+                data: _CacheEnvelope = {"value": value, "ttl_seconds": ttl_seconds}
+                await self._redis.set(key, json_dumps(data), ex=ttl_seconds)
             except Exception as e:
                 logger.debug("Redis set failed for %s: %s", key, e)
 
@@ -123,7 +158,7 @@ class InMemoryCache:
         Args:
             key: The cache key to delete.
         """
-        self._cache.pop(key, None)
+        _ = self._cache.pop(key, None)
         if self._redis:
             try:
                 await self._redis.delete(key)

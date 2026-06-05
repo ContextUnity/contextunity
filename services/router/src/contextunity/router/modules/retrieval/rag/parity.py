@@ -13,6 +13,7 @@ from contextunity.core import get_contextunit_logger
 from contextunity.router.modules.retrieval import BaseRetrievalPipeline
 
 from .models import RetrievedDoc
+from .pipeline_helpers import coerce_doc_from_envelope
 
 logger = get_contextunit_logger(__name__)
 
@@ -64,8 +65,8 @@ class DualReadHarness:
 
     def __init__(self, cfg: ParityConfig) -> None:
         """Bind parity config and create a shadow retrieval pipeline."""
-        self._cfg = cfg
-        self._base = BaseRetrievalPipeline()
+        self._cfg: ParityConfig = cfg
+        self._base: BaseRetrievalPipeline = BaseRetrievalPipeline()
 
     def should_run(self) -> bool:
         """Return ``True`` if dual-read is enabled and this request is sampled."""
@@ -90,16 +91,9 @@ class DualReadHarness:
             providers=[self._cfg.shadow_backend] if self._cfg.shadow_backend else None,
         )
         docs: list[RetrievedDoc] = []
-        for env in getattr(res, "units", []) or []:
-            content = getattr(env, "content", None)
-            if isinstance(content, RetrievedDoc):
-                docs.append(content)
-            elif isinstance(content, dict):
-                try:
-                    docs.append(RetrievedDoc.model_validate(content))
-                except Exception as e:
-                    logger.debug("Failed to validate RetrievedDoc: %s", e)
-                    continue
+        for unit in res.units:
+            if doc := coerce_doc_from_envelope(unit):
+                docs.append(doc)
         elapsed_ms = (time.perf_counter() - t0) * 1000
         return docs, elapsed_ms
 
@@ -135,8 +129,7 @@ class DualReadHarness:
                 shadow_ms=shadow_ms,
             )
             logger.info(
-                "RAG dual-read parity: shadow_backend=%s overlap@k=%.3f primary=%d shadow=%d "
-                "primary_ms=%.1f shadow_ms=%.1f",
+                "RAG dual-read parity: shadow_backend=%s overlap@k=%.3f primary=%d shadow=%d primary_ms=%.1f shadow_ms=%.1f",
                 self._cfg.shadow_backend,
                 metrics.overlap_at_k,
                 metrics.primary_count,

@@ -7,8 +7,11 @@ They form the universal protocol for streaming graph responses to any transport 
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping
+from typing import Literal
+
+from contextunity.core.types import JsonDict
 
 from contextunity.router.cortex.types import (
     LLMUsageData,
@@ -33,8 +36,12 @@ BrainEventType = Literal[
 ]
 
 BrainEventPayload = (
-    Mapping[str, object] | LLMUsageData | ToolTelemetryPayload | ToolErrorData | dict[str, Any]
+    Mapping[str, object] | LLMUsageData | ToolTelemetryPayload | ToolErrorData | JsonDict
 )
+
+
+def _empty_event_data() -> dict[str, object]:
+    return {}
 
 
 @dataclass(frozen=True)
@@ -53,5 +60,5 @@ class BrainEvent:
 
     type: BrainEventType
     node: str | None = None
-    data: BrainEventPayload = field(default_factory=dict)
+    data: BrainEventPayload = field(default_factory=_empty_event_data)
     timestamp: float = field(default_factory=time.time)

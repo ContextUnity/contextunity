@@ -1,93 +1,143 @@
 """Typed response contracts for SDK client methods.
 
 Each ``TypedDict`` here represents the shape returned by a specific SDK
-client method.  Using these instead of ``dict[str, Any]`` gives callers
-autocomplete, type-checking, and documentation at the import site.
+client method.  Nested JSON metadata uses ``JsonDict``; open gRPC sub-maps
+use ``ContextUnitPayload``.
 
 Convention:
     - Names follow ``{Service}{Operation}Result`` pattern.
     - All fields that may be absent use ``total=False`` or ``NotRequired``.
-    - Only **client-visible** fields are declared — internal/debug fields
-      stay as ``dict[str, object]`` in the service handler.
 """
 
 from __future__ import annotations
 
-from typing import Any, TypeAlias, TypedDict, TypeGuard
+from collections.abc import Mapping
+from typing import TypeAlias, TypedDict, TypeGuard
+
+from contextunity.core.sdk.payload import get_str
+from contextunity.core.types import ContextUnitPayload, JsonDict
 
 # ---- Shield responses --------------------------------------------------------
+#
+# Shield unary RPCs return open ``ContextUnitPayload``. TypedDicts below document
+# common wire keys; SDK clients return the full payload via ``copy_wire_payload``.
+
+ScanResult: TypeAlias = ContextUnitPayload
+SecretResult: TypeAlias = ContextUnitPayload
+PutSecretResult: TypeAlias = ContextUnitPayload
+ListSecretsResult: TypeAlias = ContextUnitPayload
+RotateSecretResult: TypeAlias = ContextUnitPayload
+EncryptResult: TypeAlias = ContextUnitPayload
+DecryptResult: TypeAlias = ContextUnitPayload
+SessionTokenResult: TypeAlias = ContextUnitPayload
+PublicKeyResult: TypeAlias = ContextUnitPayload
+RotateKeyResult: TypeAlias = ContextUnitPayload
+ShieldStatsResult: TypeAlias = ContextUnitPayload
 
 
-class ScanResult(TypedDict):
-    """Response from ``ShieldClient.scan()``."""
+class ScanWireFields(TypedDict, total=False):
+    """Common ``ShieldClient.scan()`` wire keys (see live Shield firewall handler)."""
 
-    passed: bool
-    violations: list[dict[str, object]]
+    allowed: bool
+    blocked: bool
+    reason: str
+    severity: str
+    latency_ms: float
+    threats: list[JsonDict]
+    error: str
+    message: str
 
 
-class SecretResult(TypedDict, total=False):
-    """Response from ``ShieldClient.get_secret()``."""
+class SecretWireFields(TypedDict, total=False):
+    """Common ``ShieldClient.get_secret()`` wire keys."""
 
     path: str
     value: str
     version: int
     tenant_id: str
+    created_at: str
+    tags: JsonDict
+    encryption_backend: str
+    expires_at: str
+    error: str
+    message: str
 
 
-class PutSecretResult(TypedDict):
-    """Response from ``ShieldClient.put_secret()``."""
+class PutSecretWireFields(TypedDict, total=False):
+    """Common ``ShieldClient.put_secret()`` wire keys."""
 
     path: str
     version: int
+    created_at: str
+    status: str
+    expires_at: str
+    error: str
+    message: str
 
 
-class ListSecretsResult(TypedDict):
-    """Response from ``ShieldClient.list_secrets()``."""
+class ListSecretsWireFields(TypedDict, total=False):
+    """Common ``ShieldClient.list_secrets()`` wire keys."""
 
-    secrets: list[dict[str, object]]
+    secrets: list[JsonDict]
+    error: str
+    message: str
 
 
-class RotateSecretResult(TypedDict):
-    """Response from ``ShieldClient.rotate_secret()``."""
+class RotateSecretWireFields(TypedDict, total=False):
+    """Common ``ShieldClient.rotate_secret()`` wire keys."""
 
     path: str
+    old_version: int
     new_version: int
+    status: str
+    error: str
+    message: str
 
 
-class EncryptResult(TypedDict):
-    """Response from ``ShieldClient.encrypt()``."""
+class EncryptWireFields(TypedDict, total=False):
+    """Common ``ShieldClient.encrypt()`` wire keys."""
 
     ciphertext_b64: str
+    error: str
+    message: str
 
 
-class DecryptResult(TypedDict):
-    """Response from ``ShieldClient.decrypt()``."""
+class DecryptWireFields(TypedDict, total=False):
+    """Common ``ShieldClient.decrypt()`` wire keys."""
 
     plaintext: str
+    error: str
+    message: str
 
 
-class SessionTokenResult(TypedDict):
-    """Response from ``ShieldClient.issue_session_token()``."""
+class SessionTokenWireFields(TypedDict, total=False):
+    """Common ``ShieldClient.issue_session_token()`` wire keys."""
 
     token: str
     project_id: str
+    error: str
+    message: str
 
 
-class PublicKeyResult(TypedDict):
-    """Response from ``ShieldClient.get_project_public_key()``."""
+class PublicKeyWireFields(TypedDict, total=False):
+    """Common ``ShieldClient.get_project_public_key()`` wire keys."""
 
     public_key: str
     algorithm: str
+    error: str
+    message: str
 
 
-class RotateKeyResult(TypedDict):
-    """Response from ``ShieldClient.rotate_project_key()``."""
+class RotateKeyWireFields(TypedDict, total=False):
+    """Common ``ShieldClient.rotate_project_key()`` wire keys."""
 
     new_public_key: str
+    error: str
+    message: str
 
 
-class ShieldStatsResult(TypedDict, total=False):
-    """Response from ``ShieldClient.get_stats()``."""
+class ShieldStatsWireFields(TypedDict, total=False):
+    """Common ``ShieldClient.get_stats()`` wire keys."""
 
     secrets_count: int
     projects_count: int
@@ -95,13 +145,33 @@ class ShieldStatsResult(TypedDict, total=False):
 
 
 # ---- Brain responses ---------------------------------------------------------
+#
+# Unary Brain RPCs that return open wire maps use ``ContextUnitPayload`` aliases
+# below. Streaming methods map stream items onto domain records separately.
 
 
-class GraphSearchResult(TypedDict):
-    """Response from ``BrainClient.graph_search()``."""
+GraphSearchResult: TypeAlias = ContextUnitPayload
+EpisodeStatsResult: TypeAlias = ContextUnitPayload
 
-    nodes: list[dict[str, Any]]
-    edges: list[dict[str, Any]]
+
+class GraphSearchWireFields(TypedDict, total=False):
+    """Common ``BrainClient.graph_search()`` wire keys."""
+
+    nodes: list[JsonDict]
+    edges: list[JsonDict]
+    error: str
+    message: str
+
+
+class EpisodeStatsWireFields(TypedDict, total=False):
+    """Common ``BrainClient.get_episode_stats()`` wire keys."""
+
+    total: int
+    oldest: str
+    newest: str
+    tenant_id: str
+    error: str
+    message: str
 
 
 class EpisodeRecord(TypedDict, total=False):
@@ -111,121 +181,119 @@ class EpisodeRecord(TypedDict, total=False):
     user_id: str
     content: str
     session_id: str
-    metadata: dict[str, Any]
+    metadata: JsonDict
     created_at: str
 
 
-class EpisodeStatsResult(TypedDict, total=False):
-    """Response from ``BrainClient.get_episode_stats()``."""
+# ---- Worker responses --------------------------------------------------------
+#
+# Worker unary RPCs return open ``ContextUnitPayload``. TypedDicts document common
+# wire keys; SDK clients preserve the full server response via ``copy_wire_payload``.
 
-    total: int
-    oldest: str
-    newest: str
-    tenant_id: str
+StartWorkflowResult: TypeAlias = ContextUnitPayload
+GetTaskStatusResult: TypeAlias = ContextUnitPayload
+ExecuteCodeResult: TypeAlias = ContextUnitPayload
+RegisterSchedulesResult: TypeAlias = ContextUnitPayload
 
 
-class DuckDBMatchResult(TypedDict, total=False):
-    """Response from ``BrainClient.match_duckdb()``.
+class StartWorkflowWireFields(TypedDict, total=False):
+    """Common ``WorkerClient.start_workflow()`` wire keys."""
 
-    Brain returns ``duckdb_matches`` (list of match dicts) and
-    ``duckdb_leftovers_count`` (int count of unmatched items).
-    """
+    workflow_id: str
+    run_id: str
+    status: str
+    error: str
 
-    duckdb_matches: list[dict[str, Any]]
-    duckdb_leftovers_count: int
+
+class GetTaskStatusWireFields(TypedDict, total=False):
+    """Common ``WorkerClient.get_task_status()`` wire keys."""
+
+    status: str
+    result: JsonDict
+    error: str
+
+
+class ExecuteCodeWireFields(TypedDict, total=False):
+    """Common ``WorkerClient.execute_code()`` wire keys."""
+
+    stdout: str
+    stderr: str
+    exit_code: int
+    error: str
+
+
+class RegisterSchedulesWireFields(TypedDict, total=False):
+    """Common ``WorkerClient.register_schedules()`` wire keys."""
+
+    status: str
+    registered_count: int
+    error: str
 
 
 # ---- Router responses --------------------------------------------------------
+#
+# Router unary RPCs return open ``ContextUnitPayload``. TypedDicts document common
+# wire keys; SDK clients preserve the full server response via ``copy_wire_payload``.
+
+ExecuteAgentResult: TypeAlias = ContextUnitPayload
+ExecuteNodeResult: TypeAlias = ContextUnitPayload
 
 
-class ExecuteAgentResult(TypedDict, total=False):
-    """Response from ``RouterClient.execute_agent()``."""
+class ExecuteAgentWireFields(TypedDict, total=False):
+    """Common ``RouterClient.execute_agent()`` wire keys."""
 
     response: str
     session_id: str
-    metadata: dict[str, Any]
+    metadata: JsonDict
+    error: str
+    message: str
 
 
-class ExecuteNodeResult(TypedDict, total=False):
-    """Response from ``RouterClient.execute_node()``.
+class ExecuteNodeWireFields(TypedDict, total=False):
+    """Common ``RouterClient.execute_node()`` wire keys."""
 
-    Router returns the node execution output, the node name, wall-clock
-    time, and optional Langfuse tracing fields.
-    """
-
-    output: dict[str, Any] | Any
+    output: ContextUnitPayload
     node_name: str
     execution_ms: int
     langfuse_trace_id: str
     langfuse_trace_url: str
+    error: str
+    message: str
 
 
-class StreamProgressEvent(TypedDict, total=False):
-    """Progress event — emitted per graph node on ``on_chain_start``/``on_chain_end``.
+# ---- Router stream payloads (wire = open graph state) -------------------------
 
-    May contain additional state-input keys spilled from the graph at runtime.
-    """
+StreamPayload: TypeAlias = ContextUnitPayload
+"""Single ``StreamAgent`` / ``StreamDispatcher`` wire payload.
 
-    event_type: str  # "progress"
-    node: str
-    step: dict[str, Any]
-
-
-class StreamResultEvent(TypedDict, total=False):
-    """Result event — final event with the full serialised graph state."""
-
-    event_type: str  # "result"
-    response: str
-    messages: list[dict[str, Any]]
-    final_output: Any
-    intermediate_results: dict[str, Any]
-    session_id: str
-    metadata: dict[str, Any]
-    wall_ms: int
-    langfuse_trace_id: str
-    langfuse_trace_url: str
-
-
-class StreamBrainEvent(TypedDict, total=False):
-    """Brain event — knowledge-graph side-channel."""
-
-    event_type: str  # "brain_event"
-    event: dict[str, Any]
-
-
-class StreamTerminalEvent(TypedDict, total=False):
-    """Terminal event — ``done`` or ``error`` signal."""
-
-    event_type: str  # "done" | "error"
-
-
-StreamEvent: TypeAlias = StreamProgressEvent | StreamResultEvent | StreamBrainEvent | StreamTerminalEvent
-"""Discriminated union of all ``RouterClient.stream_agent()`` event shapes.
-
-Discriminant: ``event_type`` (``"progress"`` | ``"result"`` | ``"brain_event"`` | ``"done"`` | ``"error"``).
-Use the ``is_*`` guards below to narrow a ``dict[str, Any]`` payload to the
-concrete event type without cast.
+Router sets ``event_type`` (``progress`` | ``result`` | ``brain_event`` | ``done`` | ``error``)
+and may spill arbitrary graph state keys alongside envelope fields (``node``, ``step``, …).
+Domain output keys (``answer``, ``matches``, …) live here — not in core TypedDicts.
 """
 
-
-def is_progress_event(d: dict[str, Any]) -> TypeGuard[StreamProgressEvent]:
-    """Narrow a stream payload to :class:`StreamProgressEvent`."""
-    return d.get("event_type") == "progress"
+StreamEvent = StreamPayload
+"""Backward-compatible alias for :data:`StreamPayload`."""
 
 
-def is_result_event(d: dict[str, Any]) -> TypeGuard[StreamResultEvent]:
-    """Narrow a stream payload to :class:`StreamResultEvent`."""
-    return d.get("event_type") == "result"
+def is_progress_event(d: Mapping[str, object]) -> TypeGuard[StreamPayload]:
+    """Return True when ``d`` is a Router stream progress payload."""
+    return get_str(d, "event_type") == "progress"
 
 
-def is_brain_event(d: dict[str, Any]) -> TypeGuard[StreamBrainEvent]:
-    """Narrow a stream payload to :class:`StreamBrainEvent`."""
-    return d.get("event_type") == "brain_event"
+def is_result_event(d: Mapping[str, object]) -> TypeGuard[StreamPayload]:
+    """Return True when ``d`` is a Router stream result payload (final graph state)."""
+    return get_str(d, "event_type") == "result"
 
 
-def is_terminal_event(d: dict[str, Any]) -> TypeGuard[StreamTerminalEvent]:
-    """Narrow a stream payload to :class:`StreamTerminalEvent`."""
-    return d.get("event_type") in ("done", "error")
+def is_brain_event(d: Mapping[str, object]) -> TypeGuard[StreamPayload]:
+    """Return True when ``d`` is a Router stream brain side-channel payload."""
+    return get_str(d, "event_type") == "brain_event"
+
+
+def is_terminal_event(d: Mapping[str, object]) -> TypeGuard[StreamPayload]:
+    """Return True when ``d`` is a terminal ``done`` / ``error`` stream payload."""
+    event_type = get_str(d, "event_type")
+    return event_type in ("done", "error")
 
 
 # ---- Brain trace responses ---------------------------------------------------
@@ -239,11 +307,11 @@ class TraceRecord(TypedDict, total=False):
     graph_name: str
     session_id: str
     user_id: str
-    tool_calls: list[dict[str, Any]]
-    token_usage: dict[str, Any]
+    tool_calls: list[ContextUnitPayload]
+    token_usage: JsonDict
     timing_ms: int
-    security_flags: dict[str, Any]
-    metadata: dict[str, Any]
+    security_flags: JsonDict
+    metadata: JsonDict
     provenance: list[str]
     created_at: str
 
@@ -261,20 +329,40 @@ __all__ = [
     "PublicKeyResult",
     "RotateKeyResult",
     "ShieldStatsResult",
+    "ScanWireFields",
+    "SecretWireFields",
+    "PutSecretWireFields",
+    "ListSecretsWireFields",
+    "RotateSecretWireFields",
+    "EncryptWireFields",
+    "DecryptWireFields",
+    "SessionTokenWireFields",
+    "PublicKeyWireFields",
+    "RotateKeyWireFields",
+    "ShieldStatsWireFields",
     # Brain
     "GraphSearchResult",
+    "GraphSearchWireFields",
     "EpisodeRecord",
     "EpisodeStatsResult",
-    "DuckDBMatchResult",
+    "EpisodeStatsWireFields",
     "TraceRecord",
+    # Worker
+    "StartWorkflowResult",
+    "GetTaskStatusResult",
+    "ExecuteCodeResult",
+    "RegisterSchedulesResult",
+    "StartWorkflowWireFields",
+    "GetTaskStatusWireFields",
+    "ExecuteCodeWireFields",
+    "RegisterSchedulesWireFields",
     # Router
     "ExecuteAgentResult",
     "ExecuteNodeResult",
+    "ExecuteAgentWireFields",
+    "ExecuteNodeWireFields",
+    "StreamPayload",
     "StreamEvent",
-    "StreamProgressEvent",
-    "StreamResultEvent",
-    "StreamBrainEvent",
-    "StreamTerminalEvent",
     "is_progress_event",
     "is_result_event",
     "is_brain_event",

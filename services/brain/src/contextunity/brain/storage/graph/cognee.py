@@ -1,8 +1,7 @@
 """Module providing Module docstring is missing capabilities."""
 
-from typing import Any, Dict, List
-
 from contextunity.core import ContextUnit, get_contextunit_logger
+from contextunity.core.types import JsonDict
 from pydantic import BaseModel, Field
 
 logger = get_contextunit_logger(__name__)
@@ -13,7 +12,7 @@ class GraphNode(BaseModel):
 
     id: str
     label: str
-    properties: Dict[str, Any] = Field(default_factory=dict)
+    properties: JsonDict = Field(default_factory=dict)
     type: str  # person, product, category, etc
 
 
@@ -23,7 +22,7 @@ class GraphEdge(BaseModel):
     source: str
     target: str
     relationship: str  # IS_A, BELONGS_TO, COMPATIBLE_WITH
-    properties: Dict[str, Any] = Field(default_factory=dict)
+    properties: JsonDict = Field(default_factory=dict)
 
 
 class KnowledgeGraphOrchestrator:
@@ -34,11 +33,11 @@ class KnowledgeGraphOrchestrator:
 
     def __init__(self):
         """Initialize a new instance of KnowledgeGraphOrchestrator."""
-        self.cognee_active = True
+        self.cognee_active: bool = True
         # For spatial reasoning (AG-UI), nodes would have x, y, z
-        self.spatial_enabled = True
+        self.spatial_enabled: bool = True
 
-    async def add_data(self, unit: ContextUnit, entities: List[Dict[str, Any]]):
+    async def add_data(self, unit: ContextUnit, entities: list[JsonDict]) -> None:
         """Creates semantic links between extracted entities.
 
         Args:
@@ -55,16 +54,17 @@ class KnowledgeGraphOrchestrator:
         # Brand -> Product (MANUFACTURES)
 
         for ent in entities:
-            # Create node
+            text = ent.get("text", "unknown")
+            label = ent.get("label", "entity")
             node = GraphNode(
-                id=ent.get("text", "unknown"),
-                label=ent.get("text", "unknown"),
-                type=ent.get("label", "entity"),
+                id=text if isinstance(text, str) else "unknown",
+                label=text if isinstance(text, str) else "unknown",
+                type=label if isinstance(label, str) else "entity",
             )
             # Link to parent unit
             logger.debug(f"Graph: Linked {node.label} to unit {unit.unit_id}")
 
-    async def get_spatial_view(self) -> List[GraphNode]:
+    async def get_spatial_view(self) -> list[GraphNode]:
         """Provides nodes with (x, y, z) for AG-UI visualization.
 
         Returns:
@@ -73,7 +73,7 @@ class KnowledgeGraphOrchestrator:
         # Simulated spatial reasoning
         return []
 
-    async def search(self, query: str) -> List[Dict[str, Any]]:
+    async def search(self, query: str) -> list[JsonDict]:
         """Performs a graph search (traversal) for a query.
 
         Args:
@@ -99,7 +99,7 @@ class KnowledgeGraphOrchestrator:
         return self.cognee_active
 
     async def build_graph(
-        self, *args: Any, **kwargs: Any
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+        self, *_args: object, **_kwargs: object
+    ) -> tuple[list[JsonDict], list[JsonDict]] | None:
         """Build graph."""
         return None

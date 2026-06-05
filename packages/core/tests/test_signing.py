@@ -55,7 +55,7 @@ class TestSessionTokenBackend:
         ) as request_session_token:
             metadata = backend.create_grpc_metadata(token)
 
-        assert metadata == [("authorization", "Bearer shield-request-token")]
+        assert metadata == (("authorization", "Bearer shield-request-token"),)
         request_session_token.assert_called_once()
         assert request_session_token.call_args.kwargs["requested_token"] is token
 
@@ -127,13 +127,13 @@ class TestHmacCreateGrpcMetadata:
         """String token already with Bearer prefix is passed through."""
         backend = HmacBackend("proj", "secret")
         metadata = backend.create_grpc_metadata("Bearer my_token_123")
-        assert metadata == [("authorization", "Bearer my_token_123")]
+        assert metadata == (("authorization", "Bearer my_token_123"),)
 
     def test_string_token_gets_bearer_prefix(self):
         """String token without Bearer prefix gets it added."""
         backend = HmacBackend("proj", "secret")
         metadata = backend.create_grpc_metadata("raw_token_string")
-        assert metadata == [("authorization", "Bearer raw_token_string")]
+        assert metadata == (("authorization", "Bearer raw_token_string"),)
 
     def test_contexttoken_object_signed_and_serialized(self):
         """ContextToken object gets serialized and signed via HMAC."""

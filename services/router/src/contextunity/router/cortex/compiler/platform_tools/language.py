@@ -6,17 +6,14 @@ No gRPC, no token scope — this is a local utility tool.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
-
-if TYPE_CHECKING:
-    from ..platform_registry import PlatformToolRegistry
+from typing import ClassVar, Literal
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .helpers.contracts import PlatformResult, PlatformState
-from .helpers.registration import ToolRegistrationSpec, register_tool_specs
+from .helpers.registration import PlatformRegistry, ToolRegistrationSpec, register_tool_specs
 from .helpers.state import get_text_from_state
 
 logger = get_contextunit_logger(__name__)
@@ -28,7 +25,7 @@ logger = get_contextunit_logger(__name__)
 class LanguageToolConfig(BaseModel, frozen=True):
     """Config for language_tool."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     language: Literal["uk", "en", "de", "fr", "es", "pl", "pt", "it", "nl"] = "uk"
     categories: list[str] = Field(default_factory=lambda: ["grammar", "spelling", "typography"])
@@ -54,16 +51,18 @@ async def _language_tool_executor(
         tool = language_tool_python.LanguageToolPublicAPI(config.language)
         matches = tool.check(str(content))
 
-        suggestions = []
+        suggestions: list[dict[str, object]] = []
         for match in matches[: config.max_suggestions]:
+            error_length = getattr(match, "errorLength", 0)
+            rule_id = getattr(match, "ruleId", "")
             suggestions.append(
                 {
                     "message": match.message,
                     "offset": match.offset,
-                    "length": match.errorLength,
+                    "length": int(error_length) if isinstance(error_length, int | float) else 0,
                     "replacements": match.replacements[:3],
                     "category": match.category,
-                    "rule_id": match.ruleId,
+                    "rule_id": str(rule_id),
                 }
             )
         return {"suggestions": suggestions, "error_count": len(matches)}
@@ -82,7 +81,7 @@ async def _language_tool_executor(
 # ── Registration ────────────────────────────────────────────────────
 
 
-def register_language_tools(registry: "PlatformToolRegistry") -> None:
+def register_language_tools(registry: PlatformRegistry) -> None:
     """Register language tool into a PlatformToolRegistry."""
     register_tool_specs(
         registry,

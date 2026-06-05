@@ -132,11 +132,15 @@ _TEST_RPC_MAP = {
 }
 
 
-def _make_handler_call_details(method: str, metadata: list | None = None):
-    """Create a mock HandlerCallDetails."""
+def _make_handler_call_details(method: str, metadata: object = None):
+    """Create a mock HandlerCallDetails.
+
+    ``metadata`` may be any gRPC container shape (list, tuple, ``grpc.aio.Metadata``)
+    so tests can faithfully reproduce real invocation metadata.
+    """
     mock = MagicMock()
     mock.method = method
-    mock.invocation_metadata = metadata or []
+    mock.invocation_metadata = [] if metadata is None else metadata
     return mock
 
 
@@ -147,6 +151,29 @@ def _make_token_metadata(token: ContextToken) -> list[tuple[str, str]]:
     backend = HmacBackend("test_proj", "test_secret")
     token_str = serialize_token(token, backend=backend)
     return [("authorization", f"Bearer {token_str}")]
+
+
+def _as_metadata_container(pairs: list[tuple[str, str]], kind: str) -> object:
+    """Re-pack ``(key, value)`` pairs into the requested gRPC container shape.
+
+    Real gRPC servers hand the interceptor ``handler_call_details.invocation_metadata``
+    as a *tuple* of ``_Metadatum`` namedtuples or a ``grpc.aio.Metadata`` object —
+    NOT a ``list``. Tests must exercise these shapes so a normalization regression
+    (e.g. only handling ``list``) is caught instead of silently denying every RPC.
+    """
+    if kind == "list":
+        return list(pairs)
+    if kind == "tuple":
+        return tuple(pairs)
+    if kind == "aio_metadata":
+        from grpc.aio import Metadata
+
+        return Metadata(*pairs)
+    raise ValueError(f"unknown metadata kind: {kind}")
+
+
+# Container shapes a real gRPC stack may deliver to the interceptor.
+_METADATA_KINDS = ("list", "tuple", "aio_metadata")
 
 
 class TestServicePermissionInterceptor:
@@ -245,22 +272,29 @@ class TestServicePermissionInterceptor:
         assert call_args[2] == expected_code, f"Expected gRPC status code {expected_code}, got {call_args[2]}"
 
     @pytest.mark.asyncio
-    async def test_valid_token_allowed(self):
-        """Valid token with correct permission → passes through."""
+    @pytest.mark.parametrize("metadata_kind", _METADATA_KINDS)
+    async def test_valid_token_allowed(self, metadata_kind):
+        """Valid token with correct permission → passes through.
+
+        Parametrized over every gRPC metadata container shape (list, tuple,
+        ``grpc.aio.Metadata``). Regression guard: a normalization that only
+        accepted ``list`` would drop the ``authorization`` header for real
+        tuple/Metadata invocations and deny every authenticated RPC.
+        """
         interceptor = ServicePermissionInterceptor(
             _TEST_RPC_MAP,
             service_name="Test",
         )
 
         token = ContextToken(token_id="valid", permissions=(Permissions.BRAIN_READ,))
-        metadata = _make_token_metadata(token)
+        metadata = _as_metadata_container(_make_token_metadata(token), metadata_kind)
 
         async def _continuation(details):
             return "handler"
 
         details = _make_handler_call_details("/test.Service/Search", metadata)
         result = await interceptor.intercept_service(_continuation, details)
-        assert result == "handler"
+        assert result == "handler", f"valid token denied for metadata kind={metadata_kind}"
 
     @pytest.mark.asyncio
     async def test_inherited_permission_allowed(self):
@@ -516,6 +550,46 @@ class TestServicePermissionInterceptor:
             revocation_id=None,
         )
         assert await interceptor._is_token_revoked(token) is False
+
+
+class TestMetadataNormalization:
+    """Direct tests for ``invocation_metadata_as_dict``.
+
+    gRPC delivers ``invocation_metadata`` as a tuple of ``_Metadatum`` namedtuples
+    or a ``grpc.aio.Metadata`` object — never a ``list``. The normalizer must turn
+    any of these into a ``{header: value}`` mapping so the ``authorization`` token
+    survives. These tests pin every supported container shape.
+    """
+
+    def test_grpc_container_shapes_preserve_authorization(self):
+        from contextunity.core.grpc_metadata import invocation_metadata_as_dict
+
+        pairs = [("authorization", "Bearer abc"), ("x-tenant", "nszu")]
+        for kind in _METADATA_KINDS:
+            container = _as_metadata_container(pairs, kind)
+            result = invocation_metadata_as_dict(container)
+            assert result.get("authorization") == "Bearer abc", f"lost auth header for kind={kind}"
+            assert result.get("x-tenant") == "nszu", f"lost x-tenant for kind={kind}"
+
+    def test_dict_metadata_supported(self):
+        from contextunity.core.grpc_metadata import invocation_metadata_as_dict
+
+        result = invocation_metadata_as_dict({"authorization": "Bearer abc"})
+        assert result == {"authorization": "Bearer abc"}
+
+    def test_bytes_values_preserved(self):
+        from contextunity.core.grpc_metadata import invocation_metadata_as_dict
+
+        result = invocation_metadata_as_dict((("bin-header", b"\x00\x01"),))
+        assert result.get("bin-header") == b"\x00\x01"
+
+    @pytest.mark.parametrize("bad", [None, "authorization: Bearer abc", b"raw", 42])
+    def test_non_pair_iterables_yield_empty(self, bad):
+        from contextunity.core.grpc_metadata import invocation_metadata_as_dict
+
+        # str/bytes/None/scalars are not (key, value) pair iterables → empty mapping,
+        # never a crash and never a partial/garbage parse.
+        assert invocation_metadata_as_dict(bad) == {}
 
 
 # ── HMAC Fallback Semantics (ProjectStore Unification Phase 6) ──

@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+import grpc
 from contextunity.core import get_contextunit_logger
 from contextunity.shield.exceptions import ShieldTLSError
 
@@ -67,7 +68,7 @@ def _read_file(path: str) -> bytes:
 def create_secure_channel(
     target: str,
     config: TLSConfig | None = None,
-):
+) -> grpc.Channel:
     """Create a gRPC channel (secure or insecure based on config).
 
     Args:
@@ -77,8 +78,6 @@ def create_secure_channel(
     Returns:
         grpc.Channel (secure or insecure).
     """
-    import grpc
-
     config = config or TLSConfig()
 
     if not config.enabled:
@@ -115,7 +114,7 @@ def create_server_credentials(
     key_path: str = "",
     ca_cert_path: str = "",
     require_client_cert: bool = False,
-):
+) -> grpc.ServerCredentials:
     """Create gRPC server credentials for TLS.
 
     Args:
@@ -127,7 +126,6 @@ def create_server_credentials(
     Returns:
         grpc.ServerCredentials.
     """
-    import grpc
     from contextunity.core.config import get_core_config
 
     cfg = get_core_config()

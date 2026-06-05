@@ -37,5 +37,5 @@ Use this skill whenever you start building a new feature or altering a logical f
    - Update `step` and `changes` in `.agents/agent-run.md`.
    - Regenerate the repository map:
      ```bash
-     OPENAI_API_KEY=dummy aider --show-repo-map > docs/repo_map.txt
+     python .agents/skills/griffe-api-docs/scripts/generate_api_docs.py
      ```

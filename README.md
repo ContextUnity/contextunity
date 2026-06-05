@@ -6,70 +6,61 @@
 
 ```
 contextunity/
-├── packages/               # Foundational libraries (pip-installable)
-│   └── core/               # The Kernel — shared types, ContextUnit protocol, tokens
-├── extensions/             # Domain-specific modules
-│   ├── commerce/           # E-Commerce PIM, harvester pipelines, matching
-│   ├── django-grid/        # AG Grid extensions for Django
-│   └── spatial/            # Outer-world interactions (Voice, Geo, VR) [Planned]
-├── services/               # Core services (uv workspace members)
-│   ├── brain/              # Knowledge — vector store, taxonomy, entity memory
-│   ├── router/             # Reasoning — AI gateway, agent orchestrator, RAG
-│   ├── worker/             # Action — Temporal/Huey job runner
-│   ├── shield/             # Security — AI Firewall, policy engine, PII masking
-│   ├── zero/               # Privacy — anonymization, dynamic personas
-│   ├── view/               # Frontend — observability dashboard, Langfuse tracing
-│   └── workshop/           # DevOps and deployment pipelines [Planned]
-├── docs/                   # Canonical documentation (Astro framework)
-│   └── plans/              # Implementation plans (single source of truth)
-├── tests/                  # Monorepo integration tests
-├── infrastructure/         # Deployment (Ansible) and environment configurations
-└── pyproject.toml          # uv workspace root
+├── packages/               # Foundational libraries (uv workspace)
+│   ├── core/               # Kernel — ContextUnit, tokens, gRPC protos, SDK clients
+│   └── cli/                # ContextCLI — local stack orchestration
+├── services/               # Core platform services
+│   ├── router/             # Agent orchestration — LangGraph, tools, privacy
+│   ├── brain/              # Knowledge — vectors, taxonomy, episodic memory
+│   ├── worker/             # Durable workflows — Temporal + Huey
+│   ├── shield/             # Enterprise security — firewall, tokens, secrets
+│   ├── view/               # Observability dashboard (Django + Admin gRPC)
+│   └── workshop/           # DX — MCP devtools, YAML compiler, scaffolding
+├── extensions/             # Domain modules
+│   ├── commerce/           # Django PIM, harvester, product matching
+│   ├── rag/                # HTTP/Telegram chat gateway
+│   └── spatial/            # Geospatial scaffold (planned)
+├── types/django/           # Shared pyright baseline + Django/Oscar stubs
+├── website/                # Public docs (Astro Starlight) — cu.core.dev
+├── docs/                   # Canonical architecture & agent workflows
+└── pyrightconfig.json      # Single strict basedpyright gate (0/0)
 ```
 
-## Quick Start
-Built on `uv` workspaces.
+## Quick start
+
+Built on **uv** workspaces (Python **3.13+**).
 
 ```bash
-# Install all dependencies across the monorepo
 uv sync
+./scripts/install-hooks.sh
 
-# Install standard dependencies and start a service
+# Quality gate (ruff + basedpyright + staged pytest):
+uv run pre-commit run quality-gate --all-files
+
+# Start Router (example):
 uv run --package contextunity-router contextrouter serve
 ```
 
-## Security & Key Management
+**Documentation:** [website/](website/) (local: `cd website && pnpm dev`) · [docs/architecture/type-boundaries.md](docs/architecture/type-boundaries.md)
 
-ContextUnity enforces Zero-Trust per-project token isolation and **Manifest-Driven Capability Stripping** (ABAC). At runtime, `ContextRouter` dynamically attenuates token permissions for every LangGraph node execution based strictly on project manifest requirements.
+## Security & key management
 
-Keys are minted via the `contextunity.core` CLI:
+ContextUnity enforces zero-trust per-project token isolation and **manifest-driven capability stripping** (ABAC). Router attenuates token permissions per LangGraph node from the project manifest.
 
 ```bash
-# Generate Open-Source Project HMAC Secret 
-mise run mint-hmac
-
-# Generate Enterprise Shield Master Key (SQLite encryption)
-mise run mint-shield
-
-# Generate Redis Encryption Key (for Router/Brain/Worker)
-mise run mint-redis
+mise run mint-hmac      # Open-source HMAC dev secret
+mise run mint-shield      # Enterprise Shield master key
+mise run mint-redis       # Redis encryption key
 ```
 
-## Service Philosophy 
+## Service philosophy
 
-**All business logic lives in project repositories.**
-Services provide infrastructure, protocols, and raw AI capabilities.
+**Business logic lives in project repositories.** Services provide infrastructure, protocols, and raw AI capabilities. Projects integrate via `contextunity.project.yaml` (graphs with `template: local`, namespaced `tool_binding`, federated toolkits).
 
-### Projects (`cu-projects/`)
-Project repositories (external to this monorepo) integrate with the ContextUnity core through isolated manifests. Keep all deployment behavior, project-specific business logic, and custom taxonomy content in the client repositories.
+## Execution & communication
 
-**Manifests** use strict Pydantic (`ContextUnityProject`): project-authored graphs use `template: local` with namespaced `tool_binding` values (`federated:…`, `platform:…`); federated BiDi tools are registered from template nodes plus `toolkits:`, not from a removed graph-level `federated_tools` block. See `docs/plans/router/high_manifest_tools_contract.md` and the docs site Router pages.
-
-## Execution & Communication
-
-All services communicate strictly via **gRPC** using the **ContextUnit** protocol.
-Compiled Protobuf contracts are maintained in `packages/core/src/contextunity/core/protos/`.
+All services communicate via **gRPC** using the **ContextUnit** envelope. Protobuf sources: `packages/core/protos/` — regenerate with `uv run python scripts/build_protos.py`.
 
 ## License
 
-Proprietary — ContextUnity © 2024-2026
+Proprietary — ContextUnity © 2024-2026 (Core/Router/Brain/Worker/Workshop: Apache 2.0 where marked in package `LICENSE.md`)

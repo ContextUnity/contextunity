@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from functools import partial
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -13,41 +12,18 @@ ModelSelectionStrategy = Literal["fallback", "parallel", "cost-priority"]
 class ModelSelector(BaseModel):
     """Model selection + fallback for a single RAG component."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     model: str
     fallback: list[str] = Field(default_factory=list)
     strategy: ModelSelectionStrategy = "fallback"
 
 
-def _selector(model: str) -> ModelSelector:
-    # Used only for type inference/documentation; do not call directly as a default_factory.
-    """Create a ``ModelSelector`` with the given model key.
-
-    Args:
-        model: Model identifier string (e.g., ``"openai/gpt-5-mini"``).
-
-    Returns:
-        A ``ModelSelector`` configured for the specified model.
-    """
-    return ModelSelector(model=model)
-
-
-def _selector_factory(model: str):
-    # `default_factory` must be a zero-arg callable; `partial` is perfect for this.
-    """Return a zero-arg factory for ``ModelSelector`` with a preset model.
-
-    Args:
-        model: Model identifier to bind into the factory.
-    """
-    return partial(ModelSelector, model=model)
-
-
 class ModelsConfig(BaseModel):
     """Default model and embedding selection with optional fallback chain."""
 
     # Accept both `default_llm` and canonical `default` from TOML/env.
-    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", populate_by_name=True)
 
     default_llm: str = Field(default="openai/gpt-5-mini", alias="default")
     default_embeddings: str = "hf/sentence-transformers"
@@ -65,7 +41,7 @@ class LLMConfig(BaseModel):
     Model selection is controlled by `models.default_llm`.
     """
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     temperature: float = 0.2
     max_output_tokens: int = 1024
@@ -77,7 +53,7 @@ class LLMConfig(BaseModel):
 class PrivacyConfig(BaseModel):
     """Router-local privacy controls (PII session, encryption TTL)."""
 
-    model_config = ConfigDict(extra="ignore", frozen=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True)
 
     # Ephemeral AES key rotation for in-process PII mapping store (seconds).
     pii_encryption_ttl_seconds: int = Field(default=60, ge=10, le=86400)
@@ -86,7 +62,7 @@ class PrivacyConfig(BaseModel):
 class RouterSection(BaseModel):
     """Router service instance configuration (tenants, feature flags, graph)."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     # ── Server settings ───────────────────────────────────────────
     instance_name: str = "default"

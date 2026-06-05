@@ -6,15 +6,16 @@ and generation, calling the LLM directly with grounding enabled.
 
 from __future__ import annotations
 
-from typing import cast
+from typing import ClassVar
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import is_object_dict, is_object_list
 from langchain_core.messages import AIMessage
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from contextunity.router.cortex.compiler.platform_tools.prompts import RAG_SYSTEM_PROMPT
 from contextunity.router.cortex.services import get_graph_service
-from contextunity.router.cortex.types import GraphState, StateUpdate
+from contextunity.router.cortex.types import GraphState, StateUpdate, extract_message_content
 from contextunity.router.cortex.utils.messages import format_conversation_history
 from contextunity.router.modules.providers.storage.vertex_grounding import generate_with_grounding
 from contextunity.router.modules.retrieval.rag.models import Citation
@@ -23,7 +24,7 @@ from contextunity.router.modules.retrieval.rag.models import Citation
 class GroundConfig(BaseModel, frozen=True):
     """Platform tool config for registry validation."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     model: str | None = None
 
@@ -43,9 +44,11 @@ async def generate_with_native_grounding(state: GraphState) -> StateUpdate:
     - Style prompt
     """
     dyn = state.get("dynamic", {})
-    user_query = dyn.get("user_query", "")
+    user_query_raw = dyn.get("user_query", "")
+    user_query = user_query_raw if isinstance(user_query_raw, str) else ""
     messages = state.get("messages", [])
-    intent_text = dyn.get("intent_text", user_query)
+    intent_text_raw = dyn.get("intent_text", user_query)
+    intent_text = intent_text_raw if isinstance(intent_text_raw, str) else user_query
 
     if not user_query:
         logger.warning("Grounding: no user_query in state")
@@ -85,8 +88,18 @@ async def generate_with_native_grounding(state: GraphState) -> StateUpdate:
     # Get graph facts from taxonomy_concepts (same logic as RetrievalPipeline._get_graph_facts)
     # NOTE: detect_intent node runs BEFORE routing, so taxonomy_concepts should be in state
     # But we check anyway and fetch graph_facts if taxonomy_concepts exist
-    taxonomy_concepts = state.get("taxonomy_concepts") or []
-    graph_facts = state.get("graph_facts", []) or []
+    taxonomy_raw: object = state.get("taxonomy_concepts") or []
+    taxonomy_concepts = (
+        [concept for concept in taxonomy_raw if isinstance(concept, str)]
+        if is_object_list(taxonomy_raw)
+        else []
+    )
+    graph_facts_raw: object = state.get("graph_facts") or []
+    graph_facts = (
+        [fact for fact in graph_facts_raw if isinstance(fact, str)]
+        if is_object_list(graph_facts_raw)
+        else []
+    )
 
     logger.debug(
         "Grounding: taxonomy_concepts in state: count=%d concepts=%s",
@@ -135,7 +148,7 @@ async def generate_with_native_grounding(state: GraphState) -> StateUpdate:
     try:
         response_text, citations = await generate_with_grounding(
             query=user_query,
-            messages=cast(list[object], list(messages)),
+            messages=[message for message in messages],
             system_prompt=system_prompt,
             graph_facts=graph_facts,
             style_prompt=style_prompt,
@@ -168,11 +181,7 @@ async def generate_with_native_grounding(state: GraphState) -> StateUpdate:
             )
 
             # Extract content from AIMessage
-            response_content = (
-                no_results_msg.content
-                if hasattr(no_results_msg, "content")
-                else str(no_results_msg)
-            )
+            response_content = extract_message_content(no_results_msg)
 
             return {
                 "messages": [no_results_msg],
@@ -186,15 +195,26 @@ async def generate_with_native_grounding(state: GraphState) -> StateUpdate:
 
         # Convert citations from dicts to Citation objects
         # format_citations_to_ui expects Citation Pydantic models, not dicts
-        citation_objects = []
+        citation_objects: list[Citation] = []
         for cit in citations:
+            if not is_object_dict(cit):
+                continue
+            title_raw = cit.get("title", "")
+            uri_raw = cit.get("uri", "")
+            url_raw = cit.get("url", "")
+            title = title_raw if isinstance(title_raw, str) else ""
+            url = (
+                uri_raw
+                if isinstance(uri_raw, str) and uri_raw
+                else (url_raw if isinstance(url_raw, str) and url_raw else "")
+            )
             # Create Citation object from grounding citation dict
             # Grounding citations have: title, uri, chunk_id
             # Use "knowledge" as source_type since grounding retrieves from knowledge base
             citation_objects.append(
                 Citation(
-                    title=cit.get("title", "") or "",
-                    url=cit.get("uri", "") or cit.get("url", "") or "",
+                    title=title,
+                    url=url,
                     source_type="knowledge",  # Grounding retrieves from knowledge base
                     relevance=0.0,  # Grounding doesn't provide relevance scores
                     content="",  # Grounding doesn't provide content snippets

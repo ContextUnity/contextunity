@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from collections.abc import Coroutine
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 
 from .spawner import SubAgentSpawner
 from .types import OrchestrationResult, SpawnTask, SubAgentResult
@@ -20,6 +21,8 @@ class SubAgentOrchestrator:
     and returns aggregated results.
     """
 
+    spawner: SubAgentSpawner
+
     def __init__(self):
         """Initialize the orchestrator with a default SubAgentSpawner."""
         self.spawner = SubAgentSpawner()
@@ -28,7 +31,7 @@ class SubAgentOrchestrator:
         self,
         parent_agent_id: str,
         tasks: list[SpawnTask],
-        strategy: Literal["parallel", "sequential", "map_reduce"] = "parallel",
+        strategy: str = "parallel",
         tenant_id: str | None = None,
         session_id: str | None = None,
         trace_id: str | None = None,
@@ -57,7 +60,7 @@ class SubAgentOrchestrator:
                 trace_id=trace_id,
             )
 
-        elif strategy == "sequential":
+        if strategy == "sequential":
             return await self._orchestrate_sequential(
                 parent_agent_id=parent_agent_id,
                 tasks=tasks,
@@ -66,7 +69,7 @@ class SubAgentOrchestrator:
                 trace_id=trace_id,
             )
 
-        elif strategy == "map_reduce":
+        if strategy == "map_reduce":
             return await self._orchestrate_map_reduce(
                 parent_agent_id=parent_agent_id,
                 tasks=tasks,
@@ -75,10 +78,7 @@ class SubAgentOrchestrator:
                 trace_id=trace_id,
             )
 
-        else:
-            from contextunity.core.exceptions import ConfigurationError
-
-            raise ConfigurationError(f"Unsupported orchestration strategy: '{strategy}'.")
+        raise ConfigurationError(f"Unknown sub-agent orchestration strategy: {strategy}")
 
     async def _orchestrate_parallel(
         self,
@@ -103,7 +103,7 @@ class SubAgentOrchestrator:
         import asyncio
 
         # Spawn all sub-agents in parallel
-        spawn_tasks = []
+        spawn_tasks: list[Coroutine[object, object, str]] = []
         for task in tasks:
             spawn_task = self.spawner.spawn_subagent(
                 parent_agent_id=parent_agent_id,
@@ -141,7 +141,7 @@ class SubAgentOrchestrator:
         Returns:
             Aggregated results preserving task execution order.
         """
-        results = []
+        results: list[SubAgentResult] = []
 
         for task in tasks:
             subagent_id = await self.spawner.spawn_subagent(
@@ -183,7 +183,7 @@ class SubAgentOrchestrator:
         import asyncio
 
         # Map phase: spawn sub-agents for each task
-        spawn_tasks = []
+        spawn_tasks: list[Coroutine[object, object, str]] = []
         for task in tasks:
             spawn_task = self.spawner.spawn_subagent(
                 parent_agent_id=parent_agent_id,
@@ -231,7 +231,9 @@ class SubAgentOrchestrator:
         """
         # TODO: Implement actual monitoring via Worker gRPC
         # For now, return placeholder
-        logger.info("Waiting for %s sub-agents to complete", len(subagent_ids))
+        logger.info(
+            "Waiting for %s sub-agents to complete (timeout=%ss)", len(subagent_ids), timeout
+        )
 
         # Placeholder: would call Worker GetSubAgentStatus
         return [

@@ -27,6 +27,10 @@ def _make_state(**kwargs):
             allowed_tenants=("test_tenant",),
             permissions=("tool:*",),
         ),
+        "metadata": {
+            "project_id": "test_project",
+            "project_config": {"project_id": "test_project"},
+        },
     }
     state.update(kwargs)
     return state
@@ -371,6 +375,8 @@ async def test_federated_node_executor():
         assert output.get("__untrusted__") is True
         assert output.get("__source__") == "federated:user_custom_tool"
         assert output.get("fetched") == 123
+        mock_manager.execute.assert_awaited()
+        assert mock_manager.execute.await_args.kwargs["project_id"] == "test_project"
 
 
 @pytest.mark.asyncio
