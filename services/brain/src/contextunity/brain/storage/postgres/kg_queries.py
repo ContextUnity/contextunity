@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
+from contextunity.core.narrowing import as_float, as_int, as_str
+from contextunity.core.types import is_json_dict
 from psycopg.rows import dict_row
 
 from .models import GraphTraversalEdge, GraphTraversalNode, GraphTraversalResult
+from .store.helpers import PgConnection
 
 
 async def fetch_kg_facts(
     *,
-    conn,
+    conn: PgConnection,
     tenant_id: str,
     entrypoints: Iterable[str],
     allowed_relations: list[str] | None,
@@ -58,14 +61,22 @@ async def fetch_kg_facts(
     ]
     rows = await cur.execute(sql, params)
     out: list[tuple[str, str, str]] = []
-    async for row in rows:
-        out.append((row["source_id"], row["target_id"], row["relation"]))
+    async for raw_row in rows:
+        if not is_json_dict(raw_row):
+            continue
+        out.append(
+            (
+                as_str(raw_row.get("source_id")),
+                as_str(raw_row.get("target_id")),
+                as_str(raw_row.get("relation")),
+            )
+        )
     return out
 
 
 async def graph_search(
     *,
-    conn,
+    conn: PgConnection,
     tenant_id: str,
     entrypoint_ids: list[str],
     allowed_relations: list[str] | None,
@@ -124,18 +135,22 @@ async def graph_search(
     edges: list[GraphTraversalEdge] = []
     node_ids: set[str] = set(entrypoint_ids)
 
-    async for row in edge_rows:
+    async for raw_row in edge_rows:
+        if not is_json_dict(raw_row):
+            continue
+        source_id = as_str(raw_row.get("source_id"))
+        target_id = as_str(raw_row.get("target_id"))
         edges.append(
             {
-                "source_id": row["source_id"],
-                "target_id": row["target_id"],
-                "relation": row["relation"],
-                "weight": float(row.get("weight", 1.0) or 1.0),
-                "depth": row.get("depth", 1),
+                "source_id": source_id,
+                "target_id": target_id,
+                "relation": as_str(raw_row.get("relation")),
+                "weight": as_float(raw_row.get("weight"), default=1.0),
+                "depth": as_int(raw_row.get("depth"), default=1),
             }
         )
-        node_ids.add(row["source_id"])
-        node_ids.add(row["target_id"])
+        node_ids.add(source_id)
+        node_ids.add(target_id)
 
     if not node_ids:
         return {"nodes": [], "edges": edges}
@@ -150,16 +165,21 @@ async def graph_search(
     node_rows = await cur.execute(node_sql, [tenant_id, list(node_ids)])
 
     nodes: list[GraphTraversalNode] = []
-    async for row in node_rows:
+    async for raw_row in node_rows:
+        if not is_json_dict(raw_row):
+            continue
+        content = as_str(raw_row.get("content"))
+        struct_data = raw_row.get("struct_data")
+        metadata = struct_data if is_json_dict(struct_data) else {}
         nodes.append(
             {
-                "id": row["id"],
-                "node_kind": row.get("node_kind", ""),
-                "source_type": row.get("source_type", ""),
-                "title": row.get("title", ""),
-                "content": (row.get("content") or "")[:500],  # Truncate for response size
-                "taxonomy_path": row.get("taxonomy_path", ""),
-                "metadata": row.get("struct_data") or {},
+                "id": as_str(raw_row.get("id")),
+                "node_kind": as_str(raw_row.get("node_kind")),
+                "source_type": as_str(raw_row.get("source_type")),
+                "title": as_str(raw_row.get("title")),
+                "content": content[:500],
+                "taxonomy_path": as_str(raw_row.get("taxonomy_path")),
+                "metadata": metadata,
             }
         )
 

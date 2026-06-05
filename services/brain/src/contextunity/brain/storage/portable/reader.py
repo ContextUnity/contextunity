@@ -22,7 +22,7 @@ class BrainPortableArchiveReader:
         Args:
             archive_dir (Path): The archive dir parameter.
         """
-        self.archive_dir = archive_dir
+        self.archive_dir: Path = archive_dir
         self.manifest: PortableManifest | None = None
 
     def validate(self) -> list[str]:
@@ -60,9 +60,9 @@ class BrainPortableArchiveReader:
                 try:
                     rec = parse_record(line)
                     line_count += 1
-                    ref = getattr(rec, "embedding_ref", None)
-                    if ref:
-                        emb_refs_used.add(ref)
+                    ref_obj: object = getattr(rec, "embedding_ref", None)
+                    if isinstance(ref_obj, str) and ref_obj:
+                        emb_refs_used.add(ref_obj)
                 except Exception as e:
                     errors.append(f"records.jsonl line {i}: {e}")
                     if len(errors) > 10:
@@ -83,8 +83,10 @@ class BrainPortableArchiveReader:
                         emb_refs_found.add(emb.ref)
                         if len(emb.vector) != self.manifest.vector_dim:
                             errors.append(
-                                f"embeddings.jsonl line {i}: dim={len(emb.vector)}, "
-                                f"expected={self.manifest.vector_dim}"
+                                (
+                                    f"embeddings.jsonl line {i}: dim={len(emb.vector)}, "
+                                    f"expected={self.manifest.vector_dim}"
+                                )
                             )
                     except Exception as e:
                         errors.append(f"embeddings.jsonl line {i}: {e}")

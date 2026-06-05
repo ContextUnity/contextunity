@@ -5,10 +5,13 @@ Contract-compatible with ``postgres/store/episodes.py`` (EpisodesMixin.upsert_fa
 
 from __future__ import annotations
 
-from typing import Any
+import sqlite3
+
+from contextunity.core.types import JsonDict, JsonValue
 
 from contextunity.brain.core.exceptions import BrainValidationError
 
+from .codecs import row_to_dict
 from .connection import SqliteConnectionMixin
 
 
@@ -21,7 +24,7 @@ class FactsMixin(SqliteConnectionMixin):
         user_id: str,
         tenant_id: str = "default",
         key: str,
-        value: Any,
+        value: JsonValue,
         confidence: float = 1.0,
         source_id: str | None = None,
     ) -> None:
@@ -30,7 +33,7 @@ class FactsMixin(SqliteConnectionMixin):
             raise BrainValidationError("tenant_id is required for upsert_fact")
 
         with self._get_connection() as db:
-            db.execute(
+            _ = db.execute(
                 """
                 INSERT INTO user_facts
                     (tenant_id, user_id, fact_key, fact_value, confidence,
@@ -46,9 +49,7 @@ class FactsMixin(SqliteConnectionMixin):
             )
             db.commit()
 
-    async def get_user_facts(
-        self, *, user_id: str, tenant_id: str = "default"
-    ) -> list[dict[str, Any]]:
+    async def get_user_facts(self, *, user_id: str, tenant_id: str = "default") -> list[JsonDict]:
         """Get all facts for a user.
 
         Returns list of dicts with: fact_key, fact_value, confidence, updated_at.
@@ -65,7 +66,8 @@ class FactsMixin(SqliteConnectionMixin):
             )
             rows = cursor.fetchall()
 
-        return [dict(r) for r in rows]
+        typed_rows: list[sqlite3.Row] = list(rows)
+        return [row_to_dict(r) for r in typed_rows]
 
 
 __all__ = ["FactsMixin"]

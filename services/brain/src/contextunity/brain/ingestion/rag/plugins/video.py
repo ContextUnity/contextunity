@@ -6,10 +6,14 @@ import html
 import json
 import re
 from pathlib import Path
-from typing import Any, Callable
+from typing import Callable
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.narrowing import as_float, as_json_dict_list, as_str, as_str_list
+from contextunity.core.parsing import json_loads
+from contextunity.core.types import JsonDict, is_json_dict, is_object_list
+from typing_extensions import override
 
 from contextunity.brain.core import BrainConfig
 
@@ -23,7 +27,6 @@ from ..core.types import GraphEnrichmentResult, VideoStructData
 from ..core.utils import (
     clean_str_list,
     get_graph_enrichment,
-    is_str_dict,
     llm_generate_tsv,
     normalize_clean_text,
     parse_tsv_line,
@@ -63,7 +66,7 @@ def extract_youtube_id_from_filename(filename: str) -> tuple[str | None, str]:
     return None, filename.strip()
 
 
-def smart_glue_words(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def smart_glue_words(words: list[JsonDict]) -> list[JsonDict]:
     """Combine words into sentences using smart gluing logic.
 
     Args:
@@ -72,25 +75,25 @@ def smart_glue_words(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     Returns:
         list[dict]: A list of list[dict].
     """
-    sentences = []
-    current: list[dict[str, Any]] = []
+    sentences: list[JsonDict] = []
+    current: list[JsonDict] = []
     start_time = 0.0
 
-    for i, w in enumerate(words):
-        word = w.get("word", "")
-        word_start = w.get("start", 0.0)
-        word_end = w.get("end", word_start)
+    for w in words:
+        word = as_str(w.get("word"))
+        word_start = as_float(w.get("start"))
+        word_end = as_float(w.get("end"), default=word_start)
 
         if not current:
             start_time = word_start
 
         # Check for pause > 0.8s
         if current:
-            prev_end = current[-1].get("end", word_start)
+            prev_end = as_float(current[-1].get("end"), default=word_start)
             pause = word_start - prev_end
             if pause > 0.8:
                 # Break sentence
-                text = " ".join(item.get("word", "") for item in current)
+                text = " ".join(as_str(item.get("word")) for item in current)
                 sentences.append(
                     {
                         "text": text,
@@ -105,7 +108,7 @@ def smart_glue_words(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
         # Check for punctuation
         if str(word).rstrip().endswith((".", "!", "?", "...")):
-            text = " ".join(item.get("word", "") for item in current)
+            text = " ".join(as_str(item.get("word")) for item in current)
             sentences.append(
                 {
                     "text": text,
@@ -117,8 +120,8 @@ def smart_glue_words(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
     # Handle remaining words
     if current:
-        text = " ".join(item.get("word", "") for item in current)
-        last_end = current[-1].get("end", start_time)
+        text = " ".join(as_str(item.get("word")) for item in current)
+        last_end = as_float(current[-1].get("end"), default=start_time)
         sentences.append(
             {
                 "text": text,
@@ -164,10 +167,10 @@ def _generate_video_summaries(
         if not batch:
             return []
 
-        batch_data = []
+        batch_data: list[JsonDict] = []
         for i, rec in enumerate(batch):
-            quote = rec.struct_data.get("quote", "")
-            video_name = rec.struct_data.get("video_name", "Video")
+            quote = as_str(rec.struct_data.get("quote"))
+            video_name = as_str(rec.struct_data.get("video_name"), default="Video")
             batch_data.append({"idx": i, "video": video_name, "text": quote})
 
         prompt = f"""Create concise summaries for video transcript segments from {speaker_ref}'s live presentations.
@@ -357,8 +360,10 @@ def _validate_video_segments(
             str: The resulting string value.
         """
         items = "\n".join(
-            f"SEGMENT {idx}:\nVideo: {rec.struct_data.get('video_name', 'Video')}\n"
-            f"Content: {str(rec.struct_data.get('quote', ''))[:300]}"
+            (
+                f"SEGMENT {idx}:\nVideo: {rec.struct_data.get('video_name', 'Video')}\n"
+                f"Content: {as_str(rec.struct_data.get('quote'))[:300]}"
+            )
             for idx, rec in batch
         )
         return f"""Evaluate which video segments are WORTH INDEXING for search.
@@ -406,6 +411,7 @@ class VideoPlugin(IngestionPlugin):
     """Plugin for processing video transcripts."""
 
     @property
+    @override
     def source_type(self) -> str:
         """Source type.
 
@@ -414,6 +420,7 @@ class VideoPlugin(IngestionPlugin):
         """
         return "video"
 
+    @override
     def load(self, assets_path: str) -> list[RawData]:
         """Load video transcripts from JSON files or youtube_transcript_api format.
 
@@ -433,7 +440,7 @@ class VideoPlugin(IngestionPlugin):
         # Look for JSON files (transcript format)
         for json_file in source_dir.glob("*.json"):
             try:
-                data = json.loads(json_file.read_text(encoding="utf-8"))
+                payload = json_loads(json_file.read_text(encoding="utf-8"))
 
                 # Extract YouTube ID and clean title from filename
                 extracted_id, clean_filename = extract_youtube_id_from_filename(json_file.stem)
@@ -441,21 +448,18 @@ class VideoPlugin(IngestionPlugin):
                 # Handle different JSON formats:
                 # 1. List format: [{"word": "...", "start": ..., "end": ...}, ...] (direct words list)
                 # 2. Dict format: {"video_id": "...", "video_title": "...", "words": [...]}
-                if isinstance(data, list):
-                    # Direct list of words - use filename for metadata
-                    words = data
+                words: list[JsonDict] = []
+                if is_object_list(payload):
+                    words = as_json_dict_list(payload)
                     video_id = extracted_id or json_file.stem
                     video_title = clean_filename or video_id
-                elif isinstance(data, dict):
-                    # Dictionary format - extract metadata and words
-                    video_id = data.get("video_id") or extracted_id or json_file.stem
-                    video_title = data.get("video_title") or clean_filename or video_id
-
-                    # Handle different word formats in dict
-                    words = data.get("words", [])
+                elif is_json_dict(payload):
+                    data = payload
+                    video_id = as_str(data.get("video_id")) or extracted_id or json_file.stem
+                    video_title = as_str(data.get("video_title")) or clean_filename or video_id
+                    words = as_json_dict_list(data.get("words"))
                     if not words:
-                        # Try youtube_transcript_api format
-                        words = data.get("transcript", [])
+                        words = as_json_dict_list(data.get("transcript"))
                 else:
                     logger.warning(
                         "Unexpected JSON format in %s (expected list or dict)", json_file
@@ -470,8 +474,8 @@ class VideoPlugin(IngestionPlugin):
                 sentences = smart_glue_words(words)
 
                 # Create RawData for each sentence (or combine into one)
-                content = " ".join(s["text"] for s in sentences)
-                metadata: dict[str, object] = {
+                content = " ".join(as_str(s.get("text")) for s in sentences)
+                metadata: JsonDict = {
                     "video_id": video_id,
                     "video_title": video_title,
                     "video_url": f"https://youtu.be/{video_id}",
@@ -491,6 +495,7 @@ class VideoPlugin(IngestionPlugin):
 
         return raw_data
 
+    @override
     def transform(
         self,
         data: list[RawData],
@@ -549,20 +554,14 @@ class VideoPlugin(IngestionPlugin):
             # Prefer timing-aware sentences produced at preprocess stage
             sent_meta = raw.metadata.get("sentences")
             sentences_timed: list[dict[str, str | float]] = []
-            if isinstance(sent_meta, list):
-                for s_raw in sent_meta:
-                    if not is_str_dict(s_raw):
+            if is_object_list(sent_meta):
+                for sentence_row in as_json_dict_list(sent_meta):
+                    text = as_str(sentence_row.get("text"))
+                    start = as_float(sentence_row.get("start"))
+                    end = as_float(sentence_row.get("end"), default=start)
+                    if not text.strip():
                         continue
-                    text = s_raw.get("text")
-                    start = s_raw.get("start")
-                    end = s_raw.get("end")
-                    if not isinstance(text, str) or not text.strip():
-                        continue
-                    if not isinstance(start, (int, float)) or not isinstance(end, (int, float)):
-                        continue
-                    sentences_timed.append(
-                        {"text": text.strip(), "start": float(start), "end": float(end)}
-                    )
+                    sentences_timed.append({"text": text.strip(), "start": start, "end": end})
 
             if sentences_timed:
                 total_windows = max(0, len(sentences_timed) - 2)
@@ -594,12 +593,7 @@ class VideoPlugin(IngestionPlugin):
                     keywords, summary, parent_categories = get_graph_enrichment(
                         text=window_text, enrichment_func=enrichment_func
                     )
-                    initial_kw_raw = raw.metadata.get("keywords", [])
-                    initial_keywords: list[str] = (
-                        [str(k) for k in initial_kw_raw if isinstance(k, str)]
-                        if isinstance(initial_kw_raw, list)
-                        else []
-                    )
+                    initial_keywords: list[str] = as_str_list(raw.metadata.get("keywords", []))
                     keywords = list(dict.fromkeys([*initial_keywords, *keywords]))[:10]
 
                     # Build input_text with QA-style explicit enrichment format
@@ -675,12 +669,7 @@ class VideoPlugin(IngestionPlugin):
                 keywords, summary, parent_categories = get_graph_enrichment(
                     text=window_text, enrichment_func=enrichment_func
                 )
-                fb_kw_raw = raw.metadata.get("keywords", [])
-                initial_keywords_fb: list[str] = (
-                    [str(k) for k in fb_kw_raw if isinstance(k, str)]
-                    if isinstance(fb_kw_raw, list)
-                    else []
-                )
+                initial_keywords_fb: list[str] = as_str_list(raw.metadata.get("keywords", []))
                 keywords = list(dict.fromkeys([*initial_keywords_fb, *keywords]))[:10]
 
                 # Build input_text with QA-style explicit enrichment format
@@ -698,8 +687,8 @@ class VideoPlugin(IngestionPlugin):
                 # Generate ID
                 record_id = generate_id(video_id, str(start_seconds), window_text[:50])
 
-                # Build struct_data matching frontend schema
-                struct_data: VideoStructData = {
+                # Build struct_data matching frontend schema (no timing data path)
+                fallback_struct: VideoStructData = {
                     "source_type": "video",
                     # snake_case for retriever/citations compatibility
                     "video_name": video_title,
@@ -715,7 +704,7 @@ class VideoPlugin(IngestionPlugin):
                     ShadowRecord(
                         id=record_id,
                         input_text=input_text,
-                        struct_data=dict(struct_data) if struct_data else {},
+                        struct_data=dict(fallback_struct) if fallback_struct else {},
                         title=f"{video_title} [{ts}]",
                         source_type="video",
                     )
@@ -770,7 +759,7 @@ class VideoPlugin(IngestionPlugin):
 
         # Add taxonomy categories from graph enrichment (QA-style)
         if parent_categories:
-            cats = [c for c in parent_categories if isinstance(c, str) and c.strip()]
+            cats = [c for c in parent_categories if c.strip()]
             if cats:
                 cat_str = ", ".join(cats[:5])
                 parts.append(f"Categories: {cat_str}")

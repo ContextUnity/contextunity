@@ -15,7 +15,7 @@ Priority: CU_BRAIN_CONFIG_PATH > CU_BRAIN_ASSETS_PATH > package default
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Protocol, runtime_checkable
 
 from contextunity.core import get_contextunit_logger
 
@@ -171,10 +171,17 @@ def get_assets_paths(config: RagIngestionConfig | None = None) -> dict[str, Path
     return cfg.assets_paths()
 
 
+@runtime_checkable
+class IngestionPluginWithSourceDir(Protocol):
+    """Plugin exposing a default assets subdirectory name."""
+
+    default_source_dir: str | Path
+
+
 def get_plugin_source_dir(
     plugin_type: str,
     config: RagIngestionConfig | None = None,
-    plugin_instance: Any | None = None,
+    plugin_instance: IngestionPluginWithSourceDir | None = None,
 ) -> Path:
     """Get source directory for a specific plugin type.
 

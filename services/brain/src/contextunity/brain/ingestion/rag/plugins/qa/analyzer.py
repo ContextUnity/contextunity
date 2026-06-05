@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_str
+from contextunity.core.types import JsonDict, is_json_dict
 
 from contextunity.brain.core import BrainConfig
 
@@ -22,7 +22,7 @@ class QuestionAnalyzer:
         Args:
             core_cfg (BrainConfig): The core cfg parameter.
         """
-        self.core_cfg = core_cfg
+        self.core_cfg: BrainConfig = core_cfg
 
     def _validate_question_with_llm(self, question_text: str) -> bool:
         """Use LLM to validate if text is a proper question.
@@ -129,11 +129,11 @@ class QuestionAnalyzer:
             # Default to keeping the answer
             return True
 
-    def _analyze_segments_batch(self, chunks: list[dict[str, Any]]) -> dict[int, dict[str, str]]:
+    def analyze_segments_batch(self, chunks: list[JsonDict]) -> dict[int, dict[str, str]]:
         """Analyze conversation segments in batch using LLM.
 
         Args:
-            chunks (list[dict[str, Any]]): The chunks parameter.
+            chunks (list[JsonDict]): The chunks parameter.
 
         Returns:
             dict[int, dict[str, str]]: A dictionary containing the results.
@@ -143,10 +143,10 @@ class QuestionAnalyzer:
             from ...core.prompts import qa_batch_analysis_prompt
 
             # Prepare content for batch analysis
-            content_parts = []
+            content_parts: list[str] = []
             for i, chunk in enumerate(chunks):
-                if isinstance(chunk, dict) and "text" in chunk:
-                    content_parts.append(f"[{i}] {chunk['text']}")
+                if is_json_dict(chunk) and "text" in chunk:
+                    content_parts.append(f"[{i}] {as_str(chunk.get('text'))}")
 
             content = "\n".join(content_parts)
 
@@ -166,13 +166,13 @@ class QuestionAnalyzer:
             return self._fallback_analysis(chunks)
 
     def _parse_batch_analysis(
-        self, response: object, chunks: list[dict[str, Any]]
+        self, _response: object, chunks: list[JsonDict]
     ) -> dict[int, dict[str, str]]:
         """Parse batch analysis response.
 
         Args:
-            response (object): The response payload containing results.
-            chunks (list[dict[str, Any]]): The chunks parameter.
+            _response (object): The response payload containing results.
+            chunks (list[JsonDict]): The chunks parameter.
 
         Returns:
             dict[int, dict[str, str]]: A dictionary containing the results.
@@ -181,18 +181,19 @@ class QuestionAnalyzer:
 
         # Simple parsing - can be enhanced
         for i, chunk in enumerate(chunks):
+            text = as_str(chunk.get("text"))
             results[i] = {
-                "question": chunk.get("text", "")[:100],  # Placeholder
-                "answer": chunk.get("text", "")[100:],  # Placeholder
+                "question": text[:100],  # Placeholder
+                "answer": text[100:],  # Placeholder
             }
 
         return results
 
-    def _fallback_analysis(self, chunks: list[dict[str, Any]]) -> dict[int, dict[str, str]]:
+    def _fallback_analysis(self, chunks: list[JsonDict]) -> dict[int, dict[str, str]]:
         """Fallback analysis when LLM fails.
 
         Args:
-            chunks (list[dict[str, Any]]): The chunks parameter.
+            chunks (list[JsonDict]): The chunks parameter.
 
         Returns:
             dict[int, dict[str, str]]: A dictionary containing the results.
@@ -200,7 +201,7 @@ class QuestionAnalyzer:
         results: dict[int, dict[str, str]] = {}
 
         for i, chunk in enumerate(chunks):
-            text = chunk.get("text", "")
+            text = as_str(chunk.get("text"))
             # Simple split: first sentence as question, rest as answer
             sentences = text.split(".", 1)
             if len(sentences) >= 2:

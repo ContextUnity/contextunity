@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import override
 
 from contextunity.core import ContextToken, ContextUnit
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.types import JsonDict, is_json_dict
 
 from contextunity.brain.core import get_core_config
 from contextunity.brain.core.exceptions import BrainValidationError
@@ -19,11 +20,11 @@ from .models import GraphNode
 from .store import PostgresKnowledgeStore
 
 
-def _flatten_keywords(metadata: dict[str, Any]) -> str | None:
+def _flatten_keywords(metadata: JsonDict) -> str | None:
     """flatten keywords.
 
     Args:
-        metadata (dict[str, Any]): The metadata parameter.
+        metadata: Keyword metadata map.
 
     Returns:
         str | None: An instance of str | None.
@@ -53,6 +54,8 @@ def _flatten_keywords(metadata: dict[str, Any]) -> str | None:
 class PostgresProvider(BaseProvider, IRead, IWrite):
     """Represent and manage Postgres Provider logic within the system."""
 
+    _store: PostgresKnowledgeStore
+
     def __init__(self, *, store: PostgresKnowledgeStore | None = None) -> None:
         """Initialize a new instance of PostgresProvider.
 
@@ -71,12 +74,13 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
                 pool_max_size=cfg.postgres.pool_max_size,
             )
 
+    @override
     async def read(
         self,
         query: str,
         *,
         limit: int = 5,
-        filters: dict[str, Any] | None = None,
+        filters: JsonDict | None = None,
         token: ContextToken,
     ) -> list[ContextUnit]:
         """Read/search from Postgres knowledge store.
@@ -91,7 +95,10 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
             NotImplementedError: If a validation error occurs.
             SecurityError: If security credentials fail or permissions are insufficient.
         """
-        tenant_id = (filters or {}).get("tenant_id")
+        filter_map = filters or {}
+        tenant_id = filter_map.get("tenant_id")
+        if not isinstance(tenant_id, str):
+            tenant_id = None
         if not tenant_id:
             from contextunity.core.exceptions import SecurityError
 
@@ -101,10 +108,13 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         # Router-specific logic (model_registry, rag_cfg) removed.
         # Brain needs its own embedding interface when implemented.
         raise NotImplementedError(
-            "PostgresProvider.read requires embeddings which are not yet implemented in brain. "
-            "This functionality should use a simpler interface than router's model_registry."
+            (
+                "PostgresProvider.read requires embeddings which are not yet implemented in brain. "
+                "This functionality should use a simpler interface than router's model_registry."
+            )
         )
 
+    @override
     async def write(self, data: ContextUnit, *, token: ContextToken) -> None:
         """Write.
 
@@ -124,13 +134,15 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         else:
             raise BrainValidationError("PostgresProvider.write expects RetrievedDoc content")
 
-        metadata = payload.get("metadata", {})
-        tenant_id = metadata.get("tenant_id") if isinstance(metadata, dict) else None
-        if not tenant_id:
+        metadata_raw = payload.get("metadata", {})
+        metadata = metadata_raw if is_json_dict(metadata_raw) else {}
+        tenant_id = metadata.get("tenant_id")
+        if not isinstance(tenant_id, str) or not tenant_id:
             from contextunity.core.exceptions import SecurityError
 
             raise SecurityError("tenant_id is required for Postgres write")
-        user_id = metadata.get("user_id") if isinstance(metadata, dict) else None
+        user_id_raw = metadata.get("user_id")
+        user_id = user_id_raw if isinstance(user_id_raw, str) else None
 
         node_id = str(data.unit_id)
         doc_metadata = coerce_struct_data(doc.metadata or {})
@@ -146,22 +158,20 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
             title=doc.title,
             metadata=doc_metadata,
             keywords_text=keywords_text,
-            tenant_id=str(tenant_id),
-            user_id=str(user_id) if user_id else None,
+            tenant_id=tenant_id,
+            user_id=user_id,
         )
-        await self._store.upsert_graph([node], [], tenant_id=str(tenant_id), user_id=user_id)
+        await self._store.upsert_graph([node], [], tenant_id=tenant_id, user_id=user_id)
 
-    async def sink(self, envelope: ContextUnit, *, token: ContextToken) -> Any:
+    @override
+    async def sink(self, envelope: ContextUnit, *, token: ContextToken) -> None:
         """Sink.
 
         Args:
             envelope (ContextUnit): The envelope parameter.
 
-        Returns:
-            Any: The result of the operation.
         """
         await self.write(envelope, token=token)
-        return None
 
     def _to_retrieved_doc(self, node: GraphNode, *, score: float) -> RetrievedDoc:
         """to retrieved doc.

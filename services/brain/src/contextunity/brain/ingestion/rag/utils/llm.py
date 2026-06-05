@@ -37,7 +37,7 @@ def llm_generate(
     """Generate using a chat model (synchronous wrapper)."""
 
     try:
-        asyncio.get_running_loop()
+        _ = asyncio.get_running_loop()
     except RuntimeError:
         return asyncio.run(
             _llm_generate_impl(
@@ -53,8 +53,10 @@ def llm_generate(
 
     # Running loop exists. This function is intentionally synchronous; do not nest event loops.
     raise ContextbrainError(
-        "llm_generate() is synchronous and cannot run inside an active asyncio loop. "
-        "Call `await llm_generate_async(...)` instead."
+        (
+            "llm_generate() is synchronous and cannot run inside an active asyncio loop. "
+            "Call `await llm_generate_async(...)` instead."
+        )
     )
 
 
@@ -91,14 +93,17 @@ async def _llm_generate_impl(
     parse_json: bool,
 ) -> dict[str, object] | list[object] | str:
     """LLM generation implementation - requires model registry."""
+    del prompt, max_tokens, temperature, max_retries
     if parse_json:
         model = _resolve_json_model(core_cfg, model)
 
     # TODO: Implement model registry or use alternative LLM interface
     raise NotImplementedError(
-        "LLM generation requires model registry which is not yet implemented in contextunity.brain. "
-        f"Requested model: {model}. "
-        "This functionality will be available once model registry is implemented."
+        (
+            "LLM generation requires model registry which is not yet implemented in "
+            f"contextunity.brain. Requested model: {model}. "
+            "This functionality will be available once model registry is implemented."
+        )
     )
 
 

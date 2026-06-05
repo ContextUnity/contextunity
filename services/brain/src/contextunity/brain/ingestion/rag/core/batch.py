@@ -38,7 +38,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any, Generic, TypeVar
+from typing import Generic, TypeVar
 
 from contextunity.core import get_contextunit_logger
 
@@ -156,7 +156,7 @@ def batch_validate(
 
 def _parse_validation_response(
     response: str,
-    batch: list[tuple[int, Any]],
+    _batch: list[tuple[int, T]],
     valid_indices: set[int],
     parse_decision: Callable[[str], bool],
 ) -> None:

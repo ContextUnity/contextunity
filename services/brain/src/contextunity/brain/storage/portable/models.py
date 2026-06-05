@@ -5,10 +5,11 @@ are rejected at parse time, never silently imported.
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import ClassVar, Literal
 
+from contextunity.core.parsing import json_loads as parse_wire_json
+from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.brain.core.exceptions import BrainValidationError
@@ -21,7 +22,7 @@ ARCHIVE_FORMAT = "contextunity.brain.portable.v1"
 class PortableManifest(BaseModel):
     """Archive manifest — validated before any import."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     format: Literal["contextunity.brain.portable.v1"] = ARCHIVE_FORMAT
     source_backend: str = "sqlite-vec"
@@ -38,13 +39,13 @@ class PortableManifest(BaseModel):
 class BlackboardRecord(BaseModel):
     """Represent and manage Blackboard Record logic within the system."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
     type: Literal["blackboard"] = "blackboard"
     tenant_id: str
     id: str
     scope_path: str
-    content: dict[str, Any]
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    content: JsonDict
+    metadata: JsonDict = Field(default_factory=dict)
     created_by: str | None = None
     created_at: str
     ttl_until: str | None = None
@@ -53,7 +54,7 @@ class BlackboardRecord(BaseModel):
 class TraceRecord(BaseModel):
     """Represent and manage Trace Record logic within the system."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
     type: Literal["trace"] = "trace"
     tenant_id: str
     trace_id: str
@@ -61,10 +62,10 @@ class TraceRecord(BaseModel):
     session_id: str | None = None
     user_id: str | None = None
     graph_name: str | None = None
-    tool_calls: list[dict[str, Any]] = Field(default_factory=list)
-    token_usage: dict[str, Any] = Field(default_factory=dict)
+    tool_calls: list[JsonDict] = Field(default_factory=list)
+    token_usage: JsonDict = Field(default_factory=dict)
     timing_ms: int | None = None
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    metadata: JsonDict = Field(default_factory=dict)
     provenance: list[str] | None = None
     created_at: str
 
@@ -72,20 +73,20 @@ class TraceRecord(BaseModel):
 class TaxonomyRecord(BaseModel):
     """Represent and manage Taxonomy Record logic within the system."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
     type: Literal["taxonomy"] = "taxonomy"
     tenant_id: str
     domain: str
     name: str
     path: str
     keywords: list[str] = Field(default_factory=list)
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    metadata: JsonDict = Field(default_factory=dict)
 
 
 class KnowledgeNodeRecord(BaseModel):
     """Represent and manage Knowledge Node Record logic within the system."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
     type: Literal["knowledge_node"] = "knowledge_node"
     tenant_id: str
     id: str
@@ -96,7 +97,7 @@ class KnowledgeNodeRecord(BaseModel):
     title: str | None = None
     keywords_text: str | None = None
     taxonomy_path: str | None = None
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    metadata: JsonDict = Field(default_factory=dict)
     user_id: str | None = None
     embedding_ref: str | None = None
 
@@ -104,27 +105,27 @@ class KnowledgeNodeRecord(BaseModel):
 class KnowledgeEdgeRecord(BaseModel):
     """Represent and manage Knowledge Edge Record logic within the system."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
     type: Literal["knowledge_edge"] = "knowledge_edge"
     tenant_id: str
     source_id: str
     target_id: str
     relation: str
     weight: float = 1.0
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    metadata: JsonDict = Field(default_factory=dict)
 
 
 class EpisodeRecord(BaseModel):
     """Represent and manage Episode Record logic within the system."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
     type: Literal["episode"] = "episode"
     tenant_id: str
     user_id: str
     episode_id: str
     content: str
     session_id: str | None = None
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    metadata: JsonDict = Field(default_factory=dict)
     created_at: str
     embedding_ref: str | None = None
 
@@ -132,12 +133,12 @@ class EpisodeRecord(BaseModel):
 class FactRecord(BaseModel):
     """Represent and manage Fact Record logic within the system."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
     type: Literal["fact"] = "fact"
     tenant_id: str
     user_id: str
     fact_key: str
-    fact_value: Any
+    fact_value: JsonValue
     confidence: float = 1.0
     source_id: str | None = None
 
@@ -145,7 +146,7 @@ class FactRecord(BaseModel):
 class EmbeddingRecord(BaseModel):
     """Represent and manage Embedding Record logic within the system."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
     ref: str  # e.g. "emb:node:abc123"
     vector: list[float]
 
@@ -174,11 +175,13 @@ def parse_record(line: str) -> BaseModel:
     Raises:
         ValueError: If parameter values are invalid.
     """
-    raw = json.loads(line)
-    record_type = raw.get("type")
-    if record_type not in RECORD_TYPES:
-        raise BrainValidationError(f"Unknown record type: {record_type}")
-    return RECORD_TYPES[record_type].model_validate(raw)
+    decoded = parse_wire_json(line)
+    if not is_json_dict(decoded):
+        raise BrainValidationError("Record line must be a JSON object")
+    record_type = decoded.get("type")
+    if not isinstance(record_type, str) or record_type not in RECORD_TYPES:
+        raise BrainValidationError(f"Unknown record type: {record_type!r}")
+    return RECORD_TYPES[record_type].model_validate(decoded)
 
 
 __all__ = [

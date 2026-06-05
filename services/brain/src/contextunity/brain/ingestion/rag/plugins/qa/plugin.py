@@ -4,14 +4,24 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.types import JsonDict
+from typing_extensions import override
 
 if TYPE_CHECKING:
     from .transformer import QATransformer
+
+from contextunity.core.narrowing import (
+    as_json_dict_list,
+    as_str,
+    as_str_list,
+    json_dict_list_as_json,
+)
 
 from contextunity.brain.core import BrainConfig
 from contextunity.brain.core.types import StructData
@@ -33,7 +43,6 @@ from ...core.types import GraphEnrichmentResult, QAStructData
 from ...core.utils import (
     clean_str_list,
     get_graph_enrichment,
-    is_str_dict,
     llm_generate_tsv,
     load_taxonomy_safe,
     parse_tsv_line,
@@ -53,6 +62,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
     """Plugin for processing conversational Q&A transcripts with speaker identification."""
 
     @property
+    @override
     def source_type(self) -> str:
         """Source type.
 
@@ -62,6 +72,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         return "qa"
 
     @property
+    @override
     def default_source_dir(self) -> str:
         """Default source dir.
 
@@ -111,6 +122,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
             self._transformer = QATransformer(self._require_core_cfg())
         return self._transformer
 
+    @override
     def load(self, assets_path: str) -> list[RawData]:
         """Load Q&A transcripts from text files.
 
@@ -141,7 +153,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
                 # UI-visible session_title is built later by appending the detected speaker.
                 source_title = self._derive_session_title(text_file)
 
-                metadata: dict[str, object] = {
+                metadata: JsonDict = {
                     "session_title": source_title,
                     "source_title": source_title,
                 }
@@ -200,6 +212,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         title = re.sub(r"\s+", " ", title).strip()
         return title or path.stem
 
+    @override
     def transform(
         self,
         data: list[RawData],
@@ -253,27 +266,20 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
 
             # Extract session host/interviewer (identified during preprocess)
             # Used for fallback headers: "Speaker Name sharing thoughts on 'topic' with {Host}"
-            session_host = ""
-            if isinstance(raw.metadata, dict):
-                session_host = str(raw.metadata.get("session_host") or "").strip()
+            session_host = str(raw.metadata.get("session_host") or "").strip()
 
             # 1. Split by speaker changes (prefer precomputed turns from preprocess)
             interactions: list[dict[str, str]] = []
-            if isinstance(raw.metadata, dict):
-                interactions_data = raw.metadata.get("interactions", [])
-                if isinstance(interactions_data, list):
-                    for it_raw in interactions_data:
-                        if not is_str_dict(it_raw):
-                            continue
-                        speaker = it_raw.get("speaker")
-                        text = it_raw.get("text")
-                        if isinstance(speaker, str) and isinstance(text, str) and text.strip():
-                            interactions.append(
-                                {
-                                    "speaker": speaker.strip() or "Unknown",
-                                    "text": text.strip(),
-                                }
-                            )
+            for it_raw in as_json_dict_list(raw.metadata.get("interactions", [])):
+                speaker = as_str(it_raw.get("speaker"))
+                text = as_str(it_raw.get("text"))
+                if text.strip():
+                    interactions.append(
+                        {
+                            "speaker": speaker.strip() or "Unknown",
+                            "text": text.strip(),
+                        }
+                    )
 
             if interactions:
                 logger.info("    Using precomputed speaker turns from CleanText metadata")
@@ -306,7 +312,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
                     i,
                     {
                         "topic": "Discussion",
-                        "primary_speaker": chunk.get("primary_speaker", "Unknown"),
+                        "primary_speaker": as_str(chunk.get("primary_speaker"), default="Unknown"),
                         "category": "",
                     },
                 )
@@ -315,7 +321,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
                     analysis=analysis,
                     session_title=session_title,
                     enrichment_func=enrichment_func,
-                    persona_name=persona_name,
+                    _persona_name=persona_name,
                     session_host=session_host,
                     initial_keywords=raw.metadata.get("keywords", []),
                     config=config,
@@ -378,11 +384,11 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
 
     def _create_shadow_record(
         self,
-        chunk: dict[str, Any],
+        chunk: JsonDict,
         analysis: dict[str, str],
         session_title: str,
-        enrichment_func: Any,
-        persona_name: str,
+        enrichment_func: Callable[[str], GraphEnrichmentResult],
+        _persona_name: str,
         *,
         session_host: str = "",
         initial_keywords: list[str] | object | None = None,
@@ -391,22 +397,19 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Create a ShadowRecord from a chunk with analysis.
 
         Args:
-            chunk (dict[str, Any]): The chunk parameter.
+            chunk (JsonDict): The chunk parameter.
             analysis (dict[str, str]): The analysis parameter.
             session_title (str): The session title parameter.
             enrichment_func (Any): The enrichment func parameter.
-            persona_name (str): The persona name parameter.
+            _persona_name (str): The persona name parameter.
 
         Returns:
             ShadowRecord | None: An instance of ShadowRecord | None.
         """
-        combined_text = chunk["combined_text"]
-        topic = analysis.get("topic", "Discussion")
+        combined_text = as_str(chunk.get("combined_text"))
+        topic = as_str(analysis.get("topic"), default="Discussion")
 
-        interactions_raw = chunk.get("interactions")
-        interactions: list[dict[str, Any]] = (
-            interactions_raw if isinstance(interactions_raw, list) else []
-        )
+        interactions = as_json_dict_list(chunk.get("interactions"))
 
         # Load speaker corrections (from video.corrections or qa.corrections)
         # These handle transcription errors like "John Doe" → "Speaker Name"
@@ -438,16 +441,14 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         norm_to_original: dict[str, str] = {}
 
         for it in interactions:
-            if not isinstance(it, dict):
-                continue
-            if not (sp := it.get("speaker")) or not isinstance(sp, str):
-                continue
-            if not (tx := it.get("text")) or not isinstance(tx, str):
+            sp = as_str(it.get("speaker"))
+            tx = as_str(it.get("text"))
+            if not sp or not tx:
                 continue
             # Apply corrections to speaker name before normalizing
             corrected_sp = apply_corrections(sp.strip()) or "Unknown"
             norm = corrected_sp.casefold()
-            norm_to_original.setdefault(norm, corrected_sp)
+            _ = norm_to_original.setdefault(norm, corrected_sp)
             speaker_word_counts[norm] += len(tx.split())
 
         # Infer answer speaker: dominant speaker in THIS chunk by word count
@@ -468,17 +469,12 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         )
 
         # Build answer text from answer speaker only
-        answer_parts = [
-            tx.strip()
-            for it in interactions
-            if isinstance(it, dict)
-            and (sp := it.get("speaker"))
-            and isinstance(sp, str)
-            and (tx := it.get("text"))
-            and isinstance(tx, str)
-            and tx.strip()
-            and sp.strip().casefold() == ans_norm
-        ]
+        answer_parts: list[str] = []
+        for it in interactions:
+            sp = as_str(it.get("speaker"))
+            tx = as_str(it.get("text"))
+            if tx.strip() and sp.strip().casefold() == ans_norm:
+                answer_parts.append(tx.strip())
 
         answer_text = " ".join(answer_parts).strip()
         if not answer_text:
@@ -512,18 +508,13 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         # Build question text from question speaker's interactions
         # Extract question text from question speaker's turns
         q_norm = question_speaker.casefold()
-        question_parts = [
-            tx.strip()
-            for it in interactions
-            if isinstance(it, dict)
-            and question_speaker != "Unknown"
-            and (sp := it.get("speaker"))
-            and isinstance(sp, str)
-            and (tx := it.get("text"))
-            and isinstance(tx, str)
-            and tx.strip()
-            and sp.strip().casefold() == q_norm
-        ]
+        question_parts: list[str] = []
+        if question_speaker != "Unknown":
+            for it in interactions:
+                sp = as_str(it.get("speaker"))
+                tx = as_str(it.get("text"))
+                if tx.strip() and sp.strip().casefold() == q_norm:
+                    question_parts.append(tx.strip())
         raw_question_text = " ".join(question_parts).strip()
 
         # Validate question using LLM - filters out:
@@ -597,8 +588,8 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         keywords, _, parent_categories = get_graph_enrichment(
             text=enrichment_text, enrichment_func=enrichment_func
         )
-        base = initial_keywords if isinstance(initial_keywords, list) else []
-        keywords = [str(k) for k in dict.fromkeys([*base, *keywords])][:10]
+        base = as_str_list(initial_keywords)
+        keywords = list(dict.fromkeys([*base, *keywords]))[:10]
 
         # Build shadow context (input_text)
         input_text = self._build_input_text(
@@ -724,7 +715,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
 
             # For very long transcripts, process in chunks with overlap
             logger.info("Processing long transcript in chunks (%d chars)", len(content))
-            all_interactions = []
+            all_interactions: list[dict[str, str]] = []
             overlap_size = 500  # Overlap to avoid breaking mid-conversation
 
             for i in range(0, len(content), max_chunk_size):
@@ -769,7 +760,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
             retries=3,
         )
 
-        interactions = []
+        interactions: list[dict[str, str]] = []
         for ln in text.splitlines():
             ln = ln.strip()
             if not ln:
@@ -798,7 +789,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         interactions: list[dict[str, str]],
         min_chars: int = 400,
         max_chars: int = 1500,
-    ) -> list[dict[str, Any]]:
+    ) -> list[JsonDict]:
         """Group consecutive speaker interactions into logical chunks.
 
         Args:
@@ -807,15 +798,15 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
             max_chars (int): The max chars parameter.
 
         Returns:
-            list[dict[str, Any]]: A list of list[dict[str, Any]].
+            list[JsonDict]: A list of list[JsonDict].
         """
         if not interactions:
             return []
 
-        groups = []
-        current_group: list[dict[str, str]] = []
+        groups: list[JsonDict] = []
+        current_group: list[JsonDict] = []
         current_len = 0
-        current_speaker = None
+        current_speaker: str | None = None
 
         for inter in interactions:
             speaker = inter["speaker"]
@@ -825,24 +816,29 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
             # Check if adding this interaction would exceed max_chars
             if current_len + text_len > max_chars and current_len >= min_chars:
                 # Finalize current group
-                combined_text = self._combine_interactions(current_group)
+                combined_text = self._combine_interactions(
+                    [
+                        {"speaker": as_str(row.get("speaker")), "text": as_str(row.get("text"))}
+                        for row in current_group
+                    ]
+                )
                 groups.append(
                     {
                         "combined_text": combined_text,
                         "primary_speaker": (
-                            current_speaker or current_group[0]["speaker"]
+                            current_speaker or as_str(current_group[0].get("speaker"))
                             if current_group
                             else "Unknown"
                         ),
-                        "interactions": current_group.copy(),
+                        "interactions": json_dict_list_as_json(current_group),
                     }
                 )
-                current_group = [inter]
+                current_group = [{"speaker": speaker, "text": text}]
                 current_len = text_len
                 current_speaker = speaker
             else:
                 # Add to current group
-                current_group.append(inter)
+                current_group.append({"speaker": speaker, "text": text})
                 current_len += text_len
                 # Track the first speaker in the group as primary
                 if current_speaker is None:
@@ -850,33 +846,45 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
 
         # Add final group if it meets minimum size
         if current_group and current_len >= min_chars:
-            combined_text = self._combine_interactions(current_group)
+            combined_text = self._combine_interactions(
+                [
+                    {"speaker": as_str(row.get("speaker")), "text": as_str(row.get("text"))}
+                    for row in current_group
+                ]
+            )
             groups.append(
                 {
                     "combined_text": combined_text,
-                    "primary_speaker": current_speaker or current_group[0]["speaker"],
-                    "interactions": current_group.copy(),
+                    "primary_speaker": current_speaker or as_str(current_group[0].get("speaker")),
+                    "interactions": json_dict_list_as_json(current_group),
                 }
             )
         elif current_group and current_len < min_chars and groups:
             # Merge small final group with last group if possible
-            last_group = groups[-1]
-            last_combined = last_group["combined_text"]
-            final_combined = self._combine_interactions(current_group)
+            last_group: JsonDict = groups[-1]
+            last_combined = as_str(last_group.get("combined_text"))
+            final_combined = self._combine_interactions(
+                [
+                    {"speaker": as_str(row.get("speaker")), "text": as_str(row.get("text"))}
+                    for row in current_group
+                ]
+            )
             merged = f"{last_combined}\n\n{final_combined}"
             if len(merged) <= max_chars:
+                prior = as_json_dict_list(last_group.get("interactions"))
                 groups[-1] = {
                     "combined_text": merged,
-                    "primary_speaker": last_group["primary_speaker"],
-                    "interactions": (last_group.get("interactions") or []) + current_group,
+                    "primary_speaker": as_str(last_group.get("primary_speaker")),
+                    "interactions": json_dict_list_as_json(prior + current_group),
                 }
             else:
                 # Can't merge, create separate small chunk
                 groups.append(
                     {
                         "combined_text": final_combined,
-                        "primary_speaker": current_speaker or current_group[0]["speaker"],
-                        "interactions": current_group.copy(),
+                        "primary_speaker": current_speaker
+                        or as_str(current_group[0].get("speaker")),
+                        "interactions": json_dict_list_as_json(current_group),
                     }
                 )
 
@@ -891,7 +899,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         Returns:
             str: The resulting string value.
         """
-        parts = []
+        parts: list[str] = []
         for inter in interactions:
             speaker = inter["speaker"]
             text = inter["text"].strip()
@@ -903,13 +911,13 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
 
     def _analyze_segments_batch(
         self,
-        chunks: list[dict[str, Any]],
+        chunks: list[JsonDict],
         taxonomy_categories: list[str] | None = None,
     ) -> dict[int, dict[str, str]]:
         """Batch LLM processing to identify topic, primary speaker, and category for each chunk.
 
         Args:
-            chunks (list[dict[str, Any]]): The chunks parameter.
+            chunks (list[JsonDict]): The chunks parameter.
             taxonomy_categories (list[str] | None): The taxonomy categories parameter.
 
         Returns:
@@ -922,9 +930,9 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         logger.info("    Analyzing %d chunks with LLM...", total_chunks)
 
         # Prepare batch prompt
-        batch_items = []
+        batch_items: list[JsonDict] = []
         for i, chunk in enumerate(chunks):
-            combined_text = chunk["combined_text"]
+            combined_text = as_str(chunk.get("combined_text"))
             # Truncate to avoid token limits (keep first 2000 chars)
             truncated = combined_text[:2000] + ("..." if len(combined_text) > 2000 else "")
             batch_items.append(
@@ -972,7 +980,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
                     analyses[idx] = {
                         "topic": parts[1].strip() or "Discussion",
                         "primary_speaker": parts[2].strip()
-                        or chunks[idx].get("primary_speaker", "Unknown"),
+                        or as_str(chunks[idx].get("primary_speaker"), default="Unknown"),
                         "category": parts[3].strip() if len(parts) > 3 else "",
                     }
 
@@ -981,7 +989,9 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
                 if i not in analyses:
                     analyses[i] = {
                         "topic": "Discussion",
-                        "primary_speaker": chunks[i].get("primary_speaker", "Unknown"),
+                        "primary_speaker": as_str(
+                            chunks[i].get("primary_speaker"), default="Unknown"
+                        ),
                         "category": "",
                     }
 
@@ -991,19 +1001,19 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
             logger.warning("LLM batch analysis failed: %s, using fallback", e)
             return self._fallback_analysis(chunks)
 
-    def _fallback_analysis(self, chunks: list[dict[str, Any]]) -> dict[int, dict[str, str]]:
+    def _fallback_analysis(self, chunks: list[JsonDict]) -> dict[int, dict[str, str]]:
         """Fallback analysis when LLM fails - extract topic from first sentence.
 
         Args:
-            chunks (list[dict[str, Any]]): The chunks parameter.
+            chunks (list[JsonDict]): The chunks parameter.
 
         Returns:
             dict[int, dict[str, str]]: A dictionary containing the results.
         """
-        analyses = {}
+        analyses: dict[int, dict[str, str]] = {}
         for i, chunk in enumerate(chunks):
-            combined_text = chunk["combined_text"]
-            primary_speaker = chunk.get("primary_speaker", "Unknown")
+            combined_text = as_str(chunk.get("combined_text"))
+            primary_speaker = as_str(chunk.get("primary_speaker"), default="Unknown")
 
             # Extract first sentence as topic (truncate to ~50 chars)
             first_sentence = combined_text.split(".")[0].strip()

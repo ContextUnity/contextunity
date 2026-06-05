@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Type, TypeVar
+from typing import TypeVar
 
 from contextunity.brain.core.exceptions import BrainRegistryError
 
@@ -10,7 +10,7 @@ from .plugins import IngestionPlugin
 
 _T = TypeVar("_T", bound=IngestionPlugin)
 
-_PLUGINS: dict[str, Type[IngestionPlugin]] = {}
+_PLUGINS: dict[str, type[IngestionPlugin]] = {}
 
 
 def register_plugin(source_type: str):
@@ -25,7 +25,7 @@ def register_plugin(source_type: str):
             ...
     """
 
-    def decorator(cls: Type[_T]) -> Type[_T]:
+    def decorator(cls: type[_T]) -> type[_T]:
         """Decorator.
 
         Returns:
@@ -37,7 +37,7 @@ def register_plugin(source_type: str):
     return decorator
 
 
-def get_plugin_class(source_type: str) -> Type[IngestionPlugin]:
+def get_plugin_class(source_type: str) -> type[IngestionPlugin]:
     """Retrieve a plugin class by source type.
 
     Args:
@@ -54,7 +54,7 @@ def get_plugin_class(source_type: str) -> Type[IngestionPlugin]:
     return _PLUGINS[source_type]
 
 
-def get_all_plugins() -> list[Type[IngestionPlugin]]:
+def get_all_plugins() -> list[type[IngestionPlugin]]:
     """Get all registered plugins.
 
     Returns:

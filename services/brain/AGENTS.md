@@ -2,11 +2,43 @@
 
 Knowledge layer: vector storage, knowledge graphs, taxonomy hierarchies, and episodic agent memory.
 
+**Types & payloads:** [docs/architecture/type-boundaries.md](../../docs/architecture/type-boundaries.md)
+**Code quality:** [docs/architecture/code-quality.md](../../docs/architecture/code-quality.md)
+
 ## Entry & Execution
-- **Workspace**: `services/brain/`
-- **Run**: `uv run python -m contextunity.brain`
-- **Tests**: `uv run --package contextunity-brain pytest`
-- **Lint**: `uv run ruff check .`
+
+Run from monorepo root (`contextunity/`) unless noted.
+
+| Task | Command |
+|------|---------|
+| Workspace | `services/brain/` |
+| Run | `uv run python -m contextunity.brain` |
+| Tests | `uv run --package contextunity-brain pytest services/brain/tests` |
+| Lint | `cd services/brain && uv run ruff check src tests` |
+| Types (brain scope) | `uv run basedpyright services/brain/src/contextunity/brain --warnings` |
+| Monorepo gate | `uv run basedpyright --project pyrightconfig.json --warnings` |
+| Core guards (shared types / interceptors) | [type-boundaries.md §8.1](../../docs/architecture/type-boundaries.md) |
+
+## Type hardening & skills
+
+Import types from `contextunity.core.types` / `contextunity.core.sdk.types` — never fork `JsonValue` or `ContextUnitPayload` locally.
+
+**Narrowing:** graph state, storage rows, ingestion — `from contextunity.core.narrowing import as_*`; gRPC/SDK payload fields — `sdk.payload.get_*`. See [type-boundaries.md §4.5](../../docs/architecture/type-boundaries.md). No service-local `narrow.py` re-exports.
+
+| Trigger | Skill |
+|---------|-------|
+| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | **`contract-boundaries`** (primary) → **`type-validation`** |
+| Core types / parsing / SDK | **`core-contract-change`** + **`contract-boundaries`** |
+| Bug / regression | `diagnose` |
+| Implementation loop | `tdd` |
+
+Workflow: [/contract-boundaries](../../.agents/workflows/contract-boundaries.md). Monorepo: [AGENTS.md](../../AGENTS.md).
+
+## Platform Invariants
+Follow `packages/core/AGENTS.md` for proto, config, exception, and token rules. In this service:
+- **Config**: use `SharedConfig` / Brain config models — no bare `os.getenv()` or `os.environ`.
+- **Exceptions**: inherit `contextunity.core.exceptions.ContextUnityError`.
+- **Crypto/tokens**: use `contextunity.core.token_utils` — no inline HMAC or encryption.
 
 ## Strict Boundaries & Tenancy
 1. **ContextUnit Only**: All gRPC requests and responses MUST use the `ContextUnit` envelope from `contextunity.core`. No custom payload schemas.
@@ -27,4 +59,4 @@ Knowledge layer: vector storage, knowledge graphs, taxonomy hierarchies, and epi
 
 ## Workflow Routing Table (Slash Commands)
 
-- **gRPC Brain Client SDK** → [/brain-sdk](file:///.agents/workflows/brain-sdk.md)
+- **gRPC Brain Client SDK** → [/brain-sdk](../../.agents/workflows/brain-sdk.md)

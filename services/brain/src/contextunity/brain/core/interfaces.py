@@ -6,15 +6,11 @@ Business logic lives in modules; orchestration lives in brain.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    Protocol,
-    runtime_checkable,
-)
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.sdk.interfaces import BaseConnector, BaseTransformer
+from contextunity.core.types import JsonDict
 
 if TYPE_CHECKING:
     from contextunity.core import ContextUnit
@@ -39,10 +35,10 @@ class BaseAgent(ABC):
                 transformers, providers, and models at runtime.
         """
         # Registry access (agents can discover connectors/transformers/providers/models).
-        self.registry = registry
+        self.registry: object | None = registry
 
     @abstractmethod
-    async def process(self, state: GraphState) -> dict[str, Any]:
+    async def process(self, state: GraphState) -> dict[str, object]:
         """Execute agent logic on the current graph state.
 
         Args:
@@ -53,7 +49,7 @@ class BaseAgent(ABC):
         """
         raise NotImplementedError
 
-    async def __call__(self, state: GraphState) -> dict[str, Any]:
+    async def __call__(self, state: GraphState) -> dict[str, object]:
         """Callable shorthand — delegates to ``process``.
 
         Args:
@@ -74,7 +70,7 @@ class IRead(Protocol):
         query: str,
         *,
         limit: int = 5,
-        filters: dict[str, Any] | None = None,
+        filters: JsonDict | None = None,
         token: ContextToken,
     ) -> list[ContextUnit]:
         """Retrieve ContextUnits matching a query.
@@ -108,7 +104,7 @@ class BaseProvider(ABC):
     """Sinks: accept ContextUnit envelope and persist/return it somewhere."""
 
     @abstractmethod
-    async def sink(self, envelope: ContextUnit, *, token: ContextToken) -> Any:
+    async def sink(self, envelope: ContextUnit, *, token: ContextToken) -> object:
         """Persist a ContextUnit to the target storage.
 
         Args:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC
-from typing import List
+from typing import override
 
 from contextunity.brain.core.exceptions import BrainValidationError
 
@@ -15,10 +15,11 @@ from .helpers import Json, execute, vec
 class GraphMixin(PostgresStoreBase, ABC):
     """Mixin for knowledge graph operations."""
 
+    @override
     async def upsert_graph(
         self,
-        nodes: List[GraphNode],
-        edges: List[GraphEdge],
+        nodes: list[GraphNode],
+        edges: list[GraphEdge],
         *,
         tenant_id: str,
         user_id: str | None = None,
@@ -30,7 +31,7 @@ class GraphMixin(PostgresStoreBase, ABC):
         async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
             async with conn.transaction():
                 for node in nodes:
-                    await execute(
+                    _ = await execute(
                         conn,
                         """
                         INSERT INTO knowledge_nodes (
@@ -63,7 +64,7 @@ class GraphMixin(PostgresStoreBase, ABC):
                     )
 
                 for edge in edges:
-                    await execute(
+                    _ = await execute(
                         conn,
                         """
                         INSERT INTO knowledge_edges (tenant_id, source_id, target_id, relation, weight, metadata)

@@ -15,13 +15,13 @@ class ContentNormalizer:
     def __init__(self) -> None:
         """Initialize a new instance of ContentNormalizer."""
         # Common patterns to clean
-        self._header_patterns = [
+        self._header_patterns: list[str] = [
             r"^Chapter\s+\d+.*$",  # Chapter headers
             r"^Page\s+\d+.*$",  # Page numbers
             r"^\d+\s*$",  # Standalone numbers
         ]
 
-        self._footer_patterns = [
+        self._footer_patterns: list[str] = [
             r".*Page\s+\d+$",  # Page footers
             r".*\d{4}.*",  # Copyright years at end
         ]
@@ -40,7 +40,7 @@ class ContentNormalizer:
 
         # Split into lines for processing
         lines = text.split("\n")
-        cleaned_lines = []
+        cleaned_lines: list[str] = []
 
         for line in lines:
             line = line.strip()
@@ -147,7 +147,7 @@ class ContentNormalizer:
         if len(text) <= max_chunk_size:
             return [text]
 
-        chunks = []
+        chunks: list[str] = []
         current_chunk = ""
 
         # Split by paragraphs first

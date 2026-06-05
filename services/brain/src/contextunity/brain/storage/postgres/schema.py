@@ -8,12 +8,12 @@ Modules:
 
 from __future__ import annotations
 
-from typing import List, Sequence
+from collections.abc import Sequence
 
 from contextunity.brain.core.exceptions import BrainValidationError
 
 
-def _extension_statements() -> List[str]:
+def _extension_statements() -> list[str]:
     """Extensions required by Brain — need superuser privileges.
 
     These are separated from table DDL because they may require
@@ -26,7 +26,7 @@ def _extension_statements() -> List[str]:
     ]
 
 
-def _core_schema(vector_dim: int) -> List[str]:
+def _core_schema(vector_dim: int) -> list[str]:
     """Core Brain tables - always required."""
     return [
         # Nodes table
@@ -176,7 +176,7 @@ def _core_schema(vector_dim: int) -> List[str]:
     ]
 
 
-def _commerce_schema(vector_dim: int) -> List[str]:
+def _commerce_schema(vector_dim: int) -> list[str]:
     """Commerce/Taxonomy tables - for e-commerce integrations."""
     return [
         # Catalog Taxonomy (The Gold Standard)
@@ -209,7 +209,7 @@ def _commerce_schema(vector_dim: int) -> List[str]:
     ]
 
 
-def _column_backfill() -> List[str]:
+def _column_backfill() -> list[str]:
     """Idempotent column additions for tables that already exist.
 
     Problem: ``CREATE TABLE IF NOT EXISTS`` skips the entire statement when
@@ -231,7 +231,7 @@ def _column_backfill() -> List[str]:
     ]
 
 
-def _constraint_upgrades() -> List[str]:
+def _constraint_upgrades() -> list[str]:
     """Idempotent constraint updates for evolved schemas.
 
     CHECK constraints and other DDL that may need updating on existing tables.
@@ -246,7 +246,7 @@ def _constraint_upgrades() -> List[str]:
     ]
 
 
-def _blackboard_schema(vector_dim: int) -> List[str]:
+def _blackboard_schema(vector_dim: int) -> list[str]:
     """Blackboard scratch data table — Flat Memory Phase A.
 
     UNLOGGED table: no WAL overhead (2-3x faster writes). Acceptable because
@@ -280,7 +280,7 @@ def _blackboard_schema(vector_dim: int) -> List[str]:
     ]
 
 
-def _experiences_schema(vector_dim: int) -> List[str]:
+def _experiences_schema(vector_dim: int) -> list[str]:
     """Agent experiences table — Flat Memory Phase B.
 
     Stores agent action outcomes with Q-values for experience-driven
@@ -353,7 +353,7 @@ def _experiences_schema(vector_dim: int) -> List[str]:
     ]
 
 
-def _rls_policies() -> List[str]:
+def _rls_policies() -> list[str]:
     """Row-Level Security policies for tenant isolation.
 
     Defence-in-depth (Layer 2): even if application-level tenant checks

@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from contextunity.brain.payloads import (
     GraphSearchPayload,
+    MatchDuckDBPayload,
     SearchPayload,
     UpsertFactPayload,
 )
@@ -71,3 +72,34 @@ class TestDefaults:
         assert p.key == "name"
         assert p.value == "Alice"
         assert p.confidence == 1.0
+
+
+class TestMatchDuckDBPayload:
+    """Contract between Commerce matcher client and Brain MatchDuckDB RPC."""
+
+    def test_accepts_current_commerce_payload(self):
+        payload = MatchDuckDBPayload.model_validate(
+            {
+                "tenant_id": "tenant-a",
+                "unmatched_url": "https://example.test/unmatched.parquet",
+                "canonical_url": "https://example.test/canonical.parquet",
+                "leftovers_put_url": "https://example.test/leftovers.json",
+            }
+        )
+
+        assert payload.tenant_id == "tenant-a"
+        assert payload.unmatched_url.endswith("unmatched.parquet")
+
+    def test_accepts_legacy_url_aliases_without_extra_fields(self):
+        payload = MatchDuckDBPayload.model_validate(
+            {
+                "tenant_id": "tenant-a",
+                "url_unmatched": "https://example.test/unmatched.parquet",
+                "url_canonical": "https://example.test/canonical.parquet",
+                "url_leftovers_put": "https://example.test/leftovers.json",
+            }
+        )
+
+        assert payload.unmatched_url.endswith("unmatched.parquet")
+        assert payload.canonical_url.endswith("canonical.parquet")
+        assert payload.leftovers_put_url.endswith("leftovers.json")

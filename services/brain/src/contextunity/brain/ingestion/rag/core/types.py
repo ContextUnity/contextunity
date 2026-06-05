@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal, NotRequired, TypedDict
 
+from contextunity.core.types import JsonDict
+
 # ---- Ingestion Struct Data (snake_case) -------------------------------------
 # These are the "struct_data" payloads stored in ShadowRecord and exported.
 
@@ -132,7 +134,7 @@ class RawData:
 
     content: str
     source_type: str  # "video", "book", "qa", "web", "knowledge"
-    metadata: dict[str, object] = field(default_factory=dict)
+    metadata: JsonDict = field(default_factory=dict)
 
 
 @dataclass

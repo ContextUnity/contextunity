@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_str_list
+from contextunity.core.types import is_object_list
 
 from contextunity.brain.core.types import StructData
 
@@ -18,7 +20,7 @@ class TaxonomyMapper:
         Args:
             taxonomy (StructData | None): The taxonomy parameter.
         """
-        self.taxonomy = taxonomy or {}
+        self.taxonomy: StructData = taxonomy or {}
 
     def _get_taxonomy_categories(self, taxonomy: StructData) -> list[str]:
         """Extract category names from taxonomy.
@@ -31,13 +33,10 @@ class TaxonomyMapper:
         """
         categories: list[str] = []
 
-        # Extract from different possible taxonomy formats
-        if isinstance(taxonomy, dict):
-            # Look for categories in various places
-            for key in ["categories", "topics", "subjects"]:
-                val = taxonomy.get(key)
-                if isinstance(val, list):
-                    categories.extend(str(cat) for cat in val if cat)
+        for key in ("categories", "topics", "subjects"):
+            val = taxonomy.get(key)
+            if is_object_list(val):
+                categories.extend(as_str_list(val))
 
         return categories
 
@@ -62,7 +61,7 @@ class TaxonomyMapper:
 
         # Simple keyword matching - can be enhanced with ML
         content_lower = content.lower()
-        matched_categories = []
+        matched_categories: list[str] = []
 
         for category in categories:
             category_lower = category.lower()

@@ -1,14 +1,15 @@
 """Typed ingestion configuration (Pydantic).
 This module defines the single source of truth for the RAG ingestion pipeline config.
-All ingestion code should accept `RagIngestionConfig` instead of `dict[str, Any]`.
+All ingestion code should accept `RagIngestionConfig` instead of `JsonDict`.
 """
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Literal
+from typing import ClassVar, Literal
 
+from contextunity.core.types import is_json_dict
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -26,14 +27,14 @@ def _default_assets_folder() -> Path:
 class IngestionSection(BaseModel):
     """Represent and manage Ingestion Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     workers: int = Field(default_factory=lambda: max(1, int(((os.cpu_count()) or 2) // 2)))
 
 
 class TaxonomySection(BaseModel):
     """Represent and manage Taxonomy Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     philosophy_focus: str = (
         "Extract core concepts, terminology, and relationships from the material."
     )
@@ -67,7 +68,7 @@ class TaxonomySection(BaseModel):
 class GraphSection(BaseModel):
     """Represent and manage Graph Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     include_types: list[str] = Field(default_factory=lambda: ["video", "book", "qa", "knowledge"])
     incremental: bool = False
     # If empty, use core config: `core_cfg.models.ingestion.graph.model`
@@ -98,14 +99,14 @@ class GraphSection(BaseModel):
 class BookSection(BaseModel):
     """Represent and manage Book Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     llm_topic_extraction_enabled: bool = True
 
 
 class QASection(BaseModel):
     """Represent and manage Q A Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     llm_speaker_detect_enabled: bool = False
     llm_question_filter_enabled: bool = True
     # Use an LLM to detect the session host when multiple speakers exist.
@@ -131,7 +132,7 @@ class QASection(BaseModel):
         """
         if v is None:
             raise ValueError("qa.corrections must be a table/dict, not null")
-        if isinstance(v, dict):
+        if is_json_dict(v):
             return {str(k): str(val) for k, val in v.items()}
         raise ValueError("qa.corrections must be a table/dict")
 
@@ -139,7 +140,7 @@ class QASection(BaseModel):
 class VideoSection(BaseModel):
     """Represent and manage Video Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     llm_clean_enabled: bool = False
     llm_clean_batch_size: int = Field(default=40, ge=1)
     corrections: dict[str, str] = Field(default_factory=dict)
@@ -165,7 +166,7 @@ class VideoSection(BaseModel):
         """
         if v is None:
             raise ValueError("video.corrections must be a table/dict, not null")
-        if isinstance(v, dict):
+        if is_json_dict(v):
             return {str(k): str(val) for k, val in v.items()}
         raise ValueError("video.corrections must be a table/dict")
 
@@ -173,7 +174,7 @@ class VideoSection(BaseModel):
 class WebSection(BaseModel):
     """Represent and manage Web Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     url_file: str = "url.toml"
     force_reindex: bool = False
     user_agent: str = "ContextbrainIngestionBot/1.0 (+https://example.com/bot)"
@@ -194,7 +195,7 @@ class WebSection(BaseModel):
 class PersonaSection(BaseModel):
     """Represent and manage Persona Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     enabled: bool = False
     output_path: str = "persona.txt"
     persona_name: str = "Speaker Name"
@@ -211,7 +212,7 @@ class PersonaSection(BaseModel):
 class NerSection(BaseModel):
     """Represent and manage Ner Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     mode: Literal["llm", "spacy", "transformers"] = "llm"
     model: str = ""
     entity_types: list[str] = Field(default_factory=list)
@@ -221,7 +222,7 @@ class NerSection(BaseModel):
 class KeyphrasesSection(BaseModel):
     """Represent and manage Keyphrases Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     mode: Literal["llm"] = "llm"
     max_phrases: int = Field(default=15, ge=1, le=50)
     min_score: float = Field(default=0.0, ge=0.0, le=1.0)
@@ -231,7 +232,7 @@ class KeyphrasesSection(BaseModel):
 class EnrichmentSection(BaseModel):
     """Represent and manage Enrichment Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     ner_enabled: bool = False
     keyphrases_enabled: bool = False
     ner: NerSection = Field(default_factory=NerSection)
@@ -241,7 +242,7 @@ class EnrichmentSection(BaseModel):
 class ModelsSection(BaseModel):
     """Represent and manage Models Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     ingestion_taxonomy_model: str = ""
     ingestion_preprocess_model: str = ""
     ingestion_graph_model: str = ""
@@ -286,7 +287,7 @@ class ModelsSection(BaseModel):
 class LocalSection(BaseModel):
     """Represent and manage Local Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     vllm_base_url: str = ""
     ollama_base_url: str = ""
 
@@ -294,7 +295,7 @@ class LocalSection(BaseModel):
 class UploadGCloudSection(BaseModel):
     """Represent and manage Upload G Cloud Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     project_id: str | None = None
     location: str | None = None
     gcs_bucket: str | None = None
@@ -304,7 +305,7 @@ class UploadGCloudSection(BaseModel):
 class UploadPostgresSection(BaseModel):
     """Represent and manage Upload Postgres Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     dsn: str | None = None
     pool_min_size: int = 2
     pool_max_size: int = 10
@@ -316,7 +317,7 @@ class UploadPostgresSection(BaseModel):
 class UploadSection(BaseModel):
     """Represent and manage Upload Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     provider: Literal["gcloud", "postgres"] = "gcloud"
     db_name: str = "green"
     include_date: bool = True
@@ -327,7 +328,7 @@ class UploadSection(BaseModel):
 class ValidationSection(BaseModel):
     """Represent and manage Validation Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     min_chunk_length: int = Field(default=50, ge=1)
     require_uppercase_start: bool = True
 
@@ -335,14 +336,14 @@ class ValidationSection(BaseModel):
 class PluginDir(BaseModel):
     """Represent and manage Plugin Dir logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     dir: str
 
 
 class PluginsSection(BaseModel):
     """Represent and manage Plugins Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     video: PluginDir = Field(default_factory=lambda: PluginDir(dir="video"))
     book: PluginDir = Field(default_factory=lambda: PluginDir(dir="book"))
     qa: PluginDir = Field(default_factory=lambda: PluginDir(dir="qa"))
@@ -353,7 +354,7 @@ class PluginsSection(BaseModel):
 class PathsSection(BaseModel):
     """Represent and manage Paths Section logic within the system."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     assets_folder: Path = Field(default_factory=_default_assets_folder)
     source_dir: str = "source"
     clean_text_dir: str = "clean_text"
@@ -383,7 +384,7 @@ class PathsSection(BaseModel):
 class RagIngestionConfig(BaseModel):
     """Configuration settings for RagIngestionConfig."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     ingestion: IngestionSection = Field(default_factory=IngestionSection)
     taxonomy: TaxonomySection = Field(default_factory=TaxonomySection)

@@ -1,13 +1,23 @@
 """Module providing Module docstring is missing capabilities."""
 
-from typing import Any, Dict
+from __future__ import annotations
+
+from typing import Protocol
 
 from contextunity.core import ContextUnit, get_contextunit_logger
+from contextunity.core.narrowing import as_json_dict_list, as_str
 from contextunity.core.sdk.models import UnitMetrics
+from contextunity.core.types import JsonDict
 
-from .storage.contracts import KnowledgeStoreProtocol
+from contextunity.brain.modules.intelligence.hub import IntelligenceHub
+from contextunity.brain.storage.contracts import KnowledgeStoreProtocol
+from contextunity.brain.storage.graph.cognee import KnowledgeGraphOrchestrator
 
 logger = get_contextunit_logger(__name__)
+
+
+class TextEmbedder(Protocol):
+    async def embed_async(self, text: str) -> list[float]: ...
 
 
 class IngestionService:
@@ -21,6 +31,10 @@ class IngestionService:
     4. Store in PostgresKnowledgeStore (pgvector).
     """
 
+    storage: KnowledgeStoreProtocol
+    intel: IntelligenceHub
+    graph: KnowledgeGraphOrchestrator
+
     def __init__(self, storage: KnowledgeStoreProtocol, project_path: str | None = None):
         """Initialize the modular ingestion pipeline.
 
@@ -29,18 +43,15 @@ class IngestionService:
             project_path (str | None): The project path parameter.
         """
         self.storage = storage
-        from .modules.intelligence.hub import IntelligenceHub
-        from .storage.graph.cognee import KnowledgeGraphOrchestrator
-
         self.intel = IntelligenceHub(project_path)
         self.graph = KnowledgeGraphOrchestrator()
 
     async def ingest_document(
         self,
-        content: Any,
-        metadata: Dict[str, Any],
+        content: str | bytes,
+        metadata: JsonDict,
         modality: str = "text",
-        embedder: Any = None,
+        embedder: TextEmbedder | None = None,
         tenant_id: str = "default",
         user_id: str | None = None,
         source_type: str = "document",
@@ -48,10 +59,10 @@ class IngestionService:
         """Process and store content based on its modality.
 
         Args:
-            content (Any): The content parameter.
-            metadata (Dict[str, Any]): The metadata parameter.
+            content (str | bytes): Raw document payload.
+            metadata (JsonDict): Document metadata.
             modality (str): The modality parameter.
-            embedder (Any): The embedder parameter.
+            embedder (TextEmbedder | None): Optional embedding provider.
             tenant_id (str): The tenant id parameter.
             user_id (str | None): The user id parameter.
             source_type (str): The source type parameter.
@@ -60,6 +71,9 @@ class IngestionService:
             str: The resulting string value.
         """
         if modality == "text":
+            if not isinstance(content, str):
+                logger.error("Text modality requires str content")
+                return "error"
             return await self._ingest_text(
                 content,
                 metadata,
@@ -68,19 +82,24 @@ class IngestionService:
                 user_id=user_id,
                 source_type=source_type,
             )
-        elif modality == "image":
+        if modality == "image":
+            if not isinstance(content, bytes):
+                logger.error("Image modality requires bytes content")
+                return "error"
             return await self._ingest_binary(content, metadata, "image")
-        elif modality == "audio":
+        if modality == "audio":
+            if not isinstance(content, bytes):
+                logger.error("Audio modality requires bytes content")
+                return "error"
             return await self._ingest_binary(content, metadata, "audio")
-        else:
-            logger.error(f"Unsupported modality: {modality}")
-            return "error"
+        logger.error(f"Unsupported modality: {modality}")
+        return "error"
 
     async def _ingest_text(
         self,
         content: str,
-        metadata: Dict[str, Any],
-        embedder: Any = None,
+        metadata: JsonDict,
+        embedder: TextEmbedder | None = None,
         tenant_id: str = "default",
         user_id: str | None = None,
         source_type: str = "document",
@@ -90,8 +109,8 @@ class IngestionService:
 
         Args:
             content (str): The content parameter.
-            metadata (Dict[str, Any]): The metadata parameter.
-            embedder (Any): The embedder parameter.
+            metadata (JsonDict): The metadata parameter.
+            embedder (TextEmbedder | None): Optional embedding provider.
             tenant_id (str): The tenant id parameter.
             user_id (str | None): The user id parameter.
             source_type (str): The source type parameter.
@@ -127,6 +146,8 @@ class IngestionService:
 
             # Use deterministic ID from metadata if provided (enables true upsert)
             doc_id = enriched_metadata.pop("_doc_id", None) or str(unit.unit_id)
+            if not isinstance(doc_id, str):
+                doc_id = str(doc_id)
 
             # Map ContextUnit to GraphNode for persistence
             node = GraphNode(
@@ -145,16 +166,17 @@ class IngestionService:
                 tenant_id=tenant_id,
                 user_id=user_id,
             )
-            await self.graph.add_data(unit, enriched_metadata.get("entities", []))
+            entities = as_json_dict_list(enriched_metadata.get("entities", []))
+            await self.graph.add_data(unit, entities)
 
         return doc_id or "error"
 
-    async def _ingest_binary(self, data: bytes, metadata: Dict[str, Any], modality: str) -> str:
+    async def _ingest_binary(self, _data: bytes, _metadata: JsonDict, modality: str) -> str:
         """Stub for binary data ingestion (GCS storage + metadata link).
 
         Args:
-            data (bytes): The raw data dictionary or object.
-            metadata (Dict[str, Any]): The metadata parameter.
+            _data (bytes): Raw binary payload (unused placeholder).
+            _metadata (JsonDict): Document metadata (unused placeholder).
             modality (str): The modality parameter.
 
         Returns:
@@ -166,17 +188,17 @@ class IngestionService:
         # 3. Store reference in Postgres
         return f"{modality}_id_placeholder"
 
-    async def _enrich_metadata(self, content: str, metadata: Dict[str, Any]) -> Dict[str, Any]:
+    async def _enrich_metadata(self, content: str, metadata: JsonDict) -> JsonDict:
         """Run modular intelligence hub to enrich unit metadata.
 
         Args:
             content (str): The content parameter.
-            metadata (Dict[str, Any]): The metadata parameter.
+            metadata (JsonDict): The metadata parameter.
 
         Returns:
-            Dict[str, Any]: A dictionary containing the results.
+            JsonDict: Enriched metadata.
         """
-        enriched = metadata.copy()
+        enriched: JsonDict = dict(metadata)
 
         # Run Hub: NER, Keywords, Keyphrases
         intel_data = await self.intel.enrich_content(content)
@@ -191,7 +213,8 @@ class IngestionService:
         # 1. Resolve Category (via Taxonomy Manager inside Intel)
         # Skip taxonomy matching for non-product content (docs, tool definitions, etc.)
         skip_types = {"procedural", "documentation"}
-        if not enriched.get("category") and enriched.get("source_type") not in skip_types:
+        source_type = as_str(enriched.get("source_type"))
+        if not enriched.get("category") and source_type not in skip_types:
             matched_cat = self.intel.taxonomy.match_category(content)
             if matched_cat:
                 enriched["category"] = matched_cat
@@ -199,24 +222,27 @@ class IngestionService:
                 await self._persist_pending("category", content, metadata)
 
         # 2. Resolve Size
-        if enriched.get("raw_size"):
+        raw_size = enriched.get("raw_size")
+        if raw_size is not None:
+            raw_size_text = as_str(raw_size)
+            category_context = as_str(enriched.get("category", ""))
             resolved_size = self.intel.taxonomy.resolve_size(
-                enriched["raw_size"], category_context=enriched.get("category", "")
+                raw_size_text, category_context=category_context
             )
             enriched["size"] = resolved_size["resolved"]
             enriched["size_standard"] = resolved_size["standard"]
             if resolved_size["standard"] == "unknown":
-                await self._persist_pending("size", enriched["raw_size"], enriched)
+                await self._persist_pending("size", raw_size_text, enriched)
 
         return enriched
 
-    async def _persist_pending(self, item_type: str, raw_value: str, context: Dict[str, Any]):
+    async def _persist_pending(self, item_type: str, raw_value: str, _context: JsonDict) -> None:
         """Save unrecognized item to database for Gardener UI.
 
         Args:
             item_type (str): The item type parameter.
             raw_value (str): The raw value parameter.
-            context (Dict): The request context payload.
+            _context (JsonDict): Request context payload (reserved for future DB insert).
         """
         # This part requires a DB connection.
         # For now, we logging. In a real system, we'd use self.vector_store.session or similar.

@@ -5,9 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_float
+from contextunity.core.types import JsonDict
 
 from contextunity.brain.storage.graph.cognee import KnowledgeGraphOrchestrator
 
@@ -45,7 +46,7 @@ def extract_cognee_kg(
         logger.warning("Cognee not available; KG extraction skipped")
         return {"nodes_path": str(nodes_path), "edges_path": str(edges_path)}
 
-    def _run_one(t: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    def _run_one(t: str) -> tuple[list[JsonDict], list[JsonDict]]:
         """run one.
 
         Args:
@@ -56,8 +57,8 @@ def extract_cognee_kg(
         """
         clean_path = paths["clean_text"] / f"{t}.jsonl"
         records = read_raw_data_jsonl(clean_path)
-        nodes: list[dict[str, Any]] = []
-        edges: list[dict[str, Any]] = []
+        nodes: list[JsonDict] = []
+        edges: list[JsonDict] = []
         for rec in records:
             import asyncio
 
@@ -89,7 +90,7 @@ def extract_cognee_kg(
                         "source_id": _stable_id("concept", src),
                         "target_id": _stable_id("concept", tgt),
                         "relation": relation,
-                        "weight": float(rel.get("weight") or 1.0),
+                        "weight": as_float(rel.get("weight"), default=1.0),
                         "metadata": {},
                     }
                 )
@@ -97,8 +98,8 @@ def extract_cognee_kg(
 
     w = resolve_workers(config=config, workers=workers)
     results = parallel_map(only_types, _run_one, workers=w, ordered=False, swallow_exceptions=False)
-    all_nodes: list[dict[str, Any]] = []
-    all_edges: list[dict[str, Any]] = []
+    all_nodes: list[JsonDict] = []
+    all_edges: list[JsonDict] = []
     for r in results:
         if not r:
             continue
@@ -112,7 +113,7 @@ def extract_cognee_kg(
     return {"nodes_path": str(nodes_path), "edges_path": str(edges_path)}
 
 
-def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
+def _write_jsonl(path: Path, rows: list[JsonDict]) -> None:
     """write jsonl.
 
     Args:
@@ -122,7 +123,7 @@ def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8") as f:
         for row in rows:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            _ = f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
 def _stable_id(prefix: str, value: str) -> str:

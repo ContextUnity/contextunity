@@ -7,8 +7,6 @@ that are caught by ``@grpc_error_handler`` which does the proper
 
 from __future__ import annotations
 
-from typing import Optional
-
 import grpc
 from contextunity.core import ContextToken, ContextUnit
 from contextunity.core.exceptions import ContextUnityError, SecurityError
@@ -16,14 +14,14 @@ from contextunity.core.sdk.service_helpers import make_response, parse_unit
 
 
 # Fetch from verified auth context instead of re-parsing metadata
-def extract_token_from_context(context=None) -> Optional[ContextToken]:
+def extract_token_from_context(_context: object | None = None) -> ContextToken | None:
     """Extract token from context.
 
     Args:
-        context (Any): The request context payload.
+        context (object | None): The request context payload.
 
     Returns:
-        Optional[ContextToken]: An instance of Optional[ContextToken].
+        ContextToken | None: Token from verified auth context, if any.
     """
     from contextunity.core.authz.context import get_auth_context
 
@@ -32,9 +30,9 @@ def extract_token_from_context(context=None) -> Optional[ContextToken]:
 
 
 def validate_token_for_read(
-    unit: ContextUnit,
-    token: Optional[ContextToken],
-    context: grpc.ServicerContext,
+    _unit: ContextUnit,
+    token: ContextToken | None,
+    _context: grpc.ServicerContext,
     *,
     required_permission: str | None = None,
 ) -> None:
@@ -51,7 +49,7 @@ def validate_token_for_read(
             Defaults to ``brain:read``.
 
     Raises:
-        ContextUnityError if token is invalid or missing required permissions
+        ContextUnityError: If token is invalid or missing required permissions.
     """
     from contextunity.core.authz import authorize, get_auth_context
 
@@ -77,9 +75,9 @@ def validate_token_for_read(
 
 
 def validate_token_for_write(
-    unit: ContextUnit,
-    token: Optional[ContextToken],
-    context: grpc.ServicerContext,
+    _unit: ContextUnit,
+    token: ContextToken | None,
+    _context: grpc.ServicerContext,
     *,
     required_permission: str | None = None,
 ) -> None:
@@ -96,7 +94,7 @@ def validate_token_for_write(
             Defaults to ``brain:write``.
 
     Raises:
-        ContextUnityError if token is invalid or missing required permissions
+        ContextUnityError: If token is invalid or missing required permissions.
     """
     from contextunity.core.authz import authorize, get_auth_context
 
@@ -122,9 +120,9 @@ def validate_token_for_write(
 
 
 def validate_tenant_access(
-    token: Optional[ContextToken],
+    token: ContextToken | None,
     tenant_id: str,
-    context: grpc.ServicerContext,
+    _context: grpc.ServicerContext,
 ) -> None:
     """Validate the token grants access to the specified tenant.
 
@@ -136,9 +134,8 @@ def validate_tenant_access(
         context: gRPC servicer context.
 
     Raises:
-        ContextUnityError with PERMISSION_DENIED if tenant access is denied
-        or if payload tenant_id contradicts the token (cross-tenant
-        escalation attempt).
+        ContextUnityError: If tenant access is denied or payload tenant_id
+            contradicts the token.
     """
 
     if token is None:
@@ -154,13 +151,13 @@ def validate_tenant_access(
 
 
 def resolve_tenant_id(
-    token: Optional[ContextToken],
+    token: ContextToken | None,
     payload_tenant_id: str | None = None,
 ) -> str:
     """Derive the canonical tenant_id for this RPC.
 
     Args:
-        token (Optional[ContextToken]): The security token for authentication.
+        token (ContextToken | None): The security token for authentication.
         payload_tenant_id (str | None): The payload tenant id parameter.
 
     Returns:
@@ -175,9 +172,9 @@ def resolve_tenant_id(
 
 
 def validate_user_access(
-    token: Optional[ContextToken],
+    token: ContextToken | None,
     user_id: str | None,
-    context: grpc.ServicerContext,
+    _context: grpc.ServicerContext,
 ) -> None:
     """Validate the token grants access to the specified user_id.
 
@@ -187,7 +184,7 @@ def validate_user_access(
         context: gRPC servicer context.
 
     Raises:
-        grpc.RpcError with PERMISSION_DENIED if cross-user access attempted.
+        grpc.RpcError: If cross-user access is attempted.
     """
     # Security is always enforced.
 

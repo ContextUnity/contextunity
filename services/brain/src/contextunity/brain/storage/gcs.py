@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import override
 
 from contextunity.core import ContextToken, ContextUnit
 
@@ -12,6 +12,7 @@ from contextunity.brain.core.interfaces import BaseProvider, IWrite
 class GCSProvider(BaseProvider, IWrite):
     """Represent and manage G C S Provider logic within the system."""
 
+    @override
     async def write(self, data: ContextUnit, *, token: ContextToken) -> None:
         """Write.
 
@@ -24,7 +25,8 @@ class GCSProvider(BaseProvider, IWrite):
         _ = data, token
         raise NotImplementedError("GCSProvider.write is not implemented yet")
 
-    async def sink(self, envelope: ContextUnit, *, token: ContextToken) -> Any:
+    @override
+    async def sink(self, envelope: ContextUnit, *, token: ContextToken) -> None:
         """Sink.
 
         Args:

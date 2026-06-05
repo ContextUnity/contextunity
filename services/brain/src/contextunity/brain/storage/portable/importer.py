@@ -1,4 +1,5 @@
 """Portable Archive v1 — Importer.
+
 Imports archive into a target ``KnowledgeStoreProtocol``-compatible store.
 Guarantees: no silent degradation, idempotent blackboard, embedding restore.
 """
@@ -6,10 +7,13 @@ Guarantees: no silent degradation, idempotent blackboard, embedding restore.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import StorageError
+from pydantic import BaseModel
+
+from contextunity.brain.storage.contracts import KnowledgeStoreProtocol
 
 from .models import (
     BlackboardRecord,
@@ -21,68 +25,53 @@ from .models import (
     TraceRecord,
 )
 from .reader import BrainPortableArchiveReader
+from .sqlite_export import is_sqlite_export_store
 
 logger = get_contextunit_logger(__name__)
+
+PortableRecord = (
+    BlackboardRecord
+    | TraceRecord
+    | TaxonomyRecord
+    | EpisodeRecord
+    | FactRecord
+    | KnowledgeNodeRecord
+    | KnowledgeEdgeRecord
+)
+
+
+class ImportReport(TypedDict):
+    counts: dict[str, int]
+    errors: list[str]
+    ok: bool
 
 
 class ImportResult:
     """Accumulates import results and errors."""
 
     def __init__(self) -> None:
-        """Initialize a new instance of ImportResult."""
         self.counts: dict[str, int] = {}
         self.errors: list[str] = []
 
     def inc(self, rtype: str) -> None:
-        """Inc.
-
-        Args:
-            rtype (str): The rtype parameter.
-        """
         self.counts[rtype] = self.counts.get(rtype, 0) + 1
 
     def fail(self, rtype: str, rec_id: str, err: Exception) -> None:
-        """Fail.
-
-        Args:
-            rtype (str): The rtype parameter.
-            rec_id (str): The rec id parameter.
-            err (Exception): The err parameter.
-        """
         self.errors.append(f"{rtype}[{rec_id}]: {err}")
 
     @property
     def ok(self) -> bool:
-        """Ok.
-
-        Returns:
-            bool: True if the operation was successful, False otherwise.
-        """
         return len(self.errors) == 0
 
 
 async def import_portable_archive(
-    store: Any,
+    store: KnowledgeStoreProtocol,
     archive_path: Path,
     *,
     tenant_map: dict[str, str] | None = None,
     dry_run: bool = True,
-) -> dict[str, Any]:
-    """Import a portable archive into a target store.
-
-    Args:
-        store: Target ``KnowledgeStoreProtocol``-compatible store.
-        archive_path: Path to archive directory.
-        tenant_map: Optional tenant ID remapping ``{old: new}``.
-        dry_run: If True, validate only without writing. Default True
-                 to prevent accidental imports.
-
-    Returns:
-        Dict with ``counts``, ``errors``, ``ok``.
-
-    Raises:
-        StorageError: If archive validation fails or import has errors.
-    """
+) -> ImportReport:
+    """Import a portable archive into a target store."""
     reader = BrainPortableArchiveReader(archive_path)
     validation_errors = reader.validate()
     if validation_errors:
@@ -102,8 +91,8 @@ async def import_portable_archive(
     emb_map = reader.iter_embeddings()
 
     for rec in reader.iter_records():
-        rtype = getattr(rec, "type", "unknown")
-        tid = getattr(rec, "tenant_id", "default")
+        rtype = str(getattr(rec, "type", "unknown"))
+        tid = str(getattr(rec, "tenant_id", "default"))
         if tenant_map and tid in tenant_map:
             tid = tenant_map[tid]
 
@@ -123,31 +112,20 @@ async def import_portable_archive(
     return {"counts": result.counts, "errors": result.errors, "ok": result.ok}
 
 
-def _get_record_id(rec: Any) -> str:
-    """Extract a human-readable ID from a record for error reporting.
-
-    Args:
-        rec (Any): The rec parameter.
-
-    Returns:
-        str: The resulting string value.
-    """
+def _get_record_id(rec: BaseModel) -> str:
     for attr in ("id", "trace_id", "episode_id", "fact_key", "path", "source_id"):
-        val = getattr(rec, attr, None)
+        val: object = getattr(rec, attr, None)
         if val:
             return str(val)
     return "unknown"
 
 
-async def _import_record(store: Any, rec: Any, tid: str, emb_map: dict[str, list[float]]) -> None:
-    """Import a single record into the store. Raises on failure.
-
-    Args:
-        store (Any): The store parameter.
-        rec (Any): The rec parameter.
-        tid (str): The tid parameter.
-        emb_map (dict[str, list[float]]): The emb map parameter.
-    """
+async def _import_record(
+    store: KnowledgeStoreProtocol,
+    rec: BaseModel,
+    tid: str,
+    emb_map: dict[str, list[float]],
+) -> None:
     if isinstance(rec, BlackboardRecord):
         await _import_blackboard(store, rec, tid)
     elif isinstance(rec, TraceRecord):
@@ -214,19 +192,16 @@ async def _import_record(store: Any, rec: Any, tid: str, emb_map: dict[str, list
         )
 
 
-async def _import_blackboard(store: Any, rec: BlackboardRecord, tid: str) -> None:
-    """Idempotent blackboard import — preserves original ID and ttl_until.
-
-    Args:
-        store (Any): The store parameter.
-        rec (BlackboardRecord): The rec parameter.
-        tid (str): The tid parameter.
-    """
+async def _import_blackboard(
+    store: KnowledgeStoreProtocol,
+    rec: BlackboardRecord,
+    tid: str,
+) -> None:
     from ..sqlite.codecs import json_dumps
 
-    if hasattr(store, "_get_connection"):
-        with store._get_connection() as db:
-            db.execute(
+    if is_sqlite_export_store(store):
+        with store.get_sqlite_connection() as db:
+            _ = db.execute(
                 """
                 INSERT OR REPLACE INTO blackboard_records
                     (id, tenant_id, scope_path, content, metadata,
@@ -246,7 +221,7 @@ async def _import_blackboard(store: Any, rec: BlackboardRecord, tid: str) -> Non
             )
             db.commit()
     else:
-        await store.write_blackboard(
+        _ = await store.write_blackboard(
             tenant_id=tid,
             scope_path=rec.scope_path,
             content=rec.content,
@@ -255,19 +230,12 @@ async def _import_blackboard(store: Any, rec: BlackboardRecord, tid: str) -> Non
         )
 
 
-async def _import_trace(store: Any, rec: TraceRecord, tid: str) -> None:
-    """Idempotent trace import — preserves original trace_id.
-
-    Args:
-        store (Any): The store parameter.
-        rec (TraceRecord): The rec parameter.
-        tid (str): The tid parameter.
-    """
+async def _import_trace(store: KnowledgeStoreProtocol, rec: TraceRecord, tid: str) -> None:
     from ..sqlite.codecs import json_dumps
 
-    if hasattr(store, "_get_connection"):
-        with store._get_connection() as db:
-            db.execute(
+    if is_sqlite_export_store(store):
+        with store.get_sqlite_connection() as db:
+            _ = db.execute(
                 """
                 INSERT OR REPLACE INTO agent_traces
                     (id, tenant_id, agent_id, session_id, user_id,
@@ -285,7 +253,7 @@ async def _import_trace(store: Any, rec: TraceRecord, tid: str) -> None:
                     json_dumps(rec.tool_calls),
                     json_dumps(rec.token_usage),
                     rec.timing_ms,
-                    json_dumps({}),  # security_flags not in archive
+                    json_dumps({}),
                     json_dumps(rec.metadata),
                     json_dumps(rec.provenance),
                     rec.created_at,
@@ -293,7 +261,7 @@ async def _import_trace(store: Any, rec: TraceRecord, tid: str) -> None:
             )
             db.commit()
     else:
-        await store.log_trace(
+        _ = await store.log_trace(
             tenant_id=tid,
             agent_id=rec.agent_id,
             session_id=rec.session_id,
@@ -308,24 +276,16 @@ async def _import_trace(store: Any, rec: TraceRecord, tid: str) -> None:
 
 
 async def _import_episode(
-    store: Any,
+    store: KnowledgeStoreProtocol,
     rec: EpisodeRecord,
     tid: str,
     embedding: list[float] | None,
 ) -> None:
-    """Idempotent episode import — preserves original episode_id.
-
-    Args:
-        store (Any): The store parameter.
-        rec (EpisodeRecord): The rec parameter.
-        tid (str): The tid parameter.
-        embedding (list[float] | None): The embedding parameter.
-    """
     from ..sqlite.codecs import json_dumps
 
-    if hasattr(store, "_get_connection"):
-        with store._get_connection() as db:
-            db.execute(
+    if is_sqlite_export_store(store):
+        with store.get_sqlite_connection() as db:
+            _ = db.execute(
                 """
                 INSERT OR REPLACE INTO episodic_events
                     (id, tenant_id, user_id, session_id, content, metadata)
@@ -343,7 +303,7 @@ async def _import_episode(
             if embedding and store.has_sqlite_vec():
                 from ..sqlite.codecs import vec_to_bytes
 
-                db.execute(
+                _ = db.execute(
                     """
                     INSERT OR REPLACE INTO vec_episodic_events
                         (event_id, embedding)
@@ -364,4 +324,4 @@ async def _import_episode(
         )
 
 
-__all__ = ["import_portable_archive", "ImportResult"]
+__all__ = ["ImportReport", "ImportResult", "import_portable_archive"]

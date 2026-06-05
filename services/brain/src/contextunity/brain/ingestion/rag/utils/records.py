@@ -6,8 +6,11 @@ import base64
 import hashlib
 import json
 import re
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable, TypedDict
+from typing import TypedDict
+
+from contextunity.core.types import JsonValue
 
 from contextunity.brain.core.types import StructData, coerce_struct_data
 
@@ -60,7 +63,7 @@ def create_record(
     content: str,
     source_type: str,
     title: str,
-    **metadata,
+    **metadata: JsonValue,
 ) -> VertexImportRecord:
     """Create a JSONL record for Vertex AI Search.
 
@@ -74,9 +77,8 @@ def create_record(
         VertexImportRecord: An instance of VertexImportRecord.
     """
     struct_data: StructData = {"source_type": source_type, "title": title}
-    for k, v in metadata.items():
-        if isinstance(k, str):
-            struct_data[k] = coerce_struct_data(v)
+    for key, value in metadata.items():
+        struct_data[key] = coerce_struct_data(value)
 
     return {
         "id": record_id,
@@ -102,7 +104,7 @@ def write_jsonl(records: Iterable[VertexImportRecord], destination: Path) -> int
     count = 0
     with destination.open("w", encoding="utf-8") as f:
         for record in records:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+            _ = f.write(json.dumps(record, ensure_ascii=False) + "\n")
             count += 1
     return count
 

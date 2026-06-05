@@ -5,9 +5,12 @@ Contract-compatible with ``postgres/store/taxonomy.py``.
 
 from __future__ import annotations
 
-from typing import Any
+import sqlite3
 
-from .codecs import json_dumps, json_loads
+from contextunity.core.narrowing import as_str_list
+from contextunity.core.types import JsonDict, JsonValue
+
+from .codecs import json_dict_field, json_dumps, json_loads, row_to_dict
 from .connection import SqliteConnectionMixin
 
 
@@ -22,11 +25,11 @@ class TaxonomyMixin(SqliteConnectionMixin):
         name: str,
         path: str,
         keywords: list[str],
-        metadata: dict[str, Any] | None = None,
+        metadata: JsonDict | None = None,
     ) -> None:
         """Upsert a taxonomy node."""
         with self._get_connection() as db:
-            db.execute(
+            _ = db.execute(
                 """
                 INSERT INTO catalog_taxonomy
                     (tenant_id, domain, name, path, keywords, metadata, updated_at)
@@ -50,10 +53,10 @@ class TaxonomyMixin(SqliteConnectionMixin):
 
     async def get_all_taxonomy(
         self, *, tenant_id: str, domain: str | None = None
-    ) -> list[dict[str, Any]]:
+    ) -> list[JsonDict]:
         """Get all taxonomy nodes, optionally filtered by domain."""
         query = "SELECT * FROM catalog_taxonomy WHERE tenant_id = ?"
-        params: list[Any] = [tenant_id]
+        params: list[object] = [tenant_id]
 
         if domain:
             query += " AND domain = ?"
@@ -61,13 +64,18 @@ class TaxonomyMixin(SqliteConnectionMixin):
 
         with self._get_connection() as db:
             cursor = db.execute(query, params)
-            rows = cursor.fetchall()
+            rows: list[sqlite3.Row] = list(cursor.fetchall())
 
-        results = []
+        results: list[JsonDict] = []
         for r in rows:
-            d = dict(r)
-            d["keywords"] = json_loads(d.get("keywords"))
-            d["metadata"] = json_loads(d.get("metadata"))
+            d = row_to_dict(r)
+            keywords_raw = d.get("keywords")
+            kw_parsed = json_loads(keywords_raw if isinstance(keywords_raw, str) else None)
+            keywords: list[JsonValue] = []
+            for s in as_str_list(kw_parsed):
+                keywords.append(s)
+            d["keywords"] = keywords
+            d["metadata"] = json_dict_field(d.get("metadata"))
             results.append(d)
         return results
 

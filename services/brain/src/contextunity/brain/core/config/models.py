@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from functools import partial
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -13,7 +13,7 @@ ModelSelectionStrategy = Literal["fallback", "parallel", "cost-priority"]
 class ModelSelector(BaseModel):
     """Model selection + fallback for a single component."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     model: str
     fallback: list[str] = Field(default_factory=list)
@@ -32,7 +32,7 @@ def _selector_factory(model: str):
 class _ModelsGroup(BaseModel):
     """Shared base for model-group configs."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
 
 class IngestionModelsConfig(_ModelsGroup):
@@ -64,7 +64,7 @@ class IngestionModelsConfig(_ModelsGroup):
         Raises:
             ValueError: If parameter values are invalid.
         """
-        if not isinstance(v, ModelSelector) or not v.model.strip():
+        if not v.model.strip():
             raise ValueError("models.ingestion.json_model.model must be set")
         return v
 
@@ -72,7 +72,7 @@ class IngestionModelsConfig(_ModelsGroup):
 class ModelsConfig(BaseModel):
     """Configuration settings for ModelsConfig."""
 
-    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", populate_by_name=True)
 
     default_embeddings: str = "hf/sentence-transformers"
 
