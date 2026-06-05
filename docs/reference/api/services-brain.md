@@ -1,0 +1,4727 @@
+# ContextBrain
+
+Generated from Python AST and docstrings with Griffe.
+
+Component: `services-brain`
+Package: `contextunity.brain`
+Code path: `services/brain`
+Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
+
+Modules: `201`  
+Public classes/functions/methods: `457`
+
+## `contextunity.brain`
+
+Path: `services/brain/src/contextunity/brain/__init__.py`
+
+Module providing Module docstring is missing capabilities.
+
+## `contextunity.brain.__main__`
+
+Path: `services/brain/src/contextunity/brain/__main__.py`
+
+Module providing Module docstring is missing capabilities.
+
+### Function `main`
+
+```python
+main()
+```
+
+CLI entry point.
+
+## `contextunity.brain.cli`
+
+Path: `services/brain/src/contextunity/brain/cli.py`
+
+contextunity.brain CLI entry point.
+
+### Function `main`
+
+```python
+main(ctx)
+```
+
+CLI entry point. Backwards-compatible argument routing.
+
+### Function `serve`
+
+```python
+serve()
+```
+
+Start the gRPC service.
+
+## `contextunity.brain.core`
+
+Path: `services/brain/src/contextunity/brain/core/__init__.py`
+
+Core framework primitives for contextunity.brain.
+
+## `contextunity.brain.core.config`
+
+Path: `services/brain/src/contextunity/brain/core/config/__init__.py`
+
+Modular configuration system for contextunity.brain.
+
+## `contextunity.brain.core.config.ingestion`
+
+Path: `services/brain/src/contextunity/brain/core/config/ingestion.py`
+
+Ingestion pipeline configuration.
+
+### Class `RAGConfig`
+
+```python
+class RAGConfig
+```
+
+Retrieval-Augmented Generation configuration.
+
+## `contextunity.brain.core.config.main`
+
+Path: `services/brain/src/contextunity/brain/core/config/main.py`
+
+Main configuration class that combines all config modules.
+
+### Class `BrainConfig`
+
+```python
+class BrainConfig
+```
+
+Main configuration class for contextunity.brain.
+
+### Function `load_config`
+
+```python
+load_config(config_path: str | None = None) -> BrainConfig
+```
+
+Load brain config through the unified config loader.
+
+## `contextunity.brain.core.config.models`
+
+Path: `services/brain/src/contextunity/brain/core/config/models.py`
+
+Model and LLM configuration.
+
+### Class `IngestionModelsConfig`
+
+```python
+class IngestionModelsConfig
+```
+
+Per-ingestion-stage model configuration (canonical).
+
+### Class `ModelSelector`
+
+```python
+class ModelSelector
+```
+
+Model selection + fallback for a single component.
+
+### Class `ModelsConfig`
+
+```python
+class ModelsConfig
+```
+
+Configuration settings for ModelsConfig.
+
+## `contextunity.brain.core.config.providers`
+
+Path: `services/brain/src/contextunity/brain/core/config/providers.py`
+
+Provider configurations for external services.
+
+### Class `LocalOpenAIConfig`
+
+```python
+class LocalOpenAIConfig
+```
+
+Base URLs for local OpenAI-compatible servers.
+
+### Class `OpenAIConfig`
+
+```python
+class OpenAIConfig
+```
+
+Configuration settings for OpenAIConfig.
+
+### Class `PostgresConfig`
+
+```python
+class PostgresConfig
+```
+
+Configuration settings for PostgresConfig.
+
+## `contextunity.brain.core.config.security`
+
+Path: `services/brain/src/contextunity/brain/core/config/security.py`
+
+Security configuration for contextunity.brain.
+
+### Class `SecurityConfig`
+
+```python
+class SecurityConfig
+```
+
+Security settings for contextunity.brain.
+
+### Class `SecurityPoliciesConfig`
+
+```python
+class SecurityPoliciesConfig
+```
+
+Security policies for data access control.
+
+## `contextunity.brain.core.exceptions`
+
+Path: `services/brain/src/contextunity/brain/core/exceptions.py`
+
+Exception hierarchy for contextunity.brain.
+
+### Class `BrainGraphError`
+
+```python
+class BrainGraphError
+```
+
+Knowledge graph operation failed.
+
+### Class `BrainIngestionError`
+
+```python
+class BrainIngestionError
+```
+
+Document ingestion failed.
+
+### Class `BrainPluginError`
+
+```python
+class BrainPluginError
+```
+
+Ingestion plugin failed.
+
+### Class `BrainRegistryError`
+
+```python
+class BrainRegistryError
+```
+
+Registry lookup or registration failed.
+
+### Class `BrainStorageError`
+
+```python
+class BrainStorageError
+```
+
+Brain storage is unavailable.
+
+### Class `BrainValidationError`
+
+```python
+class BrainValidationError
+```
+
+Input or data validation failed.
+
+### Class `ContextbrainError`
+
+```python
+class ContextbrainError
+```
+
+Base exception for contextunity.brain.
+
+### Class `EmbeddingError`
+
+```python
+class EmbeddingError
+```
+
+Failed to generate embeddings.
+
+## `contextunity.brain.core.interfaces`
+
+Path: `services/brain/src/contextunity/brain/core/interfaces.py`
+
+Core interfaces (ABCs + Protocols).
+
+### Class `BaseAgent`
+
+```python
+class BaseAgent
+```
+
+Base class for LangGraph nodes (strict: nodes are classes).
+
+### Class `BaseProvider`
+
+```python
+class BaseProvider
+```
+
+Sinks: accept ContextUnit envelope and persist/return it somewhere.
+
+### Class `IRead`
+
+```python
+class IRead
+```
+
+Read interface (optionally secured; enforced when security enabled).
+
+### Class `IWrite`
+
+```python
+class IWrite
+```
+
+Write interface (optionally secured; enforced when security enabled).
+
+## `contextunity.brain.core.interfaces.BaseAgent`
+
+Path: `services/brain/src/contextunity/brain/core/interfaces.py`
+
+### Function `process`
+
+```python
+process(state: GraphState) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'process', 'name': 'str'}, {'cls': 'ExprName', 'member': 'process', 'name': 'Any'}], 'implicit': True}]
+```
+
+Execute agent logic on the current graph state.
+
+## `contextunity.brain.core.interfaces.BaseProvider`
+
+Path: `services/brain/src/contextunity/brain/core/interfaces.py`
+
+### Function `sink`
+
+```python
+sink(envelope: ContextUnit, token: ContextToken) -> Any
+```
+
+Persist a ContextUnit to the target storage.
+
+## `contextunity.brain.core.interfaces.IRead`
+
+Path: `services/brain/src/contextunity/brain/core/interfaces.py`
+
+### Function `read`
+
+```python
+read(query: str, limit: int = 5, filters: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'read', 'name': 'str'}, {'cls': 'ExprName', 'member': 'read', 'name': 'Any'}], 'implicit': True}] | None = None, token: ContextToken) -> list[ContextUnit]
+```
+
+Retrieve ContextUnits matching a query.
+
+## `contextunity.brain.core.interfaces.IWrite`
+
+Path: `services/brain/src/contextunity/brain/core/interfaces.py`
+
+### Function `write`
+
+```python
+write(data: ContextUnit, token: ContextToken) -> None
+```
+
+Persist a ContextUnit to the underlying store.
+
+## `contextunity.brain.core.models`
+
+Path: `services/brain/src/contextunity/brain/core/models.py`
+
+Core data models for contextunity.brain.
+
+### Class `Citation`
+
+```python
+class Citation
+```
+
+A citation reference for retrieved content.
+
+### Class `RetrievedDoc`
+
+```python
+class RetrievedDoc
+```
+
+A retrieved document with metadata and content.
+
+## `contextunity.brain.core.registry`
+
+Path: `services/brain/src/contextunity/brain/core/registry.py`
+
+Simplified registry system with factory pattern.
+
+### Class `ComponentFactory`
+
+```python
+class ComponentFactory
+```
+
+Factory for creating core components.
+
+### Class `Registry`
+
+```python
+class Registry
+```
+
+Minimal registry for dynamic component registration.
+
+### Function `register_agent`
+
+```python
+register_agent(name: str) -> Any
+```
+
+Register an agent class.
+
+### Function `register_connector`
+
+```python
+register_connector(name: str) -> Any
+```
+
+Register a connector class for dynamic selection.
+
+### Function `register_graph`
+
+```python
+register_graph(name: str) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_graph', 'name': 'Callable'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': []}, {'cls': 'ExprName', 'member': 'register_graph', 'name': 'object'}], 'implicit': True}}]}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_graph', 'name': 'Callable'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': []}, {'cls': 'ExprName', 'member': 'register_graph', 'name': 'object'}], 'implicit': True}}], 'implicit': True}]
+```
+
+Decorator to register a graph builder.
+
+### Function `register_provider`
+
+```python
+register_provider(name: str) -> Any
+```
+
+Register a provider class for dynamic selection.
+
+### Function `register_transformer`
+
+```python
+register_transformer(name: str) -> Any
+```
+
+Register a transformer class for dynamic selection.
+
+### Function `scan`
+
+```python
+scan(plugin_dir: Path) -> None
+```
+
+Scan a directory for Python plugins and import them.
+
+### Function `select_connector`
+
+```python
+select_connector(name: str, kwargs: Any = {}) -> Any
+```
+
+Dynamically select a connector from registry.
+
+### Function `select_provider`
+
+```python
+select_provider(name: str, kwargs: Any = {}) -> Any
+```
+
+Dynamically select a provider from registry.
+
+### Function `select_transformer`
+
+```python
+select_transformer(name: str, kwargs: Any = {}) -> Any
+```
+
+Dynamically select a transformer from registry.
+
+## `contextunity.brain.core.registry.ComponentFactory`
+
+Path: `services/brain/src/contextunity/brain/core/registry.py`
+
+### Function `create_connector`
+
+```python
+create_connector(name: str, kwargs: Any = {}) -> Any
+```
+
+Create a data connector instance.
+
+### Function `create_provider`
+
+```python
+create_provider(name: str, kwargs: Any = {}) -> Any
+```
+
+Create a storage provider instance.
+
+### Function `create_transformer`
+
+```python
+create_transformer(name: str, kwargs: Any = {}) -> Any
+```
+
+Create a transformer instance.
+
+## `contextunity.brain.core.registry.Registry`
+
+Path: `services/brain/src/contextunity/brain/core/registry.py`
+
+### Function `get`
+
+```python
+get(key: str) -> Any
+```
+
+Retrieve the requested operation.
+
+### Function `has`
+
+```python
+has(key: str) -> bool
+```
+
+Check if a key exists in the registry.
+
+### Function `list_keys`
+
+```python
+list_keys() -> list[str]
+```
+
+List all available keys in the registry.
+
+### Function `register`
+
+```python
+register(key: str, value: Any, overwrite: bool = False) -> None
+```
+
+Register the specified operation.
+
+## `contextunity.brain.core.state`
+
+Path: `services/brain/src/contextunity/brain/core/state.py`
+
+Core (vendor-agnostic) agent state models.
+
+### Function `get_last_user_query`
+
+```python
+get_last_user_query(messages: Sequence[BaseMessage]) -> str
+```
+
+Extract the text of the last HumanMessage from a list of messages.
+
+## `contextunity.brain.core.types`
+
+Path: `services/brain/src/contextunity/brain/core/types.py`
+
+Core type definitions and utilities for contextunity.brain.
+
+## `contextunity.brain.evaluators`
+
+Path: `services/brain/src/contextunity/brain/evaluators.py`
+
+Module providing Module docstring is missing capabilities.
+
+### Class `MatchEvaluator`
+
+```python
+class MatchEvaluator
+```
+
+Framework for evaluating Matcher Agent accuracy against a Golden Set.
+
+### Class `MatchResult`
+
+```python
+class MatchResult
+```
+
+Result of a single match evaluation case.
+
+## `contextunity.brain.evaluators.MatchEvaluator`
+
+Path: `services/brain/src/contextunity/brain/evaluators.py`
+
+### Function `evaluate`
+
+```python
+evaluate(agent_func) -> Dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'evaluate', 'name': 'str'}, {'cls': 'ExprName', 'member': 'evaluate', 'name': 'float'}], 'implicit': True}]
+```
+
+Run evaluation against the provided agent function.
+
+## `contextunity.brain.ingest`
+
+Path: `services/brain/src/contextunity/brain/ingest.py`
+
+Module providing Module docstring is missing capabilities.
+
+### Class `IngestionService`
+
+```python
+class IngestionService
+```
+
+Handles the ETL pipeline for ingesting knowledge into contextunity.brain.
+
+## `contextunity.brain.ingest.IngestionService`
+
+Path: `services/brain/src/contextunity/brain/ingest.py`
+
+### Function `ingest_document`
+
+```python
+ingest_document(content: Any, metadata: Dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'ingest_document', 'name': 'str'}, {'cls': 'ExprName', 'member': 'ingest_document', 'name': 'Any'}], 'implicit': True}], modality: str = 'text', embedder: Any = None, tenant_id: str = 'default', user_id: str | None = None, source_type: str = 'document') -> str
+```
+
+Process and store content based on its modality.
+
+## `contextunity.brain.ingestion`
+
+Path: `services/brain/src/contextunity/brain/ingestion/__init__.py`
+
+Ingestion modules for various data processing pipelines.
+
+## `contextunity.brain.ingestion.datasets`
+
+Path: `services/brain/src/contextunity/brain/ingestion/datasets/__init__.py`
+
+Dataset Generation Ingestion Module (Stub).
+
+## `contextunity.brain.ingestion.etl`
+
+Path: `services/brain/src/contextunity/brain/ingestion/etl/__init__.py`
+
+ETL Ingestion Module (Stub).
+
+## `contextunity.brain.ingestion.indexing`
+
+Path: `services/brain/src/contextunity/brain/ingestion/indexing/__init__.py`
+
+Search Index Ingestion Module (Stub).
+
+## `contextunity.brain.ingestion.observability`
+
+Path: `services/brain/src/contextunity/brain/ingestion/observability/__init__.py`
+
+Observability Ingestion Module (Stub).
+
+## `contextunity.brain.ingestion.rag`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/__init__.py`
+
+RAG ingestion module (staged pipeline + helpers).
+
+## `contextunity.brain.ingestion.rag.config`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/config.py`
+
+Configuration and path constants for the ingestion pipeline.
+
+### Function `ensure_directories_exist`
+
+```python
+ensure_directories_exist(paths: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'ensure_directories_exist', 'name': 'str'}, {'cls': 'ExprName', 'member': 'ensure_directories_exist', 'name': 'Path'}], 'implicit': True}] | None = None) -> None
+```
+
+Ensure all required asset directories exist.
+
+### Function `get_assets_paths`
+
+```python
+get_assets_paths(config: RagIngestionConfig | None = None) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_assets_paths', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_assets_paths', 'name': 'Path'}], 'implicit': True}]
+```
+
+Get standardized asset paths from configuration.
+
+### Function `get_plugin_source_dir`
+
+```python
+get_plugin_source_dir(plugin_type: str, config: RagIngestionConfig | None = None, plugin_instance: Any | None = None) -> Path
+```
+
+Get source directory for a specific plugin type.
+
+### Function `load_config`
+
+```python
+load_config(config_path: Path | None = None, force: bool = False) -> RagIngestionConfig
+```
+
+Load configuration from TOML file (cached).
+
+## `contextunity.brain.ingestion.rag.core`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/core/__init__.py`
+
+Core ingestion pipeline components.
+
+## `contextunity.brain.ingestion.rag.core.batch`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/core/batch.py`
+
+Unified batch processing utilities for LLM operations.
+
+### Class `BatchResult`
+
+```python
+class BatchResult
+```
+
+Result of batch processing with success/failure tracking.
+
+### Function `batch_transform`
+
+```python
+batch_transform(items: Sequence[T], core_cfg: BrainConfig, prompt_builder: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'list'}, 'slice': {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'tuple'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'batch_transform', 'name': 'int'}, {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'T'}], 'implicit': True}}}]}, {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'str'}], 'implicit': True}], result_parser: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'batch_transform', 'name': 'str'}, {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'int'}]}, {'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'R'}, 'operator': '|', 'right': 'None'}], 'implicit': True}], batch_size: int = 50, model: str | None = None, label: str = 'items') -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'batch_transform', 'name': 'int'}, {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'R'}], 'implicit': True}]
+```
+
+Batch transform items, returning dict of index -> result.
+
+### Function `batch_validate`
+
+```python
+batch_validate(items: Sequence[T], core_cfg: BrainConfig, prompt_builder: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'batch_validate', 'name': 'list'}, 'slice': {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'batch_validate', 'name': 'tuple'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'batch_validate', 'name': 'int'}, {'cls': 'ExprName', 'member': 'batch_validate', 'name': 'T'}], 'implicit': True}}}]}, {'cls': 'ExprName', 'member': 'batch_validate', 'name': 'str'}], 'implicit': True}], batch_size: int = 50, model: str | None = None, parse_decision: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'batch_validate', 'name': 'str'}]}, {'cls': 'ExprName', 'member': 'batch_validate', 'name': 'bool'}], 'implicit': True}] = {'body': {'cls': 'ExprCompare', 'comparators': [{'arguments': [], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 's'}, {'cls': 'ExprName', 'member': None, 'name': 'upper'}]}}], 'left': "'VALUABLE'", 'operators': ['in']}, 'cls': 'ExprLambda', 'parameters': [{'annotation': None, 'cls': 'ExprParameter', 'default': None, 'kind': 'positional or keyword', 'name': 's'}]}, on_error: str = 'keep', label: str = 'items') -> set[int]
+```
+
+Batch validate items, returning indices of valid items.
+
+### Function `chunked`
+
+```python
+chunked(iterable: Iterable[T], size: int) -> Iterable[list[T]]
+```
+
+Yield successive chunks of given size from iterable.
+
+### Function `filter_by_indices`
+
+```python
+filter_by_indices(items: Sequence[T], valid_indices: set[int]) -> list[T]
+```
+
+Filter sequence keeping only items at valid indices.
+
+## `contextunity.brain.ingestion.rag.core.batch.BatchResult`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/core/batch.py`
+
+### Function `get`
+
+```python
+get(idx: int, default: T | None = None) -> T | None
+```
+
+Get result by original index.
+
+## `contextunity.brain.ingestion.rag.core.constants`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/core/constants.py`
+
+Named constants for ingestion pipeline.
+
+## `contextunity.brain.ingestion.rag.core.loaders`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/core/loaders.py`
+
+Common file loading utilities and mixins for ingestion plugins.
+
+### Class `FileLoaderMixin`
+
+```python
+class FileLoaderMixin
+```
+
+Mixin providing common file loading utilities for plugins.
+
+### Class `LoadedFile`
+
+```python
+class LoadedFile
+```
+
+Result of loading a single file.
+
+### Function `find_alternative_dir`
+
+```python
+find_alternative_dir(base_path: Path, alternatives: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'find_alternative_dir', 'name': 'str'}, '...'], 'implicit': True}]) -> Path | None
+```
+
+Find first existing alternative directory.
+
+### Function `iter_files`
+
+```python
+iter_files(directory: Path, extensions: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'iter_files', 'name': 'str'}, '...'], 'implicit': True}] = {'cls': 'ExprTuple', 'elements': ["'.txt'", "'.md'"], 'implicit': False}, recursive: bool = False, skip_hidden: bool = True) -> Iterator[Path]
+```
+
+Iterate over files matching extensions in directory.
+
+### Function `load_text_files`
+
+```python
+load_text_files(directory: Path, extensions: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'load_text_files', 'name': 'str'}, '...'], 'implicit': True}] = {'cls': 'ExprTuple', 'elements': ["'.txt'", "'.md'"], 'implicit': False}, transform: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'load_text_files', 'name': 'LoadedFile'}]}, {'cls': 'ExprName', 'member': 'load_text_files', 'name': 'Any'}], 'implicit': True}] | None = None) -> list[Any]
+```
+
+Load all text files from directory.
+
+### Function `read_text_file`
+
+```python
+read_text_file(path: Path, encodings: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'read_text_file', 'name': 'str'}, '...'], 'implicit': True}] = {'cls': 'ExprTuple', 'elements': ["'utf-8'", "'cp1252'", "'latin-1'"], 'implicit': False}, errors: str = 'ignore') -> LoadedFile | None
+```
+
+Read text file with encoding fallback.
+
+## `contextunity.brain.ingestion.rag.core.plugins`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/core/plugins.py`
+
+Base class for ingestion plugins.
+
+### Class `IngestionPlugin`
+
+```python
+class IngestionPlugin
+```
+
+Abstract base class for ingestion plugins.
+
+## `contextunity.brain.ingestion.rag.core.plugins.IngestionPlugin`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/core/plugins.py`
+
+### Function `load`
+
+```python
+load(assets_path: str) -> list[RawData]
+```
+
+Scans the assets directory and loads raw content.
+
+### Function `transform`
+
+```python
+transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, {'cls': 'ExprName', 'member': 'transform', 'name': 'GraphEnrichmentResult'}], 'implicit': True}], taxonomy_path: Path | None = None, config: RagIngestionConfig | None = None, core_cfg: BrainConfig | None = None) -> list[ShadowRecord]
+```
+
+Chunks the raw data and transforms it into ShadowRecords.
+
+## `contextunity.brain.ingestion.rag.core.prompts`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/core/prompts.py`
+
+Centralized prompt templates for ingestion-time LLM calls.
+
+### Function `book_batch_analysis_prompt`
+
+```python
+book_batch_analysis_prompt(items_text: str, taxonomy_categories: list[str] | None = None) -> str
+```
+
+Prompt for batch LLM analysis of book chunks.
+
+### Function `qa_batch_analysis_prompt`
+
+```python
+qa_batch_analysis_prompt(items_text: str, taxonomy_categories: list[str] | None = None) -> str
+```
+
+Qa batch analysis prompt.
+
+### Function `qa_rephrase_question_prompt`
+
+```python
+qa_rephrase_question_prompt(question: str, answer: str) -> str
+```
+
+Prompt to rephrase unclear questions using answer context.
+
+### Function `qa_speaker_detection_prompt`
+
+```python
+qa_speaker_detection_prompt(transcript: str) -> str
+```
+
+Qa speaker detection prompt.
+
+### Function `qa_validate_answer_prompt`
+
+```python
+qa_validate_answer_prompt(answer_text: str, topic: str) -> str
+```
+
+Prompt to validate if QA answer content is worth indexing.
+
+### Function `qa_validate_question_prompt`
+
+```python
+qa_validate_question_prompt(raw_text: str, answer_context: str) -> str
+```
+
+Prompt to validate and extract meaningful questions from conversation text.
+
+### Function `video_validate_segment_prompt`
+
+```python
+video_validate_segment_prompt(segment_text: str, video_title: str) -> str
+```
+
+Prompt to validate if a video segment is worth indexing.
+
+### Function `web_summary_prompt`
+
+```python
+web_summary_prompt(content: str, categories: list[str] | None = None) -> str
+```
+
+Web summary prompt.
+
+## `contextunity.brain.ingestion.rag.core.registry`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/core/registry.py`
+
+Plugin registry for ingestion plugins.
+
+### Function `get_all_plugins`
+
+```python
+get_all_plugins() -> list[Type[IngestionPlugin]]
+```
+
+Get all registered plugins.
+
+### Function `get_plugin_class`
+
+```python
+get_plugin_class(source_type: str) -> Type[IngestionPlugin]
+```
+
+Retrieve a plugin class by source type.
+
+### Function `register_plugin`
+
+```python
+register_plugin(source_type: str)
+```
+
+Decorator to register a plugin class.
+
+## `contextunity.brain.ingestion.rag.core.types`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/core/types.py`
+
+Core data types for the ingestion pipeline.
+
+### Class `BaseStructData`
+
+```python
+class BaseStructData
+```
+
+Represent and manage Base Struct Data logic within the system.
+
+### Class `BookStructData`
+
+```python
+class BookStructData
+```
+
+Represent and manage Book Struct Data logic within the system.
+
+### Class `GraphEnrichmentResult`
+
+```python
+class GraphEnrichmentResult
+```
+
+Result of a graph enrichment call used during ingestion.
+
+### Class `IngestionMetadata`
+
+```python
+class IngestionMetadata
+```
+
+Flexible metadata container for ingestion data.
+
+### Class `KnowledgeStructData`
+
+```python
+class KnowledgeStructData
+```
+
+Represent and manage Knowledge Struct Data logic within the system.
+
+### Class `QAStructData`
+
+```python
+class QAStructData
+```
+
+Represent and manage Q A Struct Data logic within the system.
+
+### Class `RawData`
+
+```python
+class RawData
+```
+
+Intermediate object returned by loaders.
+
+### Class `ShadowRecord`
+
+```python
+class ShadowRecord
+```
+
+Final output object that maps to Vertex AI schema.
+
+### Class `VideoStructData`
+
+```python
+class VideoStructData
+```
+
+Represent and manage Video Struct Data logic within the system.
+
+### Class `WebStructData`
+
+```python
+class WebStructData
+```
+
+Represent and manage Web Struct Data logic within the system.
+
+## `contextunity.brain.ingestion.rag.core.utils`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/core/utils.py`
+
+Shared ingestion helpers.
+
+### Function `build_enriched_input_text`
+
+```python
+build_enriched_input_text(content: str, keywords: list[str] | None = None, summary: str | None = None, parent_categories: list[str] | None = None) -> str
+```
+
+Build ShadowRecord.input_text (search payload) with natural-language enrichment.
+
+### Function `clean_markdown_headers`
+
+```python
+clean_markdown_headers(text: str) -> str
+```
+
+Clean markdown headers: strip extra spaces and normalize formatting.
+
+### Function `clean_str_list`
+
+```python
+clean_str_list(items: Sequence[object] | None, limit: int, dedupe_case_insensitive: bool = True) -> list[str]
+```
+
+Normalize a list of mixed items into a list of strings (optionally de-duped).
+
+### Function `filter_testimonial_signatures`
+
+```python
+filter_testimonial_signatures(content: str) -> str
+```
+
+Filter out testimonial signature lines that shouldn't be treated as chapters.
+
+### Function `get_graph_enrichment`
+
+```python
+get_graph_enrichment(text: str, enrichment_func: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'get_graph_enrichment', 'name': 'str'}]}, {'cls': 'ExprName', 'member': 'get_graph_enrichment', 'name': 'GraphEnrichmentResult'}], 'implicit': True}]) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'get_graph_enrichment', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'get_graph_enrichment', 'name': 'str'}}, {'cls': 'ExprName', 'member': 'get_graph_enrichment', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'get_graph_enrichment', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'get_graph_enrichment', 'name': 'str'}}], 'implicit': True}]
+```
+
+Normalize GraphEnricher output to (keywords, summary, parent_categories).
+
+### Function `is_str_dict`
+
+```python
+is_str_dict(obj: object) -> TypeGuard[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'is_str_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'is_str_dict', 'name': 'object'}], 'implicit': True}]]
+```
+
+Narrow *obj* to ``dict[str, object]``.
+
+### Function `llm_generate_tsv`
+
+```python
+llm_generate_tsv(core_cfg: BrainConfig, prompt: str, model: str, max_tokens: int = 2048, temperature: float = 0.1, retries: int = 3) -> str
+```
+
+LLM call with retry, returns raw text (for TSV parsing).
+
+### Function `load_taxonomy_safe`
+
+```python
+load_taxonomy_safe(taxonomy_path: Path | None = None) -> StructData | None
+```
+
+Load taxonomy JSON from disk with graceful degradation.
+
+### Function `normalize_ambiguous_unicode`
+
+```python
+normalize_ambiguous_unicode(text: str) -> str
+```
+
+Normalize ambiguous unicode characters to ASCII equivalents.
+
+### Function `normalize_clean_text`
+
+```python
+normalize_clean_text(text: str) -> str
+```
+
+Normalize UI text fields (quote/answer) to a clean, human-readable string.
+
+### Function `parallel_map`
+
+```python
+parallel_map(items: Iterable[T], fn: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'parallel_map', 'name': 'T'}]}, {'cls': 'ExprName', 'member': 'parallel_map', 'name': 'R'}], 'implicit': True}], workers: int, ordered: bool = False, swallow_exceptions: bool = True) -> list[R | None]
+```
+
+Run fn(item) across items with bounded parallelism.
+
+### Function `parse_tsv_line`
+
+```python
+parse_tsv_line(line: str) -> list[str]
+```
+
+Split TSV line, handling both real tabs and literal '<TAB>'.
+
+### Function `resolve_workers`
+
+```python
+resolve_workers(config: RagIngestionConfig, workers: int | None) -> int
+```
+
+Resolve requested worker count.
+
+### Function `strip_markdown_from_text`
+
+```python
+strip_markdown_from_text(text: str) -> str
+```
+
+Strip markdown formatting from text (headers, bold, italic, etc.).
+
+## `contextunity.brain.ingestion.rag.graph`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/__init__.py`
+
+Knowledge graph package.
+
+## `contextunity.brain.ingestion.rag.graph.builder`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/builder.py`
+
+Knowledge graph builder from raw data.
+
+### Class `GraphBuilder`
+
+```python
+class GraphBuilder
+```
+
+Builds a knowledge graph from raw ingestion data.
+
+## `contextunity.brain.ingestion.rag.graph.builder.GraphBuilder`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/builder.py`
+
+### Function `build`
+
+```python
+build(raw_data_list: list[RawData], output_path: Path, incremental: bool = False) -> None
+```
+
+Build graph from raw data and save to disk.
+
+## `contextunity.brain.ingestion.rag.graph.lookup`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/lookup.py`
+
+Knowledge graph enricher for text chunks.
+
+### Class `GraphEnricher`
+
+```python
+class GraphEnricher
+```
+
+Enriches text chunks with knowledge graph context.
+
+## `contextunity.brain.ingestion.rag.graph.lookup.GraphEnricher`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/lookup.py`
+
+### Function `get_context`
+
+```python
+get_context(text_chunk: str) -> GraphEnrichmentResult
+```
+
+Get graph context for a text chunk.
+
+## `contextunity.brain.ingestion.rag.graph.prompts`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/prompts.py`
+
+Prompts for knowledge graph extraction.
+
+### Function `build_taxonomy_context`
+
+```python
+build_taxonomy_context(taxonomy: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'build_taxonomy_context', 'name': 'str'}, {'cls': 'ExprName', 'member': 'build_taxonomy_context', 'name': 'Any'}], 'implicit': True}] | None) -> str
+```
+
+Build taxonomy context string for the extraction prompt.
+
+### Function `format_extraction_prompt`
+
+```python
+format_extraction_prompt(text: str, taxonomy: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'format_extraction_prompt', 'name': 'str'}, {'cls': 'ExprName', 'member': 'format_extraction_prompt', 'name': 'Any'}], 'implicit': True}] | None = None) -> str
+```
+
+Format the extraction prompt with text and taxonomy context.
+
+## `contextunity.brain.ingestion.rag.graph.serialization`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/serialization.py`
+
+Secure graph serialization utilities.
+
+### Function `load_graph_secure`
+
+```python
+load_graph_secure(file_path: Path, hash_file_path: Path | None = None) -> Any
+```
+
+Load a graph securely with integrity verification.
+
+### Function `save_graph_secure`
+
+```python
+save_graph_secure(graph: Any, file_path: Path, hash_file_path: Path | None = None) -> None
+```
+
+Save a graph securely with integrity verification.
+
+## `contextunity.brain.ingestion.rag.graph.utils`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/utils.py`
+
+Graph building utilities.
+
+### Function `clean_entity`
+
+```python
+clean_entity(entity: str) -> str | None
+```
+
+Clean entity name, removing OCR artifacts, whitespace, and special chars.
+
+### Function `clean_label`
+
+```python
+clean_label(label: str, allowed_labels: set[str]) -> str | None
+```
+
+Clean and validate relation label. Returns None if invalid.
+
+### Function `extract_name_key`
+
+```python
+extract_name_key(name: str) -> str | None
+```
+
+Extract name key for grouping (first name + initial or first name).
+
+### Function `find_best_canonical`
+
+```python
+find_best_canonical(entity: str, candidates: list[tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'find_best_canonical', 'name': 'int'}, {'cls': 'ExprName', 'member': 'find_best_canonical', 'name': 'str'}], 'implicit': True}]], max_diff: int = 10) -> str | None
+```
+
+Find best canonical form from candidates (prefer longest, within max_diff).
+
+### Function `is_name_like`
+
+```python
+is_name_like(text: str) -> bool
+```
+
+Check if text looks like a name (multi-word).
+
+### Function `normalize_article`
+
+```python
+normalize_article(text: str) -> str
+```
+
+Remove leading articles from text.
+
+## `contextunity.brain.ingestion.rag.plugins`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/__init__.py`
+
+Ingestion plugins for various content types.
+
+## `contextunity.brain.ingestion.rag.plugins.book`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/__init__.py`
+
+Book plugin components.
+
+## `contextunity.brain.ingestion.rag.plugins.book.analyzer`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/analyzer.py`
+
+Book analysis component for Book plugin.
+
+### Class `BookAnalyzer`
+
+```python
+class BookAnalyzer
+```
+
+Handles batch analysis and chunking of book content.
+
+## `contextunity.brain.ingestion.rag.plugins.book.analyzer.BookAnalyzer`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/analyzer.py`
+
+### Function `analyze_batch`
+
+```python
+analyze_batch(chunks: list[str]) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'analyze_batch', 'name': 'str'}, {'cls': 'ExprName', 'member': 'analyze_batch', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Analyze book chunks in batch for themes and topics.
+
+### Function `chunk_by_chapters`
+
+```python
+chunk_by_chapters(content: str, chapters: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'chunk_by_chapters', 'name': 'str'}, {'cls': 'ExprName', 'member': 'chunk_by_chapters', 'name': 'Any'}], 'implicit': True}]]) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'chunk_by_chapters', 'name': 'str'}, {'cls': 'ExprName', 'member': 'chunk_by_chapters', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Split content by chapter boundaries.
+
+### Function `estimate_reading_time`
+
+```python
+estimate_reading_time(text: str) -> int
+```
+
+Estimate reading time in minutes.
+
+## `contextunity.brain.ingestion.rag.plugins.book.extractor`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/extractor.py`
+
+PDF extraction component for Book plugin.
+
+### Class `PDFExtractor`
+
+```python
+class PDFExtractor
+```
+
+Handles PDF parsing and table of contents extraction.
+
+## `contextunity.brain.ingestion.rag.plugins.book.extractor.PDFExtractor`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/extractor.py`
+
+### Function `extract_text_with_pymupdf4llm`
+
+```python
+extract_text_with_pymupdf4llm(pdf_path: Path) -> str
+```
+
+Extract text using pymupdf4llm for better formatting.
+
+### Function `extract_toc`
+
+```python
+extract_toc(pdf_path: Path) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'extract_toc', 'name': 'str'}, {'cls': 'ExprName', 'member': 'extract_toc', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Extract table of contents from PDF.
+
+### Function `get_page_count`
+
+```python
+get_page_count(pdf_path: Path) -> int
+```
+
+Get total page count of PDF.
+
+## `contextunity.brain.ingestion.rag.plugins.book.normalizer`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/normalizer.py`
+
+Content normalization component for Book plugin.
+
+### Class `ContentNormalizer`
+
+```python
+class ContentNormalizer
+```
+
+Handles text cleaning and normalization for book content.
+
+## `contextunity.brain.ingestion.rag.plugins.book.normalizer.ContentNormalizer`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/normalizer.py`
+
+### Function `clean_text`
+
+```python
+clean_text(text: str) -> str
+```
+
+Clean and normalize extracted text.
+
+### Function `normalize_unicode`
+
+```python
+normalize_unicode(text: str) -> str
+```
+
+Normalize problematic Unicode characters.
+
+### Function `split_into_chunks`
+
+```python
+split_into_chunks(text: str, max_chunk_size: int = 2000) -> list[str]
+```
+
+Split text into manageable chunks.
+
+## `contextunity.brain.ingestion.rag.plugins.book.plugin`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/plugin.py`
+
+Book ingestion plugin using PyMuPDF TOC extraction for accurate chapter detection.
+
+### Class `BookPlugin`
+
+```python
+class BookPlugin
+```
+
+Plugin for processing PDF books using PyMuPDF TOC extraction for accurate chapter detection.
+
+### Function `clean_book_content`
+
+```python
+clean_book_content(text: str, keep_page_markers: bool = False) -> str
+```
+
+Remove PDF artifacts and formatting noise from book content.
+
+## `contextunity.brain.ingestion.rag.plugins.book.plugin.BookPlugin`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/plugin.py`
+
+### Function `load`
+
+```python
+load(assets_path: str) -> list[RawData]
+```
+
+Load PDF files using PyMuPDF TOC for chapter extraction and pymupdf4llm for content.
+
+### Function `transform`
+
+```python
+transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, {'cls': 'ExprName', 'member': 'transform', 'name': 'GraphEnrichmentResult'}], 'implicit': True}], taxonomy_path: Path | None = None, config: RagIngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+```
+
+Transform book data by chunking within chapters (by paragraphs, avoid mid-sentence breaks).
+
+## `contextunity.brain.ingestion.rag.plugins.book.transformer`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/transformer.py`
+
+Main Book transformer that orchestrates all book processing components.
+
+### Class `BookTransformer`
+
+```python
+class BookTransformer
+```
+
+Main book transformer that orchestrates all book processing.
+
+## `contextunity.brain.ingestion.rag.plugins.book.transformer.BookTransformer`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/transformer.py`
+
+### Function `create_structured_records`
+
+```python
+create_structured_records(transformation_result: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'create_structured_records', 'name': 'str'}, {'cls': 'ExprName', 'member': 'create_structured_records', 'name': 'Any'}], 'implicit': True}], taxonomy: StructData | None = None) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'create_structured_records', 'name': 'str'}, {'cls': 'ExprName', 'member': 'create_structured_records', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Create structured records from transformation result.
+
+### Function `transform_multiple_pdfs`
+
+```python
+transform_multiple_pdfs(pdf_paths: list[Path]) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'transform_multiple_pdfs', 'name': 'str'}, {'cls': 'ExprName', 'member': 'transform_multiple_pdfs', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Transform multiple PDFs.
+
+### Function `transform_pdf`
+
+```python
+transform_pdf(pdf_path: Path) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'transform_pdf', 'name': 'str'}, {'cls': 'ExprName', 'member': 'transform_pdf', 'name': 'Any'}], 'implicit': True}]
+```
+
+Transform a single PDF into processed content.
+
+## `contextunity.brain.ingestion.rag.plugins.qa`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/__init__.py`
+
+QA plugin components.
+
+## `contextunity.brain.ingestion.rag.plugins.qa.analyzer`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/analyzer.py`
+
+Question analysis component for QA plugin.
+
+### Class `QuestionAnalyzer`
+
+```python
+class QuestionAnalyzer
+```
+
+Handles question extraction, validation, and analysis.
+
+## `contextunity.brain.ingestion.rag.plugins.qa.plugin`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/plugin.py`
+
+Q&A ingestion plugin for conversational transcripts.
+
+### Class `QAPlugin`
+
+```python
+class QAPlugin
+```
+
+Plugin for processing conversational Q&A transcripts with speaker identification.
+
+## `contextunity.brain.ingestion.rag.plugins.qa.plugin.QAPlugin`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/plugin.py`
+
+### Function `load`
+
+```python
+load(assets_path: str) -> list[RawData]
+```
+
+Load Q&A transcripts from text files.
+
+### Function `merge_interruptions`
+
+```python
+merge_interruptions(interactions: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'merge_interruptions', 'name': 'str'}, {'cls': 'ExprName', 'member': 'merge_interruptions', 'name': 'str'}], 'implicit': True}]]) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'merge_interruptions', 'name': 'str'}, {'cls': 'ExprName', 'member': 'merge_interruptions', 'name': 'str'}], 'implicit': True}]]
+```
+
+Merge short speaker interruptions with previous segment.
+
+### Function `set_core_cfg`
+
+```python
+set_core_cfg(core_cfg: BrainConfig) -> None
+```
+
+Configure the core cfg settings.
+
+### Function `split_by_speakers_llm`
+
+```python
+split_by_speakers_llm(content: str) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'split_by_speakers_llm', 'name': 'str'}, {'cls': 'ExprName', 'member': 'split_by_speakers_llm', 'name': 'str'}], 'implicit': True}]]
+```
+
+Split content by speaker changes using LLM.
+
+### Function `transform`
+
+```python
+transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, {'cls': 'ExprName', 'member': 'transform', 'name': 'GraphEnrichmentResult'}], 'implicit': True}], taxonomy_path: Path | None = None, config: RagIngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+```
+
+Transform conversational transcripts into Q&A chunks.
+
+## `contextunity.brain.ingestion.rag.plugins.qa.speaker`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/speaker.py`
+
+Speaker processing component for QA plugin.
+
+### Class `SpeakerProcessor`
+
+```python
+class SpeakerProcessor
+```
+
+Handles speaker detection and conversation segmentation.
+
+## `contextunity.brain.ingestion.rag.plugins.qa.speaker.SpeakerProcessor`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/speaker.py`
+
+### Function `merge_interruptions`
+
+```python
+merge_interruptions(interactions: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'merge_interruptions', 'name': 'str'}, {'cls': 'ExprName', 'member': 'merge_interruptions', 'name': 'str'}], 'implicit': True}]]) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'merge_interruptions', 'name': 'str'}, {'cls': 'ExprName', 'member': 'merge_interruptions', 'name': 'str'}], 'implicit': True}]]
+```
+
+Merge short interruptions with previous speaker turns.
+
+### Function `split_by_speakers_llm`
+
+```python
+split_by_speakers_llm(content: str) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'split_by_speakers_llm', 'name': 'str'}, {'cls': 'ExprName', 'member': 'split_by_speakers_llm', 'name': 'str'}], 'implicit': True}]]
+```
+
+Use LLM to split conversation by speakers.
+
+## `contextunity.brain.ingestion.rag.plugins.qa.taxonomy_mapper`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/taxonomy_mapper.py`
+
+Taxonomy mapping component for QA plugin.
+
+### Class `TaxonomyMapper`
+
+```python
+class TaxonomyMapper
+```
+
+Handles mapping of content to taxonomy categories.
+
+## `contextunity.brain.ingestion.rag.plugins.qa.taxonomy_mapper.TaxonomyMapper`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/taxonomy_mapper.py`
+
+### Function `map_to_taxonomy`
+
+```python
+map_to_taxonomy(content: str, taxonomy: StructData | None = None) -> list[str]
+```
+
+Map content to relevant taxonomy categories.
+
+### Function `update_taxonomy`
+
+```python
+update_taxonomy(new_taxonomy: StructData) -> None
+```
+
+Update the taxonomy data.
+
+## `contextunity.brain.ingestion.rag.plugins.qa.transformer`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/transformer.py`
+
+Main QA transformer that orchestrates all QA processing components.
+
+### Class `QATransformer`
+
+```python
+class QATransformer
+```
+
+Main QA transformer that orchestrates all QA processing.
+
+## `contextunity.brain.ingestion.rag.plugins.qa.transformer.QATransformer`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/transformer.py`
+
+### Function `transform_content`
+
+```python
+transform_content(content: str, taxonomy: StructData | None = None, session_title: str = '') -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'transform_content', 'name': 'str'}, {'cls': 'ExprName', 'member': 'transform_content', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Transform raw QA content into structured Q&A pairs.
+
+## `contextunity.brain.ingestion.rag.plugins.text`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/text.py`
+
+Generic text/knowledge ingestion plugin.
+
+### Class `TextPlugin`
+
+```python
+class TextPlugin
+```
+
+Plugin for processing generic text/knowledge files.
+
+## `contextunity.brain.ingestion.rag.plugins.text.TextPlugin`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/text.py`
+
+### Function `load`
+
+```python
+load(assets_path: str) -> list[RawData]
+```
+
+Load .txt or .md files as-is.
+
+### Function `transform`
+
+```python
+transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, {'cls': 'ExprName', 'member': 'transform', 'name': 'GraphEnrichmentResult'}], 'implicit': True}], taxonomy_path: Path | None = None, config: RagIngestionConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+```
+
+Transform text data with taxonomy term matching for enhanced retrieval.
+
+## `contextunity.brain.ingestion.rag.plugins.video`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/video.py`
+
+Video ingestion plugin.
+
+### Class `VideoPlugin`
+
+```python
+class VideoPlugin
+```
+
+Plugin for processing video transcripts.
+
+### Function `extract_youtube_id_from_filename`
+
+```python
+extract_youtube_id_from_filename(filename: str) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'extract_youtube_id_from_filename', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'cls': 'ExprName', 'member': 'extract_youtube_id_from_filename', 'name': 'str'}], 'implicit': True}]
+```
+
+Extract YouTube ID from filename and return clean title.
+
+### Function `smart_glue_words`
+
+```python
+smart_glue_words(words: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'smart_glue_words', 'name': 'str'}, {'cls': 'ExprName', 'member': 'smart_glue_words', 'name': 'Any'}], 'implicit': True}]]) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'smart_glue_words', 'name': 'str'}, {'cls': 'ExprName', 'member': 'smart_glue_words', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Combine words into sentences using smart gluing logic.
+
+## `contextunity.brain.ingestion.rag.plugins.video.VideoPlugin`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/video.py`
+
+### Function `load`
+
+```python
+load(assets_path: str) -> list[RawData]
+```
+
+Load video transcripts from JSON files or youtube_transcript_api format.
+
+### Function `transform`
+
+```python
+transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, {'cls': 'ExprName', 'member': 'transform', 'name': 'GraphEnrichmentResult'}], 'implicit': True}], taxonomy_path: Path | None = None, config: RagIngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+```
+
+Transform video data using sliding window chunking.
+
+## `contextunity.brain.ingestion.rag.plugins.web`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/web.py`
+
+Web content ingestion plugin.
+
+### Class `WebPlugin`
+
+```python
+class WebPlugin
+```
+
+Plugin for processing web content.
+
+## `contextunity.brain.ingestion.rag.plugins.web.WebPlugin`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/web.py`
+
+### Function `load`
+
+```python
+load(assets_path: str, config: RagIngestionConfig | None = None) -> list[RawData]
+```
+
+Load web content from multiple supported formats.
+
+### Function `transform`
+
+```python
+transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, {'cls': 'ExprName', 'member': 'transform', 'name': 'GraphEnrichmentResult'}], 'implicit': True}], taxonomy_path: Path | None = None, config: RagIngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+```
+
+Transform web data using standard text splitting with taxonomy keywords.
+
+## `contextunity.brain.ingestion.rag.processors`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/processors/__init__.py`
+
+Processors for ingestion pipeline.
+
+### Function `generate_persona_profile`
+
+```python
+generate_persona_profile(args: Any = (), kwargs: Any = {}) -> Any
+```
+
+Lazy import wrapper to avoid circular imports at module import time.
+
+## `contextunity.brain.ingestion.rag.processors.style`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/processors/style.py`
+
+Style processor for persona profile generation.
+
+### Function `generate_persona_profile`
+
+```python
+generate_persona_profile(all_data: list[RawData], output_path: Path, core_cfg: BrainConfig, persona_name: str = 'Speaker Name', bio_text: str | None = None, sample_count: int = 50, max_chars_per_sample: int = 500, max_output_tokens: int = 8192) -> None
+```
+
+Generate a persona system instruction from content samples.
+
+## `contextunity.brain.ingestion.rag.processors.taxonomy`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/processors/taxonomy/__init__.py`
+
+Taxonomy ingestion helpers (sampling, triage, guided extraction).
+
+## `contextunity.brain.ingestion.rag.processors.taxonomy.common`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/processors/taxonomy/common.py`
+
+Module providing Module docstring is missing capabilities.
+
+### Class `TaxonomySample`
+
+```python
+class TaxonomySample
+```
+
+Represent and manage Taxonomy Sample logic within the system.
+
+### Function `clean_for_taxonomy_sample`
+
+```python
+clean_for_taxonomy_sample(text: str) -> str
+```
+
+Deterministic cleaning for taxonomy extraction.
+
+### Function `stable_hash_u64`
+
+```python
+stable_hash_u64(s: str) -> int
+```
+
+Deterministic hash used for sampling (order-independent).
+
+### Function `windowed_snippets`
+
+```python
+windowed_snippets(text: str, window_chars: int, max_windows: int) -> list[str]
+```
+
+Deterministically sample multiple windows from long content.
+
+## `contextunity.brain.ingestion.rag.processors.taxonomy.sampling`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/processors/taxonomy/sampling.py`
+
+Module providing Module docstring is missing capabilities.
+
+### Function `collect_clean_text_samples_from_dir`
+
+```python
+collect_clean_text_samples_from_dir(clean_text_dir: Path, config: RagIngestionConfig, max_samples: int) -> list[TaxonomySample]
+```
+
+Pass A: deterministic, doc-aware sampling from CleanText JSONL files.
+
+## `contextunity.brain.ingestion.rag.processors.taxonomy_builder`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/processors/taxonomy_builder.py`
+
+Taxonomy builder (CleanText -> taxonomy.json).
+
+### Function `build_taxonomy`
+
+```python
+build_taxonomy(source_root: Path, output_path: Path, config: RagIngestionConfig, core_cfg: BrainConfig, force_rebuild: bool = False, workers: int = 4) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'build_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'build_taxonomy', 'name': 'Any'}], 'implicit': True}]
+```
+
+Build taxonomy from CleanText samples.
+
+## `contextunity.brain.ingestion.rag.settings`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/settings.py`
+
+Typed ingestion configuration (Pydantic).
+
+### Class `BookSection`
+
+```python
+class BookSection
+```
+
+Represent and manage Book Section logic within the system.
+
+### Class `EnrichmentSection`
+
+```python
+class EnrichmentSection
+```
+
+Represent and manage Enrichment Section logic within the system.
+
+### Class `GraphSection`
+
+```python
+class GraphSection
+```
+
+Represent and manage Graph Section logic within the system.
+
+### Class `IngestionSection`
+
+```python
+class IngestionSection
+```
+
+Represent and manage Ingestion Section logic within the system.
+
+### Class `KeyphrasesSection`
+
+```python
+class KeyphrasesSection
+```
+
+Represent and manage Keyphrases Section logic within the system.
+
+### Class `LocalSection`
+
+```python
+class LocalSection
+```
+
+Represent and manage Local Section logic within the system.
+
+### Class `ModelsSection`
+
+```python
+class ModelsSection
+```
+
+Represent and manage Models Section logic within the system.
+
+### Class `NerSection`
+
+```python
+class NerSection
+```
+
+Represent and manage Ner Section logic within the system.
+
+### Class `PathsSection`
+
+```python
+class PathsSection
+```
+
+Represent and manage Paths Section logic within the system.
+
+### Class `PersonaSection`
+
+```python
+class PersonaSection
+```
+
+Represent and manage Persona Section logic within the system.
+
+### Class `PluginDir`
+
+```python
+class PluginDir
+```
+
+Represent and manage Plugin Dir logic within the system.
+
+### Class `PluginsSection`
+
+```python
+class PluginsSection
+```
+
+Represent and manage Plugins Section logic within the system.
+
+### Class `QASection`
+
+```python
+class QASection
+```
+
+Represent and manage Q A Section logic within the system.
+
+### Class `RagIngestionConfig`
+
+```python
+class RagIngestionConfig
+```
+
+Configuration settings for RagIngestionConfig.
+
+### Class `TaxonomySection`
+
+```python
+class TaxonomySection
+```
+
+Represent and manage Taxonomy Section logic within the system.
+
+### Class `UploadGCloudSection`
+
+```python
+class UploadGCloudSection
+```
+
+Represent and manage Upload G Cloud Section logic within the system.
+
+### Class `UploadPostgresSection`
+
+```python
+class UploadPostgresSection
+```
+
+Represent and manage Upload Postgres Section logic within the system.
+
+### Class `UploadSection`
+
+```python
+class UploadSection
+```
+
+Represent and manage Upload Section logic within the system.
+
+### Class `ValidationSection`
+
+```python
+class ValidationSection
+```
+
+Represent and manage Validation Section logic within the system.
+
+### Class `VideoSection`
+
+```python
+class VideoSection
+```
+
+Represent and manage Video Section logic within the system.
+
+### Class `WebSection`
+
+```python
+class WebSection
+```
+
+Represent and manage Web Section logic within the system.
+
+## `contextunity.brain.ingestion.rag.settings.RagIngestionConfig`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/settings.py`
+
+### Function `assets_paths`
+
+```python
+assets_paths() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'assets_paths', 'name': 'str'}, {'cls': 'ExprName', 'member': 'assets_paths', 'name': 'Path'}], 'implicit': True}]
+```
+
+Assets paths.
+
+## `contextunity.brain.ingestion.rag.stages`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/__init__.py`
+
+Ingestion staged pipeline.
+
+## `contextunity.brain.ingestion.rag.stages.cognee_kg`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/cognee_kg.py`
+
+Stage: Cognee KG extraction (nodes + edges JSONL).
+
+### Function `extract_cognee_kg`
+
+```python
+extract_cognee_kg(config: RagIngestionConfig, only_types: list[str], overwrite: bool = True, workers: int = 1) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'extract_cognee_kg', 'name': 'str'}, {'cls': 'ExprName', 'member': 'extract_cognee_kg', 'name': 'str'}], 'implicit': True}]
+```
+
+Extract cognee kg.
+
+## `contextunity.brain.ingestion.rag.stages.deploy`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/deploy.py`
+
+Stage 6: JSONL -> Cloud -> Search Index.
+
+### Function `deploy_jsonl_files`
+
+```python
+deploy_jsonl_files(jsonl_paths_by_type: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'deploy_jsonl_files', 'name': 'str'}, {'cls': 'ExprName', 'member': 'deploy_jsonl_files', 'name': 'str'}], 'implicit': True}], config: RagIngestionConfig, wait: bool) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'deploy_jsonl_files', 'name': 'str'}, {'cls': 'ExprName', 'member': 'deploy_jsonl_files', 'name': 'UploadResult'}], 'implicit': True}]
+```
+
+Deploy JSONL files using configured upload provider.
+
+## `contextunity.brain.ingestion.rag.stages.enrich`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/enrich.py`
+
+Enrichment stage: add NER + keyphrases metadata to CleanText.
+
+### Function `enrich_clean_text`
+
+```python
+enrich_clean_text(config: RagIngestionConfig, core_cfg: BrainConfig, only_types: list[str], overwrite: bool = True, workers: int = 1) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'enrich_clean_text', 'name': 'str'}, {'cls': 'ExprName', 'member': 'enrich_clean_text', 'name': 'str'}], 'implicit': True}]
+```
+
+Enrich clean text.
+
+## `contextunity.brain.ingestion.rag.stages.export`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/export.py`
+
+Stage 5: ShadowRecords -> per-type Vertex import JSONL.
+
+### Function `export_jsonl_per_type`
+
+```python
+export_jsonl_per_type(config: RagIngestionConfig, only_types: list[str], overwrite: bool = True, workers: int = 1) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'export_jsonl_per_type', 'name': 'str'}, {'cls': 'ExprName', 'member': 'export_jsonl_per_type', 'name': 'str'}], 'implicit': True}]
+```
+
+Export jsonl per type.
+
+## `contextunity.brain.ingestion.rag.stages.load_postgres_kg`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/load_postgres_kg.py`
+
+Stage: Load KG nodes/edges/aliases into Postgres.
+
+### Function `load_postgres_kg`
+
+```python
+load_postgres_kg(config: RagIngestionConfig) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'load_postgres_kg', 'name': 'str'}, {'cls': 'ExprName', 'member': 'load_postgres_kg', 'name': 'str'}], 'implicit': True}]
+```
+
+Load postgres kg.
+
+## `contextunity.brain.ingestion.rag.stages.persona`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/persona.py`
+
+Stage 1b: CleanText -> persona.txt (optional).
+
+### Function `build_persona`
+
+```python
+build_persona(config: RagIngestionConfig, core_cfg: BrainConfig) -> Path | None
+```
+
+Build persona.
+
+## `contextunity.brain.ingestion.rag.stages.preprocess`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/preprocess.py`
+
+Stage 1: Raw -> CleanText (persisted per source type).
+
+### Function `preprocess_to_clean_text`
+
+```python
+preprocess_to_clean_text(core_cfg: BrainConfig, config: RagIngestionConfig, only_types: list[str], overwrite: bool = True, workers: int = 1) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'preprocess_to_clean_text', 'name': 'str'}, {'cls': 'ExprName', 'member': 'preprocess_to_clean_text', 'name': 'Path'}], 'implicit': True}]
+```
+
+Preprocess raw sources into clean_text JSONL per type.
+
+## `contextunity.brain.ingestion.rag.stages.report`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/report.py`
+
+Stage: Build ingestion report (taxonomy/graph/shadow/export stats).
+
+### Function `build_ingestion_report`
+
+```python
+build_ingestion_report(config: RagIngestionConfig, types: list[str] | None = None) -> Path
+```
+
+Build a single JSON report summarizing ingestion artifacts.
+
+## `contextunity.brain.ingestion.rag.stages.store`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/store.py`
+
+Persistence helpers for staged ingestion artifacts (JSONL).
+
+### Function `read_raw_data_jsonl`
+
+```python
+read_raw_data_jsonl(path: Path) -> list[RawData]
+```
+
+Read raw data jsonl.
+
+### Function `read_shadow_records_jsonl`
+
+```python
+read_shadow_records_jsonl(path: Path) -> list[ShadowRecord]
+```
+
+Read shadow records jsonl.
+
+### Function `write_raw_data_jsonl`
+
+```python
+write_raw_data_jsonl(items: list[RawData], path: Path, overwrite: bool = True) -> int
+```
+
+Write raw data jsonl.
+
+### Function `write_shadow_records_jsonl`
+
+```python
+write_shadow_records_jsonl(records: list[ShadowRecord], path: Path, overwrite: bool = True) -> int
+```
+
+Write shadow records jsonl.
+
+## `contextunity.brain.ingestion.rag.upload_providers`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/upload_providers/__init__.py`
+
+Upload providers for ingestion pipeline.
+
+### Function `get_provider`
+
+```python
+get_provider(config: RagIngestionConfig) -> UploadProvider
+```
+
+Get upload provider instance based on config.
+
+## `contextunity.brain.ingestion.rag.upload_providers.base`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/upload_providers/base.py`
+
+Abstract base class for upload providers.
+
+### Class `UploadProvider`
+
+```python
+class UploadProvider
+```
+
+Abstract base class for upload providers.
+
+### Class `UploadResult`
+
+```python
+class UploadResult
+```
+
+Result of an upload operation.
+
+## `contextunity.brain.ingestion.rag.upload_providers.base.UploadProvider`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/upload_providers/base.py`
+
+### Function `get_config_summary`
+
+```python
+get_config_summary() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_config_summary', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_config_summary', 'name': 'str'}], 'implicit': True}]
+```
+
+Get summary of current configuration for logging.
+
+### Function `upload_and_index`
+
+```python
+upload_and_index(local_path: Path, wait: bool = False) -> UploadResult
+```
+
+Upload file and trigger indexing.
+
+## `contextunity.brain.ingestion.rag.upload_providers.gcloud`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/upload_providers/gcloud.py`
+
+Google Cloud upload provider: GCS + Vertex AI Search.
+
+### Class `GCloudUploadProvider`
+
+```python
+class GCloudUploadProvider
+```
+
+Upload provider for Google Cloud (GCS + Vertex AI Search).
+
+## `contextunity.brain.ingestion.rag.upload_providers.gcloud.GCloudUploadProvider`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/upload_providers/gcloud.py`
+
+### Function `get_config_summary`
+
+```python
+get_config_summary() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_config_summary', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_config_summary', 'name': 'str'}], 'implicit': True}]
+```
+
+Get summary of current configuration for logging.
+
+### Function `upload_and_index`
+
+```python
+upload_and_index(local_path: Path, wait: bool = False) -> UploadResult
+```
+
+Upload JSONL to GCS and trigger Vertex AI Search import.
+
+## `contextunity.brain.ingestion.rag.upload_providers.postgres`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/upload_providers/postgres.py`
+
+Postgres upload provider: load JSONL into pgvector store.
+
+### Class `PostgresUploadProvider`
+
+```python
+class PostgresUploadProvider
+```
+
+Represent and manage Postgres Upload Provider logic within the system.
+
+## `contextunity.brain.ingestion.rag.upload_providers.postgres.PostgresUploadProvider`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/upload_providers/postgres.py`
+
+### Function `get_config_summary`
+
+```python
+get_config_summary() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_config_summary', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_config_summary', 'name': 'str'}], 'implicit': True}]
+```
+
+Retrieve the config summary information.
+
+### Function `upload_and_index`
+
+```python
+upload_and_index(local_path: Path, wait: bool = False) -> UploadResult
+```
+
+Upload and index.
+
+## `contextunity.brain.ingestion.rag.utils`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/utils/__init__.py`
+
+Ingestion utility modules.
+
+## `contextunity.brain.ingestion.rag.utils.keywords`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/utils/keywords.py`
+
+Keyword taxonomy utilities.
+
+### Function `get_taxonomy_keywords`
+
+```python
+get_taxonomy_keywords(taxonomy: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_taxonomy_keywords', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_taxonomy_keywords', 'name': 'Any'}], 'implicit': True}] | None) -> list[str]
+```
+
+Retrieve the taxonomy keywords information.
+
+### Function `load_keyword_taxonomy`
+
+```python
+load_keyword_taxonomy(path: Path | None = None) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'load_keyword_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'load_keyword_taxonomy', 'name': 'Any'}], 'implicit': True}] | None
+```
+
+Load keyword taxonomy.
+
+## `contextunity.brain.ingestion.rag.utils.llm`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/utils/llm.py`
+
+LLM utilities for ingestion (no env access, no side effects).
+
+### Function `llm_generate`
+
+```python
+llm_generate(core_cfg: BrainConfig, prompt: str, model: str, max_tokens: int = 16384, temperature: float = 0.1, max_retries: int = 5, parse_json: bool = True) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'llm_generate', 'name': 'str'}, {'cls': 'ExprName', 'member': 'llm_generate', 'name': 'object'}], 'implicit': True}] | list[object] | str
+```
+
+Generate using a chat model (synchronous wrapper).
+
+### Function `llm_generate_async`
+
+```python
+llm_generate_async(core_cfg: BrainConfig, prompt: str, model: str, max_tokens: int = 16384, temperature: float = 0.1, max_retries: int = 5, parse_json: bool = True) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'llm_generate_async', 'name': 'str'}, {'cls': 'ExprName', 'member': 'llm_generate_async', 'name': 'object'}], 'implicit': True}] | list[object] | str
+```
+
+Async version of llm_generate(). Safe to call from within an event loop.
+
+## `contextunity.brain.ingestion.rag.utils.records`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/utils/records.py`
+
+Record creation and JSONL utilities.
+
+### Class `VertexImportContent`
+
+```python
+class VertexImportContent
+```
+
+Represent and manage Vertex Import Content logic within the system.
+
+### Class `VertexImportRecord`
+
+```python
+class VertexImportRecord
+```
+
+Represent and manage Vertex Import Record logic within the system.
+
+### Function `create_record`
+
+```python
+create_record(record_id: str, content: str, source_type: str, title: str, metadata = {}) -> VertexImportRecord
+```
+
+Create a JSONL record for Vertex AI Search.
+
+### Function `format_timestamp`
+
+```python
+format_timestamp(seconds: float) -> str
+```
+
+Format timestamp.
+
+### Function `generate_id`
+
+```python
+generate_id(parts: str = ()) -> str
+```
+
+Generate a stable MD5 hash ID from string parts.
+
+### Function `slugify`
+
+```python
+slugify(value: str, max_length: int = 50) -> str
+```
+
+Convert string to URL-safe slug.
+
+### Function `write_jsonl`
+
+```python
+write_jsonl(records: Iterable[VertexImportRecord], destination: Path) -> int
+```
+
+Write jsonl.
+
+## `contextunity.brain.journal`
+
+Path: `services/brain/src/contextunity/brain/journal.py`
+
+Module providing Module docstring is missing capabilities.
+
+### Class `Journal`
+
+```python
+class Journal
+```
+
+Persistent storage for agent reflections using DuckDB.
+
+### Class `ReflectionEntry`
+
+```python
+class ReflectionEntry
+```
+
+Data model for a single unit of agent reflection.
+
+## `contextunity.brain.journal.Journal`
+
+Path: `services/brain/src/contextunity/brain/journal.py`
+
+### Function `add_entry`
+
+```python
+add_entry(entry: ReflectionEntry) -> None
+```
+
+Record a new reflection entry.
+
+### Function `get_reflections`
+
+```python
+get_reflections(agent_id: str, limit: int = 5) -> List[ReflectionEntry]
+```
+
+Retrieve recent reflections for a specific agent.
+
+## `contextunity.brain.payloads`
+
+Path: `services/brain/src/contextunity/brain/payloads.py`
+
+Pydantic payload models for Brain gRPC operations.
+
+### Class `AddEpisodePayload`
+
+```python
+class AddEpisodePayload
+```
+
+Payload for AddEpisode RPC.
+
+### Class `CreateKGRelationPayload`
+
+```python
+class CreateKGRelationPayload
+```
+
+Payload for CreateKGRelation RPC.
+
+### Class `GetEpisodeStatsPayload`
+
+```python
+class GetEpisodeStatsPayload
+```
+
+Payload for GetEpisodeStats RPC.
+
+### Class `GetPendingPayload`
+
+```python
+class GetPendingPayload
+```
+
+Payload for GetPendingVerifications RPC.
+
+### Class `GetRecentEpisodesPayload`
+
+```python
+class GetRecentEpisodesPayload
+```
+
+Payload for GetRecentEpisodes RPC.
+
+### Class `GetTaxonomyPayload`
+
+```python
+class GetTaxonomyPayload
+```
+
+Payload for GetTaxonomy RPC.
+
+### Class `GetTracesPayload`
+
+```python
+class GetTracesPayload
+```
+
+Payload for GetTraces RPC.
+
+### Class `GetUserFactsPayload`
+
+```python
+class GetUserFactsPayload
+```
+
+Payload for GetUserFacts RPC.
+
+### Class `GraphSearchPayload`
+
+```python
+class GraphSearchPayload
+```
+
+Payload for GraphSearch RPC.
+
+### Class `LogTracePayload`
+
+```python
+class LogTracePayload
+```
+
+Payload for LogTrace RPC.
+
+### Class `QueryExperiencesPayload`
+
+```python
+class QueryExperiencesPayload
+```
+
+Payload for QueryExperiences RPC.
+
+### Class `QueryMemoryPayload`
+
+```python
+class QueryMemoryPayload
+```
+
+Payload for QueryMemory RPC.
+
+### Class `ReadBlackboardPayload`
+
+```python
+class ReadBlackboardPayload
+```
+
+Payload for ReadBlackboard RPC.
+
+### Class `RecordExperiencePayload`
+
+```python
+class RecordExperiencePayload
+```
+
+Payload for RecordExperience RPC.
+
+### Class `RetentionCleanupPayload`
+
+```python
+class RetentionCleanupPayload
+```
+
+Payload for RetentionCleanup RPC.
+
+### Class `SearchPayload`
+
+```python
+class SearchPayload
+```
+
+Payload for Search RPC.
+
+### Class `SubmitVerificationPayload`
+
+```python
+class SubmitVerificationPayload
+```
+
+Payload for SubmitVerification RPC.
+
+### Class `UpdateExperienceQPayload`
+
+```python
+class UpdateExperienceQPayload
+```
+
+Payload for UpdateExperienceQ RPC.
+
+### Class `UpsertFactPayload`
+
+```python
+class UpsertFactPayload
+```
+
+Payload for UpsertFact RPC.
+
+### Class `UpsertPayload`
+
+```python
+class UpsertPayload
+```
+
+Payload for Upsert RPC.
+
+### Class `UpsertTaxonomyPayload`
+
+```python
+class UpsertTaxonomyPayload
+```
+
+Payload for UpsertTaxonomy RPC.
+
+### Class `WriteBlackboardPayload`
+
+```python
+class WriteBlackboardPayload
+```
+
+Payload for WriteBlackboard RPC.
+
+## `contextunity.brain.reward_constants`
+
+Path: `services/brain/src/contextunity/brain/reward_constants.py`
+
+Reward constants for Experience Memory Q-value updates.
+
+### Function `apply_delta`
+
+```python
+apply_delta(q_old: float, delta: float) -> float
+```
+
+Apply a reward/penalty delta with learning rate, clamped to [0, 1].
+
+### Function `clamp_q`
+
+```python
+clamp_q(value: float) -> float
+```
+
+Clamp Q-value to valid [0.0, 1.0] range.
+
+## `contextunity.brain.service`
+
+Path: `services/brain/src/contextunity/brain/service/__init__.py`
+
+contextunity.brain gRPC Service - ContextUnit Protocol.
+
+## `contextunity.brain.service.brain_service`
+
+Path: `services/brain/src/contextunity/brain/service/brain_service.py`
+
+BrainService - unified gRPC service using ContextUnit protocol.
+
+### Class `BrainService`
+
+```python
+class BrainService
+```
+
+Unified implementation of the Brain gRPC service using ContextUnit.
+
+## `contextunity.brain.service.embedders`
+
+Path: `services/brain/src/contextunity/brain/service/embedders.py`
+
+Embedder classes for vector embeddings.
+
+### Class `ApiEmbedder`
+
+```python
+class ApiEmbedder
+```
+
+API-based embeddings (OpenAI, Local Ollama/vLLM) with Redis + in-memory cache.
+
+### Class `EmbeddingCache`
+
+```python
+class EmbeddingCache
+```
+
+Two-tier embedding cache: Redis (primary) → in-memory (fallback).
+
+### Class `LocalEmbedder`
+
+```python
+class LocalEmbedder
+```
+
+Local embeddings using SentenceTransformers.
+
+### Function `get_embedder`
+
+```python
+get_embedder(config: BrainConfig | None = None) -> ApiEmbedder | LocalEmbedder
+```
+
+Get embedder based on config or EMBEDDER_TYPE env var.
+
+### Function `get_embedding_cache`
+
+```python
+get_embedding_cache(redis_url: Optional[str] = None) -> EmbeddingCache
+```
+
+Get or create the singleton embedding cache.
+
+## `contextunity.brain.service.embedders.ApiEmbedder`
+
+Path: `services/brain/src/contextunity/brain/service/embedders.py`
+
+### Function `embed`
+
+```python
+embed(text: str) -> list[float]
+```
+
+Embed.
+
+### Function `embed_async`
+
+```python
+embed_async(text: str) -> list[float]
+```
+
+Embed async.
+
+### Function `get_instance`
+
+```python
+get_instance(cls) -> 'ApiEmbedder'
+```
+
+Retrieve the instance information.
+
+## `contextunity.brain.service.embedders.EmbeddingCache`
+
+Path: `services/brain/src/contextunity/brain/service/embedders.py`
+
+### Function `get`
+
+```python
+get(model: str, text: str) -> Optional[list[float]]
+```
+
+Try to get cached embedding. Returns None on miss.
+
+### Function `make_key`
+
+```python
+make_key(model: str, text: str) -> str
+```
+
+Deterministic cache key from model + text.
+
+### Function `put`
+
+```python
+put(model: str, text: str, embedding: list[float]) -> None
+```
+
+Store embedding in cache (Redis + in-memory).
+
+## `contextunity.brain.service.embedders.LocalEmbedder`
+
+Path: `services/brain/src/contextunity/brain/service/embedders.py`
+
+### Function `embed`
+
+```python
+embed(text: str) -> list[float]
+```
+
+Embed.
+
+### Function `embed_async`
+
+```python
+embed_async(text: str) -> list[float]
+```
+
+Embed async.
+
+### Function `get_instance`
+
+```python
+get_instance(cls) -> 'LocalEmbedder'
+```
+
+Retrieve the instance information.
+
+## `contextunity.brain.service.handlers`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/__init__.py`
+
+Service handlers - modular mixins for gRPC methods.
+
+## `contextunity.brain.service.handlers.blackboard`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/blackboard.py`
+
+Blackboard handlers — Flat Memory Phase A.
+
+### Class `BlackboardHandlersMixin`
+
+```python
+class BlackboardHandlersMixin
+```
+
+## `contextunity.brain.service.handlers.blackboard.BlackboardHandlersMixin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/blackboard.py`
+
+### Function `ReadBlackboard`
+
+```python
+ReadBlackboard(request, context)
+```
+
+Read blackboard records by UUID(s) — strictly batched.
+
+### Function `WriteBlackboard`
+
+```python
+WriteBlackboard(request, context)
+```
+
+Write data to the blackboard, return UUID reference.
+
+## `contextunity.brain.service.handlers.commerce`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/commerce.py`
+
+Commerce handlers - products, enrichment, verifications.
+
+### Class `CommerceHandlersMixin`
+
+```python
+class CommerceHandlersMixin
+```
+
+## `contextunity.brain.service.handlers.commerce.CommerceHandlersMixin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/commerce.py`
+
+### Function `GetPendingVerifications`
+
+```python
+GetPendingVerifications(request, context)
+```
+
+Stream items for manual review (Gardener).
+
+### Function `MatchDuckDB`
+
+```python
+MatchDuckDB(request, context)
+```
+
+Execute high-speed DuckDB string/fuzzy matching on Parquet files fetched from S3.
+
+### Function `SubmitVerification`
+
+```python
+SubmitVerification(request, context)
+```
+
+Write enrichment results from Gardener.
+
+## `contextunity.brain.service.handlers.knowledge`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/knowledge.py`
+
+Knowledge handlers - search, upsert, KG operations.
+
+### Class `KnowledgeHandlersMixin`
+
+```python
+class KnowledgeHandlersMixin
+```
+
+## `contextunity.brain.service.handlers.knowledge.KnowledgeHandlersMixin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/knowledge.py`
+
+### Function `CreateKGRelation`
+
+```python
+CreateKGRelation(request, context)
+```
+
+Create Knowledge Graph relation.
+
+### Function `GraphSearch`
+
+```python
+GraphSearch(request, context)
+```
+
+Graph traversal search.
+
+### Function `QueryMemory`
+
+```python
+QueryMemory(request, context)
+```
+
+Hybrid search for relevant knowledge (legacy, use Search).
+
+### Function `Search`
+
+```python
+Search(request, context)
+```
+
+Semantic/Hybrid search.
+
+### Function `Upsert`
+
+```python
+Upsert(request, context)
+```
+
+Generic content upsert.
+
+## `contextunity.brain.service.handlers.memory`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/memory.py`
+
+Memory handlers - episodes and facts.
+
+### Class `MemoryHandlersMixin`
+
+```python
+class MemoryHandlersMixin
+```
+
+## `contextunity.brain.service.handlers.memory.MemoryHandlersMixin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/memory.py`
+
+### Function `AddEpisode`
+
+```python
+AddEpisode(request, context)
+```
+
+Persist a conversation turn into Episodic memory.
+
+### Function `GetEpisodeStats`
+
+```python
+GetEpisodeStats(request, context)
+```
+
+Get episode count and date range for a tenant.
+
+### Function `GetRecentEpisodes`
+
+```python
+GetRecentEpisodes(request, context)
+```
+
+Get recent episodes for a user.
+
+### Function `GetUserFacts`
+
+```python
+GetUserFacts(request, context)
+```
+
+Get all known facts about a user.
+
+### Function `RetentionCleanup`
+
+```python
+RetentionCleanup(request, context)
+```
+
+Delete old episodic events (for retention policy).
+
+### Function `UpsertFact`
+
+```python
+UpsertFact(request, context)
+```
+
+Update Entity memory with persistent user facts.
+
+## `contextunity.brain.service.handlers.taxonomy`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/taxonomy.py`
+
+Taxonomy handlers - upsert and get taxonomy.
+
+### Class `TaxonomyHandlersMixin`
+
+```python
+class TaxonomyHandlersMixin
+```
+
+## `contextunity.brain.service.handlers.taxonomy.TaxonomyHandlersMixin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/taxonomy.py`
+
+### Function `GetTaxonomy`
+
+```python
+GetTaxonomy(request, context)
+```
+
+Export taxonomy from DB.
+
+### Function `UpsertTaxonomy`
+
+```python
+UpsertTaxonomy(request, context)
+```
+
+Sync YAML-to-DB or UI-to-DB taxonomy entries.
+
+## `contextunity.brain.service.handlers.traces`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/traces.py`
+
+Trace handlers - agent execution traces.
+
+### Class `TraceHandlersMixin`
+
+```python
+class TraceHandlersMixin
+```
+
+## `contextunity.brain.service.handlers.traces.TraceHandlersMixin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/traces.py`
+
+### Function `GetTraces`
+
+```python
+GetTraces(request, context)
+```
+
+Get agent traces with optional filters.
+
+### Function `LogTrace`
+
+```python
+LogTrace(request, context)
+```
+
+Log an agent execution trace.
+
+## `contextunity.brain.service.helpers`
+
+Path: `services/brain/src/contextunity/brain/service/helpers.py`
+
+Helper functions for gRPC service.
+
+### Function `extract_token_from_context`
+
+```python
+extract_token_from_context(context: object | None = None) -> Optional[ContextToken]
+```
+
+Extract token from context.
+
+### Function `resolve_tenant_id`
+
+```python
+resolve_tenant_id(token: Optional[ContextToken], payload_tenant_id: str | None = None) -> str
+```
+
+Derive the canonical tenant_id for this RPC.
+
+### Function `validate_tenant_access`
+
+```python
+validate_tenant_access(token: Optional[ContextToken], tenant_id: str, context) -> None
+```
+
+Validate the token grants access to the specified tenant.
+
+### Function `validate_token_for_read`
+
+```python
+validate_token_for_read(unit: ContextUnit, token: Optional[ContextToken], context, required_permission: str | None = None) -> None
+```
+
+Validate ContextToken for read operations.
+
+### Function `validate_token_for_write`
+
+```python
+validate_token_for_write(unit: ContextUnit, token: Optional[ContextToken], context, required_permission: str | None = None) -> None
+```
+
+Validate ContextToken for write operations.
+
+### Function `validate_user_access`
+
+```python
+validate_user_access(token: Optional[ContextToken], user_id: str | None, context) -> None
+```
+
+Validate the token grants access to the specified user_id.
+
+## `contextunity.brain.service.interceptors`
+
+Path: `services/brain/src/contextunity/brain/service/interceptors.py`
+
+gRPC interceptor for domain-specific permission enforcement.
+
+### Class `BrainPermissionInterceptor`
+
+```python
+class BrainPermissionInterceptor
+```
+
+Brain-specific permission interceptor.
+
+## `contextunity.brain.service.local`
+
+Path: `services/brain/src/contextunity/brain/service/local.py`
+
+Local factory for ContextBrain gracefully degraded execution.
+
+### Function `create_local_brain`
+
+```python
+create_local_brain()
+```
+
+Create a gracefully degraded local Brain service.
+
+## `contextunity.brain.service.nlp`
+
+Path: `services/brain/src/contextunity/brain/service/nlp.py`
+
+NLP enrichment pipeline for document ingestion.
+
+### Class `EnrichmentResult`
+
+```python
+class EnrichmentResult
+```
+
+Combined result of NLP enrichment.
+
+### Class `Entity`
+
+```python
+class Entity
+```
+
+A named entity extracted from text.
+
+### Class `EntityExtractor`
+
+```python
+class EntityExtractor
+```
+
+Named Entity Recognition using spaCy.
+
+### Class `NLPEnricher`
+
+```python
+class NLPEnricher
+```
+
+Combined NLP enrichment: NER + topic extraction + zero-shot classification.
+
+### Class `TopicExtractor`
+
+```python
+class TopicExtractor
+```
+
+Keyword/topic extraction using KeyBERT.
+
+### Class `ZeroShotClassifier`
+
+```python
+class ZeroShotClassifier
+```
+
+Classify documents against predefined labels using embedding similarity.
+
+## `contextunity.brain.service.nlp.EnrichmentResult`
+
+Path: `services/brain/src/contextunity/brain/service/nlp.py`
+
+### Function `to_metadata`
+
+```python
+to_metadata() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'to_metadata', 'name': 'str'}, {'cls': 'ExprName', 'member': 'to_metadata', 'name': 'object'}], 'implicit': True}]
+```
+
+Convert to flat metadata dict for storage.
+
+## `contextunity.brain.service.nlp.EntityExtractor`
+
+Path: `services/brain/src/contextunity/brain/service/nlp.py`
+
+### Function `extract`
+
+```python
+extract(text: str, max_length: int = 100000) -> list[Entity]
+```
+
+Extract named entities from text.
+
+## `contextunity.brain.service.nlp.NLPEnricher`
+
+Path: `services/brain/src/contextunity/brain/service/nlp.py`
+
+### Function `enrich`
+
+```python
+enrich(text: str, top_n_topics: int = 5, classify: bool = True) -> EnrichmentResult
+```
+
+Run full NLP enrichment on text.
+
+### Function `get_instance`
+
+```python
+get_instance(cls, language: str = 'en') -> 'NLPEnricher'
+```
+
+Retrieve the instance information.
+
+## `contextunity.brain.service.nlp.TopicExtractor`
+
+Path: `services/brain/src/contextunity/brain/service/nlp.py`
+
+### Function `extract`
+
+```python
+extract(text: str, top_n: int = 5, ngram_range: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'extract', 'name': 'int'}, {'cls': 'ExprName', 'member': 'extract', 'name': 'int'}], 'implicit': True}] = {'cls': 'ExprTuple', 'elements': ['1', '2'], 'implicit': False}, diversity: float = 0.5) -> list[str]
+```
+
+Extract topics/keywords from text.
+
+## `contextunity.brain.service.nlp.ZeroShotClassifier`
+
+Path: `services/brain/src/contextunity/brain/service/nlp.py`
+
+### Function `classify`
+
+```python
+classify(text: str, top_n: int = 3, threshold: float = 0.2) -> list[tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'classify', 'name': 'str'}, {'cls': 'ExprName', 'member': 'classify', 'name': 'float'}], 'implicit': True}]]
+```
+
+Classify text against predefined labels.
+
+## `contextunity.brain.service.server`
+
+Path: `services/brain/src/contextunity/brain/service/server.py`
+
+Server entry point for gRPC service.
+
+### Function `serve`
+
+```python
+serve()
+```
+
+Start the gRPC server.
+
+## `contextunity.brain.storage`
+
+Path: `services/brain/src/contextunity/brain/storage/__init__.py`
+
+Unified Storage Layer for contextunity.brain.
+
+## `contextunity.brain.storage.contracts`
+
+Path: `services/brain/src/contextunity/brain/storage/contracts.py`
+
+Canonical storage protocol for Brain backends.
+
+### Class `KnowledgeStoreProtocol`
+
+```python
+class KnowledgeStoreProtocol
+```
+
+Minimum storage interface consumed by Brain gRPC handlers.
+
+## `contextunity.brain.storage.contracts.KnowledgeStoreProtocol`
+
+Path: `services/brain/src/contextunity/brain/storage/contracts.py`
+
+### Function `add_episode`
+
+```python
+add_episode(id: str, user_id: str, content: str, tenant_id: str, embedding: list[float] | None = None, metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'add_episode', 'name': 'str'}, {'cls': 'ExprName', 'member': 'add_episode', 'name': 'Any'}], 'implicit': True}] | None = None, session_id: str | None = None) -> None
+```
+
+Store an episodic memory entry representing an interaction segment.
+
+### Function `count_episodes`
+
+```python
+count_episodes(tenant_id: str) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'count_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'count_episodes', 'name': 'Any'}], 'implicit': True}]
+```
+
+Count the total number of stored episodes within a tenant.
+
+### Function `delete_old_episodes`
+
+```python
+delete_old_episodes(tenant_id: str, older_than_days: int = 30, episode_ids: list[str] | None = None) -> int
+```
+
+Purge/delete old episodic memories.
+
+### Function `ensure_schema`
+
+```python
+ensure_schema(include_commerce: bool = False, vector_dim: int = 1536) -> None
+```
+
+Create or migration-verify the database tables and indices.
+
+### Function `get_all_taxonomy`
+
+```python
+get_all_taxonomy(tenant_id: str, domain: str | None = None) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_all_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_all_taxonomy', 'name': 'Any'}], 'implicit': True}]]
+```
+
+List all registered taxonomy categories.
+
+### Function `get_old_episodes`
+
+```python
+get_old_episodes(tenant_id: str, older_than_days: int = 30, limit: int = 100) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_old_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_old_episodes', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Retrieve old episodes that are candidates for archival or cleanup.
+
+### Function `get_recent_episodes`
+
+```python
+get_recent_episodes(user_id: str, tenant_id: str, limit: int = 5) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_recent_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_recent_episodes', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Retrieve recent episodic memory records sorted chronologically.
+
+### Function `get_traces`
+
+```python
+get_traces(tenant_id: str, user_id: str | None = None, agent_id: str | None = None, session_id: str | None = None, limit: int = 20, since: str | None = None) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_traces', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_traces', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Retrieve historical execution traces matching the specified filters.
+
+### Function `get_user_facts`
+
+```python
+get_user_facts(user_id: str, tenant_id: str) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_user_facts', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_user_facts', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Retrieve all long-term personalization facts stored for a user.
+
+### Function `graph_search`
+
+```python
+graph_search(tenant_id: str, user_id: str | None = None, entrypoint_ids: list[str], max_hops: int = 2, allowed_relations: list[str] | None = None, max_results: int = 200) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'graph_search', 'name': 'str'}, {'cls': 'ExprName', 'member': 'graph_search', 'name': 'Any'}], 'implicit': True}]
+```
+
+Perform a graph traversal query starting from specific root entity IDs.
+
+### Function `hybrid_search`
+
+```python
+hybrid_search(query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: Any | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, _: Any = {}) -> list[Any]
+```
+
+Execute a unified search combining vector similarity and keyword search.
+
+### Function `log_trace`
+
+```python
+log_trace(tenant_id: str, agent_id: str, session_id: str | None = None, user_id: str | None = None, graph_name: str | None = None, tool_calls: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}]] | None = None, token_usage: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, timing_ms: int | None = None, security_flags: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, provenance: list[str] | None = None) -> str
+```
+
+Log an execution trace for observability, audit, or billing.
+
+### Function `prune_expired_blackboard`
+
+```python
+prune_expired_blackboard(tenant_id: str | None = None) -> int
+```
+
+Remove blackboard entries whose TTL has passed.
+
+### Function `read_blackboard`
+
+```python
+read_blackboard(ids: list[str], tenant_id: str) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'read_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'read_blackboard', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Retrieve blackboard records by their unique identifiers.
+
+### Function `upsert_fact`
+
+```python
+upsert_fact(user_id: str, tenant_id: str, key: str, value: Any, confidence: float = 1.0, source_id: str | None = None) -> None
+```
+
+Add or update a distilled fact about a user's preferences or traits.
+
+### Function `upsert_graph`
+
+```python
+upsert_graph(nodes: list[Any], edges: list[Any], tenant_id: str, user_id: str | None = None) -> None
+```
+
+Insert or update entity nodes and relations in the Knowledge Graph.
+
+### Function `upsert_taxonomy`
+
+```python
+upsert_taxonomy(tenant_id: str, domain: str, name: str, path: str, keywords: list[str], metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'upsert_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'upsert_taxonomy', 'name': 'Any'}], 'implicit': True}] | None = None) -> None
+```
+
+Insert or update a taxonomy node in the hierarchical taxonomy tree.
+
+### Function `write_blackboard`
+
+```python
+write_blackboard(tenant_id: str, scope_path: str, content: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}], metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}] | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}]
+```
+
+Write a new entry or update an existing scoped entry in the blackboard.
+
+## `contextunity.brain.storage.duckdb_store`
+
+Path: `services/brain/src/contextunity/brain/storage/duckdb_store.py`
+
+Module providing Module docstring is missing capabilities.
+
+### Class `DuckDBStore`
+
+```python
+class DuckDBStore
+```
+
+Analytical storage using DuckDB.
+
+## `contextunity.brain.storage.duckdb_store.DuckDBStore`
+
+Path: `services/brain/src/contextunity/brain/storage/duckdb_store.py`
+
+### Function `close`
+
+```python
+close()
+```
+
+Close.
+
+### Function `import_parquet`
+
+```python
+import_parquet(table_name: str, file_path: str)
+```
+
+Import Parquet files for analysis.
+
+### Function `query`
+
+```python
+query(sql: str) -> List[Dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'query', 'name': 'str'}, {'cls': 'ExprName', 'member': 'query', 'name': 'object'}], 'implicit': True}]]
+```
+
+Execute analytical query.
+
+## `contextunity.brain.storage.gcs`
+
+Path: `services/brain/src/contextunity/brain/storage/gcs.py`
+
+GCS provider (storage sink) - placeholder.
+
+### Class `GCSProvider`
+
+```python
+class GCSProvider
+```
+
+Represent and manage G C S Provider logic within the system.
+
+## `contextunity.brain.storage.gcs.GCSProvider`
+
+Path: `services/brain/src/contextunity/brain/storage/gcs.py`
+
+### Function `sink`
+
+```python
+sink(envelope: ContextUnit, token: ContextToken) -> Any
+```
+
+Sink.
+
+### Function `write`
+
+```python
+write(data: ContextUnit, token: ContextToken) -> None
+```
+
+Write.
+
+## `contextunity.brain.storage.portable`
+
+Path: `services/brain/src/contextunity/brain/storage/portable/__init__.py`
+
+Portable Archive v1 — public API.
+
+## `contextunity.brain.storage.portable.importer`
+
+Path: `services/brain/src/contextunity/brain/storage/portable/importer.py`
+
+Portable Archive v1 — Importer.
+
+### Class `ImportResult`
+
+```python
+class ImportResult
+```
+
+Accumulates import results and errors.
+
+### Function `import_portable_archive`
+
+```python
+import_portable_archive(store: Any, archive_path: Path, tenant_map: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'import_portable_archive', 'name': 'str'}, {'cls': 'ExprName', 'member': 'import_portable_archive', 'name': 'str'}], 'implicit': True}] | None = None, dry_run: bool = True) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'import_portable_archive', 'name': 'str'}, {'cls': 'ExprName', 'member': 'import_portable_archive', 'name': 'Any'}], 'implicit': True}]
+```
+
+Import a portable archive into a target store.
+
+## `contextunity.brain.storage.portable.importer.ImportResult`
+
+Path: `services/brain/src/contextunity/brain/storage/portable/importer.py`
+
+### Function `fail`
+
+```python
+fail(rtype: str, rec_id: str, err: Exception) -> None
+```
+
+Fail.
+
+### Function `inc`
+
+```python
+inc(rtype: str) -> None
+```
+
+Inc.
+
+## `contextunity.brain.storage.portable.models`
+
+Path: `services/brain/src/contextunity/brain/storage/portable/models.py`
+
+Pydantic models for Portable Archive v1 records.
+
+### Class `BlackboardRecord`
+
+```python
+class BlackboardRecord
+```
+
+Represent and manage Blackboard Record logic within the system.
+
+### Class `EmbeddingRecord`
+
+```python
+class EmbeddingRecord
+```
+
+Represent and manage Embedding Record logic within the system.
+
+### Class `EpisodeRecord`
+
+```python
+class EpisodeRecord
+```
+
+Represent and manage Episode Record logic within the system.
+
+### Class `FactRecord`
+
+```python
+class FactRecord
+```
+
+Represent and manage Fact Record logic within the system.
+
+### Class `KnowledgeEdgeRecord`
+
+```python
+class KnowledgeEdgeRecord
+```
+
+Represent and manage Knowledge Edge Record logic within the system.
+
+### Class `KnowledgeNodeRecord`
+
+```python
+class KnowledgeNodeRecord
+```
+
+Represent and manage Knowledge Node Record logic within the system.
+
+### Class `PortableManifest`
+
+```python
+class PortableManifest
+```
+
+Archive manifest — validated before any import.
+
+### Class `TaxonomyRecord`
+
+```python
+class TaxonomyRecord
+```
+
+Represent and manage Taxonomy Record logic within the system.
+
+### Class `TraceRecord`
+
+```python
+class TraceRecord
+```
+
+Represent and manage Trace Record logic within the system.
+
+### Function `parse_record`
+
+```python
+parse_record(line: str) -> BaseModel
+```
+
+Parse a JSONL line into the appropriate record model.
+
+## `contextunity.brain.storage.portable.reader`
+
+Path: `services/brain/src/contextunity/brain/storage/portable/reader.py`
+
+Portable Archive v1 — Reader and Validator.
+
+### Class `BrainPortableArchiveReader`
+
+```python
+class BrainPortableArchiveReader
+```
+
+Reads and validates a portable archive.
+
+## `contextunity.brain.storage.portable.reader.BrainPortableArchiveReader`
+
+Path: `services/brain/src/contextunity/brain/storage/portable/reader.py`
+
+### Function `iter_embeddings`
+
+```python
+iter_embeddings() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'iter_embeddings', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'iter_embeddings', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'iter_embeddings', 'name': 'float'}}], 'implicit': True}]
+```
+
+Load embeddings as ref → vector map.
+
+### Function `iter_records`
+
+```python
+iter_records()
+```
+
+Yield parsed records from the archive.
+
+### Function `validate`
+
+```python
+validate() -> list[str]
+```
+
+Dry-run validation. Returns list of errors (empty = valid).
+
+## `contextunity.brain.storage.portable.writer`
+
+Path: `services/brain/src/contextunity/brain/storage/portable/writer.py`
+
+Portable Archive v1 — Writer.
+
+### Class `BrainPortableArchiveWriter`
+
+```python
+class BrainPortableArchiveWriter
+```
+
+Writes a portable archive from a storage backend.
+
+## `contextunity.brain.storage.portable.writer.BrainPortableArchiveWriter`
+
+Path: `services/brain/src/contextunity/brain/storage/portable/writer.py`
+
+### Function `export`
+
+```python
+export(store: Any, tenant_ids: list[str]) -> PortableManifest
+```
+
+Export selected tenants from store to archive directory.
+
+## `contextunity.brain.storage.postgres`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/__init__.py`
+
+PostgreSQL storage subpackage.
+
+## `contextunity.brain.storage.postgres.kg_queries`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/kg_queries.py`
+
+Knowledge graph queries (Postgres).
+
+### Function `fetch_kg_facts`
+
+```python
+fetch_kg_facts(conn, tenant_id: str, entrypoints: Iterable[str], allowed_relations: list[str] | None, max_depth: int, max_facts: int) -> list[tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'fetch_kg_facts', 'name': 'str'}, {'cls': 'ExprName', 'member': 'fetch_kg_facts', 'name': 'str'}, {'cls': 'ExprName', 'member': 'fetch_kg_facts', 'name': 'str'}], 'implicit': True}]]
+```
+
+Fetch kg facts.
+
+### Function `graph_search`
+
+```python
+graph_search(conn, tenant_id: str, entrypoint_ids: list[str], allowed_relations: list[str] | None, max_hops: int, max_results: int = 200) -> GraphTraversalResult
+```
+
+Structural graph traversal returning nodes and edges.
+
+## `contextunity.brain.storage.postgres.models`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/models.py`
+
+PostgreSQL storage models using Pydantic.
+
+### Class `GraphEdge`
+
+```python
+class GraphEdge
+```
+
+An edge connecting nodes in the knowledge graph.
+
+### Class `GraphNode`
+
+```python
+class GraphNode
+```
+
+A node in the knowledge graph.
+
+### Class `GraphTraversalEdge`
+
+```python
+class GraphTraversalEdge
+```
+
+Edge projection returned by structural graph traversal.
+
+### Class `GraphTraversalNode`
+
+```python
+class GraphTraversalNode
+```
+
+Node projection returned by structural graph traversal.
+
+### Class `GraphTraversalResult`
+
+```python
+class GraphTraversalResult
+```
+
+Result of ``graph_search`` — nodes and traversed edges.
+
+### Class `KnowledgeStoreInterface`
+
+```python
+class KnowledgeStoreInterface
+```
+
+Abstract interface for knowledge storage.
+
+### Class `SearchResult`
+
+```python
+class SearchResult
+```
+
+Result from hybrid search.
+
+### Class `TaxonomyPath`
+
+```python
+class TaxonomyPath
+```
+
+Hierarchical taxonomy scope using ltree-compatible path.
+
+## `contextunity.brain.storage.postgres.models.KnowledgeStoreInterface`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/models.py`
+
+### Function `hybrid_search`
+
+```python
+hybrid_search(query_text: str, query_vec: List[float], tenant_id: str, limit: int = 8, kwargs = {}) -> List[SearchResult]
+```
+
+Perform hybrid (semantic + keyword) search over the vector storage.
+
+### Function `upsert_graph`
+
+```python
+upsert_graph(nodes: List[GraphNode], edges: List[GraphEdge], tenant_id: str, user_id: str | None = None) -> None
+```
+
+Insert or update LangGraph graph definitions.
+
+## `contextunity.brain.storage.postgres.provider`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/provider.py`
+
+Postgres provider (storage + retrieval).
+
+### Class `PostgresProvider`
+
+```python
+class PostgresProvider
+```
+
+Represent and manage Postgres Provider logic within the system.
+
+## `contextunity.brain.storage.postgres.provider.PostgresProvider`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/provider.py`
+
+### Function `read`
+
+```python
+read(query: str, limit: int = 5, filters: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'read', 'name': 'str'}, {'cls': 'ExprName', 'member': 'read', 'name': 'Any'}], 'implicit': True}] | None = None, token: ContextToken) -> list[ContextUnit]
+```
+
+Read/search from Postgres knowledge store.
+
+### Function `sink`
+
+```python
+sink(envelope: ContextUnit, token: ContextToken) -> Any
+```
+
+Sink.
+
+### Function `write`
+
+```python
+write(data: ContextUnit, token: ContextToken) -> None
+```
+
+Write.
+
+## `contextunity.brain.storage.postgres.schema`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/schema.py`
+
+Postgres schema DDL for knowledge store (pgvector + ltree).
+
+### Function `build_column_backfill_sql`
+
+```python
+build_column_backfill_sql() -> Sequence[str]
+```
+
+Return ALTER TABLE statements that add columns missing from existing tables.
+
+### Function `build_extension_sql`
+
+```python
+build_extension_sql() -> Sequence[str]
+```
+
+Return CREATE EXTENSION statements (require superuser).
+
+### Function `build_rls_sql`
+
+```python
+build_rls_sql() -> Sequence[str]
+```
+
+Return RLS policy statements for tenant isolation.
+
+### Function `build_schema_sql`
+
+```python
+build_schema_sql(vector_dim: int, include_commerce: bool = False) -> Sequence[str]
+```
+
+Build schema SQL statements.
+
+## `contextunity.brain.storage.postgres.store`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/__init__.py`
+
+PostgreSQL Knowledge Store module.
+
+### Class `PostgresKnowledgeStore`
+
+```python
+class PostgresKnowledgeStore
+```
+
+PostgreSQL knowledge store with pgvector and ltree support.
+
+## `contextunity.brain.storage.postgres.store.base`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/base.py`
+
+Base class with connection pool management and schema isolation.
+
+### Class `PostgresStoreBase`
+
+```python
+class PostgresStoreBase
+```
+
+Base PostgreSQL store with connection pool and schema isolation.
+
+## `contextunity.brain.storage.postgres.store.base.PostgresStoreBase`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/base.py`
+
+### Function `close`
+
+```python
+close() -> None
+```
+
+Close the connection pool.
+
+### Function `ensure_schema`
+
+```python
+ensure_schema(include_commerce: bool = False, vector_dim: int = 768) -> None
+```
+
+Ensure database schema and tables exist.
+
+### Function `tenant_connection`
+
+```python
+tenant_connection(tenant_id: str, user_id: str | None = None)
+```
+
+Async context manager: pool connection with RLS tenant context.
+
+## `contextunity.brain.storage.postgres.store.blackboard`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/blackboard.py`
+
+Blackboard storage operations — Flat Memory Phase A.
+
+### Class `BlackboardStoreMixin`
+
+```python
+class BlackboardStoreMixin
+```
+
+Mixin that adds blackboard CRUD operations to the PostgresStore.
+
+## `contextunity.brain.storage.postgres.store.blackboard.BlackboardStoreMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/blackboard.py`
+
+### Function `prune_expired_blackboard`
+
+```python
+prune_expired_blackboard(tenant_id: str | None = None) -> int
+```
+
+Delete blackboard records whose TTL has expired.
+
+### Function `read_blackboard`
+
+```python
+read_blackboard(ids: list[str], tenant_id: str) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'read_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'read_blackboard', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Read blackboard records by UUIDs — strictly batched.
+
+### Function `write_blackboard`
+
+```python
+write_blackboard(tenant_id: str, scope_path: str, content: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}], metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}] | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}]
+```
+
+Write a blackboard record, return its UUID.
+
+## `contextunity.brain.storage.postgres.store.episodes`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/episodes.py`
+
+Episodic memory operations.
+
+### Class `EpisodesMixin`
+
+```python
+class EpisodesMixin
+```
+
+Mixin for episodic memory operations.
+
+## `contextunity.brain.storage.postgres.store.episodes.EpisodesMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/episodes.py`
+
+### Function `add_episode`
+
+```python
+add_episode(id: str, user_id: str, content: str, tenant_id: str, embedding: List[float] | None = None, metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'add_episode', 'name': 'str'}, {'cls': 'ExprName', 'member': 'add_episode', 'name': 'Any'}], 'implicit': True}] | None = None, session_id: str | None = None) -> None
+```
+
+Add an episodic event.
+
+### Function `count_episodes`
+
+```python
+count_episodes(tenant_id: str = 'default') -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'count_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'count_episodes', 'name': 'Any'}], 'implicit': True}]
+```
+
+Get episode count and date range for a tenant.
+
+### Function `delete_old_episodes`
+
+```python
+delete_old_episodes(tenant_id: str = 'default', older_than_days: int = 30, episode_ids: List[str] | None = None) -> int
+```
+
+Delete episodes older than N days (or by explicit IDs).
+
+### Function `get_old_episodes`
+
+```python
+get_old_episodes(tenant_id: str = 'default', older_than_days: int = 30, limit: int = 100) -> List[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_old_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_old_episodes', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Get episodes older than N days for distillation.
+
+### Function `get_recent_episodes`
+
+```python
+get_recent_episodes(user_id: str, tenant_id: str, limit: int = 5) -> List[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_recent_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_recent_episodes', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Get recent episodes for a user.
+
+### Function `get_user_facts`
+
+```python
+get_user_facts(user_id: str, tenant_id: str = 'default') -> List[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_user_facts', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_user_facts', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Get all facts for a user.
+
+### Function `upsert_fact`
+
+```python
+upsert_fact(user_id: str, tenant_id: str = 'default', key: str, value: Any, confidence: float = 1.0, source_id: str | None = None) -> None
+```
+
+Upsert a user fact.
+
+## `contextunity.brain.storage.postgres.store.graph`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/graph.py`
+
+Knowledge graph operations.
+
+### Class `GraphMixin`
+
+```python
+class GraphMixin
+```
+
+Mixin for knowledge graph operations.
+
+## `contextunity.brain.storage.postgres.store.graph.GraphMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/graph.py`
+
+### Function `graph_search`
+
+```python
+graph_search(tenant_id: str, user_id: str | None = None, entrypoint_ids: list[str], max_hops: int = 2, allowed_relations: list[str] | None = None, max_results: int = 200) -> GraphTraversalResult
+```
+
+Structural graph traversal.
+
+### Function `upsert_graph`
+
+```python
+upsert_graph(nodes: List[GraphNode], edges: List[GraphEdge], tenant_id: str, user_id: str | None = None) -> None
+```
+
+Upsert knowledge graph nodes and edges.
+
+## `contextunity.brain.storage.postgres.store.helpers`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/helpers.py`
+
+Shared helpers for PostgreSQL storage.
+
+### Function `execute`
+
+```python
+execute(conn: AsyncConnection[Any], query: str, params: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'execute', 'name': 'str'}, {'cls': 'ExprName', 'member': 'execute', 'name': 'Any'}], 'implicit': True}]) -> Any
+```
+
+Execute query with params.
+
+### Function `fetch_all`
+
+```python
+fetch_all(conn: AsyncConnection[Any], query: str, params: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'fetch_all', 'name': 'str'}, {'cls': 'ExprName', 'member': 'fetch_all', 'name': 'Any'}], 'implicit': True}]) -> List[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'fetch_all', 'name': 'str'}, {'cls': 'ExprName', 'member': 'fetch_all', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Execute query and fetch all rows as dicts.
+
+### Function `set_tenant_context`
+
+```python
+set_tenant_context(conn, tenant_id: str | None, user_id: str | None = None) -> None
+```
+
+Set the RLS tenant context for the current transaction.
+
+### Function `vec`
+
+```python
+vec(v: List[float]) -> str
+```
+
+Format vector for pgvector: [0.1,0.2,0.3]
+
+## `contextunity.brain.storage.postgres.store.search`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/search.py`
+
+Hybrid search operations.
+
+### Class `SearchMixin`
+
+```python
+class SearchMixin
+```
+
+Mixin for hybrid vector + text search.
+
+## `contextunity.brain.storage.postgres.store.search.SearchMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/search.py`
+
+### Function `hybrid_search`
+
+```python
+hybrid_search(query_text: str, query_vec: List[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: List[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, _ = {}) -> List[SearchResult]
+```
+
+Hybrid vector + text search with configurable fusion.
+
+## `contextunity.brain.storage.postgres.store.taxonomy`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/taxonomy.py`
+
+Taxonomy operations.
+
+### Class `TaxonomyMixin`
+
+```python
+class TaxonomyMixin
+```
+
+Mixin for taxonomy operations.
+
+## `contextunity.brain.storage.postgres.store.taxonomy.TaxonomyMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/taxonomy.py`
+
+### Function `get_all_taxonomy`
+
+```python
+get_all_taxonomy(tenant_id: str, domain: Optional[str] = None) -> List[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_all_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_all_taxonomy', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Get all taxonomy nodes.
+
+### Function `upsert_taxonomy`
+
+```python
+upsert_taxonomy(tenant_id: str, domain: str, name: str, path: str, keywords: List[str], metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'upsert_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'upsert_taxonomy', 'name': 'Any'}], 'implicit': True}] | None = None) -> None
+```
+
+Upsert a taxonomy node.
+
+## `contextunity.brain.storage.postgres.store.traces`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/traces.py`
+
+Agent traces storage operations.
+
+### Class `TracesMixin`
+
+```python
+class TracesMixin
+```
+
+Mixin for agent trace persistence and retrieval.
+
+## `contextunity.brain.storage.postgres.store.traces.TracesMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/traces.py`
+
+### Function `get_traces`
+
+```python
+get_traces(tenant_id: str, user_id: str | None = None, agent_id: str | None = None, session_id: str | None = None, limit: int = 20, since: str | None = None) -> List[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_traces', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_traces', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Get agent traces with optional filters.
+
+### Function `log_trace`
+
+```python
+log_trace(tenant_id: str, agent_id: str, session_id: str | None = None, user_id: str | None = None, graph_name: str | None = None, tool_calls: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}]] | None = None, token_usage: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, timing_ms: int | None = None, security_flags: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, provenance: list[str] | None = None) -> str
+```
+
+Log an agent execution trace.
+
+## `contextunity.brain.storage.sqlite`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/__init__.py`
+
+Modular SQLite-Vec storage backend for local Brain.
+
+## `contextunity.brain.storage.sqlite.blackboard`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/blackboard.py`
+
+Blackboard storage — Flat Memory (SQLite implementation).
+
+### Class `BlackboardMixin`
+
+```python
+class BlackboardMixin
+```
+
+SQLite blackboard operations matching Postgres contract.
+
+## `contextunity.brain.storage.sqlite.blackboard.BlackboardMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/blackboard.py`
+
+### Function `prune_expired_blackboard`
+
+```python
+prune_expired_blackboard(tenant_id: str | None = None) -> int
+```
+
+Delete blackboard records whose TTL has expired.
+
+### Function `read_blackboard`
+
+```python
+read_blackboard(ids: list[str], tenant_id: str) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'read_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'read_blackboard', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Read blackboard records by UUIDs, excluding expired TTL.
+
+### Function `write_blackboard`
+
+```python
+write_blackboard(tenant_id: str, scope_path: str, content: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}], metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}] | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}]
+```
+
+Write a blackboard record, return its UUID.
+
+## `contextunity.brain.storage.sqlite.codecs`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/codecs.py`
+
+JSON and vector serialization helpers for SQLite storage.
+
+### Function `json_dumps`
+
+```python
+json_dumps(data: Any) -> str | None
+```
+
+Serialize to JSON string, None-safe.
+
+### Function `json_loads`
+
+```python
+json_loads(raw: str | None) -> Any
+```
+
+Deserialize JSON string, None-safe.
+
+### Function `row_to_dict`
+
+```python
+row_to_dict(row) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'row_to_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'row_to_dict', 'name': 'Any'}], 'implicit': True}]
+```
+
+Convert sqlite3.Row to dict with JSON deserialization for known fields.
+
+### Function `vec_to_bytes`
+
+```python
+vec_to_bytes(embedding: list[float] | None) -> bytes | None
+```
+
+Serialize float list to raw bytes for sqlite-vec.
+
+## `contextunity.brain.storage.sqlite.connection`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/connection.py`
+
+SQLite connection lifecycle management.
+
+### Class `SqliteConnectionMixin`
+
+```python
+class SqliteConnectionMixin
+```
+
+Provides ``_get_connection()`` for domain mixins.
+
+## `contextunity.brain.storage.sqlite.connection.SqliteConnectionMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/connection.py`
+
+### Function `has_sqlite_vec`
+
+```python
+has_sqlite_vec() -> bool
+```
+
+Check if the sqlite vec condition is satisfied.
+
+## `contextunity.brain.storage.sqlite.episodes`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/episodes.py`
+
+Episodic memory storage (SQLite implementation).
+
+### Class `EpisodesMixin`
+
+```python
+class EpisodesMixin
+```
+
+SQLite episode operations matching Postgres contract.
+
+## `contextunity.brain.storage.sqlite.episodes.EpisodesMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/episodes.py`
+
+### Function `add_episode`
+
+```python
+add_episode(id: str, user_id: str, content: str, tenant_id: str, embedding: list[float] | None = None, metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'add_episode', 'name': 'str'}, {'cls': 'ExprName', 'member': 'add_episode', 'name': 'Any'}], 'implicit': True}] | None = None, session_id: str | None = None) -> None
+```
+
+Add an episodic event.
+
+### Function `count_episodes`
+
+```python
+count_episodes(tenant_id: str) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'count_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'count_episodes', 'name': 'Any'}], 'implicit': True}]
+```
+
+Get episode count and date range for a tenant.
+
+### Function `delete_old_episodes`
+
+```python
+delete_old_episodes(tenant_id: str = 'default', older_than_days: int = 30, episode_ids: list[str] | None = None) -> int
+```
+
+Delete episodes older than N days (or by explicit IDs).
+
+### Function `get_old_episodes`
+
+```python
+get_old_episodes(tenant_id: str = 'default', older_than_days: int = 30, limit: int = 100) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_old_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_old_episodes', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Get episodes older than N days for distillation.
+
+### Function `get_recent_episodes`
+
+```python
+get_recent_episodes(user_id: str, tenant_id: str, limit: int = 5) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_recent_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_recent_episodes', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Get recent episodes for a user.
+
+## `contextunity.brain.storage.sqlite.facts`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/facts.py`
+
+User facts storage (SQLite implementation).
+
+### Class `FactsMixin`
+
+```python
+class FactsMixin
+```
+
+SQLite user facts operations matching Postgres contract.
+
+## `contextunity.brain.storage.sqlite.facts.FactsMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/facts.py`
+
+### Function `get_user_facts`
+
+```python
+get_user_facts(user_id: str, tenant_id: str = 'default') -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_user_facts', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_user_facts', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Get all facts for a user.
+
+### Function `upsert_fact`
+
+```python
+upsert_fact(user_id: str, tenant_id: str = 'default', key: str, value: Any, confidence: float = 1.0, source_id: str | None = None) -> None
+```
+
+Upsert a user fact.
+
+## `contextunity.brain.storage.sqlite.graph`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/graph.py`
+
+Knowledge graph storage (SQLite implementation).
+
+### Class `GraphMixin`
+
+```python
+class GraphMixin
+```
+
+SQLite graph operations matching Postgres contract.
+
+## `contextunity.brain.storage.sqlite.graph.GraphMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/graph.py`
+
+### Function `graph_search`
+
+```python
+graph_search(tenant_id: str, user_id: str | None = None, entrypoint_ids: list[str], max_hops: int = 2, allowed_relations: list[str] | None = None, max_results: int = 200) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'graph_search', 'name': 'str'}, {'cls': 'ExprName', 'member': 'graph_search', 'name': 'Any'}], 'implicit': True}]
+```
+
+Structural graph traversal from entrypoint_ids.
+
+### Function `upsert_graph`
+
+```python
+upsert_graph(nodes: list[Any], edges: list[Any], tenant_id: str, user_id: str | None = None) -> None
+```
+
+Upsert knowledge graph nodes and edges.
+
+## `contextunity.brain.storage.sqlite.schema`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/schema.py`
+
+SQLite DDL schema management for local Brain backend.
+
+### Function `build_core_ddl`
+
+```python
+build_core_ddl() -> list[str]
+```
+
+Core table DDL statements (idempotent).
+
+### Function `build_vector_ddl`
+
+```python
+build_vector_ddl(vector_dim: int) -> list[str]
+```
+
+Virtual table DDL for sqlite-vec (requires extension).
+
+## `contextunity.brain.storage.sqlite.search`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/search.py`
+
+Hybrid search (SQLite + sqlite-vec implementation).
+
+### Class `SearchMixin`
+
+```python
+class SearchMixin
+```
+
+SQLite hybrid search matching Postgres contract.
+
+## `contextunity.brain.storage.sqlite.search.SearchMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/search.py`
+
+### Function `hybrid_search`
+
+```python
+hybrid_search(query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: Any | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, _: Any = {}) -> list[Any]
+```
+
+Hybrid vector + text search with configurable fusion.
+
+## `contextunity.brain.storage.sqlite.store`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/store.py`
+
+Composed SQLite-Vec storage backend for local Brain.
+
+### Class `SqliteVecStorageBackend`
+
+```python
+class SqliteVecStorageBackend
+```
+
+Local SQLite backend for Brain Service.
+
+## `contextunity.brain.storage.sqlite.store.SqliteVecStorageBackend`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/store.py`
+
+### Function `close`
+
+```python
+close() -> None
+```
+
+No-op — SQLite connections are per-call.
+
+### Function `ensure_schema`
+
+```python
+ensure_schema(include_commerce: bool = False, vector_dim: int = 1536) -> None
+```
+
+Schema is ensured on ``__init__``.
+
+## `contextunity.brain.storage.sqlite.taxonomy`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/taxonomy.py`
+
+Taxonomy storage (SQLite implementation).
+
+### Class `TaxonomyMixin`
+
+```python
+class TaxonomyMixin
+```
+
+SQLite taxonomy operations matching Postgres contract.
+
+## `contextunity.brain.storage.sqlite.taxonomy.TaxonomyMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/taxonomy.py`
+
+### Function `get_all_taxonomy`
+
+```python
+get_all_taxonomy(tenant_id: str, domain: str | None = None) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_all_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_all_taxonomy', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Get all taxonomy nodes, optionally filtered by domain.
+
+### Function `upsert_taxonomy`
+
+```python
+upsert_taxonomy(tenant_id: str, domain: str, name: str, path: str, keywords: list[str], metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'upsert_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'upsert_taxonomy', 'name': 'Any'}], 'implicit': True}] | None = None) -> None
+```
+
+Upsert a taxonomy node.
+
+## `contextunity.brain.storage.sqlite.traces`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/traces.py`
+
+Agent traces storage (SQLite implementation).
+
+### Class `TracesMixin`
+
+```python
+class TracesMixin
+```
+
+SQLite trace operations matching Postgres contract.
+
+## `contextunity.brain.storage.sqlite.traces.TracesMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/traces.py`
+
+### Function `get_traces`
+
+```python
+get_traces(tenant_id: str, user_id: str | None = None, agent_id: str | None = None, session_id: str | None = None, limit: int = 20, since: str | None = None) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_traces', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_traces', 'name': 'Any'}], 'implicit': True}]]
+```
+
+Get agent traces with optional filters.
+
+### Function `log_trace`
+
+```python
+log_trace(tenant_id: str, agent_id: str, session_id: str | None = None, user_id: str | None = None, graph_name: str | None = None, tool_calls: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}]] | None = None, token_usage: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, timing_ms: int | None = None, security_flags: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, provenance: list[str] | None = None) -> str
+```
+
+Log an agent execution trace. Returns generated trace UUID.

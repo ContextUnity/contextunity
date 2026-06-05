@@ -46,9 +46,16 @@ Every delegation MUST define:
 ### Verification Checklist
 1. **Tests pass** — `uv run pytest` for affected services
 2. **Linting clean** — `uv run ruff check .` shows no errors
-3. **Diff review** — review the aggregate diff for consistency
-4. **Architecture conformance** — `uv run pytest tests/test_architecture_conformance.py` if touching imports or protos
-5. **No regressions** — verify adjacent functionality still works
+3. **Typing** — if `packages/core` or boundary types touched: `uv run basedpyright packages/core/src --warnings`
+4. **Contract boundaries** — if types/payloads/JSON seams touched: follow `/contract-boundaries` workflow and `contract-boundaries` skill
+5. **Runtime regression guards** — if typing/security/interceptor/engine annotations touched (see [type-boundaries.md §8.1](../../docs/architecture/type-boundaries.md)):
+   ```bash
+   uv run pytest packages/core/tests/test_contract_boundaries.py packages/core/tests/test_security.py -q
+   uv run --package contextunity-worker pytest services/worker/tests/test_engine_imports.py -q
+   ```
+6. **Diff review** — review the aggregate diff for consistency
+7. **Architecture conformance** — `uv run pytest tests/test_architecture_conformance.py` if touching imports, protos, or parsing
+8. **No regressions** — verify adjacent functionality still works (service start if applicable)
 
 ### If verification fails
 - Fix the issue immediately
@@ -96,6 +103,17 @@ Before any change touching **3+ files** or **core infrastructure**:
 
 ### Proto changes are HIGH risk by default
 Any change to `protos/` files affects downstream services. Run proto compilation and test conformances immediately.
+
+### Known patterns after type-hardening refactors (2026-05)
+
+`basedpyright` green does **not** imply runtime OK. Match symptoms to checks:
+
+| Symptom | Likely cause | Verify |
+|---------|--------------|--------|
+| All RPCs `DENIED` / `no token` / `caller=anonymous` | gRPC metadata normalized with `list` only | `test_security.py` (`TestMetadataNormalization`, tuple/`grpc.aio.Metadata`) |
+| Worker exit 1: `NameError: RedisHuey` (or other `TYPE_CHECKING` symbol) | Runtime-evaluated annotations without `from __future__ import annotations` | `services/worker/tests/test_engine_imports.py` |
+| Router graph: `PydanticUserError` / `define JsonValue` on `ModelRequest` | Plain recursive `TypeAlias` for `JsonValue` | `test_contract_boundaries.py`; keep PEP 695 `type JsonValue` in `core/types.py` |
+| Bootstrap Shield sync fails with auth errors | Same as metadata row — often platform-wide | Re-run §8.1 runtime guard pytest block |
 
 ## 7. Task Progress Documentation
 After every significant step:

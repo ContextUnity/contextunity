@@ -2,51 +2,104 @@
 
 ContextRouter is the reasoning, routing, and tool coordination gateway of the ContextUnity ecosystem. It exposes gRPC and HTTP/REST endpoints to execute LangGraph agents, enforce compliance, and dispatch tools.
 
+**Agent operations checklist:** [services/router/AGENTS.md](../../services/router/AGENTS.md) (commands, import rules, invariants).
+**Registration & tenants:** [project-tenant-registration.md](./project-tenant-registration.md).
+**Payload layers:** [type-boundaries.md](./type-boundaries.md).
+
 ## Directory Layout
 
 ```
 services/router/src/contextunity/router/
+├── langchain_boundaries.py        # LangChain/LangGraph vendor boundary (package root, not service/)
 ├── cortex/
 │   ├── compiler/                  # ⭐ Graph Compiler Engine
 │   │   ├── builder.py             # build_from_template(), build_local_graph()
 │   │   ├── template_loader.py     # YAML -> TemplateDefinition Pydantic models
 │   │   ├── platform_registry.py   # PlatformToolRegistry singleton
-│   │   ├── node_factory.py        # Node compilation dispatch
-│   │   ├── state.py               # State management
-│   │   ├── validation.py          # DAG validation & cycle detection
+│   │   ├── node_factory.py        # Node dispatch; federated_tool_map resolution
+│   │   ├── state_routing.py       # dynamic bucket I/O for node executors
+│   │   ├── validation.py          # DAG validation, binding namespaces, cycles
 │   │   ├── topology.py            # Edge auto-completion
-│   │   ├── node_executors/        # Executors: agent, federated, llm, platform
-│   │   ├── platform_tools/        # 29 platform tool bindings
+│   │   ├── node_executors/        # agent, federated, llm, platform
+│   │   ├── platform_tools/        # Platform tool bindings (router_*, brain_*, …)
 │   │   └── templates/             # YAML templates (gardener, enricher, RAG, etc.)
-│   ├── dispatcher_agent/          # Dispatcher agent graph
-│   ├── privacy/                   # PII masking (anonymizer, masker, rules)
+│   ├── dispatcher_agent/          # Dispatcher LangGraph (security, tools, trace)
+│   ├── privacy/                   # PII masking (MappingStore, anonymizer, rules)
 │   ├── subagents/                 # Sub-agent execution (orchestrator, spawner)
-│   ├── services/                  # Graph execution services (local, postgres)
-│   ├── dispatcher.py              # Central built-in graph mapping
+│   ├── services/                  # GraphService, RedisCheckpointSaver, dispatcher runtime
+│   │   ├── graph/                 # local + postgres graph backends
+│   │   ├── dispatcher.py          # DispatcherService (import directly — not via services/__init__)
+│   │   └── redis_saver.py
+│   ├── checkpoint_guards.py       # LangGraph checkpoint tuple validation
+│   ├── graph_boundary.py          # Narrow LangGraph Protocol surfaces
+│   ├── types.py                   # GraphState, merge_graph_state_update, reducers
+│   ├── tenant_scope.py
+│   ├── dispatcher.py              # Built-in graph name → template mapping
 │   ├── secure_node.py             # make_secure_node() wrapper
 │   └── builder.py                 # Imperative/legacy graph builder
 │
 ├── modules/
 │   ├── models/                    # Model registry & LLM providers
-│   │   ├── base.py                # BaseLLM & BaseModel classes
-│   │   ├── types.py               # ModelRequest, ModelType, ModelResponse
-│   │   ├── registry/              # ModelRegistry, FallbackModel (budget_usd)
-│   │   └── llm/                   # 12 providers (openai, vertex, anthropic, etc.)
+│   ├── observability/             # Langfuse, BrainAutoTracer, astream_tracer_replay
 │   ├── retrieval/rag/             # RAG pipeline implementation
 │   ├── providers/storage/         # Storage providers (postgres, brain, gcs)
 │   └── tools/                     # Core tool registry (brain memory, security, privacy)
 │
-├── service/                       # gRPC service layer
-│   ├── dispatcher_service.py      # DispatcherService class
+├── service/                       # gRPC service layer (explicit submodule imports)
+│   ├── registration_redis.py      # Redis SSOT read/write (:hash, :stream)
+│   ├── registration_projection.py # Bundle → RegisteredProjectConfig (lossy restore)
+│   ├── registration_auth.py       # Three-layer registration authentication
+│   ├── dispatcher_service.py      # gRPC DispatcherService façade
 │   ├── server.py                  # gRPC server entry point
 │   ├── payloads.py                # gRPC request/response mappings
-│   ├── registration_auth.py       # Three-layer authentication logic
-│   └── mixins/                    # execution, registration, persistence mixins
+│   └── mixins/
+│       ├── persistence.py         # restore_registrations() on startup
+│       └── execution/             # StreamAgent, ExecuteAgent, dispatcher execution
 │
 ├── api/                           # REST API layer (FastAPI)
-├── core/                          # Configuration and plugin systems
-└── cli/                           # Command-line interface
+├── core/                          # RouterConfig, plugins, graph registry
+└── cli/                           # contextrouter (legacy; see cli/README.md)
 ```
+
+## Import boundaries
+
+Router has a historically tight import graph between **gRPC `service/`**, **cortex compiler**, and **checkpoint** code. Follow these rules to avoid cycles:
+
+| Package / module | Rule |
+|------------------|------|
+| `service/__init__.py` | Empty barrel — import `service.dispatcher_service`, `service.mixins.execution.agent`, etc. explicitly. |
+| `cortex.services` (`__init__.py`) | Exports **only** `GraphService` / `get_graph_service`. Import `DispatcherService` and `get_dispatcher_service` from `cortex.services.dispatcher`. |
+| `cortex.services` | **No** `__getattr__` lazy re-exports (that hid a cycle while `redis_saver` / graph modules loaded). |
+| `langchain_boundaries.py` | Lives at router package root so tools/modules never import the gRPC `service` barrel to call LangChain. |
+| `import contextunity.router` | May use `__getattr__` for CLI-lightweight lazy exports (`stream_agent`, `get_dispatcher_service`, Langfuse helpers) — separate concern from `cortex.services`. |
+| Platform tools | Must not import domain packages (`commerce/`, etc.). |
+
+## Project registration & tenant scope
+
+See **[project-tenant-registration.md](./project-tenant-registration.md)** for the authoritative contract:
+
+- `project_id` = identity and owner; `allowed_tenants` = security scope (full set on SDK identity and bootstrap tokens)
+- **IntrospectRegistrations** is project-scoped via `router:introspect:{project_id}`, `tools:register:{project_id}`, or `admin:all` — **not** via `allowed_tenants` membership
+- Federated tools are graph-scoped; Redis SSOT is `router:registrations:{project_id}` (+ `:hash`, `:stream`)
+
+### Registration implementation map
+
+| Concern | Module |
+|---------|--------|
+| Redis persistence | `service/registration_redis.py` |
+| Startup restore → in-memory registry | `service/mixins/persistence.py` |
+| Compiler-ready projection | `service/registration_projection.py` (malformed tool rows skipped with **warning** — lossy restore; re-register if tool lists look incomplete) |
+| Hash idempotency (H12) | Hash match → skip full re-register; `get_or_create_project_stream_secret` reuses BiDi secret; non-match → new stream secret on `:stream` |
+| Legacy discovery key material | `contextunity:projects:{project_id}` (transitional; see project-tenant-registration.md) |
+
+### Streaming trace (View ↔ Router)
+
+- **StreamAgent:** `graph.astream_events` v2 replayed into `BrainAutoTracer` via `modules/observability/astream_tracer_replay.py` (callbacks alone are unreliable on the stream path)
+- **InvokeAgent:** LangChain callbacks on the invoke path
+- **StreamDispatcher / ExecuteDispatcher:** `BrainAutoTracer` in `DispatcherService._build_config` (`cortex/services/dispatcher.py`); thread id = `session_id`
+- **Progress/final SSE:** `sanitize_for_struct` in `service/mixins/execution/agent.py`
+
+Active migration plan: `planner/plans/active/H-platform-manifest-v1alpha7-tenant-scope.md`
 
 ---
 
@@ -68,6 +121,16 @@ The compiler supports four distinct node types, validated at compile time:
 * `embeddings`: Embeddings model invocation.
 
 Node types are validated at compile time via `Literal["llm", "embeddings", "agent", "tool"]`.
+
+**Federated execution is not a fifth node type.** Tool nodes (and agent `tools:` lists) resolve bindings through:
+
+- `federated:` namespace in `tool_binding` (validated in `validation.py`)
+- `ProjectManifest.federated_tool_map` — logical alias → concrete federated tool name (`node_factory._resolve_binding`, `_resolve_manifest_tool_name`)
+- Executor: `node_executors/federated.py` (BiDi stream back to consumer project)
+
+Federated **soft-skip** (upstream error, missing required args such as `sql` for `medical_sql`) must return structured state via `_federated_skip_update()` — sets `_last_node`, merges `intermediate_results`, and records `__skipped__`; do not return an empty `{}`. Platform nodes should publish `intermediate_results` on returns for the same traceability.
+
+State I/O for executors uses `state_routing.read_state_input` / `write_state_output` (`dynamic` bucket plus reducer-managed top-level keys in `STATE_TOP_LEVEL_KEYS`). The helper `should_continue` in `state_routing.py` is unused by compiled templates today; routing is edge-driven.
 
 ### Template structure (v1alpha6)
 ```yaml
@@ -120,6 +183,36 @@ builtin_graphs = {
     "dispatcher": build_dispatcher_graph,
 }
 ```
+
+---
+
+## Graph state, checkpoints, and typing boundaries
+
+### State merge (`cortex/types.py`)
+
+- `merge_graph_state_update` shallow-merges dict keys in `GRAPH_MERGE_DICT_KEYS` (`intermediate_results`, `dynamic`)
+- `_steps` is last-write-wins per streamed chunk
+- `is_graph_state` narrows injected dicts at platform boundaries (`is_object_dict` — honest runtime guard, not per-key TypedDict proof)
+- `_merge_langgraph_messages` wraps LangGraph `add_messages` with typed `BaseMessage` lists
+
+### Checkpoints (`cortex/checkpoint_guards.py`, `cortex/services/redis_saver.py`)
+
+LangGraph checkpoint tuples (pending writes, metadata) are validated with structural `match` / `TypeGuard` before Redis persistence — no `cast()` at the boundary.
+
+### SQLite / Postgres row boundaries
+
+`fetchone()` results are `object` until validated. Examples:
+
+- `privacy/masking/store.py` — single-column rows accept `(str(),)` for tokens or `(bytes(),)` for ciphertext
+- `cortex/services/graph/postgres.py` — fact rows validated before graph hydration
+
+### Typing policy (router `src/`)
+
+Align with [type-boundaries.md](./type-boundaries.md) and `services/router/AGENTS.md`:
+
+- No `cast()`, `Any`, or `# type: ignore` for boundary fixes
+- gRPC execution payloads: L3 at wire; coerce once to L4 (`GraphRunConfigInput`, `RegisteredProjectConfig`) at ingress
+- LangChain vendor calls centralized in `langchain_boundaries.py`; LangGraph construction surfaces in `graph_boundary.py`
 
 ---
 
@@ -356,6 +449,10 @@ Temporal workers executing remote jobs can offload single node executions back t
    ```
 2. The caller token must have the `router:execute_node` scope and a valid `project_id` binding.
 3. The node configuration is validated against the exact compilation snapshot cached in Redis.
+
+### Introspection (post-registration)
+
+Listing registered projects/graphs uses **project-scoped permissions** (`router:introspect:{project_id}`, `tools:register:{project_id}`, or `admin:all`) — not membership in `allowed_tenants`. Implementation: `service/mixins/introspection.py`.
 
 ### Three-Layer Registration Security
 To register a dynamic graph or tool, the caller must pass three layers:

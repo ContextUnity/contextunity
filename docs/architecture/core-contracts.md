@@ -21,7 +21,7 @@ packages/core/src/contextunity/core/
 │   │   ├── loop.py              # Event loop management
 │   │   └── manifest.py          # Manifest-driven bootstrap
 │   ├── clients/                 # Service clients
-│   │   ├── brain/               # BrainClient (base, knowledge, commerce, memory, traces)
+│   │   ├── brain/               # BrainClient (base, knowledge, memory, traces)
 │   │   ├── router/              # RouterClient (sync, async, base)
 │   │   ├── shield.py            # ShieldClient
 │   │   └── worker.py            # WorkerClient
@@ -107,6 +107,18 @@ Every ContextUnity project MUST follow this integration pattern:
 2. **Brain** = All data storage (vectors, facts, posts)
 3. **Temporal** = All workflow orchestration (not manual scheduling)
 4. **Your Project** = Activities, UI, and project-specific config
+
+---
+
+## Type & Contract Boundaries
+
+Canonical L0–L4 layering (`WireValue` → `JsonValue` → `ContextUnitPayload` → Pydantic),
+honest guards, SDK inheritance rules, and the lessons log from the core typing sweep:
+
+→ **[type-boundaries.md](type-boundaries.md)**
+
+Agents **must** read that doc and follow `.agents/skills/contract-boundaries/SKILL.md`
+before any typing, payload, or boundary change.
 
 ---
 

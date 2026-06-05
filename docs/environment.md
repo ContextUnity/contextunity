@@ -11,7 +11,7 @@ This document outlines the essential tools required to develop, search, and mana
 | **`ast-grep`** (`sg`) | Structural, AST-based code search & rewrite | Local CLI | `sg -p "my_pattern"` |
 | **`lean-ctx`** | Token-efficient context engineering & caching | MCP Server | Integrated in agent system |
 | **`mempalace`** | Persistent vector memory, agent diaries, and ADR search | MCP Server + Local CLI | `mempalace mine <dir>` |
-| **`aider-chat`** | Terminal-based interactive coding & repository mapping | Local CLI | `aider --show-repo-map` |
+| **`griffe`** | Python API extraction from AST/docstrings | Local CLI | `uv tool install griffe` |
 
 ---
 
@@ -81,57 +81,19 @@ mempalace mine /path/to/repository
 
 ---
 
-### 4. aider-chat (`aider`)
-`aider` is a terminal-based AI assistant. We use it to generate repository maps (compact summaries of class signatures, method parameters, and call structures ranked by PageRank importance) which can be fed to LLM contexts.
+### 4. Griffe
+`griffe` extracts Python API structure from AST and docstrings. ContextUnity uses it to regenerate the canonical API reference and compact agent repository map.
 
 #### Installation
-The recommended way to install `aider-chat` to avoid build backend conflicts is via **`uv`** (since ContextUnity is a `uv` workspace) or **`pipx`**:
+Install with `uv`:
 
-*   **Recommended (`uv`)**:
-    ```bash
-    uv tool install aider-chat
-    ```
-*   **Alternative (`pipx`)**:
-    ```bash
-    pipx install aider-chat
-    ```
-
-#### Troubleshooting: Pip Backend / Setuptools Error
-If you try to install `aider-chat` via raw `pip` and encounter this error:
+```bash
+uv tool install griffe
 ```
-pip._vendor.pyproject_hooks._impl.BackendUnavailable: Cannot import 'setuptools.build_meta'
-```
-This is because Python 3.12+ (including Python 3.13) no longer bundles `setuptools` by default in new virtual environments, but the package requires it as a build backend to compile wheels.
-
-**To resolve this:**
-1.  **Use `uv`** (as shown above) which bypasses this entirely.
-2.  Or pre-install setuptools before installing `aider`:
-    ```bash
-    pip install --upgrade pip setuptools build
-    pip install aider-chat
-    ```
-
-#### Troubleshooting: Python 3.13 "No module named 'audioop'" Error
-If you run `aider` under Python 3.13 and encounter:
-```
-ModuleNotFoundError: No module named 'audioop'
-```
-This happens because the legacy `audioop` module was completely removed from the standard library in Python 3.13, but `pydub` (a dependency of `aider`) still attempts to import it.
-
-**To resolve this:**
-Inject the backported `audioop-lts` library into Aider's environment:
-*   **If using `uv`**:
-    ```bash
-    uv tool install aider-chat --with audioop-lts --force
-    ```
-*   **If using `pip` / virtualenv**:
-    ```bash
-    pip install audioop-lts
-    ```
 
 #### Generate Repository Map
-To generate or update the PageRank-ranked repository map of your workspace to a text file for context injection (offline, without requiring a real API key):
+To generate or update `docs/repo_map.txt`, `docs/reference/api/*`, and the planner JSON index:
 ```bash
 # Run from the root of the contextunity repository
-OPENAI_API_KEY=dummy aider --show-repo-map > docs/repo_map.txt
+python .agents/skills/griffe-api-docs/scripts/generate_api_docs.py
 ```
