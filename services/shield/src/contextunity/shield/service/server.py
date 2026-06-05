@@ -27,8 +27,7 @@ async def serve(port: int | None = None, max_workers: int = 10):
     setup_logging(config=config, service_name="contextunity.shield")
 
     # Security interceptors (token validation + enforcement)
-    interceptors = []
-    interceptors.append(ShieldPermissionInterceptor(config=config))
+    interceptors = [ShieldPermissionInterceptor(config=config)]
 
     server = grpc.aio.server(
         futures.ThreadPoolExecutor(max_workers=max_workers),

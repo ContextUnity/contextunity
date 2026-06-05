@@ -6,10 +6,13 @@ import json
 import time
 
 from contextunity.core.exceptions import SecurityError
+from contextunity.core.parsing import json_loads
+from contextunity.core.types import is_object_list
 from contextunity.shield.exceptions import ShieldNotFoundError, ShieldPolicyError
 
 from .core import ShieldDBCore
 from .models import ProjectPolicy
+from .sqlite_access import fetch_one, sql_float, sql_int, sql_text
 
 
 class ShieldDBPolicyMixin(ShieldDBCore):
@@ -28,39 +31,52 @@ class ShieldDBPolicyMixin(ShieldDBCore):
             ValueError: If parameter values are invalid.
         """
         conn = self._conn()
-        row = conn.execute(
-            "SELECT project_id, max_ttl_seconds, allowed_permissions, "
-            "created_at, updated_at FROM project_policies WHERE project_id = ?",
+        row = fetch_one(
+            conn,
+            (
+                "SELECT project_id, max_ttl_seconds, allowed_permissions, "
+                "created_at, updated_at FROM project_policies WHERE project_id = ?"
+            ),
             (project_id,),
-        ).fetchone()
+        )
         conn.close()
 
-        if not row:
+        if row is None:
             return None
 
-        raw_perms = row[2]
+        raw_perms = sql_text(row, 2)
+        perms = self._parse_allowed_permissions(project_id, raw_perms)
+
+        return ProjectPolicy(
+            project_id=sql_text(row, 0),
+            max_ttl_seconds=sql_int(row, 1),
+            allowed_permissions=perms,
+            created_at=sql_float(row, 3),
+            updated_at=sql_float(row, 4),
+        )
+
+    def _parse_allowed_permissions(self, project_id: str, raw_perms: str) -> tuple[str, ...]:
+        """Parse allowed_permissions JSON (plaintext or legacy encrypted)."""
         try:
-            # First try parsing it directly (new plaintext format)
-            perms = json.loads(raw_perms)
-        except json.JSONDecodeError:
-            # It might be legacy encrypted format
+            loaded_obj: object = json_loads(raw_perms)
+        except ValueError:
             decrypted = self._decrypt_string(raw_perms)
             try:
-                perms = json.loads(decrypted)
-            except json.JSONDecodeError:
+                loaded_obj = json_loads(decrypted)
+            except ValueError:
                 if raw_perms.startswith("gAAAAA"):
                     raise ShieldPolicyError(
                         f"Policy for '{project_id}' is legacy-encrypted. Provide SHIELD_MASTER_KEY to read or use --set to overwrite into plaintext in DB."
                     )
                 raise ShieldPolicyError(f"Corrupted permissions array for '{project_id}'")
 
-        return ProjectPolicy(
-            project_id=row[0],
-            max_ttl_seconds=row[1],
-            allowed_permissions=tuple(perms),
-            created_at=row[3],
-            updated_at=row[4],
-        )
+        if not is_object_list(loaded_obj):
+            raise ShieldPolicyError(f"Corrupted permissions array for '{project_id}'")
+        result: list[str] = []
+        for entry in loaded_obj:
+            if isinstance(entry, str):
+                result.append(entry)
+        return tuple(result)
 
     def update_policy(
         self,
@@ -98,7 +114,7 @@ class ShieldDBPolicyMixin(ShieldDBCore):
         conn = self._conn()
 
         if max_ttl_seconds is not None:
-            conn.execute(
+            _ = conn.execute(
                 "UPDATE project_policies SET max_ttl_seconds = ?, updated_at = ? WHERE project_id = ?",
                 (max_ttl_seconds, now, project_id),
             )
@@ -110,7 +126,7 @@ class ShieldDBPolicyMixin(ShieldDBCore):
                 for p in normalized
             ):
                 raise SecurityError("Project policy cannot grant reserved administrative permissions")
-            conn.execute(
+            _ = conn.execute(
                 "UPDATE project_policies SET allowed_permissions = ?, updated_at = ? WHERE project_id = ?",
                 (json.dumps(normalized), now, project_id),
             )
@@ -133,7 +149,7 @@ class ShieldDBPolicyMixin(ShieldDBCore):
                     if r in allowed:
                         allowed.remove(r)
 
-            conn.execute(
+            _ = conn.execute(
                 "UPDATE project_policies SET allowed_permissions = ?, updated_at = ? WHERE project_id = ?",
                 (json.dumps(allowed), now, project_id),
             )

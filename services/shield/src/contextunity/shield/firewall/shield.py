@@ -56,6 +56,7 @@ class ShieldResult:
 
 
 class Shield:
+    _fail_closed: bool
     """Unified AI firewall orchestrating security validators for prompt evaluation.
 
     Configurable security filter that processes user prompts and RAG contexts
@@ -167,6 +168,7 @@ class Shield:
 
 
 class ShieldBlockedError(SecurityError):
+    result: ShieldResult
     """Raised when the AI Firewall determines a request is unsafe.
 
     Inherits from SecurityError, enabling gRPC interceptors to cleanly map

@@ -19,6 +19,7 @@ from enum import Enum
 from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.logging import ContextUnitLoggerAdapter
 from contextunity.shield.schemas import AuditEventDict
 
 logger = get_contextunit_logger(__name__)
@@ -94,6 +95,9 @@ class AuditEvent:
 
 
 class AuditTrail:
+    _enabled: bool
+    _logger: ContextUnitLoggerAdapter
+    _log_path: Path | None
     """Structured audit trail for security events.
 
     Writes JSON-lines to a log file. Each line is a self-contained JSON
@@ -145,7 +149,7 @@ class AuditTrail:
         # File output (JSON-lines)
         if self._log_path:
             with self._log_path.open("a") as f:
-                f.write(json_line + "\n")
+                _ = f.write(json_line + "\n")
 
     def log_shield_check(
         self,
@@ -246,7 +250,12 @@ class AuditTrail:
 _default_audit: AuditTrail | None = None
 
 
-def get_audit_trail(**kwargs) -> AuditTrail:
+def get_audit_trail(
+    *,
+    log_path: str | Path | None = None,
+    logger_name: str = "contextunity.shield.audit",
+    enabled: bool = True,
+) -> AuditTrail:
     """Get or create the global audit trail instance.
 
     Returns:
@@ -254,7 +263,7 @@ def get_audit_trail(**kwargs) -> AuditTrail:
     """
     global _default_audit
     if _default_audit is None:
-        _default_audit = AuditTrail(**kwargs)
+        _default_audit = AuditTrail(log_path=log_path, logger_name=logger_name, enabled=enabled)
     return _default_audit
 
 

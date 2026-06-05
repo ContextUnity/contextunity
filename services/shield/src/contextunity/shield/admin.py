@@ -1,4 +1,5 @@
 """contextunity.shield.admin — Administrative DB operations.
+
 Contains rotate_master_key_db for re-encrypting the Shield SQLite database
 when rotating SHIELD_MASTER_KEY. Only touches private keys and HMAC secrets
 (permissions are stored in plaintext and don't need re-encryption).
@@ -6,7 +7,7 @@ when rotating SHIELD_MASTER_KEY. Only touches private keys and HMAC secrets
 
 from __future__ import annotations
 
-from typing import cast
+import sqlite3
 
 
 def rotate_master_key_db() -> None:
@@ -16,7 +17,6 @@ def rotate_master_key_db() -> None:
     allowed_permissions are stored as plaintext JSON and are NOT affected.
     """
     import getpass
-    import sqlite3
 
     from contextunity.core.config import get_env
     from contextunity.shield.config import load_shield_config
@@ -44,7 +44,6 @@ def rotate_master_key_db() -> None:
 
     print(f"🔄 Rotating SHIELD_MASTER_KEY for DB: {db_path}")
 
-    # 1. Open with old key
     old_db = ShieldDB(db_path, master_key=old_key)
     projects = old_db.list_projects()
 
@@ -52,42 +51,31 @@ def rotate_master_key_db() -> None:
         print("✅ No projects to re-encrypt. You can just start using the new key.")
         return
 
-    # 2. Extract plaintext keys using the old Fernet
-    plaintext_data = {}
-    for p in projects:
-        conn = old_db._conn()
-        row = conn.execute(
-            "SELECT private_key_encrypted, hmac_secret_encrypted FROM project_keys WHERE project_id = ?",
-            (p.project_id,),
-        ).fetchone()
-        conn.close()
+    plaintext_data: dict[str, tuple[bytes, str | None]] = {}
+    for project in projects:
+        blobs = old_db.fetch_project_key_blobs(project.project_id)
+        if blobs is None:
+            continue
+        enc_priv, enc_hmac = blobs
+        dec_priv = old_db.decrypt_private_blob(enc_priv)
+        dec_hmac = old_db.decrypt_hmac_secret_text(enc_hmac)
+        plaintext_data[project.project_id] = (dec_priv, dec_hmac)
 
-        if row:
-            enc_priv, enc_hmac = row
-            dec_priv = old_db._fernet.decrypt(enc_priv) if old_db._fernet else enc_priv
-            dec_hmac = old_db._fernet.decrypt(enc_hmac.encode()).decode() if enc_hmac and old_db._fernet else enc_hmac
-            plaintext_data[p.project_id] = (dec_priv, dec_hmac)
-
-    # 3. Create new Fernet with the new key
     from cryptography.fernet import Fernet
 
-    new_fernet = Fernet(new_key.encode() if isinstance(new_key, str) else new_key)
+    new_fernet = Fernet(new_key.encode())
 
-    # 4. Update the project_keys table inline (private keys + HMAC secrets only)
     conn = sqlite3.connect(db_path)
     count = 0
     for pid, (dec_priv, dec_hmac) in plaintext_data.items():
         new_enc_priv = new_fernet.encrypt(dec_priv)
         new_enc_hmac = new_fernet.encrypt(dec_hmac.encode()).decode() if dec_hmac else None
 
-        conn.execute(
+        _ = conn.execute(
             "UPDATE project_keys SET private_key_encrypted = ?, hmac_secret_encrypted = ? WHERE project_id = ?",
             (new_enc_priv, new_enc_hmac, pid),
         )
         count += 1
-
-    # NOTE: allowed_permissions in project_policies are stored as plaintext JSON.
-    # No re-encryption needed for policies.
 
     conn.commit()
     conn.close()
@@ -101,7 +89,10 @@ def rotate_master_key_db() -> None:
 class AdminClient:
     """Client for remote administration of Shield policy using gRPC."""
 
-    def __init__(self, admin_token: str):
+    admin_token: str
+    grpc_url: str
+
+    def __init__(self, admin_token: str) -> None:
         """Initialize a new instance of AdminClient.
 
         Args:
@@ -111,35 +102,23 @@ class AdminClient:
         from contextunity.shield.config import load_shield_config
 
         config = load_shield_config()
-        # Fall back to typical local shield host/port if not explicitly set
         self.grpc_url = config.shield_url or "localhost:50054"
 
     def manage_policy(self, project_id: str, action: str, permissions: list[str] | None = None) -> dict[str, object]:
-        """Manage policy.
-
-        Args:
-            project_id (str): The identifier of the project.
-            action (str): The action parameter.
-            permissions (list[str] | None): The permissions parameter.
-
-        Returns:
-            dict[str, object]: A dictionary containing the results.
-
-        Raises:
-            ContextUnityError: If an ecosystem-level error occurs.
-        """
+        """Manage policy via SyncProjectPolicy RPC."""
         import grpc
         from contextunity.core import contextunit_pb2, shield_pb2_grpc
         from contextunity.core.grpc_utils import create_channel_sync
-        from google.protobuf.json_format import ParseDict
+        from contextunity.core.types import is_json_dict
+        from google.protobuf.json_format import MessageToDict, ParseDict
         from google.protobuf.struct_pb2 import Struct
 
         payload: dict[str, object] = {"project_id": project_id, "action": action}
         if permissions is not None:
-            payload["permissions"] = cast(object, permissions)
+            payload["permissions"] = list(permissions)
 
         payload_struct = Struct()
-        ParseDict(payload, payload_struct)
+        _ = ParseDict(payload, payload_struct)
 
         request = contextunit_pb2.ContextUnit(
             trace_id=f"cli-admin-{project_id}",
@@ -162,9 +141,13 @@ class AdminClient:
                     code="SHIELD_ADMIN_RPC_ERROR",
                 ) from e
 
-            from google.protobuf.json_format import MessageToDict
-
-            resp_dict = MessageToDict(response.payload)
+            resp_raw = MessageToDict(response.payload)
+            if not is_json_dict(resp_raw):
+                raise ContextUnityError(
+                    message="Invalid response payload from Shield",
+                    code="SHIELD_ADMIN_SYNC_FAILED",
+                )
+            resp_dict: dict[str, object] = dict(resp_raw)
             if "error" in resp_dict:
                 raise ContextUnityError(
                     message=f"{resp_dict.get('error')}: {resp_dict.get('message', '')}",

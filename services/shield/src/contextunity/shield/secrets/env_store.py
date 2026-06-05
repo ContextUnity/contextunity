@@ -16,6 +16,21 @@ from contextunity.shield.secrets.models import SecretMeta, SecretValue
 logger = get_contextunit_logger(__name__)
 
 
+def _secret_meta_from_value(sv: SecretValue) -> SecretMeta:
+    """Build metadata from a stored secret value without spreading untyped dicts."""
+    return SecretMeta(
+        path=sv.path,
+        version=sv.version,
+        created_at=sv.created_at,
+        updated_at=sv.updated_at,
+        expires_at=sv.expires_at,
+        created_by=sv.created_by,
+        tenant_id=sv.tenant_id,
+        tags=sv.tags,
+        encryption_backend=sv.encryption_backend,
+    )
+
+
 class EnvSecretStore:
     """Environment variable + in-memory secret store for development.
 
@@ -61,6 +76,7 @@ class EnvSecretStore:
         Returns:
             SecretValue | None: An instance of SecretValue | None.
         """
+        _ = version
         key = self._store_key(path, tenant_id)
 
         # Check in-memory first
@@ -139,7 +155,7 @@ class EnvSecretStore:
             created_by,
         )
 
-        return SecretMeta(**sv.model_dump(exclude={"value"}))
+        return _secret_meta_from_value(sv)
 
     async def list(self, prefix: str = "", *, tenant_id: str = "") -> builtins.list[SecretMeta]:
         """List secrets matching prefix.
@@ -150,13 +166,13 @@ class EnvSecretStore:
         Returns:
             builtins.list[SecretMeta]: A list of builtins.list[SecretMeta].
         """
-        results = []
+        results: list[SecretMeta] = []
         for key, sv in self._store.items():
             if tenant_id and not key.startswith(f"{tenant_id}:"):
                 continue
             if prefix and not sv.path.startswith(prefix):
                 continue
-            results.append(SecretMeta(**sv.model_dump(exclude={"value"})))
+            results.append(_secret_meta_from_value(sv))
         return results
 
     async def rotate(
@@ -177,6 +193,7 @@ class EnvSecretStore:
         Returns:
             tuple[int, int]: An instance of tuple[int, int].
         """
+        _ = invalidate_previous
         key = self._store_key(path, tenant_id)
         current = self._store.get(key)
         old_version = current.version if current else 0
@@ -198,6 +215,7 @@ class EnvSecretStore:
         Returns:
             bool: True if the operation was successful, False otherwise.
         """
+        _ = version
         key = self._store_key(path, tenant_id)
         if key in self._store:
             del self._store[key]

@@ -7,6 +7,7 @@ import time
 from contextunity.core import get_contextunit_logger
 
 from .core import ShieldDBCore
+from .sqlite_access import fetch_one
 
 logger = get_contextunit_logger(__name__)
 
@@ -28,7 +29,7 @@ class ShieldDBRevocationMixin(ShieldDBCore):
         revocation_id = f"{project_id}:{int(now)}"
 
         conn = self._conn()
-        conn.execute(
+        _ = conn.execute(
             "INSERT INTO revoked_tokens (revocation_id, project_id, revoked_at, reason) VALUES (?, ?, ?, ?)",
             (revocation_id, project_id, now, self._encrypt_string(reason)),
         )
@@ -48,10 +49,11 @@ class ShieldDBRevocationMixin(ShieldDBCore):
             bool: True if the operation was successful, False otherwise.
         """
         conn = self._conn()
-        row = conn.execute(
+        row = fetch_one(
+            conn,
             "SELECT 1 FROM revoked_tokens WHERE revocation_id = ?",
             (revocation_id,),
-        ).fetchone()
+        )
         conn.close()
         return row is not None
 

@@ -91,6 +91,10 @@ class RAGCheckResult:
 
 
 class RAGContextValidator:
+    _check_injection: bool
+    _check_rag_specific: bool
+    _max_chunk_length: int
+    _injection_validator: InjectionValidator | None
     """Validate RAG-retrieved context chunks for security threats.
 
     Scans retrieved documents for injected instructions, hidden content,
@@ -100,7 +104,7 @@ class RAGContextValidator:
         check_injection: Run prompt injection patterns on context.
         check_rag_specific: Run RAG-specific poisoning patterns.
         max_chunk_length: Maximum chunk length (anomalously long = suspicious).
-        min_confidence: Minimum entropy ratio for suspicion.
+        entropy_threshold: Minimum entropy ratio for suspicion.
     """
 
     def __init__(
@@ -206,8 +210,8 @@ class RAGContextValidator:
         Returns:
             Tuple of (safe_chunks, flagged_results).
         """
-        safe = []
-        flagged = []
+        safe: list[dict[str, object]] = []
+        flagged: list[RAGCheckResult] = []
 
         for i, chunk in enumerate(chunks):
             raw_text = chunk.get(text_key, "")

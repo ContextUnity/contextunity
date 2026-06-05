@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Literal
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.tokens import ContextToken
@@ -41,12 +41,12 @@ class PermissionCondition:
 
     permission: str
 
-    def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
+    def evaluate(self, token: ContextToken, _context: ContextValues) -> bool:
         """Evaluate.
 
         Args:
             token (ContextToken): The security token for authentication.
-            context (ContextValues): The request context payload.
+            _context (ContextValues): The request context payload.
 
         Returns:
             bool: True if the operation was successful, False otherwise.
@@ -81,7 +81,12 @@ class TenantCondition:
         tenant_id = self.tenant
         if tenant_id.startswith("context."):
             key = tenant_id[len("context.") :]
-            tenant_id = cast(str, context.get(key, ""))
+            context_value = context.get(key, "")
+            tenant_id = context_value if isinstance(context_value, str) else ""
+        if not tenant_id:
+            return False
+        if not token.allowed_tenants and any(perm.startswith("admin:") for perm in token.permissions):
+            return True
         return token.can_access_tenant(tenant_id)
 
 
@@ -91,11 +96,11 @@ class OperationCondition:
 
     operation: str  # "read", "write", etc.
 
-    def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
+    def evaluate(self, _token: ContextToken, context: ContextValues) -> bool:
         """Evaluate.
 
         Args:
-            token (ContextToken): The security token for authentication.
+            _token (ContextToken): The security token for authentication.
             context (ContextValues): The request context payload.
 
         Returns:
@@ -117,12 +122,12 @@ class TimeCondition:
     after_hour: int = 0  # Hour (0-23) — start of window
     before_hour: int = 24  # Hour (0-23) — end of window
 
-    def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
+    def evaluate(self, _token: ContextToken, _context: ContextValues) -> bool:
         """Evaluate.
 
         Args:
-            token (ContextToken): The security token for authentication.
-            context (ContextValues): The request context payload.
+            _token (ContextToken): The security token for authentication.
+            _context (ContextValues): The request context payload.
 
         Returns:
             bool: True if the operation was successful, False otherwise.
@@ -163,10 +168,10 @@ class ContextCondition:
             # Support token field references
             if self.equals.startswith("token."):
                 attr = self.equals[len("token.") :]
-                ref = getattr(token, attr, None)
-                if isinstance(ref, (list, tuple)):
-                    return value in ref
-                return value == ref
+                ref_obj: object = getattr(token, attr, None)
+                if isinstance(ref_obj, (list, tuple)):
+                    return value in ref_obj
+                return value == ref_obj
             return value == self.equals
         if self.in_list is not None:
             return value in self.in_list
@@ -238,6 +243,8 @@ class PolicyResult:
 
 
 class PolicyEngine:
+    _policies: list[Policy]
+    _default_effect: Literal["allow", "deny"]
     """Declarative policy engine.
 
     Evaluates ordered policies against token + context.

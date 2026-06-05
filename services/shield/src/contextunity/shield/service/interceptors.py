@@ -7,8 +7,10 @@ for unified enforcement logic. Shield only owns the RPC_PERMISSION_MAP.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING, TypeVar, override
 
+import grpc
 from contextunity.core.permissions import Permissions
 from contextunity.core.security import (
     ServicePermissionInterceptor,
@@ -16,6 +18,10 @@ from contextunity.core.security import (
 
 if TYPE_CHECKING:
     from contextunity.shield.config import ShieldConfig
+    from contextunity.shield.db import ShieldDB
+
+_RequestT = TypeVar("_RequestT")
+_ResponseT = TypeVar("_ResponseT")
 
 # ── RPC → Permission mapping ──────────────────────────────────
 
@@ -51,7 +57,9 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
         server = grpc.aio.server(interceptors=[interceptor])
     """
 
-    def __init__(self, *, shield_url: str = "", config: "ShieldConfig | None" = None) -> None:
+    _db: ShieldDB | None
+
+    def __init__(self, *, shield_url: str = "", config: ShieldConfig | None = None) -> None:
         """Initialize a new instance of ShieldPermissionInterceptor."""
         super().__init__(
             RPC_PERMISSION_MAP,
@@ -63,9 +71,9 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
         # Keep a lazy db connection
         self._db = None
 
-    def _get_db(self):
+    def _get_db(self) -> ShieldDB:
         """get db."""
-        if not self._db:
+        if self._db is None:
             from contextunity.shield.config import load_shield_config
             from contextunity.shield.db import ShieldDB
 
@@ -75,6 +83,7 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
             self._db = ShieldDB(db_path, master_key=master_key)
         return self._db
 
+    @override
     async def _build_verifier_backend(self, token_str: str):
         """Override to query ShieldDB directly instead of gRPC self-fetch.
 
@@ -106,7 +115,7 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
         if not key_info:
             return None
 
-        pub_b64, algorithm, _kid = key_info
+        pub_b64, _algorithm, _kid = key_info
 
         try:
             from contextunity.shield.signing import Ed25519Backend
@@ -115,17 +124,16 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
         except ImportError:
             return None
 
+    @override
     async def intercept_service(
         self,
-        continuation,
-        handler_call_details,
-    ):
-        """Skip interceptor for PKI endpoints that do their own auth.
-
-        Args:
-            continuation (Any): The continuation parameter.
-            handler_call_details (Any): The handler call details parameter.
-        """
+        continuation: Callable[
+            [grpc.HandlerCallDetails],
+            Awaitable[grpc.RpcMethodHandler[_RequestT, _ResponseT] | None],
+        ],
+        handler_call_details: grpc.HandlerCallDetails,
+    ) -> grpc.RpcMethodHandler[_RequestT, _ResponseT] | None:
+        """Skip interceptor for PKI endpoints that do their own auth."""
         method = handler_call_details.method or ""
 
         # Shield's PKI endpoints verify authorization themselves against SQLite DB

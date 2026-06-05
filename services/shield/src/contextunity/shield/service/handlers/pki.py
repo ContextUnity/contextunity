@@ -8,35 +8,43 @@ from __future__ import annotations
 import base64
 import json
 import time
-from typing import TYPE_CHECKING, Callable, Mapping, cast
+from typing import TYPE_CHECKING
 
 from contextunity.core import contextunit_pb2, get_contextunit_logger
-from google.protobuf.json_format import MessageToDict
+from contextunity.core.grpc_metadata import extract_bearer_token
+from contextunity.core.tokens import ContextToken
+from contextunity.core.types import ContextUnitPayload, is_json_dict, is_object_list
+from contextunity.shield.db.sqlite_access import fetch_one, sql_optional_text
+from contextunity.shield.helpers import (
+    ShieldResponseFactory,
+    get_str,
+    payload_str_list,
+    request_payload,
+)
+from grpc.aio import ServicerContext
 
 logger = get_contextunit_logger(__name__)
 
 ContextUnit = contextunit_pb2.ContextUnit
+ShieldServicerContext = ServicerContext[ContextUnit, ContextUnit]
 
 if TYPE_CHECKING:
     from contextunity.shield.db import ShieldDB
 
 
-def _parse(request: ContextUnit) -> dict[str, object]:
-    """Extract dict from protobuf Struct payload.
-
-    Args:
-        request (ContextUnit): The request payload containing parameters.
-
-    Returns:
-        dict[str, object]: A dictionary containing the results.
-    """
-    return MessageToDict(request.payload)
+def _project_id_from_payload(payload: ContextUnitPayload) -> str:
+    """Resolve project id from camelCase or snake_case payload keys."""
+    project = get_str(payload, "projectId") or get_str(payload, "project_id")
+    return project
 
 
 class PKIHandler:
     """Handles per-project PKI operations via ShieldDB."""
 
-    def __init__(self, db: "ShieldDB", make_response: Callable[[Mapping[str, object]], ContextUnit]) -> None:
+    _db: ShieldDB
+    _respond: ShieldResponseFactory
+
+    def __init__(self, db: ShieldDB, make_response: ShieldResponseFactory) -> None:
         """Initialize a new instance of PKIHandler.
 
         Args:
@@ -46,7 +54,12 @@ class PKIHandler:
         self._db = db
         self._respond = make_response
 
-    def _verify_project_bootstrap_token(self, context, project_id: str, required_permission: str):
+    def _verify_project_bootstrap_token(
+        self,
+        context: ShieldServicerContext,
+        project_id: str,
+        required_permission: str,
+    ) -> tuple[ContextToken | None, ContextUnit | None]:
         """Verify project-scoped HMAC bootstrap token for PKI operations.
 
         Args:
@@ -58,27 +71,33 @@ class PKIHandler:
         from contextunity.core.signing import HmacBackend
         from contextunity.core.token_utils import verify_token_string
 
-        token_str = ""
-        metadata = dict(context.invocation_metadata())
-        auth_header = metadata.get("authorization", "")
-        if auth_header.startswith("Bearer "):
-            token_str = auth_header[7:].strip()
+        token_str = extract_bearer_token(context)
 
         if not token_str:
             return None, self._respond(
                 {"error": "unauthenticated", "message": "Missing HMAC authorization bootstrap proof"}
             )
 
-        conn = self._db._conn()
-        row = conn.execute(
-            "SELECT hmac_secret_encrypted FROM project_keys WHERE project_id = ?", (project_id,)
-        ).fetchone()
-        conn.close()
+        conn = self._db.open_connection()
+        try:
+            row = fetch_one(
+                conn,
+                "SELECT hmac_secret_encrypted FROM project_keys WHERE project_id = ?",
+                (project_id,),
+            )
+        finally:
+            conn.close()
 
-        if not row or not row[0]:
+        if row is None:
             return None, self._respond({"error": "unauthenticated", "message": "Project has no HMAC secret registered"})
 
-        hmac_secret = self._db._decrypt_secret(row[0])
+        encrypted_hmac = sql_optional_text(row, 0)
+        if not encrypted_hmac:
+            return None, self._respond({"error": "unauthenticated", "message": "Project has no HMAC secret registered"})
+
+        hmac_secret = self._db.decrypt_hmac_secret_text(encrypted_hmac)
+        if not hmac_secret:
+            return None, self._respond({"error": "unauthenticated", "message": "Project has no HMAC secret registered"})
         hmac_backend = HmacBackend(project_id, hmac_secret)
 
         verified_token = verify_token_string(token_str, hmac_backend)
@@ -133,7 +152,7 @@ class PKIHandler:
             "stream:executor",
         }
 
-    async def issue_session_token(self, request: ContextUnit, context) -> ContextUnit:
+    async def issue_session_token(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
         """Authenticate project and issue Ed25519-signed session token.
 
         Args:
@@ -143,8 +162,8 @@ class PKIHandler:
         Returns:
             ContextUnit: An instance of ContextUnit.
         """
-        payload = _parse(request)
-        project_id = cast(str, payload.get("projectId") or payload.get("project_id", ""))
+        payload = request_payload(request)
+        project_id = _project_id_from_payload(payload)
 
         if not project_id:
             return self._respond({"error": "validation", "message": "Missing 'project_id'"})
@@ -165,19 +184,21 @@ class PKIHandler:
             return self._respond({"error": "not_found", "message": f"Project '{project_id}' not found"})
 
         # Auto-provision service permissions from manifest (additive-only)
-        required_services = payload.get("requiredServices") or payload.get("required_services")
-        if required_services and isinstance(required_services, dict):
+        required_services = payload.get("requiredServices")
+        if required_services is None:
+            required_services = payload.get("required_services")
+        if is_json_dict(required_services):
             needed: set[str] = set()
             for svc, enabled in required_services.items():
-                if enabled and isinstance(svc, str) and svc in self._SERVICE_PERMISSIONS_MAP:
+                if enabled and svc in self._SERVICE_PERMISSIONS_MAP:
                     needed.update(self._SERVICE_PERMISSIONS_MAP[svc])
             if needed:
                 policy = self._db.get_policy(project_id)
-                existing = set(policy.allowed_permissions) if policy else set()
+                existing: set[str] = set(policy.allowed_permissions) if policy else set()
                 missing = needed - existing
                 if missing:
                     merged = sorted(existing | missing)
-                    self._db.update_policy(project_id, only_permissions=merged)
+                    _ = self._db.update_policy(project_id, only_permissions=merged)
                     logger.info(
                         "Auto-provisioned permissions for '%s': %s",
                         project_id,
@@ -186,17 +207,18 @@ class PKIHandler:
 
         # Get policy for permission constraints (re-read after possible update)
         policy = self._db.get_policy(project_id)
-        policy_permissions = set(policy.allowed_permissions) if policy else set()
+        policy_permissions: set[str] = set(policy.allowed_permissions) if policy else set()
         max_ttl = policy.max_ttl_seconds if policy else 86400
 
         requested_obj = payload.get("requestedToken") or payload.get("requested_token")
-        requested: dict[str, object] = (
-            {str(k): v for k, v in requested_obj.items()} if isinstance(requested_obj, dict) else {}
-        )
+        requested: ContextUnitPayload = {}
+        if is_json_dict(requested_obj):
+            for key, value in requested_obj.items():
+                requested[str(key)] = value
         requested_permissions_raw = requested.get("permissions", [])
-        requested_permissions = (
-            [str(p) for p in requested_permissions_raw if str(p)] if isinstance(requested_permissions_raw, list) else []
-        )
+        requested_permissions: list[str] = []
+        if is_object_list(requested_permissions_raw):
+            requested_permissions = [entry for entry in requested_permissions_raw if isinstance(entry, str) and entry]
         if requested_permissions:
             denied = [
                 p
@@ -227,8 +249,11 @@ class PKIHandler:
         # Session tokens issued from a project bootstrap proof must remain bound to that project.
         # Cross-tenant scope must only be minted by a separate platform-admin workflow.
         requested_tenants_raw = requested.get("allowed_tenants", [])
-        requested_tenants = requested_tenants_raw if isinstance(requested_tenants_raw, list) else []
-        allowed_tenants = [str(t) for t in requested_tenants if str(t)] or [project_id]
+        allowed_tenants: list[str] = []
+        if is_object_list(requested_tenants_raw):
+            allowed_tenants = [entry for entry in requested_tenants_raw if isinstance(entry, str) and entry]
+        if not allowed_tenants:
+            allowed_tenants = [project_id]
         if any(t != project_id for t in allowed_tenants):
             return self._respond(
                 {"error": "permission_denied", "message": "Requested token tenant scope exceeds project"}
@@ -283,22 +308,26 @@ class PKIHandler:
         project_id = parts[1]
         token_hash = hashlib.sha256(token_str.encode()).hexdigest()
 
-        conn = self._db._conn()
-        row = conn.execute(
-            "SELECT admin_token_hash FROM project_keys WHERE project_id = ?",
-            (project_id,),
-        ).fetchone()
-        conn.close()
+        conn = self._db.open_connection()
+        try:
+            row = fetch_one(
+                conn,
+                "SELECT admin_token_hash FROM project_keys WHERE project_id = ?",
+                (project_id,),
+            )
+        finally:
+            conn.close()
 
-        if not row or not row[0]:
+        stored_hash = sql_optional_text(row, 0) if row is not None else None
+        if not stored_hash:
             return "", self._respond({"error": "no_admin_token"})
 
-        if not hmac.compare_digest(row[0], token_hash):
+        if not hmac.compare_digest(stored_hash, token_hash):
             return "", self._respond({"error": "invalid_admin_token"})
 
         return project_id, None
 
-    def _extract_bearer(self, context) -> str:
+    def _extract_bearer(self, context: ShieldServicerContext) -> str:
         """extract bearer.
 
         Args:
@@ -307,13 +336,9 @@ class PKIHandler:
         Returns:
             str: The resulting string value.
         """
-        metadata = dict(context.invocation_metadata())
-        auth_header = metadata.get("authorization", "")
-        if auth_header.startswith("Bearer "):
-            return auth_header[7:].strip()
-        return ""
+        return extract_bearer_token(context)
 
-    async def sync_project_policy(self, request: ContextUnit, context) -> ContextUnit:
+    async def sync_project_policy(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
         """Admin-authenticated policy management.
 
         Args:
@@ -328,18 +353,16 @@ class PKIHandler:
         if error:
             return error
 
-        payload = _parse(request)
-        action = cast(str, payload.get("action", ""))
-        req_project = cast(str, payload.get("project_id", ""))
+        payload = request_payload(request)
+        action = get_str(payload, "action")
+        req_project = get_str(payload, "project_id")
 
         if req_project != project_id:
             return self._respond({"error": "forbidden", "message": "Token scoped to different project"})
 
         match action:
             case "set_permissions":
-                raw_permissions = payload.get("permissions", [])
-                perm_source = raw_permissions if isinstance(raw_permissions, list) else []
-                perms = [str(p).strip() for p in perm_source if str(p).strip()]
+                perms = [entry.strip() for entry in payload_str_list(payload, "permissions") if entry.strip()]
                 if any(
                     p.startswith("admin:") or p.startswith("shield:policy:") or p.startswith("shield:project_key:")
                     for p in perms
@@ -371,7 +394,7 @@ class PKIHandler:
             case _:
                 return self._respond({"error": "unknown_action"})
 
-    async def get_project_public_key(self, request: ContextUnit, context) -> ContextUnit:
+    async def get_project_public_key(self, request: ContextUnit, _context: ShieldServicerContext) -> ContextUnit:
         """Return project's Ed25519 public key for verification.
 
         Args:
@@ -381,8 +404,8 @@ class PKIHandler:
         Returns:
             ContextUnit: An instance of ContextUnit.
         """
-        payload = _parse(request)
-        project_id = cast(str, payload.get("projectId") or payload.get("project_id", ""))
+        payload = request_payload(request)
+        project_id = _project_id_from_payload(payload)
 
         if not project_id:
             return self._respond({"error": "validation", "message": "Missing 'project_id'"})
@@ -394,7 +417,7 @@ class PKIHandler:
         pub_b64, algorithm, kid = key_info
         return self._respond({"public_key_b64": pub_b64, "algorithm": algorithm, "kid": kid})
 
-    async def rotate_project_key(self, request: ContextUnit, context) -> ContextUnit:
+    async def rotate_project_key(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
         """Rotate Ed25519 keypair for a project.
 
         Args:
@@ -404,8 +427,8 @@ class PKIHandler:
         Returns:
             ContextUnit: An instance of ContextUnit.
         """
-        payload = _parse(request)
-        project_id = cast(str, payload.get("projectId") or payload.get("project_id", ""))
+        payload = request_payload(request)
+        project_id = _project_id_from_payload(payload)
 
         if not project_id:
             return self._respond({"error": "validation", "message": "Missing 'project_id'"})

@@ -17,9 +17,10 @@ Usage:
 
 from __future__ import annotations
 
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from importlib import import_module
-from typing import Generator, Iterable, Protocol
+from typing import Protocol
 
 from contextunity.core import get_contextunit_logger
 
@@ -267,13 +268,8 @@ class _NoOpSpan:
     """No-op span when OpenTelemetry is not available."""
 
     def set_attribute(self, key: str, value: TraceAttributeValue) -> None:
-        """Set and configure the attribute.
-
-        Args:
-            key (str): The database or cache lookup key.
-            value (TraceAttributeValue): The value to store or update.
-        """
-        pass
+        """Set and configure the attribute."""
+        _ = (key, value)
 
     def is_recording(self) -> bool:
         """Check if the recording condition is satisfied.
@@ -284,30 +280,16 @@ class _NoOpSpan:
         return False
 
     def set_status(self, status: object, description: str = "") -> None:
-        """Set and configure the status.
-
-        Args:
-            status (object): The status parameter.
-            description (str): The description parameter.
-        """
-        pass
+        """Set and configure the status."""
+        _ = (status, description)
 
     def add_event(self, name: str, attributes: TraceAttributes | None = None) -> None:
-        """Add event.
-
-        Args:
-            name (str): The name of the entity.
-            attributes (TraceAttributes | None): The attributes parameter.
-        """
-        pass
+        """Add event."""
+        _ = (name, attributes)
 
     def record_exception(self, exception: Exception) -> None:
-        """Record exception.
-
-        Args:
-            exception (Exception): The exception parameter.
-        """
-        pass
+        """Record exception."""
+        _ = exception
 
 
 # ── Security Event Recording ─────────────────────────────────────
@@ -368,6 +350,7 @@ def set_shield_attributes(
 
 
 class InstrumentedShield:
+    _shield: _ShieldLike
     """Shield wrapper that adds OpenTelemetry tracing.
 
     Drop-in replacement for Shield with automatic span creation.
