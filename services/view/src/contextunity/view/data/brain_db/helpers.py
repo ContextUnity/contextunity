@@ -1,10 +1,12 @@
 """Helpers for direct DB reading from Brain schema."""
 
 import json
+from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Any, Iterator
+from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import JsonDict
 from django.db import connections
 
 logger = get_contextunit_logger(__name__)
@@ -47,7 +49,7 @@ def param_placeholder() -> str:
     return "%s"
 
 
-def limit_clause(limit: int, params: list[Any]) -> str:
+def limit_clause(limit: int, params: list[str | int]) -> str:
     """Return a safe LIMIT clause, appending the value to *params*."""
     params.append(int(limit))
     return f"LIMIT {param_placeholder()}"
@@ -83,7 +85,7 @@ _COST_TABLE: dict[str, dict[str, float]] = {
 
 
 @contextmanager
-def get_db_cursor() -> Iterator[Any]:
+def get_db_cursor() -> Generator[Any, None, None]:
     """Get DB cursor from the 'brain' database alias.
 
     Bypasses RLS on PostgreSQL to see all tenants/users in the admin view.
@@ -97,7 +99,7 @@ def get_db_cursor() -> Iterator[Any]:
         yield cur
 
 
-def _parse_jsonb(d: dict[str, Any]) -> dict[str, Any]:
+def _parse_jsonb(d: JsonDict) -> JsonDict:
     """Ensure all JSONB fields are Python objects, not raw JSON strings."""
     for key in _JSONB_FIELDS:
         val = d.get(key)
@@ -109,7 +111,7 @@ def _parse_jsonb(d: dict[str, Any]) -> dict[str, Any]:
     return d
 
 
-def _estimate_cost(model_key: str, input_tokens: int, output_tokens: int) -> float:
+def estimate_cost(model_key: str, input_tokens: int, output_tokens: int) -> float:
     """Estimate USD cost for a trace based on model and token counts."""
     if not model_key or (input_tokens == 0 and output_tokens == 0):
         return 0.0
@@ -130,13 +132,13 @@ def _estimate_cost(model_key: str, input_tokens: int, output_tokens: int) -> flo
     return round(cost, 6)
 
 
-def _hours_to_interval(time_range: str) -> str | None:
+def hours_to_interval(time_range: str) -> str | None:
     """Convert time range string to interval."""
     mapping = {"1h": "1 hour", "6h": "6 hours", "24h": "1 day", "7d": "7 days", "30d": "30 days"}
     return mapping.get(time_range)
 
 
-def _format_row(row: tuple[Any, ...], columns: list[str]) -> dict[str, Any]:
+def format_row(row: tuple[Any, ...], columns: list[str]) -> JsonDict:
     """Convert a DB row to dict with JSONB parsing."""
     d = dict(zip(columns, row))
     if "id" in d:

@@ -1,11 +1,10 @@
 """Knowledge nodes layer."""
 
-from typing import Any
-
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import JsonDict
 
 from .helpers import (
-    _format_row,
+    format_row,
     get_db_cursor,
     is_sqlite,
     limit_clause,
@@ -16,7 +15,7 @@ from .helpers import (
 logger = get_contextunit_logger(__name__)
 
 
-def get_knowledge_stats(tenant_id: str | None = None) -> dict[str, Any]:
+def get_knowledge_stats(tenant_id: str | None = None) -> JsonDict:
     """Get knowledge node statistics from brain.knowledge_nodes."""
     try:
         with get_db_cursor() as cur:
@@ -59,14 +58,14 @@ def get_knowledge_nodes(
     limit: int = 50,
     node_kind: str | None = None,
     tenant_id: str | None = None,
-) -> list[dict[str, Any]]:
+) -> list[JsonDict]:
     """Read knowledge nodes from brain.knowledge_nodes for display."""
     try:
         with get_db_cursor() as cur:
             p = param_placeholder()
             tbl = table_name("knowledge_nodes")
-            conditions = []
-            params: list[Any] = []
+            conditions: list[str] = []
+            params: list[str | int] = []
             if node_kind:
                 conditions.append(f"node_kind = {p}")
                 params.append(node_kind)
@@ -92,7 +91,7 @@ def get_knowledge_nodes(
             ]
             cur.execute("\n".join(query), params)
             columns = [col[0] for col in cur.description]
-            results = []
+            results: list[JsonDict] = []
             for row in cur.fetchall():
                 d = dict(zip(columns, row))
                 if d.get("created_at"):
@@ -105,7 +104,7 @@ def get_knowledge_nodes(
         return []
 
 
-def get_knowledge_node_by_id(node_id: str) -> dict[str, Any] | None:
+def get_knowledge_node_by_id(node_id: str) -> JsonDict | None:
     """Read a single knowledge node by ID with full content."""
     try:
         with get_db_cursor() as cur:
@@ -124,7 +123,7 @@ def get_knowledge_node_by_id(node_id: str) -> dict[str, Any] | None:
             row = cur.fetchone()
             if not row:
                 return None
-            return _format_row(row, columns)
+            return format_row(row, columns)
     except Exception as e:
         logger.warning("Failed to read knowledge node %s: %s", node_id, e)
         return None

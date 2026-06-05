@@ -1,16 +1,18 @@
 """Analytics and dashboard summary layer."""
 
 import json
-from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_int, as_json_dict, as_json_dict_list, as_str
+from contextunity.core.sdk.payload import get_int, get_json_dict_list, get_str
+from contextunity.core.types import JsonDict, JsonValue
 
 from .helpers import get_db_cursor, is_sqlite, table_name
 
 logger = get_contextunit_logger(__name__)
 
 
-def _empty_analytics() -> dict[str, Any]:
+def _empty_analytics() -> JsonDict:
     return {
         "total_traces": 0,
         "traces_24h": 0,
@@ -33,18 +35,24 @@ def _empty_analytics() -> dict[str, Any]:
     }
 
 
-def _extract_json_int(val: str | None, key: str) -> int:
+def _extract_json_int(val: object, key: str) -> int:
     """Extract an integer from a JSON string (for SQLite where there's no ->>)."""
-    if not val:
+    if val is None:
         return 0
-    try:
-        data = json.loads(val) if isinstance(val, str) else val
-        return int(data.get(key, 0) or 0)
-    except (json.JSONDecodeError, TypeError, ValueError, AttributeError):
-        return 0
+    if isinstance(val, str):
+        if not val:
+            return 0
+        try:
+            data = json.loads(val)
+        except json.JSONDecodeError:
+            return 0
+    else:
+        data = val
+    payload = as_json_dict(data)
+    return get_int(payload, key, 0)
 
 
-def get_analytics_summary() -> dict[str, Any]:
+def get_analytics_summary() -> JsonDict:
     """Get rich analytics summary for the dashboard index."""
     try:
         tbl = table_name("agent_traces")
@@ -184,12 +192,15 @@ def get_analytics_summary() -> dict[str, Any]:
                 tool_counts: dict[str, int] = {}
                 for row in cur.fetchall():
                     try:
-                        tools = json.loads(row[0]) if isinstance(row[0], str) else row[0]
-                        if isinstance(tools, list):
-                            for tool in tools:
-                                name = tool.get("tool", "") if isinstance(tool, dict) else ""
-                                if name:
-                                    tool_counts[name] = tool_counts.get(name, 0) + 1
+                        raw_tools = row[0]
+                        if isinstance(raw_tools, str):
+                            tools = as_json_dict_list(json.loads(raw_tools))
+                        else:
+                            tools = as_json_dict_list(raw_tools)
+                        for tool in tools:
+                            name = get_str(tool, "tool")
+                            if name:
+                                tool_counts[name] = tool_counts.get(name, 0) + 1
                     except (json.JSONDecodeError, TypeError):
                         pass
                 tool_usage = dict(sorted(tool_counts.items(), key=lambda x: -x[1])[:10])
@@ -208,6 +219,7 @@ def get_analytics_summary() -> dict[str, Any]:
                 tool_usage = {row[0]: row[1] for row in cur.fetchall()}
 
             # Traces per hour (last 24h, for sparkline)
+            traces_per_hour: list[JsonValue]
             if sqlite:
                 cur.execute(
                     f"""
@@ -218,7 +230,9 @@ def get_analytics_summary() -> dict[str, Any]:
                     ORDER BY hour
                     """
                 )
-                traces_per_hour = [{"hour": row[0], "count": row[1]} for row in cur.fetchall()]
+                traces_per_hour = [
+                    {"hour": as_str(row[0]), "count": as_int(row[1])} for row in cur.fetchall()
+                ]
             else:
                 cur.execute(
                     f"""
@@ -230,7 +244,11 @@ def get_analytics_summary() -> dict[str, Any]:
                     """
                 )
                 traces_per_hour = [
-                    {"hour": row[0].strftime("%H:%M"), "count": row[1]} for row in cur.fetchall()
+                    {
+                        "hour": as_str(row[0].strftime("%H:%M")),
+                        "count": as_int(row[1]),
+                    }
+                    for row in cur.fetchall()
                 ]
 
             # Error rate (security flags with events)
@@ -240,8 +258,13 @@ def get_analytics_summary() -> dict[str, Any]:
                 traces_with_security_events = 0
                 for row in cur.fetchall():
                     try:
-                        flags = json.loads(row[0]) if isinstance(row[0], str) else row[0]
-                        if isinstance(flags, dict) and len(flags.get("events", [])) > 0:
+                        raw_flags = row[0]
+                        if isinstance(raw_flags, str):
+                            flags = as_json_dict(json.loads(raw_flags))
+                        else:
+                            flags = as_json_dict(raw_flags)
+                        events = get_json_dict_list(flags, "events")
+                        if events:
                             traces_with_security_events += 1
                     except (json.JSONDecodeError, TypeError):
                         pass
@@ -292,7 +315,7 @@ def get_analytics_summary() -> dict[str, Any]:
                 )
                 cost_24h_total = float(cur.fetchone()[0])
 
-            return {
+            summary: JsonDict = {
                 "total_traces": total_traces,
                 "traces_24h": traces_24h,
                 "traces_1h": traces_1h,
@@ -306,12 +329,13 @@ def get_analytics_summary() -> dict[str, Any]:
                 "tokens_24h_total": tokens_24h_in + tokens_24h_out,
                 "unique_sessions": unique_sessions,
                 "unique_users": unique_users,
-                "tool_usage": tool_usage,
+                "tool_usage": {as_str(k): as_int(v) for k, v in tool_usage.items()},
                 "traces_per_hour": traces_per_hour,
-                "security_event_count": traces_with_security_events,
+                "security_event_count": as_int(traces_with_security_events),
                 "total_cost": total_cost,
                 "cost_24h_total": cost_24h_total,
             }
+            return summary
     except Exception as e:
         logger.warning("Failed to get analytics summary: %s", e)
         return _empty_analytics()

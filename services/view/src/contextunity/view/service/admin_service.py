@@ -8,7 +8,17 @@ from contextunity.core import ContextUnit, get_contextunit_logger
 from contextunity.core.authz import authorize, get_auth_context
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.grpc_errors import grpc_error_handler
+from contextunity.core.narrowing import as_int, as_str, object_attr
 from contextunity.core.permissions import Permissions
+from contextunity.core.sdk.payload import (
+    get_int,
+    get_json_dict,
+    get_optional_str,
+    get_str,
+    get_str_list,
+)
+from contextunity.core.types import ContextUnitPayload, JsonDict
+from grpc.aio import ServicerContext
 
 from contextunity.view.service.exceptions import ViewNotFoundError, ViewValidationError
 
@@ -20,8 +30,37 @@ from contextunity.core import admin_pb2_grpc, contextunit_pb2  # noqa: E402
 from ..data.brain_client import BrainDataClient  # noqa: E402
 from ..models import Agent  # noqa: E402
 
+ContextUnitProto = contextunit_pb2.ContextUnit
 
-def _require_admin(context, *, permission: str, rpc_name: str):
+
+def _agent_payload(agent: Agent) -> ContextUnitPayload:
+    last_activity = object_attr(agent, "last_activity")
+    last_activity_str: str | None = None
+    if isinstance(last_activity, datetime):
+        last_activity_str = last_activity.isoformat()
+    return {
+        "agent_id": as_str(object_attr(agent, "agent_id")),
+        "agent_name": as_str(object_attr(agent, "agent_name")),
+        "agent_type": as_str(object_attr(agent, "agent_type")),
+        "status": as_str(object_attr(agent, "status")),
+        "permissions": object_attr(agent, "permissions"),
+        "allowed_tools": object_attr(agent, "allowed_tools"),
+        "denied_tools": object_attr(agent, "denied_tools"),
+        "tenant_id": object_attr(agent, "tenant_id"),
+        "config": object_attr(agent, "config"),
+        "last_activity": last_activity_str,
+        "error_count": as_int(object_attr(agent, "error_count")),
+        "request_count": as_int(object_attr(agent, "request_count")),
+    }
+
+
+def _not_implemented_response(rpc_name: str) -> contextunit_pb2.ContextUnit:
+    return ContextUnit(
+        payload={"error": f"{rpc_name} not implemented", "error_type": "NotImplementedError"},
+    ).to_protobuf(contextunit_pb2)
+
+
+def _require_admin(context: object, *, permission: str, rpc_name: str) -> None:
     """Verify admin permission via VerifiedAuthContext from interceptor.
 
     The interceptor already checked RPC-level permission. This adds
@@ -78,7 +117,11 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
         )
 
     @grpc_error_handler
-    async def ListAgents(self, request, context):
+    async def ListAgents(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
         """List all registered agents with their permissions.
 
         Request payload:
@@ -92,37 +135,16 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="ListAgents")
 
             unit = ContextUnit.from_protobuf(request)
-            service_filter = unit.payload.get("service")
-            tenant_id = unit.payload.get("tenant_id")
+            service_filter = get_optional_str(unit.payload, "service")
+            tenant_id = get_optional_str(unit.payload, "tenant_id")
 
-            # Get agents from local DB (contextunity.view)
             query = Agent.objects.all()
             if service_filter:
-                query = query.filter(service=service_filter)
+                query = query.filter(agent_type=service_filter)
             if tenant_id:
                 query = query.filter(tenant_id=tenant_id)
 
-            agents_data = []
-            for agent in query:
-                agents_data.append(
-                    {
-                        "agent_id": agent.agent_id,
-                        "agent_name": agent.agent_name,
-                        "service": agent.service,
-                        "agent_type": agent.agent_type,
-                        "status": agent.status,
-                        "permissions": agent.permissions,
-                        "allowed_tools": agent.allowed_tools,
-                        "denied_tools": agent.denied_tools,
-                        "tenant_id": agent.tenant_id,
-                        "config": agent.config,
-                        "last_activity": agent.last_activity.isoformat()
-                        if agent.last_activity
-                        else None,
-                        "error_count": agent.error_count,
-                        "request_count": agent.request_count,
-                    }
-                )
+            agents_data = [_agent_payload(agent) for agent in query]
 
             response_unit = ContextUnit(
                 payload={
@@ -148,7 +170,11 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
-    async def GetTraceDetails(self, request, context):
+    async def GetTraceDetails(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
         """Get full trace details for a given trace_id.
 
         Request payload:
@@ -165,7 +191,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="GetTraceDetails")
 
             unit = ContextUnit.from_protobuf(request)
-            trace_id = unit.payload.get("trace_id")
+            trace_id = get_str(unit.payload, "trace_id")
 
             if not trace_id:
                 raise ViewValidationError("trace_id is required")
@@ -176,13 +202,13 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             )
 
             # Organize events by service
-            services = {}
+            services: dict[str, JsonDict] = {}
             total_duration_ms = 0
             status = "completed"
 
             for event in events:
-                metadata = event.get("metadata", {})
-                service = metadata.get("service", "unknown")
+                metadata = get_json_dict(event, "metadata")
+                service = as_str(metadata.get("service"), default="unknown")
 
                 if service not in services:
                     services[service] = {
@@ -191,7 +217,11 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                         "count": 0,
                     }
 
-                services[service]["events"].append(
+                service_events = services[service].get("events")
+                if not isinstance(service_events, list):
+                    service_events = []
+                    services[service]["events"] = service_events
+                service_events.append(
                     {
                         "episode_id": event.get("episode_id"),
                         "content": event.get("content"),
@@ -199,15 +229,15 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                         "created_at": event.get("created_at"),
                     }
                 )
-                services[service]["count"] += 1
+                services[service]["count"] = as_int(services[service].get("count")) + 1
 
                 # Calculate duration
-                duration = metadata.get("duration_ms", 0)
+                duration = as_int(metadata.get("duration_ms"))
                 if duration:
                     total_duration_ms += duration
 
                 # Determine status
-                event_status = metadata.get("status", "unknown")
+                event_status = as_str(metadata.get("status"), default="unknown")
                 if event_status == "failed" or event_status == "error":
                     status = "failed"
 
@@ -238,7 +268,11 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
-    async def GetAgentConfig(self, request, context):
+    async def GetAgentConfig(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
         """Get configuration for a specific agent.
 
         Request payload:
@@ -252,7 +286,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="GetAgentConfig")
 
             unit = ContextUnit.from_protobuf(request)
-            agent_id = unit.payload.get("agent_id")
+            agent_id = get_str(unit.payload, "agent_id")
 
             if not agent_id:
                 raise ViewValidationError("agent_id is required")
@@ -260,25 +294,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             agent = Agent.objects.get(agent_id=agent_id)
 
             response_unit = ContextUnit(
-                payload={
-                    "agent": {
-                        "agent_id": agent.agent_id,
-                        "agent_name": agent.agent_name,
-                        "service": agent.service,
-                        "agent_type": agent.agent_type,
-                        "status": agent.status,
-                        "permissions": agent.permissions,
-                        "allowed_tools": agent.allowed_tools,
-                        "denied_tools": agent.denied_tools,
-                        "tenant_id": agent.tenant_id,
-                        "config": agent.config,
-                        "last_activity": agent.last_activity.isoformat()
-                        if agent.last_activity
-                        else None,
-                        "error_count": agent.error_count,
-                        "request_count": agent.request_count,
-                    },
-                },
+                payload={"agent": _agent_payload(agent)},
             )
 
             return response_unit.to_protobuf(contextunit_pb2)
@@ -304,7 +320,11 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
-    async def GetServiceHealth(self, request, context):
+    async def GetServiceHealth(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
         """Get health status of all services."""
         try:
             response_unit = ContextUnit(
@@ -328,7 +348,11 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
-    async def GetMemoryStats(self, request, context):
+    async def GetMemoryStats(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
         """Get statistics for all memory layers.
 
         Queries Brain for real episodic and entity memory counts.
@@ -337,7 +361,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="GetMemoryStats")
 
             unit = ContextUnit.from_protobuf(request)
-            tenant_id = unit.payload.get("tenant_id")
+            tenant_id = get_optional_str(unit.payload, "tenant_id")
 
             # Fetch real counts from Brain
             episodic_events = []
@@ -402,14 +426,18 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
-    async def SearchTraces(self, request, context):
+    async def SearchTraces(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
         """Search traces by criteria."""
         try:
             unit = ContextUnit.from_protobuf(request)
-            service = unit.payload.get("service")
-            agent_id = unit.payload.get("agent_id")
-            status = unit.payload.get("status")
-            hours = unit.payload.get("hours", 24)
+            service = get_optional_str(unit.payload, "service")
+            agent_id = get_optional_str(unit.payload, "agent_id")
+            status = get_optional_str(unit.payload, "status")
+            hours = get_int(unit.payload, "hours", 24)
             traces = await self.brain_client.get_traces(
                 tenant_id=None,
                 service=service,
@@ -445,12 +473,16 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
-    async def GetAgentActivity(self, request, context):
+    async def GetAgentActivity(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
         """Get activity log for an agent."""
         try:
             unit = ContextUnit.from_protobuf(request)
-            agent_id = unit.payload.get("agent_id")
-            hours = unit.payload.get("hours", 24)
+            agent_id = get_str(unit.payload, "agent_id")
+            hours = get_int(unit.payload, "hours", 24)
             if not agent_id:
                 raise ViewValidationError("agent_id is required")
             events = await self.brain_client.get_episodic_events(user_id=agent_id, limit=100)
@@ -478,7 +510,11 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
-    async def UpdateAgentPermissions(self, request, context):
+    async def UpdateAgentPermissions(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
         """Update permissions for an agent."""
         agent_id = ""
         try:
@@ -487,8 +523,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             )
 
             unit = ContextUnit.from_protobuf(request)
-            agent_id = unit.payload.get("agent_id")
-            permissions = unit.payload.get("permissions", [])
+            agent_id = get_str(unit.payload, "agent_id")
+            permissions = get_str_list(unit.payload, "permissions")
             if not agent_id:
                 raise ViewValidationError("agent_id is required")
             agent = Agent.objects.get(agent_id=agent_id)
@@ -520,22 +556,26 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
-    async def UpdateAgentTools(self, request, context):
+    async def UpdateAgentTools(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
         """Update allowed/denied tools for an agent."""
         agent_id = ""
         try:
             _require_admin(context, permission=Permissions.ADMIN_WRITE, rpc_name="UpdateAgentTools")
 
             unit = ContextUnit.from_protobuf(request)
-            agent_id = unit.payload.get("agent_id")
-            allowed_tools = unit.payload.get("allowed_tools")
-            denied_tools = unit.payload.get("denied_tools")
+            agent_id = get_str(unit.payload, "agent_id")
+            allowed_tools = get_str_list(unit.payload, "allowed_tools")
+            denied_tools = get_str_list(unit.payload, "denied_tools")
             if not agent_id:
                 raise ViewValidationError("agent_id is required")
             agent = Agent.objects.get(agent_id=agent_id)
-            if allowed_tools is not None:
+            if allowed_tools:
                 agent.allowed_tools = allowed_tools
-            if denied_tools is not None:
+            if denied_tools:
                 agent.denied_tools = denied_tools
             agent.save()
             response_unit = ContextUnit(
@@ -565,7 +605,11 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
-    async def BrowseMemory(self, request, context):
+    async def BrowseMemory(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
         """Browse memory contents for a user/session.
 
         Request payload:
@@ -584,11 +628,11 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="BrowseMemory")
 
             unit = ContextUnit.from_protobuf(request)
-            user_id = unit.payload.get("user_id")
-            tenant_id = unit.payload.get("tenant_id")
-            memory_type = unit.payload.get("memory_type", "episodic")
-            hours = unit.payload.get("hours", 24)
-            limit = unit.payload.get("limit", 50)
+            user_id = get_optional_str(unit.payload, "user_id")
+            tenant_id = get_optional_str(unit.payload, "tenant_id")
+            memory_type = get_str(unit.payload, "memory_type", "episodic")
+            hours = get_int(unit.payload, "hours", 24)
+            limit = get_int(unit.payload, "limit", 50)
 
             memories = []
             if memory_type == "episodic":
@@ -628,7 +672,11 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             return error_unit.to_protobuf(contextunit_pb2)
 
     @grpc_error_handler
-    async def GetTraceLangfuse(self, request, context):
+    async def GetTraceLangfuse(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
         """Get Langfuse cross-reference URL for a trace.
 
         Request payload:
@@ -643,7 +691,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="GetTraceLangfuse")
 
             unit = ContextUnit.from_protobuf(request)
-            trace_id = unit.payload.get("trace_id")
+            trace_id = get_str(unit.payload, "trace_id")
             if not trace_id:
                 raise ViewValidationError("trace_id is required")
 
@@ -653,10 +701,10 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             if not trace:
                 raise ViewNotFoundError(f"Trace {trace_id} not found")
 
-            metadata = trace.get("metadata", {})
-            langfuse_url = metadata.get("langfuse_trace_url", "")
-            langfuse_trace_id = metadata.get("langfuse_trace_id", trace_id)
-            langfuse_host = metadata.get("langfuse_host", "")
+            metadata = get_json_dict(trace, "metadata")
+            langfuse_url = get_str(metadata, "langfuse_trace_url")
+            langfuse_trace_id = get_str(metadata, "langfuse_trace_id", trace_id)
+            langfuse_host = get_str(metadata, "langfuse_host")
 
             response_unit = ContextUnit(
                 payload={
@@ -675,3 +723,88 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
             return error_unit.to_protobuf(contextunit_pb2)
+
+    @grpc_error_handler
+    async def GetServiceMetrics(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="GetServiceMetrics")
+        return _not_implemented_response("GetServiceMetrics")
+
+    @grpc_error_handler
+    async def CheckServiceConnectivity(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        _require_admin(
+            context, permission=Permissions.ADMIN_READ, rpc_name="CheckServiceConnectivity"
+        )
+        return _not_implemented_response("CheckServiceConnectivity")
+
+    @grpc_error_handler
+    async def GetMemoryLayerStats(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="GetMemoryLayerStats")
+        return _not_implemented_response("GetMemoryLayerStats")
+
+    @grpc_error_handler
+    async def GetTraceChainOfThought(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        _require_admin(
+            context, permission=Permissions.ADMIN_READ, rpc_name="GetTraceChainOfThought"
+        )
+        return _not_implemented_response("GetTraceChainOfThought")
+
+    @grpc_error_handler
+    async def GetSystemAnalytics(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="GetSystemAnalytics")
+        return _not_implemented_response("GetSystemAnalytics")
+
+    @grpc_error_handler
+    async def GetErrorAnalytics(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="GetErrorAnalytics")
+        return _not_implemented_response("GetErrorAnalytics")
+
+    @grpc_error_handler
+    async def DetectSystemErrors(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="DetectSystemErrors")
+        return _not_implemented_response("DetectSystemErrors")
+
+    @grpc_error_handler
+    async def TriggerSelfHealing(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        _require_admin(context, permission=Permissions.ADMIN_WRITE, rpc_name="TriggerSelfHealing")
+        return _not_implemented_response("TriggerSelfHealing")
+
+    @grpc_error_handler
+    async def GetHealingStatus(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="GetHealingStatus")
+        return _not_implemented_response("GetHealingStatus")

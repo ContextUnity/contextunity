@@ -9,6 +9,12 @@ Django DB is used only for:
 - Local settings
 """
 
+from __future__ import annotations
+
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from contextunity.core.types import JsonDict
 from django.db import models
 
 # ═══════════════════════════════════════════════════════════════════
@@ -31,33 +37,56 @@ class Agent(models.Model):
         ERROR = "error", "Error"
         OFFLINE = "offline", "Offline"
 
-    agent_id = models.CharField("Agent ID", max_length=255, unique=True, db_index=True)
-    agent_name = models.CharField("Agent Name", max_length=255)
-    agent_type = models.CharField("Type", max_length=100)  # dispatcher, sql_analytics, etc.
-    status = models.CharField(
-        "Status",
-        max_length=20,
-        choices=AgentStatus.choices,
-        default=AgentStatus.ACTIVE,
-        db_index=True,
-    )
+    if TYPE_CHECKING:
+        agent_id: str
+        agent_name: str
+        agent_type: str
+        status: str
+        permissions: list[str]
+        allowed_tools: list[str]
+        denied_tools: list[str]
+        tenant_id: str | None
+        config: JsonDict
+        last_activity: datetime | None
+        error_count: int
+        request_count: int
+        created_at: datetime
+        updated_at: datetime
+    else:
+        agent_id = models.CharField("Agent ID", max_length=255, unique=True, db_index=True)
+        agent_name = models.CharField("Agent Name", max_length=255)
+        agent_type = models.CharField("Type", max_length=100)  # dispatcher, sql_analytics, etc.
+        status = models.CharField(
+            "Status",
+            max_length=20,
+            choices=AgentStatus.choices,
+            default=AgentStatus.ACTIVE,
+            db_index=True,
+        )
 
-    # Permissions
-    permissions = models.JSONField("Permissions", default=list)  # ["router:execute", "brain:read"]
-    allowed_tools = models.JSONField("Allowed Tools", default=list)  # ["*"] or specific list
-    denied_tools = models.JSONField("Denied Tools", default=list)
+        # Permissions
+        # e.g. ["router:execute", "brain:read"]
+        permissions = models.JSONField("Permissions", default=list)
+        allowed_tools = models.JSONField("Allowed Tools", default=list)  # ["*"] or specific list
+        denied_tools = models.JSONField("Denied Tools", default=list)
 
-    # Configuration
-    tenant_id = models.CharField("Tenant ID", max_length=255, null=True, blank=True, db_index=True)
-    config = models.JSONField("Configuration", default=dict)
+        # Configuration
+        tenant_id = models.CharField(
+            "Tenant ID",
+            max_length=255,
+            null=True,
+            blank=True,
+            db_index=True,
+        )
+        config = models.JSONField("Configuration", default=dict)
 
-    # Metadata (updated from Brain data)
-    last_activity = models.DateTimeField("Last Activity", null=True, blank=True)
-    error_count = models.IntegerField("Error Count", default=0)
-    request_count = models.IntegerField("Request Count", default=0)
+        # Metadata (updated from Brain data)
+        last_activity = models.DateTimeField("Last Activity", null=True, blank=True)
+        error_count = models.IntegerField("Error Count", default=0)
+        request_count = models.IntegerField("Request Count", default=0)
 
-    created_at = models.DateTimeField("Created At", auto_now_add=True)
-    updated_at = models.DateTimeField("Updated At", auto_now=True)
+        created_at = models.DateTimeField("Created At", auto_now_add=True)
+        updated_at = models.DateTimeField("Updated At", auto_now=True)
 
     class Meta:
         """Meta options for the Agent model."""
@@ -67,8 +96,8 @@ class Agent(models.Model):
         verbose_name_plural = "Agents"
         ordering = ["tenant_id", "agent_name"]
 
-    def __str__(self):
-        """str  ."""
+    def __str__(self) -> str:
+        """Return a readable agent label."""
         return f"{self.agent_name} ({self.agent_id})"
 
 

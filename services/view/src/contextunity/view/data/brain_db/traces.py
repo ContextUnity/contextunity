@@ -3,12 +3,14 @@
 from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_int, as_json_dict, as_str
+from contextunity.core.types import JsonDict
 
 from .helpers import (
-    _estimate_cost,
-    _format_row,
-    _hours_to_interval,
+    estimate_cost,
+    format_row,
     get_db_cursor,
+    hours_to_interval,
     is_sqlite,
     limit_clause,
     param_placeholder,
@@ -29,14 +31,14 @@ def get_traces(
     user_id: str | None = None,
     graph_name: str | None = None,
     time_range: str | None = None,
-) -> list[dict[str, Any]]:
+) -> list[JsonDict]:
     """Read agent traces from brain.agent_traces with rich filtering."""
     try:
         with get_db_cursor() as cur:
             p = _P()
             tbl = table_name("agent_traces")
-            conditions = []
-            params: list[Any] = []
+            conditions: list[str] = []
+            params: list[str | int] = []
 
             if tenant_id:
                 conditions.append(f"tenant_id = {p}")
@@ -54,7 +56,7 @@ def get_traces(
                 conditions.append(f"graph_name = {p}")
                 params.append(graph_name)
 
-            interval = _hours_to_interval(time_range) if time_range else None
+            interval = hours_to_interval(time_range) if time_range else None
             if interval:
                 conditions.append(time_filter("created_at", interval))
 
@@ -79,7 +81,9 @@ def get_traces(
                     "       jsonb_build_object(",
                     "           'platform', metadata->'platform',",
                     "           'model_key', metadata->'model_key',",
-                    "           'iterations', metadata->'iterations'",
+                    "           'iterations', metadata->'iterations',",
+                    "           'message_count', metadata->'message_count',",
+                    "           'steps', metadata->'steps'",
                     "       ) as metadata,",
                     "       created_at",
                     f"FROM {tbl}",
@@ -89,13 +93,13 @@ def get_traces(
                 ]
             cur.execute("\n".join(query), params)
             columns = [col[0] for col in cur.description]
-            return [_format_row(row, columns) for row in cur.fetchall()]
+            return [format_row(row, columns) for row in cur.fetchall()]
     except Exception as e:
         logger.warning("Failed to read brain.agent_traces: %s", e)
         return []
 
 
-def get_trace_by_id(trace_id: str) -> dict[str, Any] | None:
+def get_trace_by_id(trace_id: str) -> JsonDict | None:
     """Read a single trace by ID."""
     try:
         with get_db_cursor() as cur:
@@ -120,13 +124,13 @@ def get_trace_by_id(trace_id: str) -> dict[str, Any] | None:
             row = cur.fetchone()
             if not row:
                 return None
-            return _format_row(row, columns)
+            return format_row(row, columns)
     except Exception as e:
         logger.warning("Failed to read trace %s: %s", trace_id, e)
         return None
 
 
-def get_session_traces(session_id: str) -> list[dict[str, Any]]:
+def get_session_traces(session_id: str) -> list[JsonDict]:
     """Get all traces for a session (for session timeline)."""
     return get_traces(limit=200, session_id=session_id)
 
@@ -146,7 +150,7 @@ def get_filter_options() -> dict[str, list[str]]:
                     "LIMIT 100",
                 ]
                 cur.execute("\n".join(query))
-                result[f"{col}s"] = [row[0] for row in cur.fetchall()]
+                result[f"{col}s"] = [as_str(row[0]) for row in cur.fetchall()]
             return result
     except Exception as e:
         logger.warning("Failed to get filter options: %s", e)
@@ -192,19 +196,19 @@ def get_trace_stats() -> dict[str, Any]:
         return {"total": 0, "by_agent": {}, "by_graph": {}}
 
 
-def estimate_trace_cost(trace: dict[str, Any]) -> float:
+def estimate_trace_cost(trace: JsonDict) -> float:
     """Estimate USD cost for a single trace."""
-    tu = trace.get("token_usage") or {}
-    meta = trace.get("metadata") or {}
-    model_key = meta.get("model_key", "")
-    return _estimate_cost(
+    tu = as_json_dict(trace.get("token_usage"))
+    meta = as_json_dict(trace.get("metadata"))
+    model_key = as_str(meta.get("model_key"))
+    return estimate_cost(
         model_key,
-        int(tu.get("input_tokens") or 0),
-        int(tu.get("output_tokens") or 0),
+        as_int(tu.get("input_tokens")),
+        as_int(tu.get("output_tokens")),
     )
 
 
-def get_related_episodes(trace_id: str) -> list[dict[str, Any]]:
+def get_related_episodes(trace_id: str) -> list[JsonDict]:
     """Find episodic events linked to a trace by timestamp proximity."""
     try:
         with get_db_cursor() as cur:
@@ -243,10 +247,9 @@ def get_related_episodes(trace_id: str) -> list[dict[str, Any]]:
                 )
             columns = [col[0] for col in cur.description]
             rows = cur.fetchall()
-            episodes = []
+            episodes: list[JsonDict] = []
             for row in rows:
-                d = _format_row(row, columns)
-                episodes.append(d)
+                episodes.append(format_row(row, columns))
             return episodes
     except Exception as e:
         logger.warning("Failed to read related episodes for trace %s: %s", trace_id, e)

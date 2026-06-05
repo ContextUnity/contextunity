@@ -264,6 +264,9 @@ CU_BRAIN_GRPC_URL = cfg.brain_url
 CU_ROUTER_GRPC_URL = cfg.router_url
 CU_WORKER_GRPC_URL = cfg.worker_url
 
+# AppConfig.ready() side effects — dev runserver child only (not autoreload parent).
+CU_VIEW_APP_READY = os.environ.get("RUN_MAIN") == "true"
+
 REDIS_URL = env(
     "REDIS_URL", default=cfg.redis.url
 )  # Empty when redis.enabled=False (enforced by model)

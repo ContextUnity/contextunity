@@ -1,14 +1,18 @@
 """Custom template filters for Brain data display."""
 
+from __future__ import annotations
+
+import json
 from datetime import datetime
 
-from django import template
+from contextunity.core.types import is_json_dict, is_object_list
+from django.template import Library
 
-register = template.Library()
+register = Library()
 
 
 @register.filter
-def truncate_id(value, length=12):
+def truncate_id(value: object, length: int = 12) -> str:
     """Truncate a string (typically a UUID) to ``length`` chars + ellipsis."""
     s = str(value)
     if len(s) > length:
@@ -17,15 +21,15 @@ def truncate_id(value, length=12):
 
 
 @register.filter
-def tool_count(tool_calls):
+def tool_count(tool_calls: object) -> int:
     """Return the count of tool_calls (list or None)."""
-    if isinstance(tool_calls, list):
-        return len(tool_calls)
-    return 0
+    if not is_object_list(tool_calls):
+        return 0
+    return len(tool_calls)
 
 
 @register.filter
-def human_date(value):
+def human_date(value: object) -> str:
     """Format ISO date as human-readable: '14 Feb 2026, 17:59:01.945'.
 
     Handles both ISO strings and datetime objects.
@@ -50,7 +54,7 @@ def human_date(value):
 
 
 @register.filter
-def format_ms(value):
+def format_ms(value: object) -> str:
     """Format milliseconds as human-readable duration.
 
     Examples:
@@ -59,9 +63,18 @@ def format_ms(value):
         2102485 → '35m 2.5s'
         0 → '—'
     """
-    if not value:
+    if value is None or value is False or value == "":
         return "—"
-    ms = int(value)
+    if isinstance(value, bool):
+        return "—"
+    if isinstance(value, int):
+        ms = value
+    elif isinstance(value, float):
+        ms = int(value)
+    elif isinstance(value, str):
+        ms = int(value)
+    else:
+        return "—"
     if ms < 1000:
         return f"{ms}ms"
     if ms < 60000:
@@ -72,19 +85,22 @@ def format_ms(value):
 
 
 @register.filter
-def eq(value, arg):
+def eq(value: object, arg: object) -> bool:
     """Safe comparison for templates where formatters remove spaces around ==."""
     return str(value) == str(arg)
 
 
 @register.filter
-def pprint_json(value):
+def pprint_json(value: object) -> str:
     """Format dictionary or list as JSON string with indentation."""
-    import json
-
-    if isinstance(value, (dict, list)):
+    if is_json_dict(value):
         try:
             return json.dumps(value, indent=2, ensure_ascii=False)
-        except Exception:
-            pass
+        except (TypeError, ValueError):
+            return str(value)
+    if is_object_list(value):
+        try:
+            return json.dumps(value, indent=2, ensure_ascii=False)
+        except (TypeError, ValueError):
+            return str(value)
     return str(value)

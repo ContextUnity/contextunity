@@ -1,39 +1,34 @@
 """MultiBrainClient — Client for reading data from multiple Brain instances."""
 
-from typing import Any, Dict, List, Optional
+from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import JsonDict
 
 from .brain_client import BrainDataClient
 
 logger = get_contextunit_logger(__name__)
 
 
-class MultiBrainClient:
-    """Client for working with multiple Brain instances.
+def _record_sort_key(record: JsonDict) -> str | int | float:
+    value = record.get("timestamp", record.get("created_at", 0))
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)):
+        return value
+    return 0
 
-    Supports:
-    - Aggregating data from multiple Brain instances
-    - Querying a specific Brain instance
-    - Monitoring all Brain instances in parallel
-    """
+
+class MultiBrainClient:
+    """Client for working with multiple Brain instances."""
 
     def __init__(
         self,
-        brain_configs: Dict[str, str],
+        brain_configs: dict[str, str],
         redis_url: str,
         cache_ttl: int = 60,
         key_prefix: str = "contextunity.view:cache:",
     ):
-        """Initialize MultiBrainClient.
-
-        Args:
-            brain_configs: Dict mapping brain name to endpoint
-                Example: {"shared": "localhost:50051", "tenant_b": "localhost:50053"}
-            redis_url: Redis connection URL (shared with Brain/Router)
-            cache_ttl: Cache TTL in seconds
-            key_prefix: Prefix for Redis keys
-        """
         self.brain_clients = {
             name: BrainDataClient(
                 brain_endpoint=endpoint,
@@ -47,24 +42,12 @@ class MultiBrainClient:
 
     async def get_episodic_events(
         self,
-        brain_instance: Optional[str] = None,
-        tenant_id: Optional[str] = None,
-        user_id: Optional[str] = None,
+        brain_instance: str | None = None,
+        tenant_id: str | None = None,
+        user_id: str | None = None,
         limit: int = 100,
-    ) -> List[Dict[str, Any]]:
-        """Get episodic events from Brain(s).
-
-        Args:
-            brain_instance: Specific brain name (None = aggregate from all)
-            tenant_id: Filter by tenant
-            user_id: Filter by user
-            limit: Max results per brain (if aggregating)
-
-        Returns:
-            List of events with added "brain_instance" field
-        """
+    ) -> list[JsonDict]:
         if brain_instance:
-            # Query specific brain
             if brain_instance not in self.brain_clients:
                 logger.warning(f"Brain instance '{brain_instance}' not found")
                 return []
@@ -75,42 +58,34 @@ class MultiBrainClient:
                 user_id=user_id,
                 limit=limit,
             )
-            # Add brain instance metadata
             for event in events:
                 event["brain_instance"] = brain_instance
             return events
-        else:
-            # Aggregate from all brains
-            all_events = []
-            for name, client in self.brain_clients.items():
-                try:
-                    events = await client.get_episodic_events(
-                        tenant_id=tenant_id,
-                        user_id=user_id,
-                        limit=limit,
-                    )
-                    # Add brain instance metadata
-                    for event in events:
-                        event["brain_instance"] = name
-                    all_events.extend(events)
-                except Exception as e:
-                    logger.error(f"Failed to get events from brain '{name}': {e}")
 
-            # Sort by timestamp (newest first)
-            all_events.sort(
-                key=lambda x: x.get("timestamp", x.get("created_at", 0)),
-                reverse=True,
-            )
-            return all_events[:limit]  # Limit total results
+        all_events: list[JsonDict] = []
+        for name, client in self.brain_clients.items():
+            try:
+                events = await client.get_episodic_events(
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                    limit=limit,
+                )
+                for event in events:
+                    event["brain_instance"] = name
+                all_events.extend(events)
+            except Exception as e:
+                logger.error(f"Failed to get events from brain '{name}': {e}")
+
+        all_events.sort(key=_record_sort_key, reverse=True)
+        return all_events[:limit]
 
     async def get_agent_executions(
         self,
-        brain_instance: Optional[str] = None,
-        agent_id: Optional[str] = None,
+        brain_instance: str | None = None,
+        agent_id: str | None = None,
         hours: int = 24,
         limit: int = 100,
-    ) -> List[Dict[str, Any]]:
-        """Get agent executions from Brain(s)."""
+    ) -> list[JsonDict]:
         if brain_instance:
             if brain_instance not in self.brain_clients:
                 return []
@@ -120,38 +95,34 @@ class MultiBrainClient:
                 hours=hours,
                 limit=limit,
             )
-            for exec in executions:
-                exec["brain_instance"] = brain_instance
+            for execution in executions:
+                execution["brain_instance"] = brain_instance
             return executions
-        else:
-            all_executions = []
-            for name, client in self.brain_clients.items():
-                try:
-                    executions = await client.get_agent_executions(
-                        agent_id=agent_id,
-                        hours=hours,
-                        limit=limit,
-                    )
-                    for exec in executions:
-                        exec["brain_instance"] = name
-                    all_executions.extend(executions)
-                except Exception as e:
-                    logger.error(f"Failed to get executions from brain '{name}': {e}")
 
-            all_executions.sort(
-                key=lambda x: x.get("timestamp", x.get("created_at", 0)),
-                reverse=True,
-            )
-            return all_executions[:limit]
+        all_executions: list[JsonDict] = []
+        for name, client in self.brain_clients.items():
+            try:
+                executions = await client.get_agent_executions(
+                    agent_id=agent_id,
+                    hours=hours,
+                    limit=limit,
+                )
+                for execution in executions:
+                    execution["brain_instance"] = name
+                all_executions.extend(executions)
+            except Exception as e:
+                logger.error(f"Failed to get executions from brain '{name}': {e}")
+
+        all_executions.sort(key=_record_sort_key, reverse=True)
+        return all_executions[:limit]
 
     async def get_traces(
         self,
-        brain_instance: Optional[str] = None,
-        trace_id: Optional[str] = None,
+        brain_instance: str | None = None,
+        trace_id: str | None = None,
         hours: int = 24,
         limit: int = 100,
-    ) -> List[Dict[str, Any]]:
-        """Get traces from Brain(s)."""
+    ) -> list[JsonDict]:
         if brain_instance:
             if brain_instance not in self.brain_clients:
                 return []
@@ -164,31 +135,26 @@ class MultiBrainClient:
             for trace in traces:
                 trace["brain_instance"] = brain_instance
             return traces
-        else:
-            all_traces = []
-            for name, client in self.brain_clients.items():
-                try:
-                    traces = await client.get_traces(
-                        trace_id=trace_id,
-                        hours=hours,
-                        limit=limit,
-                    )
-                    for trace in traces:
-                        trace["brain_instance"] = name
-                    all_traces.extend(traces)
-                except Exception as e:
-                    logger.error(f"Failed to get traces from brain '{name}': {e}")
 
-            all_traces.sort(
-                key=lambda x: x.get("timestamp", x.get("created_at", 0)),
-                reverse=True,
-            )
-            return all_traces[:limit]
+        all_traces: list[JsonDict] = []
+        for name, client in self.brain_clients.items():
+            try:
+                traces = await client.get_traces(
+                    trace_id=trace_id,
+                    hours=hours,
+                    limit=limit,
+                )
+                for trace in traces:
+                    trace["brain_instance"] = name
+                all_traces.extend(traces)
+            except Exception as e:
+                logger.error(f"Failed to get traces from brain '{name}': {e}")
 
-    def list_brain_instances(self) -> List[str]:
-        """List available brain instance names."""
+        all_traces.sort(key=_record_sort_key, reverse=True)
+        return all_traces[:limit]
+
+    def list_brain_instances(self) -> list[str]:
         return list(self.brain_clients.keys())
 
-    def get_brain_endpoint(self, brain_instance: str) -> Optional[str]:
-        """Get endpoint for specific brain instance."""
+    def get_brain_endpoint(self, brain_instance: str) -> str | None:
         return self.brain_configs.get(brain_instance)

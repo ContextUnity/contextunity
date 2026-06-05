@@ -5,9 +5,17 @@ Detects anomalies and generates diagnostic reports and optimization recommendati
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
-
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_float, as_int, as_json_dict
+from contextunity.core.types import JsonDict
+
+from contextunity.view.analytics_types import (
+    AnalyticsReport,
+    AnalyticsTrends,
+    AnomalyRecord,
+    MetricTrend,
+)
+from contextunity.view.api.admin_client import AdminClient
 
 logger = get_contextunit_logger(__name__)
 
@@ -20,7 +28,7 @@ class AnalyticsAgent:
     provide actionable system optimization recommendations.
     """
 
-    def __init__(self, admin_client: Any):
+    def __init__(self, admin_client: AdminClient):
         """Initializes the AnalyticsAgent.
 
         Args:
@@ -31,79 +39,42 @@ class AnalyticsAgent:
 
     def analyze_trends(
         self,
-        system_analytics: Dict[str, Any],
-        error_analytics: Dict[str, Any],
-        performance_analytics: Dict[str, Any],
-    ) -> Dict[str, Any]:
-        """Analyzes operational trends from historical and current system metrics.
-
-        Computes delta comparisons for request volume, error occurrences, and latency
-        distributions across services.
-
-        Args:
-            system_analytics: Core system operation metrics (e.g., request rates).
-            error_analytics: System exception and validation failure metrics.
-            performance_analytics: Service latency profiles and durations.
-
-        Returns:
-            A dictionary mapping metric namespaces to their computed trend states,
-            containing:
-                - request_rate (dict): Trend indicator ('stable', 'increasing', etc.)
-                  and current value.
-                - error_rate (dict): Error rate trend indicator and current value.
-                - latency (dict): Latency trend indicator and current P50 value.
-        """
-        trends = {
+        system_analytics: JsonDict,
+        error_analytics: JsonDict,
+        performance_analytics: JsonDict,
+    ) -> AnalyticsTrends:
+        """Analyzes operational trends from historical and current system metrics."""
+        return {
             "request_rate": self._analyze_request_rate_trend(system_analytics),
             "error_rate": self._analyze_error_rate_trend(error_analytics),
             "latency": self._analyze_latency_trend(performance_analytics),
         }
 
-        return trends
-
     def detect_anomalies(
         self,
-        system_analytics: Dict[str, Any],
-        error_analytics: Dict[str, Any],
-        performance_analytics: Dict[str, Any],
-    ) -> List[Dict[str, Any]]:
-        """Identifies anomalies by comparing metric readings with baseline averages.
+        system_analytics: JsonDict,
+        error_analytics: JsonDict,
+        performance_analytics: JsonDict,
+    ) -> list[AnomalyRecord]:
+        """Identifies anomalies by comparing metric readings with baseline averages."""
+        _ = system_analytics
+        anomalies: list[AnomalyRecord] = []
 
-        Detects threshold-based deviations such as sudden spikes in error rates or
-        critical jumps in performance response times.
-
-        Args:
-            system_analytics: Core system operation metrics.
-            error_analytics: System exception metrics including average/current rates.
-            performance_analytics: Service latency statistics (p50, p95, p99, etc.).
-
-        Returns:
-            A list of dictionaries representing detected anomalies. Each anomaly dict
-            contains:
-                - type (str): The anomaly category (e.g., 'error_rate_spike').
-                - severity (str): The severity level ('critical', 'high', 'medium').
-                - description (str): An explanation comparing current and average values.
-        """
-        anomalies = []
-
-        # Check for sudden spikes in error rate
-        error_rate = error_analytics.get("error_rate", {})
-        if error_rate.get("current", 0) > error_rate.get("average", 0) * 2:
+        error_rate = as_json_dict(error_analytics.get("error_rate"))
+        current_rate = as_float(error_rate.get("current"))
+        average_rate = as_float(error_rate.get("average"))
+        if current_rate > average_rate * 2:
             anomalies.append(
                 {
                     "type": "error_rate_spike",
                     "severity": "high",
-                    "description": (
-                        f"Error rate spike: {error_rate.get('current')}"
-                        f" vs avg {error_rate.get('average')}"
-                    ),
+                    "description": (f"Error rate spike: {current_rate} vs avg {average_rate}"),
                 }
             )
 
-        # Check for latency degradation
-        latency = performance_analytics.get("latency", {})
-        p95_latency = latency.get("p95", 0)
-        if p95_latency > 1000:  # > 1 second
+        latency = as_json_dict(performance_analytics.get("latency"))
+        p95_latency = as_float(latency.get("p95"))
+        if p95_latency > 1000:
             anomalies.append(
                 {
                     "type": "high_latency",
@@ -116,33 +87,20 @@ class AnalyticsAgent:
 
     def generate_insights(
         self,
-        trends: Dict[str, Any],
-        anomalies: List[Dict[str, Any]],
-    ) -> List[str]:
-        """Synthesizes high-level insights from computed trends and active anomalies.
+        trends: AnalyticsTrends,
+        anomalies: list[AnomalyRecord],
+    ) -> list[str]:
+        """Synthesizes high-level insights from computed trends and active anomalies."""
+        insights: list[str] = []
 
-        Transforms operational metrics patterns into narrative observations to guide
-        operators during system scaling or debugging.
-
-        Args:
-            trends: Dict containing evaluated trend directions.
-            anomalies: List of active anomaly records.
-
-        Returns:
-            A list of string insights describing system operational status.
-        """
-        insights = []
-
-        # Trend insights
-        if trends.get("error_rate", {}).get("trend") == "increasing":
+        if trends["error_rate"]["trend"] == "increasing":
             insights.append("Error rate is increasing - investigate recent changes")
 
-        if trends.get("latency", {}).get("trend") == "increasing":
+        if trends["latency"]["trend"] == "increasing":
             insights.append("Latency is increasing - consider scaling or optimization")
 
-        # Anomaly insights
         if anomalies:
-            critical_anomalies = [a for a in anomalies if a.get("severity") == "critical"]
+            critical_anomalies = [a for a in anomalies if a["severity"] == "critical"]
             if critical_anomalies:
                 insights.append(
                     f"{len(critical_anomalies)} critical anomalies detected"
@@ -153,39 +111,21 @@ class AnalyticsAgent:
 
     def generate_report(
         self,
-        system_analytics: Dict[str, Any],
-        error_analytics: Dict[str, Any],
-        performance_analytics: Dict[str, Any],
-        trends: Dict[str, Any],
-        anomalies: List[Dict[str, Any]],
-        insights: List[str],
-    ) -> Dict[str, Any]:
-        """Aggregates metric diagnostics into a unified, comprehensive analysis report.
-
-        Combines summaries, trends, anomalies, and insights into a report schema suitable
-        for Django admin serialization and visualization.
-
-        Args:
-            system_analytics: Core system operation metrics.
-            error_analytics: System exception metrics.
-            performance_analytics: Service latency statistics.
-            trends: Computed trend mappings.
-            anomalies: List of active anomalies.
-            insights: Generated textual insights.
-
-        Returns:
-            A dictionary containing the full analysis report structure:
-                - summary (dict): Basic counts (requests, current error rate, latency).
-                - trends (dict): System trends for rates and latencies.
-                - anomalies (list): Active anomaly records.
-                - insights (list): List of text insights.
-                - recommendations (list): List of text recommendations.
-        """
+        system_analytics: JsonDict,
+        error_analytics: JsonDict,
+        performance_analytics: JsonDict,
+        trends: AnalyticsTrends,
+        anomalies: list[AnomalyRecord],
+        insights: list[str],
+    ) -> AnalyticsReport:
+        """Aggregates metric diagnostics into a unified, comprehensive analysis report."""
+        error_rate = as_json_dict(error_analytics.get("error_rate"))
+        latency = as_json_dict(performance_analytics.get("latency"))
         return {
             "summary": {
-                "total_requests": system_analytics.get("total_requests", 0),
-                "error_rate": error_analytics.get("error_rate", {}).get("current", 0),
-                "avg_latency": performance_analytics.get("latency", {}).get("p50", 0),
+                "total_requests": as_int(system_analytics.get("total_requests")),
+                "error_rate": as_float(error_rate.get("current")),
+                "avg_latency": as_float(latency.get("p50")),
             },
             "trends": trends,
             "anomalies": anomalies,
@@ -193,72 +133,39 @@ class AnalyticsAgent:
             "recommendations": self._generate_recommendations(trends, anomalies),
         }
 
-    def _analyze_request_rate_trend(self, system_analytics: Dict[str, Any]) -> Dict[str, Any]:
-        """Internal helper to analyze request rate trends.
-
-        Args:
-            system_analytics: Core system operation metrics.
-
-        Returns:
-            A dictionary tracking request rate trends ('stable', etc.) and the current
-            rate.
-        """
-        # Simplified - in production would compare historical data
+    def _analyze_request_rate_trend(self, system_analytics: JsonDict) -> MetricTrend:
+        request_rate = as_json_dict(system_analytics.get("request_rate"))
         return {
             "trend": "stable",
-            "current": system_analytics.get("request_rate", {}).get("current", 0),
+            "current": as_float(request_rate.get("current")),
         }
 
-    def _analyze_error_rate_trend(self, error_analytics: Dict[str, Any]) -> Dict[str, Any]:
-        """Internal helper to analyze error rate trends.
-
-        Args:
-            error_analytics: System exception metrics.
-
-        Returns:
-            A dictionary tracking error rate trends ('stable', etc.) and the current
-            rate.
-        """
+    def _analyze_error_rate_trend(self, error_analytics: JsonDict) -> MetricTrend:
+        error_rate = as_json_dict(error_analytics.get("error_rate"))
         return {
             "trend": "stable",
-            "current": error_analytics.get("error_rate", {}).get("current", 0),
+            "current": as_float(error_rate.get("current")),
         }
 
-    def _analyze_latency_trend(self, performance_analytics: Dict[str, Any]) -> Dict[str, Any]:
-        """Internal helper to analyze latency trends.
-
-        Args:
-            performance_analytics: Service latency metrics.
-
-        Returns:
-            A dictionary tracking latency trends ('stable', etc.) and the current
-            P50 latency.
-        """
+    def _analyze_latency_trend(self, performance_analytics: JsonDict) -> MetricTrend:
+        latency = as_json_dict(performance_analytics.get("latency"))
         return {
             "trend": "stable",
-            "current": performance_analytics.get("latency", {}).get("p50", 0),
+            "current": as_float(latency.get("p50")),
         }
 
     def _generate_recommendations(
         self,
-        trends: Dict[str, Any],
-        anomalies: List[Dict[str, Any]],
-    ) -> List[str]:
-        """Generates operational recommendations based on active trends and anomalies.
-
-        Args:
-            trends: Computed system trends.
-            anomalies: List of active anomalies.
-
-        Returns:
-            A list of recommended mitigation steps as strings.
-        """
-        recommendations = []
+        trends: AnalyticsTrends,
+        anomalies: list[AnomalyRecord],
+    ) -> list[str]:
+        """Generates operational recommendations based on active trends and anomalies."""
+        recommendations: list[str] = []
 
         if anomalies:
             recommendations.append("Review detected anomalies and take corrective action")
 
-        if trends.get("error_rate", {}).get("trend") == "increasing":
+        if trends["error_rate"]["trend"] == "increasing":
             recommendations.append("Investigate root cause of increasing error rate")
 
         return recommendations
