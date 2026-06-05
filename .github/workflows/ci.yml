@@ -30,6 +30,13 @@ jobs:
       contextshield: ${{ steps.filter.outputs.contextshield }}
       contextview: ${{ steps.filter.outputs.contextview }}
       contextworkshop: ${{ steps.filter.outputs.contextworkshop }}
+      cli: ${{ steps.filter.outputs.cli }}
+      commerce: ${{ steps.filter.outputs.commerce }}
+      rag: ${{ steps.filter.outputs.rag }}
+      spatial: ${{ steps.filter.outputs.spatial }}
+      typing: ${{ steps.filter.outputs.typing }}
+      tooling: ${{ steps.filter.outputs.tooling }}
+      any_quality: ${{ steps.aggregate.outputs.any_quality }}
       any_service: ${{ steps.aggregate.outputs.any_service }}
       any_open_source: ${{ steps.aggregate.outputs.any_open_source }}
       docs: ${{ steps.filter.outputs.docs }}
@@ -62,6 +69,34 @@ jobs:
             contextworkshop:
               - 'services/workshop/**'
               - 'packages/core/**'
+            cli:
+              - 'packages/cli/**'
+              - 'packages/core/**'
+            commerce:
+              - 'extensions/commerce/**'
+              - 'types/django/**'
+              - 'packages/core/**'
+            rag:
+              - 'extensions/rag/**'
+              - 'packages/core/**'
+            spatial:
+              - 'extensions/spatial/**'
+              - 'packages/core/**'
+            typing:
+              - 'pyrightconfig.json'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - 'types/**'
+              - 'docs/architecture/type-boundaries.md'
+              - 'docs/testing/type-checking.md'
+            tooling:
+              - '.github/workflows/**'
+              - '.github/actions/**'
+              - '.pre-commit-config.yaml'
+              - 'scripts/hooks/**'
+              - 'scripts/install-hooks.sh'
+              - '.agents/skills/contract-boundaries/**'
+              - '.agents/skills/type-validation/**'
             docs:
               - 'website/**'
 
@@ -83,6 +118,24 @@ jobs:
           if [[ "${{ steps.filter.outputs.contextcore }}" == "true" || \
                 "${{ steps.filter.outputs.contextbrain }}" == "true" || \
                 "${{ steps.filter.outputs.contextrouter }}" == "true" || \
+                "${{ steps.filter.outputs.contextworker }}" == "true" || \
+                "${{ steps.filter.outputs.contextshield }}" == "true" || \
+                "${{ steps.filter.outputs.contextview }}" == "true" || \
+                "${{ steps.filter.outputs.contextworkshop }}" == "true" || \
+                "${{ steps.filter.outputs.cli }}" == "true" || \
+                "${{ steps.filter.outputs.commerce }}" == "true" || \
+                "${{ steps.filter.outputs.rag }}" == "true" || \
+                "${{ steps.filter.outputs.spatial }}" == "true" || \
+                "${{ steps.filter.outputs.typing }}" == "true" || \
+                "${{ steps.filter.outputs.tooling }}" == "true" ]]; then
+            echo "any_quality=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "any_quality=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [[ "${{ steps.filter.outputs.contextcore }}" == "true" || \
+                "${{ steps.filter.outputs.contextbrain }}" == "true" || \
+                "${{ steps.filter.outputs.contextrouter }}" == "true" || \
                 "${{ steps.filter.outputs.contextworker }}" == "true" ]]; then
             echo "any_open_source=true" >> "$GITHUB_OUTPUT"
           else
@@ -90,18 +143,28 @@ jobs:
           fi
 
   # ═══════════════════════════════════════════════
-  # Stage 2: Lint (only when service code changed)
+  # Stage 2: Lint + root typecheck (when Python/config/tooling changed)
   # ═══════════════════════════════════════════════
   lint:
     name: Lint
     needs: [changes]
-    if: needs.changes.outputs.any_service == 'true'
+    if: needs.changes.outputs.any_quality == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
       - run: uv run ruff check .
       - run: uv run ruff format --check .
+
+  typecheck:
+    name: Typecheck
+    needs: [changes, lint]
+    if: needs.changes.outputs.any_quality == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv run basedpyright --project pyrightconfig.json --warnings
 
   # ═══════════════════════════════════════════════
   # Stage 3: Build & Test per service (parallel, only changed)
@@ -115,6 +178,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
       - run: uv build --package contextunity-core
+      - run: uv run basedpyright packages/core/src --warnings
       - run: uv run pytest packages/core/tests/ -v --tb=short
 
   build-contextbrain:
@@ -251,8 +315,16 @@ jobs:
             tests/integration_inproc \
             tests/test_service_mesh_auth.py \
             tests/test_token_compliance.py \
+            tests/test_commerce_contract_boundaries.py \
             tests/test_architecture_conformance.py \
             -v --tb=short --strict-markers -k "not audit"
+
+      - name: Commerce ORM contract tests (Tier A/B)
+        run: |
+          cd extensions/commerce && uv run pytest \
+            tests/test_django_imports.py \
+            tests/test_orm_contracts.py \
+            -q --strict-markers
 
       - name: Full monorepo test matrix
         run: |

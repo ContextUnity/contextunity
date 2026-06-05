@@ -1,101 +1,39 @@
 #!/usr/bin/env bash
-# ContextUnity pre-push hook — full monorepo lint + ALL tests.
-# Mirrors the GitHub Actions CI pipeline:
-#   1. ruff check .           (full monorepo)
-#   2. ruff format --check .  (full monorepo)
-#   3. pytest                 (ALL tests across packages/services/extensions)
-#
-# Installed by: scripts/install-hooks.sh
-# Skip: git push --no-verify
-
+# Reproducible pre-push pytest gate: root contracts, packages/services,
+# and explicit extension contract guards that have test settings.
 set -euo pipefail
 
-# ── Environment isolation ─────────────────────────────────────────────
-# Resolve repo root reliably (works from any cwd / hook location)
 REPO_ROOT="$(git rev-parse --show-toplevel)"
-
-# Strip project-specific env vars that leak across workspaces
-unset DJANGO_SETTINGS_MODULE 2>/dev/null || true
-unset DJANGO_CONFIGURATION  2>/dev/null || true
-
-# ── Colors ────────────────────────────────────────────────────────────
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-CYAN='\033[0;36m'
-NC='\033[0m'
-
-FAILED=0
-
-# ── Tool resolution (absolute paths) ─────────────────────────────────
-if [ -x "$REPO_ROOT/.venv/bin/uv" ]; then
-    UV="$REPO_ROOT/.venv/bin/uv run"
-elif command -v uv &>/dev/null; then
-    UV="$(command -v uv) run"
-else
-    echo -e "${RED}uv not found!${NC}"
-    exit 1
-fi
-
-# ── Phase 1: Full monorepo lint ───────────────
-echo -e "${CYAN}🔍 Pre-push: full monorepo lint...${NC}"
-
-echo -n "  ruff check . ... "
-if $UV ruff check "$REPO_ROOT" >/dev/null 2>&1; then
-    echo -e "${GREEN}✓${NC}"
-else
-    echo -e "${RED}✗${NC}"
-    $UV ruff check "$REPO_ROOT" 2>&1 | head -20
-    FAILED=1
-fi
-
-echo -n "  ruff format --check . ... "
-if $UV ruff format --check "$REPO_ROOT" >/dev/null 2>&1; then
-    echo -e "${GREEN}✓${NC}"
-else
-    echo -e "${RED}✗${NC}"
-    $UV ruff format --check "$REPO_ROOT" 2>&1 | head -10
-    FAILED=1
-fi
-
-if [ $FAILED -ne 0 ]; then
-    echo ""
-    echo -e "${RED}❌ Push blocked — lint/format errors${NC}"
-    echo -e "  Auto-fix: ${GREEN}uv run ruff check --fix . && uv run ruff format .${NC}"
-    echo -e "  Skip hook: ${YELLOW}git push --no-verify${NC}"
-    exit 1
-fi
-
-# ── Phase 2: FULL Test Suite ──────────────────────────────
-echo -e "${CYAN}🧪 Pre-push: running ALL tests...${NC}"
-
 cd "$REPO_ROOT"
-echo -n "  pytest ... "
-# --all-packages ensures every workspace member has its dependencies installed.
-# Excludes extensions/rag, extensions/commerce, and services/spatial (not workspace members).
-# RAG, commerce, and spatial are not root workspace members — exclude their test trees from the default gate.
-if $UV --all-packages pytest \
-    tests/ \
-    packages/*/tests/ \
-    services/*/tests/ \
-    extensions/*/tests/ \
-    --ignore=extensions/rag/tests \
-    --ignore=extensions/commerce/tests \
-    --ignore=services/spatial/tests \
-    -q --tb=line > /tmp/pre-push-tests.log 2>&1; then
-    echo -e "${GREEN}✓${NC}"
+
+unset DJANGO_SETTINGS_MODULE 2>/dev/null || true
+unset DJANGO_CONFIGURATION 2>/dev/null || true
+
+if [[ -x "$REPO_ROOT/.venv/bin/uv" ]]; then
+  UV="$REPO_ROOT/.venv/bin/uv run"
+elif command -v uv &>/dev/null; then
+  UV="$(command -v uv) run"
 else
-    echo -e "${RED}✗${NC}"
-    echo -e "${RED}  Failed tests:${NC}"
-    cat /tmp/pre-push-tests.log | grep -E "^FAILED|^ERROR" | tail -15
-    FAILED=1
+  echo "uv not found" >&2
+  exit 1
 fi
 
-if [ $FAILED -ne 0 ]; then
-    echo ""
-    echo -e "${RED}❌ Push blocked — fix failing tests first${NC}"
-    echo -e "  Skip hook: ${YELLOW}git push --no-verify${NC}"
-    exit 1
-fi
+echo "▶ pytest (root contracts + package/service suites)..."
 
-echo -e "${GREEN}✅ All checks passed — pushing${NC}"
+$UV --all-packages pytest \
+  tests/ \
+  packages/*/tests/ \
+  services/*/tests/ \
+  -q --tb=line --strict-markers -k "not audit"
+
+echo "▶ pytest (commerce Django contract guards)..."
+(
+  cd "$REPO_ROOT/extensions/commerce"
+  $UV pytest \
+    tests/test_django_imports.py \
+    tests/test_django_typing_runtime.py \
+    tests/test_orm_contracts.py \
+    -q --tb=line --strict-markers
+)
+
+echo "✅ All tests passed"

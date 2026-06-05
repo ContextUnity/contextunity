@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Install Git hooks for ContextUnity monorepo.
-# Run once after clone: ./scripts/install-hooks.sh
-
+# Install Git hooks: pre-commit (framework) + pre-push (full pytest).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOKS_DIR="$REPO_ROOT/.git/hooks"
 SRC_DIR="$REPO_ROOT/scripts/hooks"
 
-echo "Installing Git hooks..."
+chmod +x "$SRC_DIR/pytest-staged.sh" "$SRC_DIR/pre-push" "$SRC_DIR/quality-gate.sh" "$SRC_DIR/agent-hints.sh"
 
-for hook in "$SRC_DIR"/*; do
-    hook_name=$(basename "$hook")
-    target="$HOOKS_DIR/$hook_name"
+cp "$SRC_DIR/pre-push" "$HOOKS_DIR/pre-push"
+chmod +x "$HOOKS_DIR/pre-push"
 
-    cp "$hook" "$target"
-    chmod +x "$target"
-    echo "  ✓ $hook_name"
-done
+if [[ -x "$REPO_ROOT/.venv/bin/uv" ]] || command -v uv &>/dev/null; then
+  (cd "$REPO_ROOT" && uv run pre-commit install)
+  chmod +x "$HOOKS_DIR/pre-commit" 2>/dev/null || true
+else
+  echo "⚠ uv not found — run uv sync, then re-run install-hooks.sh" >&2
+  exit 1
+fi
 
-echo "Done! Hooks installed to .git/hooks/"
+echo "Installed: pre-commit (.pre-commit-config.yaml), pre-push (contract pytest gate)"
