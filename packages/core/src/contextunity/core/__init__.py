@@ -9,8 +9,10 @@ ecosystem depends on this package.
 # 1. Well-known types MUST load first (protobuf 5+ requires explicit dep loading)
 # 2. contextunit_pb2 next (all other protos depend on it)
 # 3. Service protos last
-from google.protobuf import struct_pb2 as _struct_pb2  # isort:skip  # noqa: F401
-from google.protobuf import timestamp_pb2 as _timestamp_pb2  # isort:skip  # noqa: F401
+from google.protobuf import struct_pb2 as _struct_pb2  # isort:skip
+from google.protobuf import timestamp_pb2 as _timestamp_pb2  # isort:skip
+
+__proto_deps__ = (_struct_pb2, _timestamp_pb2)
 from . import contextunit_pb2  # isort:skip  # noqa: F401
 from . import (  # isort:skip
     admin_pb2,

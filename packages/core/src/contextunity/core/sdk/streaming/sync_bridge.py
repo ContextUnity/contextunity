@@ -35,13 +35,34 @@ from __future__ import annotations
 
 import concurrent.futures
 import queue
-from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, TypeVar, cast
+from collections.abc import Generator
+from typing import TYPE_CHECKING, Generic, Literal, NamedTuple, TypeVar
+
+from contextunity.core.sdk.types import SyncIteratorFactory
+from contextunity.core.types import ContextUnitPayload, JsonDict
 
 if TYPE_CHECKING:
     from contextunity.core.sdk.models import UnitMetrics
-    from contextunity.core.sdk.responses import StreamEvent
+    from contextunity.core.sdk.responses import StreamPayload
 
 T = TypeVar("T")
+
+
+class _StreamDataMsg(NamedTuple, Generic[T]):
+    tag: Literal["data"]
+    item: T
+
+
+class _StreamErrorMsg(NamedTuple):
+    tag: Literal["error"]
+    exc: Exception
+
+
+class _StreamDoneMsg(NamedTuple):
+    tag: Literal["done"]
+
+
+_StreamMsg = _StreamDataMsg[T] | _StreamErrorMsg | _StreamDoneMsg
 
 # Shared thread pool for all synchronous streaming across the application
 # to prevent thread explosion under load.
@@ -49,9 +70,9 @@ _STREAM_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=10, thread_name
 
 
 def _stream_with_heartbeat(
-    generator_func: Callable[[], Iterator[T]],
+    generator_func: SyncIteratorFactory[T],
     timeout: float = 2.0,
-) -> Generator[T | None, None, None]:
+) -> Generator[T | None]:
     """Wrap a blocking generator with heartbeat injection.
 
     Runs *generator_func* in a background thread. When the generator
@@ -65,40 +86,40 @@ def _stream_with_heartbeat(
     Yields:
         Items from the generator, or ``None`` for heartbeats.
     """
-    q: queue.Queue[tuple[str, object]] = queue.Queue()
+    q: queue.Queue[_StreamMsg[T]] = queue.Queue()
 
-    def _worker():
+    def _worker() -> None:
         try:
             for item in generator_func():
-                q.put(("data", item))
-            q.put(("done", None))
-        except Exception as e:
-            q.put(("error", e))
+                q.put(_StreamDataMsg("data", item))
+            q.put(_StreamDoneMsg("done"))
+        except Exception as exc:
+            q.put(_StreamErrorMsg("error", exc))
 
-    _STREAM_POOL.submit(_worker)
+    _ = _STREAM_POOL.submit(_worker)
 
     while True:
         try:
-            msg_type, payload = q.get(timeout=timeout)
+            msg = q.get(timeout=timeout)
         except queue.Empty:
             yield None  # Signal caller to emit a heartbeat
             continue
 
-        if msg_type == "data":
-            yield cast(T, payload)
-        elif msg_type == "error":
-            raise cast(Exception, payload)
-        elif msg_type == "done":
+        if isinstance(msg, _StreamDataMsg):
+            yield msg.item
+        elif isinstance(msg, _StreamErrorMsg):
+            raise msg.exc
+        else:
             break
 
 
 def _make_sync_generator(
     *,
     graph_name: str,
-    payload: dict[str, Any] | None,
-    metadata: dict[str, Any] | None,
+    payload: ContextUnitPayload | None,
+    metadata: JsonDict | None,
     host: str | None,
-) -> Generator[tuple[str, StreamEvent, UnitMetrics | None], None, None]:
+) -> Generator[tuple[str, StreamPayload, UnitMetrics | None]]:
     """Sync generator that bridges async RouterClient via a private event loop.
 
     Each item is yielded one-by-one — true streaming, not batch-then-yield.
@@ -131,11 +152,11 @@ def _make_sync_generator(
 def sync_router_stream(
     *,
     graph_name: str,
-    payload: dict[str, Any] | None = None,
-    metadata: dict[str, Any] | None = None,
+    payload: ContextUnitPayload | None = None,
+    metadata: JsonDict | None = None,
     host: str | None = None,
     heartbeat_timeout: float | None = None,
-) -> Generator[tuple[str, StreamEvent, UnitMetrics | None] | None, None, None]:
+) -> Generator[tuple[str, StreamPayload, UnitMetrics | None] | None]:
     """Stream a Router graph synchronously.
 
     Designed for any sync environment that needs to consume

@@ -13,7 +13,7 @@ ContextUnity Core is the **Kernel** of the [ContextUnity](https://github.com/Con
 
 - **ContextUnit** — atomic data exchange format with provenance tracking
 - **ContextToken** — capability-based security tokens (HMAC or Shield Ed25519)
-- **gRPC Contracts** — protocol definitions for all 8 services
+- **gRPC Contracts** — 6 proto files (`brain`, `router`, `worker`, `shield`, `admin`, `contextunit`) consumed by 5 gRPC servers + Django Admin clients
 - **Service SDKs** — BrainClient, RouterClient, WorkerClient
 - **Authorization Engine** — unified `authorize()` with permission inheritance
 - **Centralized Logging** — structured logs with automatic secret redaction

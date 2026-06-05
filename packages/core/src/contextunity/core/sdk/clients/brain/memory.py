@@ -5,10 +5,12 @@ All operations are delegated to the Brain gRPC service.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from contextunity.core.grpc_client_errors import wrap_client_error
-from contextunity.core.sdk.responses import EpisodeRecord, EpisodeStatsResult
+from contextunity.core.sdk.payload import copy_wire_payload, get_int, get_json_dict, get_json_value, get_str
+from contextunity.core.sdk.responses import EpisodeRecord
+from contextunity.core.types import ContextUnitPayload, JsonDict, JsonValue
 
 from ...contextunit import ContextUnit
 from .base import logger
@@ -33,7 +35,7 @@ class MemoryMixin(_MixinBase):
         user_id: str | None = None,
         content: str,
         session_id: str | None = None,
-        metadata: dict[str, Any] | None = None,
+        metadata: JsonDict | None = None,
     ) -> str:
         """Add a conversation episode to Brain's episodic memory.
 
@@ -97,7 +99,17 @@ class MemoryMixin(_MixinBase):
         with wrap_client_error("Brain", "GetRecentEpisodes"):
             async for response_pb in self._stub.GetRecentEpisodes(req, metadata=grpc_metadata):
                 result = ContextUnit.from_protobuf(response_pb)
-                episodes.append(EpisodeRecord(**result.payload))
+                p = result.payload
+                episodes.append(
+                    EpisodeRecord(
+                        id=get_str(p, "id"),
+                        user_id=get_str(p, "user_id"),
+                        content=get_str(p, "content"),
+                        session_id=get_str(p, "session_id"),
+                        metadata=get_json_dict(p, "metadata"),
+                        created_at=get_str(p, "created_at"),
+                    )
+                )
                 if len(episodes) >= limit:
                     break
         return episodes
@@ -112,7 +124,7 @@ class MemoryMixin(_MixinBase):
         tenant_id: str,
         user_id: str,
         key: str,
-        value: Any,
+        value: object,
         confidence: float = 1.0,
         source_id: str | None = None,
     ) -> None:
@@ -141,14 +153,14 @@ class MemoryMixin(_MixinBase):
         req = unit.to_protobuf(self._cu_pb2)
         grpc_metadata = self._get_metadata()
         with wrap_client_error("Brain", "UpsertFact"):
-            await self._stub.UpsertFact(req, metadata=grpc_metadata)
+            _ = await self._stub.UpsertFact(req, metadata=grpc_metadata)
 
     async def get_user_facts(
         self,
         *,
         tenant_id: str,
         user_id: str,
-    ) -> dict[str, Any]:
+    ) -> dict[str, JsonValue]:
         """Get all known facts about a user.
 
         Args:
@@ -156,7 +168,7 @@ class MemoryMixin(_MixinBase):
             user_id: User identifier.
 
         Returns:
-            Dict mapping fact_key -> fact_value.
+            Dict mapping fact_key -> fact_value (JSON-serializable values).
         """
         unit = ContextUnit(
             payload={
@@ -168,12 +180,12 @@ class MemoryMixin(_MixinBase):
 
         req = unit.to_protobuf(self._cu_pb2)
         grpc_metadata = self._get_metadata()
-        facts = {}
+        facts: dict[str, JsonValue] = {}
         with wrap_client_error("Brain", "GetUserFacts"):
             async for response_pb in self._stub.GetUserFacts(req, metadata=grpc_metadata):
                 result = ContextUnit.from_protobuf(response_pb)
-                fact_key = result.payload.get("fact_key", "")
-                fact_value = result.payload.get("fact_value", "")
+                fact_key = get_str(result.payload, "fact_key")
+                fact_value = get_json_value(result.payload, "fact_value")
                 if fact_key:
                     facts[fact_key] = fact_value
         return facts
@@ -213,7 +225,7 @@ class MemoryMixin(_MixinBase):
         with wrap_client_error("Brain", "RetentionCleanup"):
             response_pb = await self._stub.RetentionCleanup(req, metadata=grpc_metadata)
         result = ContextUnit.from_protobuf(response_pb)
-        return result.payload.get("deleted_count", 0)
+        return get_int(result.payload, "deleted_count")
 
     async def get_old_episodes(
         self,
@@ -233,19 +245,20 @@ class MemoryMixin(_MixinBase):
             List of episode dicts with id, user_id, content, metadata, created_at.
         """
         # TODO: implement dedicated GetOldEpisodes streaming RPC
-        logger.warning("get_old_episodes via gRPC not yet implemented, returning empty")
+        logger.warning(
+            "get_old_episodes via gRPC not yet implemented, returning empty (tenant_id=%s, older_than_days=%s, limit=%s)",
+            tenant_id,
+            older_than_days,
+            limit,
+        )
         return []
 
     async def get_episode_stats(
         self,
         *,
         tenant_id: str = "default",
-    ) -> EpisodeStatsResult:
-        """Get episode count and date range for a tenant.
-
-        Returns:
-            Dict with total, oldest, newest, tenant_id.
-        """
+    ) -> ContextUnitPayload:
+        """Get episode count and date range for a tenant."""
         unit = ContextUnit(
             payload={"tenant_id": tenant_id},
             provenance=["sdk:brain_client:get_episode_stats"],
@@ -256,7 +269,7 @@ class MemoryMixin(_MixinBase):
         with wrap_client_error("Brain", "GetEpisodeStats"):
             response_pb = await self._stub.GetEpisodeStats(req, metadata=grpc_metadata)
         result = ContextUnit.from_protobuf(response_pb)
-        return EpisodeStatsResult(**result.payload)
+        return copy_wire_payload(result.payload)
 
 
 __all__ = ["MemoryMixin"]

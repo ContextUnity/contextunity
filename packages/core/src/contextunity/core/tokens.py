@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import secrets
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Literal
 
 from .exceptions import ConfigurationError
 from .sdk import ContextUnit, SecurityScopes
+from .types import JsonValue
 
 
 @dataclass(frozen=True)
@@ -25,7 +26,8 @@ class ContextToken:
     ContextToken provides:
     - token_id: Unique identifier for audit trails
     - permissions: List of capability strings (e.g., "catalog:read", "product:write")
-    - allowed_tenants: Tenant IDs this token can access. Empty = admin (all tenants).
+    - allowed_tenants: Tenant IDs this token can access. Empty grants no tenant
+      access unless the token has ``admin:all``.
     - exp_unix: Expiration timestamp (None = no expiration)
     - user_id: Identity of the human user (None = system/anonymous)
     - agent_id: Identity of the executing agent (None = unspecified)
@@ -37,7 +39,7 @@ class ContextToken:
 
     token_id: str
     permissions: tuple[str, ...] = ()
-    allowed_tenants: tuple[str, ...] = ()  # Empty = admin (all tenants)
+    allowed_tenants: tuple[str, ...] = ()
     exp_unix: float | None = None
     revocation_id: str | None = None  # For instant revocation via RevocationStore
 
@@ -66,6 +68,11 @@ class ContextToken:
             "_effective_permissions",
             frozenset(expand_permissions(self.permissions)),
         )
+
+    @property
+    def effective_permissions(self) -> frozenset[str]:
+        """Expanded permission set including inherited scopes."""
+        return self._effective_permissions
 
     def is_expired(self, *, now: float | None = None) -> bool:
         """Determine if the token has expired relative to a given timestamp.
@@ -103,13 +110,12 @@ class ContextToken:
             tenant_id: The tenant identifier to evaluate.
 
         Returns:
-            bool: True if the token has access to the tenant (either restricted to
-            the specific tenant or unrestricted/global admin), False otherwise.
+            bool: True if the token has access to the tenant, False otherwise.
         """
         if not tenant_id:
             return False  # Empty tenant_id is never allowed
-        if not self.allowed_tenants:
-            return True  # Admin token — all tenants
+        if self.has_permission("admin:all"):
+            return True
         return tenant_id in self.allowed_tenants
 
     def can_read(self, scopes: SecurityScopes) -> bool:
@@ -162,7 +168,7 @@ class TokenBuilder:
     def mint_root(
         self,
         *,
-        user_ctx: dict[str, Any],
+        user_ctx: dict[str, JsonValue],
         permissions: Iterable[str],
         ttl_s: float,
         allowed_tenants: Iterable[str] | None = None,
@@ -180,8 +186,8 @@ class TokenBuilder:
             user_ctx: A dictionary containing user execution context details (reserved for future datalog facts).
             permissions: Capability strings representing granted permissions (e.g., `["catalog:read", "product:write"]`).
             ttl_s: Time-to-live duration in seconds.
-            allowed_tenants: Tenant identifiers this token is restricted to. If `None` or empty, the token represents
-                an administrative capability with unrestricted access to all tenants.
+            allowed_tenants: Tenant identifiers this token is restricted to. Empty grants
+                no tenant access unless ``permissions`` includes ``admin:all``.
             user_id: The unique identity of the human user initiating the request. This field is the immutable source
                 of truth and cannot be modified or overridden by downstream agents.
             agent_id: The unique identity of the agent executing the request (e.g., "router-agent").
@@ -214,14 +220,16 @@ class TokenBuilder:
         token: ContextToken,
         *,
         permissions: Iterable[str] | None = None,
+        allowed_tenants: Iterable[str] | None = None,
         ttl_s: float | None = None,
         agent_id: str | None = None,
     ) -> ContextToken:
         """Derive a new, attenuated token with reduced capabilities and updated delegation lineage.
 
         This method generates a lower-privilege token from an existing parent token. It strictly prevents
-        permission expansion (child permissions must be a subset of parent permissions) and enforces time-to-live
-        shrinkage (child expiration cannot exceed parent expiration).
+        permission expansion (child permissions must be a subset of parent permissions) and tenant
+        expansion (child ``allowed_tenants`` must be a subset of the parent's, unless
+        the parent has ``admin:all``).
 
         Lineage (Provenance) Tracking:
             When delegating a token to a downstream agent (e.g., dispatcher delegating to a RAG agent, which
@@ -232,6 +240,8 @@ class TokenBuilder:
             token: The parent `ContextToken` from which the attenuated token is derived.
             permissions: A narrowed permission set. Must be a strict subset of the parent's permissions.
                 If `None`, the child inherits the parent's permission set verbatim.
+            allowed_tenants: A narrowed tenant scope. Must be a subset of the parent's
+                tenants unless the parent has ``admin:all``.
             ttl_s: Optional time-to-live duration in seconds for the child token. The resulting absolute
                 expiration timestamp is capped by the parent's expiration timestamp.
             agent_id: The identifier of the downstream agent to which execution is being delegated.
@@ -241,6 +251,7 @@ class TokenBuilder:
 
         Raises:
             PermissionError: If the requested permissions are not a subset of the parent token's permissions.
+            SecurityError: If the requested tenants are not a subset of the parent token's tenants.
         """
         exp_unix = token.exp_unix
         if ttl_s is not None:
@@ -253,6 +264,17 @@ class TokenBuilder:
         else:
             perms = token.permissions
 
+        if allowed_tenants is not None:
+            from .permissions.validation import validate_attenuation_tenants
+
+            tenants = validate_attenuation_tenants(
+                token.allowed_tenants,
+                tuple(allowed_tenants),
+                parent_is_admin=token.has_permission("admin:all"),
+            )
+        else:
+            tenants = token.allowed_tenants
+
         # ── Update Provenance ──
         new_provenance = list(token.provenance)
 
@@ -264,7 +286,7 @@ class TokenBuilder:
         return ContextToken(
             token_id=token.token_id,
             permissions=perms,
-            allowed_tenants=token.allowed_tenants,
+            allowed_tenants=tenants,
             exp_unix=exp_unix,
             revocation_id=token.revocation_id,
             user_id=token.user_id,
@@ -273,7 +295,7 @@ class TokenBuilder:
             provenance=tuple(new_provenance),
         )
 
-    def verify(self, token: ContextToken, *, required_permission: str) -> None:
+    def verify(self, token: object, *, required_permission: str) -> None:
         """Verify that the given token has not expired and possesses the required capability.
 
         Checks the token validity status. It evaluates permission inheritance rules (e.g., checking if the
@@ -295,10 +317,10 @@ class TokenBuilder:
 
     def verify_unit_access(
         self,
-        token: ContextToken,
+        token: object,
         unit: ContextUnit,
         *,
-        operation: Literal["read", "write"] = "read",
+        operation: str = "read",
     ) -> None:
         """Verify that the token is authorized to access a specific ContextUnit resource.
 
@@ -336,10 +358,22 @@ class TokenBuilder:
 
 import threading  # noqa: E402
 
-_service_token_cache: dict[str, ContextToken] = {}
+_service_token_cache: dict[tuple[str, tuple[str, ...], tuple[str, ...]], ContextToken] = {}
 _service_token_lock = threading.Lock()
 
 _DEFAULT_SERVICE_TTL = 3600  # 1 hour
+
+
+def _tenant_scope_tuple(allowed_tenants: Iterable[str]) -> tuple[str, ...]:
+    """Normalize tenant scope for service token construction and cache keys."""
+    tenants: list[str] = []
+    seen: set[str] = set()
+    for tenant in allowed_tenants:
+        if not tenant or tenant in seen:
+            continue
+        tenants.append(tenant)
+        seen.add(tenant)
+    return tuple(tenants)
 
 
 def mint_service_token(
@@ -361,7 +395,8 @@ def mint_service_token(
         token_id: Stable identifier for audit (e.g. ``"worker-brain-service"``).
         permissions: Required permission strings.
         ttl_s: Token lifetime in seconds (default: 3600 = 1 hour).
-        allowed_tenants: Tenant restriction (empty = admin/all-tenant).
+        allowed_tenants: Tenant restriction. Empty grants no tenant access unless
+            ``permissions`` includes ``admin:all``.
 
     Returns:
         A valid, non-expired ContextToken.
@@ -377,19 +412,23 @@ def mint_service_token(
         )
         client = BrainClient(host=host, mode="grpc", token=token)
     """
+    tenants = _tenant_scope_tuple(allowed_tenants)
+    permission_tuple = tuple(permissions)
+    cache_key = (token_id, permission_tuple, tenants)
+
     with _service_token_lock:
-        cached = _service_token_cache.get(token_id)
+        cached = _service_token_cache.get(cache_key)
         if cached is not None and not cached.is_expired():
             return cached
 
         token = ContextToken(
             token_id=token_id,
-            permissions=tuple(permissions),
-            allowed_tenants=tuple(allowed_tenants),
+            permissions=permission_tuple,
+            allowed_tenants=tenants,
             exp_unix=time.time() + ttl_s,
             provenance=(f"service:{token_id}",),
         )
-        _service_token_cache[token_id] = token
+        _service_token_cache[cache_key] = token
         return token
 
 
@@ -432,7 +471,11 @@ _BRAIN_PERMISSION_MAP: dict[str, tuple[str, ...]] = {
 }
 
 
-def get_brain_service_token(caller: str) -> ContextToken:
+def get_brain_service_token(
+    caller: str,
+    *,
+    allowed_tenants: Iterable[str] = (),
+) -> ContextToken:
     """Return a cached service→Brain ContextToken with caller-appropriate permissions.
 
     Replaces per-service ``core/brain_token.py`` files. Each caller gets
@@ -441,6 +484,9 @@ def get_brain_service_token(caller: str) -> ContextToken:
     Args:
         caller: Service name (``"router"``, ``"worker"``, ``"view"``,
                 ``"commerce"``).
+        allowed_tenants: Explicit tenant scope for service-originated Brain
+            calls. Empty grants no tenant access unless the permission set has
+            ``admin:all``.
 
     Raises:
         ConfigurationError: If the `caller` service name is not recognized or not mapped to permissions.
@@ -460,6 +506,7 @@ def get_brain_service_token(caller: str) -> ContextToken:
     return mint_service_token(
         f"{caller}-brain-service",
         permissions=permissions,
+        allowed_tenants=allowed_tenants,
     )
 
 

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
+from contextunity.core.types import JsonDict
+
 from .types import ProjectKeyInfo
 
 
@@ -17,8 +19,8 @@ class ProjectStore(ABC):
     def register(
         self,
         project_id: str,
-        owner_tenant: str,
         *,
+        owner_project: str | None = None,
         tools: list[str] | None = None,
         project_secret: str | None = None,
         public_key_b64: str | None = None,
@@ -29,7 +31,7 @@ class ProjectStore(ABC):
 
         Args:
             project_id: The unique identifier of the project.
-            owner_tenant: The tenant ID that owns this project.
+            owner_project: Project owner id (defaults to ``project_id``).
             tools: Optional list of enabled tool names for this project.
             project_secret: Optional project HMAC secret.
             public_key_b64: Optional Ed25519 public key base64 string.
@@ -41,23 +43,23 @@ class ProjectStore(ABC):
         """
 
     @abstractmethod
-    def verify_owner(self, project_id: str, claimed_tenant: str) -> bool:
-        """Verify whether a tenant owns the specified project.
+    def verify_owner(self, project_id: str, claimed_owner: str) -> bool:
+        """Verify whether ``claimed_owner`` owns the specified project.
 
         Args:
             project_id: The unique identifier of the project.
-            claimed_tenant: The tenant ID claiming ownership.
+            claimed_owner: The project id claiming ownership.
 
         Returns:
-            bool: True if the tenant is the authorized owner, False otherwise.
+            bool: True if the owner matches or the project is unregistered.
         """
 
     @abstractmethod
-    def list_projects(self) -> list[dict[str, object]]:
+    def list_projects(self) -> list[JsonDict]:
         """Retrieve a list of all registered projects for admin/introspection.
 
         Returns:
-            list[dict[str, object]]: A list of project record dictionaries.
+            list[JsonDict]: A list of project record dictionaries.
         """
 
     @abstractmethod

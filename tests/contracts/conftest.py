@@ -22,7 +22,7 @@ def auth_env(monkeypatch):
     monkeypatch.setattr(config.security, "project_secret", "test-secret-1234")
     monkeypatch.setattr(config, "shield_url", "")
 
-    set_project_identity(project_id="test-project", tenant_id="test-project")
+    set_project_identity(project_id="test-project", allowed_tenants=("test-project",))
     set_signing_backend(HmacBackend("test-project", "test-secret-1234"))
 
 

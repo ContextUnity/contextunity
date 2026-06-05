@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from contextunity.core.logging import get_contextunit_logger
 
 from ..types import ToolHandler, ToolPayload
-from .client import _do_register, _put_secrets_to_shield
+from .client import do_register, put_secrets_to_shield, register_schedules
 
 if TYPE_CHECKING:
     from contextunity.core.signing import AuthBackend
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 logger = get_contextunit_logger(__name__)
 
 
-def _bootstrap_loop(
+def bootstrap_loop(
     router_url: str,
     project_id: str,
     payload: ToolPayload,
@@ -100,14 +100,16 @@ def _bootstrap_loop(
     if resolved_secrets and shield_enabled:
         if not shield_url:
             logger.critical(
-                "Shield is enabled in manifest but shield_url is not configured. "
-                "Set CU_SHIELD_GRPC_URL in env or config. Aborting bootstrap."
+                (
+                    "Shield is enabled in manifest but shield_url is not configured. "
+                    "Set CU_SHIELD_GRPC_URL in env or config. Aborting bootstrap."
+                )
             )
             return
 
         while True:
             try:
-                synced = _put_secrets_to_shield(project_id, resolved_secrets, shield_url, backend)
+                synced = put_secrets_to_shield(project_id, resolved_secrets, shield_url, backend)
                 logger.info("Synced %d API key(s) to Shield: %s", len(synced), ", ".join(synced))
                 break
             except Exception as e:
@@ -122,7 +124,7 @@ def _bootstrap_loop(
     stream_secret: str | None = None
     while True:
         try:
-            stream_secret, _ = _do_register(router_url, project_id, payload, backend)
+            stream_secret, _ = do_register(router_url, project_id, payload, backend)
             break
         except Exception as e:
             logger.error("Registration failed: %s. Retrying in 15 seconds...", format_grpc_error(e))
@@ -130,14 +132,12 @@ def _bootstrap_loop(
 
     from contextunity.core.sdk.identity import get_worker_bindings
 
-    schedules = get_worker_bindings().get("schedules", [])
+    schedules = get_worker_bindings().schedules
     if schedules:
         logger.info("Registering %s worker schedules...", len(schedules))
-        from .client import _register_schedules
-
         while True:
             try:
-                registered = _register_schedules(project_id, schedules, backend)
+                registered = register_schedules(project_id, schedules, backend)
                 logger.info("Successfully registered %s worker schedules", registered)
                 break
             except Exception as e:
@@ -161,7 +161,7 @@ def _bootstrap_loop(
         Returns:
             tuple[str, str]: A tuple containing the (stream_secret, shield_url).
         """
-        return _do_register(router_url, project_id, payload, backend)
+        return do_register(router_url, project_id, payload, backend)
 
     run_stream_loop(
         router_url=router_url,
@@ -172,3 +172,6 @@ def _bootstrap_loop(
         stream_secret=stream_secret,
         backend=backend,
     )
+
+
+_bootstrap_loop = bootstrap_loop

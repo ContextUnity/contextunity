@@ -4,12 +4,23 @@ from __future__ import annotations
 
 from typing import Required, TypedDict
 
+from contextunity.core.parsing import json_loads
+from contextunity.core.types import JsonDict, is_json_dict
+
+
+def parse_json_object(raw: str) -> JsonDict:
+    """Parse JSON text into a ``JsonDict`` or return an empty mapping."""
+    decoded = json_loads(raw)
+    if is_json_dict(decoded):
+        return decoded
+    return {}
+
 
 class ProjectRecord(TypedDict, total=False):
     """Shape of a project registry entry."""
 
     project_id: Required[str]
-    owner_tenant: str
+    owner_project: str
     tools: list[str]
     project_secret: str
     stream_secret: str

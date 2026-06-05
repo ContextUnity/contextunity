@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
 
-import yaml
+from contextunity.core.parsing import yaml_load
+from contextunity.core.types import ConfigMapping, is_json_dict
 
 # Production directory — Ansible drops per-service config here.
-_SYSTEM_CONFIG_DIR = Path("/etc/contextunity")
+SYSTEM_CONFIG_DIR = Path("/etc/contextunity")
 
 # Keys that MUST NOT come from config files (secrets → systemd-creds / env only).
 _SECRET_KEYS = frozenset(
@@ -37,18 +37,18 @@ _SECRET_KEYS = frozenset(
 )
 
 
-def _read_service_file(
+def read_service_file(
     service_name: str,
     *,
     fallback_dirs: list[Path] | None = None,
-) -> dict[str, Any]:
+) -> ConfigMapping:
     """Load config file for a service (YAML or TOML).
 
     Files are always named ``{service_name}.yml`` or ``{service_name}.toml``
     (e.g. ``brain.yml``, ``router.toml``, ``contextunity.yml``).
 
     **SECURITY**: Secret-like keys are stripped automatically.
-    Secrets MUST use ``_read_credential()`` (systemd-creds) or env vars.
+    Secrets MUST use ``read_credential()`` (systemd-creds) or env vars.
 
     Resolution order (first existing file wins)::
 
@@ -68,7 +68,7 @@ def _read_service_file(
             ``[CWD/.contextunity, ~/.contextunity]``.
 
     Returns:
-        dict[str, Any]: The loaded configuration dictionary, or an empty dictionary
+        ConfigMapping: The loaded configuration dictionary, or an empty dictionary
         if no configuration file is found.
     """
     # 1. Explicit file override
@@ -77,7 +77,7 @@ def _read_service_file(
     if env_path:
         p = Path(env_path)
         if p.is_file():
-            return _load_config_file(p)
+            return load_config_file(p)
 
     # 2–3. Directory search: CU_CONFIG_DIR overrides fallback_dirs
     cu_config_dir = os.environ.get("CU_CONFIG_DIR")
@@ -87,18 +87,18 @@ def _read_service_file(
         search_dirs = list(fallback_dirs) if fallback_dirs else [Path.cwd()]
 
     # 4. System config always searched last
-    search_dirs.append(_SYSTEM_CONFIG_DIR)
+    search_dirs.append(SYSTEM_CONFIG_DIR)
 
     for directory in search_dirs:
         for ext in (".yml", ".toml"):
             candidate = directory / f"{service_name}{ext}"
             if candidate.is_file():
-                return _load_config_file(candidate)
+                return load_config_file(candidate)
 
     return {}
 
 
-def _strip_secrets(data: dict[str, Any]) -> None:
+def _strip_secrets(data: ConfigMapping) -> None:
     """Recursively remove secret-like keys from a dictionary.
 
     Args:
@@ -106,12 +106,12 @@ def _strip_secrets(data: dict[str, Any]) -> None:
     """
     for key in list(data.keys()):
         if key in _SECRET_KEYS:
-            data.pop(key, None)
-        elif isinstance(data[key], dict):
-            _strip_secrets(data[key])
+            _ = data.pop(key, None)
+        elif is_json_dict(nested_value := data[key]):
+            _strip_secrets(nested_value)
 
 
-def _load_config_file(path: Path) -> dict[str, Any]:
+def load_config_file(path: Path) -> ConfigMapping:
     """Load a YAML or TOML file and return its top-level dict.
 
     Format is detected by file extension:
@@ -124,7 +124,7 @@ def _load_config_file(path: Path) -> dict[str, Any]:
         path: The Path object of the configuration file.
 
     Returns:
-        dict[str, Any]: The loaded configuration dictionary.
+        ConfigMapping: The loaded configuration dictionary.
 
     Raises:
         ConfigurationError: If the file format is unsupported or the root is not a mapping.
@@ -132,31 +132,24 @@ def _load_config_file(path: Path) -> dict[str, Any]:
     suffix = path.suffix.lower()
 
     if suffix in (".yml", ".yaml"):
-        with open(path, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f)
+        with open(path, encoding="utf-8") as f:
+            loaded = yaml_load(f)
     elif suffix == ".toml":
         import tomllib
 
         with open(path, "rb") as f:
-            data = tomllib.load(f)
+            loaded = tomllib.load(f)
     else:
         from contextunity.core.exceptions import ConfigurationError
 
         raise ConfigurationError(f"Unsupported config file format '{suffix}': {path}. Use .yml or .toml.")
 
-    if data is None:
+    if loaded is None:
         return {}
-    if not isinstance(data, dict):
+    if not is_json_dict(loaded):
         from contextunity.core.exceptions import ConfigurationError
 
-        raise ConfigurationError(f"Config file must be a mapping, got {type(data).__name__}: {path}")
+        raise ConfigurationError(f"Config file must be a JSON mapping, got {type(loaded).__name__}: {path}")
 
-    # Strip secret keys — they must come from systemd-creds / env only
-    _strip_secrets(data)
-
-    return data
-
-
-# Legacy aliases — tests and existing code may reference old names
-_read_service_yaml = _read_service_file
-_load_yaml = _load_config_file
+    _strip_secrets(loaded)
+    return loaded

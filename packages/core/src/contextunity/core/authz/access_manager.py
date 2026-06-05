@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ..exceptions import SecurityError
+from ..sdk.payload import get_optional_str
 from ..tokens import ContextToken, TokenBuilder
 
 if TYPE_CHECKING:
@@ -85,7 +86,7 @@ class AccessManager:
             raise SecurityError("write denied: token builder is not configured")
         token_builder.verify(token, required_permission=required)
 
-    def verify_unit_read(self, unit: "ContextUnit", token: ContextToken) -> None:
+    def verify_unit_read(self, unit: ContextUnit, token: ContextToken) -> None:
         """Verify that a token is authorized to read the given ContextUnit.
 
         Checks general read permissions first, then verifies the token against
@@ -106,7 +107,7 @@ class AccessManager:
                 raise SecurityError("read denied: token builder is not configured")
             token_builder.verify_unit_access(token, unit, operation="read")
 
-    def verify_unit_write(self, unit: "ContextUnit", token: ContextToken) -> None:
+    def verify_unit_write(self, unit: ContextUnit, token: ContextToken) -> None:
         """Verify that a token is authorized to write to the given ContextUnit.
 
         Checks general write permissions first, binds the token's ID to the
@@ -124,7 +125,7 @@ class AccessManager:
         self.verify_write(token)
 
         # Security is always enforced.
-        env_token_id = unit.payload.get("token_id")
+        env_token_id = get_optional_str(unit.payload, "token_id")
         tok_token_id = token.token_id
 
         # If the token has an id, ensure the unit carries it for audit trails.

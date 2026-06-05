@@ -24,7 +24,7 @@ def test_inmemory_register_and_retrieve_key_material() -> None:
 
     assert store.register(
         "proj-a",
-        "tenant-a",
+        owner_project="proj-a",
         tools=["tool_a"],
         project_secret="hmac-secret",
         public_key_b64="pub",
@@ -46,10 +46,11 @@ def test_inmemory_owner_conflict_is_rejected() -> None:
 
     store = InMemoryProjectStore()
 
-    assert store.register("proj-a", "tenant-a", tools=[])
-    assert store.verify_owner("proj-a", "tenant-a") is True
-    assert store.register("proj-a", "tenant-b", tools=[]) is False
-    assert store.verify_owner("proj-a", "tenant-b") is False
+    assert store.register("proj-a", tools=[])
+    assert store.verify_owner("proj-a", "proj-a") is True
+    store._records["proj-a"]["owner_project"] = "other"
+    assert store.register("proj-a", tools=[]) is False
+    assert store.verify_owner("proj-a", "proj-a") is False
 
 
 def test_inmemory_stream_secret_ttl() -> None:
@@ -77,7 +78,7 @@ def test_project_store_factory_falls_back_to_inmemory_when_redis_unavailable(mon
             raise RedisNotAvailable("redis unavailable")
 
     monkeypatch.setattr(
-        "contextunity.core.discovery.store._get_redis_url",
+        "contextunity.core.discovery.store.get_redis_url",
         lambda redis_url=None: "redis://localhost:6379/0",
     )
     monkeypatch.setattr("contextunity.core.discovery.store.RedisProjectStore", BrokenRedisStore)
@@ -99,13 +100,11 @@ def test_public_functions_proxy_to_configured_store() -> None:
     try:
         assert register_project(
             "proj-a",
-            "tenant-a",
             tools=["tool_a"],
             project_secret="hmac-secret",
             api_keys={"OPENAI_API_KEY": "sk-test"},
         )
-        assert verify_project_owner("proj-a", "tenant-a") is True
-        assert verify_project_owner("proj-a", "tenant-b") is False
+        assert verify_project_owner("proj-a") is True
         assert get_project_key("proj-a") == {
             "project_secret": "hmac-secret",
             "api_keys": {"OPENAI_API_KEY": "sk-test"},
@@ -165,7 +164,6 @@ def test_redis_store_encrypt_decrypt(monkeypatch) -> None:
     # Register with secrets
     assert store.register(
         "proj-crypto",
-        "tenant-a",
         tools=["tool_x"],
         project_secret="super-secret-hmac",
         api_keys={"OPENAI_API_KEY": "sk-live-test123"},

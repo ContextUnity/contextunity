@@ -5,6 +5,8 @@ consumer projects and the platform (Shield ↔ Router registration).
 
 from __future__ import annotations
 
+import secrets
+
 from .store import get_project_store
 from .types import ProjectKeyInfo
 
@@ -87,10 +89,32 @@ def get_project_key(
     return get_project_store(redis_url).get_key_material(project_id)
 
 
+def get_or_create_project_stream_secret(
+    project_id: str,
+    *,
+    redis_url: str | None = None,
+) -> str:
+    """Return the existing stream secret, or generate and persist a new one.
+
+    Idempotent registration paths (hash-match re-registration, project
+    recovery after restart) reuse the existing secret so active
+    ToolExecutorStream sessions reconnect with the same key. New
+    projects get a fresh 256-bit URL-safe token on first registration.
+    """
+
+    existing = get_project_stream_secret(project_id, redis_url=redis_url)
+    if existing:
+        return existing
+    new_secret = secrets.token_urlsafe(32)
+    _ = update_project_stream_secret(project_id, new_secret, redis_url=redis_url)
+    return new_secret
+
+
 __all__ = [
     "ProjectKeyInfo",
     "get_project_key",
     "get_project_stream_secret",
+    "get_or_create_project_stream_secret",
     "update_project_public_key",
     "update_project_stream_secret",
 ]

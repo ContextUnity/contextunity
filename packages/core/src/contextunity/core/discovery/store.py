@@ -4,30 +4,20 @@ from __future__ import annotations
 
 import time
 from threading import RLock
-from typing import ClassVar, Protocol, cast
+from typing import TYPE_CHECKING, ClassVar, override
+
+from contextunity.core.types import JsonDict
 
 from ..logging import get_contextunit_logger
 from .client import RedisNotAvailable
-from .config import STREAM_SECRET_TTL, _get_redis_url
+from .config import STREAM_SECRET_TTL, get_redis_url
 from .contracts import ProjectStore
 from .types import ProjectKeyInfo, ProjectRecord
 
+if TYPE_CHECKING:
+    from .redis_store import RedisProjectStore as RedisProjectStoreCls
+
 logger = get_contextunit_logger(__name__)
-
-
-class _ProjectStoreFactory(Protocol):
-    """Protocol defining the factory interface for creating ProjectStore instances."""
-
-    def __call__(self, redis_url: str) -> ProjectStore:
-        """Create and return a ProjectStore instance configured with the given Redis URL.
-
-        Args:
-            redis_url: The connection URL for the Redis server.
-
-        Returns:
-            ProjectStore: A configured ProjectStore instance.
-        """
-        ...
 
 
 class InMemoryProjectStore(ProjectStore):
@@ -40,6 +30,8 @@ class InMemoryProjectStore(ProjectStore):
     _records: ClassVar[dict[str, ProjectRecord]] = {}
     _lock: ClassVar[RLock] = RLock()
 
+    _stream_secret_ttl: float
+
     def __init__(self, *, stream_secret_ttl: float = STREAM_SECRET_TTL) -> None:
         """Initialize the in-memory project store with a stream secret TTL.
 
@@ -48,47 +40,33 @@ class InMemoryProjectStore(ProjectStore):
         """
         self._stream_secret_ttl = stream_secret_ttl
 
+    @override
     def register(
         self,
         project_id: str,
-        owner_tenant: str,
         *,
+        owner_project: str | None = None,
         tools: list[str] | None = None,
         project_secret: str | None = None,
         public_key_b64: str | None = None,
         public_key_kid: str | None = None,
         api_keys: dict[str, str] | None = None,
     ) -> bool:
-        """Register or update a project record in local memory.
-
-        If the project is already registered, validates that the tenant ownership
-        does not change (preventing tenant hijacking).
-
-        Args:
-            project_id: The unique identifier of the project.
-            owner_tenant: The tenant ID that owns the project.
-            tools: List of enabled tools for this project.
-            project_secret: Shared secret used for token signature validation.
-            public_key_b64: Optional base64 encoded public key.
-            public_key_kid: Optional Key ID associated with the public key.
-            api_keys: Dictionary mapping external API names to keys.
-
-        Returns:
-            bool: True if registration succeeded, False if there was an ownership conflict.
-        """
+        """Register or update a project record in local memory."""
+        owner = owner_project or project_id
         with self._lock:
             record = self._records.get(project_id, {"project_id": project_id})
-            existing_owner = record.get("owner_tenant", "")
-            if existing_owner and existing_owner != owner_tenant:
+            existing_owner = record.get("owner_project", "")
+            if existing_owner and existing_owner != owner:
                 logger.warning(
                     "Project registry: ownership conflict for '%s' — registered owner='%s', attempted owner='%s'",
                     project_id,
                     existing_owner,
-                    owner_tenant,
+                    owner,
                 )
                 return False
 
-            record["owner_tenant"] = owner_tenant
+            record["owner_project"] = owner
             record["tools"] = tools or []
             if project_secret is not None:
                 record["project_secret"] = project_secret
@@ -102,35 +80,29 @@ class InMemoryProjectStore(ProjectStore):
             self._records[project_id] = record
             return True
 
-    def verify_owner(self, project_id: str, claimed_tenant: str) -> bool:
-        """Verify if the claimed tenant is the owner of the given project.
-
-        Args:
-            project_id: The unique identifier of the project.
-            claimed_tenant: The tenant ID asserting ownership.
-
-        Returns:
-            bool: True if the project is unregistered (all claims allowed), or if the
-                claimed tenant matches the registered owner. False otherwise.
-        """
+    @override
+    def verify_owner(self, project_id: str, claimed_owner: str) -> bool:
+        """Verify if the claimed project id is the registered owner."""
         with self._lock:
             record = self._records.get(project_id)
             if not record:
                 return True
-            owner = record.get("owner_tenant", "")
-            return not owner or owner == claimed_tenant
+            owner = record.get("owner_project", "")
+            return not owner or owner == claimed_owner
 
-    def list_projects(self) -> list[dict[str, object]]:
+    @override
+    def list_projects(self) -> list[JsonDict]:
         """List registered projects.
 
         In the in-memory fallback store, this returns an empty list to keep public
         no-Redis dashboard behavior unchanged.
 
         Returns:
-            list[dict[str, object]]: An empty list.
+            list[JsonDict]: An empty list.
         """
         return []
 
+    @override
     def update_public_key(self, project_id: str, public_key_b64: str, public_key_kid: str) -> bool:
         """Update cached public key material for a project.
 
@@ -149,6 +121,7 @@ class InMemoryProjectStore(ProjectStore):
             self._records[project_id] = record
             return True
 
+    @override
     def update_stream_secret(self, project_id: str, stream_secret: str) -> bool:
         """Update and set an expiration time for the project stream secret.
 
@@ -166,6 +139,7 @@ class InMemoryProjectStore(ProjectStore):
             self._records[project_id] = record
             return True
 
+    @override
     def get_stream_secret(self, project_id: str) -> str | None:
         """Retrieve the cached stream secret if it has not expired.
 
@@ -185,6 +159,7 @@ class InMemoryProjectStore(ProjectStore):
             stream_secret = record["stream_secret"]
             return str(stream_secret)
 
+    @override
     def get_key_material(self, project_id: str) -> ProjectKeyInfo | None:
         """Retrieve key material and API keys registered for a project.
 
@@ -226,6 +201,9 @@ class FallbackProjectStore(ProjectStore):
     to a secondary, process-local in-memory store.
     """
 
+    _primary: ProjectStore
+    _fallback: InMemoryProjectStore
+
     def __init__(self, primary: ProjectStore, fallback: InMemoryProjectStore | None = None) -> None:
         """Initialize the fallback store wrapper.
 
@@ -236,47 +214,56 @@ class FallbackProjectStore(ProjectStore):
         self._primary = primary
         self._fallback = fallback or InMemoryProjectStore()
 
-    def register(self, project_id: str, owner_tenant: str, **kwargs) -> bool:
-        """Register or update a project record.
-
-        First attempts to update the primary store, falling back to the local
-        in-memory store on failure.
-
-        Args:
-            project_id: The unique identifier of the project.
-            owner_tenant: The tenant ID that owns the project.
-            **kwargs: Additional key material fields.
-
-        Returns:
-            True if registration succeeded, False on ownership conflict or storage error.
-        """
+    @override
+    def register(
+        self,
+        project_id: str,
+        *,
+        owner_project: str | None = None,
+        tools: list[str] | None = None,
+        project_secret: str | None = None,
+        public_key_b64: str | None = None,
+        public_key_kid: str | None = None,
+        api_keys: dict[str, str] | None = None,
+    ) -> bool:
+        """Register or update a project record."""
         try:
-            return self._primary.register(project_id, owner_tenant, **kwargs)
+            return self._primary.register(
+                project_id,
+                owner_project=owner_project,
+                tools=tools,
+                project_secret=project_secret,
+                public_key_b64=public_key_b64,
+                public_key_kid=public_key_kid,
+                api_keys=api_keys,
+            )
         except Exception as exc:
             logger.warning("Project registry primary store failed for '%s': %s", project_id, exc)
-            return self._fallback.register(project_id, owner_tenant, **kwargs)
+            return self._fallback.register(
+                project_id,
+                owner_project=owner_project,
+                tools=tools,
+                project_secret=project_secret,
+                public_key_b64=public_key_b64,
+                public_key_kid=public_key_kid,
+                api_keys=api_keys,
+            )
 
-    def verify_owner(self, project_id: str, claimed_tenant: str) -> bool:
-        """Verify owner against primary store, falling back to memory if needed.
-
-        Args:
-            project_id: The unique identifier of the project.
-            claimed_tenant: The tenant ID asserting ownership.
-
-        Returns:
-            bool: True if ownership is verified, False otherwise.
-        """
+    @override
+    def verify_owner(self, project_id: str, claimed_owner: str) -> bool:
+        """Verify owner against primary store, falling back to memory if needed."""
         try:
-            return self._primary.verify_owner(project_id, claimed_tenant)
+            return self._primary.verify_owner(project_id, claimed_owner)
         except Exception as exc:
             logger.warning("Project ownership primary store failed for '%s': %s", project_id, exc)
-            return self._fallback.verify_owner(project_id, claimed_tenant)
+            return self._fallback.verify_owner(project_id, claimed_owner)
 
-    def list_projects(self) -> list[dict[str, object]]:
+    @override
+    def list_projects(self) -> list[JsonDict]:
         """List registered projects using the primary store.
 
         Returns:
-            list[dict[str, object]]: A list of project record dictionaries,
+            list[JsonDict]: A list of project record dictionaries,
             or an empty list on failure.
         """
         try:
@@ -285,6 +272,7 @@ class FallbackProjectStore(ProjectStore):
             logger.warning("Project registry primary list failed: %s", exc)
             return []
 
+    @override
     def update_public_key(self, project_id: str, public_key_b64: str, public_key_kid: str) -> bool:
         """Update the public key in the primary store with fallback.
 
@@ -302,6 +290,7 @@ class FallbackProjectStore(ProjectStore):
             logger.warning("Project public key primary store failed for '%s': %s", project_id, exc)
             return self._fallback.update_public_key(project_id, public_key_b64, public_key_kid)
 
+    @override
     def update_stream_secret(self, project_id: str, stream_secret: str) -> bool:
         """Update stream secret in the primary store with fallback.
 
@@ -318,6 +307,7 @@ class FallbackProjectStore(ProjectStore):
             logger.warning("Project stream secret primary store failed for '%s': %s", project_id, exc)
             return self._fallback.update_stream_secret(project_id, stream_secret)
 
+    @override
     def get_stream_secret(self, project_id: str) -> str | None:
         """Retrieve stream secret from primary store with fallback.
 
@@ -333,6 +323,7 @@ class FallbackProjectStore(ProjectStore):
             logger.warning("Project stream secret primary lookup failed for '%s': %s", project_id, exc)
             return self._fallback.get_stream_secret(project_id)
 
+    @override
     def get_key_material(self, project_id: str) -> ProjectKeyInfo | None:
         """Retrieve project key material from primary store with fallback.
 
@@ -350,11 +341,11 @@ class FallbackProjectStore(ProjectStore):
             return self._fallback.get_key_material(project_id)
 
 
-RedisProjectStore: type[ProjectStore] | None = None
+RedisProjectStore: type[RedisProjectStoreCls] | None = None
 _project_store: ProjectStore | None = None
 
 
-def _load_redis_store() -> type[ProjectStore]:
+def _load_redis_store() -> type[RedisProjectStoreCls]:
     """Dynamically load the Redis-backed project store implementation.
 
     Imports `RedisProjectStore` on-demand to decouple dependency requirements and
@@ -383,14 +374,13 @@ def _build_project_store(redis_url: str | None = None) -> ProjectStore:
     Returns:
         ProjectStore: A configured project store instance.
     """
-    url = _get_redis_url(redis_url)
+    url = get_redis_url(redis_url)
     if not url:
         return InMemoryProjectStore()
 
     store_cls = _load_redis_store()
-    store_factory = cast(_ProjectStoreFactory, cast(object, store_cls))
     try:
-        redis_store = store_factory(url)
+        redis_store = store_cls(url)
         return FallbackProjectStore(redis_store)
     except RedisNotAvailable:
         logger.warning("Project store: Redis unavailable, using in-memory fallback.")

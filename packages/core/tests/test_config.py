@@ -103,7 +103,7 @@ class TestGetCoreConfig:
         monkeypatch.delenv("LOG_LEVEL", raising=False)
         monkeypatch.delenv("CU_LOCAL_MODE", raising=False)
         # Suppress YAML file reading to test pure defaults
-        monkeypatch.setattr("contextunity.core.config.factory._read_service_file", lambda *_a, **_kw: None)
+        monkeypatch.setattr("contextunity.core.config.factory.read_service_file", lambda *_a, **_kw: None)
         reset_core_config()
         try:
             config = get_core_config()
@@ -123,7 +123,7 @@ class TestGetCoreConfig:
         monkeypatch.setenv("SERVICE_NAME", "test-service")
         monkeypatch.setenv("SERVICE_VERSION", "1.0.0")
         # Suppress YAML file reading to test env-only
-        monkeypatch.setattr("contextunity.core.config.factory._read_service_file", lambda *_a, **_kw: None)
+        monkeypatch.setattr("contextunity.core.config.factory.read_service_file", lambda *_a, **_kw: None)
         reset_core_config()
         try:
             config = get_core_config()

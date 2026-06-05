@@ -38,7 +38,7 @@ def set_auth_context(ctx: VerifiedAuthContext) -> None:
     Args:
         ctx: The VerifiedAuthContext instance to store.
     """
-    _auth_context_var.set(ctx)
+    _ = _auth_context_var.set(ctx)
 
 
 def get_auth_context() -> VerifiedAuthContext | None:
@@ -70,7 +70,7 @@ def require_auth_context() -> VerifiedAuthContext:
 
 def reset_auth_context() -> None:
     """Reset the auth context (for testing)."""
-    _auth_context_var.set(None)
+    _ = _auth_context_var.set(None)
 
 
 # ── VerifiedAuthContext ──────────────────────────────────────────
@@ -89,7 +89,7 @@ class VerifiedAuthContext:
         project_id: Project extracted from the token's kid (e.g. ``"nszu"``).
         caller_kind: Classification of the caller.
         effective_permissions: Post-expansion permission set (inheritance resolved).
-        effective_tenants: Tenant IDs from the token (empty = admin/all).
+        effective_tenants: Tenant IDs from the token.
         active_tenant: Resolved target tenant for this request (None = not yet resolved).
     """
 
@@ -122,12 +122,12 @@ class VerifiedAuthContext:
             caller_kind: Override caller classification (auto-detected if None).
             active_tenant: Explicit target tenant (optional).
         """
-        effective_permissions = tuple(sorted(token._effective_permissions))
+        effective_permissions = tuple(sorted(token.effective_permissions))
         effective_tenants = token.allowed_tenants
 
         # Auto-detect caller kind
         if caller_kind is None:
-            if not effective_tenants:
+            if token.has_permission("admin:all"):
                 kind: Literal["project", "service", "user", "admin"] = "admin"
             elif token.agent_id and token.agent_id.startswith("project:"):
                 kind = "project"

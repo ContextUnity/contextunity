@@ -18,7 +18,6 @@ def minimal_nszu_payload() -> dict:
             "router": {"enabled": True},
             "brain": {"enabled": True},
             "worker": {"enabled": False},
-            "commerce": {"enabled": False},
             "shield": {"enabled": True},
         },
         "router": {
@@ -232,8 +231,8 @@ def test_artifact_generator_registers_only_explicit_federated_tools(minimal_nszu
     project = ContextUnityProject(**minimal_nszu_payload)
     bundle = ArtifactGenerator(project).generate_router_registration_bundle()
 
-    assert [tool["name"] for tool in bundle["tools"]] == ["medical_sql"]
-    node_bindings = bundle["graph"]["main"]["config"]["node_tool_bindings"]
+    assert [tool["name"] for tool in bundle.tools] == ["medical_sql"]
+    node_bindings = bundle.graph["main"]["config"]["node_tool_bindings"]
     assert node_bindings == {"custom": {"medical_sql": "execute"}}
 
 

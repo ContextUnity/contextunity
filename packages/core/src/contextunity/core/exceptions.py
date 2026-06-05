@@ -17,14 +17,14 @@ Services may define thin subclasses for service-specific errors:
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import TypeVar
+from typing import TypedDict, TypeVar
 
 from .logging import get_contextunit_logger
 
 __all__ = [
     # Base hierarchy (infrastructure — KEEP)
     "ContextUnityError",
+    "ErrorDetails",
     "ConfigurationError",
     "ShieldDecryptionError",
     "ProviderError",
@@ -48,17 +48,33 @@ logger = get_contextunit_logger(__name__)
 # ---- Exception Hierarchy ----------------------------------------------------
 
 
+class ErrorDetails(TypedDict, total=False):
+    """Well-known optional keys in ``ContextUnityError.details``.
+
+    ``details`` remains an open bag — callers may attach any diagnostic kwargs.
+    These names are documented for IDE hints and log/query conventions only.
+    """
+
+    path: str
+    service: str
+    tenant_id: str
+    rpc: str
+    project_id: str
+    cause: str
+
+
 class ContextUnityError(Exception):
     """Base exception for all ContextUnity services.
 
     Attributes:
         code: Stable error code string for protocol mapping (e.g. "SECURITY_ERROR").
         message: Human-readable error description.
-        details: Additional context as keyword arguments.
+        details: Arbitrary diagnostic kwargs from ``**kwargs`` — not JSON-guaranteed.
     """
 
     code: str = "INTERNAL_ERROR"
     message: str = "An internal error occurred"
+    details: dict[str, object]  # arbitrary diagnostic kwargs — not JSON-guaranteed
 
     def __init__(self, message: str | None = None, code: str | None = None, **kwargs: object) -> None:
         """Initialize a ContextUnity error.
@@ -163,7 +179,7 @@ class RedisConnectionError(StorageError):
         message = f"{cause} at {safe_url}{hint}" if safe_url else str(cause)
         super().__init__(message=message, cause=str(cause), safe_url=safe_url)
         self.details.update(kwargs)
-        self.__cause__ = cause
+        self.__cause__: BaseException | None = cause
 
 
 class ServiceStartupError(ConfigurationError):
@@ -240,29 +256,22 @@ class ErrorRegistry:
 error_registry = ErrorRegistry
 
 
-def register_error(code: str) -> Callable[[type[_E]], type[_E]]:
-    """Create a class decorator to register an error class in the ErrorRegistry.
+class register_error:
+    """Class decorator that registers an exception subclass under a stable code.
 
-    Args:
-        code: The error code string to map the decorated class to.
-
-    Returns:
-        Callable[[type[_E]], type[_E]]: The decorator function wrapping the exception class.
+    Implements :class:`~contextunity.core.types.ErrorClassDecorator`.
     """
 
-    def wrapper(cls: type[_E]) -> type[_E]:
-        """Register the decorated exception class with the ErrorRegistry.
+    _code: str
 
-        Args:
-            cls: The exception class to register.
+    def __init__(self, code: str) -> None:
+        """Bind the stable error code used for registry lookup."""
+        self._code = code
 
-        Returns:
-            type[_E]: The unmodified exception class.
-        """
-        ErrorRegistry.register(code, cls)
+    def __call__(self, cls: type[_E]) -> type[_E]:
+        """Register the decorated exception class with the ErrorRegistry."""
+        ErrorRegistry.register(self._code, cls)
         return cls
-
-    return wrapper
 
 
 # ---- Default Registrations --------------------------------------------------

@@ -9,16 +9,28 @@ Used by:
 from __future__ import annotations
 
 import asyncio
-import json
 from dataclasses import dataclass, field
-from typing import Any
+from json import JSONDecodeError
+from typing import Protocol
+
+from contextunity.core.parsing import json_dumps
+from contextunity.core.types import JsonDict, is_object_list
 
 from ..exceptions import RedisConnectionError
 from ..logging import get_contextunit_logger
 from .client import RedisNotAvailable, SyncRedisClient
-from .config import _get_prefix, _get_redis_url, _get_ttl, _redis_key
+from .config import get_prefix, get_redis_url, get_ttl, redis_key
+from .types import parse_json_object
 
 logger = get_contextunit_logger(__name__)
+
+
+class _AsyncRedisProbe(Protocol):
+    def ping(self, **kwargs: object) -> object: ...
+
+
+def _probe_redis(client: _AsyncRedisProbe) -> object:
+    return client.ping()
 
 
 @dataclass
@@ -29,7 +41,7 @@ class ServiceInfo:
     instance: str  # e.g. "shared", "nszu", "default"
     endpoint: str  # e.g. "localhost:50051"
     tenants: list[str] = field(default_factory=list)  # e.g. ["traverse", "pinkpony"] or [] = all
-    metadata: dict[str, Any] = field(default_factory=dict)  # optional extra info
+    metadata: JsonDict = field(default_factory=dict)  # optional extra info
 
     def serves_tenant(self, tenant_id: str) -> bool:
         """Check if this service instance serves the given tenant.
@@ -55,7 +67,7 @@ async def register_service(
     endpoint: str,
     redis_url: str | None = None,
     tenants: list[str] | None = None,
-    metadata: dict[str, Any] | None = None,
+    metadata: JsonDict | None = None,
 ) -> asyncio.Task[None] | None:
     """Register a service instance in Redis and start the heartbeat loop.
 
@@ -77,12 +89,12 @@ async def register_service(
     except ImportError:
         logger.warning(
             "Service registration DISABLED: 'redis' package not installed in this venv. "
-            "Install it via the [redis] extra: uv pip install 'context%s[redis]'",
+            + "Install it via the [redis] extra: uv pip install 'context%s[redis]'",
             service,
         )
         return None
 
-    url = _get_redis_url(redis_url)
+    url = get_redis_url(redis_url)
     if not url:
         logger.warning(
             "Service registration DISABLED: REDIS_URL is not set. Service '%s/%s' will NOT appear in the service mesh.",
@@ -91,8 +103,8 @@ async def register_service(
         )
         return None
 
-    key = _redis_key(service, instance)
-    value = json.dumps(
+    key = redis_key(service, instance)
+    value = json_dumps(
         {
             "endpoint": endpoint,
             "service": service,
@@ -101,7 +113,7 @@ async def register_service(
             **(metadata or {}),
         }
     )
-    ttl = _get_ttl()
+    ttl = get_ttl()
 
     async def _heartbeat():
         """Periodically refresh the key to signal liveness."""
@@ -135,8 +147,9 @@ async def register_service(
 
     # Validate connectivity before starting heartbeat — fail loudly, not silently
     probe = aioredis.from_url(url, decode_responses=True, socket_connect_timeout=5)
+    probe_client: _AsyncRedisProbe = probe
     try:
-        ping_result = probe.ping()
+        ping_result: object = _probe_redis(probe_client)
         if asyncio.iscoroutine(ping_result):
             await ping_result
     except Exception as e:
@@ -169,11 +182,11 @@ async def deregister_service(
     except ImportError:
         return
 
-    url = _get_redis_url(redis_url)
+    url = get_redis_url(redis_url)
     if not url:
         return
 
-    key = _redis_key(service, instance)
+    key = redis_key(service, instance)
     r = aioredis.from_url(
         url,
         decode_responses=True,
@@ -209,12 +222,12 @@ def discover_services(
     Returns:
         list[ServiceInfo]: A list of ServiceInfo objects for discovered instances.
     """
-    url = _get_redis_url(redis_url)
+    url = get_redis_url(redis_url)
     if not url:
         logger.debug("Service discovery: Redis not configured, skipping.")
         return []
 
-    prefix = _get_prefix()
+    prefix = get_prefix()
     pattern = f"{prefix}:{service_type}:*" if service_type else f"{prefix}:*"
 
     services: list[ServiceInfo] = []
@@ -226,19 +239,32 @@ def discover_services(
             if not raw:
                 continue
             try:
-                data = json.loads(raw)
+                data = parse_json_object(raw)
+                service_name = data.get("service")
+                instance_name = data.get("instance")
+                endpoint = data.get("endpoint")
+                tenants_raw = data.get("tenants", [])
+                tenants: list[str] = []
+                if is_object_list(tenants_raw):
+                    for tenant in tenants_raw:
+                        if isinstance(tenant, str):
+                            tenants.append(tenant)
                 info = ServiceInfo(
-                    service=data.get("service", "unknown"),
-                    instance=data.get("instance", "unknown"),
-                    endpoint=data.get("endpoint", ""),
-                    tenants=data.get("tenants", []),
-                    metadata={k: v for k, v in data.items() if k not in ("service", "instance", "endpoint", "tenants")},
+                    service=service_name if isinstance(service_name, str) else "unknown",
+                    instance=instance_name if isinstance(instance_name, str) else "unknown",
+                    endpoint=endpoint if isinstance(endpoint, str) else "",
+                    tenants=tenants,
+                    metadata={
+                        key: value
+                        for key, value in data.items()
+                        if key not in ("service", "instance", "endpoint", "tenants")
+                    },
                 )
                 # Apply tenant filter if specified
                 if tenant_id and not info.serves_tenant(tenant_id):
                     continue
                 services.append(info)
-            except (json.JSONDecodeError, KeyError) as e:
+            except (JSONDecodeError, KeyError) as e:
                 logger.warning("Invalid service discovery data for %s: %s", key, e)
         r.close()
     except RedisNotAvailable:

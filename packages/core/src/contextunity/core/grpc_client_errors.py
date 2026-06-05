@@ -7,6 +7,9 @@ Used by Router client, Brain client, and other outbound gRPC stubs so
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import Generator
+
 
 def humanize_grpc_client_error(exc: Exception, *, service: str, rpc_name: str) -> str:
     """Extract a clean, one-line error message from a gRPC client exception.
@@ -54,7 +57,7 @@ def humanize_grpc_client_error(exc: Exception, *, service: str, rpc_name: str) -
     return f"{service} {rpc_name} failed ({code_name}): {exc}"
 
 
-def wrap_client_error(service: str, rpc_name: str):
+def wrap_client_error(service: str, rpc_name: str) -> contextlib.AbstractContextManager[None]:
     """Context manager to intercept gRPC client errors and raise a humanized PlatformServiceError.
 
     Args:
@@ -67,10 +70,9 @@ def wrap_client_error(service: str, rpc_name: str):
     Raises:
         PlatformServiceError: If a gRPC RpcError occurs, wrapping it with a clean message.
     """
-    import contextlib
 
     @contextlib.contextmanager
-    def _wrapper():
+    def _wrapper() -> Generator[None]:
         try:
             yield
         except Exception as exc:

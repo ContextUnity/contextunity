@@ -40,6 +40,10 @@ class Ed25519Backend:
         kid: Key identifier for rotation support.
     """
 
+    _kid: str
+    _private_key: Ed25519PrivateKey | None
+    _public_key: Ed25519PublicKey | None
+
     def __init__(
         self,
         *,
@@ -60,8 +64,8 @@ class Ed25519Backend:
             ValueError: If no valid key source is provided.
         """
         self._kid = kid
-        self._private_key: Ed25519PrivateKey | None = None
-        self._public_key: Ed25519PublicKey | None = None
+        self._private_key = None
+        self._public_key = None
 
         if private_key_path:
             self._private_key = self._load_private_key(private_key_path)
@@ -77,7 +81,7 @@ class Ed25519Backend:
         else:
             raise ConfigurationError(
                 "Ed25519Backend requires private_key_path (signer), "
-                "public_key_path (verifier from file), or public_key_b64 (verifier from b64)"
+                + "public_key_path (verifier from file), or public_key_b64 (verifier from b64)"
             )
 
     @property
@@ -158,7 +162,7 @@ class Ed25519Backend:
         if len(parts) != 3:
             return None
 
-        kid, payload_b64, sig_b64 = parts
+        _kid, payload_b64, sig_b64 = parts
 
         if not sig_b64:
             # Empty signature — unsigned token
@@ -211,11 +215,11 @@ class Ed25519Backend:
         )
 
         Path(private_key_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(private_key_path).write_bytes(private_pem)
-        Path(private_key_path).chmod(0o600)  # Owner-only read/write
+        _ = Path(private_key_path).write_bytes(private_pem)
+        _ = Path(private_key_path).chmod(0o600)  # Owner-only read/write
 
         Path(public_key_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(public_key_path).write_bytes(public_pem)
+        _ = Path(public_key_path).write_bytes(public_pem)
 
         logger.info(
             "Ed25519 keypair generated: private=%s, public=%s",

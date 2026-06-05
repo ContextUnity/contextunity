@@ -2,218 +2,174 @@
 
 from __future__ import annotations
 
-from contextunity.core.sdk.responses import (
-    DecryptResult,
-    EncryptResult,
-    ListSecretsResult,
-    PublicKeyResult,
-    PutSecretResult,
-    RotateKeyResult,
-    RotateSecretResult,
-    ScanResult,
-    SecretResult,
-    SessionTokenResult,
-    ShieldStatsResult,
-)
+from typing import TYPE_CHECKING, ClassVar
+
+from contextunity.core.sdk.payload import copy_wire_payload
+from contextunity.core.shield_pb2_grpc import ShieldServiceStub
+from contextunity.core.types import ContextUnitPayload
 
 from ._base import BaseServiceClient
 
+if TYPE_CHECKING:
+    from typing import TypeAlias
 
-class ShieldClient(BaseServiceClient):
+    from contextunity.core.shield_pb2_grpc import ShieldServiceAsyncStub
+
+    _ShieldBase: TypeAlias = BaseServiceClient[ShieldServiceAsyncStub]
+else:
+    _ShieldBase = BaseServiceClient
+
+
+class ShieldClient(_ShieldBase):
     """Client for interacting with contextunity.shield using ContextUnit protocol."""
 
-    _service_name = "shield"
-    _default_port = "50054"
-    _config_url_attr = "shield_url"
-    _stub_class_name = "ShieldServiceStub"
+    _service_name: ClassVar[str] = "shield"
+    _default_port: ClassVar[str] = "50054"
+    _config_url_attr: ClassVar[str] = "shield_url"
+    _stub_class: ClassVar[type] = ShieldServiceStub
 
-    async def scan(self, *, content: str, categories: list[str] | None = None) -> ScanResult:
-        """Scan content for compliance violations against Shield policies.
+    async def scan(self, *, content: str, categories: list[str] | None = None) -> ContextUnitPayload:
+        """Scan content for compliance violations against Shield policies."""
+        res = await self._call_unary(
+            self._stub.Scan,
+            {"text": content, "validators": categories or []},
+            rpc_name="Scan",
+        )
+        return copy_wire_payload(res)
 
-        Args:
-            content: Text content to scan.
-            categories: Optional list of policy categories to check.
-
-        Returns:
-            Scan result with passed status and violations list.
-        """
-        res = await self._call("Scan", {"text": content, "validators": categories or []})
-        return ScanResult(**res)
-
-    async def get_secret(self, *, path: str, tenant_id: str = "", version: int | None = None) -> SecretResult:
-        """Retrieve a secret from the Shield vault.
-
-        Args:
-            path: Secret path in the vault.
-            tenant_id: Tenant identifier for isolation.
-            version: Optional specific version to retrieve.
-
-        Returns:
-            Secret value with metadata.
-        """
-        payload: dict[str, object] = {"path": path, "tenant_id": tenant_id}
+    async def get_secret(
+        self,
+        *,
+        path: str,
+        version: int | None = None,
+        tenant_id: str | None = None,
+    ) -> ContextUnitPayload:
+        """Retrieve a secret from the Shield vault."""
+        payload: ContextUnitPayload = {"path": path}
         if version is not None:
             payload["version"] = version
-        res = await self._call("GetSecret", payload)
-        return SecretResult(**res)
+        if tenant_id is not None:
+            payload["tenant_id"] = tenant_id
+        res = await self._call_unary(self._stub.GetSecret, payload, rpc_name="GetSecret")
+        return copy_wire_payload(res)
 
     async def put_secret(
         self,
         *,
         path: str,
         value: str,
-        tenant_id: str = "",
-        tags: dict[str, object] | None = None,
+        tags: dict[str, str] | None = None,
         ttl_seconds: int | None = None,
-    ) -> PutSecretResult:
-        """Store a secret in the Shield vault.
-
-        Args:
-            path: Secret path in the vault.
-            value: Secret value to store.
-            tenant_id: Tenant identifier for isolation.
-            tags: Optional key-value tags.
-            ttl_seconds: Optional time-to-live in seconds.
-
-        Returns:
-            Stored secret path and version.
-        """
-        payload: dict[str, object] = {
+        tenant_id: str | None = None,
+    ) -> ContextUnitPayload:
+        """Store a secret in the Shield vault."""
+        payload: ContextUnitPayload = {
             "path": path,
             "value": value,
-            "tenant_id": tenant_id,
             "tags": tags or {},
         }
         if ttl_seconds is not None:
             payload["ttl_seconds"] = ttl_seconds
-        res = await self._call("PutSecret", payload)
-        return PutSecretResult(**res)
+        if tenant_id is not None:
+            payload["tenant_id"] = tenant_id
+        res = await self._call_unary(self._stub.PutSecret, payload, rpc_name="PutSecret")
+        return copy_wire_payload(res)
 
-    async def list_secrets(self, *, prefix: str = "", tenant_id: str = "") -> ListSecretsResult:
-        """List secrets in the Shield vault by prefix.
-
-        Args:
-            prefix: Path prefix to filter.
-            tenant_id: Tenant identifier for isolation.
-
-        Returns:
-            List of secret metadata entries.
-        """
-        res = await self._call("ListSecrets", {"prefix": prefix, "tenant_id": tenant_id})
-        return ListSecretsResult(**res)
+    async def list_secrets(
+        self,
+        *,
+        prefix: str = "",
+        tenant_id: str | None = None,
+    ) -> ContextUnitPayload:
+        """List secrets in the Shield vault by prefix."""
+        payload: ContextUnitPayload = {"prefix": prefix}
+        if tenant_id is not None:
+            payload["tenant_id"] = tenant_id
+        res = await self._call_unary(
+            self._stub.ListSecrets,
+            payload,
+            rpc_name="ListSecrets",
+        )
+        return copy_wire_payload(res)
 
     async def rotate_secret(
         self,
         *,
         path: str,
         new_value: str,
-        tenant_id: str = "",
         invalidate_previous: bool = False,
-    ) -> RotateSecretResult:
-        """Rotate an existing secret in the Shield vault.
-
-        Args:
-            path: Secret path in the vault.
-            new_value: New secret value.
-            tenant_id: Tenant identifier for isolation.
-            invalidate_previous: Whether to invalidate the old version.
-
-        Returns:
-            Rotated secret path and new version.
-        """
-        res = await self._call(
-            "RotateSecret",
-            {
-                "path": path,
-                "new_value": new_value,
-                "tenant_id": tenant_id,
-                "invalidate_previous": invalidate_previous,
-            },
+        tenant_id: str | None = None,
+    ) -> ContextUnitPayload:
+        """Rotate an existing secret in the Shield vault."""
+        payload: ContextUnitPayload = {
+            "path": path,
+            "new_value": new_value,
+            "invalidate_previous": invalidate_previous,
+        }
+        if tenant_id is not None:
+            payload["tenant_id"] = tenant_id
+        res = await self._call_unary(
+            self._stub.RotateSecret,
+            payload,
+            rpc_name="RotateSecret",
         )
-        return RotateSecretResult(**res)
+        return copy_wire_payload(res)
 
-    async def encrypt(self, *, data: str, algorithm: str = "aes-256-gcm", key_ref: str = "default") -> EncryptResult:
-        """Encrypt plaintext data using Shield's KMS.
-
-        Args:
-            data: Plaintext to encrypt.
-            algorithm: Encryption algorithm.
-            key_ref: Key reference identifier.
-
-        Returns:
-            Base64-encoded ciphertext.
-        """
-        res = await self._call(
-            "Encrypt",
+    async def encrypt(
+        self, *, data: str, algorithm: str = "aes-256-gcm", key_ref: str = "default"
+    ) -> ContextUnitPayload:
+        """Encrypt plaintext data using Shield's KMS."""
+        res = await self._call_unary(
+            self._stub.Encrypt,
             {"plaintext": data, "backend": algorithm, "key_ref": key_ref},
+            rpc_name="Encrypt",
         )
-        return EncryptResult(**res)
+        return copy_wire_payload(res)
 
-    async def decrypt(self, *, ciphertext_b64: str) -> DecryptResult:
-        """Decrypt ciphertext using Shield's KMS.
-
-        Args:
-            ciphertext_b64: Base64-encoded ciphertext.
-
-        Returns:
-            Decrypted plaintext.
-        """
-        res = await self._call("Decrypt", {"ciphertext_b64": ciphertext_b64})
-        return DecryptResult(**res)
+    async def decrypt(self, *, ciphertext_b64: str) -> ContextUnitPayload:
+        """Decrypt ciphertext using Shield's KMS."""
+        res = await self._call_unary(
+            self._stub.Decrypt,
+            {"ciphertext_b64": ciphertext_b64},
+            rpc_name="Decrypt",
+        )
+        return copy_wire_payload(res)
 
     async def issue_session_token(
         self,
         *,
         project_id: str,
         required_services: dict[str, bool] | None = None,
-    ) -> SessionTokenResult:
-        """Request a signed session token for cross-service authentication.
-
-        Args:
-            project_id: Project identifier.
-            required_services: Optional map of required service flags.
-
-        Returns:
-            Signed session token and project ID.
-        """
-        payload: dict[str, object] = {"project_id": project_id}
+    ) -> ContextUnitPayload:
+        """Request a signed session token for cross-service authentication."""
+        payload: ContextUnitPayload = {"project_id": project_id}
         if required_services:
             payload["required_services"] = required_services
-        res = await self._call("IssueSessionToken", payload)
-        return SessionTokenResult(**res)
+        res = await self._call_unary(self._stub.IssueSessionToken, payload, rpc_name="IssueSessionToken")
+        return copy_wire_payload(res)
 
-    async def get_project_public_key(self, *, project_id: str) -> PublicKeyResult:
-        """Get the public key used by Shield for a given project.
+    async def get_project_public_key(self, *, project_id: str) -> ContextUnitPayload:
+        """Get the public key used by Shield for a given project."""
+        res = await self._call_unary(
+            self._stub.GetProjectPublicKey,
+            {"project_id": project_id},
+            rpc_name="GetProjectPublicKey",
+        )
+        return copy_wire_payload(res)
 
-        Args:
-            project_id: Project identifier.
+    async def rotate_project_key(self, *, project_id: str) -> ContextUnitPayload:
+        """Rotate the cryptographic key pair for a given project."""
+        res = await self._call_unary(
+            self._stub.RotateProjectKey,
+            {"project_id": project_id},
+            rpc_name="RotateProjectKey",
+        )
+        return copy_wire_payload(res)
 
-        Returns:
-            Public key and algorithm.
-        """
-        res = await self._call("GetProjectPublicKey", {"project_id": project_id})
-        return PublicKeyResult(**res)
-
-    async def rotate_project_key(self, *, project_id: str) -> RotateKeyResult:
-        """Rotate the cryptographic key pair for a given project.
-
-        Args:
-            project_id: Project identifier.
-
-        Returns:
-            New public key.
-        """
-        res = await self._call("RotateProjectKey", {"project_id": project_id})
-        return RotateKeyResult(**res)
-
-    async def get_stats(self) -> ShieldStatsResult:
-        """Retrieve runtime metrics and statistics from the Shield service.
-
-        Returns:
-            Service statistics including counts and uptime.
-        """
-        res = await self._call("GetStats", {})
-        return ShieldStatsResult(**res)
+    async def get_stats(self) -> ContextUnitPayload:
+        """Retrieve runtime metrics and statistics from the Shield service."""
+        res = await self._call_unary(self._stub.GetStats, {}, rpc_name="GetStats")
+        return copy_wire_payload(res)
 
 
 __all__ = ["ShieldClient"]

@@ -2,23 +2,27 @@
 
 from __future__ import annotations
 
-import json
 import time
-from typing import cast
+from json import JSONDecodeError
+from typing import override
 
 from ..exceptions import RedisConnectionError, TamperDetectedError
 from ..logging import get_contextunit_logger
+from ..parsing import json_dumps, json_loads
+from ..types import JsonDict, is_object_dict
 from .client import SyncRedisClient
-from .config import PROJECTS_PREFIX, STREAM_SECRET_TTL, _project_key
+from .config import PROJECTS_PREFIX, STREAM_SECRET_TTL, project_key
 from .contracts import ProjectStore
 from .crypto import decrypt, encrypt
-from .types import ProjectKeyInfo, ProjectRecord
+from .types import ProjectKeyInfo, ProjectRecord, parse_json_object
 
 logger = get_contextunit_logger(__name__)
 
 
 class RedisProjectStore(ProjectStore):
     """Redis-backed project ownership and key material store."""
+
+    _redis_url: str
 
     def __init__(self, redis_url: str) -> None:
         """Initialize the Redis-backed project store with a connection URL.
@@ -30,56 +34,41 @@ class RedisProjectStore(ProjectStore):
         client = SyncRedisClient(redis_url)
         client.close()
 
+    @override
     def register(
         self,
         project_id: str,
-        owner_tenant: str,
         *,
+        owner_project: str | None = None,
         tools: list[str] | None = None,
         project_secret: str | None = None,
         public_key_b64: str | None = None,
         public_key_kid: str | None = None,
         api_keys: dict[str, str] | None = None,
     ) -> bool:
-        """Register or update a project record in Redis.
-
-        Prevents overwriting project ownership if the owner tenant changes.
-
-        Args:
-            project_id: The unique identifier of the project.
-            owner_tenant: The tenant ID that owns this project.
-            tools: Optional list of enabled tool names for this project.
-            project_secret: Optional project HMAC secret.
-            public_key_b64: Optional Ed25519 public key base64 string.
-            public_key_kid: Optional Key ID (KID) of the public key.
-            api_keys: Optional mapping of service API keys.
-
-        Returns:
-            bool: True if the registration or update succeeded, False if ownership conflicts.
-
-        Raises:
-            Exception: If the underlying Redis client fails.
-        """
+        """Register or update a project record in Redis."""
+        owner = owner_project or project_id
         client = SyncRedisClient(self._redis_url)
         try:
-            key = _project_key(project_id)
+            key = project_key(project_id)
             existing = client.get(key)
 
             value_dict: ProjectRecord = {
                 "project_id": project_id,
-                "owner_tenant": owner_tenant,
+                "owner_project": owner,
                 "tools": tools or [],
             }
 
             if existing:
-                data = json.loads(existing)
-                existing_owner = data.get("owner_tenant", "")
-                if existing_owner and existing_owner != owner_tenant:
+                data = parse_json_object(existing)
+                owner_raw = data.get("owner_project", "")
+                existing_owner = owner_raw if isinstance(owner_raw, str) else ""
+                if existing_owner and existing_owner != owner:
                     logger.warning(
                         "Project registry: ownership conflict for '%s' — registered owner='%s', attempted owner='%s'",
                         project_id,
                         existing_owner,
-                        owner_tenant,
+                        owner,
                     )
                     return False
                 self._preserve_existing_key_material(
@@ -93,13 +82,13 @@ class RedisProjectStore(ProjectStore):
             if public_key_kid is not None:
                 value_dict["public_key_kid"] = public_key_kid
             if api_keys is not None:
-                value_dict["api_keys"] = encrypt(json.dumps(api_keys))
+                value_dict["api_keys"] = encrypt(json_dumps(api_keys))
 
-            client.set(key, json.dumps(value_dict))
+            client.set(key, json_dumps(value_dict))
             logger.info(
-                "Project registry: registered '%s' owner='%s' tools=%s",
+                "Project registry: registered '%s' owner_project='%s' tools=%s",
                 project_id,
-                owner_tenant,
+                owner,
                 tools or [],
             )
             return True
@@ -109,25 +98,19 @@ class RedisProjectStore(ProjectStore):
         finally:
             client.close()
 
-    def verify_owner(self, project_id: str, claimed_tenant: str) -> bool:
-        """Verify whether a tenant owns the given project in Redis.
-
-        Args:
-            project_id: The unique identifier of the project.
-            claimed_tenant: The tenant ID claiming ownership.
-
-        Returns:
-            bool: True if the tenant is the authorized owner, False otherwise.
-        """
+    @override
+    def verify_owner(self, project_id: str, claimed_owner: str) -> bool:
+        """Verify whether ``claimed_owner`` owns the given project in Redis."""
         client = SyncRedisClient(self._redis_url)
         try:
-            raw = client.get(_project_key(project_id))
+            raw = client.get(project_key(project_id))
             if not raw:
                 return True
 
-            data = json.loads(raw)
-            owner = data.get("owner_tenant", "")
-            return not owner or owner == claimed_tenant
+            data = parse_json_object(raw)
+            owner_raw = data.get("owner_project", "")
+            owner = owner_raw if isinstance(owner_raw, str) else ""
+            return not owner or owner == claimed_owner
         except Exception as exc:
             logger.warning(
                 "Project '%s' ownership verification failed: %s",
@@ -138,22 +121,23 @@ class RedisProjectStore(ProjectStore):
         finally:
             client.close()
 
-    def list_projects(self) -> list[dict[str, object]]:
+    @override
+    def list_projects(self) -> list[JsonDict]:
         """List all registered projects from Redis.
 
         Returns:
-            list[dict[str, object]]: A list of registered project record dictionaries.
+            list[JsonDict]: A list of registered project record dictionaries.
         """
         client = SyncRedisClient(self._redis_url)
         try:
-            projects = []
+            projects: list[JsonDict] = []
             for key in client.keys(f"{PROJECTS_PREFIX}:*"):
                 raw = client.get(key)
                 if not raw:
                     continue
                 try:
-                    projects.append(json.loads(raw))
-                except json.JSONDecodeError:
+                    projects.append(parse_json_object(raw))
+                except JSONDecodeError:
                     pass
             return projects
         except Exception as exc:
@@ -162,6 +146,7 @@ class RedisProjectStore(ProjectStore):
         finally:
             client.close()
 
+    @override
     def update_public_key(self, project_id: str, public_key_b64: str, public_key_kid: str) -> bool:
         """Update the cached public key material in Redis.
 
@@ -178,7 +163,7 @@ class RedisProjectStore(ProjectStore):
             data = self._load_record(client, project_id)
             data["public_key_b64"] = public_key_b64
             data["public_key_kid"] = public_key_kid
-            client.set(_project_key(project_id), json.dumps(data))
+            client.set(project_key(project_id), json_dumps(data))
             return True
         except Exception as exc:
             logger.warning(
@@ -190,6 +175,7 @@ class RedisProjectStore(ProjectStore):
         finally:
             client.close()
 
+    @override
     def update_stream_secret(self, project_id: str, stream_secret: str) -> bool:
         """Update the cached stream secret in Redis.
 
@@ -205,7 +191,7 @@ class RedisProjectStore(ProjectStore):
             data = self._load_record(client, project_id)
             data["stream_secret"] = encrypt(stream_secret)
             data["stream_secret_expires_at"] = time.time() + STREAM_SECRET_TTL
-            client.set(_project_key(project_id), json.dumps(data))
+            client.set(project_key(project_id), json_dumps(data))
             return True
         except Exception as exc:
             logger.warning(
@@ -217,6 +203,7 @@ class RedisProjectStore(ProjectStore):
         finally:
             client.close()
 
+    @override
     def get_stream_secret(self, project_id: str) -> str | None:
         """Retrieve the cached stream secret from Redis if valid.
 
@@ -230,18 +217,22 @@ class RedisProjectStore(ProjectStore):
         """
         client = SyncRedisClient(self._redis_url)
         try:
-            raw = client.get(_project_key(project_id))
+            raw = client.get(project_key(project_id))
             if not raw:
                 return None
 
-            data = json.loads(raw)
+            data = parse_json_object(raw)
             if "stream_secret" not in data:
                 return None
-            expires_at = float(data.get("stream_secret_expires_at") or 0)
+            expires_raw = data.get("stream_secret_expires_at")
+            expires_at = float(expires_raw) if isinstance(expires_raw, (int, float)) else 0.0
             if expires_at and time.time() >= expires_at:
                 logger.warning("Project stream secret for '%s' expired; re-registration required", project_id)
                 return None
-            return decrypt(data["stream_secret"])
+            stream_secret_raw = data.get("stream_secret")
+            if not isinstance(stream_secret_raw, str):
+                return None
+            return decrypt(stream_secret_raw)
         except TamperDetectedError:
             logger.warning(
                 "Project stream secret for '%s' encrypted with old key — purging stale entry",
@@ -259,6 +250,7 @@ class RedisProjectStore(ProjectStore):
         finally:
             client.close()
 
+    @override
     def get_key_material(self, project_id: str) -> ProjectKeyInfo | None:
         """Retrieve the decrypted project key material from Redis.
 
@@ -272,20 +264,24 @@ class RedisProjectStore(ProjectStore):
         """
         client = SyncRedisClient(self._redis_url)
         try:
-            raw = client.get(_project_key(project_id))
+            raw = client.get(project_key(project_id))
             if not raw:
                 return None
 
-            data = json.loads(raw)
+            data = parse_json_object(raw)
             result: ProjectKeyInfo = {}
-            if "project_secret" in data:
-                result["project_secret"] = decrypt(data["project_secret"])
-            if "public_key_b64" in data:
-                result["public_key_b64"] = data["public_key_b64"]
-            if "public_key_kid" in data:
-                result["public_key_kid"] = data["public_key_kid"]
-            if "api_keys" in data:
-                result["api_keys"] = self._decrypt_api_keys(project_id, data["api_keys"])
+            project_secret_raw = data.get("project_secret")
+            if isinstance(project_secret_raw, str):
+                result["project_secret"] = decrypt(project_secret_raw)
+            public_key_raw = data.get("public_key_b64")
+            if isinstance(public_key_raw, str):
+                result["public_key_b64"] = public_key_raw
+            public_kid_raw = data.get("public_key_kid")
+            if isinstance(public_kid_raw, str):
+                result["public_key_kid"] = public_kid_raw
+            api_keys_raw = data.get("api_keys")
+            if isinstance(api_keys_raw, str):
+                result["api_keys"] = self._decrypt_api_keys(project_id, api_keys_raw)
             return result
         except TamperDetectedError:
             logger.warning(
@@ -303,7 +299,7 @@ class RedisProjectStore(ProjectStore):
     @staticmethod
     def _preserve_existing_key_material(
         value_dict: ProjectRecord,
-        data: dict[str, object],
+        data: JsonDict,
         project_secret: str | None,
         public_key_b64: str | None,
         public_key_kid: str | None,
@@ -344,7 +340,7 @@ class RedisProjectStore(ProjectStore):
             value_dict["api_keys"] = api_keys_raw
 
     @staticmethod
-    def _load_record(client: SyncRedisClient, project_id: str) -> dict[str, object]:
+    def _load_record(client: SyncRedisClient, project_id: str) -> JsonDict:
         """Load a project record from Redis.
 
         Args:
@@ -352,11 +348,11 @@ class RedisProjectStore(ProjectStore):
             project_id: The unique identifier of the project.
 
         Returns:
-            dict[str, object]: The project record dictionary, or a default dictionary.
+            JsonDict: The project record dictionary, or a default dictionary.
         """
-        existing = client.get(_project_key(project_id))
+        existing = client.get(project_key(project_id))
         if existing:
-            return cast(dict[str, object], json.loads(existing))
+            return parse_json_object(existing)
         return {"project_id": project_id}
 
     @staticmethod
@@ -372,7 +368,12 @@ class RedisProjectStore(ProjectStore):
         """
         try:
             decrypted_api_keys = decrypt(encrypted_api_keys)
-            return json.loads(decrypted_api_keys) if decrypted_api_keys else {}
+            if not decrypted_api_keys:
+                return {}
+            parsed = json_loads(decrypted_api_keys)
+            if not is_object_dict(parsed):
+                return {}
+            return {str(key): str(value) for key, value in parsed.items() if isinstance(value, str)}
         except Exception as exc:
             logger.warning("Failed to decrypt or parse api_keys for project %s: %s", project_id, exc)
             return {}
@@ -385,7 +386,7 @@ class RedisProjectStore(ProjectStore):
         """
         try:
             client = SyncRedisClient(self._redis_url)
-            client.delete(_project_key(project_id))
+            client.delete(project_key(project_id))
             client.close()
         except Exception:
             pass

@@ -79,6 +79,33 @@ def has_registration_access(
     return Permissions.ADMIN_ALL in perm_set or f"tools:register:{project_id}" in perm_set
 
 
+def has_introspection_access(
+    permissions: tuple[str, ...] | list[str],
+    project_id: str,
+) -> bool:
+    """Check if a permission set grants manifest introspection for *project_id*.
+
+    ``project_id`` is the registration identity — not an entry in
+    ``allowed_tenants``. Tenant scope governs execution; introspection is
+    project-scoped via explicit permissions.
+
+    Checks in order:
+
+      1. ``admin:all``
+      2. ``router:introspect:{project_id}``
+      3. ``tools:register:{project_id}`` (operators who registered the bundle)
+
+    Bare ``router:introspect`` satisfies the RPC interceptor only; listing or
+    reading a project still requires a project-specific grant above.
+    """
+    perm_set = set(permissions)
+    if Permissions.ADMIN_ALL in perm_set:
+        return True
+    if f"router:introspect:{project_id}" in perm_set:
+        return True
+    return f"tools:register:{project_id}" in perm_set
+
+
 def has_graph_access(permissions: tuple[str, ...] | list[str], graph_name: str) -> bool:
     """Check if a permission set grants access to a specific graph.
 
@@ -260,6 +287,7 @@ __all__ = [
     "check_tool_scope",
     "extract_tool_names",
     "has_graph_access",
+    "has_introspection_access",
     "has_registration_access",
     "has_tool_access",
     "has_tool_scope_access",

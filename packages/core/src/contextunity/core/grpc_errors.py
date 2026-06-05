@@ -10,28 +10,25 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Callable, Coroutine
-from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar, overload
-
-from .exceptions import ContextUnityError
-from .logging import get_contextunit_logger
+from typing import TYPE_CHECKING, ParamSpec, TypeVar, overload
 
 if TYPE_CHECKING:
     import grpc
 
+from .exceptions import ContextUnityError
+from .logging import get_contextunit_logger
+from .types import (
+    GrpcRequest,
+    GrpcServicerContext,
+    GrpcStreamErrorResponseFactory,
+    GrpcUnaryErrorResponseFactory,
+)
+
 logger = get_contextunit_logger(__name__)
 
-# ---------------------------------------------------------------------------
-# Concrete handler signatures used by gRPC servicers.
-# ---------------------------------------------------------------------------
-
-#: Async unary: ``async def Method(self, request, context) -> response``
-GrpcHandler: TypeAlias = Callable[..., Coroutine[Any, Any, Any]]
-#: Async stream: ``async def Method(self, request, context) -> AsyncIterator``
-GrpcStreamHandler: TypeAlias = Callable[..., AsyncIterator[Any]]
-#: Sync unary: ``def Method(self, request, context) -> response``
-GrpcSyncHandler: TypeAlias = Callable[..., Any]
-
-_F = TypeVar("_F", bound=Callable[..., Any])
+P = ParamSpec("P")
+R = TypeVar("R")
+StreamItem = TypeVar("StreamItem")
 
 # ---------------------------------------------------------------------------
 # Error-code → gRPC-status mapping
@@ -104,12 +101,28 @@ def get_grpc_status_code(error: ContextUnityError) -> grpc.StatusCode:
         error: The ContextUnityError to extract the code from.
 
     Returns:
-        grpc.StatusCode: The matched gRPC StatusCode instance. Defaults to grpc.StatusCode.INTERNAL.
+        The matched ``grpc.StatusCode`` instance. Defaults to ``INTERNAL``.
     """
+    status_name = _resolve_status_name(error.code)
+    return _status_code_from_name(status_name)
+
+
+def _status_code_from_name(name: str) -> grpc.StatusCode:
+    """Resolve a gRPC status *name* to the concrete ``grpc.StatusCode`` enum member."""
     import grpc
 
-    status_name = _resolve_status_name(error.code)
-    return getattr(grpc.StatusCode, status_name)
+    known: dict[str, grpc.StatusCode] = {
+        "UNAUTHENTICATED": grpc.StatusCode.UNAUTHENTICATED,
+        "PERMISSION_DENIED": grpc.StatusCode.PERMISSION_DENIED,
+        "FAILED_PRECONDITION": grpc.StatusCode.FAILED_PRECONDITION,
+        "ABORTED": grpc.StatusCode.ABORTED,
+        "NOT_FOUND": grpc.StatusCode.NOT_FOUND,
+        "UNAVAILABLE": grpc.StatusCode.UNAVAILABLE,
+        "DEADLINE_EXCEEDED": grpc.StatusCode.DEADLINE_EXCEEDED,
+        "INVALID_ARGUMENT": grpc.StatusCode.INVALID_ARGUMENT,
+        "INTERNAL": grpc.StatusCode.INTERNAL,
+    }
+    return known.get(name, grpc.StatusCode.INTERNAL)
 
 
 def _classify_exception(exc: Exception) -> tuple[str, str]:
@@ -136,9 +149,8 @@ def _classify_exception(exc: Exception) -> tuple[str, str]:
 
 def _log_and_set_metadata(
     method_name: str,
-    context: object,
+    context: GrpcServicerContext,
     exc: Exception,
-    status_code: object,
     error_message: str,
 ) -> None:
     """Log the exception details and attach error codes to the gRPC trailing metadata.
@@ -150,7 +162,6 @@ def _log_and_set_metadata(
         method_name: Name of the gRPC method where the error occurred.
         context: The active gRPC servicer context.
         exc: The raised exception.
-        status_code: The mapped gRPC StatusCode.
         error_message: The formatted error message.
     """
     if isinstance(exc, ContextUnityError):
@@ -163,11 +174,20 @@ def _log_and_set_metadata(
                 "error_details": exc.details,
             },
         )
-        _set_metadata = getattr(context, "set_trailing_metadata", None)
-        if _set_metadata is not None:
-            _set_metadata([("error-code", exc.code)])
+        context.set_trailing_metadata((("error-code", exc.code),))
     else:
         logger.exception("%s unexpected error: %s", method_name, exc)
+
+
+def _extract_request_context(args: tuple[object, ...]) -> tuple[GrpcRequest, GrpcServicerContext]:
+    """Extract request and context from a standard ``(self, request, context)`` call."""
+    if len(args) < 3:
+        raise TypeError("gRPC handler must be called as (self, request, context)")
+    request = args[1]
+    context = args[2]
+    if not isinstance(context, GrpcServicerContext):
+        raise TypeError("gRPC context must implement GrpcServicerContext")
+    return request, context
 
 
 # ---------------------------------------------------------------------------
@@ -179,23 +199,26 @@ def _log_and_set_metadata(
 def grpc_error_handler(
     method: None = None,
     *,
-    response_factory: Callable[..., object] | None = None,
-) -> Callable[[_F], _F]: ...
+    response_factory: GrpcUnaryErrorResponseFactory[R] | None = None,
+) -> Callable[[Callable[P, Coroutine[object, object, R]]], Callable[P, Coroutine[object, object, R]]]: ...
 
 
 @overload
 def grpc_error_handler(
-    method: _F,
+    method: Callable[P, Coroutine[object, object, R]],
     *,
-    response_factory: Callable[..., object] | None = None,
-) -> _F: ...
+    response_factory: GrpcUnaryErrorResponseFactory[R] | None = None,
+) -> Callable[P, Coroutine[object, object, R]]: ...
 
 
 def grpc_error_handler(
-    method: _F | None = None,
+    method: Callable[P, Coroutine[object, object, R]] | None = None,
     *,
-    response_factory: Callable[..., object] | None = None,
-) -> Any:
+    response_factory: GrpcUnaryErrorResponseFactory[R] | None = None,
+) -> (
+    Callable[[Callable[P, Coroutine[object, object, R]]], Callable[P, Coroutine[object, object, R]]]
+    | Callable[P, Coroutine[object, object, R]]
+):
     """Decorator for unary gRPC service methods to handle exceptions cleanly.
 
     Catches raised exceptions, maps them to standard gRPC statuses, sets trailing metadata
@@ -220,13 +243,16 @@ def grpc_error_handler(
     if method is None:
         return lambda m: grpc_error_handler(m, response_factory=response_factory)
 
-    original = method  # capture for the closure so _F is not narrowed
+    original = method
 
-    async def _wrapper(self: Any, request: Any, context: Any) -> Any:
+    async def _wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
         try:
-            return await original(self, request, context)
+            return await original(*args, **kwargs)
         except asyncio.CancelledError:
-            logger.info("Request %s cancelled (client disconnected or server shutting down)", original.__name__)
+            logger.info(
+                "Request %s cancelled (client disconnected or server shutting down)",
+                original.__name__,
+            )
             raise
         except Exception as exc:
             import grpc
@@ -235,8 +261,9 @@ def grpc_error_handler(
                 raise
 
             status_name, error_message = _classify_exception(exc)
-            status_code = getattr(grpc.StatusCode, status_name)
-            _log_and_set_metadata(original.__name__, context, exc, status_code, error_message)
+            status_code = _status_code_from_name(status_name)
+            request, context = _extract_request_context(args)
+            _log_and_set_metadata(original.__name__, context, exc, error_message)
 
             if response_factory:
                 context.set_code(status_code)
@@ -263,23 +290,29 @@ def grpc_error_handler(
 def grpc_stream_error_handler(
     method: None = None,
     *,
-    response_factory: Callable[..., object] | None = None,
-) -> Callable[[_F], _F]: ...
+    response_factory: GrpcStreamErrorResponseFactory[StreamItem] | None = None,
+) -> Callable[
+    [Callable[P, AsyncIterator[StreamItem]]],
+    Callable[P, AsyncIterator[StreamItem]],
+]: ...
 
 
 @overload
 def grpc_stream_error_handler(
-    method: _F,
+    method: Callable[P, AsyncIterator[StreamItem]],
     *,
-    response_factory: Callable[..., object] | None = None,
-) -> _F: ...
+    response_factory: GrpcStreamErrorResponseFactory[StreamItem] | None = None,
+) -> Callable[P, AsyncIterator[StreamItem]]: ...
 
 
 def grpc_stream_error_handler(
-    method: _F | None = None,
+    method: Callable[P, AsyncIterator[StreamItem]] | None = None,
     *,
-    response_factory: Callable[..., object] | None = None,
-) -> Any:
+    response_factory: GrpcStreamErrorResponseFactory[StreamItem] | None = None,
+) -> (
+    Callable[[Callable[P, AsyncIterator[StreamItem]]], Callable[P, AsyncIterator[StreamItem]]]
+    | Callable[P, AsyncIterator[StreamItem]]
+):
     """Decorator for streaming gRPC service methods to handle exceptions cleanly.
 
     Similar to ``@grpc_error_handler``, but wraps async generators and yields values.
@@ -296,12 +329,15 @@ def grpc_stream_error_handler(
 
     original = method
 
-    async def _wrapper(self: Any, request: Any, context: Any) -> AsyncIterator[Any]:
+    async def _wrapper(*args: P.args, **kwargs: P.kwargs) -> AsyncIterator[StreamItem]:
         try:
-            async for item in original(self, request, context):
+            async for item in original(*args, **kwargs):
                 yield item
         except asyncio.CancelledError:
-            logger.info("Stream %s cancelled (client disconnected or server shutting down)", original.__name__)
+            logger.info(
+                "Stream %s cancelled (client disconnected or server shutting down)",
+                original.__name__,
+            )
             raise
         except Exception as exc:
             import grpc
@@ -310,8 +346,9 @@ def grpc_stream_error_handler(
                 raise
 
             status_name, error_message = _classify_exception(exc)
-            status_code = getattr(grpc.StatusCode, status_name)
-            _log_and_set_metadata(original.__name__, context, exc, status_code, error_message)
+            status_code = _status_code_from_name(status_name)
+            request, context = _extract_request_context(args)
+            _log_and_set_metadata(original.__name__, context, exc, error_message)
 
             if response_factory:
                 context.set_code(status_code)
@@ -339,23 +376,23 @@ def grpc_stream_error_handler(
 def grpc_sync_error_handler(
     method: None = None,
     *,
-    response_factory: Callable[..., object] | None = None,
-) -> Callable[[_F], _F]: ...
+    response_factory: GrpcUnaryErrorResponseFactory[R] | None = None,
+) -> Callable[[Callable[P, R]], Callable[P, R | None]]: ...
 
 
 @overload
 def grpc_sync_error_handler(
-    method: _F,
+    method: Callable[P, R],
     *,
-    response_factory: Callable[..., object] | None = None,
-) -> _F: ...
+    response_factory: GrpcUnaryErrorResponseFactory[R] | None = None,
+) -> Callable[P, R | None]: ...
 
 
 def grpc_sync_error_handler(
-    method: _F | None = None,
+    method: Callable[P, R] | None = None,
     *,
-    response_factory: Callable[..., object] | None = None,
-) -> Any:
+    response_factory: GrpcUnaryErrorResponseFactory[R] | None = None,
+) -> Callable[[Callable[P, R]], Callable[P, R | None]] | Callable[P, R | None]:
     """Decorator for synchronous unary gRPC service methods to handle exceptions cleanly.
 
     Identical to ``@grpc_error_handler`` but for non-async servicers (e.g. Zero).
@@ -373,9 +410,9 @@ def grpc_sync_error_handler(
 
     original = method
 
-    def _wrapper(self: Any, request: Any, context: Any) -> Any:
+    def _wrapper(*args: P.args, **kwargs: P.kwargs) -> R | None:
         try:
-            return original(self, request, context)
+            return original(*args, **kwargs)
         except Exception as exc:
             import grpc
 
@@ -383,8 +420,9 @@ def grpc_sync_error_handler(
                 raise
 
             status_name, error_message = _classify_exception(exc)
-            status_code = getattr(grpc.StatusCode, status_name)
-            _log_and_set_metadata(original.__name__, context, exc, status_code, error_message)
+            status_code = _status_code_from_name(status_name)
+            request, context = _extract_request_context(args)
+            _log_and_set_metadata(original.__name__, context, exc, error_message)
 
             if response_factory:
                 context.set_code(status_code)

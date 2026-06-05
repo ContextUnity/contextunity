@@ -1,75 +1,174 @@
 """WorkerClient - SDK client for contextunity.worker service.
-Uses ContextUnit protocol for all gRPC communication.
+
+Unary RPCs follow the platform SDK contract: typed kwargs on input,
+``ContextUnitPayload`` wire on output. ``ContextUnit`` envelopes are built
+internally for gRPC transport (provenance, trace_id, …).
 """
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, ClassVar
+from uuid import UUID
+
 from contextunity.core.grpc_client_errors import wrap_client_error
+from contextunity.core.sdk.payload import copy_wire_payload
+from contextunity.core.sdk.types import UnaryContextUnitRpc
+from contextunity.core.types import ContextUnitPayload, JsonValue
+from contextunity.core.worker_pb2_grpc import WorkerServiceStub
 
 from ..contextunit import ContextUnit
 from ._base import BaseServiceClient
 
+if TYPE_CHECKING:
+    from typing import TypeAlias
 
-class WorkerClient(BaseServiceClient):
-    """Client for interacting with contextunity.worker using ContextUnit protocol.
+    from contextunity.core.worker_pb2_grpc import WorkerServiceAsyncStub
+
+    _WorkerBase: TypeAlias = BaseServiceClient[WorkerServiceAsyncStub]
+else:
+    _WorkerBase = BaseServiceClient
+
+
+class WorkerClient(_WorkerBase):
+    """Client for interacting with contextunity.worker.
 
     Example:
         async with WorkerClient(host="localhost:50052", token=my_token) as client:
-            result = await client.start_workflow(ContextUnit(
-                payload={"workflow_type": "sync", "args": ["tenant-a"]}
-            ))
+            wire = await client.start_workflow(
+                workflow_type="sync",
+                args=[],
+            )
+            workflow_id = wire.get("workflow_id")
     """
 
-    _service_name = "worker"
-    _default_port = "50052"
-    _config_url_attr = "worker_url"
-    _stub_class_name = "WorkerServiceStub"
+    _service_name: ClassVar[str] = "worker"
+    _default_port: ClassVar[str] = "50052"
+    _config_url_attr: ClassVar[str] = "worker_url"
+    _stub_class: ClassVar[type] = WorkerServiceStub
 
-    async def start_workflow(self, unit: ContextUnit) -> ContextUnit:
-        """Start a durable workflow via Temporal.
+    def _request_unit(
+        self,
+        payload: ContextUnitPayload,
+        *,
+        rpc_name: str,
+        provenance: list[str] | None = None,
+        trace_id: UUID | None = None,
+        parent_unit_id: UUID | None = None,
+    ) -> ContextUnit:
+        """Build a transport ``ContextUnit`` for Worker unary RPCs."""
+        chain = list(provenance or [])
+        chain.append(f"sdk:worker_client:{rpc_name}")
+        if trace_id is not None and parent_unit_id is not None:
+            return ContextUnit(
+                payload=payload,
+                provenance=chain,
+                trace_id=trace_id,
+                parent_unit_id=parent_unit_id,
+            )
+        if trace_id is not None:
+            return ContextUnit(payload=payload, provenance=chain, trace_id=trace_id)
+        if parent_unit_id is not None:
+            return ContextUnit(payload=payload, provenance=chain, parent_unit_id=parent_unit_id)
+        return ContextUnit(payload=payload, provenance=chain)
 
-        Args:
-            unit: ContextUnit with workflow_type and parameters in payload.
-                  Expected payload keys:
-                  - workflow_type: registered workflow name
-                  - args: Additional workflow-specific parameters.
-
-        Tenant identity is carried by the ``ContextToken`` — never passed
-        in payload (SPOT). Legacy ``tenant_id`` in payload is accepted for
-        back-compat but MUST match the token.
-
-        Returns:
-            ContextUnit with workflow_id and run_id in payload.
-        """
-        # Add provenance (create new list to avoid mutating caller's data)
-        unit.provenance = list(unit.provenance) + ["sdk:worker_client:start_workflow"]
-
+    async def _dispatch_unary(
+        self,
+        rpc: UnaryContextUnitRpc,
+        payload: ContextUnitPayload,
+        *,
+        rpc_name: str,
+        provenance: list[str] | None = None,
+        trace_id: UUID | None = None,
+        parent_unit_id: UUID | None = None,
+    ) -> ContextUnitPayload:
+        unit = self._request_unit(
+            payload,
+            rpc_name=rpc_name,
+            provenance=provenance,
+            trace_id=trace_id,
+            parent_unit_id=parent_unit_id,
+        )
         req = unit.to_protobuf(self._cu_pb2)
         metadata = self._get_metadata()
-        with wrap_client_error("Worker", "StartWorkflow"):
-            response_pb = await self._stub.StartWorkflow(req, metadata=metadata)
+        with wrap_client_error("Worker", rpc_name):
+            response_pb = await rpc(req, metadata=metadata)
+        return copy_wire_payload(ContextUnit.from_protobuf(response_pb).payload)
 
-        return ContextUnit.from_protobuf(response_pb)
-
-    async def register_schedules(self, unit: ContextUnit) -> ContextUnit:
-        """Register schedules via contextunity.worker.
+    async def start_workflow(
+        self,
+        *,
+        workflow_type: str,
+        args: JsonValue | None = None,
+        task_queue: str | None = None,
+        timeout_seconds: int | None = None,
+        wire: ContextUnitPayload | None = None,
+        provenance: list[str] | None = None,
+        trace_id: UUID | None = None,
+        parent_unit_id: UUID | None = None,
+    ) -> ContextUnitPayload:
+        """Start a durable workflow via Temporal/Huey.
 
         Args:
-            unit (ContextUnit): The unit parameter.
+            workflow_type: Registered workflow name.
+            args: Workflow arguments (server expects a JSON array).
+            task_queue: Target queue; server defaults to ``{tenant}-tasks``.
+            timeout_seconds: Optional execution timeout hint for the engine.
+            wire: Open payload extension for evolving Worker RPC fields.
+            provenance: Caller lineage labels appended before SDK transport tag.
+            trace_id: Optional distributed trace id for the envelope.
+            parent_unit_id: Optional parent ContextUnit id for lineage.
 
         Returns:
-            ContextUnit: An instance of ContextUnit.
+            Full server wire payload (``workflow_id``, ``run_id``, ``status``, …).
         """
-        unit.provenance = list(unit.provenance) + ["sdk:worker_client:register_schedules"]
+        payload: ContextUnitPayload = dict(wire or {})
+        payload["workflow_type"] = workflow_type
+        if args is not None:
+            payload["args"] = args
+        if task_queue is not None:
+            payload["task_queue"] = task_queue
+        if timeout_seconds is not None:
+            payload["timeout_seconds"] = timeout_seconds
 
-        req = unit.to_protobuf(self._cu_pb2)
-        metadata = self._get_metadata()
-        with wrap_client_error("Worker", "RegisterSchedules"):
-            response_pb = await self._stub.RegisterSchedules(req, metadata=metadata)
+        return await self._dispatch_unary(
+            self._stub.StartWorkflow,
+            payload,
+            rpc_name="StartWorkflow",
+            provenance=provenance,
+            trace_id=trace_id,
+            parent_unit_id=parent_unit_id,
+        )
 
-        return ContextUnit.from_protobuf(response_pb)
+    async def register_schedules(
+        self,
+        *,
+        project_id: str,
+        schedules: list[ContextUnitPayload],
+        provenance: list[str] | None = None,
+    ) -> ContextUnitPayload:
+        """Register recurring workflow schedules.
 
-    async def get_task_status(self, workflow_id: str) -> ContextUnit:
+        Args:
+            project_id: Project identifier owning the schedules.
+            schedules: Schedule definitions (``schedule_id``, ``cron``, …).
+            provenance: Caller lineage labels appended before SDK transport tag.
+
+        Returns:
+            Full server wire payload (``status``, ``registered_count``, …).
+        """
+        payload: ContextUnitPayload = {
+            "project_id": project_id,
+            "schedules": schedules,
+        }
+
+        return await self._dispatch_unary(
+            self._stub.RegisterSchedules,
+            payload,
+            rpc_name="RegisterSchedules",
+            provenance=provenance,
+        )
+
+    async def get_task_status(self, workflow_id: str) -> ContextUnitPayload:
         """Get status of a running workflow.
 
         Tenant identity is carried by the ``ContextToken`` — not an argument.
@@ -78,10 +177,14 @@ class WorkerClient(BaseServiceClient):
             workflow_id: Workflow identifier.
 
         Returns:
-            ContextUnit with status, result, or error in payload.
+            Full server wire payload (``status``, ``result``, ``error``, …).
         """
-        payload = await self._call("GetTaskStatus", {"workflow_id": workflow_id})
-        return ContextUnit(payload=payload, provenance=["sdk:worker_client:get_task_status"])
+        payload = await self._call_unary(
+            self._stub.GetTaskStatus,
+            {"workflow_id": workflow_id},
+            rpc_name="GetTaskStatus",
+        )
+        return copy_wire_payload(payload)
 
     async def execute_code(
         self,
@@ -90,7 +193,7 @@ class WorkerClient(BaseServiceClient):
         language: str = "python",
         timeout_seconds: int = 30,
         sandbox: bool = True,
-    ) -> ContextUnit:
+    ) -> ContextUnitPayload:
         """Execute source code securely via contextunity.worker.
 
         Args:
@@ -100,22 +203,22 @@ class WorkerClient(BaseServiceClient):
             sandbox: Whether to execute the code in an isolated sandbox environment.
 
         Returns:
-            ContextUnit containing the execution result (stdout, stderr, exit code)
-            in its payload.
+            Full server wire payload (``stdout``, ``stderr``, ``exit_code``, …).
 
         Raises:
             PlatformServiceError: If the execution request fails.
         """
-        payload = await self._call(
-            "ExecuteCode",
+        payload = await self._call_unary(
+            self._stub.ExecuteCode,
             {
                 "code": code,
                 "language": language,
                 "timeout": timeout_seconds,
                 "sandbox": sandbox,
             },
+            rpc_name="ExecuteCode",
         )
-        return ContextUnit(payload=payload, provenance=["sdk:worker_client:execute_code"])
+        return copy_wire_payload(payload)
 
 
 __all__ = ["WorkerClient"]

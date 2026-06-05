@@ -7,34 +7,28 @@ automatically into outgoing calls.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Optional, Protocol, cast
+from typing import TypeGuard, TypeVar, override
 
 import grpc
 
+from ..sdk.types import GrpcUnaryUnaryClientContinuation
 from ..signing import AuthBackend
 from ..tokens import ContextToken
 from .grpc import create_grpc_metadata_with_token
 
+_RequestT = TypeVar("_RequestT")
+_ResponseT = TypeVar("_ResponseT")
 
-class _ReplaceableCallDetails(Protocol):
-    """Protocol for checking and updating gRPC client call details.
 
-    Used to type-hint the dynamic modification of trailing/call metadata on
-    namedtuple-like ClientCallDetails objects.
-    """
+def _is_metadata_iterable(value: object) -> TypeGuard[Iterable[object]]:
+    """Narrow raw gRPC metadata to an iterable of key/value pairs."""
+    return value is not None and isinstance(value, Iterable)
 
-    metadata: object
 
-    def _replace(self, **kwargs: object) -> object:
-        """Create a new ClientCallDetails instance with updated attributes.
-
-        Args:
-            **kwargs: Call details fields to override (e.g. metadata).
-
-        Returns:
-            A new ClientCallDetails instance with the overrides applied.
-        """
-        ...
+def _is_metadata_pair(value: object) -> TypeGuard[tuple[object, object]]:
+    if not isinstance(value, tuple):
+        return False
+    return value[0:1] != () and value[1:2] != () and value[2:3] == ()
 
 
 class TokenMetadataInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
@@ -44,7 +38,10 @@ class TokenMetadataInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
     specified AuthBackend into the call metadata of all outgoing unary-unary RPCs.
     """
 
-    def __init__(self, token: Optional[ContextToken] = None, backend: Optional[AuthBackend] = None):
+    token: ContextToken | None
+    backend: AuthBackend | None
+
+    def __init__(self, token: ContextToken | None = None, backend: AuthBackend | None = None):
         """Initialize the token metadata injector.
 
         Args:
@@ -66,18 +63,23 @@ class TokenMetadataInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
         Returns:
             A list of (key, value) string tuples.
         """
-        if raw_metadata is None:
+        if not _is_metadata_iterable(raw_metadata):
             return []
         normalized: list[tuple[str, str]] = []
-        candidates: Iterable[object] = cast(Iterable[object], raw_metadata)
-
-        for item in candidates:
-            if isinstance(item, tuple) and len(item) == 2:
+        metadata_items: Iterable[object] = raw_metadata
+        for item in metadata_items:
+            if _is_metadata_pair(item):
                 key, value = item
                 normalized.append((str(key), str(value)))
         return normalized
 
-    async def intercept_unary_unary(self, continuation, client_call_details, request):
+    @override
+    async def intercept_unary_unary(
+        self,
+        continuation: GrpcUnaryUnaryClientContinuation[_RequestT, _ResponseT],
+        client_call_details: grpc.aio.ClientCallDetails,
+        request: _RequestT,
+    ) -> grpc.aio.UnaryUnaryCall[_RequestT, _ResponseT]:
         """Intercept outgoing unary-unary calls to inject the security token.
 
         Modifies the client call details, attaching the authentication headers
@@ -92,9 +94,12 @@ class TokenMetadataInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
             The continuation call result.
         """
         if self.token or self.backend:
-            metadata = create_grpc_metadata_with_token(token=self.token, backend=self.backend)
-            metadata.extend(self._normalize_metadata(client_call_details.metadata))
-            replaceable_call_details = cast(_ReplaceableCallDetails, cast(object, client_call_details))
-            updated_call_details = replaceable_call_details._replace(metadata=metadata)
-            client_call_details = cast(grpc.aio.ClientCallDetails, updated_call_details)
+            metadata_entries = list(create_grpc_metadata_with_token(token=self.token, backend=self.backend))
+            metadata_entries.extend(self._normalize_metadata(client_call_details.metadata))
+            metadata = tuple(metadata_entries)
+            replace_fn = getattr(client_call_details, "_replace", None)
+            if callable(replace_fn):
+                replaced_details = replace_fn(metadata=metadata)
+                if isinstance(replaced_details, grpc.aio.ClientCallDetails):
+                    client_call_details = replaced_details
         return await continuation(client_call_details, request)

@@ -120,7 +120,6 @@ def authorize(
         >>> authorize(ctx, registration_project_id="nszu")
         >>> authorize(ctx, graph_name="rag_retrieval")
     """
-    from ..tokens import ContextToken
     from .context import VerifiedAuthContext
 
     # Resolve token and permissions
@@ -128,16 +127,10 @@ def authorize(
         token = auth.token
         effective_perms = auth.effective_permissions
         resolved_tenant = auth.active_tenant or tenant_id
-    elif isinstance(auth, ContextToken):
-        token = auth
-        effective_perms = tuple(sorted(token._effective_permissions))
-        resolved_tenant = tenant_id
     else:
-        return AuthzDecision(
-            allowed=False,
-            reason="Invalid auth object — expected VerifiedAuthContext or ContextToken",
-            effective_tenant=tenant_id,
-        )
+        token = auth
+        effective_perms = tuple(sorted(token.effective_permissions))
+        resolved_tenant = tenant_id
 
     audit = {
         "service": service,

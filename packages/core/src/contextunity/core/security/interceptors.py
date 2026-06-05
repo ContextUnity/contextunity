@@ -9,11 +9,13 @@ revocation are delegated to ``backend_resolver``.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import TYPE_CHECKING, TypeVar, override
 
 import grpc
+from contextunity.core.grpc_metadata import invocation_metadata_as_dict
 from contextunity.core.logging import get_contextunit_logger
+from contextunity.core.types import GrpcServicerContext
 
 from ..tokens import ContextToken
 
@@ -22,11 +24,15 @@ if TYPE_CHECKING:
 
 logger = get_contextunit_logger(__name__)
 
+_RequestT = TypeVar("_RequestT")
+_ResponseT = TypeVar("_ResponseT")
+
 # Method prefixes that bypass permission checks
 _SKIP_PREFIXES = (
     "grpc.health.v1",
     "grpc.reflection.v1",
 )
+
 
 # ── Helpers ──────────────────────────────────────────────────────
 
@@ -109,7 +115,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         *,
         service_name: str = "Service",
         shield_url: str | None = None,
-        config: "SharedConfig | None" = None,
+        config: SharedConfig | None = None,
     ) -> None:
         """Initialize the unified service permission interceptor.
 
@@ -118,10 +124,10 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             service_name: Name of the service being intercepted.
             shield_url: Optional URL to the ContextShield service for key resolution.
         """
-        self._rpc_map = rpc_permission_map
-        self._service_name = service_name
-        self._shield_url = shield_url
-        self._config = config
+        self._rpc_map: dict[str, str] = rpc_permission_map
+        self._service_name: str = service_name
+        self._shield_url: str | None = shield_url
+        self._config: SharedConfig | None = config
         logger.info("%s interceptor initialized (enforce mode, shield_url=%s)", self._service_name, self._shield_url)
 
     async def _is_token_revoked(self, token: ContextToken) -> bool:
@@ -156,11 +162,15 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             config=self._config,
         )
 
+    @override
     async def intercept_service(
         self,
-        continuation: Callable[[grpc.HandlerCallDetails], Awaitable[grpc.RpcMethodHandler[Any, Any] | None]],
+        continuation: Callable[
+            [grpc.HandlerCallDetails],
+            Awaitable[grpc.RpcMethodHandler[_RequestT, _ResponseT] | None],
+        ],
         handler_call_details: grpc.HandlerCallDetails,
-    ) -> grpc.RpcMethodHandler[Any, Any] | None:
+    ) -> grpc.RpcMethodHandler[_RequestT, _ResponseT] | None:
         """Intercept incoming gRPC calls for permission validation.
 
         Args:
@@ -177,17 +187,16 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             return await continuation(handler_call_details)
 
         rpc_name = _extract_rpc_name(method)
-        raw_metadata = getattr(handler_call_details, "invocation_metadata", None) or []
-        metadata = dict(raw_metadata)
+        raw_metadata = getattr(handler_call_details, "invocation_metadata", None)
+        metadata = invocation_metadata_as_dict(raw_metadata)
 
         # ── Extract token strings ─────────────────────────────────
         # Primary: authorization header (project auth / single-header)
         auth_token_str: str = ""
-        auth = metadata.get("authorization", "")
-        if isinstance(auth, bytes):
-            auth = auth.decode("utf-8")
+        auth_raw = metadata.get("authorization", "")
+        auth = auth_raw.decode("utf-8") if isinstance(auth_raw, bytes) else str(auth_raw)
 
-        if isinstance(auth, str) and auth.startswith("Bearer "):
+        if auth.startswith("Bearer "):
             auth_token_str = auth[7:].strip()
 
         token_str: str = auth_token_str
@@ -331,7 +340,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
                 provenance=f"{self._service_name.lower()}:key_refresh_retry",
                 config=self._config,
             )
-            update_project_public_key(_proj_id, pub_b64, ret_kid)
+            _ = update_project_public_key(_proj_id, pub_b64, ret_kid)
 
             from contextunity.core.ed25519 import Ed25519Backend as _Ed
 
@@ -358,9 +367,12 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         rpc_name: str,
         deny_reason: str,
         deny_code: grpc.StatusCode,
-        continuation,
-        handler_call_details,
-    ):
+        continuation: Callable[
+            [grpc.HandlerCallDetails],
+            Awaitable[grpc.RpcMethodHandler[_RequestT, _ResponseT] | None],
+        ],
+        handler_call_details: grpc.HandlerCallDetails,
+    ) -> grpc.RpcMethodHandler[_RequestT, _ResponseT]:
         """Construct the appropriate denial handler based on stream type.
 
         Args:
@@ -380,43 +392,23 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         _deny_msg = f"{self._service_name}: {rpc_name} denied — {deny_reason}"
         _deny_status = deny_code
 
-        async def _denied_unary_unary(request, context):
-            """denied unary unary.
-
-            Args:
-                request (Any): The request payload containing parameters.
-                context (Any): The request context payload.
-            """
+        async def _denied_unary_unary(_request: object, context: GrpcServicerContext) -> None:
             await context.abort(_deny_status, _deny_msg)
 
-        async def _denied_unary_stream(request, context):
-            """denied unary stream.
-
-            Args:
-                request (Any): The request payload containing parameters.
-                context (Any): The request context payload.
-            """
+        async def _denied_unary_stream(_request: object, context: GrpcServicerContext) -> AsyncIterator[object]:
             await context.abort(_deny_status, _deny_msg)
-            yield
+            for _ in ():
+                yield _
 
-        async def _denied_stream_unary(request_iterator, context):
-            """denied stream unary.
-
-            Args:
-                request_iterator (Any): The request iterator parameter.
-                context (Any): The request context payload.
-            """
+        async def _denied_stream_unary(_request_iterator: AsyncIterator[object], context: GrpcServicerContext) -> None:
             await context.abort(_deny_status, _deny_msg)
 
-        async def _denied_stream_stream(request_iterator, context):
-            """denied stream stream.
-
-            Args:
-                request_iterator (Any): The request iterator parameter.
-                context (Any): The request context payload.
-            """
+        async def _denied_stream_stream(
+            _request_iterator: AsyncIterator[object], context: GrpcServicerContext
+        ) -> AsyncIterator[object]:
             await context.abort(_deny_status, _deny_msg)
-            yield
+            for _ in ():
+                yield _
 
         handler = await continuation(handler_call_details)
         if not handler:

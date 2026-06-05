@@ -7,12 +7,21 @@ services import from a single canonical definition.
 Service-specific interfaces (``BaseAgent``, ``IRead``, ``IWrite``,
 ``BaseProvider``) remain in their owning services because their contracts
 diverge (e.g. Brain requires ``ContextToken``; Router does not).
+
+Transformer configuration:
+    - ``JsonConfigurableTransformer`` — ``configure()`` validates L2 ``JsonDict`` at runtime.
+    - ``BaseTransformer`` — open ``dict[str, object]`` bag; service subclasses may
+      override ``configure()`` to accept domain objects (see router ``GraphTransformer``).
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, AsyncIterator
+from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING, override
+
+from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.types import is_json_dict
 
 if TYPE_CHECKING:
     from contextunity.core import ContextUnit
@@ -26,20 +35,21 @@ class BaseConnector(ABC):
     """
 
     @abstractmethod
-    async def connect(self) -> AsyncIterator[ContextUnit]:
+    def connect(self) -> AsyncIterator[ContextUnit]:
         """Yield ContextUnits from the external data source.
 
         Yields:
             ContextUnit from the data source.
         """
         raise NotImplementedError
-        yield  # pragma: no cover  # noqa: RET503
 
 
 class BaseTransformer(ABC):
     """Logic pipes: pure-ish transformation over ContextUnit envelope.
 
     Supports optional configuration via ``configure()`` before transformation.
+    The internal store is an open bag (``dict[str, object]``). JSON-only
+    transformers should subclass ``JsonConfigurableTransformer``.
     """
 
     def __init__(self) -> None:
@@ -51,6 +61,8 @@ class BaseTransformer(ABC):
 
         Args:
             params: Key-value configuration dict, or ``None`` to reset.
+                Values may include service-specific objects when a subclass
+                overrides this method in the owning service package.
         """
         self._params = dict(params or {})
 
@@ -76,7 +88,26 @@ class BaseTransformer(ABC):
         raise NotImplementedError
 
 
+class JsonConfigurableTransformer(BaseTransformer, ABC):
+    """Transformer whose ``configure()`` params must be a JSON object (L2).
+
+    Use for manifest/flow YAML params validated via Pydantic in the service
+    layer. Do not use when params carry live domain models — subclass
+    ``BaseTransformer`` in the service instead.
+    """
+
+    @override
+    def configure(self, params: dict[str, object] | None) -> None:
+        if params is None:
+            super().configure(None)
+            return
+        if not is_json_dict(params):
+            raise ConfigurationError("Transformer configure params must be a JSON object mapping")
+        super().configure(dict(params))
+
+
 __all__ = [
     "BaseConnector",
     "BaseTransformer",
+    "JsonConfigurableTransformer",
 ]

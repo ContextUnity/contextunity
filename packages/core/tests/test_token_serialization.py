@@ -164,15 +164,10 @@ class TestParseTokenString:
         assert parsed.token_id == "parse-test"
         assert parsed.user_id == "alice"
 
-    def test_parse_plain_string_fallback(self) -> None:
-        """Non-token strings return a fallback ContextToken with token_id=input.
-
-        Score 3: +2 behavior (graceful degradation), +1 documents contract.
-        """
+    def test_parse_plain_string_returns_none(self) -> None:
+        """Non-token strings fail closed."""
         result = parse_token_string("just-a-random-string")
-        assert result is not None
-        assert result.token_id == "just-a-random-string"
-        assert result.permissions == ()
+        assert result is None
 
     def test_parse_empty_returns_none(self) -> None:
         """Empty string → None.

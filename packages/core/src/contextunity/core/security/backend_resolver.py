@@ -11,15 +11,16 @@ decision tree.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..config import SharedConfig
-    from ..discovery.types import ProjectKeyInfo
     from ..signing import VerifierBackend
 
 from contextunity.core.logging import get_contextunit_logger
 
+from ..discovery.types import ProjectKeyInfo
 from ..tokens import ContextToken
 
 logger = get_contextunit_logger(__name__)
@@ -29,7 +30,7 @@ async def is_token_revoked(
     token: ContextToken,
     *,
     service_name: str = "Service",
-    config: "SharedConfig | None" = None,
+    config: SharedConfig | None = None,
 ) -> bool:
     """Check token revocation against the shared Redis revocation store.
 
@@ -55,9 +56,11 @@ async def is_token_revoked(
     redis_url = config.redis.url if config.redis.enabled else ""
     if not redis_url:
         logger.error(
-            "%s: token '%s' has revocation_id=%s but redis_url is not "
-            "configured; failing closed (treating as revoked). Configure "
-            "redis_url in the shared core config to enable revocation.",
+            (
+                "%s: token '%s' has revocation_id=%s but redis_url is not "
+                "configured; failing closed (treating as revoked). Configure "
+                "redis_url in the shared core config to enable revocation."
+            ),
             service_name,
             token.token_id,
             token.revocation_id,
@@ -65,17 +68,23 @@ async def is_token_revoked(
         return True
 
     try:
-        import redis.asyncio as aioredis
+        import importlib
+
+        _ = importlib.import_module("redis.asyncio")
     except ImportError:
         logger.error(
-            "%s: redis[async] is not installed; cannot enforce revocation "
-            "for token '%s' (revocation_id=%s); failing closed. Install "
-            "with: pip install 'redis[async]'",
+            (
+                "%s: redis[async] is not installed; cannot enforce revocation "
+                "for token '%s' (revocation_id=%s); failing closed. Install "
+                "with: pip install 'redis[async]'"
+            ),
             service_name,
             token.token_id,
             token.revocation_id,
         )
         return True
+
+    import redis.asyncio as aioredis
 
     client = aioredis.from_url(
         redis_url,
@@ -85,9 +94,11 @@ async def is_token_revoked(
     )
     try:
         key = f"contextunity:revoked:{token.revocation_id}"
-        exists = await asyncio.wait_for(client.exists(key), timeout=3.0)
-        return exists > 0
-    except (asyncio.TimeoutError, asyncio.CancelledError):
+        exists_awaitable: Awaitable[object] = client.exists(key)
+        exists_count_raw: object = await asyncio.wait_for(exists_awaitable, timeout=3.0)
+        exists_count = int(exists_count_raw) if isinstance(exists_count_raw, int) else 0
+        return exists_count > 0
+    except (TimeoutError, asyncio.CancelledError):
         logger.error(
             "%s: revocation check timed out for token '%s' (revocation_id=%s); failing closed (treating as revoked)",
             service_name,
@@ -106,7 +117,8 @@ async def is_token_revoked(
         return True
     finally:
         try:
-            await client.aclose()
+            close_awaitable: Awaitable[object] = client.aclose()
+            _ = await close_awaitable
         except Exception:
             pass
 
@@ -116,8 +128,8 @@ async def build_verifier_backend(
     *,
     shield_url: str | None = None,
     service_name: str = "Service",
-    config: "SharedConfig | None" = None,
-) -> "VerifierBackend | None":
+    config: SharedConfig | None = None,
+) -> VerifierBackend | None:
     """Parse the kid and build the appropriate verifier backend.
 
     Loads project_secret or public key from the ProjectStore.
@@ -141,15 +153,11 @@ async def build_verifier_backend(
     project_id, key_version = kid.split(":", 1)
 
     # Fetch key material from ProjectStore
+    key_data: ProjectKeyInfo | None = None
     try:
-        import inspect
-
         from ..discovery import get_project_key
 
-        if inspect.iscoroutinefunction(get_project_key):
-            key_data = await get_project_key(project_id)
-        else:
-            key_data = get_project_key(project_id)
+        key_data = get_project_key(project_id)
     except (ImportError, AttributeError):
         key_data = None
 
@@ -187,7 +195,8 @@ async def build_verifier_backend(
         )
 
     # HMAC Token — ProjectStore is the source of truth
-    secret = key_data.get("project_secret")
+    secret_raw: object = key_data.get("project_secret")
+    secret = secret_raw if isinstance(secret_raw, str) else None
     if not secret:
         logger.warning(
             "No HMAC secret found for project %s (kid=%s, key_version=%s)",
@@ -208,8 +217,8 @@ async def _bootstrap_ed25519_from_shield(
     shield_url: str,
     service_name: str,
     *,
-    config: "SharedConfig | None" = None,
-) -> "VerifierBackend | None":
+    config: SharedConfig | None = None,
+) -> VerifierBackend | None:
     """Fetch Ed25519 public key from Shield when no store record exists."""
     try:
         from ..discovery import update_project_public_key
@@ -222,7 +231,7 @@ async def _bootstrap_ed25519_from_shield(
             provenance=f"{service_name.lower()}:fetch_public_key",
             config=config,
         )
-        update_project_public_key(project_id, pub_key_b64, returned_kid)
+        _ = update_project_public_key(project_id, pub_key_b64, returned_kid)
         try:
             from contextunity.core.ed25519 import Ed25519Backend
 
@@ -236,16 +245,17 @@ async def _bootstrap_ed25519_from_shield(
 
 
 async def _resolve_ed25519(
-    key_data: "ProjectKeyInfo",
+    key_data: ProjectKeyInfo,
     project_id: str,
     kid: str,
     shield_url: str | None,
     service_name: str,
     *,
-    config: "SharedConfig | None" = None,
-) -> "VerifierBackend | None":
+    config: SharedConfig | None = None,
+) -> VerifierBackend | None:
     """Resolve Ed25519 backend from stored key data, fetching from Shield if needed."""
-    pub_key_b64 = key_data.get("public_key_b64")
+    pub_key_raw: object = key_data.get("public_key_b64")
+    pub_key_b64 = pub_key_raw if isinstance(pub_key_raw, str) else None
     if not pub_key_b64 and shield_url:
         try:
             from ..discovery import update_project_public_key
@@ -258,7 +268,7 @@ async def _resolve_ed25519(
                 provenance=f"{service_name.lower()}:fetch_public_key",
                 config=config,
             )
-            update_project_public_key(project_id, pub_key_b64, returned_kid)
+            _ = update_project_public_key(project_id, pub_key_b64, returned_kid)
         except Exception as e:
             logger.warning("Failed to fetch public key from Shield for %s: %s", kid, e)
             return None

@@ -3,9 +3,10 @@ ContextUnity Project Manifest Models.
 Defines the `v1alpha Target Schema` and `Migration Overlay` strictly enforcing the deployment contract.
 """
 
-from typing import Literal, Self
+from typing import ClassVar, Literal, Self
 
 from contextunity.core.manifest import router as _router
+from contextunity.core.types import WireValue
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ModelsLLMPolicy = _router.ModelsLLMPolicy
@@ -24,44 +25,47 @@ RouterSection = _router.RouterSection
 ToolkitOverride = _router.ToolkitOverride
 ToolkitRef = _router.ToolkitRef
 
+
+class ManifestModel(BaseModel):
+    """Base Pydantic model for manifest schema sections."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+
 # -----------------------------------------------------------------------------
 # Core Project & Services Sections
 # -----------------------------------------------------------------------------
 
 
-class ProjectOwnership(BaseModel):
+class ProjectOwnership(ManifestModel):
     """Defines the code repository and team ownership for the project."""
 
-    model_config = ConfigDict(extra="forbid")
     repo: str | None = None
     team: str | None = None
 
 
-class ProjectSection(BaseModel):
+class ProjectSection(ManifestModel):
     """Core identity and ownership configuration for a ContextUnity project."""
 
-    model_config = ConfigDict(extra="forbid")
     id: str
     name: str
-    tenant: str
+    tenant: str | None = None
+    allowed_tenants: list[str] | None = None
     ownership: ProjectOwnership | None = None
 
 
-class ServiceEnablement(BaseModel):
+class ServiceEnablement(ManifestModel):
     """Flags for whether a specific ContextUnity service is enabled."""
 
-    model_config = ConfigDict(extra="forbid")
     enabled: bool
 
 
-class ServicesSection(BaseModel):
-    """Configuration indicating which platform services this project utilizes."""
+class ServicesSection(ManifestModel):
+    """Configuration indicating which mesh platform services this project uses."""
 
-    model_config = ConfigDict(extra="forbid")
     router: ServiceEnablement | None = None
     brain: ServiceEnablement | None = None
     worker: ServiceEnablement | None = None
-    commerce: ServiceEnablement | None = None
     shield: ServiceEnablement | None = None
 
 
@@ -70,24 +74,21 @@ class ServicesSection(BaseModel):
 # -----------------------------------------------------------------------------
 
 
-class BrainEmbedding(BaseModel):
+class BrainEmbedding(ManifestModel):
     """Specifies the embedding model configuration for the Brain service."""
 
-    model_config = ConfigDict(extra="forbid")
     model: str = "all-MiniLM-L6-v2"
 
 
-class BrainStoragePolicy(BaseModel):
+class BrainStoragePolicy(ManifestModel):
     """Defines the retention and storage rules for the Brain service."""
 
-    model_config = ConfigDict(extra="forbid")
     retention_days: int | None = None
 
 
-class BrainSection(BaseModel):
+class BrainSection(ManifestModel):
     """Configuration for the Brain vector storage and knowledge graph service."""
 
-    model_config = ConfigDict(extra="forbid")
     tenant_scope: Literal["single", "multi"]
     capabilities: list[str]
     knowledge_domains: list[str] | None = None
@@ -95,18 +96,16 @@ class BrainSection(BaseModel):
     storage_policy: BrainStoragePolicy | None = None
 
 
-class ShieldSection(BaseModel):
+class ShieldSection(ManifestModel):
     """Configuration for the Shield service, including compliance and security modes."""
 
-    model_config = ConfigDict(extra="forbid")
     secret_resolution: bool | None = None
     compliance_mode: Literal["standard", "strict"] | None = None
 
 
-class ObservabilitySection(BaseModel):
+class ObservabilitySection(ManifestModel):
     """Defines health and readiness checks for the project infrastructure."""
 
-    model_config = ConfigDict(extra="forbid")
     health_probe: bool
     readiness_check_mode: Literal["stream", "poll"]
     expected_tools: list[str] | None = None
@@ -117,10 +116,9 @@ class ObservabilitySection(BaseModel):
 # -----------------------------------------------------------------------------
 
 
-class WorkerWorkflow(BaseModel):
+class WorkerWorkflow(ManifestModel):
     """Configuration for an individual workflow definition in the Worker service."""
 
-    model_config = ConfigDict(extra="forbid")
     workflow_type: str
     task_queue: str
     trigger: Literal["manual", "scheduled", "event"] | None = None
@@ -129,29 +127,26 @@ class WorkerWorkflow(BaseModel):
     result_contract_ref: str | None = None
 
 
-class WorkerSchedule(BaseModel):
+class WorkerSchedule(ManifestModel):
     """Cron-based scheduling definitions for Worker workflows."""
 
-    model_config = ConfigDict(extra="forbid")
     id: str
     workflow_type: str
     cron: str
     timezone: str
 
 
-class WorkerExecutionPolicy(BaseModel):
+class WorkerExecutionPolicy(ManifestModel):
     """Policy definitions for workflow execution, including retries and idempotency."""
 
-    model_config = ConfigDict(extra="forbid")
     retries: int | None = None
     timeouts: str | None = None
     idempotency: bool | None = None
 
 
-class WorkerSection(BaseModel):
+class WorkerSection(ManifestModel):
     """Overall configuration section for the Worker temporal/background execution service."""
 
-    model_config = ConfigDict(extra="forbid")
     mode: Literal["disabled", "trigger-only", "durable-orchestrator"]
     workflows: list[WorkerWorkflow] | None = None
     schedules: list[WorkerSchedule] | None = None
@@ -188,27 +183,57 @@ class WorkerSection(BaseModel):
         return self
 
 
-class CommerceConnector(BaseModel):
+class WorkerBindingsBundle(ManifestModel):
+    """Compiled worker runtime bundle from ``ArtifactGenerator.generate_worker_bindings``."""
+
+    mode: Literal["trigger-only", "durable-orchestrator"] | None = None
+    workflows: list[dict[str, WireValue]] = Field(default_factory=list)
+    schedules: list[dict[str, WireValue]] = Field(default_factory=list)
+    execution_policy: dict[str, WireValue] | None = None
+
+    @property
+    def enabled(self) -> bool:
+        """Return whether worker orchestration is active for this project."""
+        return self.mode is not None
+
+
+class RouterRegistrationBundle(ManifestModel):
+    """Compiled router registration bundle from ``ArtifactGenerator.generate_router_registration_bundle``."""
+
+    project_id: str = ""
+    allowed_tenants: list[str] = Field(default_factory=list)
+    tenant_id: str = ""
+    default_graph: str | None = None
+    graph: dict[str, WireValue] = Field(default_factory=dict)
+    tools: list[dict[str, WireValue]] = Field(default_factory=list)
+    services: dict[str, WireValue] = Field(default_factory=dict)
+    policy: dict[str, WireValue] = Field(default_factory=dict)
+    secrets: dict[str, str] | None = None
+
+    @property
+    def enabled(self) -> bool:
+        """Return whether router registration data is present."""
+        return bool(self.project_id)
+
+
+class CommerceConnector(ManifestModel):
     """Defines an integration endpoint for a specific commerce supplier or system."""
 
-    model_config = ConfigDict(extra="forbid")
     id: str
     runtime: str
     entrypoint: str
 
 
-class CommerceSyncFlow(BaseModel):
+class CommerceSyncFlow(ManifestModel):
     """Defines the directionality and policy of a data synchronization flow."""
 
-    model_config = ConfigDict(extra="forbid")
     id: str
     direction: Literal["commerce_to_project", "project_to_commerce", "bidirectional"]
 
 
-class CommerceSection(BaseModel):
+class CommerceSection(ManifestModel):
     """Configuration for commerce-specific integrations, suppliers, and sync flows."""
 
-    model_config = ConfigDict(extra="forbid")
     overlay_mode: Literal["generated"]
     suppliers_ref: str | None = None
     taxonomy_ref: str | None = None
@@ -225,47 +250,41 @@ SecretResolver = Literal["env"]
 """How ``secrets`` keys are resolved. Only ``env`` is implemented (``os.environ``)."""
 
 
-class IntegrationRegistration(BaseModel):
+class IntegrationRegistration(ManifestModel):
     """Specifies how a project registers with the ContextUnity ecosystem."""
 
-    model_config = ConfigDict(extra="forbid")
     mode: Literal["generated_bundle"]
     output: str | None = None
 
 
-class IntegrationEnv(BaseModel):
+class IntegrationEnv(ManifestModel):
     """Specifies environment variable integration output paths."""
 
-    model_config = ConfigDict(extra="forbid")
     output: str
 
 
-class IntegrationTasks(BaseModel):
+class IntegrationTasks(ManifestModel):
     """Specifies task runner integration configuration."""
 
-    model_config = ConfigDict(extra="forbid")
     output: str
 
 
-class IntegrationDocs(BaseModel):
+class IntegrationDocs(ManifestModel):
     """Specifies documentation integration generation paths."""
 
-    model_config = ConfigDict(extra="forbid")
     output: str
 
 
-class IntegrationTesting(BaseModel):
+class IntegrationTesting(ManifestModel):
     """Specifies testing and validation overrides for integration scripts."""
 
-    model_config = ConfigDict(extra="forbid")
     mock_mode: bool | None = None
     validation_command: str | None = None
 
 
-class IntegrationSection(BaseModel):
+class IntegrationSection(ManifestModel):
     """Configuration for CLI integration hooks and manifest generation."""
 
-    model_config = ConfigDict(extra="forbid")
     registration: IntegrationRegistration
     env: IntegrationEnv | None = None
     tasks: IntegrationTasks | None = None
@@ -273,7 +292,7 @@ class IntegrationSection(BaseModel):
     testing: IntegrationTesting | None = None
 
 
-class SecretGroup(BaseModel):
+class SecretGroup(ManifestModel):
     """Env keys listed for bootstrap resolution (read from ``os.environ``, optionally synced to Shield).
 
     ``owner`` groups keys for documentation and overlays; bootstrap merges every listed key.
@@ -281,7 +300,6 @@ class SecretGroup(BaseModel):
     and token attenuation on ``shield:secrets:read`` paths—not by omitting keys here.
     """
 
-    model_config = ConfigDict(extra="forbid")
     owner: Literal["project", "contextunity", "shared"]
     resolver: SecretResolver = Field(
         default="env",
@@ -295,12 +313,11 @@ class SecretGroup(BaseModel):
 # -----------------------------------------------------------------------------
 
 
-class ContextUnityProject(BaseModel):
+class ContextUnityProject(ManifestModel):
     """
     v1alpha Target Schema for stable Canonical ContextUnity project integration.
     """
 
-    model_config = ConfigDict(extra="forbid")
     apiVersion: Literal["contextunity/v1alpha6"]
     kind: Literal["ContextUnityProject"]
 
@@ -338,19 +355,17 @@ class ContextUnityProject(BaseModel):
 # -----------------------------------------------------------------------------
 
 
-class OverlayProject(BaseModel):
+class OverlayProject(ManifestModel):
     """Target project reference for a migration overlay."""
 
-    model_config = ConfigDict(extra="forbid")
     id: str
     name: str | None = None
     owner: str | None = None
 
 
-class OverlayAsIs(BaseModel):
+class OverlayAsIs(ManifestModel):
     """Current state baseline configuration describing legacy integration patterns."""
 
-    model_config = ConfigDict(extra="forbid")
     integration_style: Literal[
         "startup-registration", "embedded-router", "service-import", "commerce-overlay", "deep-embedded-router"
     ]
@@ -368,10 +383,9 @@ class OverlayAsIs(BaseModel):
     model_config_style: Literal["env-per-role", "env-per-node", "inline-code", "mixed"] | None = None
 
 
-class OverlayGap(BaseModel):
+class OverlayGap(ManifestModel):
     """Defines a specific technical gap or debt item preventing canonical integration."""
 
-    model_config = ConfigDict(extra="forbid")
     id: str
     title: str | None = None
     severity: Literal["high", "medium", "low"]
@@ -383,10 +397,9 @@ class OverlayGap(BaseModel):
     evidence: list[str] | None = None
 
 
-class OverlayPhase(BaseModel):
+class OverlayPhase(ManifestModel):
     """A discrete phase within the migration path to address one or more gaps."""
 
-    model_config = ConfigDict(extra="forbid")
     id: str
     goal: str
     changes: list[str]
@@ -395,29 +408,26 @@ class OverlayPhase(BaseModel):
     risks: list[str] | None = None
 
 
-class OverlayMigrationPath(BaseModel):
+class OverlayMigrationPath(ManifestModel):
     """A sequence of phases defining the roadmap to reach target integration."""
 
-    model_config = ConfigDict(extra="forbid")
     phases: list[OverlayPhase]
 
 
-class OverlayAcceptance(BaseModel):
+class OverlayAcceptance(ManifestModel):
     """Criteria defining the successful completion of the entire migration overlay."""
 
-    model_config = ConfigDict(extra="forbid")
     done_when: list[str]
     verification: list[str] | None = None
     rollback_notes: str | None = None
 
 
-class ContextUnityMigrationOverlay(BaseModel):
+class ContextUnityMigrationOverlay(ManifestModel):
     """
     Migration overlay declaring temporary integration debt.
     Separated strictly to preserve the purity of canonical v1alpha config.
     """
 
-    model_config = ConfigDict(extra="forbid")
     apiVersion: Literal["contextunity/v1alpha6"]
     kind: Literal["ContextUnityMigrationOverlay"]
     target_ref: str

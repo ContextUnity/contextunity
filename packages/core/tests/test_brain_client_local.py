@@ -32,13 +32,7 @@ def test_brain_client_host_resolution(monkeypatch, env_url, explicit_host, expec
     if env_url:
         monkeypatch.setenv("CU_BRAIN_GRPC_URL", env_url)
 
-    with (
-        patch(
-            "contextunity.core.sdk.clients._base._load_protos",
-            return_value=(MagicMock(), MagicMock()),
-        ),
-        patch("grpc.aio.insecure_channel"),
-    ):
+    with patch("contextunity.core.grpc_utils.create_channel", return_value=MagicMock()):
         from contextunity.core.sdk.clients.brain.base import BrainClientBase
 
         kwargs = {"host": explicit_host} if explicit_host else {}

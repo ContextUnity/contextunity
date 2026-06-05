@@ -19,7 +19,7 @@ def fetch_project_public_key_sync(
     shield_url: str,
     *,
     provenance: str,
-    config: "SharedConfig | None" = None,
+    config: SharedConfig | None = None,
 ) -> tuple[str, str]:
     """Synchronously fetch a project's public key from Shield.
 
@@ -34,11 +34,10 @@ def fetch_project_public_key_sync(
     Raises:
         RuntimeError: If a validation error occurs.
     """
-    from google.protobuf.json_format import MessageToDict
-
     from .. import contextunit_pb2, shield_pb2_grpc
     from ..grpc_utils import create_channel_sync
     from ..sdk.contextunit import ContextUnit as PydanticUnit
+    from ..signing.shield_client import protobuf_payload_dict
 
     channel = create_channel_sync(shield_url, config=config)
     try:
@@ -48,9 +47,11 @@ def fetch_project_public_key_sync(
             provenance=[provenance],
         ).to_protobuf(contextunit_pb2)
         response = stub.GetProjectPublicKey(req, timeout=10.0)
-        response_dict = MessageToDict(response.payload)
-        public_key_b64 = response_dict.get("publicKeyB64") or response_dict.get("public_key_b64", "")
-        returned_kid = response_dict.get("kid", kid)
+        response_dict = protobuf_payload_dict(response.payload)
+        public_key_raw = response_dict.get("publicKeyB64") or response_dict.get("public_key_b64", "")
+        public_key_b64 = public_key_raw if isinstance(public_key_raw, str) else ""
+        returned_kid_raw = response_dict.get("kid", kid)
+        returned_kid = returned_kid_raw if isinstance(returned_kid_raw, str) else kid
         if not public_key_b64:
             raise SecurityError(f"Shield returned empty public key for project '{project_id}'")
         return public_key_b64, returned_kid
@@ -64,7 +65,7 @@ async def fetch_project_public_key_async(
     shield_url: str,
     *,
     provenance: str,
-    config: "SharedConfig | None" = None,
+    config: SharedConfig | None = None,
 ) -> tuple[str, str]:
     """Asynchronously fetch a project's public key from Shield.
 
@@ -79,11 +80,10 @@ async def fetch_project_public_key_async(
     Raises:
         RuntimeError: If a validation error occurs.
     """
-    from google.protobuf.json_format import MessageToDict
-
     from .. import contextunit_pb2, shield_pb2_grpc
     from ..grpc_utils import create_channel
     from ..sdk.contextunit import ContextUnit as PydanticUnit
+    from ..signing.shield_client import protobuf_payload_dict
 
     channel = create_channel(shield_url, config=config)
     try:
@@ -93,9 +93,11 @@ async def fetch_project_public_key_async(
             provenance=[provenance],
         ).to_protobuf(contextunit_pb2)
         response = await stub.GetProjectPublicKey(req, timeout=10.0)
-        response_dict = MessageToDict(response.payload)
-        public_key_b64 = response_dict.get("publicKeyB64") or response_dict.get("public_key_b64", "")
-        returned_kid = response_dict.get("kid", kid)
+        response_dict = protobuf_payload_dict(response.payload)
+        public_key_raw = response_dict.get("publicKeyB64") or response_dict.get("public_key_b64", "")
+        public_key_b64 = public_key_raw if isinstance(public_key_raw, str) else ""
+        returned_kid_raw = response_dict.get("kid", kid)
+        returned_kid = returned_kid_raw if isinstance(returned_kid_raw, str) else kid
         if not public_key_b64:
             raise SecurityError(f"Shield returned empty public key for project '{project_id}'")
         return public_key_b64, returned_kid

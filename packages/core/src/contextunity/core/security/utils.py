@@ -13,7 +13,7 @@ from contextunity.core.exceptions import SecurityError
 __all__ = ["validate_safe_url"]
 
 
-def validate_safe_url(url: str, allow_local: bool = False) -> str:
+def validate_safe_url(url: object, allow_local: bool = False) -> str:
     """Validate a URL to prevent Server-Side Request Forgery (SSRF).
 
     Enforces scheme (http/https only), rejects file://, ftp://, dict://, etc.
@@ -31,7 +31,7 @@ def validate_safe_url(url: str, allow_local: bool = False) -> str:
     Raises:
         SecurityError: If the URL is determined to be unsafe or malformed.
     """
-    if not url or not isinstance(url, str):
+    if not isinstance(url, str) or not url:
         raise SecurityError("URL must be a non-empty string.")
 
     try:

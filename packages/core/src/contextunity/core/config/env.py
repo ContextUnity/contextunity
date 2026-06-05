@@ -1,7 +1,7 @@
 """Environment variable helpers and systemd-creds secret reader.
 
 Provides ``get_env``, ``get_bool_env``, ``set_env_default`` for
-typed env access, and ``_read_credential`` for reading secrets
+typed env access, and ``read_credential`` for reading secrets
 from systemd ``LoadCredential`` paths with env fallback.
 """
 
@@ -60,13 +60,13 @@ def set_env_default(name: str, value: str) -> None:
         name: The name of the environment variable.
         value: The default value to set.
     """
-    os.environ.setdefault(name, value)
+    _ = os.environ.setdefault(name, value)
 
 
 # ── Secret reading (Tier 1 — systemd-creds) ─────────────────────────
 
 
-def _read_credential(cred_name: str, fallback_value: str | None = None) -> str:
+def read_credential(cred_name: str, fallback_value: str | None = None) -> str:
     """Read a secret: systemd-creds first, then env var, then explicit fallback.
 
     Resolution order:

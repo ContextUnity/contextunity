@@ -2,20 +2,28 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar, override
 
+from contextunity.core.brain_pb2_grpc import BrainServiceStub
 from contextunity.core.logging import get_contextunit_logger
 
 from .._base import BaseServiceClient
 
 if TYPE_CHECKING:
+    from typing import TypeAlias
+
     from contextunity.core import ContextToken
-    from contextunity.core.sdk.types import TokenProviderFactory
+    from contextunity.core.brain_pb2_grpc import BrainServiceAsyncStub
+    from contextunity.core.sdk.types import GrpcMetadata, TokenProviderFactory
+
+    _BrainBase: TypeAlias = BaseServiceClient[BrainServiceAsyncStub]
+else:
+    _BrainBase = BaseServiceClient
 
 logger = get_contextunit_logger(__name__)
 
 
-class BrainClientBase(BaseServiceClient):
+class BrainClientBase(_BrainBase):
     """Base class for BrainClient with gRPC connection management.
 
     Inherits connection lifecycle from ``BaseServiceClient``.
@@ -27,10 +35,12 @@ class BrainClientBase(BaseServiceClient):
        ContextToken via the local signing backend.
     """
 
-    _service_name = "brain"
-    _default_port = "50051"
-    _config_url_attr = "brain_url"
-    _stub_class_name = "BrainServiceStub"
+    _service_name: ClassVar[str] = "brain"
+    _default_port: ClassVar[str] = "50051"
+    _config_url_attr: ClassVar[str] = "brain_url"
+    _stub_class: ClassVar[type] = BrainServiceStub
+
+    token: ContextToken | None
 
     def __init__(
         self,
@@ -50,7 +60,8 @@ class BrainClientBase(BaseServiceClient):
         # some callers check ``client.token`` (legacy pattern).
         self.token = self._token
 
-    def _get_metadata(self) -> list[tuple[str, str]]:
+    @override
+    def _get_metadata(self) -> GrpcMetadata:
         """Get gRPC metadata with token for requests.
 
         BrainClient is intended for **platform service tools** (Router,
@@ -96,7 +107,7 @@ class BrainClientBase(BaseServiceClient):
 
             auth_ctx = get_auth_context()
             if auth_ctx and auth_ctx.token_string:
-                return [("authorization", f"Bearer {auth_ctx.token_string}")]
+                return (("authorization", f"Bearer {auth_ctx.token_string}"),)
         except Exception:
             pass
 

@@ -172,12 +172,7 @@ class TestProtobufConversion:
         assert "nested" in payload_dict
 
     def test_to_protobuf_payload_with_none_values(self) -> None:
-        """Test that None values in payload don't cause SerializeToString errors.
-
-        Regression test: protobuf Struct cannot handle None values natively
-        in all Python protobuf implementations—_sanitize_for_protobuf must
-        convert them to empty strings.
-        """
+        """Test that None values survive protobuf Struct round-trips."""
         unit = ContextUnit(
             payload={
                 "tenant_id": "default",
@@ -195,9 +190,9 @@ class TestProtobufConversion:
         # Verify round-trip
         restored = ContextUnit.from_protobuf(unit_pb)
         assert restored.payload["tenant_id"] == "default"
-        # None values become empty strings
-        assert restored.payload["user_id"] == ""
-        assert restored.payload["agent_id"] == ""
+        assert restored.payload["user_id"] is None
+        assert restored.payload["agent_id"] is None
+        assert restored.payload["nested"]["key"] is None
 
     def test_to_protobuf_payload_with_non_primitive_types(self) -> None:
         """Test that UUID, datetime, bytes, set are converted to strings.

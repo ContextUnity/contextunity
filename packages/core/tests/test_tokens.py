@@ -94,8 +94,8 @@ class TestContextToken:
     @pytest.mark.parametrize(
         ("allowed_tenants", "tenant_id", "expected"),
         [
-            ((), "tenant_b", True),
-            ((), "any_tenant", True),
+            ((), "tenant_b", False),
+            ((), "any_tenant", False),
             (("tenant_b",), "tenant_b", True),
             (("tenant_b",), "tenant_a", False),
             (("tenant_b", "tenant_c"), "tenant_c", True),
@@ -104,8 +104,8 @@ class TestContextToken:
             ((), None, False),
         ],
         ids=[
-            "admin-any",
-            "admin-any2",
+            "empty-scope",
+            "empty-scope2",
             "scoped-match",
             "scoped-nomatch",
             "multi-match",
@@ -115,13 +115,18 @@ class TestContextToken:
         ],
     )
     def test_can_access_tenant(self, allowed_tenants, tenant_id, expected) -> None:
-        """Tenant isolation: admin (empty) vs scoped vs invalid tenant_id."""
+        """Tenant isolation requires explicit tenant scope or admin:all."""
         token = ContextToken(
             token_id="t",
             permissions=("router:execute",),
             allowed_tenants=allowed_tenants,
         )
         assert token.can_access_tenant(tenant_id) is expected
+
+    def test_admin_all_can_access_any_tenant(self) -> None:
+        token = ContextToken(token_id="admin", permissions=("admin:all",))
+
+        assert token.can_access_tenant("tenant_a") is True
 
 
 class TestTokenBuilder:
@@ -420,6 +425,28 @@ class TestMintRootDefaults:
             agent_id="dispatcher",
         )
         assert token.provenance == ("*alice",)
+
+
+class TestServiceTokenTenants:
+    """Service token cache must preserve explicit tenant scopes."""
+
+    def test_service_token_allows_explicit_tenant_scope(self) -> None:
+        from contextunity.core.tokens import get_brain_service_token
+
+        token = get_brain_service_token("router", allowed_tenants=("tenant-a",))
+
+        assert token.allowed_tenants == ("tenant-a",)
+        assert token.can_access_tenant("tenant-a") is True
+        assert token.can_access_tenant("tenant-b") is False
+
+    def test_service_token_cache_isolated_by_tenant_scope(self) -> None:
+        from contextunity.core.tokens import get_brain_service_token
+
+        empty_scope = get_brain_service_token("router")
+        tenant_scope = get_brain_service_token("router", allowed_tenants=("tenant-a",))
+
+        assert empty_scope.allowed_tenants == ()
+        assert tenant_scope.allowed_tenants == ("tenant-a",)
 
 
 class TestVerifyEdgeCases:

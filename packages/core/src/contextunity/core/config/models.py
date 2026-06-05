@@ -9,9 +9,9 @@ Contains:
 from __future__ import annotations
 
 from enum import Enum
-from typing import Optional
+from typing import ClassVar, override
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class LogLevel(str, Enum):
@@ -36,7 +36,7 @@ class RedisConfig(BaseModel):
         python -c "import secrets,base64; print(base64.b64encode(secrets.token_bytes(32)).decode())"
     """
 
-    model_config = {"extra": "ignore"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     enabled: bool = Field(
         default=True,
@@ -79,7 +79,7 @@ class SharedSecurityConfig(BaseModel):
         Enterprise   → SessionTokenBackend (Shield-signed, Ed25519)
     """
 
-    model_config = {"extra": "ignore"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     # Access policies (defaults, services can override)
     read_permission: str = Field(
@@ -133,26 +133,26 @@ class SharedConfig(BaseModel):
     )
 
     # Observability
-    service_name: Optional[str] = Field(
+    service_name: str | None = Field(
         default=None,
         description="Service name for observability (e.g., 'contextunity.brain', 'contextunity.router')",
     )
-    service_version: Optional[str] = Field(
+    service_version: str | None = Field(
         default=None,
         description="Service version for observability",
     )
-    cu_platform: Optional[str] = Field(
+    cu_platform: str | None = Field(
         default=None,
         description="ContextUnity platform identifier",
     )
 
     # TLS configurations
     tls_enabled: bool = Field(default=False, description="Enable TLS for gRPC channels")
-    tls_ca_cert: Optional[str] = Field(default=None)
-    tls_client_cert: Optional[str] = Field(default=None)
-    tls_client_key: Optional[str] = Field(default=None)
-    tls_server_cert: Optional[str] = Field(default=None)
-    tls_server_key: Optional[str] = Field(default=None)
+    tls_ca_cert: str | None = Field(default=None)
+    tls_client_cert: str | None = Field(default=None)
+    tls_client_key: str | None = Field(default=None)
+    tls_server_cert: str | None = Field(default=None)
+    tls_server_key: str | None = Field(default=None)
     tls_require_client_auth: bool = Field(default=True)
 
     # Service discovery endpoints (client-side).
@@ -175,7 +175,7 @@ class SharedConfig(BaseModel):
 
     @field_validator("log_level", mode="before")
     @classmethod
-    def validate_log_level(cls, v: str | LogLevel) -> LogLevel:
+    def validate_log_level(cls, v: object) -> LogLevel:
         """Convert a string representation of a log level to the LogLevel enum.
 
         Args:
@@ -189,13 +189,14 @@ class SharedConfig(BaseModel):
         """
         if isinstance(v, LogLevel):
             return v
-        if isinstance(v, str):
-            try:
-                return LogLevel[v.upper()]
-            except KeyError:
-                raise ValueError(f"Invalid log level: {v}. Must be one of {[e.value for e in LogLevel]}")
-        raise ValueError(f"Log level must be string or LogLevel enum, got {type(v)}")
+        if not isinstance(v, str):
+            raise ValueError(f"Log level must be string or LogLevel enum, got {type(v)}")
+        try:
+            return LogLevel[v.upper()]
+        except KeyError:
+            raise ValueError(f"Invalid log level: {v}. Must be one of {[e.value for e in LogLevel]}") from None
 
+    @override
     def model_post_init(self, __context: object) -> None:
         """Enforce configuration constraints after model initialization.
 
@@ -207,10 +208,7 @@ class SharedConfig(BaseModel):
         if not self.redis.enabled:
             self.redis.url = ""
 
-    model_config = {
-        "use_enum_values": True,
-        "extra": "forbid",  # Prevent accidental extra fields
-    }
+    model_config: ClassVar[ConfigDict] = ConfigDict(use_enum_values=True, extra="forbid")
 
 
 class ServiceConfig(SharedConfig):
@@ -227,7 +225,4 @@ class ServiceConfig(SharedConfig):
     host: str = Field(default="0.0.0.0", description="gRPC server bind address")
     port: int = Field(default=0, description="gRPC listen port (override per service)")
 
-    model_config = {
-        "use_enum_values": True,
-        "extra": "ignore",
-    }
+    model_config: ClassVar[ConfigDict] = ConfigDict(use_enum_values=True, extra="ignore")

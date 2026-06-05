@@ -7,7 +7,7 @@ to keep tool-ref parsing and graph validation DRY.
 from __future__ import annotations
 
 import re
-from typing import Any
+from collections.abc import Mapping, Sequence
 
 # ── Tool ref format ──────────────────────────────────────────────
 # Explicit refs (used by agent tool allowlists):
@@ -54,9 +54,9 @@ def validate_graph_source_shape(
     has_template: bool,
     has_builtin: bool,
     template: str | None = None,
-    overrides: dict[str, Any] | None = None,
-    nodes: list[Any] | None = None,
-    edges: list[Any] | None = None,
+    overrides: Mapping[str, object] | None = None,
+    nodes: Sequence[object] | None = None,
+    edges: Sequence[object] | None = None,
     label: str = "graph",
 ) -> None:
     """Validate that a graph definition has exactly one source.
@@ -69,7 +69,7 @@ def validate_graph_source_shape(
     if source_count != 1:
         raise ValueError(
             f"{label} must define exactly one graph source: "
-            "exactly one source must be set from inline nodes/edges, template, or builtin"
+            + "exactly one source must be set from inline nodes/edges, template, or builtin"
         )
 
     if has_inline:

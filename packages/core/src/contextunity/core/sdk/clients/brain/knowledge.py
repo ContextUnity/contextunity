@@ -5,17 +5,17 @@ All operations are delegated to the Brain gRPC service.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
+from uuid import UUID, uuid4
 
 from contextunity.core.grpc_client_errors import wrap_client_error
-from contextunity.core.sdk.responses import GraphSearchResult
+from contextunity.core.sdk.payload import copy_wire_payload, get_bool, get_float, get_json_dict, get_str
+from contextunity.core.types import ContextUnitPayload, JsonDict
 
 from ...contextunit import ContextUnit
 from ...models import SearchResult
 
 if TYPE_CHECKING:
-    from typing import List
-
     from .base import BrainClientBase as _MixinBase
 else:
     _MixinBase = object
@@ -29,8 +29,8 @@ class KnowledgeMixin(_MixinBase):
         tenant_id: str,
         query_text: str,
         limit: int = 5,
-        source_types: "List[str] | None" = None,
-    ) -> "List[SearchResult]":
+        source_types: list[str] | None = None,
+    ) -> list[SearchResult]:
         """Search for similar content in Brain.
 
         Args:
@@ -54,17 +54,18 @@ class KnowledgeMixin(_MixinBase):
 
         req = unit.to_protobuf(self._cu_pb2)
         grpc_metadata = self._get_metadata()
-        results = []
+        results: list[SearchResult] = []
         with wrap_client_error("Brain", "Search"):
             async for response_pb in self._stub.Search(req, metadata=grpc_metadata):
                 result = ContextUnit.from_protobuf(response_pb)
+                p = result.payload
                 results.append(
                     SearchResult(
-                        id=result.payload.get("id", ""),
-                        content=result.payload.get("content", ""),
-                        score=result.payload.get("score", 0.0),
-                        source_type=result.payload.get("source_type", ""),
-                        metadata=result.payload.get("metadata", {}),
+                        id=get_str(p, "id"),
+                        content=get_str(p, "content"),
+                        score=get_float(p, "score"),
+                        source_type=get_str(p, "source_type"),
+                        metadata=get_json_dict(p, "metadata"),
                     )
                 )
                 if len(results) >= limit:
@@ -76,7 +77,7 @@ class KnowledgeMixin(_MixinBase):
         tenant_id: str,
         content: str,
         source_type: str,
-        metadata: dict[str, Any] | None = None,
+        metadata: JsonDict | None = None,
         doc_id: str | None = None,
     ) -> str:
         """Upsert content to Brain.
@@ -93,28 +94,23 @@ class KnowledgeMixin(_MixinBase):
         Returns:
             The ID of the stored item.
         """
-        from uuid import UUID as _UUID
-
-        unit_kwargs: dict[str, Any] = {
-            "payload": {
+        unit = ContextUnit(
+            payload={
                 "tenant_id": tenant_id,
                 "content": content,
                 "source_type": source_type,
                 "metadata": metadata or {},
             },
-            "provenance": ["sdk:brain_client:upsert"],
-        }
-        if doc_id:
-            unit_kwargs["unit_id"] = _UUID(doc_id) if isinstance(doc_id, str) else doc_id
-
-        unit = ContextUnit(**unit_kwargs)
+            provenance=["sdk:brain_client:upsert"],
+            unit_id=UUID(doc_id) if doc_id else uuid4(),
+        )
 
         req = unit.to_protobuf(self._cu_pb2)
         grpc_metadata = self._get_metadata()
         with wrap_client_error("Brain", "Upsert"):
             response_pb = await self._stub.Upsert(req, metadata=grpc_metadata)
         result = ContextUnit.from_protobuf(response_pb)
-        return result.payload.get("id", "")
+        return get_str(result.payload, "id")
 
     async def create_kg_relation(
         self,
@@ -124,8 +120,8 @@ class KnowledgeMixin(_MixinBase):
         relation: str,
         target_type: str,
         target_id: str,
-        trace_id: "str | None" = None,
-        parent_provenance: "List[str] | None" = None,
+        trace_id: str | None = None,
+        parent_provenance: list[str] | None = None,
     ) -> bool:
         """Create a Knowledge Graph relation.
 
@@ -142,14 +138,8 @@ class KnowledgeMixin(_MixinBase):
         Returns:
             True if successful.
         """
-        from uuid import UUID
-
         provenance = list(parent_provenance) if parent_provenance else []
         provenance.append("sdk:brain_client:create_kg")
-
-        kwargs: dict[str, Any] = {}
-        if trace_id:
-            kwargs["trace_id"] = UUID(trace_id)
 
         unit = ContextUnit(
             payload={
@@ -161,7 +151,7 @@ class KnowledgeMixin(_MixinBase):
                 "target_id": target_id,
             },
             provenance=provenance,
-            **kwargs,
+            trace_id=UUID(trace_id) if trace_id else uuid4(),
         )
 
         req = unit.to_protobuf(self._cu_pb2)
@@ -169,43 +159,25 @@ class KnowledgeMixin(_MixinBase):
         with wrap_client_error("Brain", "CreateKGRelation"):
             response_pb = await self._stub.CreateKGRelation(req, metadata=grpc_metadata)
         result = ContextUnit.from_protobuf(response_pb)
-        return result.payload.get("success", False)
+        return get_bool(result.payload, "success")
 
     async def graph_search(
         self,
         tenant_id: str,
-        entrypoint_ids: "List[str]",
+        entrypoint_ids: list[str],
         max_hops: int = 2,
-        allowed_relations: "List[str] | None" = None,
+        allowed_relations: list[str] | None = None,
         max_results: int = 200,
-        trace_id: "str | None" = None,
-        parent_provenance: "List[str] | None" = None,
-    ) -> GraphSearchResult:
+        trace_id: str | None = None,
+        parent_provenance: list[str] | None = None,
+    ) -> ContextUnitPayload:
         """Structural graph traversal.
 
         Walks knowledge graph edges starting from entrypoint_ids up to max_hops.
         Returns discovered nodes with attributes and traversed edges with weights.
-
-        Args:
-            tenant_id: Tenant identifier.
-            entrypoint_ids: Starting node IDs for traversal.
-            max_hops: Maximum traversal depth (default 2, max 10).
-            allowed_relations: Optional filter — only traverse these edge types.
-            max_results: Maximum edges to return (default 200).
-            trace_id: Optional trace ID for distributed tracing.
-            parent_provenance: Optional provenance chain from parent.
-
-        Returns:
-            Dict with 'nodes' (list of node dicts) and 'edges' (list of edge dicts).
         """
-        from uuid import UUID
-
         provenance = list(parent_provenance) if parent_provenance else []
         provenance.append("sdk:brain_client:graph_search")
-
-        kwargs: dict[str, Any] = {}
-        if trace_id:
-            kwargs["trace_id"] = UUID(trace_id)
 
         unit = ContextUnit(
             payload={
@@ -216,7 +188,7 @@ class KnowledgeMixin(_MixinBase):
                 "max_results": max_results,
             },
             provenance=provenance,
-            **kwargs,
+            trace_id=UUID(trace_id) if trace_id else uuid4(),
         )
 
         req = unit.to_protobuf(self._cu_pb2)
@@ -224,10 +196,7 @@ class KnowledgeMixin(_MixinBase):
         with wrap_client_error("Brain", "GraphSearch"):
             response_pb = await self._stub.GraphSearch(req, metadata=grpc_metadata)
         result = ContextUnit.from_protobuf(response_pb)
-        return GraphSearchResult(
-            nodes=result.payload.get("nodes", []),
-            edges=result.payload.get("edges", []),
-        )
+        return copy_wire_payload(result.payload)
 
 
 __all__ = ["KnowledgeMixin"]

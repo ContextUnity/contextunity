@@ -8,7 +8,9 @@ types via ``isinstance`` checks so all downstream code receives clean
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
+
+from contextunity.core.types import is_object_list, is_object_pair
 
 from ..exceptions import RedisConnectionError, RedisNotAvailable
 
@@ -16,6 +18,35 @@ if TYPE_CHECKING:
     import redis
 
 __all__ = ["RedisConnectionError", "RedisNotAvailable", "SyncRedisClient"]
+
+
+class _SyncRedisKeys(Protocol):
+    def keys(self, pattern: str = "*", **kwargs: object) -> object: ...
+
+
+class _SyncRedisScan(Protocol):
+    def scan(
+        self,
+        cursor: int = 0,
+        match: str | None = None,
+        count: int | None = None,
+        _type: str | None = None,
+        **kwargs: object,
+    ) -> object: ...
+
+
+def _scan_redis_keys(reader: _SyncRedisKeys, pattern: str) -> object:
+    return reader.keys(pattern)
+
+
+def _scan_redis_page(
+    reader: _SyncRedisScan,
+    *,
+    cursor: int,
+    match: str | None,
+    count: int | None,
+) -> object:
+    return reader.scan(cursor=cursor, match=match, count=count)
 
 
 class SyncRedisClient:
@@ -70,10 +101,36 @@ class SyncRedisClient:
         Returns:
             list[str]: A list of matching key names.
         """
-        raw: object = self._r.keys(pattern)
-        if not isinstance(raw, list):
+        raw: object = _scan_redis_keys(self._r, pattern)
+        if not is_object_list(raw):
             return []
         return [item if isinstance(item, str) else str(item) for item in raw]
+
+    def scan(
+        self,
+        *,
+        cursor: int = 0,
+        match: str | None = None,
+        count: int | None = None,
+    ) -> tuple[int, list[str]]:
+        """Iterate Redis keys via ``SCAN`` with typed cursor/key batch results.
+
+        Args:
+            cursor: Scan cursor from a previous page (``0`` to start).
+            match: Optional glob pattern filter.
+            count: Optional hint for keys returned per page.
+
+        Returns:
+            tuple[int, list[str]]: The next cursor and key names from this page.
+        """
+        page: object = _scan_redis_page(self._r, cursor=cursor, match=match, count=count)
+        if not is_object_pair(page):
+            return 0, []
+        cursor_obj, keys_obj = page
+        if not isinstance(cursor_obj, int) or not is_object_list(keys_obj):
+            return 0, []
+        keys = [item if isinstance(item, str) else str(item) for item in keys_obj]
+        return cursor_obj, keys
 
     # ── passthrough mutations (types are fine in stubs) ──────────
 
@@ -84,7 +141,7 @@ class SyncRedisClient:
             key: The Redis key under which the value will be stored.
             value: The string value to store.
         """
-        self._r.set(key, value)
+        _ = self._r.set(key, value)
 
     def setex(self, key: str, ttl: int, value: str) -> None:
         """Store a string value in Redis with a specified time-to-live expiration.
@@ -94,7 +151,7 @@ class SyncRedisClient:
             ttl: The expiration timeout in seconds.
             value: The string value to store.
         """
-        self._r.setex(key, ttl, value)
+        _ = self._r.setex(key, ttl, value)
 
     def delete(self, key: str) -> None:
         """Remove a key and its value from the Redis store.
@@ -102,7 +159,7 @@ class SyncRedisClient:
         Args:
             key: The Redis key to delete.
         """
-        self._r.delete(key)
+        _ = self._r.delete(key)
 
     def close(self) -> None:
         """Close the underlying Redis client connection pool."""
