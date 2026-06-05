@@ -574,7 +574,7 @@ wheels = [
 
 [[package]]
 name = "contextunity"
-version = "0.4.2"
+version = "0.5.0"
 source = { virtual = "." }
 
 [package.dev-dependencies]
@@ -629,7 +629,7 @@ dev = [
 
 [[package]]
 name = "contextunity-brain"
-version = "0.17.1"
+version = "0.18.0"
 source = { editable = "services/brain" }
 dependencies = [
     { name = "click" },
@@ -860,13 +860,12 @@ dev = [
 
 [[package]]
 name = "contextunity-cli"
-version = "0.1.0"
+version = "0.3.0"
 source = { editable = "packages/cli" }
 dependencies = [
     { name = "contextunity-brain" },
     { name = "contextunity-core" },
     { name = "contextunity-router" },
-    { name = "contextunity-view" },
     { name = "contextunity-worker" },
     { name = "rich" },
     { name = "textual" },
@@ -874,22 +873,28 @@ dependencies = [
     { name = "watchfiles" },
 ]
 
+[package.optional-dependencies]
+view = [
+    { name = "contextunity-view" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "contextunity-brain", editable = "services/brain" },
     { name = "contextunity-core", editable = "packages/core" },
     { name = "contextunity-router", editable = "services/router" },
-    { name = "contextunity-view", editable = "services/view" },
+    { name = "contextunity-view", marker = "extra == 'view'", editable = "services/view" },
     { name = "contextunity-worker", editable = "services/worker" },
     { name = "rich", specifier = ">=13.7.0" },
     { name = "textual", specifier = ">=1.0.0" },
     { name = "typer", specifier = ">=0.12.0" },
     { name = "watchfiles", specifier = ">=0.21.0" },
 ]
+provides-extras = ["view"]
 
 [[package]]
 name = "contextunity-core"
-version = "0.7.0"
+version = "0.8.0"
 source = { editable = "packages/core" }
 dependencies = [
     { name = "cryptography" },
@@ -1067,7 +1072,7 @@ dev = [
 
 [[package]]
 name = "contextunity-rag"
-version = "0.2.0"
+version = "0.5.0"
 source = { editable = "extensions/rag" }
 dependencies = [
     { name = "argon2-cffi" },
@@ -1112,7 +1117,7 @@ dev = [
 
 [[package]]
 name = "contextunity-router"
-version = "0.19.0"
+version = "0.20.0"
 source = { editable = "services/router" }
 dependencies = [
     { name = "click" },
@@ -1336,7 +1341,7 @@ dev = [
 
 [[package]]
 name = "contextunity-shield"
-version = "0.5.1"
+version = "0.6.0"
 source = { editable = "services/shield" }
 dependencies = [
     { name = "contextunity-core" },
@@ -1386,7 +1391,7 @@ provides-extras = ["kms", "presidio", "telemetry", "redis", "dev"]
 
 [[package]]
 name = "contextunity-spatial"
-version = "0.2.1"
+version = "0.5.0"
 source = { editable = "extensions/spatial" }
 dependencies = [
     { name = "contextunity-core" },
@@ -1415,7 +1420,7 @@ dev = [
 
 [[package]]
 name = "contextunity-types-django"
-version = "0.1.0"
+version = "0.5.0"
 source = { editable = "types/django" }
 
 [package.optional-dependencies]
@@ -1435,7 +1440,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "contextunity-view"
-version = "0.4.0"
+version = "0.5.0"
 source = { editable = "services/view" }
 dependencies = [
     { name = "contextunity-core" },
@@ -1492,7 +1497,7 @@ dev = [
 
 [[package]]
 name = "contextunity-worker"
-version = "0.6.1"
+version = "0.7.0"
 source = { editable = "services/worker" }
 dependencies = [
     { name = "contextunity-core" },
@@ -1542,7 +1547,7 @@ dev = [
 
 [[package]]
 name = "contextunity-workshop"
-version = "0.3.1"
+version = "0.5.0"
 source = { editable = "services/workshop" }
 dependencies = [
     { name = "contextunity-core" },

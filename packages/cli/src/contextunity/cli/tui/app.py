@@ -12,6 +12,7 @@ from contextunity.cli.local import (
     LocalSupervisor,
     redact_endpoint_for_display,
 )
+from contextunity.cli.local.env import managed_services, restart_targets_for_change
 from contextunity.cli.tui.config import render_config_tab
 from contextunity.cli.tui.projects import (
     ProjectCard,
@@ -32,8 +33,6 @@ from textual.widgets import (
     TabbedContent,
     TabPane,
 )
-
-SERVICES = ("router", "brain", "worker", "view")
 
 _SUPPRESSED = (
     "WARNING: This is a development server",
@@ -71,6 +70,7 @@ class SupervisorTUI(App[None]):
         super().__init__()
         self.reload: bool = reload
         self._svc: ServiceProcessManager = ServiceProcessManager(on_log=self._log_main)
+        self._services: tuple[str, ...] = managed_services()
         self._stopping: bool = False
         self._known_projects: set[str] = set()
         self._watcher_task: asyncio.Task[None] | None = None
@@ -95,7 +95,7 @@ class SupervisorTUI(App[None]):
                     max_lines=ml,
                     max_buffer=ml,
                 )
-            for svc in SERVICES:
+            for svc in self._services:
                 with TabPane(svc.capitalize(), id=svc):
                     yield BufferedRichLog(
                         id=f"log-{svc}",
@@ -118,7 +118,7 @@ class SupervisorTUI(App[None]):
         self._log_main("ContextUnity Local Platform starting...")
         render_config_tab(self.query_one("#config-log", RichLog))
         self._log_external_services()
-        for name, proc in self._svc.start_all(SERVICES).items():
+        for name, proc in self._svc.start_all(self._services).items():
             self._start_reader(name, proc)
         self._log_main("[green]All services started.[/green]")
         if self.reload:
@@ -141,6 +141,9 @@ class SupervisorTUI(App[None]):
     # ── Actions ───────────────────────────────────────────────
 
     def action_switch_tab(self, tab_id: str) -> None:
+        if tab_id == "view" and tab_id not in self._services:
+            self._log_main("[yellow]View disabled: contextunity-view is not installed[/yellow]")
+            return
         self.query_one("#tabs", TabbedContent).active = tab_id
 
     def action_show_projects(self) -> None:
@@ -181,7 +184,9 @@ class SupervisorTUI(App[None]):
     @work(thread=True, exclusive=True, group="restarter")
     def _do_restart(self, service: str) -> None:
         """Execute blocking restart in a worker thread."""
-        targets = SERVICES if service == "core" else (service,)
+        targets = restart_targets_for_change(service, self._services)
+        if not targets:
+            return
         label = "Core" if service == "core" else service
         self.call_from_thread(self._log_main, f"[yellow]🔄 {label} changed — restarting...[/yellow]")
         for svc in targets:

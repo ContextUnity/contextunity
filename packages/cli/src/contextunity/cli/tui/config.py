@@ -107,6 +107,14 @@ def render_config_tab(log: RichLog) -> None:
             display = _redact(field_name, str(value))
             _write(log, f"  [cyan]{field_name}[/cyan] = {display}")
 
+        from contextunity.cli.local.env import is_view_available
+
+        view_available = is_view_available()
+        _write(log, f"  [cyan]view.enabled[/cyan] = {str(view_available).lower()}")
+        _write(log, f"  [cyan]view.available[/cyan] = {str(view_available).lower()}")
+        if not view_available:
+            _write(log, "  [cyan]view.reason[/cyan] = not available: install contextunity-cli[view]")
+
         _write(log, "")
         _write(log, "[bold]Security[/bold]")
         _write(log, "─" * 50)

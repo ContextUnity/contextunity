@@ -230,6 +230,12 @@ def local_create_view_admin() -> None:
     import sys
     from pathlib import Path
 
+    from contextunity.cli.local.env import is_view_available
+
+    if not is_view_available():
+        console.print("[yellow]View disabled: contextunity-view is not installed[/yellow]")
+        raise typer.Exit(0)
+
     env = os.environ.copy()
     env["CU_LOCAL_MODE"] = "1"
 

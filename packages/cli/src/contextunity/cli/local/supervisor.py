@@ -20,6 +20,7 @@ from contextunity.cli.local.env import (
     build_service_command,
     build_service_env,
     check_endpoint_reachable,
+    is_view_available,
     redact_endpoint_for_display,
     setup_cli_logging,
 )
@@ -199,6 +200,9 @@ class LocalSupervisor:
     # ── View service (delegated) ──────────────────────────────
 
     def _start_view(self, mode: str) -> None:
+        if not is_view_available():
+            console.print("[yellow]View disabled: contextunity-view is not installed[/yellow]")
+            return
         start_view_service(
             mode=mode,
             env_overrides=build_runtime_env_overrides(),

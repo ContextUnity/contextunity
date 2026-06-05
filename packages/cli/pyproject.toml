@@ -1,6 +1,6 @@
 [project]
 name = "contextunity-cli"
-version = "0.1.0"
+version = "0.3.0"
 description = "ContextUnity CLI — unified local development interface for the ContextUnity service mesh"
 readme = "README.md"
 requires-python = "==3.13.*"
@@ -13,12 +13,14 @@ dependencies = [
     "contextunity-brain",
     "contextunity-router",
     "contextunity-worker",
-    "contextunity-view",
     "typer>=0.12.0",
     "rich>=13.7.0",
     "textual>=1.0.0",
     "watchfiles>=0.21.0",
 ]
+
+[project.optional-dependencies]
+view = ["contextunity-view"]
 
 [project.scripts]
 contextunity = "contextunity.cli.main:app"

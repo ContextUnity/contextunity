@@ -41,7 +41,7 @@ uv run pre-commit run quality-gate --all-files
 uv run --package contextunity-router contextrouter serve
 ```
 
-**Documentation:** [website/](website/) (local: `cd website && pnpm dev`) · [docs/architecture/type-boundaries.md](docs/architecture/type-boundaries.md)
+**Documentation:** [website/](website/) (local: `cd website && pnpm dev`) · [docs/architecture/type-boundaries.md](docs/architecture/type-boundaries.md) · [docs/development/release.md](docs/development/release.md)
 
 ## Security & key management
 

@@ -69,9 +69,28 @@ The start script can write a project `.env` with these URLs when creating or upd
 
 **Configuration rule:** Project `.env` is **only** applied by this script (it `source`s the file before starting each process). Services must not load any project path `.env` themselves; they only load their own config (and optionally their own service `.env`). See AGENTS.md § Configuration.
 
-### Build and PyPI
+### Build, mirror, and PyPI
 
-- **Build wheels**: `./infrastructure/scripts/build-wheel.sh` (all packages) or `./infrastructure/scripts/build-wheel.sh contextunity.router` (one package).
-- **Publish to PyPI**: `./infrastructure/scripts/publish-pypi.sh contextunity.router` (requires twine and PyPI credentials). Use `--test` for Test PyPI.
+- **Build wheels**: `./infrastructure/scripts/build-wheel.sh` (all packages) or `./infrastructure/scripts/build-wheel.sh router` (one service).
+- **Publish to PyPI (local)**: `./infrastructure/scripts/publish-pypi.sh router` (requires twine and PyPI credentials). Use `--test` for Test PyPI.
 
-CI: `.github/workflows/build.yml` runs tests and build per package; `.github/workflows/publish-pypi.yml` publishes to PyPI on release (set `PYPI_API_TOKEN` in repo secrets).
+Full release workflow: [docs/development/release.md](../docs/development/release.md).
+
+**CI** (`.github/workflows/ci.yml`):
+
+| Stage | Jobs | Trigger |
+|-------|------|---------|
+| Detect changes | `changes` | path filters per package; detects per-service release tags |
+| Quality | `lint`, `typecheck` | Python/tooling changes **or** release tag push |
+| Build & test | `build-*` per package | changed package **or** tagged release service |
+| Integration | `integration` | after lint/typecheck + required builds succeed |
+| Docs deploy | `deploy-docs` | `website/**` on push to `main` |
+| Mirror | `mirror-contextcore`, `mirror-contextbrain`, `mirror-contextrouter`, `mirror-contextworker` | push to `main` after integration; **path-filtered commit message** per repo |
+| PyPI publish | `publish-contextcore`, `publish-cli`, `publish-contextbrain`, `publish-contextrouter`, `publish-contextworker` | per-service tag (`contextrouter-v*`, etc.) after CI gate; creates GitHub Release in mirror repo |
+
+**Release tags** (monorepo): `contextcore-v*`, `contextbrain-v*`, `contextrouter-v*`, `contextworker-v*`, `contextunity-cli-v*`. Tag version must match the package `pyproject.toml`. Example:
+
+```bash
+git tag -a contextrouter-v0.20.1 -m "fix(router): federated skip handling"
+git push origin contextrouter-v0.20.1
+```

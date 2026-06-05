@@ -1,6 +1,6 @@
 [project]
 name = "contextunity-types-django"
-version = "0.1.0"
+version = "0.5.0"
 description = "Dev-only Django typing baseline and shared type references for ContextUnity host apps"
 readme = "README.md"
 requires-python = "==3.13.*"

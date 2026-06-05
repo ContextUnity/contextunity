@@ -1,6 +1,6 @@
 [project]
 name = "contextunity-view"
-version = "0.4.0"
+version = "0.5.0"
 description = "Observability Dashboard for ContextUnity — admin UI, memory inspection, agent traces, and Langfuse cross-referencing"
 readme = "README.md"
 requires-python = "==3.13.*"

@@ -6,6 +6,7 @@ import logging
 import os
 import socket
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 from typing import ClassVar, override
 from urllib.parse import urlsplit, urlunsplit
@@ -16,11 +17,8 @@ from rich.console import Console
 console = Console()
 
 
-# Services that are managed by local supervisor
+# Services managed by the local supervisor / TUI (subprocess restart scope).
 MANAGED_SERVICES = ["router", "brain", "worker", "view"]
-
-# Services affected when core changes
-CORE_AFFECTED_SERVICES = ["router", "brain", "worker", "view"]
 
 # Single source of truth for subprocess module + gRPC ports.
 # (Services themselves still bind fixed ports internally; this keeps CLI/TUI behavior/logs consistent.)
@@ -39,6 +37,30 @@ SERVICE_COLORS: dict[str, str] = {
     "worker": "yellow",
     "view": "green",
 }
+
+
+def is_view_available() -> bool:
+    return find_spec("django") is not None and find_spec("contextunity.view") is not None
+
+
+def managed_services() -> tuple[str, ...]:
+    if is_view_available():
+        return tuple(MANAGED_SERVICES)
+    return tuple(service for service in MANAGED_SERVICES if service != "view")
+
+
+def restart_targets_for_change(service: str, managed: tuple[str, ...]) -> tuple[str, ...]:
+    """Map file-watcher tokens to subprocess names that should restart.
+
+    ``"core"`` means ``packages/core`` changed — restart every managed service.
+    Any other token is a single service name (``router``, ``brain``, …).
+    """
+    if service == "core":
+        return managed
+    if service in managed:
+        return (service,)
+    return ()
+
 
 # Lines containing these substrings are suppressed from output
 SUPPRESSED_PATTERNS = (
