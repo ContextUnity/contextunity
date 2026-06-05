@@ -50,6 +50,29 @@ class TestWorkerServiceInit:
             assert service.engine.__class__.__name__ == "HueyEngine"
 
 
+class _FakeServicerContext:
+    """Minimal ``GrpcServicerContext`` stand-in for handler unit tests."""
+
+    def __init__(self) -> None:
+        self.code: object | None = None
+        self.details: str | None = None
+
+    def set_trailing_metadata(self, metadata: tuple[tuple[str, str], ...]) -> None:
+        _ = metadata
+
+    async def abort(self, code: object, details: str) -> None:
+        _ = code, details
+
+    def set_code(self, code: object) -> None:
+        self.code = code
+
+    def set_details(self, details: str) -> None:
+        self.details = details
+
+    def invocation_metadata(self) -> tuple[tuple[str, str], ...]:
+        return ()
+
+
 class TestWorkerServiceTenantBinding:
     @pytest.mark.asyncio
     async def test_get_task_status_requires_tenant_id(self):
@@ -62,23 +85,19 @@ class TestWorkerServiceTenantBinding:
         unit.security = None
         unit.trace_id = uuid4()
 
-        # Token with empty allowed_tenants and no payload tenant_id
-        # → _resolve_tenant_id should abort
         token = MagicMock()
         token.allowed_tenants = ()
 
-        context = AsyncMock()
+        context = _FakeServicerContext()
 
         with (
             patch("contextunity.worker.service.parse_unit", return_value=unit),
             patch("contextunity.worker.service._get_verified_token", return_value=token),
             patch("contextunity.worker.service._authorize_worker"),
         ):
-            # With @grpc_error_handler + raise SecurityError,
-            # the decorator catches and calls set_code/set_details
             await service.GetTaskStatus(object(), context)
 
-        context.set_code.assert_called_once_with(grpc.StatusCode.PERMISSION_DENIED)
+        assert context.code == grpc.StatusCode.PERMISSION_DENIED
 
     @pytest.mark.asyncio
     async def test_get_task_status_authorizes_with_tenant(self):
@@ -98,13 +117,8 @@ class TestWorkerServiceTenantBinding:
             patch("contextunity.worker.service.parse_unit", return_value=unit),
             patch("contextunity.worker.service._get_verified_token", return_value=token),
             patch("contextunity.worker.service._authorize_worker") as authorize,
-            patch("contextunity.worker.service.ContextUnit") as context_unit_cls,
-            patch("contextunity.worker.service.contextunit_pb2", object()),
+            patch("contextunity.worker.service.make_response", return_value=MagicMock()),
         ):
-            response_unit = MagicMock()
-            response_unit.to_protobuf.return_value = object()
-            context_unit_cls.return_value = response_unit
-
             await service.GetTaskStatus(object(), context)
 
         authorize.assert_called_once_with(
@@ -136,13 +150,8 @@ class TestWorkerServiceTenantBinding:
             patch("contextunity.worker.service.parse_unit", return_value=unit),
             patch("contextunity.worker.service._get_verified_token", return_value=token),
             patch("contextunity.worker.service._authorize_worker") as authorize,
-            patch("contextunity.worker.service.ContextUnit") as context_unit_cls,
-            patch("contextunity.worker.service.contextunit_pb2", object()),
+            patch("contextunity.worker.service.make_response", return_value=MagicMock()),
         ):
-            response_unit = MagicMock()
-            response_unit.to_protobuf.return_value = object()
-            context_unit_cls.return_value = response_unit
-
             await service.RegisterSchedules(object(), context)
 
         authorize.assert_called_once_with(

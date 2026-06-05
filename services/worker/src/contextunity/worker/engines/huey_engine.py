@@ -5,15 +5,21 @@ library. Used primarily for local development, debugging, and testing environmen
 where a full Temporal deployment is not required.
 """
 
+from __future__ import annotations
+
 import logging
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, override
 
 from contextunity.core import ContextUnit
 from contextunity.core.config import get_core_config
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.types import ContextUnitPayload
 
 from .base import BaseTaskEngine
+
+if TYPE_CHECKING:
+    from huey import RedisHuey, SqliteHuey
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +27,7 @@ logger = logging.getLogger(__name__)
 _huey_instance = None
 
 
-def get_huey():
+def get_huey() -> RedisHuey:
     """Resolve, configure, and return the singleton RedisHuey instance.
 
     Parses the Redis URL from the core configuration to establish the Huey backend
@@ -75,7 +81,9 @@ class HueyEngine(BaseTaskEngine):
     queue for dev setups.
     """
 
-    def __init__(self, huey_instance: Any = None):
+    huey: RedisHuey | SqliteHuey | None
+
+    def __init__(self, huey_instance: RedisHuey | SqliteHuey | None = None):
         """Initialize the Huey execution engine.
 
         Args:
@@ -84,15 +92,16 @@ class HueyEngine(BaseTaskEngine):
         """
         self.huey = huey_instance
 
+    @override
     async def start_workflow(
         self,
         unit: ContextUnit,
         workflow_type: str,
         tenant_id: str,
         task_queue: str,
-        workflow_args: list[Any],
-        **kwargs: Any,
-    ) -> dict[str, Any]:
+        workflow_args: list[object],
+        **kwargs: object,
+    ) -> ContextUnitPayload:
         """Simulate enqueuing a workflow task in Huey for local execution.
 
         Simulates the execution response payload layout of Temporal workflows,
@@ -129,7 +138,8 @@ class HueyEngine(BaseTaskEngine):
             "status": "started",
         }
 
-    async def get_task_status(self, workflow_id: str) -> dict[str, Any]:
+    @override
+    async def get_task_status(self, workflow_id: str) -> ContextUnitPayload:
         """Fetch the execution status of a Huey-simulated workflow.
 
         Args:
@@ -146,7 +156,8 @@ class HueyEngine(BaseTaskEngine):
             "result": {"message": "Simulated local Huey completion"},
         }
 
-    async def register_schedules(self, project_id: str, tenant_id: str, schedules: list[dict[str, Any]]) -> int:
+    @override
+    async def register_schedules(self, project_id: str, tenant_id: str, schedules: list[dict[str, object]]) -> int:
         """Register recurring schedules within the Huey engine.
 
         Args:

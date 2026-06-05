@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import pytest
 from contextunity.core import ContextUnit
 from contextunity.core.exceptions import SecurityError
-from contextunity.worker.service import _resolve_tenant_id, _worker_error_response_factory
+from contextunity.worker.helpers import worker_error_response_factory
+from contextunity.worker.service import _resolve_tenant_id
 
 # ── Fixtures ──────────────────────────────────────────────────────
 
@@ -67,7 +68,7 @@ class TestErrorResponseFactory:
     @staticmethod
     def _parse_response(error: Exception) -> dict:
         """Call factory and parse response ContextUnit payload."""
-        response = _worker_error_response_factory(None, None, error)
+        response = worker_error_response_factory(None, None, error)
         unit = ContextUnit.from_protobuf(response)
         return unit.payload
 

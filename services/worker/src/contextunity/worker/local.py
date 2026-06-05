@@ -28,7 +28,7 @@ async def create_local_worker() -> grpc.aio.Server:
         db_path = Path("~/.contextunity/worker_local.sqlite3").expanduser()
         db_path.parent.mkdir(parents=True, exist_ok=True)
 
-        huey_instance = SqliteHuey(filename=str(db_path))
+        huey_instance = SqliteHuey("contextunity-worker-local", filename=str(db_path))
         logger.info(f"SqliteHuey initialized at {db_path}")
     except ImportError:
         logger.warning("Huey not installed. Worker will run without a backend.")
@@ -40,8 +40,8 @@ async def create_local_worker() -> grpc.aio.Server:
 
     worker_service = WorkerService(engine_override=engine_override)
 
-    worker_pb2_grpc.add_WorkerServiceServicer_to_server(worker_service, server)
-    server.add_insecure_port(f"[::]:{config.port}")
+    _ = worker_pb2_grpc.add_WorkerServiceServicer_to_server(worker_service, server)
+    _ = server.add_insecure_port(f"[::]:{config.port}")
 
     return server
 
@@ -57,7 +57,7 @@ if __name__ == "__main__":
         server = await create_local_worker()
         await server.start()
         print("Worker gRPC listening (local)")
-        await server.wait_for_termination()
+        _ = await server.wait_for_termination()
 
     try:
         asyncio.run(_run())

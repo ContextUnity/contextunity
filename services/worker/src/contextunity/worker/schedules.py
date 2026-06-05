@@ -1,27 +1,16 @@
 """
 Temporal Schedules utilities for contextunity.worker.
 Provides helpers for creating and managing scheduled workflows.
-Usage:
-    python -m contextunity.worker.schedules list
-    python -m contextunity.worker.schedules delete my-schedule-id
-    from contextunity.worker.schedules import create_schedule, list_schedules
-    await create_schedule(
-        client=client,
-        schedule_id="sync-daily",
-        workflow=SyncWorkflow.run,
-        args=["tenant-a"],
-        task_queue="tenant-a-tasks",
-        cron="0 6 * * *",
-    )
 """
 
 from __future__ import annotations
 
+import argparse
 import logging
 from dataclasses import dataclass
-from typing import Any, Callable, List, Optional
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import is_object_list
 from temporalio.client import (
     Client,
     Schedule,
@@ -38,26 +27,53 @@ class ScheduleConfig:
 
     schedule_id: str
     workflow_name: str
-    workflow_class: Any  # Workflow type (or None for late binding)
     task_queue: str
     cron: str
-    args: Optional[List[Any]] = None
+    args: list[object] | None = None
     description: str = ""
 
 
-# Worker stays agnostic: projects register schedules explicitly via manifests/RPC.
-DEFAULT_SCHEDULES: List[ScheduleConfig] = []
+DEFAULT_SCHEDULES: list[ScheduleConfig] = []
+
+
+def schedule_config_from_wire(data: dict[str, object]) -> ScheduleConfig:
+    """Build ``ScheduleConfig`` from a manifest/RPC schedule dictionary."""
+    schedule_id = data.get("schedule_id")
+    if not isinstance(schedule_id, str) or not schedule_id:
+        raise ValueError("schedule_id is required")
+
+    workflow_name = data.get("workflow_name")
+    if not isinstance(workflow_name, str) or not workflow_name:
+        raise ValueError("workflow_name is required")
+
+    task_queue = data.get("task_queue")
+    if not isinstance(task_queue, str) or not task_queue:
+        raise ValueError("task_queue is required")
+
+    cron = data.get("cron")
+    if not isinstance(cron, str) or not cron:
+        raise ValueError("cron is required")
+
+    args_raw = data.get("args")
+    args: list[object] | None = None
+    if is_object_list(args_raw):
+        args = list(args_raw)
+
+    description_raw = data.get("description")
+    description = description_raw if isinstance(description_raw, str) else ""
+
+    return ScheduleConfig(
+        schedule_id=schedule_id,
+        workflow_name=workflow_name,
+        task_queue=task_queue,
+        cron=cron,
+        args=args,
+        description=description,
+    )
 
 
 async def get_temporal_client(host: str | None = None) -> Client:
-    """Get Temporal client (host from config if not provided).
-
-    Args:
-        host (str): The host address of the service.
-
-    Returns:
-        Client: An instance of Client.
-    """
+    """Get Temporal client (host from config if not provided)."""
     if host is None:
         from contextunity.worker.config import get_config
 
@@ -68,30 +84,17 @@ async def get_temporal_client(host: str | None = None) -> Client:
 async def create_schedule(
     client: Client,
     schedule_id: str,
-    workflow: Callable[..., Any],
+    workflow: str,
     task_queue: str,
     cron: str,
-    args: Optional[List[Any]] = None,
-    workflow_id: Optional[str] = None,
+    args: list[object] | None = None,
+    workflow_id: str | None = None,
 ) -> str:
-    """Create a Temporal schedule for a workflow.
-
-    Args:
-        client (Client): The client instance used for communication.
-        schedule_id (str): The schedule id parameter.
-        workflow (Callable): The workflow parameter.
-        task_queue (str): The task queue parameter.
-        cron (str): The cron parameter.
-        args (Optional[List[Any]]): Positional arguments.
-        workflow_id (Optional[str]): The workflow id parameter.
-
-    Returns:
-        str: The resulting string value.
-    """
+    """Create a Temporal schedule for a workflow."""
     wf_id = workflow_id or f"{schedule_id}-scheduled"
 
     try:
-        await client.create_schedule(
+        _ = await client.create_schedule(
             schedule_id,
             Schedule(
                 action=ScheduleActionStartWorkflow(
@@ -105,11 +108,11 @@ async def create_schedule(
                 ),
             ),
         )
-        logger.info(f"Created schedule: {schedule_id}")
+        logger.info("Created schedule: %s", schedule_id)
         return schedule_id
-    except Exception as e:
-        if "already exists" in str(e).lower():
-            logger.warning(f"Schedule {schedule_id} already exists")
+    except Exception as exc:
+        if "already exists" in str(exc).lower():
+            logger.warning("Schedule %s already exists", schedule_id)
             return schedule_id
         raise
 
@@ -117,28 +120,17 @@ async def create_schedule(
 async def list_schedules(
     client: Client | None = None,
     temporal_host: str | None = None,
-) -> list[dict[str, Any]]:
-    """List all schedules.
-
-    Args:
-        client (Client): The client instance used for communication.
-        temporal_host (str): The temporal host parameter.
-
-    Returns:
-        List[dict]: A list of List[dict].
-    """
+) -> list[dict[str, str | None]]:
+    """List all schedules."""
     if client is None:
         client = await get_temporal_client(temporal_host)
 
-    schedules = []
+    schedules: list[dict[str, str | None]] = []
     async for schedule in await client.list_schedules():
-        info = schedule.info
-        action = getattr(info, "action", None) if info else None
-        workflow_name = getattr(action, "workflow", None) if action else None
         schedules.append(
             {
                 "id": schedule.id,
-                "workflow": workflow_name,
+                "workflow": None,
             }
         )
 
@@ -150,26 +142,17 @@ async def delete_schedule(
     client: Client | None = None,
     temporal_host: str | None = None,
 ) -> bool:
-    """Delete a schedule by ID.
-
-    Args:
-        schedule_id (str): The schedule id parameter.
-        client (Client): The client instance used for communication.
-        temporal_host (str): The temporal host parameter.
-
-    Returns:
-        bool: True if the operation was successful, False otherwise.
-    """
+    """Delete a schedule by ID."""
     if client is None:
         client = await get_temporal_client(temporal_host)
 
     try:
         handle = client.get_schedule_handle(schedule_id)
         await handle.delete()
-        logger.info(f"Deleted schedule: {schedule_id}")
+        logger.info("Deleted schedule: %s", schedule_id)
         return True
-    except Exception as e:
-        logger.error(f"Failed to delete schedule {schedule_id}: {e}")
+    except Exception as exc:
+        logger.error("Failed to delete schedule %s: %s", schedule_id, exc)
         return False
 
 
@@ -178,26 +161,17 @@ async def pause_schedule(
     client: Client | None = None,
     temporal_host: str | None = None,
 ) -> bool:
-    """Pause a schedule.
-
-    Args:
-        schedule_id (str): The schedule id parameter.
-        client (Client): The client instance used for communication.
-        temporal_host (str): The temporal host parameter.
-
-    Returns:
-        bool: True if the operation was successful, False otherwise.
-    """
+    """Pause a schedule."""
     if client is None:
         client = await get_temporal_client(temporal_host)
 
     try:
         handle = client.get_schedule_handle(schedule_id)
         await handle.pause()
-        logger.info(f"Paused schedule: {schedule_id}")
+        logger.info("Paused schedule: %s", schedule_id)
         return True
-    except Exception as e:
-        logger.error(f"Failed to pause schedule {schedule_id}: {e}")
+    except Exception as exc:
+        logger.error("Failed to pause schedule %s: %s", schedule_id, exc)
         return False
 
 
@@ -206,75 +180,78 @@ async def unpause_schedule(
     client: Client | None = None,
     temporal_host: str | None = None,
 ) -> bool:
-    """Unpause a schedule.
-
-    Args:
-        schedule_id (str): The schedule id parameter.
-        client (Client): The client instance used for communication.
-        temporal_host (str): The temporal host parameter.
-
-    Returns:
-        bool: True if the operation was successful, False otherwise.
-    """
+    """Unpause a schedule."""
     if client is None:
         client = await get_temporal_client(temporal_host)
 
     try:
         handle = client.get_schedule_handle(schedule_id)
         await handle.unpause()
-        logger.info(f"Unpaused schedule: {schedule_id}")
+        logger.info("Unpaused schedule: %s", schedule_id)
         return True
-    except Exception as e:
-        logger.error(f"Failed to unpause schedule {schedule_id}: {e}")
+    except Exception as exc:
+        logger.error("Failed to unpause schedule %s: %s", schedule_id, exc)
         return False
 
 
-# CLI
-async def _cli_main():
-    """CLI entry point."""
-    import argparse
+def _schedule_command(namespace: argparse.Namespace) -> str:
+    """Return the schedule CLI subcommand name."""
+    raw = dict(vars(namespace))
+    command = raw.get("command")
+    if not isinstance(command, str) or not command:
+        raise SystemExit("command is required")
+    return command
 
+
+def _schedule_id(namespace: argparse.Namespace) -> str:
+    """Return the schedule id positional argument."""
+    raw = dict(vars(namespace))
+    schedule_id = raw.get("schedule_id")
+    if not isinstance(schedule_id, str) or not schedule_id:
+        raise SystemExit("schedule_id is required")
+    return schedule_id
+
+
+async def _cli_main() -> None:
+    """CLI entry point."""
     parser = argparse.ArgumentParser(description="Manage Temporal schedules")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    # list
-    subparsers.add_parser("list", help="List all schedules")
+    _ = subparsers.add_parser("list", help="List all schedules")
 
-    # delete
     delete_parser = subparsers.add_parser("delete", help="Delete a schedule")
-    delete_parser.add_argument("schedule_id", help="Schedule ID to delete")
+    _ = delete_parser.add_argument("schedule_id", help="Schedule ID to delete")
 
-    # pause
     pause_parser = subparsers.add_parser("pause", help="Pause a schedule")
-    pause_parser.add_argument("schedule_id", help="Schedule ID to pause")
+    _ = pause_parser.add_argument("schedule_id", help="Schedule ID to pause")
 
-    # unpause
     unpause_parser = subparsers.add_parser("unpause", help="Unpause a schedule")
-    unpause_parser.add_argument("schedule_id", help="Schedule ID to unpause")
+    _ = unpause_parser.add_argument("schedule_id", help="Schedule ID to unpause")
 
-    args = parser.parse_args()
+    namespace = parser.parse_args()
+    command = _schedule_command(namespace)
 
     logging.basicConfig(level=logging.INFO)
 
-    if args.command == "list":
-        schedules = await list_schedules()
-        if schedules:
-            for s in schedules:
-                print(f"  {s['id']}: {s['workflow']}")
-        else:
-            print("No schedules found")
+    match command:
+        case "list":
+            schedules = await list_schedules()
+            if schedules:
+                for entry in schedules:
+                    print(f"  {entry['id']}: {entry['workflow']}")
+            else:
+                print("No schedules found")
+        case "delete":
+            _ = await delete_schedule(_schedule_id(namespace))
+        case "pause":
+            _ = await pause_schedule(_schedule_id(namespace))
+        case "unpause":
+            _ = await unpause_schedule(_schedule_id(namespace))
+        case _:
+            raise SystemExit(f"Unknown command: {command!r}")
 
-    elif args.command == "delete":
-        await delete_schedule(args.schedule_id)
 
-    elif args.command == "pause":
-        await pause_schedule(args.schedule_id)
-
-    elif args.command == "unpause":
-        await unpause_schedule(args.schedule_id)
-
-
-def main():
+def main() -> None:
     """Run the CLI schedule command runner."""
     import asyncio
 
@@ -293,4 +270,5 @@ __all__ = [
     "delete_schedule",
     "pause_schedule",
     "unpause_schedule",
+    "schedule_config_from_wire",
 ]
