@@ -15,7 +15,7 @@ from contextunity.router.modules.observability.auto_tracer import BrainAutoTrace
 async def test_custom_brain_event_records_prompt_version():
     tracer = BrainAutoTracer()
     run_id = uuid.uuid4()
-    tracer._spans[run_id] = {
+    tracer.spans[run_id] = {
         "is_group": True,
         "node": "planner",
         "children": [],
@@ -38,7 +38,7 @@ async def test_custom_brain_event_records_prompt_version():
         run_id=run_id,
     )
 
-    child = tracer._spans[run_id]["children"][0]
+    child = tracer.spans[run_id]["children"][0]
     assert child["prompt_version"] == "deadbeef"
 
 
@@ -57,7 +57,7 @@ async def test_langchain_chat_start_records_prompt_version_metadata():
         metadata={"prompt_version": "cafebabe"},
     )
 
-    assert tracer._spans["run-1"]["prompt_version"] == "cafebabe"
+    assert tracer.spans["run-1"]["prompt_version"] == "cafebabe"
 
 
 @pytest.mark.asyncio

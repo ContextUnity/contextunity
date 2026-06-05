@@ -1,15 +1,14 @@
 """BrainClient Protocol and factory -- typed interface for RAG pipeline / Brain gRPC calls."""
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from contextunity.core import ContextToken
 from contextunity.core.sdk.models import SearchResult
 from contextunity.core.sdk.responses import EpisodeRecord
+from contextunity.core.types import ContextUnitPayload, JsonDict
 
-from contextunity.router.cortex.types import JsonMetadata
 
-
-class _BrainClientProtocol(Protocol):
+class BrainClientProtocol(Protocol):
     """Structural type matching BrainClient SDK surface used by platform tools."""
 
     # KnowledgeMixin
@@ -38,7 +37,7 @@ class _BrainClientProtocol(Protocol):
         tenant_id: str,
         content: str,
         source_type: str,
-        metadata: JsonMetadata | None = None,
+        metadata: JsonDict | None = None,
         doc_id: str | None = None,
     ) -> str:
         """Insert or update a document in the tenant knowledge base.
@@ -63,7 +62,7 @@ class _BrainClientProtocol(Protocol):
         user_id: str | None = None,
         content: str,
         session_id: str | None = None,
-        metadata: JsonMetadata | None = None,
+        metadata: JsonDict | None = None,
     ) -> str:
         """Persist a new episodic memory record.
 
@@ -91,7 +90,7 @@ class _BrainClientProtocol(Protocol):
         *,
         tenant_id: str,
         user_id: str,
-    ) -> JsonMetadata:
+    ) -> JsonDict:
         """Retrieve entity facts about a user from the knowledge graph.
 
         Returns:
@@ -99,28 +98,57 @@ class _BrainClientProtocol(Protocol):
         """
         ...
 
-    # NOTE: write_blackboard, read_blackboard, query_kg are planned SDK
-    # methods (not yet in core.sdk). The corresponding executors below
-    # use getattr() to call them — they'll raise AttributeError until
-    # the SDK is extended. Do NOT add them here until they ship.
+
+@runtime_checkable
+class BrainBlackboardWriter(Protocol):
+    """Optional Brain client capability for blackboard writes."""
+
+    async def write_blackboard(
+        self,
+        *,
+        tenant_id: str,
+        scope_path: str,
+        content: ContextUnitPayload,
+        ttl_seconds: int | None = None,
+        created_by: str | None = None,
+    ) -> JsonDict:
+        """Write content into the blackboard."""
+        ...
 
 
-def _get_brain_client(tenant_id: str, access_token: ContextToken) -> _BrainClientProtocol:
-    """Construct a BrainClient scoped to a specific tenant and caller token.
+@runtime_checkable
+class BrainBlackboardReader(Protocol):
+    """Optional Brain client capability for blackboard reads."""
 
-    Used by platform tools to obtain a tenant-isolated SDK instance
-    whose gRPC calls carry the caller's ContextToken for SPOT enforcement.
+    async def read_blackboard(self, *, ids: list[str], tenant_id: str) -> JsonDict:
+        """Read blackboard items by ID."""
+        ...
 
-    Args:
-        tenant_id: Target tenant for multi-tenant isolation.
-        access_token: Caller's attenuated ContextToken.
 
-    Returns:
-        A ``BrainClient`` instance satisfying ``_BrainClientProtocol``.
-    """
+@runtime_checkable
+class BrainKnowledgeGraphClient(Protocol):
+    """Optional Brain client capability for knowledge-graph queries."""
+
+    async def query_kg(
+        self,
+        *,
+        tenant_id: str,
+        entity: str,
+        direction: str,
+        depth: int,
+    ) -> object:
+        """Query the knowledge graph."""
+        ...
+
+
+def get_brain_client(tenant_id: str, access_token: ContextToken) -> BrainClientProtocol:
+    """Construct a BrainClient scoped to a specific tenant and caller token."""
     from contextunity.core.sdk import BrainClient
 
     return BrainClient(
         tenant_id=tenant_id,
         token=access_token,
     )
+
+
+_get_brain_client = get_brain_client

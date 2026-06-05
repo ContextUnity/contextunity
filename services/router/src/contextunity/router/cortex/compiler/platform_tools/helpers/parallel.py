@@ -12,15 +12,71 @@ from collections.abc import Awaitable, Callable
 from typing import TypedDict
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import is_object_dict, is_object_list
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.runnables.config import RunnableConfig
 
-from contextunity.router.cortex.types import GraphState
+from contextunity.router.cortex.types import GraphState, extract_message_content
 from contextunity.router.modules.models.base import BaseLLM as LLMBaseModel
 
 from .sql import TokenUsageDict, extract_json, invoke_model
 
 logger = get_contextunit_logger(__name__)
+
+
+def _coerce_component(value: object) -> ParsedComponent | None:
+    """Coerce a raw object into a parsed component dict."""
+    if not is_object_dict(value):
+        return None
+    component_type = value.get("type")
+    if not isinstance(component_type, str):
+        return None
+
+    component: ParsedComponent = {"type": component_type}
+
+    title = value.get("title")
+    if isinstance(title, str):
+        component["title"] = title
+
+    content = value.get("content")
+    if isinstance(content, str):
+        component["content"] = content
+
+    raw_rows = value.get("rows")
+    if is_object_list(raw_rows):
+        component["rows"] = [
+            {str(key): item for key, item in row.items()} for row in raw_rows if is_object_dict(row)
+        ]
+
+    raw_columns = value.get("columns")
+    if is_object_list(raw_columns):
+        component["columns"] = [
+            {str(key): str(item) for key, item in column.items()}
+            for column in raw_columns
+            if is_object_dict(column)
+        ]
+
+    raw_cards = value.get("cards")
+    if is_object_list(raw_cards):
+        component["cards"] = [
+            {str(key): item for key, item in card.items()}
+            for card in raw_cards
+            if is_object_dict(card)
+        ]
+
+    echarts_option = value.get("echarts_option")
+    if is_object_dict(echarts_option):
+        component["echarts_option"] = {str(key): item for key, item in echarts_option.items()}
+
+    raw_links = value.get("links")
+    if is_object_list(raw_links):
+        component["links"] = [
+            {str(key): str(item) for key, item in link.items()}
+            for link in raw_links
+            if is_object_dict(link)
+        ]
+
+    return component
 
 
 class ParsedComponent(TypedDict, total=False):
@@ -80,19 +136,23 @@ async def run_parallel_llm_calls(
             node_name=node_name,
             state=state,
         )
-        raw_content = (
-            response.content if isinstance(response.content, str) else str(response.content)
-        )
+        raw_content = extract_message_content(response)
         data = extract_json(raw_content)
-        raw_comps = data.get("components", []) if data else []
-        comps: list[ParsedComponent] = list(raw_comps) if isinstance(raw_comps, list) else []
+        raw_comps = data.get("components", [])
+        comps = (
+            [
+                component
+                for raw_component in raw_comps
+                if (component := _coerce_component(raw_component)) is not None
+            ]
+            if is_object_list(raw_comps)
+            else []
+        )
         # Fallback: LLM returned a raw component without {"components": [...]} wrapper
-        if not comps and isinstance(data, dict) and "type" in data:
-            fallback = ParsedComponent(
-                type=str(data["type"]),
-                **{k: v for k, v in data.items() if k != "type"},
-            )
-            comps = [fallback]
+        if not comps:
+            fallback = _coerce_component(data)
+            if fallback is not None:
+                comps = [fallback]
         return name, comps, usage
 
     coros = [_one_call(name, prompt, pv) for name, (prompt, pv) in tasks.items()]
@@ -103,12 +163,13 @@ async def run_parallel_llm_calls(
         if isinstance(item, Exception):
             logger.warning("Parallel LLM sub-call failed: %s", item)
             continue
-        if not isinstance(item, tuple) or len(item) != 3:
+        if not isinstance(item, tuple):
             continue
-        name: str
-        comps: list[ParsedComponent]
-        usage: TokenUsageDict
-        name, comps, usage = item
+        try:
+            name, comps, usage = item
+        except ValueError:
+            logger.warning("Parallel LLM sub-call returned unexpected result shape")
+            continue
         results[name] = (comps, usage)
     return results
 

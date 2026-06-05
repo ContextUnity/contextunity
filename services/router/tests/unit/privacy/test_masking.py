@@ -111,6 +111,18 @@ class TestMaskingCoreFunctionality:
 
         store.close()
 
+    def test_session_stats_entity_counts(self) -> None:
+        from contextunity.router.cortex.privacy.masking.store import MappingStore
+
+        store = MappingStore(session_id="stats-session", db_path=":memory:")
+        _ = store.get_or_create_token("Alice", "doctor", "DOC")
+        _ = store.get_or_create_token("Bob", "doctor", "DOC")
+        _ = store.get_or_create_token("x@y.z", "email", "EML")
+
+        stats = store.get_session_stats()
+        assert stats == {"doctor": 2, "email": 1}
+        store.close()
+
     def test_masker_mask_text(self) -> None:
         from contextunity.router.cortex.privacy.masking.config import EntityRule, MaskingConfig
         from contextunity.router.cortex.privacy.masking.masker import PIIMasker

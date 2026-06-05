@@ -6,28 +6,117 @@ Thread-safe with graceful degradation.
 
 from __future__ import annotations
 
-import json
+import importlib
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Protocol, runtime_checkable
 
 import joblib
 import networkx as nx
 from contextunity.core import get_contextunit_logger
+from contextunity.core.parsing import json_loads
+from contextunity.core.types import JsonDict, is_json_dict, is_object_dict
 
 from contextunity.router.cortex.types import (
     OntologyData,
+    OntologyRelations,
+    TaxonomyCategoryData,
     TaxonomyData,
 )
 
+
+class _JoblibLoadModule(Protocol):
+    """Typed boundary for joblib's untyped ``load`` helper."""
+
+    def load(self, filename: Path, /) -> object: ...
+
+
+class _BrainGraphLoader(Protocol):
+    """Typed boundary for the optional brain graph loader."""
+
+    def __call__(self, file_path: Path, hash_file_path: Path | None = None, /) -> object: ...
+
+
+@runtime_checkable
+class _GraphNodesMethod(Protocol):
+    def __call__(self) -> Iterable[object]: ...
+
+
+@runtime_checkable
+class _GraphEdgesMethod(Protocol):
+    def __call__(self, *, data: bool = False) -> Iterable[tuple[object, object, object]]: ...
+
+
+def _brain_load_graph_candidate(
+    loader: _BrainGraphLoader,
+    file_path: Path,
+    hash_file_path: Path | None,
+) -> object:
+    """Call the optional brain graph loader through a typed boundary."""
+    return loader(file_path, hash_file_path)
+
+
+def _load_brain_graph_loader() -> _BrainGraphLoader:
+    """Resolve the optional Brain loader through an object-typed boundary."""
+    module = importlib.import_module("contextunity.brain.ingestion.rag.graph.serialization")
+    candidate: object = getattr(module, "load_graph_secure", None)
+    if not callable(candidate):
+        raise ImportError("Brain graph loader is unavailable")
+
+    def loader(file_path: Path, hash_file_path: Path | None = None, /) -> object:
+        return candidate(file_path, hash_file_path)
+
+    return loader
+
+
+def _joblib_load_candidate(loader: _JoblibLoadModule, file_path: Path) -> object:
+    """Call joblib.load through a typed boundary."""
+    return loader.load(file_path)
+
+
+def _normalize_graph(graph_obj: object) -> nx.Graph[str]:
+    """Normalize an arbitrary NetworkX graph into ``nx.Graph[str]``."""
+    nodes_method = getattr(graph_obj, "nodes", None)
+    edges_method = getattr(graph_obj, "edges", None)
+    if not isinstance(nodes_method, _GraphNodesMethod) or not isinstance(
+        edges_method, _GraphEdgesMethod
+    ):
+        return nx.Graph[str]()
+
+    normalized = nx.Graph[str]()
+    for node in nodes_method():
+        normalized.add_node(str(node))
+    for source, target, edge_data in edges_method(data=True):
+        attrs: dict[str, object] = {}
+        if is_object_dict(edge_data):
+            relation = edge_data.get("relation")
+            if isinstance(relation, str) and relation.strip():
+                attrs["relation"] = relation.strip()
+        _ = normalized.add_edge(str(source), str(target), **attrs)
+    return normalized
+
+
+def _edge_data_object(graph: nx.Graph[str], source: str, target: str) -> object:
+    """Read edge data through an object-typed boundary."""
+    edge_data: object = graph.get_edge_data(source, target)
+    return edge_data
+
+
 try:
-    from contextunity.brain.ingestion.rag.graph.serialization import load_graph_secure
+    _brain_graph_loader = _load_brain_graph_loader()
+
+    def load_graph_secure(file_path: Path, hash_file_path: Path | None = None) -> nx.Graph[str]:
+        """Typed wrapper around the optional brain graph loader."""
+        loaded_graph = _brain_load_graph_candidate(_brain_graph_loader, file_path, hash_file_path)
+        return _normalize_graph(loaded_graph)
 except ImportError:
 
     def load_graph_secure(file_path: Path, hash_file_path: Path | None = None) -> nx.Graph[str]:
         """Fallback implementation if contextunity.brain is not available."""
-        loaded = joblib.load(file_path)
-        if isinstance(loaded, nx.Graph):
-            return loaded
-        return nx.Graph()
+        _ = hash_file_path
+        joblib_loader: _JoblibLoadModule = joblib
+        loaded = _joblib_load_candidate(joblib_loader, file_path)
+        return _normalize_graph(loaded)
 
 
 logger = get_contextunit_logger(__name__)
@@ -39,6 +128,75 @@ KeywordIndex = dict[str, str]
 
 """Node label (lowered) → original node id for graph traversal."""
 NodeIndex = dict[str, str]
+
+
+def _load_json_object(path: Path) -> JsonDict | None:
+    """Read a JSON file and validate that it is an object."""
+    try:
+        raw_text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+    decoded = json_loads(raw_text)
+    if is_json_dict(decoded):
+        return decoded
+    return None
+
+
+def _taxonomy_from_json(data: JsonDict) -> TaxonomyData:
+    """Convert a validated JSON object into typed taxonomy data."""
+    taxonomy: TaxonomyData = {}
+
+    categories_raw = data.get("categories")
+    if isinstance(categories_raw, dict):
+        categories: dict[str, TaxonomyCategoryData] = {}
+        for name, raw_category in categories_raw.items():
+            if not isinstance(raw_category, dict):
+                continue
+            keywords_raw = raw_category.get("keywords")
+            keywords: list[str] = []
+            if isinstance(keywords_raw, list):
+                for keyword in keywords_raw:
+                    if isinstance(keyword, str) and keyword.strip():
+                        keywords.append(keyword.strip())
+            categories[name] = {"keywords": keywords}
+        taxonomy["categories"] = categories
+
+    canonical_map_raw = data.get("canonical_map")
+    if isinstance(canonical_map_raw, dict):
+        canonical_map: dict[str, str] = {}
+        for alias, canonical in canonical_map_raw.items():
+            if isinstance(canonical, str):
+                canonical_map[alias] = canonical
+        taxonomy["canonical_map"] = canonical_map
+
+    return taxonomy
+
+
+def _ontology_from_json(data: JsonDict) -> OntologyData:
+    """Convert a validated JSON object into typed ontology data."""
+    ontology: OntologyData = {}
+    relations_raw = data.get("relations")
+    if isinstance(relations_raw, dict):
+        runtime_fact_labels_raw = relations_raw.get("runtime_fact_labels")
+        runtime_fact_labels: list[str] = []
+        if isinstance(runtime_fact_labels_raw, list):
+            for label in runtime_fact_labels_raw:
+                if isinstance(label, str) and label.strip():
+                    runtime_fact_labels.append(label.strip())
+        relations: OntologyRelations = {"runtime_fact_labels": runtime_fact_labels}
+        ontology["relations"] = relations
+    return ontology
+
+
+def _edge_relation(graph: nx.Graph[str], source: str, target: str) -> str:
+    """Read an edge relation from NetworkX data without leaking untyped values."""
+    edge_data = _edge_data_object(graph, source, target)
+    if is_object_dict(edge_data):
+        relation = edge_data.get("relation")
+        if isinstance(relation, str) and relation.strip():
+            return relation.strip()
+    return "relates to"
 
 
 # -- Service -------------------------------------------------------------------
@@ -70,9 +228,9 @@ class GraphService:
         self._node_index: NodeIndex = {}
         self.ontology: OntologyData = {}
         self._fact_labels: set[str] = set()
-        self._graph_enabled = False
-        self._taxonomy_enabled = False
-        self._ontology_enabled = False
+        self._graph_enabled: bool = False
+        self._taxonomy_enabled: bool = False
+        self._ontology_enabled: bool = False
 
         self._load_graph(graph_path)
         self._load_taxonomy(taxonomy_path)
@@ -97,7 +255,14 @@ class GraphService:
                         k = str(node).strip().lower()
                         if k and k not in self._node_index:
                             self._node_index[k] = node
-                except Exception:
+                except Exception as e:  # graceful-degrade: index build is optional
+                    logger.warning(
+                        (
+                            "GraphService: node-index build failed: %s. "
+                            "Concept lookups will be unavailable."
+                        ),
+                        e,
+                    )
                     self._node_index = {}
                 logger.info(
                     "GraphService loaded graph: %d nodes, %d edges",
@@ -105,7 +270,7 @@ class GraphService:
                     self.graph.number_of_edges(),
                 )
                 self._graph_enabled = True
-            except Exception as e:
+            except Exception as e:  # graceful-degrade: missing graph file disables graph features
                 logger.warning("Failed to load graph: %s. Graph service disabled.", e)
                 self._graph_enabled = False
                 self._node_index = {}
@@ -123,24 +288,19 @@ class GraphService:
         """
         if taxonomy_path and taxonomy_path.exists():
             try:
-                with open(taxonomy_path, encoding="utf-8") as f:
-                    raw_taxonomy = json.load(f)
-                    self.taxonomy = (
-                        TaxonomyData(**raw_taxonomy) if isinstance(raw_taxonomy, dict) else {}
-                    )
+                taxonomy_data = _load_json_object(taxonomy_path)
+                self.taxonomy = _taxonomy_from_json(taxonomy_data) if taxonomy_data else {}
                 cats = self.taxonomy.get("categories", {})
                 for cat_name, cat_data in cats.items():
-                    keywords = cat_data.get("keywords", [])
-                    for keyword in keywords:
-                        if isinstance(keyword, str) and keyword.strip():
-                            self._keyword_to_category[keyword.strip().lower()] = cat_name
+                    for keyword in cat_data.get("keywords", []):
+                        self._keyword_to_category[keyword.lower()] = cat_name
                 logger.info(
                     "GraphService loaded taxonomy: %d categories, %d keywords",
                     len(cats),
                     len(self._keyword_to_category),
                 )
                 self._taxonomy_enabled = True
-            except Exception as e:
+            except Exception as e:  # graceful-degrade: missing taxonomy disables taxonomy features
                 logger.warning("Failed to load taxonomy: %s. Taxonomy features disabled.", e)
                 self._taxonomy_enabled = False
         else:
@@ -160,20 +320,17 @@ class GraphService:
         """
         if ontology_path and ontology_path.exists():
             try:
-                with open(ontology_path, encoding="utf-8") as f:
-                    raw_ontology = json.load(f)
-                    self.ontology = (
-                        OntologyData(**raw_ontology) if isinstance(raw_ontology, dict) else {}
-                    )
+                ontology_data = _load_json_object(ontology_path)
+                self.ontology = _ontology_from_json(ontology_data) if ontology_data else {}
                 rel = self.ontology.get("relations", {})
                 labels = rel.get("runtime_fact_labels", [])
-                self._fact_labels = {x.strip() for x in labels if isinstance(x, str) and x.strip()}
+                self._fact_labels = {label for label in labels if label}
                 self._ontology_enabled = True
                 logger.info(
                     "GraphService loaded ontology: fact_labels=%d",
                     len(self._fact_labels),
                 )
-            except Exception as e:
+            except Exception as e:  # graceful-degrade: missing ontology disables ontology features
                 logger.warning("Failed to load ontology: %s. Ontology features disabled.", e)
                 self._ontology_enabled = False
                 self._fact_labels = set()
@@ -207,8 +364,7 @@ class GraphService:
 
         relations: list[str] = []
         for neighbor in neighbors[:5]:
-            edge_data = self.graph.get_edge_data(matching_node, neighbor)
-            relation = edge_data.get("relation", "relates to") if edge_data else "relates to"
+            relation = _edge_relation(self.graph, matching_node, neighbor)
             relations.append(f"'{neighbor}' ({relation})")
 
         if relations:
@@ -232,7 +388,7 @@ class GraphService:
             return ""
 
         seen: set[str] = set()
-        unique_concepts = []
+        unique_concepts: list[str] = []
         for c in concepts:
             c_lower = c.lower()
             if c_lower not in seen:
@@ -267,8 +423,6 @@ class GraphService:
         seen_in: set[str] = set()
         unique: list[str] = []
         for c in concepts:
-            if not isinstance(c, str):
-                continue
             s = c.strip()
             if not s:
                 continue
@@ -287,8 +441,7 @@ class GraphService:
                 continue
 
             for neighbor in list(self.graph.neighbors(node_match))[:8]:
-                edge_data = self.graph.get_edge_data(node_match, neighbor) or {}
-                relation = str(edge_data.get("relation") or "relates to").strip()
+                relation = _edge_relation(self.graph, node_match, neighbor)
                 if (
                     self._ontology_enabled
                     and self._fact_labels
@@ -331,7 +484,7 @@ class GraphService:
 
         canonical_map = self.taxonomy.get("canonical_map", {})
         canonical = canonical_map.get(concept_lower)
-        if canonical and canonical.lower() in self._keyword_to_category:
+        if canonical is not None and canonical.lower() in self._keyword_to_category:
             return self._keyword_to_category[canonical.lower()]
 
         return None

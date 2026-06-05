@@ -8,7 +8,8 @@ tool for real-time web search capabilities.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, AsyncIterator
+from collections.abc import AsyncIterator
+from typing import override
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
@@ -16,6 +17,14 @@ from contextunity.core.exceptions import ConfigurationError
 from contextunity.router.core import RouterConfig
 
 from ..base import BaseLLM as BaseModel
+from ..boundary_common import (
+    ensure_json_hint_in_openai_messages,
+    iter_openai_stream_text,
+    openai_first_choice_text,
+    resolve_json_object_mode,
+    resolve_max_output_tokens,
+    resolve_temperature,
+)
 from ..registry import model_registry
 from ..types import (
     AudioPart,
@@ -29,18 +38,17 @@ from ..types import (
     TextPart,
     UsageStats,
 )
+from .openai_boundary import (
+    await_call,
+    choice_finish_reason,
+    invoke_openai_chat_create,
+    load_async_openai_client,
+    responses_output_text,
+)
 from .openai_compat import build_native_openai_messages, generate_asr_openai_compat
 from .types import OpenAIProviderConfig, ReasoningEffort, parse_reasoning_effort
 
-if TYPE_CHECKING:
-    from openai import AsyncOpenAI
-
 logger = get_contextunit_logger(__name__)
-
-
-def _build_chat_kwargs(**kwargs: object) -> dict[str, Any]:
-    """Build kwargs dict for the chat completion call."""
-    return {k: v for k, v in kwargs.items() if v is not None}
 
 
 def _raise_typed_openai_error(exc: Exception, provider_info: ProviderInfo) -> None:
@@ -90,21 +98,23 @@ class OpenAILLM(BaseModel):
         """Create an ``AsyncOpenAI`` client using the direct OpenAI API key and org settings."""
         resolved_name = (model_name or "gpt-5.1").strip() or "gpt-5.1"
         super().__init__(provider="openai", model_name=resolved_name)
-        self._cfg = config
-        self._enable_web_search = enable_web_search
-        self._openai_client: AsyncOpenAI | None = None
+        self._cfg: RouterConfig = config
+        self._enable_web_search: bool = enable_web_search
+        self._openai_client: object | None = None
 
         self._init_openai_client(**kwargs)
 
-        self._capabilities = ModelCapabilities(
+        self._capabilities: ModelCapabilities = ModelCapabilities(
             supports_text=True, supports_image=True, supports_audio=True
         )
 
     @property
+    @override
     def capabilities(self) -> ModelCapabilities:
         """Declare modality support for the OpenAI backend."""
         return self._capabilities
 
+    @override
     async def _generate(self, request: ModelRequest) -> ModelResponse:
         """Call the openai SDK and return a complete response."""
         if self._enable_web_search:
@@ -135,7 +145,20 @@ class OpenAILLM(BaseModel):
         try:
             if self._openai_client is None:
                 raise ConfigurationError("OpenAI client is not initialized")
-            response = await self._openai_client.responses.create(
+            responses_api: object = getattr(self._openai_client, "responses", None)
+            if responses_api is None:
+                raise ConfigurationError(
+                    "OpenAI client does not expose responses API",
+                    provider="openai",
+                )
+            create_responses = getattr(responses_api, "create", None)
+            if not callable(create_responses):
+                raise ConfigurationError(
+                    "OpenAI responses API is unavailable",
+                    provider="openai",
+                )
+            response = await await_call(
+                create_responses,
                 model=self._model_name,
                 tools=[{"type": "web_search_preview"}],
                 input=input_text,
@@ -145,26 +168,18 @@ class OpenAILLM(BaseModel):
             raise
 
         # Extract text from response
-        text = ""
-        for item in response.output:
-            if getattr(item, "type", None) == "message":
-                item_content = getattr(item, "content", None)
-                if item_content is None:
-                    continue
-                for content in item_content:
-                    if getattr(content, "type", None) == "output_text":
-                        text = getattr(content, "text", "")
-                        break
+        text = responses_output_text(response)
 
         logger.debug("OpenAI Responses API returned %s chars", len(text))
 
         # Extract usage if available
         usage = None
-        if hasattr(response, "usage") and response.usage:
+        usage_obj: object = getattr(response, "usage", None)
+        if usage_obj is not None:
             usage = UsageStats(
-                input_tokens=getattr(response.usage, "input_tokens", 0),
-                output_tokens=getattr(response.usage, "output_tokens", 0),
-                total_tokens=getattr(response.usage, "total_tokens", 0),
+                input_tokens=getattr(usage_obj, "input_tokens", 0),
+                output_tokens=getattr(usage_obj, "output_tokens", 0),
+                total_tokens=getattr(usage_obj, "total_tokens", 0),
             )
 
         return ModelResponse(
@@ -175,13 +190,6 @@ class OpenAILLM(BaseModel):
 
     def _init_openai_client(self, **kwargs: object) -> None:
         """Initialize native OpenAI client."""
-        try:
-            from openai import AsyncOpenAI
-        except ImportError as e:
-            raise ConfigurationError(
-                "OpenAILLM requires `openai` package. Install with `pip install openai`."
-            ) from e
-
         api_key = kwargs.pop("api_key", self._cfg.openai.api_key or None)
         base_url = kwargs.pop("base_url", None)
         api_key_str = api_key if isinstance(api_key, str) else self._cfg.openai.api_key
@@ -194,19 +202,18 @@ class OpenAILLM(BaseModel):
                 invalid_kwargs=sorted(kwargs.keys()),
             )
 
-        self._openai_client = AsyncOpenAI(
+        self._openai_client = load_async_openai_client(
             api_key=api_key_str,
             organization=self._cfg.openai.organization,
             base_url=base_url_str,
             max_retries=0,
         )
 
-    def _get_client(self) -> AsyncOpenAI:
-        """Lazily initialize and return the async client."""
-        client = self._openai_client
-        if client is None:
+    def _get_client(self) -> object:
+        """Return the async OpenAI SDK client."""
+        if self._openai_client is None:
             raise ConfigurationError("OpenAI client is not initialized", provider="openai")
-        return client
+        return self._openai_client
 
     async def _generate_chat_completions(
         self,
@@ -223,7 +230,7 @@ class OpenAILLM(BaseModel):
             )
 
         # Validate provider config from manifest
-        pc = OpenAIProviderConfig(**request.provider_config)
+        pc = OpenAIProviderConfig.model_validate(request.provider_config)
 
         # o1/o3: dedicated reasoning models — need developer role + max_completion_tokens + reasoning_effort
         # gpt-5: reasoning model — uses system role + max_completion_tokens + reasoning_effort
@@ -234,30 +241,30 @@ class OpenAILLM(BaseModel):
 
         messages = build_native_openai_messages(request, is_reasoning_model=uses_developer_role)
 
-        _max_tok = pc.get_max_tokens()
+        _max_tok = resolve_max_output_tokens(
+            request_max_output_tokens=request.max_output_tokens,
+            provider_max_tokens=pc.get_max_tokens(),
+        )
         max_tokens = _max_tok if not uses_completion_tokens else None
         max_completion_tokens = _max_tok if uses_completion_tokens else None
-        temperature = (
-            pc.temperature if pc.temperature is not None and not uses_completion_tokens else None
+        temperature = resolve_temperature(
+            request_temperature=request.temperature,
+            provider_temperature=pc.temperature,
         )
+        if uses_completion_tokens:
+            temperature = None
         reasoning_effort: ReasoningEffort | None = None
         if uses_completion_tokens:
             # Use per-request reasoning_effort if provided, else config, else omit (API defaults to medium)
             raw_re_value = pc.reasoning_effort or self._cfg.openai.reasoning_effort
             reasoning_effort = parse_reasoning_effort(raw_re_value)
 
-        wants_json_object = pc.response_format == "json_object"
+        wants_json_object = resolve_json_object_mode(
+            request_response_format=request.response_format,
+            provider_response_format=pc.response_format,
+        )
         if wants_json_object:
-            # OpenAI requires the word "json" in messages when using json_object format
-            all_text = " ".join(
-                str(m.get("content")) for m in messages if isinstance(m.get("content"), str)
-            )
-            if "json" not in all_text.lower():
-                for m in reversed(messages):
-                    content_value = m.get("content")
-                    if m.get("role") == "user" and isinstance(content_value, str):
-                        m["content"] = content_value + "\nRespond in JSON."
-                        break
+            ensure_json_hint_in_openai_messages(messages)
 
         provider_info = ProviderInfo(
             provider="openai",
@@ -274,8 +281,8 @@ class OpenAILLM(BaseModel):
         )
 
         try:
-            client = self._get_client()
-            create_kwargs: dict[str, Any] = _build_chat_kwargs(
+            response_obj = await invoke_openai_chat_create(
+                self._get_client(),
                 model=self._model_name,
                 messages=messages,
                 timeout=request.timeout_sec,
@@ -283,31 +290,43 @@ class OpenAILLM(BaseModel):
                 max_tokens=max_tokens,
                 max_completion_tokens=max_completion_tokens,
                 reasoning_effort=reasoning_effort,
+                response_format={"type": "json_object"} if wants_json_object else None,
             )
-            response = await client.chat.completions.create(**create_kwargs)
         except Exception as e:
             _raise_typed_openai_error(e, provider_info)
             raise
 
-        choice = response.choices[0]
-        text = str(choice.message.content or "")
+        choices_obj: object = getattr(response_obj, "choices", None)
+        from contextunity.core.types import is_object_list
 
-        finish_reason = getattr(choice, "finish_reason", None)
+        from contextunity.router.modules.models.boundary_common import first_list_item
+
+        if not is_object_list(choices_obj) or not choices_obj:
+            raise ConfigurationError("OpenAI response missing choices", provider="openai")
+        choice = first_list_item(choices_obj)
+        if choice is None:
+            raise ConfigurationError("OpenAI response missing choices", provider="openai")
+        text = openai_first_choice_text(response_obj)
+
+        finish_reason = choice_finish_reason(choice)
         if finish_reason and finish_reason != "stop":
             logger.warning(
-                "OpenAI response finish_reason=%s (model=%s, text_len=%d). "
-                "If 'length', response was truncated — increase max_completion_tokens.",
+                (
+                    "OpenAI response finish_reason=%s (model=%s, text_len=%d). "
+                    "If 'length', response was truncated — increase max_completion_tokens."
+                ),
                 finish_reason,
                 self._model_name,
                 len(text),
             )
 
         usage_val = None
-        if hasattr(response, "usage") and response.usage:
+        usage_obj: object = getattr(response_obj, "usage", None)
+        if usage_obj is not None:
             usage_val = UsageStats(
-                input_tokens=getattr(response.usage, "prompt_tokens", 0),
-                output_tokens=getattr(response.usage, "completion_tokens", 0),
-                total_tokens=getattr(response.usage, "total_tokens", 0),
+                input_tokens=getattr(usage_obj, "prompt_tokens", 0),
+                output_tokens=getattr(usage_obj, "completion_tokens", 0),
+                total_tokens=getattr(usage_obj, "total_tokens", 0),
             ).estimate_cost(self._model_name)
 
         return ModelResponse(
@@ -316,6 +335,7 @@ class OpenAILLM(BaseModel):
             raw_provider=provider_info,
         )
 
+    @override
     def _stream(
         self,
         request: ModelRequest,
@@ -330,35 +350,40 @@ class OpenAILLM(BaseModel):
 
             return _web_search_stream()
 
-        pc = OpenAIProviderConfig(**request.provider_config)
+        pc = OpenAIProviderConfig.model_validate(request.provider_config)
         name_lower = self._model_name.lower()
         uses_developer_role = any(x in name_lower for x in ["o1-", "o1_", "o3-", "o3_"])
         uses_completion_tokens = any(x in name_lower for x in ["gpt-5", "o1-", "o1_", "o3-", "o3_"])
         messages = build_native_openai_messages(request, is_reasoning_model=uses_developer_role)
 
-        _max_tok = pc.get_max_tokens()
+        _max_tok = resolve_max_output_tokens(
+            request_max_output_tokens=request.max_output_tokens,
+            provider_max_tokens=pc.get_max_tokens(),
+        )
         max_tokens = _max_tok if not uses_completion_tokens else None
         max_completion_tokens = _max_tok if uses_completion_tokens else None
-        temperature = (
-            pc.temperature if pc.temperature is not None and not uses_completion_tokens else None
+        temperature = resolve_temperature(
+            request_temperature=request.temperature,
+            provider_temperature=pc.temperature,
         )
+        if uses_completion_tokens:
+            temperature = None
         reasoning_effort: ReasoningEffort | None = None
         if uses_completion_tokens:
             raw_re_value = pc.reasoning_effort or self._cfg.openai.reasoning_effort
             reasoning_effort = parse_reasoning_effort(raw_re_value) or "minimal"
-        wants_json_object = pc.response_format == "json_object"
+        wants_json_object = resolve_json_object_mode(
+            request_response_format=request.response_format,
+            provider_response_format=pc.response_format,
+        )
         if wants_json_object:
-            for m in reversed(messages):
-                content_value = m.get("content")
-                if m.get("role") == "user" and isinstance(content_value, str):
-                    m["content"] = content_value + "\nRespond in JSON."
-                    break
+            ensure_json_hint_in_openai_messages(messages)
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
             """Yield ``TextDelta`` / ``UsageEvent`` from the openai SDK stream."""
             full = ""
-            client = self._get_client()
-            create_kwargs: dict[str, Any] = _build_chat_kwargs(
+            stream_obj = await invoke_openai_chat_create(
+                self._get_client(),
                 model=self._model_name,
                 messages=messages,
                 timeout=request.timeout_sec,
@@ -367,21 +392,18 @@ class OpenAILLM(BaseModel):
                 max_tokens=max_tokens,
                 max_completion_tokens=max_completion_tokens,
                 reasoning_effort=reasoning_effort,
+                response_format={"type": "json_object"} if wants_json_object else None,
             )
-            stream_obj = await client.chat.completions.create(**create_kwargs)
-            async for chunk in stream_obj:
-                if chunk.choices and len(chunk.choices) > 0:
-                    delta = chunk.choices[0].delta.content
-                    if delta:
-                        full += delta
-                        yield TextDeltaEvent(delta=delta)
+            async for delta in iter_openai_stream_text(stream_obj):
+                full += delta
+                yield TextDeltaEvent(delta=delta)
             yield FinalTextEvent(text=full)
 
         return _event_stream()
 
-    def _extract_usage(self, msg: object):
+    def _extract_usage(self, _msg: object) -> None:
         """Extract token usage from the raw provider response (no-op)."""
-        pass
+        return None
 
 
 __all__ = ["OpenAILLM"]

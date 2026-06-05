@@ -5,13 +5,16 @@ This is a copy of the intent logic without agent registration side effects.
 
 from __future__ import annotations
 
-import json
 import re
 import time
+from typing import ClassVar
 
 from contextunity.core import get_contextunit_logger
-from pydantic import BaseModel, Field
+from contextunity.core.parsing import json_loads
+from contextunity.core.types import is_object_dict, is_object_list
+from pydantic import BaseModel, ConfigDict, Field
 
+from contextunity.router.cortex.compiler.types import CompilerDataSourceSpec
 from contextunity.router.cortex.core_state import get_last_user_query
 from contextunity.router.cortex.services import get_graph_service
 from contextunity.router.cortex.types import GraphState, StateUpdate
@@ -27,13 +30,47 @@ from contextunity.router.modules.observability import retrieval_span
 class DetectIntentConfig(BaseModel, frozen=True):
     """Platform tool config for registry validation."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     model: str | None = None
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
 
 
 logger = get_contextunit_logger(__name__)
+
+
+def _data_sources_from_state(state: GraphState) -> list[CompilerDataSourceSpec]:
+    """Extract configured data sources from graph state."""
+    raw_state_config: object = state.get("config")
+    if not is_object_dict(raw_state_config):
+        return []
+    raw_sources: object = raw_state_config.get("data_sources", [])
+    if not is_object_list(raw_sources):
+        return []
+
+    sources: list[CompilerDataSourceSpec] = []
+    for raw_source in raw_sources:
+        if not is_object_dict(raw_source):
+            continue
+        source: CompilerDataSourceSpec = {}
+        source_type = raw_source.get("type")
+        if source_type == "vector":
+            source["type"] = "vector"
+        elif source_type == "sql":
+            source["type"] = "sql"
+        elif source_type == "federated":
+            source["type"] = "federated"
+        elif source_type == "web":
+            source["type"] = "web"
+        binding = raw_source.get("binding")
+        if isinstance(binding, str):
+            source["binding"] = binding
+        description = raw_source.get("description")
+        if isinstance(description, str):
+            source["description"] = description
+        if source:
+            sources.append(source)
+    return sources
 
 
 def _build_taxonomy_context() -> str:
@@ -125,17 +162,15 @@ async def detect_intent(state: GraphState) -> StateUpdate:
 
     taxonomy_context = _build_taxonomy_context()
 
-    state_config = state.get("config", {})
-    data_sources = state_config.get("data_sources", [])
+    data_sources = _data_sources_from_state(state)
     ds_text = ""
     if data_sources:
         ds_lines = ["\nDATA SOURCES:"]
         for ds in data_sources:
-            if isinstance(ds, dict):
-                binding = ds.get("binding", "unknown")
-                ds_type = ds.get("type", "unknown")
-                desc = ds.get("description", "")
-                ds_lines.append(f"- {binding} ({ds_type}): {desc}")
+            binding = ds.get("binding", "unknown")
+            ds_type = ds.get("type", "unknown")
+            desc = ds.get("description", "")
+            ds_lines.append(f"- {binding} ({ds_type}): {desc}")
         ds_text = "\n".join(ds_lines)
 
     system_prompt = INTENT_DETECTION_PROMPT
@@ -148,7 +183,7 @@ async def detect_intent(state: GraphState) -> StateUpdate:
         t0 = time.perf_counter()
 
         # Build prompt from system and user messages
-        prompt_parts = []
+        prompt_parts: list[str] = []
         if system_prompt:
             prompt_parts.append(system_prompt)
         prompt_parts.append(user_query)
@@ -170,15 +205,16 @@ async def detect_intent(state: GraphState) -> StateUpdate:
     pipeline_log("detect_intent.raw", text=raw[:200])
 
     try:
-        data = json.loads(raw)
+        payload = json_loads(raw)
     except Exception as e:  # graceful-degrade: tool failure returns empty result
         from contextunity.router.core.exceptions import RouterIntentDetectionError
 
         raise RouterIntentDetectionError("Invalid JSON in intent detection response.") from e
-    if not isinstance(data, dict):
+    if not is_object_dict(payload):
         from contextunity.router.core.exceptions import RouterIntentDetectionError
 
         raise RouterIntentDetectionError("Invalid intent detection payload structure.")
+    data = payload
 
     intent = data.get("intent")
     ignore_history = data.get("ignore_history")
@@ -188,9 +224,12 @@ async def detect_intent(state: GraphState) -> StateUpdate:
     taxonomy_concepts_llm = data.get("taxonomy_concepts")
     selected_sources = data.get("selected_sources")
 
-    if not isinstance(selected_sources, list):
-        selected_sources = []
-    selected_sources = [s for s in selected_sources if isinstance(s, str) and s.strip()]
+    selected_sources_out: list[str] = []
+    if is_object_list(selected_sources):
+        for source in selected_sources:
+            if isinstance(source, str) and source.strip():
+                selected_sources_out.append(source)
+    selected_sources = selected_sources_out
 
     if isinstance(intent, str):
         intent = intent.lower().strip()
@@ -222,7 +261,7 @@ async def detect_intent(state: GraphState) -> StateUpdate:
         lang_out = ""
 
     rq_out: list[str] = []
-    if isinstance(retrieval_queries, list):
+    if is_object_list(retrieval_queries):
         for q in retrieval_queries:
             if isinstance(q, str):
                 q2 = " ".join(q.split())
@@ -231,7 +270,7 @@ async def detect_intent(state: GraphState) -> StateUpdate:
     rq_out = rq_out[:3]
 
     categories, concepts = _extract_taxonomy_concepts(cleaned, rq_out)
-    if isinstance(taxonomy_concepts_llm, list):
+    if is_object_list(taxonomy_concepts_llm):
         for c in taxonomy_concepts_llm:
             if isinstance(c, str) and c.strip():
                 concepts.append(c.strip())
@@ -243,7 +282,7 @@ async def detect_intent(state: GraphState) -> StateUpdate:
     # helps when the cleaned query is broad but taxonomy concepts are specific.
     if intent == "rag" and concepts:
         if len(rq_out) < 3:
-            concept_terms = [c for c in concepts[:3] if isinstance(c, str) and c.strip()]
+            concept_terms = [c for c in concepts[:3] if c.strip()]
             concept_query = " ".join(concept_terms).strip()
             if concept_query:
                 concept_query = concept_query[:180]
@@ -255,10 +294,9 @@ async def detect_intent(state: GraphState) -> StateUpdate:
     should = bool(cleaned) and (intent == "rag")
 
     # Compute intent_route for LangGraph branching
-    state_config = state.get("config", {})
-    data_sources = state_config.get("data_sources", [])
-    has_sql = any(isinstance(ds, dict) and ds.get("type") == "sql" for ds in data_sources)
-    has_vector = any(isinstance(ds, dict) and ds.get("type") == "vector" for ds in data_sources)
+    data_sources = _data_sources_from_state(state)
+    has_sql = any(ds.get("type") == "sql" for ds in data_sources)
+    has_vector = any(ds.get("type") == "vector" for ds in data_sources)
 
     if selected_sources:
         intent_route = "selected_sources_fanout"

@@ -178,6 +178,99 @@ class TestOpenAILLM:
         assert response.text == "OpenAI response"
 
     @pytest.mark.anyio
+    async def test_gpt5_omits_null_max_tokens(self, mock_config):
+        """GPT-5 must not send max_tokens=null when using max_completion_tokens."""
+        from unittest.mock import AsyncMock
+
+        model = OpenAILLM(mock_config, model_name="gpt-5-mini")
+        mock_resp = MagicMock()
+        mock_resp.usage = None
+        mock_resp.choices = [MagicMock()]
+        mock_resp.choices[0].message.content = "ok"
+        create_mock = AsyncMock(return_value=mock_resp)
+        model._openai_client.chat.completions.create = create_mock
+
+        await model.generate(ModelRequest(parts=[TextPart(text="test")]))
+
+        kwargs = create_mock.await_args.kwargs
+        assert "max_tokens" not in kwargs
+
+    @pytest.mark.anyio
+    async def test_json_object_from_model_request(self, mock_config):
+        """Planner nodes set response_format on ModelRequest — must reach the API."""
+        from unittest.mock import AsyncMock, MagicMock
+
+        model = OpenAILLM(mock_config, model_name="gpt-5-mini")
+        mock_resp = MagicMock()
+        mock_resp.usage = None
+        mock_resp.choices = [MagicMock()]
+        mock_resp.choices[0].message.content = '{"ok": true}'
+        create_mock = AsyncMock(return_value=mock_resp)
+        model._openai_client = MagicMock()
+        model._openai_client.chat = MagicMock()
+        model._openai_client.chat.completions = MagicMock()
+        model._openai_client.chat.completions.create = create_mock
+
+        request = ModelRequest(
+            parts=[TextPart(text='Return {"status":"ok"} as json')],
+            response_format="json_object",
+        )
+        await model.generate(request)
+
+        assert create_mock.await_args.kwargs.get("response_format") == {"type": "json_object"}
+
+    @pytest.mark.anyio
+    async def test_json_object_from_provider_config(self, mock_config):
+        """Legacy path: response_format only in provider_config must still reach the API."""
+        from unittest.mock import AsyncMock, MagicMock
+
+        model = OpenAILLM(mock_config, model_name="gpt-4o-mini")
+        mock_resp = MagicMock()
+        mock_resp.usage = None
+        mock_resp.choices = [MagicMock()]
+        mock_resp.choices[0].message.content = '{"ok": true}'
+        create_mock = AsyncMock(return_value=mock_resp)
+        model._openai_client = MagicMock()
+        model._openai_client.chat = MagicMock()
+        model._openai_client.chat.completions = MagicMock()
+        model._openai_client.chat.completions.create = create_mock
+
+        request = ModelRequest(
+            parts=[TextPart(text='Return {"status":"ok"} as json')],
+            provider_config={"response_format": "json_object"},
+        )
+        await model.generate(request)
+
+        assert create_mock.await_args.kwargs.get("response_format") == {"type": "json_object"}
+
+    @pytest.mark.anyio
+    async def test_generation_params_from_model_request(self, mock_config):
+        """Node-level temperature/max_tokens must reach the API when set on ModelRequest."""
+        from unittest.mock import AsyncMock, MagicMock
+
+        model = OpenAILLM(mock_config, model_name="gpt-4o-mini")
+        mock_resp = MagicMock()
+        mock_resp.usage = None
+        mock_resp.choices = [MagicMock()]
+        mock_resp.choices[0].message.content = "ok"
+        create_mock = AsyncMock(return_value=mock_resp)
+        model._openai_client = MagicMock()
+        model._openai_client.chat = MagicMock()
+        model._openai_client.chat.completions = MagicMock()
+        model._openai_client.chat.completions.create = create_mock
+
+        request = ModelRequest(
+            parts=[TextPart(text="test")],
+            temperature=0.1,
+            max_output_tokens=256,
+        )
+        await model.generate(request)
+
+        kwargs = create_mock.await_args.kwargs
+        assert kwargs.get("temperature") == 0.1
+        assert kwargs.get("max_tokens") == 256
+
+    @pytest.mark.anyio
     async def test_stream(self, mock_config):
         """Test stream."""
         model = OpenAILLM(mock_config)

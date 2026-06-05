@@ -20,11 +20,12 @@ Tools:
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from collections.abc import Callable
 
 from contextunity.core import get_contextunit_logger
-from langchain_core.tools import tool
+from contextunity.core.types import is_object_dict, is_object_list
 
+from contextunity.router.langchain_boundaries import tool
 from contextunity.router.modules.tools import register_tool
 from contextunity.router.modules.tools.schemas import SecurityResult
 
@@ -32,10 +33,10 @@ logger = get_contextunit_logger(__name__)
 
 # ── RPC client (lazy init) ────────────────────────────────────────
 
-_grpc_stub: Any = None
+_grpc_stub: object | None = None
 
 
-def _get_grpc_stub():
+def _get_grpc_stub() -> object | None:
     """Get or create the gRPC ShieldService stub."""
     global _grpc_stub
     if _grpc_stub is not None:
@@ -61,7 +62,7 @@ def _grpc_call(rpc_name: str, payload: dict[str, object]) -> dict[str, object]:
     """Make a gRPC call to ShieldService and return response payload."""
     from contextunity.core import ContextUnit, contextunit_pb2
 
-    from contextunity.router.service.shield_client import _shield_metadata
+    from contextunity.router.service.shield_client import shield_metadata
 
     stub = _get_grpc_stub()
     if stub is None:
@@ -75,12 +76,22 @@ def _grpc_call(rpc_name: str, payload: dict[str, object]) -> dict[str, object]:
     )
     req = unit.to_protobuf(contextunit_pb2)
 
-    metadata = _shield_metadata()
+    metadata = shield_metadata()
 
-    rpc = getattr(stub, rpc_name)
-    resp = rpc(req, metadata=metadata)
+    rpc_method_obj: object = getattr(stub, rpc_name, None)
+    if not callable(rpc_method_obj):
+        from contextunity.core.exceptions import ConfigurationError
 
-    resp_unit = ContextUnit.from_protobuf(resp)
+        raise ConfigurationError(f"Shield RPC '{rpc_name}' is not callable")
+    rpc_method: Callable[..., object] = rpc_method_obj
+    resp_obj: object = rpc_method(req, metadata=metadata)
+
+    if not isinstance(resp_obj, contextunit_pb2.ContextUnit):
+        from contextunity.core.exceptions import ConfigurationError
+
+        raise ConfigurationError(f"Shield RPC '{rpc_name}' returned unexpected type")
+
+    resp_unit = ContextUnit.from_protobuf(resp_obj)
     return resp_unit.payload or {}
 
 
@@ -106,12 +117,16 @@ def _get_str(d: dict[str, object], key: str, default: str = "") -> str:
 
 def _get_list_of_dicts(d: dict[str, object], key: str) -> list[dict[str, str]]:
     raw = d.get(key)
-    if not isinstance(raw, list):
+    if not is_object_list(raw):
         return []
     res: list[dict[str, str]] = []
     for item in raw:
-        if isinstance(item, dict):
-            res.append({str(k): str(v) for k, v in item.items()})
+        if not is_object_dict(item):
+            continue
+        row: dict[str, str] = {}
+        for field_key, field_val in item.items():
+            row[field_key] = str(field_val)
+        res.append(row)
     return res
 
 
@@ -406,7 +421,7 @@ async def audit_event(
     tenant_id = tenant_id or "default"
 
     if _use_rpc():
-        _grpc_call(
+        _ = _grpc_call(
             "RecordAudit",
             {
                 "event_type": event_type,

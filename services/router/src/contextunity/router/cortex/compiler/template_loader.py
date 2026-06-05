@@ -18,11 +18,13 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Literal
+from io import StringIO
+from typing import ClassVar, Literal
 
-import yaml
 from contextunity.core.exceptions import ConfigurationError
-from pydantic import BaseModel, Field, field_validator
+from contextunity.core.parsing import yaml_load
+from contextunity.core.types import JsonDict, is_json_dict, is_object_dict, is_object_list
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from contextunity.router.cortex.compiler.node_config import (
     NodeConfig,
@@ -61,7 +63,13 @@ _SAFE_OVERRIDE_KEYS: frozenset[str] = frozenset(
 # ── Pydantic Models (Strict Hardening) ────────────────────────────
 
 
-class TemplateNode(BaseModel, frozen=True):
+class _StrictFrozenTemplateModel(BaseModel):
+    """Shared strict base model for template schema objects."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+
+class TemplateNode(_StrictFrozenTemplateModel):
     """Single node in a graph template.
 
     Invariants:
@@ -72,8 +80,6 @@ class TemplateNode(BaseModel, frozen=True):
       knobs under ``provider_config``)
     - tool_binding required for tool nodes (validated downstream)
     """
-
-    model_config = {"extra": "forbid"}
 
     name: str
     type: NodeType = "llm"
@@ -107,14 +113,12 @@ class TemplateNode(BaseModel, frozen=True):
         return spec
 
 
-class TemplateEdge(BaseModel, frozen=True):
+class TemplateEdge(_StrictFrozenTemplateModel):
     """Single edge in a graph template.
 
     Supports both direct edges (from→to) and conditional edges
     (from→condition_key→condition_map).
     """
-
-    model_config = {"extra": "forbid"}
 
     from_node: str
     to_node: str | None = None
@@ -133,10 +137,8 @@ class TemplateEdge(BaseModel, frozen=True):
         return spec
 
 
-class TemplateDefaults(BaseModel, frozen=True):
+class TemplateDefaults(_StrictFrozenTemplateModel):
     """Default LLM provider settings merged into every node unless overridden."""
-
-    model_config = {"extra": "forbid"}
 
     model: str | None = None
     model_secret_ref: str | None = None
@@ -156,29 +158,25 @@ class TemplateDefaults(BaseModel, frozen=True):
         return v
 
 
-class DataSourceDefinition(BaseModel, frozen=True):
+class DataSourceDefinition(_StrictFrozenTemplateModel):
     """Configuration for an integrated data source.
 
     Each data source maps an intent route to a platform tool binding.
     The intent_analyzer selects sources based on query analysis.
     """
 
-    model_config = {"extra": "forbid"}
-
     type: Literal["vector", "sql", "federated", "web"]
     binding: str = Field(..., min_length=1, max_length=128)
     description: str = Field("", max_length=512)
-    config: dict[str, Any] = Field(default_factory=dict)
+    config: JsonDict = Field(default_factory=dict)
 
 
-class PipelineToggles(BaseModel, frozen=True):
+class PipelineToggles(_StrictFrozenTemplateModel):
     """Feature flags for optional pipeline stages.
 
     Projects enable/disable stages via manifest config.
     Disabled stages are excluded from the compiled graph.
     """
-
-    model_config = {"extra": "forbid"}
 
     memory: bool = Field(default=False, description="Auto-inject memory_load/memory_save nodes")
     reflection: bool = Field(default=True, description="Enable reflect node for response quality")
@@ -187,10 +185,8 @@ class PipelineToggles(BaseModel, frozen=True):
     suggestions: bool = Field(default=True, description="Enable follow-up suggestions")
 
 
-class TemplateConfig(BaseModel, frozen=True):
+class TemplateConfig(_StrictFrozenTemplateModel):
     """Bounded execution limits, data source routes, and pipeline feature flags for a template."""
-
-    model_config = {"extra": "forbid"}
 
     max_retries: int = Field(default=0, ge=0, le=10)
     timeout: int = Field(default=60, ge=1, le=600)
@@ -198,14 +194,12 @@ class TemplateConfig(BaseModel, frozen=True):
     pipeline: PipelineToggles = Field(default_factory=PipelineToggles)
 
 
-class TemplateDefinition(BaseModel, frozen=True):
+class TemplateDefinition(_StrictFrozenTemplateModel):
     """Complete graph template definition.
 
     Loaded from YAML, immutable after construction.
     Schema enforced at load time — malformed templates rejected.
     """
-
-    model_config = {"extra": "forbid"}
 
     name: str
     version: str
@@ -219,27 +213,28 @@ class TemplateDefinition(BaseModel, frozen=True):
 # ── Template Loading ──────────────────────────────────────────────
 
 
-def _parse_yaml(raw: str, template_name: str) -> dict[str, Any]:
+def _parse_yaml(raw: str, template_name: str) -> dict[str, object]:
     """Parse YAML string, fail-closed on parse errors."""
     try:
-        data = yaml.safe_load(raw)
-    except yaml.YAMLError as exc:
+        data = yaml_load(StringIO(raw))
+    except Exception as exc:
         raise ConfigurationError(
             message=f"Template '{template_name}' contains invalid YAML",
         ) from exc
 
-    if not isinstance(data, dict):
+    if not is_json_dict(data):
         raise ConfigurationError(
             message=(
-                f"Template '{template_name}' must be a YAML mapping, got {type(data).__name__}"
+                f"Template '{template_name}' must be a JSON-compatible YAML mapping, "
+                f"got {type(data).__name__}"
             ),
         )
-    return data
+    return {str(key): value for key, value in data.items()}
 
 
-def _normalize_edges(raw_edges: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _normalize_edges(raw_edges: list[dict[str, object]]) -> list[dict[str, object]]:
     """Normalize edge format: 'from' → 'from_node', 'to' → 'to_node'."""
-    normalized: list[dict[str, Any]] = []
+    normalized: list[dict[str, object]] = []
     for edge in raw_edges:
         norm = dict(edge)
         if "from" in norm:
@@ -282,14 +277,24 @@ def load_template(template_name: str) -> TemplateDefinition:
     data = _parse_yaml(raw, template_name)
 
     # Normalize edge keys (from/to → from_node/to_node for Pydantic)
-    if "edges" in data:
-        data["edges"] = _normalize_edges(data["edges"])
+    raw_edges = data.get("edges")
+    if raw_edges is not None:
+        if not is_object_list(raw_edges):
+            raise ConfigurationError(
+                message=f"Template '{template_name}' field 'edges' must be a list.",
+            )
+        normalized_input: list[dict[str, object]] = []
+        for edge in raw_edges:
+            if not is_object_dict(edge):
+                raise ConfigurationError(
+                    message=f"Template '{template_name}' contains a non-mapping edge entry.",
+                )
+            normalized_input.append({str(key): value for key, value in edge.items()})
+        data["edges"] = _normalize_edges(normalized_input)
 
     # Validate via Pydantic (fail-closed)
-    from pydantic import ValidationError
-
     try:
-        template = TemplateDefinition(**data)
+        template = TemplateDefinition.model_validate(data)
     except ValidationError as exc:
         raise ConfigurationError(
             message=f"Template '{template_name}' schema validation failed",
@@ -375,23 +380,32 @@ def merge_overrides(
                 ),
             )
 
-        # Deep-merge: start from current node dict
-        node_dict = node.model_dump()
+        override_config = node_overrides.get("config")
+        merged_config = node.config
+        if override_config is not None:
+            merged = merge_node_config_dicts(
+                node.config.as_manifest_dict(),
+                override_config,
+            )
+            merged_config = NodeConfig.model_validate(merged)
 
-        for key, value in node_overrides.items():
-            if key == "type":
-                continue  # already validated, skip
-            if key == "config" and isinstance(value, dict):
-                base_cfg = NodeConfig.from_mapping(node_dict.get("config"))
-                merged = merge_node_config_dicts(
-                    base_cfg.as_manifest_dict(),
-                    {str(k): v for k, v in value.items()},
-                )
-                node_dict["config"] = NodeConfig.model_validate(merged)
-            else:
-                node_dict[key] = value
+        override_response_format = node_overrides.get("response_format")
+        response_format = node.response_format
+        if override_response_format in ("text", "json"):
+            response_format = override_response_format
 
-        merged_nodes.append(TemplateNode(**node_dict))
+        merged_nodes.append(
+            TemplateNode(
+                name=node.name,
+                type=node.type,
+                model=node_overrides.get("model", node.model),
+                prompt_ref=node_overrides.get("prompt_ref", node.prompt_ref),
+                tool_binding=node_overrides.get("tool_binding", node.tool_binding),
+                pii_masking=node_overrides.get("pii_masking", node.pii_masking),
+                response_format=response_format,
+                config=merged_config,
+            )
+        )
 
     # Reconstruct template with merged nodes
     return TemplateDefinition(

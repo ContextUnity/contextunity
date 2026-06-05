@@ -8,6 +8,8 @@ These tests enforce architectural invariants across the ENTIRE monorepo:
 4. ALL gRPC services must use contextunity.core proto stubs
 5. NO hardcoded secrets, passwords, or API keys in source code
 6. Token handling must use contextunity.core.token_utils, not inline crypto
+7. JSON/YAML parsing in packages/core must go through contextunity.core.parsing
+8. SDK transport layers must use sdk.payload getters, not raw payload .get()
 
 Run:
     uv run pytest tests/test_architecture_conformance.py -v
@@ -64,7 +66,7 @@ FORBIDDEN_GETENV_PATTERNS = [
 CONFIG_ALLOWLIST = {
     "config.py",
     "factory.py",  # contextunity.core.config.factory (env → SharedConfig)
-    "env.py",  # contextunity.core.config.env (get_env, _read_credential)
+    "env.py",  # contextunity.core.config.env (get_env, read_credential)
     "loader.py",  # contextunity.core.config.loader (file discovery, CU_*_CONFIG_FILE env)
     "settings.py",  # Django settings
     "guard.py",  # BOOTSTRAP EXCEPTION for CU_SHIELD_ENABLED
@@ -476,6 +478,89 @@ class TestGrpcProtosFromCore:
             for filepath, line_num, line in violations:
                 msg += f"  {filepath}:{line_num}: {line}\n"
             msg += "\nUse: from contextunity.core import brain_pb2, brain_pb2_grpc\nSee contextunity.core-rules.md #1."
+            pytest.fail(msg)
+
+
+# =========================================
+# Test 9: JSON parsing boundary (packages/core)
+# =========================================
+
+
+class TestJsonParsingBoundary:
+    """Ensure packages/core routes JSON through contextunity.core.parsing."""
+
+    PARSING_MODULE = PACKAGES_DIR / "core" / "src" / "contextunity" / "core" / "parsing.py"
+    JSON_CALL_PATTERN = re.compile(r"\bjson\.(?:loads|dumps)\s*\(")
+
+    def test_no_direct_json_loads_dumps_in_core_src(self):
+        """Only parsing.py may call json.loads/json.dumps in packages/core/src."""
+        core_src = PACKAGES_DIR / "core" / "src"
+        violations: list[tuple[str, int, str]] = []
+        for filepath in _collect_python_files(core_src):
+            if filepath.resolve() == self.PARSING_MODULE.resolve():
+                continue
+            content = filepath.read_text(encoding="utf-8", errors="replace")
+            for line_num, line in enumerate(content.split("\n"), 1):
+                stripped = line.strip()
+                if stripped.startswith("#"):
+                    continue
+                if self.JSON_CALL_PATTERN.search(line):
+                    rel = filepath.relative_to(MONOREPO_ROOT)
+                    violations.append((str(rel), line_num, stripped))
+
+        if violations:
+            msg = "Direct json.loads/json.dumps found outside parsing.py:\n"
+            for filepath, line_num, line in violations:
+                msg += f"  {filepath}:{line_num}: {line}\n"
+            msg += "\nUse contextunity.core.parsing helpers instead."
+            pytest.fail(msg)
+
+
+# =========================================
+# Test 10: ContextUnit payload accessors (SDK + authz transport)
+# =========================================
+
+
+class TestContextUnitPayloadAccess:
+    """ContextUnit/gRPC payload maps must use sdk.payload getters, not raw .get()."""
+
+    CORE_ROOT = PACKAGES_DIR / "core" / "src" / "contextunity" / "core"
+    SCAN_DIRS = (
+        CORE_ROOT / "sdk" / "clients",
+        CORE_ROOT / "authz",
+        CORE_ROOT / "sdk" / "bootstrap",
+        CORE_ROOT / "sdk" / "streaming",
+    )
+    ALLOWLIST_FILES = frozenset(
+        {
+            CORE_ROOT / "sdk" / "responses.py",
+        }
+    )
+    PAYLOAD_GET_PATTERN = re.compile(r"\.payload\.get\s*\(")
+    # ContextUnit payload variables commonly named result/payload_dict after from_protobuf.
+    PAYLOAD_VAR_GET_PATTERN = re.compile(r"\b(?:result|payload_dict|input_payload|event_data)\.get\s*\(")
+
+    def test_no_direct_payload_get_in_transport_layers(self):
+        violations: list[tuple[str, int, str]] = []
+        for scan_dir in self.SCAN_DIRS:
+            if not scan_dir.is_dir():
+                continue
+            for filepath in _collect_python_files(scan_dir):
+                if filepath.resolve() in self.ALLOWLIST_FILES:
+                    continue
+                content = filepath.read_text(encoding="utf-8", errors="replace")
+                for line_num, line in enumerate(content.split("\n"), 1):
+                    stripped = line.strip()
+                    if stripped.startswith("#"):
+                        continue
+                    if self.PAYLOAD_GET_PATTERN.search(line) or self.PAYLOAD_VAR_GET_PATTERN.search(line):
+                        rel = filepath.relative_to(MONOREPO_ROOT)
+                        violations.append((str(rel), line_num, stripped))
+
+        if violations:
+            msg = "Direct payload .get() in SDK/authz transport (use sdk.payload getters):\n"
+            for filepath, line_num, line in violations:
+                msg += f"  {filepath}:{line_num}: {line}\n"
             pytest.fail(msg)
 
 

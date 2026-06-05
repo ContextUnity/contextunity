@@ -24,7 +24,7 @@ async def create_local_router() -> grpc.aio.Server:
     dispatcher = DispatcherService()
 
     router_pb2_grpc.add_RouterServiceServicer_to_server(dispatcher, server)
-    server.add_insecure_port(f"[::]:{config.port}")
+    _ = server.add_insecure_port(f"[::]:{config.port}")
 
     return server
 
@@ -38,9 +38,9 @@ if __name__ == "__main__":
 
     async def _run() -> None:
         server = await create_local_router()
-        await server.start()
+        _ = await server.start()
         print("Router gRPC listening (local)")
-        await server.wait_for_termination()
+        _ = await server.wait_for_termination()
 
     try:
         asyncio.run(_run())

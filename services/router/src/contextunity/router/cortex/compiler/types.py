@@ -10,7 +10,9 @@ Defines the structural contracts for the graph compilation pipeline:
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal, NamedTuple, TypeAlias, TypedDict
+from typing import Literal, NamedTuple, TypeAlias, TypedDict, TypeGuard
+
+from contextunity.core.types import is_json_dict, is_object_dict
 
 # ── Tool Binding Configuration Registry ──────────────────────────
 #
@@ -60,7 +62,7 @@ class ToolBindingConfig(TypedDict, total=False):
     output_key: str
     taxonomy_key: str
     criteria_key: str
-    response_format: str
+    response_format: Literal["text", "json"]
     confidence_threshold: float
     pass_threshold: float
     threshold: float
@@ -154,7 +156,52 @@ class TemplateNodeOverride(TypedDict, total=False):
     config: dict[str, object]
 
 
-TemplateBuildOverrides: TypeAlias = Mapping[str, Mapping[str, Any]]
+TemplateBuildOverrides: TypeAlias = Mapping[str, TemplateNodeOverride]
+
+
+_TEMPLATE_OVERRIDE_KEYS = frozenset(
+    {
+        "model",
+        "prompt_ref",
+        "tool_binding",
+        "pii_masking",
+        "response_format",
+        "type",
+        "config",
+    }
+)
+
+
+def is_template_node_override(value: object) -> TypeGuard[TemplateNodeOverride]:
+    """Narrow template override blobs to ``TemplateNodeOverride``."""
+    if not is_json_dict(value):
+        return False
+    if not value:
+        return False
+    for key, item in value.items():
+        if key not in _TEMPLATE_OVERRIDE_KEYS:
+            return False
+        if key == "pii_masking" and not isinstance(item, bool):
+            return False
+        if key in {"model", "prompt_ref", "tool_binding", "response_format", "type"}:
+            if not isinstance(item, str):
+                return False
+        if key == "config" and not is_json_dict(item):
+            return False
+    return True
+
+
+def coerce_manifest_int(value: object) -> int | None:
+    """Coerce wire/gRPC numeric values into manifest integer fields."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    return None
 
 
 # ── Compiler Specs ───────────────────────────────────────────────
@@ -174,7 +221,11 @@ class CompilerNodeSpec(TypedDict, total=False):
     mode: str | None
     model: str
     prompt_ref: str
+    prompt_variants_ref: str
     prompt_version: str
+    prompt_signature: str
+    prompt_variants_versions: dict[str, str]
+    description: str
     model_secret_ref: str
     goal: str
     persona: str
@@ -186,6 +237,8 @@ class CompilerNodeSpec(TypedDict, total=False):
     tool_kind: str
     tool_binding: str
     pii_masking: bool
+    allowed_tenants: list[str]
+    graph_key: str
 
 
 class CompilerManifestConfig(TypedDict, total=False):
@@ -213,6 +266,8 @@ class CompilerManifestConfig(TypedDict, total=False):
     persona: str
     config: dict[str, object]
     federated_tool_map: dict[str, str]
+    data_sources: list[CompilerDataSourceSpec]
+    pipeline: CompilerPipelineConfig
 
 
 class ServiceDependencyConfig(TypedDict, total=False):
@@ -225,6 +280,29 @@ class ServiceDependencyConfig(TypedDict, total=False):
     enabled: bool
     url: str
     timeout: int
+
+
+class CompilerDataSourceSpec(TypedDict, total=False):
+    """Data source routing entry available to retrieval and intent nodes."""
+
+    type: Literal["vector", "sql", "federated", "web"]
+    binding: str
+    description: str
+    provider: str
+    max_results: int
+    search_kwargs: dict[str, object]
+    config: dict[str, object]
+
+
+class CompilerPipelineConfig(TypedDict, total=False):
+    """Optional pipeline toggles stored on the top-level manifest."""
+
+    memory: bool
+    memory_depth: Literal["shallow", "standard", "deep", "research"]
+    reflection: bool
+    verification: bool
+    visualization: bool
+    suggestions: bool
 
 
 class ProjectManifest(CompilerManifestConfig, total=False):
@@ -247,6 +325,17 @@ class ProjectManifest(CompilerManifestConfig, total=False):
     services: dict[str, ServiceDependencyConfig]
     max_retries: int
     timeout: int
+
+
+def resolve_manifest_max_retries(config: ProjectManifest) -> int | None:
+    """Return ``max_retries`` from manifest top level or nested ``config``."""
+    top_level = coerce_manifest_int(config.get("max_retries"))
+    if top_level is not None:
+        return top_level
+    nested = config.get("config")
+    if is_object_dict(nested):
+        return coerce_manifest_int(nested.get("max_retries"))
+    return None
 
 
 class CompilerEdgeSpec(TypedDict, total=False):

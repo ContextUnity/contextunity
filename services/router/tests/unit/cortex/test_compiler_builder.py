@@ -10,7 +10,7 @@ from contextunity.router.core.exceptions import RouterGraphBuilderError
 
 
 class TestEdgeIntegrityValidation:
-    """M3.8: Every from:/to: must reference an existing node name or __start__/__end__."""
+    """Every from:/to: must reference an existing node name or __start__/__end__."""
 
     def _build(self, nodes, edges, config=None):
         from contextunity.router.cortex.compiler.builder import build_local_graph
@@ -86,7 +86,7 @@ class TestEdgeIntegrityValidation:
 
 
 class TestServiceDependencyValidation:
-    """M3.5: Platform nodes require their target service enabled in config."""
+    """Platform nodes require their target service enabled in config."""
 
     def _build(self, nodes, edges, config=None):
         from contextunity.router.cortex.compiler.builder import build_local_graph
@@ -128,7 +128,7 @@ class TestServiceDependencyValidation:
 
 
 class TestToolBindingNamespace:
-    """M3.6: tool_binding routes by namespace; bare means platform."""
+    """tool_binding routes by namespace; bare means platform."""
 
     def _build(self, nodes, edges, config=None):
         from contextunity.router.cortex.compiler.builder import build_local_graph

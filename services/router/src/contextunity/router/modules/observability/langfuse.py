@@ -1,34 +1,24 @@
 """Langfuse telemetry for LangGraph/LangChain.
 
-Per-project isolation via request-level credentials
-----------------------------------------------------
-Each request can carry its own Langfuse settings in the execution metadata:
+Requests may control whether tracing is enabled, subject to project policy.
+Langfuse credentials, project IDs, and hosts must come from trusted Router
+configuration or an internally constructed request context; request metadata
+is never used for those values.
 
-    metadata = {
-        "langfuse_enabled": True,           # False → skip tracing entirely
-        "langfuse_project_id": "proj-xxx",  # Project ID for dashboard URL
-        "langfuse_secret_key": "sk-...",    # optional; falls back to router global
-        "langfuse_public_key": "pk-...",    # optional; falls back to router global
-        "langfuse_host": "https://...",     # optional; falls back to router global
-    }
-
-These are passed from the project's client code (e.g. RouterClient.execute_agent)
-via the request payload.  The router reads them before creating any traces.
-
-Client cache
-------------
-Langfuse clients are cached by (host, public_key) so a per-project client is
-created once and reused for subsequent requests from the same project.
+Langfuse clients are cached by host, public key, and a secret-key fingerprint.
 """
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Generator, Protocol
+from typing import Protocol
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.sdk.payload import get_json_dict
 from langchain_core.callbacks.base import BaseCallbackHandler
 
 from contextunity.router.core import get_core_config
@@ -39,28 +29,24 @@ _warned_missing_langfuse = False
 _global_initialized = False
 _global_client: _LangfuseClient | None = None
 
-# Cache: (host, public_key) → Langfuse client | None
-_client_cache: dict[tuple[str, str], _LangfuseClient | None] = {}
+# Cache: (host, public_key, secret fingerprint) → Langfuse client | None
+_client_cache: dict[tuple[str, str, str], _LangfuseClient | None] = {}
 
 
 # ---------------------------------------------------------------------------
-# Per-request Langfuse context — passed down from request metadata
+# Per-request Langfuse context
 # ---------------------------------------------------------------------------
 
 
 @dataclass
 class LangfuseRequestCtx:
-    """Langfuse settings extracted from request metadata.
-
-    This is the clean alternative to env-var-per-tenant hacks.
-    The project provides these values in the request payload metadata.
-    """
+    """Trusted Langfuse settings plus request-controlled enablement."""
 
     enabled: bool = False
-    secret_key: str = ""  # project-specific; falls back to global if empty
-    public_key: str = ""  # project-specific; falls back to global if empty
-    project_id: str = ""  # project-specific; falls back to global if empty
-    host: str = ""  # project-specific; falls back to global if empty
+    secret_key: str = ""  # trusted internal override; falls back to global if empty
+    public_key: str = ""  # trusted internal override; falls back to global if empty
+    project_id: str = ""  # trusted internal override; falls back to global if empty
+    host: str = ""  # trusted internal override; falls back to global if empty
 
     @classmethod
     def from_metadata(cls, metadata: dict[str, object] | None) -> "LangfuseRequestCtx":
@@ -68,22 +54,18 @@ class LangfuseRequestCtx:
         if not metadata:
             return cls()
 
-        def _as_str(value: object | None) -> str:
-            """Safely coerce to string or return empty."""
-            return value if isinstance(value, str) else ""
-
         # Extract project config from metadata to check policy
-        project_config = metadata.get("project_config", {})
-        if not isinstance(project_config, dict):
-            project_config = {}
+        project_config = get_json_dict(metadata, "project_config")
 
         # Respect manifest policy if present (tracing_enabled baseline)
-        policy_tracing = None
-        policy = project_config.get("policy", {})
-        if isinstance(policy, dict):
-            langfuse_policy = policy.get("langfuse", {})
-            if isinstance(langfuse_policy, dict):
-                policy_tracing = langfuse_policy.get("tracing_enabled")
+        policy_tracing: bool | None = None
+        policy = get_json_dict(project_config, "policy")
+        langfuse_policy = get_json_dict(policy, "langfuse")
+        tracing_raw = langfuse_policy.get("tracing_enabled")
+        if isinstance(tracing_raw, bool):
+            policy_tracing = tracing_raw
+        elif isinstance(tracing_raw, str):
+            policy_tracing = tracing_raw.lower() not in ("0", "false", "no", "off")
 
         # Request-level metadata overrides project manifest policy
         # If neither is set, fallback to default (True)
@@ -96,13 +78,7 @@ class LangfuseRequestCtx:
         else:
             enabled = bool(enabled_raw)
 
-        return cls(
-            enabled=enabled,
-            secret_key=_as_str(metadata.get("langfuse_secret_key")),
-            public_key=_as_str(metadata.get("langfuse_public_key")),
-            project_id=_as_str(metadata.get("langfuse_project_id")),
-            host=_as_str(metadata.get("langfuse_host")),
-        )
+        return cls(enabled=enabled)
 
     def effective_secret_key(self) -> str:
         """Effective secret key."""
@@ -133,8 +109,10 @@ def _langfuse_available() -> bool:
         if not _warned_missing_langfuse:
             _warned_missing_langfuse = True
             logger.warning(
-                "Langfuse keys are set but the `langfuse` package is not installed. "
-                "Install with `pip install contextunity.router[observability]` to enable tracing."
+                (
+                    "Langfuse keys are set but the `langfuse` package is not installed. "
+                    "Install with `pip install contextunity.router[observability]` to enable tracing."
+                )
             )
         return False
     return True
@@ -152,97 +130,6 @@ def _enabled(ctx: LangfuseRequestCtx | None = None) -> bool:
     if not has_creds:
         return False
     return _langfuse_available()
-
-
-def _ensure_threading_instrumented() -> None:
-    """ensure threading instrumented."""
-    try:
-        module = importlib.import_module("opentelemetry.instrumentation.threading")
-        ThreadingInstrumentor = getattr(module, "ThreadingInstrumentor")
-        ThreadingInstrumentor().instrument()
-        logger.debug("ThreadingInstrumentor enabled for context propagation")
-    except ImportError:
-        logger.debug("opentelemetry-instrumentation-threading not available")
-    except Exception as e:
-        logger.warning("Failed to instrument threading for tracing: %s", e)
-
-
-def _get_or_create_client(ctx: LangfuseRequestCtx | None) -> _LangfuseClient | None:
-    """Return the langfuse client for the given request context."""
-    global _global_initialized, _global_client
-
-    if ctx is None:
-        _ctx = LangfuseRequestCtx()
-    else:
-        _ctx = ctx
-
-    secret_key = _ctx.effective_secret_key()
-    public_key = _ctx.effective_public_key()
-    host = _ctx.effective_host()
-
-    if not secret_key or not public_key:
-        return None
-    if not _langfuse_available():
-        return None
-
-    cache_key = (host, public_key)
-
-    if cache_key in _client_cache:
-        return _client_cache[cache_key]
-
-    # Check if this is the global client (same creds as router config)
-    cfg = get_core_config()
-    is_global = (
-        secret_key == cfg.langfuse.secret_key
-        and public_key == cfg.langfuse.public_key
-        and host == cfg.langfuse.host
-    )
-
-    if is_global and _global_initialized:
-        _client_cache[cache_key] = _global_client
-        return _global_client
-
-    # Need to instrument threading exactly once
-    if not _global_initialized:
-        import os
-
-        service_name = cfg.langfuse.service_name
-        if service_name:
-            os.environ.setdefault("OTEL_SERVICE_NAME", service_name)
-        _ensure_threading_instrumented()
-
-    try:
-        langfuse_module = importlib.import_module("langfuse")
-        Langfuse = getattr(langfuse_module, "Langfuse")
-        lf = Langfuse(secret_key=secret_key, public_key=public_key, host=host)
-        if not lf.auth_check():
-            logger.warning(
-                "Langfuse auth_check failed for public_key=%s; traces may not export",
-                public_key[:12] + "...",
-            )
-        else:
-            logger.info("Langfuse client ready (host=%s pk=%s...)", host, public_key[:12])
-
-        _client_cache[cache_key] = lf
-
-        if is_global:
-            _global_client = lf
-            _global_initialized = True
-
-        return lf
-    except (ImportError, AttributeError):
-        logger.warning("Langfuse SDK not available — tracing disabled")
-    except Exception:
-        logger.exception("Langfuse client initialization failed")
-        _client_cache[cache_key] = None
-        if is_global:
-            _global_initialized = True
-        return None
-
-
-def _log_error_cleanly(context: str, exc: Exception) -> None:
-    """Log an error cleanly without propagating."""
-    logger.error("%s failed: %s: %s", context, type(exc).__name__, exc)
 
 
 class _ObservationSpan(Protocol):
@@ -270,9 +157,192 @@ class _LangfuseClient(Protocol):
         """Open an observation span with the given *name* and type."""
         ...
 
-    def flush(self) -> object:
+    def flush(self) -> None:
         """Flush pending observations to the Langfuse backend."""
         ...
+
+
+def _ensure_threading_instrumented() -> None:
+    """ensure threading instrumented."""
+    try:
+        module = importlib.import_module("opentelemetry.instrumentation.threading")
+        instrumentor_obj = getattr(module, "ThreadingInstrumentor", None)
+        if not callable(instrumentor_obj):
+            return
+        instrumentor = instrumentor_obj()
+        instrument = getattr(instrumentor, "instrument", None)
+        if callable(instrument):
+            _ = instrument()
+        logger.debug("ThreadingInstrumentor enabled for context propagation")
+    except ImportError:
+        logger.debug("opentelemetry-instrumentation-threading not available")
+    except Exception as e:
+        logger.warning("Failed to instrument threading for tracing: %s", e)
+
+
+def _flush_callback(fn: object) -> Callable[[], None]:
+    """Wrap a dynamic Langfuse ``flush`` callable with a ``() -> None`` contract."""
+    if not callable(fn):
+        msg = "Langfuse flush must be callable"
+        raise TypeError(msg)
+
+    def flush() -> None:
+        _ = fn()
+
+    return flush
+
+
+def _langfuse_client_from_object(obj: object) -> _LangfuseClient | None:
+    """Narrow a dynamically imported Langfuse instance to the local protocol."""
+    start_obs = getattr(obj, "start_as_current_observation", None)
+    flush_fn = getattr(obj, "flush", None)
+    auth_check = getattr(obj, "auth_check", None)
+    if not callable(start_obs) or not callable(flush_fn):
+        return None
+    start_callable: Callable[..., object] = start_obs
+    if callable(auth_check) and not bool(auth_check()):
+        logger.warning("Langfuse auth_check failed; traces may not export")
+    return _LangfuseClientAdapter(
+        start_as_current_observation=start_callable,
+        flush=_flush_callback(flush_fn),
+    )
+
+
+class _LangfuseClientAdapter:
+    """Thin adapter so dynamic Langfuse SDK objects satisfy ``_LangfuseClient``."""
+
+    def __init__(
+        self,
+        *,
+        start_as_current_observation: Callable[..., object],
+        flush: Callable[[], None],
+    ) -> None:
+        self._start_as_current_observation: Callable[..., object] = start_as_current_observation
+        self._flush: Callable[[], None] = flush
+
+    def start_as_current_observation(
+        self, *, as_type: str, name: str, trace_context: dict[str, str] | None = None
+    ) -> _ObservationContext:
+        ctx_obj = self._start_as_current_observation(
+            as_type=as_type, name=name, trace_context=trace_context
+        )
+        return _ObservationContextAdapter(ctx_obj)
+
+    def flush(self) -> None:
+        self._flush()
+
+
+class _ObservationContextAdapter:
+    """Adapter for Langfuse observation context managers."""
+
+    def __init__(self, inner: object) -> None:
+        self._inner: object = inner
+
+    def __enter__(self) -> _ObservationSpan:
+        enter = getattr(self._inner, "__enter__", None)
+        if not callable(enter):
+            return _ObservationSpanAdapter(None)
+        return _ObservationSpanAdapter(enter())
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> bool | None:
+        exit_fn = getattr(self._inner, "__exit__", None)
+        if not callable(exit_fn):
+            return None
+        result = exit_fn(exc_type, exc, tb)
+        return result if isinstance(result, bool) else None
+
+
+class _ObservationSpanAdapter:
+    """Adapter for Langfuse observation span update API."""
+
+    def __init__(self, inner: object | None) -> None:
+        self._inner: object | None = inner
+
+    def update(self, **kwargs: object) -> object:
+        if self._inner is None:
+            return None
+        update_fn = getattr(self._inner, "update", None)
+        if not callable(update_fn):
+            return None
+        return update_fn(**kwargs)
+
+
+def _get_or_create_client(ctx: LangfuseRequestCtx | None) -> _LangfuseClient | None:
+    """Return the langfuse client for the given request context."""
+    global _global_initialized, _global_client
+
+    if ctx is None:
+        _ctx = LangfuseRequestCtx()
+    else:
+        _ctx = ctx
+
+    secret_key = _ctx.effective_secret_key()
+    public_key = _ctx.effective_public_key()
+    host = _ctx.effective_host()
+
+    if not secret_key or not public_key:
+        return None
+    if not _langfuse_available():
+        return None
+
+    secret_fingerprint = hashlib.sha256(secret_key.encode()).hexdigest()
+    cache_key = (host, public_key, secret_fingerprint)
+
+    if cache_key in _client_cache:
+        return _client_cache[cache_key]
+
+    # Check if this is the global client (same creds as router config)
+    cfg = get_core_config()
+    is_global = (
+        secret_key == cfg.langfuse.secret_key
+        and public_key == cfg.langfuse.public_key
+        and host == cfg.langfuse.host
+    )
+
+    if is_global and _global_initialized:
+        _client_cache[cache_key] = _global_client
+        return _global_client
+
+    # Need to instrument threading exactly once
+    if not _global_initialized:
+        import os
+
+        service_name = cfg.langfuse.service_name
+        if service_name:
+            _ = os.environ.setdefault("OTEL_SERVICE_NAME", service_name)
+        _ensure_threading_instrumented()
+
+    try:
+        langfuse_module = importlib.import_module("langfuse")
+        factory = getattr(langfuse_module, "Langfuse", None)
+        if not callable(factory):
+            raise AttributeError("Langfuse class missing from langfuse module")
+        raw_client = factory(secret_key=secret_key, public_key=public_key, host=host)
+        lf = _langfuse_client_from_object(raw_client)
+        if lf is None:
+            raise AttributeError("Langfuse client missing required methods")
+        logger.info("Langfuse client ready (host=%s pk=%s...)", host, public_key[:12])
+
+        _client_cache[cache_key] = lf
+
+        if is_global:
+            _global_client = lf
+            _global_initialized = True
+
+        return lf
+    except (ImportError, AttributeError):
+        logger.warning("Langfuse SDK not available — tracing disabled")
+    except Exception:
+        logger.exception("Langfuse client initialization failed")
+        _client_cache[cache_key] = None
+        if is_global:
+            _global_initialized = True
+        return None
+
+
+def _log_error_cleanly(context: str, exc: Exception) -> None:
+    """Log an error cleanly without propagating."""
+    logger.error("%s failed: %s: %s", context, type(exc).__name__, exc)
 
 
 # ---------------------------------------------------------------------------
@@ -300,7 +370,9 @@ def get_langfuse_callbacks(
 
     try:
         langchain_module = importlib.import_module("langfuse.langchain")
-        CallbackHandler = getattr(langchain_module, "CallbackHandler")
+        handler_factory = getattr(langchain_module, "CallbackHandler", None)
+        if not callable(handler_factory):
+            return []
     except (ImportError, AttributeError) as exc:
         logger.info(
             "Langfuse callback disabled (optional dependency missing): %s", type(exc).__name__
@@ -308,27 +380,33 @@ def get_langfuse_callbacks(
         return []
 
     try:
-        handler = CallbackHandler(client=lf)
+        handler = handler_factory(client=lf)
     except TypeError:
         # Older langfuse versions don't accept client= kwarg
-        handler = CallbackHandler()
+        handler = handler_factory()
 
+    if not isinstance(handler, BaseCallbackHandler):
+        return []
     return [handler]
 
 
 def get_current_trace_context() -> dict[str, str] | None:
     """Retrieve the requested current trace context."""
     try:
-        import importlib
-
         otel_trace = importlib.import_module("opentelemetry.trace")
 
-        span = otel_trace.get_current_span()
-        span_ctx = span.get_span_context() if span is not None else None
-        if span_ctx is None or not getattr(span_ctx, "is_valid", False):
+        get_current_span = getattr(otel_trace, "get_current_span", None)
+        if not callable(get_current_span):
             return None
-        trace_id = format(span_ctx.trace_id, "032x")
-        parent_span_id = format(span_ctx.span_id, "016x")
+        span = get_current_span()
+        get_span_context = getattr(span, "get_span_context", None)
+        span_ctx = get_span_context() if callable(get_span_context) else None
+        if span_ctx is None or not bool(getattr(span_ctx, "is_valid", False)):
+            return None
+        trace_id_value = getattr(span_ctx, "trace_id", 0)
+        span_id_value = getattr(span_ctx, "span_id", 0)
+        trace_id = format(trace_id_value, "032x")
+        parent_span_id = format(span_id_value, "016x")
         return {"trace_id": trace_id, "parent_span_id": parent_span_id}
     except Exception:
         logger.exception("Failed to get current OTel span context")
@@ -364,13 +442,15 @@ def trace_context(
 
     try:
         langfuse_module = importlib.import_module("langfuse")
-        propagate_attributes = getattr(langfuse_module, "propagate_attributes")
+        propagate_attributes_obj = getattr(langfuse_module, "propagate_attributes", None)
+        if not callable(propagate_attributes_obj):
+            raise AttributeError("propagate_attributes missing from langfuse module")
     except Exception as e:
         _log_error_cleanly("trace_context initialization", e)
         yield None
         return
 
-    context = None
+    context: dict[str, str] | None = None
     if trace_id:
         hex_id = trace_id.replace("-", "")
         if len(hex_id) == 32:
@@ -403,7 +483,7 @@ def trace_context(
         ) as span:
             span_initialized = True
             try:
-                with propagate_attributes(
+                propagate_ctx = propagate_attributes_obj(
                     session_id=session_id,
                     user_id=user_id,
                     tags=tags,
@@ -414,16 +494,17 @@ def trace_context(
                         "agent_id": agent_id or "",
                         "graph_name": graph_name or "",
                     },
-                ):
+                )
+                with _ObservationContextAdapter(propagate_ctx):
                     if isinstance(trace_metadata, dict) and trace_metadata:
                         try:
-                            span.update(metadata=trace_metadata)
+                            _ = span.update(metadata=trace_metadata)
                         except Exception:
                             logger.exception("Failed to set trace metadata on span")
 
                     if trace_input is not None:
                         try:
-                            span.update(input=trace_input)
+                            _ = span.update(input=trace_input)
                         except Exception:
                             logger.exception("Failed to set trace input")
 
@@ -465,7 +546,7 @@ def retrieval_span(
         with lf.start_as_current_observation(as_type="span", name=name) as span:
             span_initialized = True
             try:
-                span.update(input=input_data or {})
+                _ = span.update(input=input_data or {})
             except Exception as e:
                 logger.debug("Failed to update span with input data: %s", e)
             try:
@@ -476,12 +557,12 @@ def retrieval_span(
                 _log_error_cleanly(f"retrieval_span({name})", e)
                 raise
             try:
-                span.update(output=ctx.get("output"))
+                _ = span.update(output=ctx.get("output"))
             except Exception as e:
                 logger.debug("Failed to update span with output data: %s", e)
             try:
                 if ctx.get("metadata") is not None:
-                    span.update(metadata=ctx.get("metadata"))
+                    _ = span.update(metadata=ctx.get("metadata"))
             except Exception as e:
                 logger.debug("Failed to update span with metadata: %s", e)
     except GeneratorExit:
@@ -501,7 +582,7 @@ def flush(langfuse_ctx: LangfuseRequestCtx | None = None) -> None:
     if lf is None:
         return
     try:
-        lf.flush()
+        _ = lf.flush()
     except Exception:
         logger.exception("Langfuse flush failed")
 

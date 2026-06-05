@@ -9,11 +9,105 @@ from __future__ import annotations
 import time
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import JsonDict, is_object_dict, is_object_list
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 
-from contextunity.router.cortex.types import GraphState, StateUpdate, TokenInfoDict
+from contextunity.router.cortex.types import (
+    GraphState,
+    StateUpdate,
+    TokenInfoDict,
+    extract_message_content,
+)
+from contextunity.router.modules.tools.schemas import ToolCallSummary, TraceStep, TraceTokens
 
 logger = get_contextunit_logger(__name__)
+
+
+def _response_metadata(message: AIMessage) -> dict[str, object]:
+    """Return response metadata as a plain object dictionary."""
+    metadata_raw = getattr(message, "response_metadata", None)
+    return dict(metadata_raw) if is_object_dict(metadata_raw) else {}
+
+
+def _token_usage_from_metadata(metadata: dict[str, object]) -> TraceTokens | None:
+    """Extract prompt/completion token counts from common provider metadata."""
+    usage_raw = metadata.get("token_usage") or metadata.get("usage")
+    if not is_object_dict(usage_raw):
+        return None
+    prompt_tokens = usage_raw.get("prompt_tokens") or usage_raw.get("input_tokens") or 0
+    completion_tokens = usage_raw.get("completion_tokens") or usage_raw.get("output_tokens") or 0
+    return {"input": _to_int(prompt_tokens), "output": _to_int(completion_tokens)}
+
+
+def _to_int(value: object) -> int:
+    """Convert common numeric wire values to ``int``."""
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str):
+        try:
+            return int(value)
+        except ValueError:
+            return 0
+    return 0
+
+
+def _tool_calls_from_ai_message(message: AIMessage) -> list[dict[str, object]]:
+    """Return AI tool calls as normalized object dictionaries."""
+    raw_tool_calls = getattr(message, "tool_calls", None)
+    if not is_object_list(raw_tool_calls):
+        return []
+    tool_calls: list[dict[str, object]] = []
+    for item in raw_tool_calls:
+        if is_object_dict(item):
+            tool_calls.append(dict(item))
+    return tool_calls
+
+
+def _string_dict(value: object) -> dict[str, str]:
+    """Convert a plain object mapping to truncated string values."""
+    if not is_object_dict(value):
+        return {}
+    return {str(key): str(item)[:3000] for key, item in value.items()}
+
+
+def _json_args(value: object) -> JsonDict:
+    """Convert tool-call args to JSON-safe values for trace summaries."""
+    if not is_object_dict(value):
+        return {}
+    result: JsonDict = {}
+    for key, item in value.items():
+        result[str(key)] = str(item)[:3000]
+    return result
+
+
+def _tool_name_from_call(tool_call: dict[str, object]) -> str:
+    """Read the tool name from a tool call payload."""
+    name_raw = tool_call.get("name")
+    if isinstance(name_raw, str) and name_raw:
+        return name_raw
+    legacy_name = tool_call.get("tool")
+    if isinstance(legacy_name, str) and legacy_name:
+        return legacy_name
+    return ""
+
+
+def _tool_call_id_from_call(tool_call: dict[str, object]) -> str:
+    """Read the call id from a tool call payload."""
+    raw_id = tool_call.get("id")
+    return str(raw_id) if raw_id is not None else ""
+
+
+def _tool_message_has_error(message: ToolMessage) -> bool:
+    """Return whether a tool message is marked as an error."""
+    additional_kwargs = getattr(message, "additional_kwargs", None)
+    if not is_object_dict(additional_kwargs):
+        return False
+    return bool(additional_kwargs.get("error"))
 
 
 async def reflect_dispatcher(state: GraphState, config: RunnableConfig) -> StateUpdate:
@@ -22,25 +116,22 @@ async def reflect_dispatcher(state: GraphState, config: RunnableConfig) -> State
     Captures a step-by-step timeline of every LLM call, tool invocation,
     and tool result so the dashboard can show the full execution story.
     """
-    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
-
+    _ = config
     from contextunity.router.modules.tools import get_tool
-    from contextunity.router.modules.tools.schemas import ToolCallSummary, TraceStep, TraceTokens
 
     trace_tool = get_tool("log_execution_trace")
-    if not trace_tool:
+    if trace_tool is None:
         logger.warning("log_execution_trace tool not found, skipping trace")
         return {}
 
-    pipeline_start = state.get("_start_ts") or time.monotonic()
-    tenant_id = state.get("tenant_id", "default")
-    session_id = state.get("session_id", "")
-    user_id = state.get("metadata", {}).get("user_id", "anonymous")
-    platform = state.get("platform", "")
-
-    meta = state.get("metadata") or {}
+    pipeline_start = state["_start_ts"] or time.monotonic()
+    tenant_id = state["tenant_id"]
+    session_id = state["session_id"]
+    platform = state["platform"]
+    meta = state["metadata"]
+    user_id = meta.get("user_id", "anonymous")
     model_key = meta.get("model_key", "")
-    current_iteration = state.get("iteration", 0)
+    current_iteration = state["iteration"]
 
     # ── Reconstruct timeline from messages ──
     steps: list[TraceStep] = []
@@ -49,7 +140,7 @@ async def reflect_dispatcher(state: GraphState, config: RunnableConfig) -> State
     step_idx = 0
     token_usage: dict[str, int | float] = {"input_tokens": 0, "output_tokens": 0, "total_cost": 0.0}
 
-    all_messages = state.get("messages", [])
+    all_messages = list(state["messages"])
     user_query = ""
     final_answer = ""
 
@@ -75,13 +166,13 @@ async def reflect_dispatcher(state: GraphState, config: RunnableConfig) -> State
                 "step": step_idx,
                 "iteration": 0,
                 "type": "system",
-                "content": str(msg.content)[:1000],
+                "content": extract_message_content(msg)[:1000],
             }
             steps.append(system_step)
             step_idx += 1
 
         elif isinstance(msg, HumanMessage):
-            content = str(msg.content)
+            content = extract_message_content(msg)
             if not user_query:
                 user_query = content
             user_step: TraceStep = {
@@ -94,22 +185,19 @@ async def reflect_dispatcher(state: GraphState, config: RunnableConfig) -> State
             step_idx += 1
 
         elif isinstance(msg, AIMessage):
-            resp_meta = getattr(msg, "response_metadata", None) or {}
-            tu = resp_meta.get("token_usage") or resp_meta.get("usage") or {}
-            msg_tokens: TraceTokens | None = None
-            if tu:
-                msg_tokens = {
-                    "input": int(tu.get("prompt_tokens") or tu.get("input_tokens", 0) or 0),
-                    "output": int(tu.get("completion_tokens") or tu.get("output_tokens", 0) or 0),
-                }
+            resp_meta = _response_metadata(msg)
+            msg_tokens = _token_usage_from_metadata(resp_meta)
+            if msg_tokens is not None:
                 token_usage["input_tokens"] += msg_tokens["input"]
                 token_usage["output_tokens"] += msg_tokens["output"]
 
-            if msg.tool_calls:
-                for tc in msg.tool_calls:
-                    tc_name = tc.get("name", "")
-                    tc_id = tc.get("id", "")
-                    tc_args = {str(k): str(v)[:3000] for k, v in (tc.get("args") or {}).items()}
+            tool_calls = _tool_calls_from_ai_message(msg)
+            if tool_calls:
+                for tc in tool_calls:
+                    tc_name = _tool_name_from_call(tc)
+                    tc_id = _tool_call_id_from_call(tc)
+                    tc_args = _string_dict(tc.get("args"))
+                    summary_args = _json_args(tc.get("args"))
 
                     tool_call_step: TraceStep = {
                         "step": step_idx,
@@ -124,10 +212,13 @@ async def reflect_dispatcher(state: GraphState, config: RunnableConfig) -> State
                     steps.append(tool_call_step)
                     pending_tool_calls[str(tc_id)] = tool_call_step
 
-                    tool_calls_summary.append({"tool": tc_name, "args": tc_args})
+                    summary: ToolCallSummary = {"tool": tc_name}
+                    if summary_args:
+                        summary["args"] = summary_args
+                    tool_calls_summary.append(summary)
                     step_idx += 1
             else:
-                content = str(msg.content)
+                content = extract_message_content(msg)
                 final_answer = content
                 assistant_step: TraceStep = {
                     "step": step_idx,
@@ -142,11 +233,12 @@ async def reflect_dispatcher(state: GraphState, config: RunnableConfig) -> State
 
         elif isinstance(msg, ToolMessage):
             tc_id = getattr(msg, "tool_call_id", "")
-            content = str(msg.content) if msg.content is not None else ""
-            is_error = bool(getattr(msg, "additional_kwargs", {}).get("error"))
-            tool_name = getattr(msg, "name", "") or pending_tool_calls.get(tc_id, {}).get(
-                "tool", ""
-            )
+            content = extract_message_content(msg)
+            is_error = _tool_message_has_error(msg)
+            tool_name = getattr(msg, "name", "")
+            if not isinstance(tool_name, str) or not tool_name:
+                pending_step = pending_tool_calls.get(tc_id)
+                tool_name = pending_step.get("tool", "") if pending_step is not None else ""
 
             tool_result_step: TraceStep = {
                 "step": step_idx,
@@ -167,7 +259,8 @@ async def reflect_dispatcher(state: GraphState, config: RunnableConfig) -> State
     # ── Security context ──
     security_flags = list(state.get("security_flags", []))
 
-    access_token = state.get("access_token")
+    state_map: dict[str, object] = dict(state)
+    access_token = state_map.get("__token__") or state_map.get("access_token")
     token_info: TokenInfoDict = {}
     if access_token is not None:
         token_info = {
@@ -191,7 +284,10 @@ async def reflect_dispatcher(state: GraphState, config: RunnableConfig) -> State
 
     # ── Log via universal tool ──
     try:
-        await trace_tool.ainvoke(
+        from contextunity.router.langchain_boundaries import invoke_tool_arun
+
+        _ = await invoke_tool_arun(
+            trace_tool,
             {
                 "tenant_id": tenant_id,
                 "agent_id": agent_id,
@@ -219,7 +315,7 @@ async def reflect_dispatcher(state: GraphState, config: RunnableConfig) -> State
                 },
                 "security_flags": {"events": security_flags, **token_info},
                 "record_episode": True,
-            }
+            },
         )
         logger.info(
             "Logged dispatcher trace for session %s (%d steps)",

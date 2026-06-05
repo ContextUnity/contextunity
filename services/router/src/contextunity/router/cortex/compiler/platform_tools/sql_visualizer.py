@@ -11,14 +11,15 @@ registration config, never hardcoded here.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Literal
+from typing import ClassVar, Literal
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.parsing import json_dumps
+from contextunity.core.types import is_object_dict, is_object_list
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.runnables.config import RunnableConfig
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.cortex.compiler.platform_tools.helpers.parallel import (
     ParallelCallResult,
@@ -37,9 +38,15 @@ from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
     needs_table,
 )
 from contextunity.router.cortex.compiler.state_routing import read_state_input
-from contextunity.router.cortex.compiler.types import ProjectManifest
 from contextunity.router.cortex.config_resolution import get_node_config
-from contextunity.router.cortex.types import GraphState, NodeFunc, StateUpdate
+from contextunity.router.cortex.types import (
+    GraphState,
+    NodeFunc,
+    RegisteredProjectConfig,
+    StateUpdate,
+    extract_message_content,
+    is_registered_project_config,
+)
 from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.models.base import BaseLLM as LLMBaseModel
 
@@ -51,15 +58,50 @@ ModelInvokeFunc = Callable[..., Awaitable[tuple[AIMessage, TokenUsageDict]]]
 
 def _narrow_dict(obj: object) -> JsonMap:
     """Coerce *obj* to a ``dict[str, object]``; return an empty dict if *obj* is not a mapping."""
-    if isinstance(obj, dict):
-        return {str(k): v for k, v in obj.items()}
+    if is_object_dict(obj):
+        return dict(obj)
     return {}
+
+
+def _optional_string(mapping: Mapping[str, object], key: str) -> str | None:
+    """Return a mapping value as ``str`` when present."""
+    value = mapping.get(key)
+    return str(value) if value is not None else None
+
+
+def _coerce_components(value: object) -> list[ParsedComponent]:
+    """Coerce raw JSON payloads into parsed visualizer components."""
+    if not is_object_list(value):
+        return []
+
+    components: list[ParsedComponent] = []
+    for item in value:
+        if not is_object_dict(item):
+            continue
+        component_type = item.get("type")
+        if not isinstance(component_type, str):
+            continue
+        component: ParsedComponent = {"type": component_type}
+        for key in ("title", "content"):
+            text_value = item.get(key)
+            if isinstance(text_value, str):
+                component[key] = text_value
+        if "rows" in item and is_object_list(item["rows"]):
+            component["rows"] = [dict(row) for row in item["rows"] if is_object_dict(row)]
+        if "columns" in item and is_object_list(item["columns"]):
+            component["columns"] = [
+                {column_key: str(column_value) for column_key, column_value in column.items()}
+                for column in item["columns"]
+                if is_object_dict(column)
+            ]
+        components.append(component)
+    return components
 
 
 class SqlVisualizerConfig(BaseModel, frozen=True):
     """Platform tool config for registry validation."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
     default_format: Literal["table", "chart", "markdown"] = "table"
     max_chart_points: int = Field(default=100, ge=1, le=10000)
 
@@ -80,11 +122,8 @@ def make_visualizer_node(
     invoke_model_fn: ModelInvokeFunc = invoke_model,
 ) -> NodeFunc:
     """Create the sql visualizer node closure."""
-    use_parallel = bool(
-        visualizer_sub_prompts
-        and isinstance(visualizer_sub_prompts, dict)
-        and "report" in visualizer_sub_prompts
-    )
+    _ = shield_key_name
+    use_parallel = bool(visualizer_sub_prompts and "report" in visualizer_sub_prompts)
 
     async def visualizer_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
         """Format SQL query results into UI components (report/table/chart) via one or more LLM calls."""
@@ -93,15 +132,14 @@ def make_visualizer_node(
         raw_rows = sql_result.get("rows", [])
         raw_cols = sql_result.get("columns", [])
         rows: RowList = (
-            [{str(k): v for k, v in r.items()} for r in raw_rows if isinstance(r, dict)]
-            if isinstance(raw_rows, list)
+            [dict(row) for row in raw_rows if is_object_dict(row)]
+            if is_object_list(raw_rows)
             else []
         )
-        columns: ColList = [str(c) for c in raw_cols] if isinstance(raw_cols, list) else []
+        columns: ColList = [str(column) for column in raw_cols] if is_object_list(raw_cols) else []
 
         logger.info(
-            "visualizer_node: sql_result keys=%s, rows=%d, columns=%d, "
-            "needs_chart=%s, needs_table=%s",
+            "visualizer_node: sql_result keys=%s, rows=%d, columns=%d, needs_chart=%s, needs_table=%s",
             list(sql_result.keys()),
             len(rows),
             len(columns),
@@ -145,11 +183,10 @@ def make_visualizer_node(
         )
 
         try:
-            project_config: ProjectManifest = {}
-            if isinstance(metadata, dict):
-                pc = metadata.get("project_config")
-                if isinstance(pc, dict):
-                    project_config.update(pc)
+            project_config: RegisteredProjectConfig = {}
+            project_config_raw = metadata.get("project_config")
+            if is_registered_project_config(project_config_raw):
+                project_config = project_config_raw
             planner_intent = _extract_planner_intent(state)
 
             if use_parallel:
@@ -192,7 +229,7 @@ def make_visualizer_node(
                 "final_output": result_payload,
                 "messages": [
                     AIMessage(
-                        content=json.dumps(result_payload, ensure_ascii=False, default=str)[:2000]
+                        content=json_dumps(result_payload, ensure_ascii=False, default=str)[:2000]
                     )
                 ],
                 "_token_usage": acc_tokens(state, usage),
@@ -226,13 +263,11 @@ async def _single_path(
     response, usage = await invoke_model_fn(
         llm, messages, config=config, node_name=node_name, state=state
     )
-    raw_content = response.content if isinstance(response.content, str) else str(response.content)
+    raw_content = extract_message_content(response)
     data = extract_json(raw_content)
-    comps = data.get("components", []) if data else []
-    if not isinstance(comps, list):
-        comps = []
+    comps = _coerce_components(data.get("components", []) if data else [])
     for comp in comps:
-        if isinstance(comp, dict) and comp.get("type") == "table" and rows:
+        if comp.get("type") == "table" and rows:
             comp["rows"] = rows[:200]
     return comps, usage
 
@@ -244,7 +279,7 @@ async def _parallel_path(
     rows: RowList,
     columns: ColList,
     config: RunnableConfig,
-    project_config: ProjectManifest,
+    project_config: RegisteredProjectConfig,
     planner_intent: str = "",
     invoke_model_fn: ModelInvokeFunc = invoke_model,
     state: GraphState | None = None,
@@ -252,15 +287,12 @@ async def _parallel_path(
 ) -> tuple[list[ParsedComponent], TokenUsageDict]:
     """Fan out report/table/chart sub-prompts as concurrent LLM calls and merge results."""
     visualizer_node = get_node_config(project_config, "visualizer")
-    variants_versions_raw = visualizer_node.get("prompt_variants_versions", {})
-    variants_versions = variants_versions_raw if isinstance(variants_versions_raw, Mapping) else {}
+    variants_versions = _narrow_dict(visualizer_node.get("prompt_variants_versions", {}))
 
     tasks: dict[str, tuple[str, str | None]] = {
         "report": (
             sub_prompts["report"],
-            str(variants_versions.get("report"))
-            if variants_versions.get("report") is not None
-            else None,
+            _optional_string(variants_versions, "report"),
         )
     }
 
@@ -273,16 +305,12 @@ async def _parallel_path(
     if not skip_visuals and needs_table(rows) and "table" in sub_prompts:
         tasks["table"] = (
             sub_prompts["table"],
-            str(variants_versions.get("table"))
-            if variants_versions.get("table") is not None
-            else None,
+            _optional_string(variants_versions, "table"),
         )
     if not skip_visuals and needs_chart(rows, columns) and "chart" in sub_prompts:
         tasks["chart"] = (
             sub_prompts["chart"],
-            str(variants_versions.get("chart"))
-            if variants_versions.get("chart") is not None
-            else None,
+            _optional_string(variants_versions, "chart"),
         )
 
     logger.info(
@@ -304,10 +332,7 @@ async def _parallel_path(
     logger.info(
         "Visualizer parallel results: dispatched=%s, returned=%s",
         list(tasks.keys()),
-        {
-            k: [c.get("type") for c in comps if isinstance(c, dict)]
-            for k, (comps, _) in results.items()
-        },
+        {k: [c.get("type") for c in comps] for k, (comps, _) in results.items()},
     )
 
     return _merge_results(results, rows)
@@ -339,8 +364,6 @@ def _merge_results(
         total_usage["total_cost"] += float(usage.get("total_cost", 0.0))
 
         for comp in comps:
-            if not isinstance(comp, dict):
-                continue
             if call_name == "table" and comp.get("type") == "table" and rows:
                 comp["rows"] = rows[:200]
             all_components.append(comp)
@@ -381,7 +404,7 @@ def _extract_user_question(state: GraphState) -> str:
     """Extract original user question from message history."""
     for m in reversed(state.get("messages", [])):
         if isinstance(m, HumanMessage):
-            return m.content if isinstance(m.content, str) else str(m.content)
+            return extract_message_content(m)
     return "Results available."
 
 
@@ -389,14 +412,12 @@ def _extract_planner_intent(state: GraphState) -> str:
     """Extract planner format intent from state via routing layer."""
     planner_intent = str(read_state_input(state, "format", default="") or "")
     if not planner_intent:
-        intermediate = state.get("intermediate_results") or {}
-        planner_out = intermediate.get("planner")
-        if isinstance(planner_out, dict):
-            planner_intent = str(planner_out.get("format", ""))
+        intermediate = _narrow_dict(state.get("intermediate_results") or {})
+        planner_out = _narrow_dict(intermediate.get("planner"))
+        planner_intent = _optional_string(planner_out, "format") or ""
     if not planner_intent:
-        fo = state.get("final_output") or {}
-        if isinstance(fo, dict):
-            planner_intent = str(fo.get("format", ""))
+        fo = _narrow_dict(state.get("final_output") or {})
+        planner_intent = _optional_string(fo, "format") or ""
     return planner_intent
 
 

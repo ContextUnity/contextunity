@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextunity.core.types import is_object_dict
+
 from contextunity.router.cortex.compiler.state_routing import read_state_input
 
 from ..no_results import no_results_response
@@ -55,8 +57,8 @@ async def sql_visualize_adapter(state: PlatformState) -> PlatformResult:
     """Platform wrapper for sql visualize factory."""
     raw_sub_prompts = read_state_input(state, "visualizer_sub_prompts")
     sub_prompts: dict[str, str] | None = (
-        {str(k): str(v) for k, v in raw_sub_prompts.items()}
-        if isinstance(raw_sub_prompts, dict)
+        {key: str(value) for key, value in raw_sub_prompts.items()}
+        if is_object_dict(raw_sub_prompts)
         else None
     )
 

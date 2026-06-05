@@ -55,9 +55,10 @@ def registration_mixin():
     mixin._stream_secrets_lock = threading.Lock()
 
     # Mock to avoid async auth dependencies
-    mixin._check_manifest_hash = MagicMock(return_value=False)
+    mixin._check_manifest_hash = AsyncMock(return_value=False)
     mixin._persist_registration = AsyncMock()
     mixin._save_manifest_hash = MagicMock()
+    mixin._persist_stream_secret = AsyncMock()
     return mixin
 
 
@@ -83,6 +84,13 @@ async def test_register_manifest_multi_graph(
     # Setup mocks
     mock_verify.return_value = True
     mock_authz.return_value = MagicMock(denied=False)
+    from contextunity.core.tokens import ContextToken
+
+    mock_get_ctx.return_value = ContextToken(
+        token_id="multi-graph",
+        permissions=("tools:register:multi_project",),
+        allowed_tenants=("multi_project",),
+    )
 
     request = MagicMock()
     import uuid
@@ -99,6 +107,7 @@ async def test_register_manifest_multi_graph(
     request.payload = {
         "bundle": {
             "project_id": "multi_project",
+            "allowed_tenants": ["multi_project"],
             "default_graph": "matcher",
             "graph": {
                 "matcher": {

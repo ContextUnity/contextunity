@@ -14,8 +14,7 @@ Usage:
 
 from __future__ import annotations
 
-import importlib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from contextunity.router.cortex.builder import build_graph, compile_graph, reset_graph
@@ -40,29 +39,42 @@ __all__ = [
 ]
 
 
-_EXPORTS: dict[str, str] = {
-    # State
-    "get_last_user_query": "contextunity.router.cortex.core_state.get_last_user_query",
-    # Models
-    "Citation": "contextunity.router.modules.retrieval.rag.models.Citation",
-    "RetrievedDoc": "contextunity.router.modules.retrieval.rag.models.RetrievedDoc",
-    # Services
-    "get_graph_service": "contextunity.router.cortex.services.get_graph_service",
-    # Graph
-    "build_graph": "contextunity.router.cortex.builder.build_graph",
-    "compile_graph": "contextunity.router.cortex.builder.compile_graph",
-    "reset_graph": "contextunity.router.cortex.builder.reset_graph",
-    # Dispatcher runner
-    "invoke_dispatcher": "contextunity.router.cortex.dispatcher.invoke_dispatcher",
-    "stream_dispatcher": "contextunity.router.cortex.dispatcher.stream_dispatcher",
-}
-
-
-def __getattr__(name: str) -> Any:
+def __getattr__(name: str) -> object:
     """Lazy re-exports to avoid import-time side effects and circular imports."""
-    if name not in _EXPORTS:
-        raise AttributeError(name)
-    path = _EXPORTS[name]
-    mod_name, attr = path.rsplit(".", 1)
-    mod = importlib.import_module(mod_name)
-    return getattr(mod, attr)
+    if name == "get_last_user_query":
+        from contextunity.router.cortex.core_state import get_last_user_query
+
+        return get_last_user_query
+    if name == "Citation":
+        from contextunity.router.modules.retrieval.rag.models import Citation
+
+        return Citation
+    if name == "RetrievedDoc":
+        from contextunity.router.modules.retrieval.rag.models import RetrievedDoc
+
+        return RetrievedDoc
+    if name == "get_graph_service":
+        from contextunity.router.cortex.services import get_graph_service
+
+        return get_graph_service
+    if name == "build_graph":
+        from contextunity.router.cortex.builder import build_graph
+
+        return build_graph
+    if name == "compile_graph":
+        from contextunity.router.cortex.builder import compile_graph
+
+        return compile_graph
+    if name == "reset_graph":
+        from contextunity.router.cortex.builder import reset_graph
+
+        return reset_graph
+    if name == "invoke_dispatcher":
+        from contextunity.router.cortex.dispatcher import invoke_dispatcher
+
+        return invoke_dispatcher
+    if name == "stream_dispatcher":
+        from contextunity.router.cortex.dispatcher import stream_dispatcher
+
+        return stream_dispatcher
+    raise AttributeError(name)

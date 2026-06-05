@@ -10,11 +10,13 @@ This is the final output shaping step before reflect/end.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
+from typing import ClassVar
 
 from contextunity.core import get_contextunit_logger
-from pydantic import BaseModel, Field
+from contextunity.core.types import JsonDict, is_json_dict, is_object_dict, is_object_list
+from pydantic import BaseModel, ConfigDict, Field
+
+from contextunity.router.cortex.types import GraphState, StateUpdate
 
 logger = get_contextunit_logger(__name__)
 
@@ -22,7 +24,7 @@ logger = get_contextunit_logger(__name__)
 class FormatterConfig(BaseModel, frozen=True):
     """Config for the adaptive formatter node."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     default_format: str = Field(
         default="auto",
@@ -34,7 +36,7 @@ class FormatterConfig(BaseModel, frozen=True):
     include_metadata: bool = Field(default=False)
 
 
-def _detect_format(state: Mapping[str, Any], config_format: str) -> str:
+def _detect_format(state: GraphState, config_format: str) -> str:
     """Detect optimal format from intermediate results."""
     if config_format != "auto":
         return config_format
@@ -47,7 +49,7 @@ def _detect_format(state: Mapping[str, Any], config_format: str) -> str:
 
     # Check if any result looks tabular (list of dicts)
     for _key, val in results.items():
-        if isinstance(val, list) and val and isinstance(val[0], dict):
+        if is_object_list(val) and val and is_object_dict(val[0]):
             return "table"
 
     return "markdown"
@@ -74,7 +76,7 @@ def _format_table(data: list[dict[str, object]], max_rows: int) -> str:
     return "\n".join(lines)
 
 
-def _format_citations(sources: list[Mapping[str, object]]) -> str:
+def _format_citations(sources: list[JsonDict]) -> str:
     """Format source citations."""
     if not sources:
         return ""
@@ -89,14 +91,14 @@ def _format_citations(sources: list[Mapping[str, object]]) -> str:
     return "\n".join(lines)
 
 
-def format_output(state: Mapping[str, Any]) -> dict[str, Any]:
+def format_output(state: GraphState) -> StateUpdate:
     """Adaptive output formatter — shapes response based on content type.
 
     Reads from intermediate_results/final_output and produces
     a formatted final_output for the reflect node.
     """
     config_raw = state.get("__manifest_node_config__", {})
-    config = config_raw if isinstance(config_raw, Mapping) else {}
+    config = dict(config_raw) if is_object_dict(config_raw) else {}
     fmt_raw = config.get("default_format", "auto")
     fmt = fmt_raw if isinstance(fmt_raw, str) else "auto"
     max_rows_raw = config.get("max_table_rows", 50)
@@ -105,25 +107,33 @@ def format_output(state: Mapping[str, Any]) -> dict[str, Any]:
     include_citations = include_citations_raw if isinstance(include_citations_raw, bool) else True
 
     detected = _detect_format(state, fmt)
-    results_raw = state.get("intermediate_results", {})
-    results = results_raw if isinstance(results_raw, Mapping) else {}
+    results = state.get("intermediate_results", {})
     existing_output_raw = state.get("final_output", {})
-    existing_output = dict(existing_output_raw) if isinstance(existing_output_raw, Mapping) else {}
+    existing_output = dict(existing_output_raw) if is_object_dict(existing_output_raw) else {}
 
     formatted_parts: list[str] = []
 
     if detected == "table":
         # Find tabular data in results
-        for key, val in results.items():
-            if isinstance(val, list) and val and isinstance(val[0], dict):
-                typed_rows = [row for row in val if isinstance(row, dict)]
+        for _key, val in results.items():
+            if is_object_list(val) and val and is_object_dict(val[0]):
+                typed_rows = [
+                    {str(column): value for column, value in row.items()}
+                    for row in val
+                    if is_object_dict(row)
+                ]
                 formatted_parts.append(_format_table(typed_rows, max_rows))
                 break
         # Fallback: format sql_result
         sql = results.get("sql_result") or results.get("query_result")
         if not formatted_parts and sql:
-            if isinstance(sql, list):
-                formatted_parts.append(_format_table(sql, max_rows))
+            if is_object_list(sql):
+                typed_sql = [
+                    {str(column): value for column, value in row.items()}
+                    for row in sql
+                    if is_object_dict(row)
+                ]
+                formatted_parts.append(_format_table(typed_sql, max_rows))
             else:
                 formatted_parts.append(str(sql))
     else:
@@ -135,8 +145,8 @@ def format_output(state: Mapping[str, Any]) -> dict[str, Any]:
     # Add citations if available
     if include_citations:
         sources = results.get("sources", results.get("retrieved_documents", []))
-        if isinstance(sources, list) and sources:
-            typed_sources = [src for src in sources if isinstance(src, Mapping)]
+        if is_object_list(sources) and sources:
+            typed_sources: list[JsonDict] = [src for src in sources if is_json_dict(src)]
             formatted_parts.append(_format_citations(typed_sources))
 
     formatted_content = "\n\n".join(formatted_parts) if formatted_parts else ""

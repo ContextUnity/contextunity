@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextunity.router.service.mixins.execution.node as node_module
 import pytest
 from contextunity.core import ContextToken
+from contextunity.router.service.mixins.execution.types import ResolvedGraph
 
 pytestmark = pytest.mark.inproc
 
@@ -30,7 +31,7 @@ async def test_execute_node_roundtrip(
     monkeypatch.setattr(
         node_module,
         "resolve_graph",
-        lambda graph_id, tenant, project_graphs: ("project:tenant-1:test_graph", _MockGraph()),
+        lambda graph_id, tenant, project_graphs: ResolvedGraph("project:tenant-1:test_graph", _MockGraph()),
     )
     monkeypatch.setattr(
         node_module,
@@ -68,7 +69,7 @@ async def test_execute_node_permission_denied(
     monkeypatch.setattr(
         node_module,
         "resolve_graph",
-        lambda graph_id, tenant, project_graphs: ("project:tenant-1:test_graph", _MockGraph()),
+        lambda graph_id, tenant, project_graphs: ResolvedGraph("project:tenant-1:test_graph", _MockGraph()),
     )
     monkeypatch.setattr(
         node_module,

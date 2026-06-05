@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, AsyncIterator
+from collections.abc import AsyncIterator, Sequence
+from typing import TYPE_CHECKING, override
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.manifest.router import RetryPolicy
@@ -12,6 +13,7 @@ from contextunity.core.manifest.router import RetryPolicy
 from contextunity.router.core import RouterConfig
 
 from ..base import BaseLLM
+from ..langchain_boundary import LangchainToolBinder, langchain_tool_binder
 from ..types import (
     ErrorEvent,
     ModelBudgetExceededError,
@@ -48,15 +50,16 @@ class FallbackModel(BaseLLM):
         """Store candidate keys, selection strategy, and optional per-node cost budget."""
         resolved_name = "/".join(candidate_keys)
         super().__init__(provider="fallback", model_name=resolved_name)
-        self._registry = registry
-        self._candidate_keys = candidate_keys
-        self._strategy = strategy
-        self._config = config
-        self._budget_usd = budget_usd
-        self._kwargs = kwargs
+        self._registry: ModelRegistry = registry
+        self._candidate_keys: list[str] = candidate_keys
+        self._strategy: ModelSelectionStrategy = strategy
+        self._config: RouterConfig = config
+        self._budget_usd: float | None = budget_usd
+        self._kwargs: dict[str, object] = dict(kwargs)
         self._candidates: list[tuple[str, BaseLLM]] | None = None
 
     @property
+    @override
     def capabilities(self) -> ModelCapabilities:
         """Capabilities are determined by filtering candidates."""
         # This will be checked during generation
@@ -97,11 +100,13 @@ class FallbackModel(BaseLLM):
         candidates = self._get_candidates()
         if not candidates:
             raise ModelExhaustedError(
-                "No candidate models could be initialized. "
-                "Check optional dependencies for the selected provider(s) and your config.",
+                (
+                    "No candidate models could be initialized. "
+                    "Check optional dependencies for the selected provider(s) and your config."
+                ),
                 provider_info=None,
             )
-        filtered = []
+        filtered: list[tuple[str, BaseLLM]] = []
 
         for key, model in candidates:
             caps = model.capabilities
@@ -111,13 +116,16 @@ class FallbackModel(BaseLLM):
         if not filtered:
             available = [(key, model.capabilities) for key, model in candidates]
             raise ModelCapabilityError(
-                f"No model supports required modalities {required_modalities}. "
-                f"Available: {available}",
+                (
+                    f"No model supports required modalities {required_modalities}. "
+                    f"Available: {available}"
+                ),
                 provider_info=None,
             )
 
         return filtered
 
+    @override
     async def generate(
         self,
         request: ModelRequest,
@@ -129,6 +137,7 @@ class FallbackModel(BaseLLM):
         _ = retry_policy, kwargs
         return await self._generate(request)
 
+    @override
     async def stream(
         self,
         request: ModelRequest,
@@ -137,6 +146,7 @@ class FallbackModel(BaseLLM):
         async for event in super().stream(request):
             yield event
 
+    @override
     async def _generate(
         self,
         request: ModelRequest,
@@ -180,9 +190,11 @@ class FallbackModel(BaseLLM):
                 # Check per-node cost budget (hard stop — no further fallback)
                 if self._budget_usd is not None and cumulative_cost > self._budget_usd:
                     raise ModelBudgetExceededError(
-                        f"Node cost budget exceeded: ${cumulative_cost:.4f} > "
-                        f"${self._budget_usd:.4f} across {candidates.index((key, model)) + 1} "
-                        f"candidate(s)",
+                        (
+                            f"Node cost budget exceeded: ${cumulative_cost:.4f} > "
+                            f"${self._budget_usd:.4f} across {candidates.index((key, model)) + 1} "
+                            f"candidate(s)"
+                        ),
                         provider_info=response.raw_provider,
                     )
 
@@ -226,12 +238,9 @@ class FallbackModel(BaseLLM):
             ModelExhaustedError: If every candidate fails.
         """
 
-        async def try_model(key: str, model: BaseLLM) -> ModelResponse:
+        async def try_model(_key: str, model: BaseLLM) -> ModelResponse:
             """Attempt generation on a single candidate; exceptions propagate to ``gather``."""
-            try:
-                return await model.generate(request)
-            except Exception:
-                raise  # Will be caught by gather
+            return await model.generate(request)
 
         tasks = [try_model(key, model) for key, model in candidates]
         results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -251,6 +260,7 @@ class FallbackModel(BaseLLM):
             provider_info=None,
         )
 
+    @override
     async def _stream(
         self,
         request: ModelRequest,
@@ -305,6 +315,7 @@ class FallbackModel(BaseLLM):
             error_msg += f". Last error: {last_error}"
         yield ErrorEvent(error=error_msg)
 
+    @override
     def get_token_count(self, text: str) -> int:
         """Use first available model for token counting."""
         candidates = self._get_candidates()
@@ -314,23 +325,30 @@ class FallbackModel(BaseLLM):
         _, first_model = candidates[0]
         return first_model.get_token_count(text)
 
-    def bind_tools(self, tools, **kwargs):
+    def bind_tools(self, tools: Sequence[object], **kwargs: object) -> object:
         """Bind tools to all candidate langchain models with fallback chain."""
-        bound_models = []
+        bound_models: list[tuple[str, LangchainToolBinder]] = []
         for key, model in self._get_candidates():
-            lc_model = getattr(model, "_langchain_model", None) or getattr(model, "_model", None)
-            if lc_model is not None and hasattr(lc_model, "bind_tools"):
+            langchain_attr: object = getattr(model, "_langchain_model", None)
+            model_attr: object = getattr(model, "_model", None)
+            lc_raw = langchain_attr if langchain_attr is not None else model_attr
+            lc_model = langchain_tool_binder(lc_raw) if lc_raw is not None else None
+            if lc_model is not None:
                 try:
-                    bound = lc_model.bind_tools(tools, **kwargs)
-                    bound_models.append((key, bound))
+                    bound_raw = lc_model.bind_tools(tools, **kwargs)
+                    bound = langchain_tool_binder(bound_raw)
+                    if bound is not None:
+                        bound_models.append((key, bound))
                 except Exception as e:
                     logger.warning("Failed to bind tools for %s: %s", key, e)
                     continue
 
         if not bound_models:
             raise AttributeError(
-                "No candidate model supports bind_tools. "
-                "Ensure at least one LLM provider with LangChain integration is configured."
+                (
+                    "No candidate model supports bind_tools. "
+                    "Ensure at least one LLM provider with LangChain integration is configured."
+                )
             )
 
         primary_key, primary = bound_models[0]
@@ -338,8 +356,7 @@ class FallbackModel(BaseLLM):
             logger.debug("FallbackModel.bind_tools using single model: %s", primary_key)
             return primary
 
-        # Chain with LangChain's built-in fallback mechanism
-        fallbacks = [m for _, m in bound_models[1:]]
+        fallbacks: list[LangchainToolBinder] = [m for _, m in bound_models[1:]]
         logger.debug(
             "FallbackModel.bind_tools: primary=%s, fallbacks=%s",
             primary_key,

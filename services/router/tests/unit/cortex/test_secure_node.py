@@ -13,7 +13,7 @@ Tests cover:
 """
 
 import pytest
-from contextunity.core.exceptions import SecurityError
+from contextunity.core.exceptions import SecurityError, TamperDetectedError
 from contextunity.core.tokens import ContextToken, TokenBuilder
 
 from contextunity.router.core.context import (
@@ -58,6 +58,15 @@ def _set_token(root_token):
     yield root_token
     reset_provenance_accumulator(accum_ref)
     reset_current_access_token(token_ref)
+
+
+@pytest.fixture(autouse=True)
+def _tenant_scope_default(monkeypatch):
+    """Secure-node unit tests focus on capability stripping, not tenant resolution."""
+    monkeypatch.setattr(
+        "contextunity.router.cortex.secure_node.resolve_node_effective_tenants",
+        lambda *args, **kwargs: ("default",),
+    )
 
 
 def _sync_node(state: dict, config: dict) -> dict:
@@ -454,3 +463,41 @@ async def test_provenance_no_pii_when_explicitly_disabled(_set_token):
     assert "privacy:pii_applied" not in history, (
         "PII provenance must NOT appear when pii_masking is explicitly disabled"
     )
+
+
+# ── 13. Prompt Integrity Key Material ─────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_prompt_integrity_without_project_secret_fails_closed(_set_token, monkeypatch):
+    """Signed prompt must not be verified with a global Router fallback secret."""
+    monkeypatch.setattr(
+        "contextunity.core.discovery.get_project_key",
+        lambda project_id: {},
+    )
+
+    secure = make_secure_node("planner", _sync_node, requires_llm=False)
+    state = {
+        "state": "init",
+        "metadata": {
+            "project_config": {
+                "project_id": "test-project",
+                "allowed_tenants": ["default"],
+                "nodes": [
+                    {
+                        "name": "planner",
+                        "prompt_signature": "test-project:hmac-001.payload.signature",
+                    }
+                ],
+                "graph": {
+                    "default": {
+                        "config": {"planner_prompt": "Use verified prompt only."},
+                        "nodes": [],
+                    }
+                },
+            }
+        },
+    }
+
+    with pytest.raises(TamperDetectedError, match="project-scoped HMAC key material"):
+        await secure(state, {})

@@ -22,23 +22,81 @@ Uses stdlib urllib only — zero external dependencies.
 from __future__ import annotations
 
 import base64
+import http.client
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from email.message import Message
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 if TYPE_CHECKING:
     from ..platform_registry import PlatformToolRegistry
 
+from .helpers.contracts import PlatformResult, PlatformState
 from .helpers.registration import ToolRegistrationSpec, register_tool_specs
+from .helpers.state import as_text
 
 logger = get_contextunit_logger(__name__)
+
+
+def _download_http_content(
+    *,
+    url: str,
+    headers: dict[str, str],
+    timeout: int,
+    max_bytes: int,
+) -> tuple[bytes, str, str | None]:
+    """Download URL content through typed stdlib HTTP clients."""
+    parsed = urllib.parse.urlsplit(url)
+    host = parsed.hostname
+    if not host:
+        raise PlatformServiceError(
+            message=f"router_file_download: missing host in URL: {url}",
+            tool_binding="router_file_download",
+        )
+
+    path = urllib.parse.urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
+    if parsed.scheme == "https":
+        connection: http.client.HTTPConnection = http.client.HTTPSConnection(
+            host,
+            port=parsed.port,
+            timeout=timeout,
+        )
+    elif parsed.scheme == "http":
+        connection = http.client.HTTPConnection(
+            host,
+            port=parsed.port,
+            timeout=timeout,
+        )
+    else:
+        raise PlatformServiceError(
+            message=f"router_file_download: invalid URL scheme: {url}",
+            tool_binding="router_file_download",
+        )
+
+    try:
+        connection.request("GET", path, headers=headers)
+        response = connection.getresponse()
+        if response.status >= 400:
+            raise PlatformServiceError(
+                message=f"router_file_download: HTTP {response.status} for {url}",
+                tool_binding="router_file_download",
+            )
+        data = response.read(max_bytes + 1)
+        content_type = response.getheader("Content-Type", "")
+        content_disposition = response.getheader("Content-Disposition")
+        filename: str | None = None
+        if content_disposition:
+            msg = Message()
+            msg.add_header("Content-Disposition", content_disposition)
+            filename_raw = msg.get_param("filename", header="Content-Disposition")
+            filename = str(filename_raw) if filename_raw is not None else None
+        return data, content_type, filename
+    finally:
+        connection.close()
 
 
 # ── Config Schema ───────────────────────────────────────────────────
@@ -47,7 +105,7 @@ logger = get_contextunit_logger(__name__)
 class FileDownloadConfig(BaseModel, frozen=True):
     """Config for router_file_download tool."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     url_key: str = Field(
         default="download_url",
@@ -90,16 +148,15 @@ class FileDownloadConfig(BaseModel, frozen=True):
 
 
 async def _router_file_download_executor(
-    state: dict[str, Any], config: FileDownloadConfig
-) -> dict[str, Any]:
+    state: PlatformState, config: FileDownloadConfig
+) -> PlatformResult:
     """Download a file from a URL with optional authentication.
 
     Reads URL from state[config.url_key], downloads content,
     and writes result to state[config.output_key].
     """
     try:
-        url_value = state.get(config.url_key, "")
-        url = url_value if isinstance(url_value, str) else str(url_value)
+        url = as_text(state.get(config.url_key, ""))
         if not url:
             raise PlatformServiceError(
                 message=(f"router_file_download: no URL found in state['{config.url_key}']"),
@@ -112,34 +169,26 @@ async def _router_file_download_executor(
                 tool_binding="router_file_download",
             )
 
-        # Build request with auth
-        request = urllib.request.Request(url)
-        request.add_header(
-            "User-Agent",
-            "Mozilla/5.0 (compatible; contextunity-router/1.0)",
-        )
+        headers: dict[str, str] = {
+            "User-Agent": "Mozilla/5.0 (compatible; contextunity-router/1.0)",
+        }
 
         if config.auth_mode == "basic":
-            username = state.get(config.username_key, "")
-            password = state.get(config.password_key, "")
+            username = as_text(state.get(config.username_key, ""))
+            password = as_text(state.get(config.password_key, ""))
             if username and password:
                 credentials = f"{username}:{password}"
                 encoded = base64.b64encode(credentials.encode("utf-8")).decode("utf-8")
-                request.add_header("Authorization", f"Basic {encoded}")
+                headers["Authorization"] = f"Basic {encoded}"
 
         elif config.auth_mode == "api_key":
-            api_key = state.get(config.api_key_key, "")
+            api_key = as_text(state.get(config.api_key_key, ""))
             if api_key:
                 parsed = urllib.parse.urlparse(url)
                 query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
                 query[config.api_key_param] = [api_key]
                 url = urllib.parse.urlunparse(
                     parsed._replace(query=urllib.parse.urlencode(query, doseq=True))
-                )
-                request = urllib.request.Request(url)
-                request.add_header(
-                    "User-Agent",
-                    "Mozilla/5.0 (compatible; contextunity-router/1.0)",
                 )
 
         max_bytes = config.max_size_mb * 1024 * 1024
@@ -148,45 +197,38 @@ async def _router_file_download_executor(
         last_error: Exception | None = None
         for attempt in range(1, config.retries + 1):
             try:
-                with urllib.request.urlopen(request, timeout=config.timeout) as resp:
-                    data = resp.read(max_bytes + 1)
-                    if len(data) > max_bytes:
-                        raise PlatformServiceError(
-                            message=(f"File exceeds {config.max_size_mb}MB limit"),
-                            tool_binding="router_file_download",
-                        )
+                data, content_type, filename = _download_http_content(
+                    url=url,
+                    headers=headers,
+                    timeout=config.timeout,
+                    max_bytes=max_bytes,
+                )
+                if len(data) > max_bytes:
+                    raise PlatformServiceError(
+                        message=(f"File exceeds {config.max_size_mb}MB limit"),
+                        tool_binding="router_file_download",
+                    )
 
-                    # Extract filename from Content-Disposition
-                    filename = None
-                    cd = resp.headers.get("Content-Disposition")
-                    if cd:
-                        msg = Message()
-                        msg.add_header("Content-Disposition", cd)
-                        filename = msg.get_param("filename", header="Content-Disposition")
+                if config.output_format == "base64":
+                    content = base64.b64encode(data).decode("ascii")
+                else:
+                    content = data.decode("utf-8", errors="replace")
 
-                    content_type = resp.headers.get("Content-Type", "")
+                logger.info("Downloaded %d bytes from %s", len(data), url)
 
-                    # Format output
-                    if config.output_format == "base64":
-                        content = base64.b64encode(data).decode("ascii")
-                    else:
-                        content = data.decode("utf-8", errors="replace")
-
-                    logger.info("Downloaded %d bytes from %s", len(data), url)
-
-                    return {
-                        config.output_key: content,
-                        "download_metadata": {
-                            "url": url,
-                            "size_bytes": len(data),
-                            "content_type": content_type,
-                            "filename": filename,
-                        },
-                    }
+                return {
+                    config.output_key: content,
+                    "download_metadata": {
+                        "url": url,
+                        "size_bytes": len(data),
+                        "content_type": content_type,
+                        "filename": filename,
+                    },
+                }
 
             except PlatformServiceError:
                 raise
-            except (urllib.error.URLError, TimeoutError) as e:
+            except (http.client.HTTPException, OSError, TimeoutError) as e:
                 last_error = e
                 if attempt < config.retries:
                     time.sleep(min(attempt * 2, 10))

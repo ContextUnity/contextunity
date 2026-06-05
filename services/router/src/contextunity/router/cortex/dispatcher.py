@@ -40,8 +40,6 @@ def _to_base_messages(
                 result.append(HumanMessage(content=content))
             else:
                 result.append(AIMessage(content=content))
-        elif isinstance(msg, BaseMessage):
-            result.append(msg)
     return result
 
 
@@ -80,6 +78,12 @@ async def invoke_dispatcher(
     """
     if access_token is None:
         raise SecurityError("access_token is required")
+
+    from contextunity.router.service.mixins.execution.helpers import (
+        resolve_dispatcher_tenant_id,
+    )
+
+    tenant_id = resolve_dispatcher_tenant_id(tenant_id, access_token)
 
     lc_messages = _to_base_messages(messages)
     service = get_dispatcher_service()
@@ -132,6 +136,12 @@ async def stream_dispatcher(
     """
     if access_token is None:
         raise SecurityError("access_token is required")
+
+    from contextunity.router.service.mixins.execution.helpers import (
+        resolve_dispatcher_tenant_id,
+    )
+
+    tenant_id = resolve_dispatcher_tenant_id(tenant_id, access_token)
 
     lc_messages = _to_base_messages(messages)
     service = get_dispatcher_service()

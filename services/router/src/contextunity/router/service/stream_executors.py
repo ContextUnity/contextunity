@@ -17,6 +17,9 @@ from dataclasses import dataclass, field
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import SecurityError
+from contextunity.core.types import JsonDict
+
+from contextunity.router.service.stream_result import validate_stream_result
 
 logger = get_contextunit_logger(__name__)
 
@@ -26,7 +29,7 @@ class PendingRequest:
     """A pending tool execution request awaiting result from project."""
 
     request_id: str
-    future: asyncio.Future[dict[str, object]]
+    future: asyncio.Future[JsonDict]
     created_at: float = field(default_factory=time.monotonic)
 
 
@@ -77,7 +80,7 @@ class StreamExecutorManager:
             send_queue: Queue used to identify the stream.
             done: Event to signal on closure.
         """
-        self._streams.pop(id(send_queue), None)
+        _ = self._streams.pop(id(send_queue), None)
         done.set()
 
     def register(
@@ -101,6 +104,17 @@ class StreamExecutorManager:
             tool_names=tool_names,
             send_queue=send_queue,
         )
+        previous = self._executors.get(project_id)
+        if previous is not None and previous.send_queue is not send_queue:
+            for request in previous.pending.values():
+                if not request.future.done():
+                    request.future.set_exception(
+                        ConnectionError(f"Stream replaced for project '{project_id}'")
+                    )
+            try:
+                previous.send_queue.put_nowait(None)
+            except asyncio.QueueFull:
+                pass
         self._executors[project_id] = executor
         logger.info(
             "Stream executor registered: project=%s tools=%s",
@@ -109,13 +123,24 @@ class StreamExecutorManager:
         )
         return executor
 
-    def unregister(self, project_id: str) -> None:
+    def unregister(
+        self,
+        project_id: str,
+        *,
+        send_queue: asyncio.Queue[dict[str, object] | None] | None = None,
+    ) -> bool:
         """Remove stream executor when project disconnects.
 
         Args:
             project_id (str): The identifier of the project.
+            send_queue: When provided, remove only if it is still the active stream.
         """
-        executor = self._executors.pop(project_id, None)
+        executor = self._executors.get(project_id)
+        if executor is None:
+            return False
+        if send_queue is not None and executor.send_queue is not send_queue:
+            return False
+        _ = self._executors.pop(project_id, None)
         if executor:
             # Cancel any pending requests
             for req in executor.pending.values():
@@ -124,6 +149,8 @@ class StreamExecutorManager:
                         ConnectionError(f"Stream disconnected for project '{project_id}'")
                     )
             logger.info("Stream executor unregistered: project=%s", project_id)
+            return True
+        return False
 
     async def drain_all(self) -> None:
         """Signal all active streams to shut down gracefully.
@@ -160,7 +187,7 @@ class StreamExecutorManager:
         done_events = [done.wait() for _queue, done in streams if not done.is_set()]
         if done_events:
             try:
-                await asyncio.wait_for(asyncio.gather(*done_events), timeout=1.5)
+                _ = await asyncio.wait_for(asyncio.gather(*done_events), timeout=1.5)
             except TimeoutError:
                 logger.debug("Timed out waiting for %s stream(s) to drain", len(done_events))
 
@@ -185,7 +212,7 @@ class StreamExecutorManager:
         tool_name: str,
         args: dict[str, object],
         timeout: float = 30.0,
-    ) -> dict[str, object]:
+    ) -> JsonDict:
         """Send execution request to project via bidi stream and await result.
 
         Args:
@@ -207,7 +234,7 @@ class StreamExecutorManager:
 
         request_id = str(uuid.uuid4())[:8]
         loop = asyncio.get_running_loop()
-        future: asyncio.Future[dict[str, object]] = loop.create_future()
+        future: asyncio.Future[JsonDict] = loop.create_future()
 
         pending = PendingRequest(request_id=request_id, future=future)
         executor.pending[request_id] = pending
@@ -226,16 +253,21 @@ class StreamExecutorManager:
                 user_id = getattr(token, "user_id", "") or ""
         except ImportError:
             raise SecurityError("contextunity.core module unavailable (fail-closed)")
-        except Exception:  # graceful-degrade: executor cleanup
-            pass  # Best-effort extraction
+        except (AttributeError, TypeError, IndexError) as exc:
+            logger.debug(
+                "StreamExecutor: caller context extraction failed: %s",
+                exc,
+            )
 
         # Fail-closed: if we can't resolve the caller, reject
         # rather than forwarding with empty context.
         if not caller_tenant:
             raise SecurityError(
-                f"Cannot forward execution to project '{project_id}': "
-                f"no caller_tenant resolved. "
-                f"Caller context is mandatory for stream execution."
+                (
+                    f"Cannot forward execution to project '{project_id}': "
+                    f"no caller_tenant resolved. "
+                    f"Caller context is mandatory for stream execution."
+                )
             )
 
         message: dict[str, object] = {
@@ -260,11 +292,13 @@ class StreamExecutorManager:
             return result
         except asyncio.TimeoutError:
             raise TimeoutError(
-                f"Tool execution timed out ({timeout}s): "
-                f"project={project_id} tool={tool_name} request_id={request_id}"
+                (
+                    f"Tool execution timed out ({timeout}s): "
+                    f"project={project_id} tool={tool_name} request_id={request_id}"
+                )
             )
         finally:
-            executor.pending.pop(request_id, None)
+            _ = executor.pending.pop(request_id, None)
 
     def resolve_result(self, project_id: str, request_id: str, result: dict[str, object]) -> None:
         """Resolve a pending execution request with the project's response.
@@ -293,7 +327,18 @@ class StreamExecutorManager:
             return
 
         if not pending.future.done():
-            pending.future.set_result(result)
+            try:
+                validated = validate_stream_result(result)
+            except ValueError as exc:
+                logger.warning(
+                    "Invalid stream result: project=%s request_id=%s error=%s",
+                    project_id,
+                    request_id,
+                    exc,
+                )
+                pending.future.set_exception(ValueError(f"Invalid stream result: {exc}"))
+                return
+            pending.future.set_result(validated)
 
     def get_executor(self, project_id: str) -> StreamExecutor | None:
         """Get the active executor for a project, if connected.

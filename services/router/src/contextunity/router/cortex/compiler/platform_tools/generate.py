@@ -5,19 +5,22 @@ This keeps the direct-mode graph free of registry registration side effects.
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
-from typing import Protocol, Sequence
+from collections.abc import AsyncIterator, Sequence
+from typing import ClassVar, Protocol
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import as_str
+from contextunity.core.types import is_object_list
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+from typing_extensions import override
 
 from contextunity.router.cortex.compiler.platform_tools.prompts import (
     NO_RESULTS_RESPONSE,
     RAG_SYSTEM_PROMPT,
 )
 from contextunity.router.cortex.config_resolution import get_node_manifest_config
-from contextunity.router.cortex.types import GraphState, StateUpdate
+from contextunity.router.cortex.types import GraphState, StateUpdate, extract_message_content
 from contextunity.router.cortex.utils.messages import format_conversation_history
 from contextunity.router.cortex.utils.pipeline import pipeline_log
 from contextunity.router.modules.models import model_registry
@@ -30,7 +33,7 @@ from .no_results import no_results_response
 class GenerateConfig(BaseModel, frozen=True):
     """Platform tool config for registry validation."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     model: str | None = None
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
@@ -38,6 +41,23 @@ class GenerateConfig(BaseModel, frozen=True):
 
 
 logger = get_contextunit_logger(__name__)
+
+
+def _dynamic_str(dyn: dict[str, object], key: str, *, default: str = "") -> str:
+    return as_str(dyn.get(key, default), default=default)
+
+
+def _graph_facts_from_dynamic(dyn: dict[str, object]) -> list[str]:
+    raw: object = dyn.get("graph_facts", [])
+    if isinstance(raw, str):
+        return [raw] if raw else []
+    if is_object_list(raw):
+        graph_facts: list[str] = []
+        for raw_item in raw:
+            if isinstance(raw_item, str):
+                graph_facts.append(raw_item)
+        return graph_facts
+    return []
 
 
 def _format_context(docs: Sequence[RetrievedDoc]) -> str:
@@ -52,7 +72,7 @@ def _format_context(docs: Sequence[RetrievedDoc]) -> str:
     if not docs:
         return ""
 
-    parts = []
+    parts: list[str] = []
     for doc in docs:
         content = doc.content
         if not content:
@@ -95,7 +115,7 @@ def _build_rag_prompt(
     if isinstance(graph_facts, str):
         graph_facts_text = graph_facts.strip()
     else:
-        parts = [str(x).strip() for x in graph_facts if isinstance(x, str) and str(x).strip()]
+        parts = [graph_fact.strip() for graph_fact in graph_facts if graph_fact.strip()]
         graph_facts_text = "\n".join(parts).strip()
 
     if context and graph_facts_text:
@@ -150,7 +170,7 @@ def _last_nonempty_assistant_text(messages: list[BaseMessage]) -> str:
     for msg in reversed(messages or []):
         if not isinstance(msg, AIMessage):
             continue
-        content = msg.content if isinstance(msg.content, str) else str(msg.content)
+        content = extract_message_content(msg)
         content = (content or "").strip()
         if content:
             return content
@@ -189,11 +209,11 @@ async def _run_generation(model_instance: SupportsStream, request: ModelRequest)
     async for event in model_instance.stream(request):
         event_type = getattr(event, "event_type", None)
         if event_type == "text_delta":
-            delta = getattr(event, "delta", "")
-            full_content += delta if isinstance(delta, str) else str(delta)
+            delta_raw: object = getattr(event, "delta", "")
+            full_content += delta_raw if isinstance(delta_raw, str) else str(delta_raw)
         elif event_type == "final_text":
-            text_value = getattr(event, "text", "")
-            final_text = text_value if isinstance(text_value, str) else str(text_value)
+            text_value_raw: object = getattr(event, "text", "")
+            final_text = text_value_raw if isinstance(text_value_raw, str) else str(text_value_raw)
             if len(final_text) >= len(full_content):
                 full_content = final_text
         elif event_type == "error":
@@ -222,7 +242,7 @@ def _build_model_request(
     other_parts: list[str] = []
 
     for msg in messages:
-        content = msg.content if isinstance(msg.content, str) else str(msg.content)
+        content = extract_message_content(msg)
         if not content.strip():
             continue
 
@@ -263,6 +283,7 @@ class IntentStrategy(Protocol):
 class RAGStrategy(IntentStrategy):
     """Generation strategy backed by retrieved context (RAG or web search)."""
 
+    @override
     async def generate(self, state: GraphState) -> StateUpdate:
         """Generate a response using retrieved documents and graph facts.
 
@@ -277,10 +298,18 @@ class RAGStrategy(IntentStrategy):
         """
         dyn = state.get("dynamic", {})
         messages = state.get("messages", [])
-        retrieved_docs = dyn.get("retrieved_docs", [])
-        user_query = dyn.get("user_query", "")
-        platform = dyn.get("platform", "api")
-        intent_text = dyn.get("intent_text", user_query)
+        retrieved_docs_raw = dyn.get("retrieved_docs", [])
+        retrieved_docs: list[RetrievedDoc] = []
+        if is_object_list(retrieved_docs_raw):
+            for raw_doc in retrieved_docs_raw:
+                if isinstance(raw_doc, RetrievedDoc):
+                    retrieved_docs.append(raw_doc)
+        user_query_raw = dyn.get("user_query", "")
+        user_query = user_query_raw if isinstance(user_query_raw, str) else ""
+        platform_raw = dyn.get("platform", "api")
+        platform = platform_raw if isinstance(platform_raw, str) else "api"
+        intent_text_raw = dyn.get("intent_text", user_query)
+        intent_text = intent_text_raw if isinstance(intent_text_raw, str) else user_query
 
         logger.debug(
             "RAGStrategy: docs=%d messages=%d query=%s",
@@ -313,7 +342,7 @@ class RAGStrategy(IntentStrategy):
             platform=platform,
             style_prompt=str(dyn.get("style_prompt") or "").strip(),
             rag_system_prompt_override=str(dyn.get("rag_system_prompt_override") or "").strip(),
-            graph_facts=dyn.get("graph_facts", []) or [],
+            graph_facts=_graph_facts_from_dynamic(dyn),
         )
 
         node_config = get_node_manifest_config(state, "generate")
@@ -339,6 +368,7 @@ class RAGStrategy(IntentStrategy):
 class IdentityStrategy(IntentStrategy):
     """Generation strategy for identity / greeting intents (no retrieval)."""
 
+    @override
     async def generate(self, state: GraphState) -> StateUpdate:
         """Generate an identity response using the persona prompt.
 
@@ -351,7 +381,7 @@ class IdentityStrategy(IntentStrategy):
         from contextunity.router.cortex.compiler.platform_tools.prompts import IDENTITY_PROMPT
 
         dyn = state.get("dynamic", {})
-        intent_text = dyn.get("intent_text") or dyn.get("user_query") or ""
+        intent_text = _dynamic_str(dyn, "intent_text", default=_dynamic_str(dyn, "user_query"))
         style_prompt = str(dyn.get("style_prompt") or "").strip()
         style_context = f"## PERSONA/STYLE CONTEXT\n{style_prompt}" if style_prompt else ""
 
@@ -380,6 +410,7 @@ class IdentityStrategy(IntentStrategy):
 class TransformStrategy(IntentStrategy):
     """Generation strategy for text transformation (translate / summarize / rewrite)."""
 
+    @override
     async def generate(self, state: GraphState) -> StateUpdate:
         """Transform the last assistant message according to user intent.
 
@@ -393,8 +424,9 @@ class TransformStrategy(IntentStrategy):
             State update with transformed ``AIMessage``.
         """
         dyn = state.get("dynamic", {})
-        intent = dyn.get("intent", "rewrite")
-        intent_text = dyn.get("intent_text") or dyn.get("user_query") or ""
+        intent_raw = dyn.get("intent", "rewrite")
+        intent = intent_raw if isinstance(intent_raw, str) else "rewrite"
+        intent_text = _dynamic_str(dyn, "intent_text", default=_dynamic_str(dyn, "user_query"))
         messages = state.get("messages", [])
 
         last_assistant = _last_nonempty_assistant_text(list(messages or []))
@@ -455,7 +487,8 @@ async def generate_response(state: GraphState) -> StateUpdate:
         State update from the selected strategy.
     """
     dyn = state.get("dynamic", {})
-    intent = dyn.get("intent", "rag")
+    intent_raw = dyn.get("intent", "rag")
+    intent = intent_raw if isinstance(intent_raw, str) else "rag"
 
     strategies: dict[str, IntentStrategy] = {
         "rag": RAGStrategy(),

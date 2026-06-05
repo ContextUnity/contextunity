@@ -2,23 +2,46 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-from typing import TypeAlias
+from collections.abc import Awaitable
+from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
-from contextunity.router.cortex.types import GraphState
+from contextunity.router.cortex.types import GraphState, StateUpdate
 
 # Platform tool executors receive the full graph state.
-# Alias for domain clarity — platform tools use GraphState, not a weaker type.
-PlatformState: TypeAlias = GraphState
-PlatformResult: TypeAlias = dict[str, object]
+PlatformState = GraphState
+PlatformResult = StateUpdate
 
-PlatformAdapter: TypeAlias = Callable[[PlatformState], Awaitable[PlatformResult]]
-"""Async callable: (state) → result."""
 
-PlatformExecutor: TypeAlias = Callable[[PlatformState, BaseModel], Awaitable[PlatformResult]]
-"""Async callable: (state, params) → result."""
+@runtime_checkable
+class PlatformToolFunc(Protocol):
+    """Tool body invoked by ``make_platform_executor`` with injected state."""
+
+    def __call__(
+        self,
+        state: GraphState,
+        /,
+    ) -> PlatformResult | Awaitable[PlatformResult]: ...
+
+
+@runtime_checkable
+class PlatformExecutor(Protocol):
+    """Compiled platform node entrypoint: ``(state, validated config) → state update``."""
+
+    async def __call__(
+        self,
+        state: PlatformState,
+        config: BaseModel,
+        /,
+    ) -> PlatformResult: ...
+
+
+@runtime_checkable
+class PlatformAdapter(Protocol):
+    """Async adapter with a single graph-state argument."""
+
+    async def __call__(self, state: PlatformState, /) -> PlatformResult: ...
 
 
 __all__ = [
@@ -26,4 +49,5 @@ __all__ = [
     "PlatformExecutor",
     "PlatformResult",
     "PlatformState",
+    "PlatformToolFunc",
 ]

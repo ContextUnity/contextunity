@@ -7,7 +7,7 @@
 | Command | What it does | Notes |
 |---------|-------------|-------|
 | `contextrouter serve` | Starts the Router gRPC server | Production use. Will migrate to `contextunity router serve`. |
-| `contextrouter models generate` | Smoke-tests a single LLM adapter | Dev utility. Calls `model_registry.create_llm()` directly, bypasses Router pipeline. Uses `mint_client_token` to satisfy SecureNode token checks. |
+| `contextrouter models generate` | Smoke-tests a single LLM adapter | Dev utility. Calls `model_registry.create_llm()` directly, bypasses Router pipeline. Uses bootstrap `get_auth_metadata()` to satisfy SecureNode token checks. |
 | `contextrouter models test-multimodal` | Tests text/image/audio/video/stream across providers | Same as above but iterates all configured providers. |
 
 ## Entry Point

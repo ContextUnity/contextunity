@@ -4,11 +4,17 @@ All payloads follow the ContextUnit protocol pattern.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from contextunity.core.manifest.router import RouterEdge, RouterNode
 from contextunity.core.sdk.types import StrictPayloadModel
+from contextunity.core.types import JsonDict, WireValue
 from pydantic import Field, model_validator
+
+from contextunity.router.service.mixins.execution.types import (
+    GraphRunConfigInput,
+    coerce_graph_run_config_input,
+)
 
 
 class MessagePayload(StrictPayloadModel):
@@ -39,10 +45,13 @@ class ExecuteDispatcherPayload(StrictPayloadModel):
     session_id: str = Field(default="default", description="Session identifier")
     platform: str = Field(default="grpc", description="Platform identifier")
     max_iterations: int = Field(default=10, ge=1, le=50, description="Maximum iterations")
-    metadata: dict[str, Any] = Field(default_factory=dict, description="Additional metadata")
-    allowed_tools: list[str] = Field(
-        default_factory=list,
-        description="List of allowed tool names. Empty list = all tools allowed. ['*'] = all tools.",
+    metadata: JsonDict = Field(default_factory=dict, description="Additional metadata")
+    allowed_tools: list[str] | None = Field(
+        default=None,
+        description=(
+            "Optional tool allowlist. Missing derives access from token permissions; "
+            "empty list denies all tools; ['*'] allows all visible tools."
+        ),
     )
     denied_tools: list[str] = Field(
         default_factory=list,
@@ -69,9 +78,9 @@ class DispatcherResponsePayload(StrictPayloadModel):
     }
     """
 
-    messages: list[dict[str, Any]] = Field(..., description="Response messages")
+    messages: list[JsonDict] = Field(..., description="Response messages")
     session_id: str = Field(..., description="Session identifier")
-    metadata: dict[str, Any] = Field(default_factory=dict, description="Execution metadata")
+    metadata: JsonDict = Field(default_factory=dict, description="Execution metadata")
 
 
 class StreamDispatcherEventPayload(StrictPayloadModel):
@@ -86,7 +95,7 @@ class StreamDispatcherEventPayload(StrictPayloadModel):
     """
 
     event_type: str = Field(..., description="Event type")
-    data: dict[str, Any] = Field(..., description="Event data")
+    data: JsonDict = Field(..., description="Event data")
     timestamp: str | None = Field(None, description="Event timestamp")
 
 
@@ -105,8 +114,13 @@ class ExecuteAgentPayload(StrictPayloadModel):
     """
 
     agent_id: str = Field(..., description="Agent/Graph identifier")
-    input: dict[str, Any] = Field(..., description="Input state for the graph")
-    config: dict[str, Any] = Field(default_factory=dict, description="Runtime configuration")
+    input: dict[str, WireValue] = Field(..., description="Input state for the graph")
+    config: dict[str, WireValue] = Field(default_factory=dict, description="Runtime configuration")
+
+    @property
+    def graph_run_config(self) -> GraphRunConfigInput | None:
+        """L4 RunnableConfig subset coerced from :attr:`config` (L3 wire map)."""
+        return coerce_graph_run_config_input(self.config)
 
 
 class ExecuteNodePayload(StrictPayloadModel):
@@ -126,10 +140,15 @@ class ExecuteNodePayload(StrictPayloadModel):
 
     graph_name: str = Field(..., description="Compiled graph identifier")
     node_name: str = Field(..., description="Node to execute within the graph")
-    state: dict[str, Any] = Field(..., description="Input state for the node")
-    config_overrides: dict[str, Any] = Field(
+    state: dict[str, WireValue] = Field(..., description="Input state for the node")
+    config_overrides: dict[str, WireValue] = Field(
         default_factory=dict, description="Optional per-call config"
     )
+
+    @property
+    def graph_run_config(self) -> GraphRunConfigInput | None:
+        """L4 RunnableConfig subset coerced from :attr:`config_overrides` (L3 wire map)."""
+        return coerce_graph_run_config_input(self.config_overrides)
 
 
 class ToolConfig(StrictPayloadModel):
@@ -138,7 +157,7 @@ class ToolConfig(StrictPayloadModel):
     name: str = Field(..., min_length=1)
     type: str = Field(..., min_length=1, description="Tool type: sql, bidi, commerce, …")
     description: str = Field(default="", description="Human-readable summary")
-    config: dict[str, Any] = Field(default_factory=dict, description="Type-specific config")
+    config: dict[str, WireValue] = Field(default_factory=dict, description="Type-specific config")
 
 
 class GraphEntry(StrictPayloadModel):
@@ -167,7 +186,7 @@ class GraphEntry(StrictPayloadModel):
         None,
         description="Platform-owned graph source, e.g. dispatcher.",
     )
-    overrides: dict[str, dict[str, Any]] | None = Field(
+    overrides: dict[str, dict[str, WireValue]] | None = Field(
         None,
         description="Per-node override map used natively for templates.",
     )
@@ -177,7 +196,7 @@ class GraphEntry(StrictPayloadModel):
         pattern=r"^[a-zA-Z0-9_/.\-]+$",
         description="Reference to external config file",
     )
-    config: dict[str, Any] = Field(
+    config: dict[str, WireValue] = Field(
         default_factory=dict, description="Configuration injected to nodes matching their keys."
     )
     router_callbacks: list[str] | None = Field(
@@ -244,8 +263,11 @@ class RegisterManifestPayload(StrictPayloadModel):
         }
     """
 
-    bundle: dict[str, Any] | None = Field(None, description="Pre-compiled registration bundle")
-    hash: str | None = Field(None, description="Optional hash for idempotent validation")
+    bundle: JsonDict | None = Field(None, description="Pre-compiled registration bundle")
+    hash: str | None = Field(
+        None,
+        description="Optional client hash hint; Router recomputes the authoritative bundle hash.",
+    )
 
 
 __all__ = [

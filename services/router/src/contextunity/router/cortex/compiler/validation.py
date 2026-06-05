@@ -1,25 +1,27 @@
 """Manifest Security Validation for the Graph Compiler.
 
 Security by Construction:
-- Reserved node names are rejected at compile time (M1.2)
-- Node count is limited to prevent graph bombs (M7.1)
+- Reserved node names are rejected at compile time
+- Node count is limited to prevent graph bombs
 - Node names are validated to prevent provenance forgery
-- Edge integrity: dangling from:/to: references rejected (M3.8)
-- Service dependencies: platform-bound tools require their service enabled (M3.5)
+- Edge integrity: dangling from:/to: references rejected
+- Service dependencies: platform-bound tools require their service enabled
 - Tool bindings: federated tools must use the federated: namespace; bare bindings are platform shorthand
-- Cycle detection: back-edges require config.max_retries (M3.9)
+- Cycle detection: back-edges require config.max_retries
 """
 
 import re
 
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.manifest.helpers import parse_tool_ref
+from contextunity.core.types import is_object_dict, is_object_list
 
 from contextunity.router.core.exceptions import RouterGraphBuilderError
 from contextunity.router.cortex.compiler.types import (
     CompilerEdgeSpec,
     CompilerNodeSpec,
     ProjectManifest,
+    resolve_manifest_max_retries,
 )
 
 # Reserved names that could be used for provenance forgery or confusion.
@@ -71,7 +73,7 @@ def validate_manifest_security(
     max_nodes: int = MAX_NODES_DEFAULT,
 ) -> None:
     """Validate manifest security invariants before compilation."""
-    # M7.1: Node count limit — prevents graph bombs
+    # Node count limit — prevents graph bombs
     if len(nodes) > max_nodes:
         raise RouterGraphBuilderError(
             message=(
@@ -86,7 +88,7 @@ def validate_manifest_security(
         if not name:
             raise RouterGraphBuilderError(message="Node is missing required 'name' field.")
 
-        # M1.2: Reserved name check — prevents provenance forgery
+        # Reserved name check — prevents provenance forgery
         if name.lower() in RESERVED_NODE_NAMES:
             raise SecurityError(
                 message=(
@@ -113,7 +115,7 @@ def validate_manifest_security(
             )
         seen_names.add(name)
 
-        # M3.1: model_secret_ref format — no path traversal
+        # model_secret_ref format — no path traversal
         secret_ref = node_spec.get("model_secret_ref")
         if secret_ref and not re.match(r"^[a-zA-Z0-9_-]+$", secret_ref):
             raise SecurityError(
@@ -135,21 +137,39 @@ def validate_manifest_security(
                 ),
             )
 
+        if node_type in {"llm", "agent"}:
+            _validate_prompt_ref_resolved(node_spec, name, config)
+
         if node_type == "agent":
-            for tool_ref in node_spec.get("tools") or []:
-                if not isinstance(tool_ref, str):
-                    raise RouterGraphBuilderError(
-                        message=f"Agent node '{name}' has a non-string tool reference.",
-                    )
+            raw_tools: object = node_spec.get("tools") or []
+            if not is_object_list(raw_tools):
+                raise RouterGraphBuilderError(
+                    message=f"Agent node '{name}' has invalid tools list: expected list[str].",
+                )
+            for tool_ref_obj in raw_tools:
                 from contextunity.core.manifest.helpers import TOOL_REF_RE
 
-                if not TOOL_REF_RE.match(tool_ref):
+                if not isinstance(tool_ref_obj, str):
                     raise RouterGraphBuilderError(
                         message=(
-                            f"Agent node '{name}' tool ref '{tool_ref}' is invalid. "
+                            f"Agent node '{name}' has non-string tool reference: {tool_ref_obj!r}"
+                        ),
+                    )
+                if not TOOL_REF_RE.match(tool_ref_obj):
+                    raise RouterGraphBuilderError(
+                        message=(
+                            f"Agent node '{name}' tool ref '{tool_ref_obj}' is invalid. "
                             "Expected 'platform:<name>' or 'federated:<name>'."
                         ),
                     )
+            raw_toolkits: object = node_spec.get("toolkits") or []
+            if raw_toolkits:
+                raise RouterGraphBuilderError(
+                    message=(
+                        f"Agent node '{name}' declares toolkits. "
+                        "SDK bundles must expand toolkits to explicit tools before registration."
+                    ),
+                )
 
         # Tool node binding routes by namespace. Bare bindings are platform shorthand.
         if node_type == "tool":
@@ -159,17 +179,17 @@ def validate_manifest_security(
             if kind == "platform":
                 _validate_service_dependency(tool_binding, name, config)
 
-    # M3.8: Edge integrity — every from:/to: references existing node or __start__/__end__
+    # Edge integrity — every from:/to: references existing node or __start__/__end__
     _validate_edge_integrity(edges, seen_names)
 
-    # M3.9: Cycle detection — back-edges require config.max_retries
+    # Cycle detection — back-edges require config.max_retries
     _validate_no_unguarded_cycles(edges, seen_names, config)
 
 
 def _validate_service_dependency(
     tool_binding: str, node_name: str, config: ProjectManifest
 ) -> None:
-    """M3.5: Reject platform-bound tools whose target service is not enabled in the manifest."""
+    """Reject platform-bound tools whose target service is not enabled in the manifest."""
     kind, tool_name = parse_tool_ref(tool_binding)
     if kind and kind != "platform":
         raise RouterGraphBuilderError(
@@ -190,7 +210,7 @@ def _validate_service_dependency(
     for prefix, service_key in _SERVICE_PREFIX_MAP.items():
         if binding_name.startswith(prefix):
             service_conf = services_config.get(service_key, {})
-            if not (isinstance(service_conf, dict) and service_conf.get("enabled")):
+            if not is_object_dict(service_conf) or service_conf.get("enabled") is not True:
                 raise RouterGraphBuilderError(
                     message=(
                         f"Node '{node_name}' uses platform tool '{tool_binding}' which requires "
@@ -209,9 +229,37 @@ def _validate_service_dependency(
     )
 
 
+def _validate_prompt_ref_resolved(
+    node_spec: CompilerNodeSpec,
+    node_name: str,
+    config: ProjectManifest,
+) -> None:
+    """Reject nodes whose declared prompt_ref was not resolved into graph config."""
+    prompt_ref = node_spec.get("prompt_ref")
+    if not isinstance(prompt_ref, str) or not prompt_ref.strip():
+        return
+
+    inner_config = config.get("config", config)
+    resolved_prompt: object | None = None
+    if is_object_dict(inner_config):
+        resolved_prompt = inner_config.get(f"{node_name}_prompt")
+
+    if not isinstance(resolved_prompt, str) or not resolved_prompt.strip():
+        raise RouterGraphBuilderError(
+            message=(
+                f"Node '{node_name}' declares prompt_ref '{prompt_ref}' but no resolved "
+                f"'{node_name}_prompt' was found in graph config. Ensure the project SDK "
+                "resolves prompt_ref before registration and the referenced prompt file exists."
+            ),
+            node_name=node_name,
+            prompt_ref=prompt_ref,
+            prompt_key=f"{node_name}_prompt",
+        )
+
+
 def _validate_tool_binding(tool_binding: str, node_name: str) -> None:
-    """M3.6: Reject tool nodes with empty, non-string, or malformed bindings."""
-    if not isinstance(tool_binding, str) or not tool_binding:
+    """Reject tool nodes with empty, non-string, or malformed bindings."""
+    if not tool_binding:
         raise RouterGraphBuilderError(
             message=(
                 f"Node '{node_name}' has invalid tool_binding. "
@@ -230,7 +278,7 @@ def _validate_tool_binding(tool_binding: str, node_name: str) -> None:
 
 
 def _validate_edge_integrity(edges: list[CompilerEdgeSpec], node_names: set[str]) -> None:
-    """M3.8: Reject edges whose ``from_node`` or ``to_node`` reference non-existent nodes."""
+    """Reject edges whose ``from_node`` or ``to_node`` reference non-existent nodes."""
     valid_refs = node_names | {"__start__", "__end__"}
 
     for edge in edges:
@@ -274,7 +322,7 @@ def _validate_no_unguarded_cycles(
     node_names: set[str],
     config: ProjectManifest,
 ) -> None:
-    """M3.9: Detect graph cycles via DFS; require ``max_retries`` when back-edges are present."""
+    """Detect graph cycles via DFS; require ``max_retries`` when back-edges are present."""
     # Build adjacency list from edges (only user nodes, skip __start__/__end__)
     adj: dict[str, list[str]] = {name: [] for name in node_names}
 
@@ -317,11 +365,11 @@ def _validate_no_unguarded_cycles(
 
     for node in node_names:
         if color[node] == WHITE:
-            dfs(node)
+            _ = dfs(node)
 
     if has_cycle:
-        max_retries = config.get("max_retries")
-        if not max_retries:
+        max_retries = resolve_manifest_max_retries(config)
+        if max_retries is None:
             raise RouterGraphBuilderError(
                 message=(
                     "Graph contains a cycle (back-edge detected) but "

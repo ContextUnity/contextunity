@@ -23,14 +23,16 @@ from __future__ import annotations
 
 import re
 import time
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Callable, ClassVar
 
 if TYPE_CHECKING:
     from langchain_core.tools import BaseTool
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import JsonDict, JsonValue, is_json_dict, is_json_value
 from pydantic import BaseModel, ConfigDict, Field
 
+from contextunity.router.langchain_boundaries import tool
 from contextunity.router.modules.tools.schemas import SQLResult
 
 logger = get_contextunit_logger(__name__)
@@ -53,13 +55,13 @@ class SQLToolConfig(BaseModel):
     """
 
     schema_description: str = ""
-    db_executor: Callable[..., dict[str, Any]] | None = None
+    db_executor: Callable[[str], JsonDict] | None = None
     dialect: str = "postgresql"
     max_rows: int = 500
     statement_timeout_ms: int = 5000
     forbidden_keywords: list[str] = Field(default_factory=list)
 
-    model_config = ConfigDict(arbitrary_types_allowed=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(arbitrary_types_allowed=True)
 
 
 # ── Validation (deterministic, no LLM) ──────────────────────────────
@@ -70,11 +72,13 @@ _BUILTIN_FORBIDDEN = re.compile(
 )
 
 _FORBIDDEN_FUNCTIONS = re.compile(
-    r"\b(pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file"
-    r"|lo_import|lo_export|lo_get|lo_put"
-    r"|dblink|dblink_exec|dblink_connect"
-    r"|pg_sleep|set_config"
-    r"|current_setting\s*\(\s*['\"]superuser)",
+    (
+        r"\b(pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file"
+        r"|lo_import|lo_export|lo_get|lo_put"
+        r"|dblink|dblink_exec|dblink_connect"
+        r"|pg_sleep|set_config"
+        r"|current_setting\s*\(\s*['\"]superuser)"
+    ),
     re.IGNORECASE,
 )
 
@@ -199,18 +203,39 @@ def execute_sql(sql: str, *, config: SQLToolConfig) -> SQLResult:
         logger.warning("SQL execution failed: %s | SQL: %.100s…", e, clean_sql)
         return SQLResult(success=False, error=f"SQL execution error: {e}")
 
-    # Propagate error from db_executor (e.g. stream returned {"error": "..."})
-    if isinstance(data, dict) and data.get("error"):
-        logger.warning("SQL execution error: %s | SQL: %.100s…", data["error"], clean_sql)
-        return SQLResult(success=False, error=data["error"])
+    if not is_json_dict(data):
+        return SQLResult(success=False, error="db_executor returned non-object payload")
+
+    error_raw = data.get("error")
+    if error_raw is not None:
+        logger.warning("SQL execution error: %s | SQL: %.100s…", error_raw, clean_sql)
+        return SQLResult(success=False, error=str(error_raw))
 
     elapsed = (time.monotonic() - start) * 1000
 
+    columns_raw = data.get("columns", [])
+    columns = [str(col) for col in columns_raw] if isinstance(columns_raw, list) else []
+
+    rows_raw = data.get("rows", [])
+    rows: list[list[JsonValue]] = []
+    if isinstance(rows_raw, list):
+        for row in rows_raw:
+            if not isinstance(row, list):
+                continue
+            row_out: list[JsonValue] = []
+            for cell in row:
+                if is_json_value(cell):
+                    row_out.append(cell)
+            rows.append(row_out)
+
+    row_count_raw = data.get("row_count")
+    row_count = int(row_count_raw) if isinstance(row_count_raw, (int, float)) else len(rows)
+
     return SQLResult(
         success=True,
-        columns=data.get("columns", []),
-        rows=data.get("rows", []),
-        row_count=data.get("row_count", len(data.get("rows", []))),
+        columns=columns,
+        rows=rows,
+        row_count=row_count,
         elapsed_ms=round(elapsed, 1),
         sql_executed=clean_sql,
     )
@@ -224,7 +249,7 @@ def create_sql_tools(config: SQLToolConfig) -> list[BaseTool]:
 
     Returns list of tool instances ready for ``llm.bind_tools(tools)``.
     """
-    from langchain_core.tools import ToolException, tool
+    from langchain_core.tools import ToolException
 
     @tool
     def validate_sql_tool(sql: str) -> SQLResult:

@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
+from contextunity.core import contextunit_pb2
+from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.exceptions import SecurityError
+from contextunity.core.signing import VerifierBackend
+from grpc.aio import ServicerContext
+
+ContextUnit = contextunit_pb2.ContextUnit
 
 
-def extract_registration_token_string(context) -> str:
+def extract_registration_token_string(
+    context: ServicerContext[ContextUnit, ContextUnit],
+) -> str:
     """Extract bearer token from gRPC metadata for registration RPCs."""
-    metadata = dict(context.invocation_metadata() or [])
+    metadata: dict[str, str] = {}
+    for key, value in context.invocation_metadata() or ():
+        metadata[str(key)] = value.decode() if isinstance(value, bytes) else str(value)
 
-    auth_header = str(metadata.get("authorization", "")).strip()
+    auth_header = metadata.get("authorization", "").strip()
     if auth_header.startswith("Bearer "):
         return auth_header[7:].strip()
 
@@ -20,7 +30,7 @@ async def build_registration_verifier(
     *,
     token_str: str,
     project_id: str,
-):
+) -> VerifierBackend:
     """Build a verifier backend for registration/auth bootstrap."""
     parts = token_str.rsplit(".", 2)
     if len(parts) != 3:
@@ -35,8 +45,7 @@ async def build_registration_verifier(
     caller_project_id, key_version = kid.split(":", 1)
     if caller_project_id != project_id:
         raise SecurityError(
-            f"Registration token project mismatch: "
-            f"token='{caller_project_id}', target='{project_id}'"
+            f"Registration token project mismatch: token='{caller_project_id}', target='{project_id}'"
         )
 
     from contextunity.core.discovery import get_project_key
@@ -47,9 +56,9 @@ async def build_registration_verifier(
     if "session" in key_version:
         public_key_b64 = key_data.get("public_key_b64")
         if not public_key_b64:
-            from contextunity.router.service.shield_client import _get_shield_url
+            from contextunity.router.service.shield_client import get_shield_url
 
-            shield_url = _get_shield_url()
+            shield_url = get_shield_url()
             if not shield_url:
                 raise SecurityError(
                     f"No public key for project '{project_id}' and Shield is not configured."
@@ -69,7 +78,7 @@ async def build_registration_verifier(
 
             from contextunity.core.discovery import update_project_public_key
 
-            update_project_public_key(project_id, public_key_b64, returned_kid)
+            _ = update_project_public_key(project_id, public_key_b64, returned_kid)
 
         try:
             from contextunity.core.ed25519 import Ed25519Backend
@@ -83,27 +92,18 @@ async def build_registration_verifier(
 
         return HmacBackend(project_id, stored_secret)
 
-    from contextunity.core.config import get_core_config
-
-    env_secret = get_core_config().security.project_secret
-    if env_secret:
-        from contextunity.core.signing import HmacBackend
-
-        return HmacBackend(project_id, env_secret)
-
     raise SecurityError(
-        f"No signing secret available for project '{project_id}'. "
-        "Configure CU_PROJECT_SECRET or use Shield (Ed25519)."
+        f"No project-scoped HMAC secret available for project '{project_id}'. "
+        + "Use a Shield session token or register project key material before HMAC bootstrap."
     )
 
 
 async def get_verified_registration_auth_context(
-    context,
+    context: ServicerContext[ContextUnit, ContextUnit],
     *,
     project_id: str,
-):
+) -> VerifiedAuthContext:
     """Verify registration token and return canonical auth context."""
-    from contextunity.core.authz.context import VerifiedAuthContext
     from contextunity.core.token_utils import verify_token_string
 
     token_str = extract_registration_token_string(context)

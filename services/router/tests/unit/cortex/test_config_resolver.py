@@ -176,6 +176,33 @@ class TestResolveNodeConfig:
         assert "visualizer_prompt" not in result
         assert "node_tool_bindings" not in result
 
+    def test_project_manifest_projection_uses_nested_config_without_topology_keys(self):
+        """Projected manifests without nodes/edges still read node defaults from config."""
+        from contextunity.router.cortex.compiler.config_resolver import (
+            resolve_node_config,
+        )
+
+        graph_config = {
+            "max_retries": 2,
+            "config": {
+                "temperature": 0.15,
+                "max_tokens": 4096,
+                "planner_prompt": "graph-only blob",
+            },
+        }
+        router_defaults = _nc(temperature=0.5, max_tokens=1000)
+
+        result = resolve_node_config(
+            {"name": "gen", "type": "llm", "config": {}},
+            graph_config,
+            router_defaults,
+        )
+
+        assert result["temperature"] == 0.15
+        assert result["max_tokens"] == 4096
+        assert "max_retries" not in result
+        assert "planner_prompt" not in result
+
 
 # ── resolve_model ─────────────────────────────────────────────────
 

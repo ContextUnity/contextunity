@@ -14,12 +14,17 @@ from __future__ import annotations
 
 import time
 import uuid
-from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.router.modules.observability.contracts import TracerHost, run_key
+from contextunity.router.modules.observability.brain_event_parse import parse_brain_custom_event
+from contextunity.router.modules.observability.contracts import (
+    BrainEventMixinHost,
+    SpanDict,
+    run_key,
+    span_children,
+)
 
 logger = get_contextunit_logger(__name__)
 
@@ -29,79 +34,53 @@ class BrainEventMixin:
 
     Requires the host class to provide:
       - ``self.root_spans``: list of top-level spans
-      - ``self._spans``: dict mapping run_id → span
-      - ``self._active_custom_spans``: dict mapping node_name → span_id
-      - ``self._find_span_by_node(node_name)``: method
+      - ``self.spans``: dict mapping run_id → span
+      - ``self.active_custom_spans``: dict mapping node_name → span_id
+      - ``self.find_span_by_node(node_name)``: method
     """
-
-    if TYPE_CHECKING:
-        from typing import Protocol
-
-        class BrainEventMixinHost(TracerHost, Protocol):
-            def _handle_llm_start(
-                self, node_name: str | None, data: dict[str, object], run_id: UUID
-            ) -> None: ...
-            def _handle_llm_end(
-                self, node_name: str | None, data: dict[str, object], run_id: UUID
-            ) -> None: ...
-            def _handle_llm_error(
-                self, node_name: str | None, data: dict[str, object], run_id: UUID
-            ) -> None: ...
-            def _handle_tool_result(
-                self, node_name: str | None, data: dict[str, object], run_id: UUID
-            ) -> None: ...
 
     async def on_custom_event(
         self: BrainEventMixinHost,
         name: str,
-        data: Any,
+        data: object,
         *,
         run_id: UUID,
         tags: list[str] | None = None,
-        metadata: dict[str, Any] | None = None,
-        **kwargs: Any,
+        metadata: dict[str, object] | None = None,
+        **kwargs: object,
     ) -> None:
         """Handle BrainEvent custom events from graph node executors."""
+        _ = tags, metadata, kwargs
         if name != "brain_event":
             return
 
-        event = data.get("event") if isinstance(data, dict) else None
-        if event is None:
+        parsed = parse_brain_custom_event(data)
+        if parsed is None:
             return
 
-        event_type = getattr(event, "type", None) or (
-            event.get("type") if isinstance(event, dict) else None
-        )
-        node_name = getattr(event, "node", None) or (
-            event.get("node") if isinstance(event, dict) else None
-        )
-        event_data = getattr(event, "data", {}) or (
-            event.get("data", {}) if isinstance(event, dict) else {}
-        )
-
-        if not isinstance(event_data, dict):
-            return
-
-        payload: dict[str, object] = {str(k): v for k, v in event_data.items()}
+        event_type, node_name_str, payload = parsed
 
         if event_type == "llm_start":
-            self._handle_llm_start(node_name, payload, run_id)
+            self.handle_llm_start(node_name_str, payload, run_id)
         elif event_type == "llm_end":
-            self._handle_llm_end(node_name, payload, run_id)
+            self.handle_llm_end(node_name_str, payload, run_id)
         elif event_type == "llm_error":
-            self._handle_llm_error(node_name, payload, run_id)
+            self.handle_llm_error(node_name_str, payload, run_id)
         elif event_type == "tool_result":
-            self._handle_tool_result(node_name, payload, run_id)
+            self.handle_tool_result(node_name_str, payload, run_id)
 
-    def _handle_llm_start(
-        self: TracerHost, node_name: str | None, data: dict[str, object], run_id: UUID
+    def handle_llm_start(
+        self: BrainEventMixinHost,
+        node_name: str | None,
+        data: dict[str, object],
+        run_id: UUID,
     ) -> None:
         """Create a child LLM span under the active node group."""
         model_val = data.get("model")
         model = str(model_val) if isinstance(model_val, str) else "llm"
         span_id = str(uuid.uuid4())
 
-        span = {
+        span: SpanDict = {
             "id": span_id,
             "is_group": False,
             "tool": model,
@@ -117,39 +96,45 @@ class BrainEventMixin:
             "timing_ms": 0,
         }
         prompt_ver = data.get("prompt_version")
-        if prompt_ver:
+        if prompt_ver is not None:
             span["prompt_version"] = str(prompt_ver)
-        self._spans[span_id] = span
+        self.spans[span_id] = span
 
         # Map to parent: run_id from dispatch_custom_event is the node's chain run_id
-        parent = self._spans.get(run_key(run_id))
+        parent = self.spans.get(run_key(run_id))
         if parent and not parent.get("ignore"):
-            parent.setdefault("children", []).append(span)
+            span_children(parent).append(span)
         else:
             # Fallback: find parent by node name
-            parent = self._find_span_by_node(node_name) if node_name else None
+            parent = self.find_span_by_node(node_name) if node_name else None
             if parent:
-                parent.setdefault("children", []).append(span)
+                span_children(parent).append(span)
             else:
                 self.root_spans.append(span)
 
         # Track active span for this node so llm_end can find it
         if node_name:
-            self._active_custom_spans[node_name] = span_id
+            self.active_custom_spans[node_name] = span_id
 
-    def _handle_llm_end(
-        self: TracerHost, node_name: str | None, data: dict[str, object], run_id: UUID
+    def handle_llm_end(
+        self: BrainEventMixinHost,
+        node_name: str | None,
+        data: dict[str, object],
+        run_id: UUID,
     ) -> None:
         """Close the active LLM span with timing, tokens, and cost."""
-        span_id = self._active_custom_spans.pop(node_name, None) if node_name else None
+        span_id = self.active_custom_spans.pop(node_name, None) if node_name else None
         if not span_id:
             return
 
-        span = self._spans.get(span_id)
+        span = self.spans.get(span_id)
         if not span:
             return
 
-        timing = int((time.monotonic() - span["start_time"]) * 1000)
+        start_time = span.get("start_time")
+        if not isinstance(start_time, (int, float)):
+            return
+        timing = int((time.monotonic() - start_time) * 1000)
         span["timing_ms"] = timing
         span["has_result"] = True
 
@@ -170,7 +155,10 @@ class BrainEventMixin:
             span["cost_usd"] = total_cost
         elif total_tokens:
             model_val = data.get("model")
-            model_name = str(model_val) if isinstance(model_val, str) else str(span.get("tool", ""))
+            tool_val = span.get("tool", "")
+            model_name = (
+                str(model_val) if isinstance(model_val, str) else str(tool_val) if tool_val else ""
+            )
             if model_name:
                 try:
                     from contextunity.router.modules.models.types import UsageStats
@@ -186,27 +174,45 @@ class BrainEventMixin:
                     pass
 
         # Bubble up to parent node group
-        parent = self._spans.get(run_key(run_id))
+        parent = self.spans.get(run_key(run_id))
         if parent and not parent.get("ignore"):
-            parent.setdefault("cumulative_tokens", 0)
-            parent["cumulative_tokens"] += total_tokens
-            if span.get("cost_usd"):
-                parent.setdefault("cumulative_usd", 0.0)
-                parent["cumulative_usd"] += span["cost_usd"]
+            _ = parent.setdefault("cumulative_tokens", 0)
+            parent_cumulative_tokens = parent.get("cumulative_tokens")
+            parent["cumulative_tokens"] = (
+                int(parent_cumulative_tokens)
+                if isinstance(parent_cumulative_tokens, (int, float))
+                else 0
+            ) + total_tokens
+            span_cost = span.get("cost_usd")
+            if span_cost:
+                _ = parent.setdefault("cumulative_usd", 0.0)
+                parent_cumulative_usd = parent.get("cumulative_usd")
+                parent["cumulative_usd"] = (
+                    float(parent_cumulative_usd)
+                    if isinstance(parent_cumulative_usd, (int, float))
+                    else 0.0
+                ) + (float(span_cost) if isinstance(span_cost, (int, float)) else 0.0)
 
-    def _handle_llm_error(
-        self: TracerHost, node_name: str | None, data: dict[str, object], run_id: UUID
+    def handle_llm_error(
+        self: BrainEventMixinHost,
+        node_name: str | None,
+        data: dict[str, object],
+        run_id: UUID,
     ) -> None:
         """Mark the active LLM span as errored."""
-        span_id = self._active_custom_spans.pop(node_name, None) if node_name else None
+        _ = run_id
+        span_id = self.active_custom_spans.pop(node_name, None) if node_name else None
         if not span_id:
             return
 
-        span = self._spans.get(span_id)
+        span = self.spans.get(span_id)
         if not span:
             return
 
-        timing = int((time.monotonic() - span["start_time"]) * 1000)
+        start_time = span.get("start_time")
+        if not isinstance(start_time, (int, float)):
+            return
+        timing = int((time.monotonic() - start_time) * 1000)
         span["timing_ms"] = timing
         span["status"] = "error"
         span["result_json"] = (
@@ -214,8 +220,11 @@ class BrainEventMixin:
         )
         span["has_result"] = True
 
-    def _handle_tool_result(
-        self: TracerHost, node_name: str | None, data: dict[str, object], run_id: UUID
+    def handle_tool_result(
+        self: BrainEventMixinHost,
+        node_name: str | None,
+        data: dict[str, object],
+        run_id: UUID,
     ) -> None:
         """Create a completed tool span from a federated/platform tool_result event."""
         tool_binding_val = data.get("tool_binding")
@@ -229,7 +238,7 @@ class BrainEventMixin:
         error = data.get("error")
         span_id = str(uuid.uuid4())
 
-        span = {
+        span: SpanDict = {
             "id": span_id,
             "is_group": False,
             "tool": tool_binding,
@@ -245,21 +254,24 @@ class BrainEventMixin:
             "timing_ms": duration_ms,
             "has_result": True,
         }
-        self._spans[span_id] = span
+        self.spans[span_id] = span
 
         # Map to parent node group
-        parent = self._spans.get(run_key(run_id))
+        parent = self.spans.get(run_key(run_id))
         if parent and not parent.get("ignore"):
-            parent.setdefault("children", []).append(span)
+            span_children(parent).append(span)
         else:
-            parent = self._find_span_by_node(node_name) if node_name else None
+            parent = self.find_span_by_node(node_name) if node_name else None
             if parent:
-                parent.setdefault("children", []).append(span)
+                span_children(parent).append(span)
             else:
                 self.root_spans.append(span)
 
         # Bubble up timing
-        parent = self._spans.get(run_key(run_id))
+        parent = self.spans.get(run_key(run_id))
         if parent and not parent.get("ignore"):
-            parent.setdefault("cumulative_ms", 0)
-            parent["cumulative_ms"] += duration_ms
+            _ = parent.setdefault("cumulative_ms", 0)
+            parent_cumulative_ms = parent.get("cumulative_ms")
+            parent["cumulative_ms"] = (
+                int(parent_cumulative_ms) if isinstance(parent_cumulative_ms, (int, float)) else 0
+            ) + duration_ms

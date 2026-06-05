@@ -8,15 +8,22 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable
 from dataclasses import dataclass
-from typing import Any
+from typing import TypeGuard
 
 from contextunity.core import ContextUnit, get_contextunit_logger
+from contextunity.core.types import JsonDict, is_object_list
 
 from contextunity.router.core import (
     IRead,
 )
 from contextunity.router.core.registry import ComponentFactory
 from contextunity.router.core.types import QueryLike, normalize_query
+
+
+def _is_context_unit_list(value: object) -> TypeGuard[list[ContextUnit]]:
+    if not is_object_list(value):
+        return False
+    return all(isinstance(item, ContextUnit) for item in value)
 
 
 @dataclass(frozen=True)
@@ -38,17 +45,17 @@ class RetrievalOrchestrator:
         query: QueryLike,
         *,
         limit: int = 5,
-        filters: dict[str, Any] | None = None,
+        filters: JsonDict | None = None,
         providers: list[str] | None = None,
     ) -> RetrievalResult:
         """Search."""
         query_text, extra = normalize_query(query)
-        merged_filters: dict[str, Any] | None
+        merged_filters: JsonDict | None
         if filters is None and extra is None:
             merged_filters = None
         else:
             merged_filters = dict(filters or {})
-            if isinstance(extra, dict):
+            if extra is not None:
                 merged_filters.update(extra)
 
         keys = providers or ["vertex"]  # Default to vertex provider
@@ -84,8 +91,8 @@ class RetrievalOrchestrator:
 
                 get_contextunit_logger(__name__).warning("Provider '%s' failed: %s", key, r)
                 continue
-            if isinstance(r, list):
-                merged.extend([x for x in r if isinstance(x, ContextUnit)])
+            if _is_context_unit_list(r):
+                merged.extend(r)
         return RetrievalResult(units=merged)
 
 

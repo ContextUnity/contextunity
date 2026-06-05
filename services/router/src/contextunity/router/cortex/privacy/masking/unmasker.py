@@ -7,15 +7,28 @@ with actual values before showing to the user.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import final
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import is_object_dict, is_object_list
 
 from contextunity.router.cortex.privacy.masking.store import TOKEN_PATTERN, MappingStore
 
 logger = get_contextunit_logger(__name__)
 
 
+def _unmask_object(store: MappingStore, obj: object) -> object:
+    """Recursively unmask strings inside dict/list containers."""
+    if isinstance(obj, str):
+        return store.resolve_all_tokens(obj)
+    if is_object_dict(obj):
+        return {str(key): _unmask_object(store, value) for key, value in obj.items()}
+    if is_object_list(obj):
+        return [_unmask_object(store, item) for item in obj]
+    return obj
+
+
+@final
 class PIIUnmasker:
     """Unmask PII tokens in LLM responses.
 
@@ -50,7 +63,7 @@ class PIIUnmasker:
             return text
         return self._store.resolve_all_tokens(text)
 
-    def unmask_dict(self, data: dict[str, Any]) -> dict[str, Any]:
+    def unmask_dict(self, data: dict[str, object]) -> dict[str, object]:
         """Recursively unmask PII tokens in a dict.
 
         Handles nested dicts and lists.
@@ -61,9 +74,10 @@ class PIIUnmasker:
         Returns:
             New dict with tokens replaced by real values.
         """
-        return self._unmask_recursive(data)
+        result = _unmask_object(self._store, data)
+        return result if is_object_dict(result) else data
 
-    def unmask_list(self, data: list[Any]) -> list[Any]:
+    def unmask_list(self, data: list[object]) -> list[object]:
         """Recursively unmask PII tokens in a list structure.
 
         Handles nested dicts, lists, and plain strings at any depth.
@@ -75,27 +89,8 @@ class PIIUnmasker:
         Returns:
             New list with all recognized tokens replaced by real values.
         """
-        return [self._unmask_recursive(item) for item in data]
-
-    def _unmask_recursive(self, obj: Any) -> Any:
-        """Walk an arbitrary structure and unmask all string values.
-
-        Dispatches to ``unmask_text`` for strings, recurses into dicts
-        and lists, and returns other types unchanged.
-
-        Args:
-            obj: Any Python object (str, dict, list, or passthrough).
-
-        Returns:
-            The object with all recognized tokens replaced.
-        """
-        if isinstance(obj, str):
-            return self.unmask_text(obj)
-        elif isinstance(obj, dict):
-            return {k: self._unmask_recursive(v) for k, v in obj.items()}
-        elif isinstance(obj, list):
-            return [self._unmask_recursive(item) for item in obj]
-        return obj
+        result = _unmask_object(self._store, data)
+        return list(result) if is_object_list(result) else data
 
     def has_tokens(self, text: str) -> bool:
         """Check whether text contains any PII masking tokens.

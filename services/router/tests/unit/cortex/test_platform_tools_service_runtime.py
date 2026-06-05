@@ -3,7 +3,6 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from contextunity.core import ContextUnit
 from contextunity.core.tokens import ContextToken
 
 
@@ -84,9 +83,10 @@ async def test_worker_start_workflow_executor_passes_token_tenant_and_payload():
     )
 
     mock_client = AsyncMock()
-    mock_client.start_workflow.return_value = ContextUnit(
-        payload={"workflow_id": "wf-1", "status": "started"}
-    )
+    mock_client.start_workflow.return_value = {
+        "workflow_id": "wf-1",
+        "status": "started",
+    }
 
     with patch(
         "contextunity.router.cortex.compiler.platform_tools.worker._get_worker_client",
@@ -102,14 +102,13 @@ async def test_worker_start_workflow_executor_passes_token_tenant_and_payload():
             ),
         )
 
-    sent_unit = mock_client.start_workflow.await_args.args[0]
-    assert sent_unit.payload == {
-        "workflow_type": "demo",
-        "tenant_id": "token-tenant",
-        "task_queue": "tenant-tasks",
-        "args": [{"job": 7}],
-        "timeout_seconds": 42,
-    }
+    mock_client.start_workflow.assert_awaited_once_with(
+        workflow_type="demo",
+        task_queue="tenant-tasks",
+        args=[{"job": 7}],
+        timeout_seconds=42,
+        provenance=["router:platform_tool:worker_start_workflow"],
+    )
     assert result == {"workflow_id": "wf-1", "started": True}
 
 
@@ -121,7 +120,7 @@ async def test_worker_get_status_executor_uses_token_tenant_and_state_workflow_i
     )
 
     mock_client = AsyncMock()
-    mock_client.get_task_status.return_value = ContextUnit(payload={"status": "running"})
+    mock_client.get_task_status.return_value = {"status": "running"}
 
     with patch(
         "contextunity.router.cortex.compiler.platform_tools.worker._get_worker_client",
@@ -144,9 +143,10 @@ async def test_worker_register_schedules_executor_builds_live_schedule_contract(
     )
 
     mock_client = AsyncMock()
-    mock_client.register_schedules.return_value = ContextUnit(
-        payload={"status": "ok", "registered_count": 1}
-    )
+    mock_client.register_schedules.return_value = {
+        "status": "ok",
+        "registered_count": 1,
+    }
 
     with patch(
         "contextunity.router.cortex.compiler.platform_tools.worker._get_worker_client",
@@ -161,11 +161,9 @@ async def test_worker_register_schedules_executor_builds_live_schedule_contract(
             ),
         )
 
-    sent_unit = mock_client.register_schedules.await_args.args[0]
-    assert sent_unit.payload == {
-        "project_id": "token-tenant",
-        "tenant_id": "token-tenant",
-        "schedules": [
+    mock_client.register_schedules.assert_awaited_once_with(
+        project_id="token-tenant",
+        schedules=[
             {
                 "schedule_id": "nightly",
                 "workflow_name": "sync",
@@ -174,7 +172,8 @@ async def test_worker_register_schedules_executor_builds_live_schedule_contract(
                 "cron": "0 0 * * *",
             }
         ],
-    }
+        provenance=["router:platform_tool:worker_register_schedules"],
+    )
     assert result == {"registered": True, "registered_count": 1}
 
 
@@ -186,7 +185,7 @@ async def test_worker_execute_code_executor_passes_code_contract():
     )
 
     mock_client = AsyncMock()
-    mock_client.execute_code.return_value = ContextUnit(payload={"stdout": "ok"})
+    mock_client.execute_code.return_value = {"stdout": "ok"}
 
     with patch(
         "contextunity.router.cortex.compiler.platform_tools.worker._get_worker_client",

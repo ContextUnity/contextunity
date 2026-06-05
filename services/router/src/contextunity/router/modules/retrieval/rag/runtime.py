@@ -5,9 +5,9 @@ own product-capability settings.
 
 from __future__ import annotations
 
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Iterator
 
 from .types import RuntimeRagSettings
 
@@ -17,7 +17,7 @@ _runtime_settings: ContextVar[RuntimeRagSettings | None] = ContextVar(
 
 
 @contextmanager
-def use_runtime_settings(settings: RuntimeRagSettings | None) -> Iterator[None]:
+def use_runtime_settings(settings: RuntimeRagSettings | None) -> Generator[None]:
     """Set *settings* as the active RAG runtime config for the current context; reset on exit."""
     token = _runtime_settings.set(settings)
     try:

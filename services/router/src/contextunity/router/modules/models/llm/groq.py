@@ -5,7 +5,11 @@ It is OpenAI-compatible at the HTTP level.
 
 from __future__ import annotations
 
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING, override
+
+if TYPE_CHECKING:
+    from openai import AsyncOpenAI
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
@@ -13,6 +17,14 @@ from contextunity.core.exceptions import ConfigurationError
 from contextunity.router.core import RouterConfig
 
 from ..base import BaseLLM as BaseModel
+from ..boundary_common import (
+    invoke_openai_chat_create,
+    iter_openai_stream_text,
+    openai_first_choice_text,
+    resolve_json_object_mode,
+    resolve_max_output_tokens,
+    resolve_temperature,
+)
 from ..registry import model_registry
 from ..types import (
     AudioPart,
@@ -50,10 +62,12 @@ class GroqLLM(BaseModel):
 
         resolved_name = (model_name or "").strip() or "llama-3.3-70b-versatile"
         super().__init__(provider="groq", model_name=resolved_name)
-        self._cfg = config
-        self._base_url = (config.groq.base_url or "").strip() or "https://api.groq.com/openai/v1"
+        self._cfg: RouterConfig = config
+        self._base_url: str = (
+            config.groq.base_url or ""
+        ).strip() or "https://api.groq.com/openai/v1"
 
-        self._client = AsyncOpenAI(
+        self._client: AsyncOpenAI = AsyncOpenAI(
             api_key=(config.groq.api_key or "skip"),
             base_url=self._base_url,
             max_retries=config.llm.max_retries,
@@ -61,15 +75,17 @@ class GroqLLM(BaseModel):
         if kwargs:
             logger.debug("Ignoring unsupported GroqLLM kwargs: %s", sorted(kwargs.keys()))
 
-        self._capabilities = ModelCapabilities(
+        self._capabilities: ModelCapabilities = ModelCapabilities(
             supports_text=True, supports_image=True, supports_audio=True
         )
 
     @property
+    @override
     def capabilities(self) -> ModelCapabilities:
         """Declare modality support for the Groq backend."""
         return self._capabilities
 
+    @override
     async def _generate(self, request: ModelRequest) -> ModelResponse:
         """Call the OpenAI-compatible Groq endpoint and return a complete response."""
         if any(isinstance(p, AudioPart) for p in request.parts):
@@ -82,16 +98,27 @@ class GroqLLM(BaseModel):
             )
 
         messages = build_native_openai_messages(request)
-        pc = GroqProviderConfig(**request.provider_config)
-        response = await self._client.chat.completions.create(
+        pc = GroqProviderConfig.model_validate(request.provider_config)
+        json_mode = resolve_json_object_mode(
+            request_response_format=request.response_format,
+            provider_response_format=pc.response_format,
+        )
+        response_obj = await invoke_openai_chat_create(
+            self._client,
             model=self._model_name,
             messages=messages,
             timeout=request.timeout_sec,
-            temperature=pc.temperature if pc.temperature is not None else None,
-            max_tokens=pc.get_max_tokens() or None,
+            temperature=resolve_temperature(
+                request_temperature=request.temperature,
+                provider_temperature=pc.temperature,
+            ),
+            max_tokens=resolve_max_output_tokens(
+                request_max_output_tokens=request.max_output_tokens,
+                provider_max_tokens=pc.get_max_tokens(),
+            ),
+            response_format={"type": "json_object"} if json_mode else None,
         )
-        choice = response.choices[0]
-        text = str(choice.message.content or "")
+        text = openai_first_choice_text(response_obj)
 
         return ModelResponse(
             text=text,
@@ -102,31 +129,41 @@ class GroqLLM(BaseModel):
             ),
         )
 
+    @override
     def _stream(
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
         """Stream token deltas from the OpenAI-compatible Groq endpoint."""
-        pc = GroqProviderConfig(**request.provider_config)
+        pc = GroqProviderConfig.model_validate(request.provider_config)
         messages = build_native_openai_messages(request)
+        json_mode = resolve_json_object_mode(
+            request_response_format=request.response_format,
+            provider_response_format=pc.response_format,
+        )
 
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
             """Yield ``TextDelta`` / ``UsageEvent`` from the OpenAI-compatible Groq endpoint stream."""
             full = ""
-            stream = await self._client.chat.completions.create(
+            stream_obj = await invoke_openai_chat_create(
+                self._client,
                 model=self._model_name,
                 messages=messages,
                 timeout=request.timeout_sec,
                 stream=True,
-                temperature=pc.temperature if pc.temperature is not None else None,
-                max_tokens=pc.get_max_tokens() or None,
+                temperature=resolve_temperature(
+                    request_temperature=request.temperature,
+                    provider_temperature=pc.temperature,
+                ),
+                max_tokens=resolve_max_output_tokens(
+                    request_max_output_tokens=request.max_output_tokens,
+                    provider_max_tokens=pc.get_max_tokens(),
+                ),
+                response_format={"type": "json_object"} if json_mode else None,
             )
-            async for chunk in stream:
-                if chunk.choices and len(chunk.choices) > 0:
-                    delta = chunk.choices[0].delta.content
-                    if delta:
-                        full += delta
-                        yield TextDeltaEvent(delta=delta)
+            async for delta in iter_openai_stream_text(stream_obj):
+                full += delta
+                yield TextDeltaEvent(delta=delta)
             yield FinalTextEvent(text=full)
 
         return _event_stream()

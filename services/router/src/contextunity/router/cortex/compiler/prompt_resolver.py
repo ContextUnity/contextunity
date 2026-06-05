@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any
 
 from contextunity.core.exceptions import ConfigurationError
 
@@ -93,7 +92,7 @@ def _validate_variable_safety(text: str, ref: str) -> None:
 def _validate_all_variables_provided(
     text: str,
     ref: str,
-    ctx_vars: dict[str, Any],
+    ctx_vars: dict[str, object],
 ) -> None:
     """Raise ``ConfigurationError`` if any ``{ctx_*}`` placeholder in *text* has no matching key in *ctx_vars*."""
     required = set(_CTX_VAR_RE.findall(text))
@@ -116,7 +115,9 @@ class _SafeFormatMap(dict[str, object]):
     Used by str.format_map() to fail-closed rather than silently dropping vars.
     """
 
-    def __init__(self, data: dict[str, Any], ref: str) -> None:
+    _ref: str
+
+    def __init__(self, data: dict[str, object], ref: str) -> None:
         """Wrap *data* and remember the prompt *ref* name for error messages."""
         super().__init__(data)
         self._ref = ref
@@ -131,7 +132,7 @@ class _SafeFormatMap(dict[str, object]):
 def resolve_prompt_ref(
     ref: str,
     *,
-    ctx_vars: dict[str, Any] | None = None,
+    ctx_vars: dict[str, object] | None = None,
 ) -> str:
     """Resolve a prompt_ref into final prompt text.
 

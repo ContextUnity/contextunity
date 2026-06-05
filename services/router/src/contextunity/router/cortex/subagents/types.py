@@ -5,6 +5,8 @@ from __future__ import annotations
 import uuid
 from typing import TypedDict
 
+from contextunity.core.types import JsonDict
+
 
 class SpawnTask(TypedDict, total=False):
     """Task descriptor passed to the sub-agent spawner.
@@ -27,7 +29,7 @@ class KnowledgeChunk(TypedDict):
     """
 
     content: str
-    metadata: dict[str, object]
+    metadata: JsonDict
     score: float
 
 
@@ -103,11 +105,11 @@ class IsolationContext:
             parent_agent_id: Identifier of the parent agent that spawned this sub-agent.
             subagent_id: Unique identifier assigned to the child sub-agent.
         """
-        self.tenant_id = tenant_id
-        self.session_id = session_id
-        self.trace_id = trace_id or self._generate_trace_id()
-        self.parent_agent_id = parent_agent_id
-        self.subagent_id = subagent_id
+        self.tenant_id: str | None = tenant_id
+        self.session_id: str | None = session_id
+        self.trace_id: str = trace_id or self._generate_trace_id()
+        self.parent_agent_id: str = parent_agent_id
+        self.subagent_id: str = subagent_id
 
     @staticmethod
     def _generate_trace_id() -> str:

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from contextunity.router.cortex.compiler.state_routing import read_state_input
+from contextunity.router.cortex.types import extract_message_content
+
 from .contracts import PlatformState
 
 
@@ -19,11 +22,12 @@ def get_text_from_state(
     fallback_key: str | None = None,
 ) -> str:
     """Read primary/fallback state key and normalize to text."""
-    primary = state.get(primary_key)
+    primary: object = read_state_input(state, primary_key)
     if primary:
         return as_text(primary)
     if fallback_key:
-        return as_text(state.get(fallback_key))
+        fallback_value: object = read_state_input(state, fallback_key)
+        return as_text(fallback_value)
     return ""
 
 
@@ -32,10 +36,7 @@ def get_last_message_text(state: PlatformState) -> str:
     messages = state.get("messages", [])
     if not isinstance(messages, list) or not messages:
         return ""
-    last = messages[-1]
-    if isinstance(last, dict):
-        return as_text(last.get("content", ""))
-    return as_text(last)
+    return extract_message_content(messages[-1])
 
 
 __all__ = ["as_text", "get_last_message_text", "get_text_from_state"]

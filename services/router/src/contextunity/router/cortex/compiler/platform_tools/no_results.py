@@ -6,10 +6,11 @@ Lives under `cortex/steps` so direct-mode doesn't import `cortex/nodes`.
 from __future__ import annotations
 
 import re
+from typing import ClassVar
 
 from contextunity.core import get_contextunit_logger
 from langchain_core.messages import AIMessage
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from contextunity.router.cortex.compiler.platform_tools.prompts import NO_RESULTS_RESPONSE
 from contextunity.router.cortex.config_resolution import get_node_manifest_config
@@ -21,7 +22,7 @@ from contextunity.router.modules.observability.langfuse import retrieval_span
 class NoResultsConfig(BaseModel, frozen=True):
     """Platform tool config for registry validation."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     model: str | None = None
 
@@ -86,11 +87,12 @@ async def no_results_response(
 
             full_content = ""
             async for event in llm.stream(request):
-                if getattr(event, "event_type", None) == "text_delta":
-                    delta = getattr(event, "delta", "")
+                event_type: object = getattr(event, "event_type", None)
+                if event_type == "text_delta":
+                    delta: object = getattr(event, "delta", "")
                     full_content += delta if isinstance(delta, str) else str(delta)
-                elif getattr(event, "event_type", None) == "final_text":
-                    text_value = getattr(event, "text", "")
+                elif event_type == "final_text":
+                    text_value: object = getattr(event, "text", "")
                     full_content = text_value if isinstance(text_value, str) else str(text_value)
 
             out = _strip_leading_translation_json(full_content)

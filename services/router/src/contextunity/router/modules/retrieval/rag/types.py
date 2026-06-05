@@ -138,7 +138,6 @@ class RawCitation(TypedDict, total=False):
     video_url: str
     timestamp: str
     timestamp_seconds: int
-    summary: str
 
     # Q&A
     session_title: str

@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
-import re
-
 from .models import RetrievedDoc
-
-_token_re = re.compile(r"[a-zA-Z0-9_]+")
 
 
 def _tokens(text: str) -> set[str]:
     """Tokenise *text* into a lowercase set of alphanumeric words (len > 2)."""
-    return {t.lower() for t in _token_re.findall(text or "") if len(t) > 2}
+    tokens: set[str] = set()
+    current: list[str] = []
+    for ch in (text or "").lower():
+        if ch.isalnum() or ch == "_":
+            current.append(ch)
+            continue
+        if current:
+            token = "".join(current)
+            if len(token) > 2:
+                tokens.add(token)
+            current = []
+    if current:
+        token = "".join(current)
+        if len(token) > 2:
+            tokens.add(token)
+    return tokens
 
 
 def _jaccard(a: set[str], b: set[str]) -> float:

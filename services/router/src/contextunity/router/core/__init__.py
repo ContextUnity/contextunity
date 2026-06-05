@@ -12,7 +12,8 @@ points continue to live in `contextunity.router.cortex.*` until the final cleanu
 from __future__ import annotations
 
 import importlib
-import types
+import types as stdlib_types
+from typing import TYPE_CHECKING
 
 # Note: registry is imported dynamically via __getattr__ to avoid circular imports
 from contextunity.core import ContextUnit
@@ -78,8 +79,17 @@ __all__ = [
     "types",
 ]
 
+if TYPE_CHECKING:
+    from contextunity.router.core import config as config
+    from contextunity.router.core import env as env
+    from contextunity.router.core import exceptions as exceptions
+    from contextunity.router.core import interfaces as interfaces
+    from contextunity.router.core import plugins as plugins
+    from contextunity.router.core import registry as registry
+    from contextunity.router.core import types as types
 
-def __getattr__(name: str) -> types.ModuleType:
+
+def __getattr__(name: str) -> stdlib_types.ModuleType:
     """Lazy module attributes for backward compatibility.
 
     These names are listed in __all__ for historical reasons, but we avoid

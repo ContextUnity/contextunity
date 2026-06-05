@@ -28,7 +28,7 @@ Caching Lifecycle:
 from __future__ import annotations
 
 import importlib
-from typing import TYPE_CHECKING, Protocol, TypeAlias, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, TypeAlias, TypeGuard, runtime_checkable
 
 if TYPE_CHECKING:
     from contextunity.router.cortex.dispatcher_agent.types import DispatcherState
@@ -39,7 +39,7 @@ from langgraph.graph.state import CompiledStateGraph
 from contextunity.router.core import get_core_config
 from contextunity.router.core.exceptions import RouterGraphBuilderError
 from contextunity.router.core.registry import graph_registry
-from contextunity.router.cortex.types import GraphState
+from contextunity.router.cortex.types import GraphState, RunnableGraphFactory
 
 # Type aliases — the builder factory can produce either state variant.
 _DefaultGraph: TypeAlias = StateGraph[GraphState, None, GraphState, GraphState]
@@ -54,10 +54,34 @@ _AnyCompiled: TypeAlias = _DefaultCompiled | _DispatcherCompiled
 
 
 @runtime_checkable
-class _GraphBuilderProtocol(Protocol):
-    """Structural protocol for dynamic override objects that expose ``build_graph()``."""
+class _OverrideStateGraphFactory(Protocol):
+    """Legacy ``router.override_path`` objects that expose ``build_graph()`` (not registry ``build()``)."""
 
     def build_graph(self) -> _DefaultGraph: ...
+
+
+@runtime_checkable
+class _CompilableWorkflow(Protocol):
+    """Structural compile surface for built graph topologies."""
+
+    def compile(self) -> _AnyCompiled: ...
+
+
+def _is_any_graph(value: object) -> TypeGuard[_AnyGraph]:
+    """Narrow dynamic graph products to the builder return union."""
+    return isinstance(value, StateGraph)
+
+
+def _require_uncompiled_graph(value: object, context: str) -> _AnyGraph:
+    """Validate override/registry products as uncompiled LangGraph topologies."""
+    if not _is_any_graph(value):
+        raise RouterGraphBuilderError(f"{context} returned invalid type: {type(value)}")
+    return value
+
+
+def _compile_workflow(workflow: _CompilableWorkflow) -> _AnyCompiled:
+    """Compile through a structural boundary instead of vendor overloads."""
+    return workflow.compile()
 
 
 _compiled_graph: _AnyCompiled | None = None
@@ -99,18 +123,17 @@ def build_graph(
         else:
             mod_name, attr = raw.rsplit(".", 1)
         mod = importlib.import_module(mod_name)
-        obj: object = getattr(mod, attr)
-        if isinstance(obj, _GraphBuilderProtocol):
-            graph = obj.build_graph()
-            if isinstance(graph, StateGraph):
-                return graph
-            raise RouterGraphBuilderError(f"build_graph returned invalid type: {type(graph)}")
+        raw_obj: object = getattr(mod, attr, None)
+        if raw_obj is None:
+            raise RouterGraphBuilderError(f"Missing attribute {attr!r} in module {mod_name!r}")
+        if isinstance(raw_obj, RunnableGraphFactory):
+            return _require_uncompiled_graph(raw_obj.build(), f"{raw}.build()")
 
-        if callable(obj):
-            graph = obj()
-            if isinstance(graph, StateGraph):
-                return graph
-            raise RouterGraphBuilderError(f"Callable returned invalid type: {type(graph)}")
+        if isinstance(raw_obj, _OverrideStateGraphFactory):
+            return raw_obj.build_graph()
+
+        if callable(raw_obj):
+            return _require_uncompiled_graph(raw_obj(), f"Callable {raw}")
 
         raise RouterGraphBuilderError(f"router.override_path object is not callable: {raw}")
 
@@ -119,11 +142,9 @@ def build_graph(
 
     # Check registry first (user-registered graphs)
     if graph_registry.has(key):
-        graph = graph_registry.get(key)()
-        if isinstance(graph, StateGraph):
-            return graph
-        raise RouterGraphBuilderError(
-            f"Registered graph '{key}' returned invalid type: {type(graph)}"
+        return _require_uncompiled_graph(
+            graph_registry.get(key).build(),
+            f"Registered graph '{key}'",
         )
 
     # Built-in graphs
@@ -180,15 +201,10 @@ def compile_graph(
     # If specific name requested, don't use cache
     if graph_name:
         workflow = build_graph(graph_name)
-        return workflow.compile()
-
-    # Default: use cached graph from config
-    if _compiled_graph is None:
-        workflow = build_graph()
-        _compiled_graph = workflow.compile()
+        return _compile_workflow(workflow)
 
     if _compiled_graph is None:
-        raise RouterGraphBuilderError("Failed to compile graph")
+        _compiled_graph = _compile_workflow(build_graph())
 
     return _compiled_graph
 

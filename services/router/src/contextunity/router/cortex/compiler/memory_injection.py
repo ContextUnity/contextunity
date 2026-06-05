@@ -17,10 +17,10 @@ and experience_lookup configuration for LLM nodes.
 from __future__ import annotations
 
 import copy
-from typing import Any, Literal
+from typing import ClassVar, Literal
 
 from contextunity.core.exceptions import ConfigurationError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.cortex.compiler.node_config import NodeConfig
 from contextunity.router.cortex.compiler.types import (
@@ -33,12 +33,14 @@ from contextunity.router.cortex.compiler.types import (
 
 # Valid depth tier literals
 DepthTier = Literal["shallow", "standard", "deep", "research"]
+type RetrievalParamValue = bool | int
+type RetrievalParams = dict[str, RetrievalParamValue]
 
 
 class ExperienceLookupConfig(BaseModel, frozen=True):
     """Bounded parameters controlling Brain experience similarity search on LLM nodes."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     enabled: bool = False
     min_q: float = Field(default=0.7, ge=0.0, le=1.0)
@@ -48,7 +50,7 @@ class ExperienceLookupConfig(BaseModel, frozen=True):
 class GraphPipelineConfig(BaseModel):
     """Toggle and depth configuration for the ``pipeline:`` manifest section."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     memory: bool = False
     memory_depth: DepthTier = "standard"
@@ -56,7 +58,7 @@ class GraphPipelineConfig(BaseModel):
 
 # ── Retrieval Depth Tiers ─────────────────────────────────────────
 
-_DEPTH_TIERS: dict[str, dict[str, Any]] = {
+_DEPTH_TIERS: dict[str, RetrievalParams] = {
     "shallow": {
         "include_facts": True,
         "include_episodes": False,
@@ -92,7 +94,7 @@ _DEPTH_TIERS: dict[str, dict[str, Any]] = {
 }
 
 
-def get_retrieval_params(depth: str | None) -> dict[str, Any]:
+def get_retrieval_params(depth: str | None) -> RetrievalParams:
     """Get retrieval parameters for a given depth tier.
 
     Args:
@@ -116,7 +118,7 @@ def get_retrieval_params(depth: str | None) -> dict[str, Any]:
 # ── Experience Lookup Config ──────────────────────────────────────
 
 
-def build_experience_lookup_config(config: dict[str, Any]) -> dict[str, Any]:
+def build_experience_lookup_config(config: dict[str, object]) -> dict[str, object]:
     """Build experience lookup parameters from node config.
 
     Uses ExperienceLookupConfig Pydantic model for validation.
@@ -130,14 +132,18 @@ def build_experience_lookup_config(config: dict[str, Any]) -> dict[str, Any]:
     Returns:
         Dict with 'enabled', 'min_q', 'limit'.
     """
-    enabled = config.get("experience_lookup", False)
+    enabled_raw = config.get("experience_lookup", False)
+    enabled = enabled_raw if isinstance(enabled_raw, bool) else False
     if not enabled:
         return {"enabled": False}
 
+    min_q_raw = config.get("experience_min_q", 0.7)
+    limit_raw = config.get("experience_limit", 3)
+
     validated = ExperienceLookupConfig(
         enabled=True,
-        min_q=config.get("experience_min_q", 0.7),
-        limit=config.get("experience_limit", 3),
+        min_q=min_q_raw if isinstance(min_q_raw, (int, float)) else 0.7,
+        limit=limit_raw if isinstance(limit_raw, int) else 3,
     )
     return validated.model_dump()
 
@@ -151,11 +157,17 @@ def _make_memory_load_node(graph_config: ProjectManifest) -> CompilerNodeSpec:
     depth = pipeline.get("memory_depth")
     retrieval_params = get_retrieval_params(depth)
 
+    include_facts = retrieval_params.get("include_facts", True)
+    include_episodes = retrieval_params.get("include_episodes", True)
+    include_experiences = retrieval_params.get("include_experiences", False)
+    facts_limit = retrieval_params.get("facts_limit", 20)
     tool_cfg: dict[str, object] = {
-        "include_facts": bool(retrieval_params.get("include_facts", True)),
-        "include_episodes": bool(retrieval_params.get("include_episodes", True)),
-        "include_experiences": bool(retrieval_params.get("include_experiences", False)),
-        "facts_limit": int(retrieval_params.get("facts_limit", 20)),
+        "include_facts": include_facts if isinstance(include_facts, bool) else True,
+        "include_episodes": include_episodes if isinstance(include_episodes, bool) else True,
+        "include_experiences": (
+            include_experiences if isinstance(include_experiences, bool) else False
+        ),
+        "facts_limit": facts_limit if type(facts_limit) is int else 20,
     }
     if depth:
         tool_cfg["search_depth"] = depth

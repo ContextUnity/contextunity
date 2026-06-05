@@ -6,9 +6,10 @@ All types are Pydantic for validation and runtime type safety.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Literal
+from typing import ClassVar, Literal
 
 from contextunity.core.exceptions import ContextUnityError, register_error
+from contextunity.core.types import WireValue
 from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.core.types import StructDataValue
@@ -47,7 +48,7 @@ class ResponseFormat(str, Enum):
 class ModelPart(BaseModel):
     """Base class for model input parts (text, image, audio)."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     kind: str
 
@@ -93,7 +94,7 @@ class VideoPart(ModelPart):
 class ModelCapabilities(BaseModel):
     """Model capabilities declaration."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     supports_text: bool = True
     supports_image: bool = False
@@ -114,7 +115,7 @@ class ModelCapabilities(BaseModel):
 class ModelRequest(BaseModel):
     """Multimodal model request."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     parts: list[ModelPart] = Field(default_factory=list, min_length=1)
     system: str | None = None
@@ -132,7 +133,7 @@ class ModelRequest(BaseModel):
     # Provider-specific config passed through from manifest node config.
     # Each provider validates this dict via its own Pydantic model
     # (see modules/models/llm/types.py).
-    provider_config: dict[str, Any] = Field(default_factory=dict)
+    provider_config: dict[str, WireValue] = Field(default_factory=dict)
 
     def required_modalities(self) -> set[str]:
         """Extract the set of required modalities from parts."""
@@ -152,7 +153,7 @@ class ModelRequest(BaseModel):
 class UsageStats(BaseModel):
     """Token usage statistics."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     input_tokens: int | None = None
     output_tokens: int | None = None
@@ -218,7 +219,7 @@ class UsageStats(BaseModel):
 class ProviderInfo(BaseModel):
     """Normalized provider information."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     provider: str
     model_name: str
@@ -228,7 +229,7 @@ class ProviderInfo(BaseModel):
 class ModelResponse(BaseModel):
     """Complete generation result returned by a provider’s ``_generate()`` method."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     text: str
     usage: UsageStats | None = None
@@ -241,7 +242,7 @@ class ModelResponse(BaseModel):
 class ModelStreamEvent(BaseModel):
     """Base class for streaming events."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     event_type: str
 
@@ -294,7 +295,7 @@ class ModelError(ContextUnityError):
     ) -> None:
         """Store the error *message* and optional *provider_info* for diagnostics."""
         super().__init__(message=message, code=code, **kwargs)
-        self.provider_info = provider_info
+        self.provider_info: ProviderInfo | None = provider_info
 
 
 @register_error("ROUTER_MODEL_CAPABILITY")

@@ -14,12 +14,11 @@ async def fetch_memory(state: GraphState) -> StateUpdate:
     manager = MemoryManager(get_core_config())
 
     # In a real scenario, use user_id from token/context
-    metadata = state.get("metadata")
+    metadata = state.get("metadata") or {}
     user_id = "anonymous"
-    if isinstance(metadata, dict):
-        candidate = metadata.get("user_id")
-        if isinstance(candidate, str) and candidate.strip():
-            user_id = candidate
+    candidate = metadata.get("user_id")
+    if isinstance(candidate, str) and candidate.strip():
+        user_id = candidate
 
     dyn = state.get("dynamic", {})
     context = await manager.compile_context(

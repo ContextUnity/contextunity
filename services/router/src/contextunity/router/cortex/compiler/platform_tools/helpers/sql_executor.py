@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import json
 from decimal import Decimal
+from typing import ClassVar, Protocol, TypeGuard
 
 from contextunity.core import get_contextunit_logger
-from langchain_core.tools import BaseTool
-from pydantic import BaseModel, Field
+from contextunity.core.parsing import json_loads
+from contextunity.core.types import is_object_dict, is_object_list
+from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.cortex.types import GraphState, StateUpdate
 
@@ -18,7 +19,7 @@ from .sql import SqlResultDict, is_debug, validate_sql_syntax
 class SqlExecutorConfig(BaseModel, frozen=True):
     """Platform tool config for registry validation."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     timeout_seconds: int = Field(default=120, ge=1, le=600)
     max_rows: int = Field(default=1000, ge=1, le=50000)
@@ -27,7 +28,21 @@ class SqlExecutorConfig(BaseModel, frozen=True):
 logger = get_contextunit_logger(__name__)
 
 
-def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
+class _SqlTool(Protocol):
+    """Runtime surface used by the SQL executor."""
+
+    name: str
+
+    async def ainvoke(self, input: object) -> object: ...
+
+
+def _is_sql_tool(value: object) -> TypeGuard[_SqlTool]:
+    """Runtime guard for SQL tool instances."""
+    tool_name = getattr(value, "name", None)
+    return isinstance(tool_name, str) and callable(getattr(value, "ainvoke", None))
+
+
+def make_execute_node(*, sql_tool: _SqlTool | None, tool_names: list[str]):
     """Create the SQL execution node closure.
 
     Args:
@@ -55,11 +70,12 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
         # Lazy resolution: if tool wasn't found at build time, try again now
         resolved_tool = sql_tool
         if not resolved_tool and tool_names:
-            from contextunity.router.modules.tools import get_tool
+            from contextunity.router.cortex.config_resolution import metadata_project_id
+            from contextunity.router.modules.tools import get_tool_for_project
 
             for name in tool_names:
-                found = get_tool(name)
-                if found:
+                found = get_tool_for_project(metadata_project_id(state), name)
+                if _is_sql_tool(found):
                     resolved_tool = found
                     logger.info("Lazy-resolved SQL tool: %s", name)
                     break
@@ -95,33 +111,39 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
 
             if isinstance(res, str):
                 try:
-                    res = json.loads(res)
+                    res = json_loads(res)
                 except Exception:  # graceful-degrade: SQL error returns empty result
                     pass
 
-            if not isinstance(res, dict):
+            if not is_object_dict(res):
                 res = {"raw_output": res}
+            else:
+                res = {str(key): value for key, value in res.items()}
 
             if res.get("error"):
                 logger.warning("execute_node: tool error: %s", res["error"])
                 return {"dynamic": {"error": res["error"]}}
 
             rows = res.get("rows", [])
-            row_count = len(rows) if isinstance(rows, list) else 0
+            row_count = len(rows) if is_object_list(rows) else 0
             logger.info("execute_node: success, %d rows returned", row_count)
             sanitized = _sanitize(res)
             sql_result: SqlResultDict
-            if isinstance(sanitized, dict):
-                sane: dict[str, object] = {str(k): v for k, v in sanitized.items()}
+            if is_object_dict(sanitized):
+                sane: dict[str, object] = {str(key): value for key, value in sanitized.items()}
                 raw_rows = sane.get("rows", [])
                 raw_cols = sane.get("columns", [])
                 typed_rows: list[dict[str, object]] = (
-                    [{str(k): v for k, v in r.items()} for r in raw_rows if isinstance(r, dict)]
-                    if isinstance(raw_rows, list)
+                    [
+                        {str(key): value for key, value in row.items()}
+                        for row in raw_rows
+                        if is_object_dict(row)
+                    ]
+                    if is_object_list(raw_rows)
                     else []
                 )
-                typed_cols: list[str] = (
-                    [str(c) for c in raw_cols] if isinstance(raw_cols, list) else []
+                typed_cols = (
+                    [str(column) for column in raw_cols] if is_object_list(raw_cols) else []
                 )
                 sql_result = {
                     "rows": typed_rows,
@@ -155,10 +177,10 @@ def _sanitize(obj: object) -> object:
     """
     if isinstance(obj, Decimal):
         return float(obj)
-    if isinstance(obj, dict):
-        return {k: _sanitize(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_sanitize(v) for v in obj]
+    if is_object_dict(obj):
+        return {str(key): _sanitize(value) for key, value in obj.items()}
+    if is_object_list(obj):
+        return [_sanitize(value) for value in obj]
     return obj
 
 

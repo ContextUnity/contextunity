@@ -6,6 +6,8 @@ These are thin wrappers for FlowManager-style pipelines. Deep stage logic remain
 
 from __future__ import annotations
 
+from . import graph, keyphrases, ner, ontology, shadow, taxonomy
+
 __all__ = [
     "taxonomy",
     "graph",

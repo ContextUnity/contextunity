@@ -6,12 +6,14 @@ Provides memory operations with ContextUnit governance and safe caching strategi
 from __future__ import annotations
 
 import hashlib
-import json
+from datetime import UTC, datetime
 
 from contextunity.core import get_contextunit_logger
-from langchain_core.tools import tool
+from contextunity.core.parsing import json_dumps, json_loads
+from contextunity.core.types import JsonDict, is_json_dict
 
 from contextunity.router.core import get_core_config
+from contextunity.router.langchain_boundaries import tool
 from contextunity.router.modules.providers.redis import RedisProvider
 from contextunity.router.modules.tools.schemas import RedisMemoryResult
 
@@ -33,6 +35,25 @@ def get_redis_provider() -> RedisProvider:
     return _redis_provider
 
 
+def _parse_redis_payload(data_str: str) -> JsonDict:
+    parsed = json_loads(data_str)
+    if is_json_dict(parsed):
+        return parsed
+    return {}
+
+
+def _iso_timestamp() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _optional_str(value: object) -> str | None:
+    return str(value) if value is not None else None
+
+
+def _normalize_tenant_id(tenant_id: str | None) -> str:
+    return tenant_id or "default"
+
+
 # ============================================================================
 # Cache Key Strategies
 # ============================================================================
@@ -41,31 +62,23 @@ def get_redis_provider() -> RedisProvider:
 def _make_query_cache_key(query: str, tenant_id: str | None = None) -> str:
     """Create cache key for query results."""
     query_hash = hashlib.sha256(query.encode()).hexdigest()[:16]
+    tenant_id = _normalize_tenant_id(tenant_id)
     tenant_prefix = f"{tenant_id}:" if tenant_id else ""
     return f"cache:query:{tenant_prefix}{query_hash}"
 
 
 def _make_session_key(session_id: str, tenant_id: str | None = None) -> str:
     """Create cache key for session data."""
+    tenant_id = _normalize_tenant_id(tenant_id)
     tenant_prefix = f"{tenant_id}:" if tenant_id else ""
     return f"session:{tenant_prefix}{session_id}"
 
 
-def _make_config_key(config_name: str, tenant_id: str | None = None) -> str:
-    """Create cache key for configuration."""
-    tenant_prefix = f"{tenant_id}:" if tenant_id else ""
-    return f"config:{tenant_prefix}{config_name}"
-
-
 def _make_memory_key(key: str, session_id: str, tenant_id: str | None = None) -> str:
-    """Create cache key for memory storage."""
+    """Create cache key for memory entries."""
+    tenant_id = _normalize_tenant_id(tenant_id)
     tenant_prefix = f"{tenant_id}:" if tenant_id else ""
     return f"memory:{tenant_prefix}{session_id}:{key}"
-
-
-# ============================================================================
-# Memory Tools
-# ============================================================================
 
 
 @tool
@@ -76,44 +89,35 @@ async def store_memory(
     tenant_id: str | None = None,
     ttl_seconds: int = 3600,
 ) -> RedisMemoryResult:
-    """Store a value in Redis memory for later retrieval.
+    """Store a value in Redis memory with session and tenant isolation.
 
-    This tool is available for YOU (the AI Agent) to explicitly memorize context,
-    user preferences, and facts that need to persist across the current conversation.
-    It functions as your short-term scratchpad memory.
-
-    Use this for:
-    - Storing user preferences mentioned during the chat.
-    - Caching intermediate thoughts or calculation results.
-    - Remembering workflow state between your responses.
-
-    (System arguments like session_id and tenant_id are automatically injected
-    by the ContextUnity runtime and do not need to be provided).
+    Use this for user-specific or session-specific data that should persist
+    across agent turns within a session.
 
     Args:
-        key: Unique key for the memory entry
-        value: Value to store (will be JSON-serialized)
-        session_id: Automatically injected session identifier.
-        tenant_id: Automatically injected tenant identifier.
+        key: Key for the memory entry
+        value: Value to store (string)
+        session_id: Session identifier for isolation
+        tenant_id: Optional tenant identifier for multi-tenant isolation
         ttl_seconds: Time-to-live in seconds (default: 3600 = 1 hour)
 
     Returns:
         Dict with success status and stored key
     """
     try:
-        tenant_id = tenant_id or "default"
+        tenant_id = _normalize_tenant_id(tenant_id)
         redis = get_redis_provider()
         memory_key = _make_memory_key(key, session_id, tenant_id)
 
         # Store as JSON for structured data
-        data = {
+        data: JsonDict = {
             "value": value,
             "session_id": session_id,
             "tenant_id": tenant_id,
-            "timestamp": str(__import__("datetime").datetime.now().isoformat()),
+            "timestamp": _iso_timestamp(),
         }
 
-        await redis.set(memory_key, json.dumps(data), ex=ttl_seconds)
+        await redis.set(memory_key, json_dumps(data), ex=ttl_seconds)
         logger.debug("Stored memory: %s", memory_key)
 
         return RedisMemoryResult(
@@ -153,16 +157,17 @@ async def retrieve_memory(
         if not data_str:
             return RedisMemoryResult(success=False, found=False, key=key)
 
-        data = json.loads(data_str)
+        data = _parse_redis_payload(data_str)
         logger.debug("Retrieved memory: %s", memory_key)
 
-        return RedisMemoryResult(
-            success=True,
-            found=True,
-            key=key,
-            value=data.get("value"),
-            timestamp=data.get("timestamp"),
-        )
+        stored = RedisMemoryResult(success=True, found=True, key=key)
+        value = _optional_str(data.get("value"))
+        if value is not None:
+            stored["value"] = value
+        timestamp = _optional_str(data.get("timestamp"))
+        if timestamp is not None:
+            stored["timestamp"] = timestamp
+        return stored
     except Exception as e:
         logger.error("Failed to retrieve memory: %s", e)
         return RedisMemoryResult(success=False, error=str(e))
@@ -199,14 +204,14 @@ async def cache_query_result(
         redis = get_redis_provider()
         cache_key = _make_query_cache_key(query, tenant_id)
 
-        data = {
+        data: JsonDict = {
             "query": query,
             "result": result,
             "tenant_id": tenant_id,
-            "timestamp": str(__import__("datetime").datetime.now().isoformat()),
+            "timestamp": _iso_timestamp(),
         }
 
-        await redis.set(cache_key, json.dumps(data), ex=ttl_seconds)
+        await redis.set(cache_key, json_dumps(data), ex=ttl_seconds)
         logger.debug("Cached query result: %s", cache_key)
 
         return RedisMemoryResult(
@@ -243,16 +248,17 @@ async def get_cached_query(
         if not data_str:
             return RedisMemoryResult(success=False, found=False, query=query)
 
-        data = json.loads(data_str)
+        data = _parse_redis_payload(data_str)
         logger.debug("Retrieved cached query: %s", cache_key)
 
-        return RedisMemoryResult(
-            success=True,
-            found=True,
-            query=query,
-            result=data.get("result"),
-            timestamp=data.get("timestamp"),
-        )
+        cached = RedisMemoryResult(success=True, found=True, query=query)
+        result_value = _optional_str(data.get("result"))
+        if result_value is not None:
+            cached["result"] = result_value
+        timestamp = _optional_str(data.get("timestamp"))
+        if timestamp is not None:
+            cached["timestamp"] = timestamp
+        return cached
     except Exception as e:
         logger.error("Failed to get cached query: %s", e)
         return RedisMemoryResult(success=False, error=str(e))
@@ -287,7 +293,7 @@ async def get_session_data(
                 data={},
             )
 
-        data = json.loads(data_str)
+        data = _parse_redis_payload(data_str)
         logger.debug("Retrieved session data: %s", session_key)
 
         return RedisMemoryResult(
@@ -307,53 +313,38 @@ async def clear_memory(
     session_id: str | None = None,
     tenant_id: str | None = None,
 ) -> RedisMemoryResult:
-    """Clear memory entries.
+    """Clear memory entries from Redis.
 
-    Clears specific memory entry or all memory for a session.
-
-    IMPORTANT: Only clear memory you have permission to clear.
-    Respect tenant isolation - never clear other tenants' data.
+    Can clear a specific key, all keys for a session, or all keys for a tenant.
 
     Args:
-        key: Specific key to clear (if None, clears all session memory)
-        session_id: Session identifier (required if key is None)
+        key: Optional specific key to clear
+        session_id: Optional session to clear all keys for
         tenant_id: Optional tenant identifier
 
     Returns:
-        Dict with success status
+        Dict with success status and what was cleared
     """
     try:
         redis = get_redis_provider()
+        tenant_id = tenant_id or "default"
 
         if key and session_id:
-            # Clear specific key
             memory_key = _make_memory_key(key, session_id, tenant_id)
             await redis.delete(memory_key)
-            logger.debug("Cleared memory: %s", memory_key)
-            return RedisMemoryResult(success=True, cleared=key)
+            cleared = f"memory:{memory_key}"
         elif session_id:
-            # Clear all session memory (would need pattern matching)
-            # For now, return error - implement pattern deletion if needed
-            return RedisMemoryResult(
-                success=False,
-                error="Bulk session clear not implemented. Clear specific keys.",
-            )
+            session_key = _make_session_key(session_id, tenant_id)
+            await redis.delete(session_key)
+            cleared = f"session:{session_key}"
         else:
             return RedisMemoryResult(
                 success=False,
-                error="Either key+session_id or session_id required",
+                error="Must provide key+session_id or session_id to clear",
             )
+
+        logger.debug("Cleared memory: %s", cleared)
+        return RedisMemoryResult(success=True, cleared=cleared)
     except Exception as e:
         logger.error("Failed to clear memory: %s", e)
         return RedisMemoryResult(success=False, error=str(e))
-
-
-__all__ = [
-    "store_memory",
-    "retrieve_memory",
-    "cache_query_result",
-    "get_cached_query",
-    "get_session_data",
-    "clear_memory",
-    "get_redis_provider",
-]

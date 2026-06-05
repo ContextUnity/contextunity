@@ -11,16 +11,72 @@ Result parsing is delegated to ``modules/retrieval/rag/vertex_parser.py``.
 from __future__ import annotations
 
 import time
-from typing import AsyncIterable, Protocol
+from collections.abc import AsyncIterable
+from typing import Protocol
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ProviderError
+
+from contextunity.router.modules.providers._async_iterate import async_iterate
+from contextunity.router.modules.retrieval.rag.models import RetrievedDoc
 
 logger = get_contextunit_logger(__name__)
 
 
 class DiscoveryEngineSearchClient(Protocol):
-    async def search(self, request: object) -> AsyncIterable[object]: ...
+    def search(self, request: object) -> AsyncIterable[object]: ...
+
+
+def _safe_getattr(obj: object, name: str, default: object = "") -> object:
+    return getattr(obj, name, default)
+
+
+class _DiscoveryEngineSearchClientAdapter:
+    """Adapter narrowing vendor Discovery Engine client at the import boundary."""
+
+    _inner: object
+
+    def __init__(self, inner: object) -> None:
+        self._inner = inner
+
+    async def search(self, request: object) -> AsyncIterable[object]:
+        search_fn: object = _safe_getattr(self._inner, "search")
+        if not callable(search_fn):
+            raise ProviderError(
+                "Discovery Engine client.search is not callable",
+                code="VERTEX_SEARCH_IMPORT_ERROR",
+            )
+        search_response: object = search_fn(request)
+        from contextunity.core.narrowing import await_object
+
+        stream_source: object = await await_object(search_response)
+        async for item in async_iterate(stream_source):
+            yield item
+
+
+class _SearchRequestFactory(Protocol):
+    def __call__(
+        self,
+        *,
+        serving_config: str,
+        query: str,
+        page_size: int,
+        filter: str,
+        content_search_spec: object,
+    ) -> object: ...
+
+
+class _ContentSearchSpecFactory(Protocol):
+    def __call__(
+        self,
+        *,
+        snippet_spec: object,
+        extractive_content_spec: object,
+    ) -> object: ...
+
+
+class _NestedSpecFactory(Protocol):
+    def __call__(self, **kwargs: object) -> object: ...
 
 
 _async_clients: dict[str, DiscoveryEngineSearchClient] = {}
@@ -40,17 +96,32 @@ def _endpoint_for_location(location: str) -> str:
     return f"{loc}-discoveryengine.googleapis.com"
 
 
+def _load_search_client_factory() -> object:
+    import importlib
+
+    discoveryengine = importlib.import_module("google.cloud.discoveryengine_v1")
+    client_factory_obj: object = getattr(discoveryengine, "SearchServiceAsyncClient", None)
+    if not callable(client_factory_obj):
+        raise ProviderError(
+            "Discovery Engine SearchServiceAsyncClient is not callable",
+            code="VERTEX_SEARCH_IMPORT_ERROR",
+        )
+    return client_factory_obj
+
+
 def _get_async_client(*, api_endpoint: str) -> DiscoveryEngineSearchClient:
     """Get or create async Discovery Engine client."""
     global _async_clients
     ep = (api_endpoint or "").strip() or "discoveryengine.googleapis.com"
     if ep not in _async_clients:
-        import importlib
-
-        discoveryengine = importlib.import_module("google.cloud.discoveryengine_v1")
-
-        client_class = getattr(discoveryengine, "SearchServiceAsyncClient")
-        client: DiscoveryEngineSearchClient = client_class(client_options={"api_endpoint": ep})
+        client_factory_obj = _load_search_client_factory()
+        if not callable(client_factory_obj):
+            raise ProviderError(
+                "Discovery Engine SearchServiceAsyncClient is not callable",
+                code="VERTEX_SEARCH_IMPORT_ERROR",
+            )
+        inner_client: object = client_factory_obj(client_options={"api_endpoint": ep})
+        client: DiscoveryEngineSearchClient = _DiscoveryEngineSearchClientAdapter(inner_client)
         _async_clients[ep] = client
         logger.debug("Created async SearchServiceAsyncClient (endpoint=%s)", ep)
     return _async_clients[ep]
@@ -68,18 +139,43 @@ def _build_search_request(
 
     filter_expr = f'source_type: ANY("{source_type_filter}")' if source_type_filter else ""
 
-    SearchRequest = discoveryengine.SearchRequest
-    ContentSearchSpec = SearchRequest.ContentSearchSpec
+    search_request_cls_obj: object = getattr(discoveryengine, "SearchRequest", None)
+    if not callable(search_request_cls_obj):
+        raise ProviderError(
+            "Discovery Engine SearchRequest is not callable",
+            code="VERTEX_SEARCH_IMPORT_ERROR",
+        )
+    search_request_factory: _SearchRequestFactory = search_request_cls_obj
 
-    content_spec = ContentSearchSpec(
-        snippet_spec=ContentSearchSpec.SnippetSpec(return_snippet=True),
-        extractive_content_spec=ContentSearchSpec.ExtractiveContentSpec(
+    content_search_spec_cls_obj: object = getattr(search_request_cls_obj, "ContentSearchSpec", None)
+    if not callable(content_search_spec_cls_obj):
+        raise ProviderError(
+            "Discovery Engine ContentSearchSpec is not callable",
+            code="VERTEX_SEARCH_IMPORT_ERROR",
+        )
+    content_search_spec_factory: _ContentSearchSpecFactory = content_search_spec_cls_obj
+
+    snippet_spec_cls_obj: object = getattr(content_search_spec_cls_obj, "SnippetSpec", None)
+    extractive_spec_cls_obj: object = getattr(
+        content_search_spec_cls_obj, "ExtractiveContentSpec", None
+    )
+    if not callable(snippet_spec_cls_obj) or not callable(extractive_spec_cls_obj):
+        raise ProviderError(
+            "Discovery Engine nested search specs are not callable",
+            code="VERTEX_SEARCH_IMPORT_ERROR",
+        )
+    snippet_factory: _NestedSpecFactory = snippet_spec_cls_obj
+    extractive_factory: _NestedSpecFactory = extractive_spec_cls_obj
+
+    content_spec = content_search_spec_factory(
+        snippet_spec=snippet_factory(return_snippet=True),
+        extractive_content_spec=extractive_factory(
             max_extractive_answer_count=1,
             max_extractive_segment_count=1,
         ),
     )
 
-    return SearchRequest(
+    return search_request_factory(
         serving_config=serving_config,
         query=query,
         page_size=max_results,
@@ -96,7 +192,7 @@ async def search_vertex_ai_async(
     project_id: str,
     location: str = "global",
     data_store_id: str,
-) -> list[object]:
+) -> list[RetrievedDoc]:
     """Execute a Discovery Engine search and return parsed results.
 
     Args:
@@ -134,23 +230,24 @@ async def search_vertex_ai_async(
         client = _get_async_client(api_endpoint=api_endpoint)
         request = _build_search_request(query, max_results, source_type_filter, serving_config)
 
-        response = await client.search(request)
-        results = []
-        async for result in response:
+        results: list[RetrievedDoc] = []
+        async for result in client.search(request):
             if doc := parse_search_result(result):
                 results.append(doc)
             if len(results) >= max_results:
                 break
 
         elapsed_ms = (time.perf_counter() - t0) * 1000
-        relevance_scores = [d.relevance for d in results if hasattr(d, "relevance")]
+        relevance_scores = [d.relevance for d in results]
         avg_relevance = sum(relevance_scores) / len(relevance_scores) if relevance_scores else 0.0
         max_relevance = max(relevance_scores) if relevance_scores else 0.0
         non_zero_count = sum(1 for r in relevance_scores if r > 0.0)
 
         logger.debug(
-            "Vertex AI Search COMPLETE: query=%r datastore=%s results=%d elapsed_ms=%.1f "
-            "avg_relevance=%.3f max_relevance=%.3f non_zero_relevance=%d/%d",
+            (
+                "Vertex AI Search COMPLETE: query=%r datastore=%s results=%d elapsed_ms=%.1f "
+                "avg_relevance=%.3f max_relevance=%.3f non_zero_relevance=%d/%d"
+            ),
             query[:80],
             data_store_id,
             len(results),

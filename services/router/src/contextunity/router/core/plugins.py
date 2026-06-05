@@ -9,12 +9,17 @@ from __future__ import annotations
 
 from enum import Enum
 from pathlib import Path
-from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.sdk.interfaces import BaseTransformer
+from contextunity.core.types import JsonDict, is_json_dict
+from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field, field_validator
 
 from contextunity.router.core.exceptions import RouterPluginError
+from contextunity.router.core.interfaces import BaseConnector, BaseProvider
+from contextunity.router.core.registry import ZeroArgGraphThunk
+from contextunity.router.cortex.types import RunnableGraphFactory
 
 logger = get_contextunit_logger(__name__)
 
@@ -96,9 +101,9 @@ class PluginContext:
 
     def __init__(self, manifest: PluginManifest, *, plugin_dir: Path) -> None:
         """Store *manifest*, derive the capability set, and initialise per-type registration trackers."""
-        self._manifest = manifest
-        self._capabilities = set(manifest.capabilities)
-        self._plugin_dir = plugin_dir
+        self._manifest: PluginManifest = manifest
+        self._capabilities: set[PluginCapability] = set(manifest.capabilities)
+        self._plugin_dir: Path = plugin_dir
         self._registered_tools: list[str] = []
         self._registered_graphs: list[str] = []
         self._registered_connectors: list[str] = []
@@ -135,11 +140,13 @@ class PluginContext:
             from contextunity.core.exceptions import SecurityError
 
             raise SecurityError(
-                f"Plugin '{self.name}' lacks '{cap.value}' capability. "
-                f"Add '{cap.value}' to capabilities in plugin.yaml."
+                (
+                    f"Plugin '{self.name}' lacks '{cap.value}' capability. "
+                    f"Add '{cap.value}' to capabilities in plugin.yaml."
+                )
             )
 
-    def register_tool(self, tool_instance: Any) -> None:
+    def register_tool(self, tool_instance: BaseTool) -> None:
         """Register a LangChain tool (requires the ``tools`` capability)."""
         self._check_capability(PluginCapability.TOOLS)
 
@@ -150,61 +157,66 @@ class PluginContext:
         self._registered_tools.append(tool_name)
         logger.info("[Plugin:%s] Registered tool: %s", self.name, tool_name)
 
-    def register_graph(self, name: str, builder: Any) -> None:
+    def register_graph(
+        self,
+        name: str,
+        builder: RunnableGraphFactory | ZeroArgGraphThunk,
+    ) -> None:
         """Register a graph builder under *name* (requires the ``graphs`` capability)."""
         self._check_capability(PluginCapability.GRAPHS)
 
-        from contextunity.router.core.registry import graph_registry
+        from contextunity.router.core.registry import as_runnable_graph_factory, graph_registry
 
-        graph_registry.register(name, builder)
+        graph_registry.register(name, as_runnable_graph_factory(builder))
         self._registered_graphs.append(name)
         logger.info("[Plugin:%s] Registered graph: %s", self.name, name)
 
-    def register_connector(self, name: str, cls: Any) -> None:
+    def register_connector(self, name: str, cls: type[BaseConnector]) -> None:
         """Register a connector class under *name* (requires the ``connectors`` capability)."""
         self._check_capability(PluginCapability.CONNECTORS)
 
         from contextunity.router.core.registry import register_connector
 
         # Call the decorator function directly
-        register_connector(name)(cls)
+        _ = register_connector(name)(cls)
         self._registered_connectors.append(name)
         logger.info("[Plugin:%s] Registered connector: %s", self.name, name)
 
-    def register_provider(self, name: str, cls: Any) -> None:
+    def register_provider(self, name: str, cls: type[BaseProvider]) -> None:
         """Register a provider class under *name* (requires the ``providers`` capability)."""
         self._check_capability(PluginCapability.PROVIDERS)
 
         from contextunity.router.core.registry import register_provider
 
-        register_provider(name)(cls)
+        _ = register_provider(name)(cls)
         self._registered_providers.append(name)
         logger.info("[Plugin:%s] Registered provider: %s", self.name, name)
 
-    def register_transformer(self, name: str, cls: Any) -> None:
+    def register_transformer(self, name: str, cls: type[BaseTransformer]) -> None:
         """Register a transformer class under *name* (requires the ``transformers`` capability)."""
         self._check_capability(PluginCapability.TRANSFORMERS)
 
         from contextunity.router.core.registry import register_transformer
 
-        register_transformer(name)(cls)
+        _ = register_transformer(name)(cls)
         self._registered_transformers.append(name)
         logger.info("[Plugin:%s] Registered transformer: %s", self.name, name)
 
     # ---- Introspection -----------------------------------------------------
 
-    def summary(self) -> dict[str, Any]:
+    def summary(self) -> JsonDict:
         """Return a summary of what this plugin registered."""
-        return {
+        summary: JsonDict = {
             "name": self.name,
             "version": self.version,
             "capabilities": [c.value for c in self._capabilities],
-            "tools": self._registered_tools,
-            "graphs": self._registered_graphs,
-            "connectors": self._registered_connectors,
-            "providers": self._registered_providers,
-            "transformers": self._registered_transformers,
+            "tools": list(self._registered_tools),
+            "graphs": list(self._registered_graphs),
+            "connectors": list(self._registered_connectors),
+            "providers": list(self._registered_providers),
+            "transformers": list(self._registered_transformers),
         }
+        return summary
 
 
 # ============================================================================
@@ -223,15 +235,15 @@ def load_manifest(plugin_dir: Path) -> PluginManifest | None:
     if not manifest_path.exists():
         return None
 
-    import yaml
+    from contextunity.core.parsing import yaml_load
 
     with open(manifest_path) as f:
-        data = yaml.safe_load(f)
+        raw = yaml_load(f)
 
-    if not isinstance(data, dict):
+    if not is_json_dict(raw):
         raise RouterPluginError(f"Invalid plugin manifest in {manifest_path}: expected mapping")
 
-    return PluginManifest(**data)
+    return PluginManifest.model_validate(raw)
 
 
 def _check_version_compatibility(manifest: PluginManifest) -> None:
@@ -256,8 +268,10 @@ def _check_version_compatibility(manifest: PluginManifest) -> None:
         min_version = Version(required[2:])
         if current < min_version:
             raise RouterPluginError(
-                f"Plugin '{manifest.name}' requires contextunity.router>={min_version}, "
-                f"but {current} is installed"
+                (
+                    f"Plugin '{manifest.name}' requires contextunity.router>={min_version}, "
+                    f"but {current} is installed"
+                )
             )
     elif required.startswith("=="):
         exact = Version(required[2:])
@@ -305,7 +319,7 @@ def load_plugin(plugin_dir: Path) -> PluginContext | None:
     # Call on_load hook
     on_load = getattr(module, "on_load", None)
     if callable(on_load):
-        on_load(ctx)
+        _ = on_load(ctx)
     else:
         logger.debug("Plugin '%s' has no on_load() function, loaded module only", manifest.name)
 

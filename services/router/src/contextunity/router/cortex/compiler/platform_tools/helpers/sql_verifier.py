@@ -7,22 +7,25 @@ by make_secure_node at the graph compilation layer.
 
 from __future__ import annotations
 
-import json
+from typing import ClassVar
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.parsing import json_dumps
+from contextunity.core.types import is_object_dict, is_object_list
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables.config import RunnableConfig
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from contextunity.router.core.exceptions import RouterLLMError
 from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
+    JsonMap,
     ValidationDict,
     acc_tokens,
     extract_json,
     invoke_model,
 )
 from contextunity.router.cortex.compiler.state_routing import read_state_input, read_state_str
-from contextunity.router.cortex.types import GraphState, StateUpdate
+from contextunity.router.cortex.types import GraphState, StateUpdate, extract_message_content
 from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.models.types import ModelError
 
@@ -30,7 +33,7 @@ from contextunity.router.modules.models.types import ModelError
 class SqlVerifierConfig(BaseModel, frozen=True):
     """Platform tool config for registry validation."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     strict_mode: bool = True
 
@@ -54,7 +57,7 @@ async def verify_sql(state: GraphState, config: RunnableConfig) -> StateUpdate:
         return {"dynamic": {"validation": {"valid": True}}}
 
     sql = read_state_input(state, "sql")
-    sql_result = read_state_input(state, "sql_result", default={}) or {}
+    sql_result: object = read_state_input(state, "sql_result", default={}) or {}
     if not sql or not sql_result:
         return {"dynamic": {"validation": {"valid": True}}}
 
@@ -62,21 +65,35 @@ async def verify_sql(state: GraphState, config: RunnableConfig) -> StateUpdate:
     user_q = ""
     for m in reversed(state["messages"]):
         if isinstance(m, HumanMessage):
-            user_q = m.content if isinstance(m.content, str) else str(m.content)
+            user_q = extract_message_content(m)
             break
-        elif isinstance(m, dict) and m.get("role") == "user":
+        elif is_object_dict(m) and m.get("role") == "user":
             user_q = str(m.get("content", ""))
             break
 
-    columns = sql_result.get("columns", []) if isinstance(sql_result, dict) else []
-    rows = sql_result.get("rows", [])[:5] if isinstance(sql_result, dict) else []
-    row_count = sql_result.get("row_count", len(rows)) if isinstance(sql_result, dict) else 0
+    result: JsonMap = (
+        {str(key): value for key, value in sql_result.items()} if is_object_dict(sql_result) else {}
+    )
+    raw_columns = result.get("columns", [])
+    raw_rows = result.get("rows", [])
+    columns = [str(column) for column in raw_columns] if is_object_list(raw_columns) else []
+    rows: list[JsonMap] = (
+        [
+            {str(key): value for key, value in row.items()}
+            for row in raw_rows[:5]
+            if is_object_dict(row)
+        ]
+        if is_object_list(raw_rows)
+        else []
+    )
+    row_count_raw = result.get("row_count", len(rows))
+    row_count = row_count_raw if isinstance(row_count_raw, int) else len(rows)
 
     prompt = (
         f"Запит користувача: {user_q}\n"
         f"SQL: {sql}\n"
         f"Колонки: {columns}\n"
-        f"Перші рядки ({len(rows)}):\n{json.dumps(rows, ensure_ascii=False, default=str)}\n"
+        f"Перші рядки ({len(rows)}):\n{json_dumps(rows, ensure_ascii=False, default=str)}\n"
         f"Всього рядків: {row_count}"
     )
 
@@ -88,12 +105,11 @@ async def verify_sql(state: GraphState, config: RunnableConfig) -> StateUpdate:
         response, usage = await invoke_model(
             llm, messages, config=config, node_name="verifier", state=state
         )
-        response_content = (
-            response.content if isinstance(response.content, str) else str(response.content)
-        )
+        response_content = extract_message_content(response)
 
         data = extract_json(response_content)
-        issues = data.get("issues", [])
+        issues_raw: object = data.get("issues", [])
+        issues = issues_raw if is_object_list(issues_raw) else []
         logger.info("verify_sql: valid=%s, issues=%d", data.get("valid"), len(issues))
         if issues and not data.get("valid", True):
             logger.warning("verify_sql: issues=%s", issues[:3])
@@ -105,9 +121,9 @@ async def verify_sql(state: GraphState, config: RunnableConfig) -> StateUpdate:
         if isinstance(reason, str):
             validation["reason"] = reason
         hints = data.get("hints")
-        if isinstance(hints, list):
+        if is_object_list(hints):
             validation["hints"] = [str(h) for h in hints]
-        if isinstance(issues, list):
+        if is_object_list(issues):
             validation["issues"] = [str(i) for i in issues]
 
         return {

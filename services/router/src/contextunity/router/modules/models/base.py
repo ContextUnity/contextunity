@@ -7,13 +7,14 @@ Hierarchy:
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from abc import ABC, abstractmethod
-from typing import AsyncIterator, ClassVar
+from collections.abc import AsyncIterator
+from typing import ClassVar
 
 from contextunity.core.manifest.router import RetryPolicy
+from contextunity.core.parsing import json_loads
 
 from .types import (
     ModelCapabilities,
@@ -54,9 +55,9 @@ class BaseModel(ABC):
 
     def __init__(self, *, provider: str, model_name: str) -> None:
         """Set identity: build ``_model_key`` and ``_provider_info`` from provider/model_name."""
-        self._model_name = model_name
-        self._model_key = f"{provider}/{model_name}"
-        self._provider_info = ProviderInfo(
+        self._model_name: str = model_name
+        self._model_key: str = f"{provider}/{model_name}"
+        self._provider_info: ProviderInfo = ProviderInfo(
             provider=provider,
             model_name=model_name,
             model_key=self._model_key,
@@ -120,8 +121,11 @@ class BaseModel(ABC):
         if policy.backoff == "fixed":
             return base
         # exponential: base * 2^attempt, capped at max_delay_ms
-        delay = base * (2**attempt)
-        return min(delay, policy.max_delay_ms / 1000.0)
+        multiplier = 1.0
+        for _ in range(attempt):
+            multiplier *= 2.0
+        max_delay_sec = float(policy.max_delay_ms) / 1000.0
+        return min(base * multiplier, max_delay_sec)
 
 
 # ---------------------------------------------------------------------------
@@ -213,7 +217,7 @@ class BaseLLM(BaseModel, ABC):
 
                 # Auto-enrich cost if the provider didn't set it
                 if response.usage and response.usage.total_cost is None:
-                    response.usage.estimate_cost(self._model_name)
+                    _ = response.usage.estimate_cost(self._model_name)
 
                 # Validate response format
                 self._validate_response_format(request, response)
@@ -267,7 +271,7 @@ class BaseLLM(BaseModel, ABC):
             if isinstance(event, UsageEvent):
                 # Auto-enrich cost for stream too
                 if event.usage and event.usage.total_cost is None:
-                    event.usage.estimate_cost(self._model_name)
+                    _ = event.usage.estimate_cost(self._model_name)
             yield event
 
     async def generate_batch(
@@ -281,9 +285,9 @@ class BaseLLM(BaseModel, ABC):
             *[self._generate(req) for req in requests],
             return_exceptions=True,
         )
-        responses = []
+        responses: list[ModelResponse] = []
         for result in results:
-            if isinstance(result, Exception):
+            if isinstance(result, BaseException):
                 raise result
             responses.append(result)
         return responses
@@ -304,11 +308,13 @@ class BaseLLM(BaseModel, ABC):
         if fmt == ResponseFormat.JSON_OBJECT or fmt == "json_object":
             text = response.text.strip()
             try:
-                json.loads(text)
-            except (json.JSONDecodeError, ValueError) as exc:
+                _ = json_loads(text)
+            except ValueError as exc:
                 raise ModelResponseFormatError(
-                    f"Model returned invalid JSON for response_format=json_object: "
-                    f"{exc!s}. Response text (first 200 chars): {text[:200]!r}",
+                    (
+                        f"Model returned invalid JSON for response_format=json_object: "
+                        f"{exc!s}. Response text (first 200 chars): {text[:200]!r}"
+                    ),
                     provider_info=response.raw_provider,
                 ) from exc
 

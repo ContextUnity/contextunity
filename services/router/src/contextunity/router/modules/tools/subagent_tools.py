@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from contextunity.core import get_contextunit_logger
-from langchain_core.tools import tool
+from contextunity.core.types import JsonDict
 
 from contextunity.router.cortex.subagents.spawner import SubAgentSpawner
+from contextunity.router.langchain_boundaries import tool
 from contextunity.router.modules.tools import register_tool
 from contextunity.router.modules.tools.schemas import SubAgentResult
 
@@ -27,7 +26,7 @@ def _get_spawner() -> SubAgentSpawner:
 
 @tool
 async def spawn_subagent(
-    task: dict[str, Any],
+    task: JsonDict,
     agent_type: str = "task_executor",
     strategy: str = "sequential",
     tenant_id: str | None = None,
@@ -98,11 +97,14 @@ async def spawn_subagent(
             SubAgentConfig as SubAgentConfigSpec,
         )
 
+        description_raw = task.get("description", "")
+        description = str(description_raw) if description_raw is not None else ""
+        context_raw = task.get("context", "")
+        context = str(context_raw) if context_raw is not None else ""
+
         subagent_id = await spawner.spawn_subagent(
             parent_agent_id="dispatcher",
-            task=SpawnTask(
-                description=task.get("description", ""), context=task.get("context", "")
-            ),
+            task=SpawnTask(description=description, context=context),
             tenant_id=tenant_id,
             session_id=session_id,
             trace_id=trace_id,
@@ -111,9 +113,8 @@ async def spawn_subagent(
             token=attenuated_token,
         )
 
-        logger.info(
-            "Spawned sub-agent %s for task: %s", subagent_id, task.get("description", "unknown")
-        )
+        task_label = description or "unknown"
+        logger.info("Spawned sub-agent %s for task: %s", subagent_id, task_label)
 
         return SubAgentResult(
             success=True,

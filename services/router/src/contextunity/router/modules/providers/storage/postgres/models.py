@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import List
 
 from pydantic import BaseModel, Field
 
@@ -21,7 +20,7 @@ class GraphNode(BaseModel):
 
     id: str
     content: str
-    embedding: List[float] | None = None
+    embedding: list[float] | None = None
     node_kind: str = "concept"  # 'chunk' | 'concept'
     source_type: str | None = None  # video/book/qa/web/knowledge for chunks
     source_id: str | None = None
@@ -51,7 +50,7 @@ class SearchResult(BaseModel):
     score: float
     vector_score: float | None = None
     text_score: float | None = None
-    connected_nodes: List[GraphNode] = Field(default_factory=list)
+    connected_nodes: list[GraphNode] = Field(default_factory=list)
 
 
 class KnowledgeStoreInterface(ABC):
@@ -60,8 +59,8 @@ class KnowledgeStoreInterface(ABC):
     @abstractmethod
     async def upsert_graph(
         self,
-        nodes: List[GraphNode],
-        edges: List[GraphEdge],
+        nodes: list[GraphNode],
+        edges: list[GraphEdge],
         *,
         tenant_id: str,
         user_id: str | None = None,
@@ -73,20 +72,20 @@ class KnowledgeStoreInterface(ABC):
         self,
         *,
         query_text: str,
-        query_vec: List[float],
+        query_vec: list[float],
         candidate_k: int = 50,
         limit: int = 8,
         scope: TaxonomyPath | None = None,
-        source_types: List[str] | None = None,
+        source_types: list[str] | None = None,
         graph_depth: int = 2,
-        allowed_relations: List[str] | None = None,
+        allowed_relations: list[str] | None = None,
         fusion: str = "weighted",
         rrf_k: int = 60,
         vector_weight: float = 0.8,
         text_weight: float = 0.2,
         tenant_id: str,
         user_id: str | None = None,
-    ) -> List[SearchResult]:
+    ) -> list[SearchResult]:
         """Run hybrid vector + keyword search with optional graph-walk enrichment."""
 
 

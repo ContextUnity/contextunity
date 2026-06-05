@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from contextunity.router.service import shield_check
+import contextunity.router.service.shield_check as shield_check
 
 
 @pytest.fixture(autouse=True)

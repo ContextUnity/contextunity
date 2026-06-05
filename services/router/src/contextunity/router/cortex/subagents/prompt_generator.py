@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextunity.core import BrainClient, get_contextunit_logger
+from contextunity.core.types import is_object_dict, is_object_list
 
 from .types import KnowledgeChunk, SpawnTask
 
@@ -16,15 +17,28 @@ class SubAgentPromptGenerator:
     context-aware system prompts for sub-agents based on their task and agent type.
     """
 
+    _brain_endpoint: str
+    _brain_clients: dict[str, BrainClient]
+
     def __init__(self, brain_endpoint: str = "brain.contextunity.ts.net:50051"):
         """Initialize prompt generator.
 
         Args:
             brain_endpoint: Brain gRPC endpoint
         """
-        from contextunity.router.core.brain_token import get_brain_service_token
+        self._brain_endpoint = brain_endpoint
+        self._brain_clients = {}
 
-        self.brain = BrainClient(host=brain_endpoint, token=get_brain_service_token())
+    def _brain_client(self, tenant_id: str) -> BrainClient:
+        """Return a Brain client with a token scoped to the requested tenant."""
+        if tenant_id not in self._brain_clients:
+            from contextunity.router.core.brain_token import get_brain_service_token
+
+            self._brain_clients[tenant_id] = BrainClient(
+                host=self._brain_endpoint,
+                token=get_brain_service_token(allowed_tenants=(tenant_id,)),
+            )
+        return self._brain_clients[tenant_id]
 
     async def generate_manifest(
         self,
@@ -98,14 +112,14 @@ class SubAgentPromptGenerator:
             List of knowledge chunks
         """
         try:
-            search_results = await self.brain.search(
+            search_results = await self._brain_client(tenant_id).search(
                 tenant_id=tenant_id,
                 query_text=query,
                 limit=limit,
                 source_types=["semantic"],
             )
 
-            results = []
+            results: list[KnowledgeChunk] = []
             for response in search_results:
                 results.append(
                     {
@@ -144,14 +158,14 @@ class SubAgentPromptGenerator:
             # Query for tools relevant to agent type and task
             query = f"{agent_type} {task_description} tools examples"
 
-            search_results = await self.brain.search(
+            search_results = await self._brain_client(tenant_id).search(
                 tenant_id=tenant_id,
                 query_text=query,
                 limit=limit,
                 source_types=["procedural"],
             )
 
-            results = []
+            results: list[KnowledgeChunk] = []
             for response in search_results:
                 results.append(
                     {
@@ -186,10 +200,10 @@ class SubAgentPromptGenerator:
         Returns:
             Complete system prompt/manifest
         """
-        parts = []
+        parts: list[str] = []
 
         # Base role definition
-        role_map = {
+        role_map: dict[str, str] = {
             "task_executor": "You are a specialized task executor agent. Your role is to execute specific tasks efficiently and accurately.",
             "parallel_worker": "You are a parallel processing worker agent. Your role is to process tasks in parallel with other workers.",
             "specialized_agent": "You are a specialized domain agent. Your role is to handle domain-specific tasks with expertise.",
@@ -244,11 +258,16 @@ class SubAgentPromptGenerator:
         Returns:
             Formatted context string
         """
-        if isinstance(context, dict):
-            lines = []
+        if is_object_dict(context):
+            lines: list[str] = []
             for key, value in context.items():
-                if isinstance(value, (dict, list)):
-                    value = str(value)
-                lines.append(f"- {key}: {value}")
+                lines.append(f"- {key}: {_format_context_value(value)}")
             return "\n".join(lines)
         return str(context)
+
+
+def _format_context_value(value: object) -> str:
+    """Format a context value for manifest rendering."""
+    if is_object_dict(value) or is_object_list(value):
+        return str(value)
+    return str(value)

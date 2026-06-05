@@ -11,9 +11,12 @@ becomes the new `.content`, causing recursive nesting.
 from __future__ import annotations
 
 import json
-from typing import Any, AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Sequence
+from typing import Protocol, TypedDict, TypeGuard, final, override, runtime_checkable
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.parsing import json_dumps, json_loads
+from contextunity.core.types import is_object_dict
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import (
     BaseCheckpointSaver,
@@ -21,14 +24,55 @@ from langgraph.checkpoint.base import (
     Checkpoint,
     CheckpointMetadata,
     CheckpointTuple,
+    PendingWrite,
 )
 
 from contextunity.router.core import get_core_config
+from contextunity.router.cortex.checkpoint_guards import (
+    _is_checkpoint,
+    _is_checkpoint_metadata,
+    _is_pending_writes,
+)
 from contextunity.router.modules.providers.redis import RedisProvider
 
 logger = get_contextunit_logger(__name__)
 
 
+class _SerdeEnvelope(TypedDict):
+    type: str
+    data: str
+
+
+def _is_serde_envelope(value: object) -> TypeGuard[_SerdeEnvelope]:
+    """Check whether a decoded JSON object matches the typed serde envelope."""
+    return (
+        is_object_dict(value)
+        and isinstance(value.get("type"), str)
+        and isinstance(value.get("data"), str)
+    )
+
+
+def _is_runnable_config(value: object) -> TypeGuard[RunnableConfig]:
+    """Check whether an object looks like a RunnableConfig mapping."""
+    return is_object_dict(value)
+
+
+def _checkpoint_id_value(checkpoint: Checkpoint) -> str:
+    """Extract a checkpoint id safely from a checkpoint dict."""
+    checkpoint_id = checkpoint.get("id")
+    return checkpoint_id or ""
+
+
+@runtime_checkable
+class _TypedSerializer(Protocol):
+    """Typed subset of LangGraph's serializer contract used here."""
+
+    def dumps_typed(self, obj: object) -> tuple[str, bytes]: ...
+
+    def loads_typed(self, data: tuple[str, bytes]) -> object: ...
+
+
+@final
 class RedisCheckpointSaver(BaseCheckpointSaver[str]):
     """Redis-based checkpoint saver for LangGraph state persistence.
 
@@ -36,12 +80,16 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
     Supports multi-instance deployments with shared state.
     """
 
+    redis: RedisProvider
+    key_prefix: str
+    default_ttl: int
+
     def __init__(
         self,
         redis: RedisProvider | None = None,
         key_prefix: str = "checkpoint:dispatcher:",
         default_ttl: int = 86400,  # 24 hours
-    ):
+    ) -> None:
         """Initialize the Redis checkpoint saver.
 
         Args:
@@ -61,6 +109,21 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
         self.redis = redis
         self.key_prefix = key_prefix
         self.default_ttl = default_ttl
+
+    def _serializer(self) -> _TypedSerializer:
+        """Return a typed serializer view over ``self.serde``."""
+        serializer_obj: object = self.serde
+        if not isinstance(serializer_obj, _TypedSerializer):
+            raise TypeError("Checkpoint serializer does not support typed serde")
+        return serializer_obj
+
+    @staticmethod
+    def _configurable(config: RunnableConfig) -> dict[str, object]:
+        """Read the ``configurable`` dict from a RunnableConfig safely."""
+        configurable = config.get("configurable")
+        if is_object_dict(configurable):
+            return configurable
+        return {}
 
     # ── key helpers ──────────────────────────────────────────
 
@@ -101,7 +164,8 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
         Returns:
             The thread identifier, or an empty string if not set.
         """
-        return config.get("configurable", {}).get("thread_id", "")
+        thread_id = RedisCheckpointSaver._configurable(config).get("thread_id")
+        return thread_id if isinstance(thread_id, str) else ""
 
     @staticmethod
     def _checkpoint_ns(config: RunnableConfig) -> str:
@@ -113,7 +177,8 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
         Returns:
             The checkpoint namespace, or an empty string if not set.
         """
-        return config.get("configurable", {}).get("checkpoint_ns", "")
+        checkpoint_ns = RedisCheckpointSaver._configurable(config).get("checkpoint_ns")
+        return checkpoint_ns if isinstance(checkpoint_ns, str) else ""
 
     @staticmethod
     def _checkpoint_id(config: RunnableConfig) -> str | None:
@@ -125,11 +190,12 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
         Returns:
             The checkpoint identifier, or None if not set.
         """
-        return config.get("configurable", {}).get("checkpoint_id")
+        checkpoint_id = RedisCheckpointSaver._configurable(config).get("checkpoint_id")
+        return checkpoint_id if isinstance(checkpoint_id, str) else None
 
     # ── serde helpers (proper message serialization) ─────────
 
-    def _serialize(self, obj: Any) -> str:
+    def _serialize(self, obj: object) -> str:
         """Serialize an object using LangGraph's JsonPlusSerializer for lossless round-tripping.
 
         Args:
@@ -138,12 +204,12 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
         Returns:
             A JSON string envelope containing the type tag and encoded data.
         """
-        type_tag, data = self.serde.dumps_typed(obj)
+        type_tag, data = self._serializer().dumps_typed(obj)
         # Store as a JSON envelope with type info for correct round-tripping
-        envelope = json.dumps({"type": type_tag, "data": data.decode("latin-1")})
+        envelope = json_dumps({"type": type_tag, "data": data.decode("latin-1")})
         return envelope
 
-    def _deserialize(self, raw: bytes | str) -> Any:
+    def _deserialize(self, raw: bytes | str) -> object:
         """Deserialize data stored by ``_serialize``, with legacy fallback.
 
         Tries the typed envelope format first, then falls back to plain JSON
@@ -160,16 +226,16 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
 
         # Try new envelope format first
         try:
-            envelope = json.loads(raw)
-            if isinstance(envelope, dict) and "type" in envelope and "data" in envelope:
+            envelope = json_loads(raw)
+            if _is_serde_envelope(envelope):
                 data_bytes = envelope["data"].encode("latin-1")
-                return self.serde.loads_typed((envelope["type"], data_bytes))
+                return self._serializer().loads_typed((envelope["type"], data_bytes))
         except (json.JSONDecodeError, KeyError, TypeError):
             pass
 
         # Fallback: legacy plain JSON (migration period)
         try:
-            return json.loads(raw)
+            return json_loads(raw)
         except (json.JSONDecodeError, TypeError):
             pass
 
@@ -178,6 +244,7 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
 
     # ── required async API ──────────────────────────────────
 
+    @override
     async def aget_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
         """Fetch the latest checkpoint tuple for a thread from Redis.
 
@@ -201,42 +268,48 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
                 return None
 
             data = self._deserialize(data_raw)
-            if not data or not isinstance(data, dict):
+            if not data or not is_object_dict(data):
                 return None
 
-            checkpoint = data["checkpoint"]
+            checkpoint = data.get("checkpoint")
             metadata = data.get("metadata", {})
             parent_config = data.get("parent_config")
+            if not _is_checkpoint(checkpoint) or not _is_checkpoint_metadata(metadata):
+                return None
+            parent_config_value = parent_config if _is_runnable_config(parent_config) else None
 
             # Reconstruct the config that produced this checkpoint
             stored_config: RunnableConfig = {
                 "configurable": {
                     "thread_id": thread_id,
                     "checkpoint_ns": checkpoint_ns,
-                    "checkpoint_id": checkpoint.get("id", ""),
+                    "checkpoint_id": _checkpoint_id_value(checkpoint),
                 }
             }
 
             # Load pending writes
-            pending_writes = None
-            checkpoint_id = checkpoint.get("id", "")
+            pending_writes_value: list[PendingWrite] | None = None
+            checkpoint_id = _checkpoint_id_value(checkpoint)
             if checkpoint_id:
                 writes_key = self._writes_key(thread_id, checkpoint_ns, checkpoint_id)
                 writes_raw = await self.redis.get(writes_key)
                 if writes_raw:
-                    pending_writes = self._deserialize(writes_raw)
+                    pending_writes_raw = self._deserialize(writes_raw)
+                    if _is_pending_writes(pending_writes_raw):
+                        pending_writes_value = pending_writes_raw
 
             return CheckpointTuple(
                 config=stored_config,
                 checkpoint=checkpoint,
                 metadata=metadata,
-                parent_config=parent_config,
-                pending_writes=pending_writes,
+                parent_config=parent_config_value,
+                pending_writes=pending_writes_value,
             )
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: corrupt/missing Redis checkpoint → cold start
             logger.error("Failed to get checkpoint for %s: %s", thread_id, e)
             return None
 
+    @override
     async def aput(
         self,
         config: RunnableConfig,
@@ -279,7 +352,7 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
             data_str = self._serialize(checkpoint_data)
             await self.redis.set(key, data_str, ex=self.default_ttl)
             logger.debug("Saved checkpoint for thread_id: %s", thread_id)
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: checkpoint save failure must not crash graph
             logger.error("Failed to save checkpoint for %s: %s", thread_id, e)
 
         # Return updated config pointing to the new checkpoint
@@ -287,14 +360,15 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
             "configurable": {
                 "thread_id": thread_id,
                 "checkpoint_ns": checkpoint_ns,
-                "checkpoint_id": checkpoint.get("id", ""),
+                "checkpoint_id": _checkpoint_id_value(checkpoint),
             }
         }
 
+    @override
     async def aput_writes(
         self,
         config: RunnableConfig,
-        writes: Sequence[tuple[str, Any]],
+        writes: Sequence[tuple[str, object]],
         task_id: str,
         task_path: str = "",
     ) -> None:
@@ -318,25 +392,28 @@ class RedisCheckpointSaver(BaseCheckpointSaver[str]):
         try:
             # Append writes (load existing + extend)
             existing_raw = await self.redis.get(key)
-            existing: list[object] = []
+            existing: list[PendingWrite] = []
             if existing_raw:
                 deserialized = self._deserialize(existing_raw)
-                if isinstance(deserialized, list):
-                    existing = deserialized
+                if _is_pending_writes(deserialized):
+                    existing = list(deserialized)
 
             for channel, value in writes:
                 existing.append((task_id, channel, value))
+            if not existing:
+                return
 
             data_str = self._serialize(existing)
             await self.redis.set(key, data_str, ex=self.default_ttl)
-        except Exception as e:
+        except Exception as e:  # graceful-degrade: pending writes are best-effort
             logger.error("Failed to save writes for %s: %s", thread_id, e)
 
+    @override
     async def alist(
         self,
         config: RunnableConfig | None,
         *,
-        filter: dict[str, Any] | None = None,
+        filter: dict[str, object] | None = None,
         before: RunnableConfig | None = None,
         limit: int | None = None,
     ) -> AsyncIterator[CheckpointTuple]:

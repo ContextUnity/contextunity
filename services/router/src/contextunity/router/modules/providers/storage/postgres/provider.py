@@ -4,10 +4,12 @@ Uses ContextUnit protocol for data transport.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import override
 
 from contextunity.core import ContextUnit
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.sdk.payload import get_optional_str, get_str
+from contextunity.core.types import JsonDict, JsonValue
 
 from contextunity.router.core import get_core_config
 from contextunity.router.core.exceptions import RouterStorageError
@@ -21,7 +23,7 @@ from .models import GraphNode
 from .store import PostgresKnowledgeStore
 
 
-def _flatten_keywords(metadata: dict[str, Any]) -> str | None:
+def _flatten_keywords(metadata: JsonDict) -> str | None:
     """Merge ``keywords`` and ``keyphrase_texts`` from metadata into a single deduplicated string."""
     keywords = metadata.get("keywords")
     keyphrases = metadata.get("keyphrase_texts")
@@ -48,6 +50,8 @@ def _flatten_keywords(metadata: dict[str, Any]) -> str | None:
 class PostgresProvider(BaseProvider, IRead, IWrite):
     """ContextUnit facade over ``PostgresKnowledgeStore`` for hybrid search and ingestion."""
 
+    _store: PostgresKnowledgeStore
+
     def __init__(self, *, store: PostgresKnowledgeStore | None = None) -> None:
         """Accept an existing store or create one from ``RouterConfig.postgres``."""
         cfg = get_core_config()
@@ -62,23 +66,29 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
                 pool_max_size=cfg.postgres.pool_max_size,
             )
 
+    @override
     async def read(
         self,
         query: str,
         *,
         limit: int = 5,
-        filters: dict[str, Any] | None = None,
+        filters: JsonDict | None = None,
     ) -> list[ContextUnit]:
         """Read."""
         cfg = get_core_config()
         rag_cfg = get_rag_retrieval_settings()
 
-        tenant_id = (filters or {}).get("tenant_id")
-        user_id = (filters or {}).get("user_id")
-        if not tenant_id:
+        tenant_raw = (filters or {}).get("tenant_id")
+        if not isinstance(tenant_raw, str) or not tenant_raw.strip():
             from contextunity.core.exceptions import SecurityError
 
             raise SecurityError("tenant_id is required for Postgres retrieval")
+        tenant_id = tenant_raw
+
+        user_id: str | None = None
+        user_raw = (filters or {}).get("user_id")
+        if isinstance(user_raw, str) and user_raw.strip():
+            user_id = user_raw
 
         source_types: list[str] | None = None
         if filters and (st := filters.get("source_type")):
@@ -100,8 +110,8 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
             rrf_k=rag_cfg.rrf_k,
             vector_weight=rag_cfg.hybrid_vector_weight,
             text_weight=rag_cfg.hybrid_text_weight,
-            tenant_id=str(tenant_id),
-            user_id=str(user_id) if user_id else None,
+            tenant_id=tenant_id,
+            user_id=user_id,
         )
         units: list[ContextUnit] = []
         for res in results:
@@ -113,6 +123,7 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
             units.append(unit)
         return units
 
+    @override
     async def write(self, data: ContextUnit) -> None:
         """Upsert a ``RetrievedDoc`` (from ``payload.content``) as a graph node.
 
@@ -132,12 +143,12 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
                 "PostgresProvider.write expects RetrievedDoc content in payload"
             )
 
-        tenant_id = payload.get("tenant_id")
+        tenant_id = get_str(payload, "tenant_id")
         if not tenant_id:
             from contextunity.core.exceptions import SecurityError
 
             raise SecurityError("tenant_id is required for Postgres write")
-        user_id = payload.get("user_id")
+        user_id = get_optional_str(payload, "user_id")
 
         node_id = str(payload.get("id", "")).strip()
         if not node_id:
@@ -160,6 +171,7 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         )
         await self._store.upsert_graph([node], [], tenant_id=str(tenant_id), user_id=user_id)
 
+    @override
     async def sink(self, unit: ContextUnit) -> None:
         """Sink."""
         await self.write(unit)
@@ -170,7 +182,7 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         metadata = coerce_struct_data(node.metadata or {})
         if not isinstance(metadata, dict):
             metadata = {}
-        doc_data: dict[str, Any] = {
+        doc_data: dict[str, JsonValue] = {
             "source_type": node.source_type or "unknown",
             "content": node.content,
             "title": node.title,
@@ -200,7 +212,11 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
             "description",
         ):
             if key in metadata:
-                doc_data[key] = metadata[key]
+                value = metadata[key]
+                if isinstance(value, (str, int, float, bool)) or value is None:
+                    doc_data[key] = value
+                elif isinstance(value, list):
+                    doc_data[key] = [str(v) for v in value]
         return RetrievedDoc.model_validate(doc_data)
 
 

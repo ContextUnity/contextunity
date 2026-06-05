@@ -6,15 +6,15 @@ brain_kg_query, brain_upsert into PlatformToolRegistry.
 Each tool wraps BrainClient SDK calls with proper tenant isolation.
 """
 
-from ..helpers.registration import ToolRegistrationSpec, register_tool_specs
+from ..helpers.registration import PlatformRegistry, ToolRegistrationSpec, register_tool_specs
 from .executors import (
-    _brain_blackboard_read_executor,
-    _brain_blackboard_write_executor,
-    _brain_kg_query_executor,
-    _brain_memory_read_executor,
-    _brain_memory_write_executor,
-    _brain_search_executor,
-    _brain_upsert_executor,
+    brain_blackboard_read_executor,
+    brain_blackboard_write_executor,
+    brain_kg_query_executor,
+    brain_memory_read_executor,
+    brain_memory_write_executor,
+    brain_search_executor,
+    brain_upsert_executor,
 )
 from .schemas import (
     BrainBlackboardReadConfig,
@@ -27,50 +27,50 @@ from .schemas import (
 )
 
 
-def register_brain_tools(registry) -> None:
+def register_brain_tools(registry: PlatformRegistry) -> None:
     """Register all Brain tools into a PlatformToolRegistry."""
     register_tool_specs(
         registry,
         [
             ToolRegistrationSpec(
                 binding="brain_search",
-                executor=_brain_search_executor,
+                executor=brain_search_executor,
                 config_schema=BrainSearchConfig,
                 required_scopes=["brain:read"],
             ),
             ToolRegistrationSpec(
                 binding="brain_memory_read",
-                executor=_brain_memory_read_executor,
+                executor=brain_memory_read_executor,
                 config_schema=BrainMemoryReadConfig,
                 required_scopes=["memory:read"],
             ),
             ToolRegistrationSpec(
                 binding="brain_memory_write",
-                executor=_brain_memory_write_executor,
+                executor=brain_memory_write_executor,
                 config_schema=BrainMemoryWriteConfig,
                 required_scopes=["memory:write"],
             ),
             ToolRegistrationSpec(
                 binding="brain_blackboard_write",
-                executor=_brain_blackboard_write_executor,
+                executor=brain_blackboard_write_executor,
                 config_schema=BrainBlackboardWriteConfig,
                 required_scopes=["brain:write"],
             ),
             ToolRegistrationSpec(
                 binding="brain_blackboard_read",
-                executor=_brain_blackboard_read_executor,
+                executor=brain_blackboard_read_executor,
                 config_schema=BrainBlackboardReadConfig,
                 required_scopes=["brain:read"],
             ),
             ToolRegistrationSpec(
                 binding="brain_kg_query",
-                executor=_brain_kg_query_executor,
+                executor=brain_kg_query_executor,
                 config_schema=BrainKGQueryConfig,
                 required_scopes=["brain:read"],
             ),
             ToolRegistrationSpec(
                 binding="brain_upsert",
-                executor=_brain_upsert_executor,
+                executor=brain_upsert_executor,
                 config_schema=BrainUpsertConfig,
                 required_scopes=["brain:write"],
             ),

@@ -11,9 +11,10 @@ Tools:
 
 from __future__ import annotations
 
-from contextunity.core import get_contextunit_logger
-from langchain_core.tools import tool
+from contextunity.core import ContextUnit, get_contextunit_logger
+from contextunity.core.sdk.payload import get_int, get_str
 
+from contextunity.router.langchain_boundaries import tool
 from contextunity.router.modules.tools import register_tool
 from contextunity.router.modules.tools.schemas import GCSResult
 
@@ -47,7 +48,6 @@ async def gcs_upload(
     Returns:
         Dictionary with upload status and GCS URI.
     """
-    from contextunity.core import ContextUnit
 
     from contextunity.router.modules.providers.storage.gcs import GCSProvider
 
@@ -142,11 +142,11 @@ async def gcs_download(
         return GCSResult(
             success=True,
             status="downloaded",
-            content=payload.get("content", ""),
+            content=get_str(payload, "content"),
             path=path,
             bucket=bucket,
-            content_type=payload.get("content_type", ""),
-            size=payload.get("size", 0),
+            content_type=get_str(payload, "content_type"),
+            size=get_int(payload, "size"),
         )
     except Exception as e:
         logger.error("GCS download failed: %s", e)
@@ -188,24 +188,9 @@ async def gcs_list(
         )
 
     try:
-        import importlib
+        from contextunity.router.modules.providers.storage.gcs import list_gcs_blobs
 
-        storage = importlib.import_module("google.cloud.storage")
-
-        client = storage.Client()
-        bucket_obj = client.bucket(bucket)
-        blobs = bucket_obj.list_blobs(prefix=prefix, max_results=max_results)
-
-        items = []
-        for blob in blobs:
-            items.append(
-                {
-                    "name": blob.name,
-                    "size": blob.size,
-                    "content_type": blob.content_type,
-                    "updated": str(blob.updated) if blob.updated else None,
-                }
-            )
+        items = list_gcs_blobs(bucket, prefix=prefix, max_results=max_results)
 
         return GCSResult(
             success=True,

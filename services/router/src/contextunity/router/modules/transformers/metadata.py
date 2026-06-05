@@ -6,6 +6,8 @@ Example usage:
 
 from __future__ import annotations
 
+from typing import override
+
 from contextunity.core import ContextUnit
 
 from contextunity.router.core.registry import register_transformer
@@ -17,17 +19,15 @@ from .base import Transformer
 class MetadataTransformer(Transformer):
     """Deterministic metadata normalization hook — ensures ``payload`` is a dict."""
 
-    name = "metadata_mapper"
+    name: str = "metadata_mapper"
 
+    @override
     async def transform(self, unit: ContextUnit) -> ContextUnit:
-        """Coerce ``unit.payload`` to a ``dict`` (replacing non-dict values) and mark provenance."""
+        """Normalize payload to a shallow dict copy and mark provenance."""
         # Deterministic normalization hook (no domain-specific logic here).
         # Metadata is stored in payload, not as a separate attribute
-        payload = unit.payload or {}
-        if not isinstance(payload, dict):
-            payload = {}
-        unit.payload = payload
-        return self._with_provenance(unit, self.name)
+        unit.payload = dict(unit.payload)
+        return self.with_provenance(unit, self.name)
 
 
 __all__ = ["MetadataTransformer"]

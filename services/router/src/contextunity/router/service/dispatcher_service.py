@@ -23,10 +23,10 @@ from contextunity.router.service.mixins import (
     StreamMixin,
 )
 from contextunity.router.service.mixins.execution.types import (
+    ProjectConfigMap,
     ProjectGraphMap,
     ProjectToolMap,
     RouterCallbackMap,
-    TenantConfigMap,
 )
 
 logger = get_contextunit_logger(__name__)
@@ -51,13 +51,13 @@ class DispatcherService(
         # Track registered tools per project for cleanup
         self._project_tools: ProjectToolMap = {}
         self._project_graphs: ProjectGraphMap = {}
-        self._project_configs: TenantConfigMap = {}
+        self._project_configs: ProjectConfigMap = {}
         # Per-graph router_callbacks for ExecuteNode authorization
         # project_id → {graph_key → [node_names exposed for direct execution]}
         self._project_router_callbacks: RouterCallbackMap = {}
         # Per-registration one-time stream secrets (thread-safe)
         self._stream_secrets: dict[str, str] = {}
-        self._stream_secrets_lock = threading.Lock()
+        self._stream_secrets_lock: threading.Lock = threading.Lock()
 
 
 __all__ = ["DispatcherService"]

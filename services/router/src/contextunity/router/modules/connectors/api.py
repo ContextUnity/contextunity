@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
+from typing import override
 
 from contextunity.core import ContextUnit
 
 from contextunity.router.core.interfaces import BaseConnector
+
+
+def _async_iterator_marker() -> bool:
+    """Return ``False`` while preserving async-generator typing for stubs."""
+    return False
 
 
 class APIConnector(BaseConnector):
@@ -14,17 +20,20 @@ class APIConnector(BaseConnector):
 
     def __init__(self, *, endpoint: str, headers: dict[str, str] | None = None) -> None:
         """Store the target *endpoint* URL and optional request *headers*."""
-        self._endpoint = endpoint
-        self._headers = headers or {}
+        self._endpoint: str = endpoint
+        self._headers: dict[str, str] = headers or {}
 
-    async def connect(self) -> AsyncIterator[ContextUnit]:
+    @override
+    def connect(self) -> AsyncIterator[ContextUnit]:
+        return self._connect()
+
+    async def _connect(self) -> AsyncIterator[ContextUnit]:
         """Not implemented — subclasses must provide fetch + pagination logic."""
+        if _async_iterator_marker():
+            yield ContextUnit(payload={}, provenance=["connector:api"], modality="text")
         raise NotImplementedError(
             "APIConnector is a stub. Implement fetch + paging/streaming as needed."
         )
-        # This yield is structurally unreachable but required by Python to make
-        # the function body an async-generator (AsyncIterator return type).
-        yield  # pragma: no cover
 
 
 __all__ = ["APIConnector"]

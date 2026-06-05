@@ -6,15 +6,11 @@ Business logic lives in modules; orchestration lives in brain.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    Protocol,
-    runtime_checkable,
-)
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.sdk.interfaces import BaseConnector, BaseTransformer
+from contextunity.core.types import JsonDict
 
 if TYPE_CHECKING:
     from contextunity.core import ContextUnit
@@ -38,7 +34,7 @@ class BaseAgent(ABC):
                 transformers, providers, and models at runtime.
         """
         # Registry access (agents can discover connectors/transformers/providers/models).
-        self.registry = registry
+        self.registry: object | None = registry
 
     @abstractmethod
     async def process(self, state: GraphState) -> StateUpdate:
@@ -79,7 +75,7 @@ class IRead(Protocol):
         query: str,
         *,
         limit: int = 5,
-        filters: dict[str, Any] | None = None,
+        filters: JsonDict | None = None,
     ) -> list[ContextUnit]:
         """Retrieve ContextUnits matching a query.
 

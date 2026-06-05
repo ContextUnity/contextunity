@@ -5,6 +5,8 @@ from __future__ import annotations
 from contextunity.core import ContextToken, ContextUnit, get_contextunit_logger
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.permissions import Permissions
+from contextunity.core.permissions.access import has_introspection_access
+from contextunity.core.types import is_object_dict, is_object_list, is_object_tuple
 
 logger = get_contextunit_logger(__name__)
 
@@ -23,17 +25,22 @@ def sanitize_for_struct(obj: object) -> object:
     """
     if obj is None or isinstance(obj, (bool, int, float, str)):
         return obj
-    if isinstance(obj, dict):
-        return {str(k): sanitize_for_struct(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [sanitize_for_struct(v) for v in obj]
-    from typing import Dict, Protocol, runtime_checkable
+    if is_object_dict(obj):
+        sanitized: dict[str, object] = {}
+        for key, value in obj.items():
+            sanitized[key] = sanitize_for_struct(value)
+        return sanitized
+    if is_object_list(obj):
+        return [sanitize_for_struct(value) for value in obj]
+    if is_object_tuple(obj):
+        return [sanitize_for_struct(value) for value in obj]
+    from typing import Protocol, runtime_checkable
 
     @runtime_checkable
     class ModelDumpable(Protocol):
         """Structural type for Pydantic v2+ models with ``model_dump``."""
 
-        def model_dump(self) -> Dict[str, object]:
+        def model_dump(self) -> dict[str, object]:
             """Serialize model to a plain dict.
 
             Returns:
@@ -45,7 +52,7 @@ def sanitize_for_struct(obj: object) -> object:
     class Dictable(Protocol):
         """Structural type for objects with a legacy ``dict()`` method."""
 
-        def dict(self) -> Dict[str, object]:
+        def dict(self) -> dict[str, object]:
             """Serialize to a plain dict (Pydantic v1 style).
 
             Returns:
@@ -84,6 +91,7 @@ def validate_dispatcher_access(
     Raises:
         SecurityError: If authentication or authorization fails.
     """
+    _ = context
     from contextunity.core.authz.context import get_auth_context
     from contextunity.core.authz.engine import authorize
 
@@ -119,4 +127,30 @@ def validate_dispatcher_access(
     return token
 
 
-__all__ = ["sanitize_for_struct", "validate_dispatcher_access"]
+def validate_introspection_access(
+    unit: ContextUnit,
+    context: object,
+    *,
+    project_id: str | None = None,
+) -> ContextToken:
+    """Validate RPC auth and project-scoped introspection rights.
+
+    ``allowed_tenants`` on the token does **not** gate which ``project_id``
+    may be introspected — use :func:`~contextunity.core.permissions.access.has_introspection_access`.
+    """
+    token = validate_dispatcher_access(
+        unit,
+        context,
+        permission=Permissions.ROUTER_INTROSPECT,
+        rpc_name="IntrospectRegistrations",
+    )
+    if project_id is not None and not has_introspection_access(token.permissions, project_id):
+        raise SecurityError(f"Introspection denied for project '{project_id}'")
+    return token
+
+
+__all__ = [
+    "sanitize_for_struct",
+    "validate_dispatcher_access",
+    "validate_introspection_access",
+]

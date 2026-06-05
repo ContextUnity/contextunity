@@ -5,7 +5,8 @@ Uses ContextUnit as the universal data contract for all operations.
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import AsyncIterator
+from typing import override
 
 import grpc
 from contextunity.core import (
@@ -15,17 +16,55 @@ from contextunity.core import (
     get_contextunit_logger,
 )
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.permissions import Permissions
+from contextunity.core.sdk.payload import get_str
+from contextunity.core.types import JsonDict
 
 from contextunity.router.core.config import get_core_config
 from contextunity.router.core.interfaces import BaseProvider, IRead
+from contextunity.router.modules.providers._async_iterate import async_iterate
 
 logger = get_contextunit_logger(__name__)
+
+
+async def _brain_search_stream(
+    stub: object,
+    request: object,
+) -> AsyncIterator[contextunit_pb2.ContextUnit]:
+    search_fn: object = getattr(stub, "Search", None)
+    if not callable(search_fn):
+        raise ConfigurationError("Brain gRPC stub is missing Search")
+    stream_obj: object = search_fn(request)
+    async for response in async_iterate(stream_obj):
+        if isinstance(response, contextunit_pb2.ContextUnit):
+            yield response
+
+
+async def _brain_upsert(
+    stub: object,
+    request: object,
+) -> contextunit_pb2.ContextUnit:
+    upsert_fn: object = getattr(stub, "Upsert", None)
+    if not callable(upsert_fn):
+        raise ConfigurationError("Brain gRPC stub is missing Upsert")
+    upsert_call: object = upsert_fn(request)
+    from contextunity.core.narrowing import await_object
+
+    resolved: object = await await_object(upsert_call)
+    if not isinstance(resolved, contextunit_pb2.ContextUnit):
+        raise ConfigurationError("Brain Upsert returned unexpected response type")
+    return resolved
 
 
 class BrainProvider(BaseProvider, IRead):
     """Provider that delegates to contextunity.brain service using ContextUnit protocol."""
 
-    def __init__(self, **kwargs: Any) -> None:
+    endpoint: str
+    _channel: grpc.aio.Channel
+    _stub: object
+    Permissions: type[Permissions]
+
+    def __init__(self, **kwargs: object) -> None:
         """Resolve Brain gRPC endpoint from ``SharedConfig`` and create the channel/stub."""
         _ = kwargs
         config = get_core_config()
@@ -35,9 +74,11 @@ class BrainProvider(BaseProvider, IRead):
 
         if self.endpoint and self.endpoint.startswith("postgres"):
             raise ConfigurationError(
-                f"Invalid Brain gRPC endpoint: expected a host:port for gRPC, but got a database URL "
-                f"('{self.endpoint}'). Check CU_BRAIN_GRPC_URL in your environment "
-                "or setup discovery via Redis."
+                (
+                    f"Invalid Brain gRPC endpoint: expected a host:port for gRPC, but got a database URL "
+                    f"('{self.endpoint}'). Check CU_BRAIN_GRPC_URL in your environment "
+                    "or setup discovery via Redis."
+                )
             )
 
         logger.info("Initializing BrainProvider (endpoint: %s)", self.endpoint)
@@ -45,15 +86,15 @@ class BrainProvider(BaseProvider, IRead):
 
         self._channel = create_channel(self.endpoint, config=config)
         self._stub = brain_pb2_grpc.BrainServiceStub(self._channel)
+        self.Permissions = Permissions
 
-    from contextunity.core.permissions import Permissions
-
+    @override
     async def read(
         self,
         query: str,
         *,
         limit: int = 5,
-        filters: dict[str, Any] | None = None,
+        filters: JsonDict | None = None,
     ) -> list[ContextUnit]:
         """Retrieve from brain using contextunit protocol."""
         # Build ContextUnit request
@@ -67,11 +108,10 @@ class BrainProvider(BaseProvider, IRead):
             provenance=["router:brain_provider:read"],
         )
 
-        units = []
+        units: list[ContextUnit] = []
         try:
             req = unit.to_protobuf(contextunit_pb2)
-            stream = self._stub.Search(req)
-            async for response in stream:
+            async for response in _brain_search_stream(self._stub, req):
                 result = ContextUnit.from_protobuf(response)
                 units.append(result)
                 if len(units) >= limit:
@@ -88,7 +128,7 @@ class BrainProvider(BaseProvider, IRead):
         *,
         tenant_id: str = "default",
         source_type: str = "document",
-        metadata: dict[str, Any] | None = None,
+        metadata: JsonDict | None = None,
     ) -> str:
         """Upsert content to brain using contextunit protocol."""
         unit = ContextUnit(
@@ -103,18 +143,19 @@ class BrainProvider(BaseProvider, IRead):
 
         try:
             req = unit.to_protobuf(contextunit_pb2)
-            response = await self._stub.Upsert(req)
+            response = await _brain_upsert(self._stub, req)
             result = ContextUnit.from_protobuf(response)
-            return result.payload.get("id", "")
+            return get_str(result.payload, "id")
         except grpc.RpcError as e:
             logger.error("Brain gRPC upsert failed: %s", e)
             raise
 
+    @override
     async def sink(self, unit: ContextUnit) -> None:
         """Sink delegates to brain upsert via protobuf stub."""
         try:
             req = unit.to_protobuf(contextunit_pb2)
-            await self._stub.Upsert(req)
+            _ = await _brain_upsert(self._stub, req)
         except grpc.RpcError as e:
             logger.error("Brain gRPC sink failed: %s", e)
             raise

@@ -8,10 +8,11 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol, TypeGuard, final
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
+from contextunity.core.parsing import json_dumps
 
 from contextunity.router.cortex.privacy.masking.contracts import (
     MaskingAuditMetadata,
@@ -31,6 +32,48 @@ logger = get_contextunit_logger(__name__)
 TOKEN_PATTERN = r"[A-Z]{2,5}_[a-f0-9]{4,12}"  # nosec B105 — regex pattern, not a password
 
 
+class _SqliteCursorLike(Protocol):
+    """Typed fetch boundary for sqlite cursors."""
+
+    def fetchone(self) -> object: ...
+
+
+class _SqliteConnectionLike(Protocol):
+    """Typed sqlite connection boundary used by the masking store."""
+
+    def execute(self, sql: str, parameters: tuple[object, ...] = (), /) -> _SqliteCursorLike: ...
+
+    def executescript(self, sql_script: str, /) -> object: ...
+
+    def commit(self) -> None: ...
+
+    def close(self) -> None: ...
+
+
+def _sqlite_fetchone(cursor: _SqliteCursorLike) -> object:
+    """Return one sqlite row as an untrusted object boundary."""
+    return cursor.fetchone()
+
+
+def _is_single_value_row(value: object) -> TypeGuard[tuple[object]]:
+    """Validate a single-column sqlite row (token ``str`` or ciphertext ``bytes``)."""
+    match value:
+        case (str(),) | (bytes(),):
+            return True
+        case _:
+            return False
+
+
+def _is_entity_count_row(value: object) -> TypeGuard[tuple[str, int]]:
+    """Validate ``SELECT entity_type, COUNT(*)`` sqlite row."""
+    match value:
+        case (str(), int()):
+            return True
+        case _:
+            return False
+
+
+@final
 class MappingStore:
     """Encrypted storage for PII value ↔ token mappings.
 
@@ -98,13 +141,13 @@ class MappingStore:
             A configured ``sqlite3.Connection`` instance.
         """
         conn = sqlite3.connect(self._db_path, check_same_thread=False)
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA foreign_keys=ON")
+        _ = conn.execute("PRAGMA journal_mode=WAL")
+        _ = conn.execute("PRAGMA foreign_keys=ON")
         return conn
 
     def _ensure_schema(self) -> None:
         """Create tables if they don't exist."""
-        self._conn.executescript("""
+        _ = self._conn.executescript("""
             CREATE TABLE IF NOT EXISTS shield_identity_map (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 session_id TEXT NOT NULL,
@@ -160,22 +203,25 @@ class MappingStore:
             Token string like "DOC_7f3a".
         """
         val_hash = self._hash(real_value)
+        conn: _SqliteConnectionLike = self._conn
 
         # Try existing
-        row = self._conn.execute(
+        existing_cursor = conn.execute(
             """SELECT token FROM shield_identity_map
                WHERE session_id = ? AND entity_type = ? AND real_value_hash = ?""",
             (self.session_id, entity_type, val_hash),
-        ).fetchone()
-
-        if row:
-            return row[0]
+        )
+        row_obj = _sqlite_fetchone(existing_cursor)
+        if _is_single_value_row(row_obj):
+            value = row_obj[0]
+            if isinstance(value, str):
+                return value
 
         # Create new token (retry on collision)
         for _attempt in range(10):
             token = self._token_gen.generate(prefix)
             try:
-                self._conn.execute(
+                _ = conn.execute(
                     """INSERT INTO shield_identity_map
                        (session_id, entity_type, real_value_hash, real_value_enc, token)
                        VALUES (?, ?, ?, ?, ?)""",
@@ -187,7 +233,7 @@ class MappingStore:
                         token,
                     ),
                 )
-                self._conn.commit()
+                conn.commit()
                 return token
             except sqlite3.IntegrityError:
                 continue  # token collision, retry
@@ -205,14 +251,17 @@ class MappingStore:
             The original plaintext value, or ``None`` if the token is not
             found in this session.
         """
-        row = self._conn.execute(
+        conn: _SqliteConnectionLike = self._conn
+        token_cursor = conn.execute(
             """SELECT real_value_enc FROM shield_identity_map
                WHERE session_id = ? AND token = ?""",
             (self.session_id, token),
-        ).fetchone()
-
-        if row:
-            return self._enc.decrypt(row[0])
+        )
+        row_obj = _sqlite_fetchone(token_cursor)
+        if _is_single_value_row(row_obj):
+            value = row_obj[0]
+            if isinstance(value, bytes):
+                return self._enc.decrypt(value)
         return None
 
     def resolve_all_tokens(self, text: str) -> str:
@@ -251,12 +300,22 @@ class MappingStore:
             Mapping from entity type (e.g. ``"doctor"``) to the number
             of distinct values masked.
         """
-        rows = self._conn.execute(
+        conn: _SqliteConnectionLike = self._conn
+        rows_cursor = conn.execute(
             """SELECT entity_type, COUNT(*) FROM shield_identity_map
                WHERE session_id = ? GROUP BY entity_type""",
             (self.session_id,),
-        ).fetchall()
-        return dict(rows)
+        )
+        stats: dict[str, int] = {}
+        while True:
+            row_obj = _sqlite_fetchone(rows_cursor)
+            if row_obj is None:
+                break
+            if not _is_entity_count_row(row_obj):
+                continue
+            entity_type, count = row_obj
+            stats[entity_type] = count
+        return stats
 
     def get_all_real_values_hashed(self) -> set[str]:
         """Return SHA-256 hashes of all real values in this session.
@@ -267,16 +326,27 @@ class MappingStore:
         Returns:
             Set of hex-encoded SHA-256 digests.
         """
-        rows = self._conn.execute(
+        conn: _SqliteConnectionLike = self._conn
+        rows_cursor = conn.execute(
             """SELECT real_value_hash FROM shield_identity_map
                WHERE session_id = ?""",
             (self.session_id,),
-        ).fetchall()
-        return {r[0] for r in rows}
+        )
+        hashes: set[str] = set()
+        while True:
+            row_obj = _sqlite_fetchone(rows_cursor)
+            if row_obj is None:
+                break
+            if not _is_single_value_row(row_obj):
+                continue
+            value = row_obj[0]
+            if isinstance(value, str):
+                hashes.add(value)
+        return hashes
 
     def destroy_session(self) -> None:
         """Permanently delete all mappings for this session."""
-        self._conn.execute(
+        _ = self._conn.execute(
             "DELETE FROM shield_identity_map WHERE session_id = ?",
             (self.session_id,),
         )
@@ -305,9 +375,7 @@ class MappingStore:
             leaks_detected: Number of PII leaks found (relevant for scan).
             metadata: Arbitrary JSON-serializable audit context.
         """
-        import json
-
-        self._conn.execute(
+        _ = self._conn.execute(
             """INSERT INTO shield_masking_audit
                (session_id, operation, entity_counts, rows_processed,
                 leaks_detected, metadata)
@@ -315,36 +383,13 @@ class MappingStore:
             (
                 self.session_id,
                 operation,
-                json.dumps(entity_counts) if entity_counts else None,
+                json_dumps(entity_counts) if entity_counts else None,
                 rows_processed,
                 leaks_detected,
-                json.dumps(metadata) if metadata else None,
+                json_dumps(metadata) if metadata else None,
             ),
         )
         self._conn.commit()
-
-    # Backward-compat shim for older callers.
-    def _log_audit(
-        self,
-        operation: MaskingOperation,
-        entity_counts: MaskingEntityCounts | None = None,
-        rows_processed: int = 0,
-        leaks_detected: int = 0,
-        metadata: MaskingAuditMetadata | None = None,
-    ) -> None:
-        """Backward-compatibility shim — delegates to ``log_audit``.
-
-        .. deprecated::
-            Use ``log_audit`` directly. This method exists only to avoid
-            breaking older callers that reference the underscore-prefixed name.
-        """
-        self.log_audit(
-            operation,
-            entity_counts=entity_counts,
-            rows_processed=rows_processed,
-            leaks_detected=leaks_detected,
-            metadata=metadata,
-        )
 
     def close(self) -> None:
         """Close the database connection."""

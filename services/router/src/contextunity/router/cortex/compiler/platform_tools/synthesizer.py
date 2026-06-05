@@ -2,8 +2,9 @@
 
 import logging
 import time
-from collections.abc import Mapping
+from typing import ClassVar
 
+from contextunity.core.types import is_object_list
 from pydantic import BaseModel, ConfigDict
 
 from contextunity.router.cortex.types import GraphState, StateUpdate
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 class SynthesizerConfig(BaseModel):
     """Configuration for the synthesizer platform tool."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="forbid")
 
     output_mode: str = "direct"
     model: str | None = None
@@ -34,12 +35,9 @@ async def synthesize_results(state: GraphState) -> StateUpdate:
     # We will look for them in intermediate_results['fanout_outputs'] or some expected key.
 
     # For now, a basic pass-through mock implementation.
-    intermediate = state.get("intermediate_results", {})
-    if not isinstance(intermediate, Mapping):
-        intermediate = {}
-    results = intermediate.get("fanout_outputs", [])
-    if not isinstance(results, list):
-        results = []
+    intermediate_map = state.get("intermediate_results", {})
+    raw_results = intermediate_map.get("fanout_outputs", [])
+    results = [str(item) for item in raw_results] if is_object_list(raw_results) else []
 
     if not results:
         return {"intermediate_results": {"synthesizer": "No results to synthesize."}}
@@ -52,12 +50,14 @@ async def synthesize_results(state: GraphState) -> StateUpdate:
         t0 = time.perf_counter()
 
         system_prompt = "You are an expert synthesizer. Combine the following data into a single coherent response."
-        user_prompt = "\n\n".join([f"SOURCE RESULT {i + 1}:\n{r}" for i, r in enumerate(results)])
+        user_prompt = "\n\n".join(
+            f"SOURCE RESULT {index + 1}:\n{result}" for index, result in enumerate(results)
+        )
 
         # Simple string prompt for our TDD
         request = ModelRequest(system=system_prompt, parts=[TextPart(text=user_prompt)])
         response = await model.generate(request)
-        text = response.text if isinstance(response.text, str) else str(response.text)
+        text = response.text
 
         pipeline_log("synthesizer.out", output_length=len(text), duration=time.perf_counter() - t0)
 

@@ -15,11 +15,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import tempfile
+from collections.abc import AsyncIterator
 from importlib import import_module
-from typing import AsyncIterator
+from typing import Protocol, override
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.types import is_object_list
 
 from contextunity.router.core import RouterConfig
 from contextunity.router.modules.models.types import ModelError
@@ -38,8 +40,41 @@ from ..types import (
     TextDeltaEvent,
     TextPart,
 )
+from .transformers_boundary import (
+    classification_label_score,
+    load_transformers_pipeline,
+    object_dict_get_str,
+    tokenizer_encode_length,
+    torch_cuda_device_index,
+)
 
 logger = get_contextunit_logger(__name__)
+
+
+class _CallablePipeline(Protocol):
+    def __call__(self, *args: object, **kwargs: object) -> object: ...
+
+    @property
+    def tokenizer(self) -> object | None: ...
+
+
+def _wrap_pipeline(inner: object) -> _CallablePipeline:
+    """Adapt a transformers pipeline instance to a typed callable surface."""
+
+    class _PipelineWrapper:
+        def __call__(self, *args: object, **kwargs: object) -> object:
+            if callable(inner):
+                return inner(*args, **kwargs)
+            caller_obj: object = getattr(inner, "__call__", None)
+            if callable(caller_obj):
+                return caller_obj(*args, **kwargs)
+            raise ConfigurationError("HuggingFace pipeline is not callable")
+
+        @property
+        def tokenizer(self) -> object | None:
+            return getattr(inner, "tokenizer", None)
+
+    return _PipelineWrapper()
 
 
 @model_registry.register_llm("hf", "*")
@@ -61,24 +96,27 @@ class HuggingFaceLLM(BaseModel):
         """Resolve the local base URL and HF-tokenizer model name from config."""
         resolved_name = model_name or "distilgpt2"
         super().__init__(provider="hf", model_name=resolved_name)
-        self._cfg = config
-        self._task = (task or "text-generation").strip() or "text-generation"
+        self._cfg: RouterConfig = config
+        self._task: str = (task or "text-generation").strip() or "text-generation"
 
         # Lazy initialization - load model only when needed
-        self._model = None
-        self._tokenizer = None
-        self._pipeline = None
+        self._model: object | None = None
+        self._tokenizer: object | None = None
+        self._pipeline: _CallablePipeline | None = None
 
-        self._capabilities = self._capabilities_for_task(self._task)
+        self._capabilities: ModelCapabilities = self._capabilities_for_task(self._task)
 
         logger.warning(
-            "HuggingFaceLLM initialized with model '%s'. "
-            "This provider is for local transformers inference and may be slow for large models. "
-            "For heavy models / high throughput prefer vLLM.",
+            (
+                "HuggingFaceLLM initialized with model '%s'. "
+                "This provider is for local transformers inference and may be slow for large models. "
+                "For heavy models / high throughput prefer vLLM."
+            ),
             self._model_name,
         )
 
     @property
+    @override
     def capabilities(self) -> ModelCapabilities:
         """Declare modality support for the HuggingFace backend."""
         return self._capabilities
@@ -102,37 +140,29 @@ class HuggingFaceLLM(BaseModel):
         if self._pipeline is not None:
             return
 
-        try:
-            pipeline = import_module("transformers").pipeline
-        except ImportError as e:
-            raise ConfigurationError(
-                "HuggingFace transformers not installed. "
-                "HuggingFaceLLM requires `contextunity.router[hf-transformers]`."
-            ) from e
+        pipeline_fn = load_transformers_pipeline()
 
         try:
             logger.info("Loading HuggingFace model: %s", self._model_name)
             # Use a transformers pipeline for simple inference.
             # If CUDA is available, allow GPU usage; otherwise fallback to CPU.
-            try:
-                torch = import_module("torch")
+            device = torch_cuda_device_index()
 
-                device = 0 if torch.cuda.is_available() else -1
-            except Exception:
-                device = -1
-
-            self._pipeline = pipeline(
-                self._task,
-                model=self._model_name,
-                device=device,
-                torch_dtype="auto",
-                trust_remote_code=False,  # Security: don't run arbitrary code
+            self._pipeline = _wrap_pipeline(
+                pipeline_fn(
+                    self._task,
+                    model=self._model_name,
+                    device=device,
+                    torch_dtype="auto",
+                    trust_remote_code=False,  # Security: don't run arbitrary code
+                )
             )
             logger.info("HuggingFace model loaded successfully")
         except Exception as e:
             logger.error("Failed to load HuggingFace model '%s': %s", self._model_name, e)
             raise ConfigurationError(f"Failed to load model {self._model_name}") from e
 
+    @override
     async def _generate(
         self,
         request: ModelRequest,
@@ -189,14 +219,11 @@ class HuggingFaceLLM(BaseModel):
             if pipeline is None:
                 raise ConfigurationError("HuggingFace pipeline is not initialized")
             out = pipeline(prompt)
-            # Common output: list[dict(label, score)] or dict(label, score)
-            if isinstance(out, list) and out and isinstance(out[0], dict):
-                label = out[0].get("label")
-                score = out[0].get("score")
-                return f'{{"label": "{label}", "score": {score}}}'
-            if isinstance(out, dict):
-                label = out.get("label")
-                score = out.get("score")
+            if is_object_list(out) and out:
+                label, score = classification_label_score(out[0])
+            else:
+                label, score = classification_label_score(out)
+            if label is not None:
                 return f'{{"label": "{label}", "score": {score}}}'
             return str(out)
 
@@ -229,19 +256,21 @@ class HuggingFaceLLM(BaseModel):
             # Easiest supported path: uri points to a local file path.
             if part.uri:
                 out = pipeline(part.uri)
-                if isinstance(out, dict) and isinstance(out.get("text"), str):
-                    return out["text"]
+                text_val = object_dict_get_str(out, "text")
+                if text_val is not None:
+                    return text_val
                 return str(out)
 
             raw = base64.b64decode(part.data_b64 or "")
             # Write to a temp file; transformers ASR pipelines commonly expect a file path.
             suffix = ".wav" if (part.mime or "").endswith("wav") else ".audio"
             with tempfile.NamedTemporaryFile(delete=True, suffix=suffix) as f:
-                f.write(raw)
-                f.flush()
+                _ = f.write(raw)
+                _ = f.flush()
                 out = pipeline(f.name)
-            if isinstance(out, dict) and isinstance(out.get("text"), str):
-                return out["text"]
+            text_val = object_dict_get_str(out, "text")
+            if text_val is not None:
+                return text_val
             return str(out)
 
         text = await loop.run_in_executor(None, _run)
@@ -273,12 +302,15 @@ class HuggingFaceLLM(BaseModel):
             # Load image from URI or b64
             import io
 
-            Image = import_module("PIL.Image")
+            image_module = import_module("PIL.Image")
+            open_fn_obj: object = getattr(image_module, "open", None)
+            if not callable(open_fn_obj):
+                raise ConfigurationError("PIL.Image.open is unavailable")
 
             if part.uri:
-                img = Image.open(part.uri)
+                img: object = open_fn_obj(part.uri)
             elif part.data_b64:
-                img = Image.open(io.BytesIO(base64.b64decode(part.data_b64)))
+                img = open_fn_obj(io.BytesIO(base64.b64decode(part.data_b64)))
             else:
                 raise ModelError("ImagePart must have uri or data_b64")
 
@@ -304,7 +336,7 @@ class HuggingFaceLLM(BaseModel):
             # Generate with reasonable defaults for small models
             tokenizer = getattr(pipeline, "tokenizer", None)
             eos_token_id = getattr(tokenizer, "eos_token_id", None)
-            outputs = pipeline(
+            outputs_obj = pipeline(
                 prompt,
                 max_new_tokens=128,  # Conservative for CPU/small models
                 temperature=0.7,
@@ -313,16 +345,18 @@ class HuggingFaceLLM(BaseModel):
                 num_return_sequences=1,
             )
 
-            if outputs and isinstance(outputs[0], dict):
-                generated_text = outputs[0].get("generated_text", "")
-                return generated_text
-            else:
-                return str(outputs[0]) if outputs else ""
+            if is_object_list(outputs_obj) and outputs_obj:
+                generated_text = object_dict_get_str(outputs_obj[0], "generated_text")
+                if generated_text is not None:
+                    return generated_text
+                return str(outputs_obj[0])
+            return ""
 
         except Exception as e:
             logger.error("Error during HuggingFace generation: %s", e)
             raise ModelError("HuggingFace generation failed") from e
 
+    @override
     def _stream(
         self,
         request: ModelRequest,
@@ -337,6 +371,7 @@ class HuggingFaceLLM(BaseModel):
 
         return _event_stream()
 
+    @override
     def get_token_count(self, text: str) -> int:
         """Tokenise *text* via the pipeline’s tokenizer; fall back to whitespace approximation."""
         if not text:
@@ -348,10 +383,11 @@ class HuggingFaceLLM(BaseModel):
             if pipeline is None:
                 return max(1, len(text.split()))
             # Use tokenizer if available
-            tokenizer = getattr(pipeline, "tokenizer", None)
-            if tokenizer is not None and hasattr(tokenizer, "encode"):
-                tokens = tokenizer.encode(text)
-                return len(tokens)
+            tokenizer_obj: object | None = pipeline.tokenizer
+            if tokenizer_obj is not None:
+                token_count = tokenizer_encode_length(tokenizer_obj, text)
+                if token_count is not None:
+                    return token_count
         except Exception:
             logger.debug("Could not get accurate token count, using approximation")
 

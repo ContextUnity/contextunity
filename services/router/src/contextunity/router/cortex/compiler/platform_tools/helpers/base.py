@@ -8,15 +8,23 @@ is handled ONCE here via ``make_platform_executor``.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable
 
 from contextunity.core import ContextToken
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
+from contextunity.core.types import is_json_dict, is_object_dict
 from pydantic import BaseModel
 
-from contextunity.router.cortex.types import GraphState, StateUpdate
+from contextunity.router.cortex.types import GraphState, StateUpdate, is_graph_state
 
-from .contracts import PlatformExecutor, PlatformResult
+from .contracts import PlatformExecutor, PlatformResult, PlatformToolFunc
+
+
+def _non_null_config_fields(config: BaseModel) -> dict[str, object]:
+    """Extract non-null, non-dunder config fields from a Pydantic model dump."""
+    dumped = config.model_dump(exclude_none=True)
+    if not is_object_dict(dumped):
+        return {}
+    return {key: value for key, value in dumped.items() if not key.startswith("__")}
 
 
 def resolve_tenant_from_state(state: GraphState, *, binding: str = "") -> str:
@@ -41,7 +49,7 @@ def resolve_tenant_from_state(state: GraphState, *, binding: str = "") -> str:
             ),
             tool_binding=binding,
         )
-    allowed = tuple(getattr(token, "allowed_tenants", ()) or ())
+    allowed = token.allowed_tenants
     if not allowed:
         raise SecurityError(
             message=(
@@ -63,7 +71,11 @@ def resolve_tenant_and_token(state: GraphState, *, binding: str = "") -> tuple[s
     tenant_id = resolve_tenant_from_state(state, binding=binding)
     # Token existence guaranteed by resolve_tenant_from_state (raises if None)
     token = state.get("__token__")
-    assert isinstance(token, ContextToken)  # narrowing for type checker
+    if not isinstance(token, ContextToken):
+        raise SecurityError(
+            message=f"Platform tool{f' {binding!r}' if binding else ''} requires a valid token.",
+            tool_binding=binding,
+        )
     return tenant_id, token
 
 
@@ -78,12 +90,10 @@ def inject_config_into_state(state: GraphState, config: BaseModel) -> StateUpdat
     collision with platform-internal state keys (``__token__``, etc.).
     """
     merged: StateUpdate = dict(state)
-    config_dict = {
-        k: v for k, v in config.model_dump().items() if v is not None and not k.startswith("__")
-    }
+    config_dict = _non_null_config_fields(config)
     if config_dict:
         raw_config = merged.get("__manifest_node_config__")
-        existing = dict(raw_config) if isinstance(raw_config, dict) else {}
+        existing: dict[str, object] = dict(raw_config) if is_json_dict(raw_config) else {}
         existing.update(config_dict)
         merged["__manifest_node_config__"] = existing
     return merged
@@ -104,7 +114,7 @@ def inject_sql_config_into_state(state: GraphState, config: BaseModel) -> StateU
 
     logger = get_contextunit_logger(__name__)
     merged: StateUpdate = dict(state)
-    for key, value in config.model_dump().items():
+    for key, value in _non_null_config_fields(config).items():
         if key.startswith("__"):
             logger.warning("Skipping __-prefixed config key: %s", key)
             continue
@@ -113,7 +123,7 @@ def inject_sql_config_into_state(state: GraphState, config: BaseModel) -> StateU
 
 
 def make_platform_executor(
-    func: Callable[..., object],
+    func: PlatformToolFunc,
     binding: str,
     *,
     inject: str = "rag",
@@ -137,15 +147,26 @@ def make_platform_executor(
     async def _executor(state: GraphState, config: BaseModel) -> PlatformResult:
         try:
             if use_sql_inject:
-                merged = inject_sql_config_into_state(state, config)
+                merged_update = inject_sql_config_into_state(state, config)
             else:
-                merged = inject_config_into_state(state, config)
-            result = func(merged)
+                merged_update = inject_config_into_state(state, config)
+            if not is_graph_state(merged_update):
+                raise PlatformServiceError(
+                    message=f"{binding} config injection produced invalid graph state",
+                    tool_binding=binding,
+                )
+            merged_state = merged_update
+            result: object = func(merged_state)
             if inspect.isawaitable(result):
                 raw = await result
             else:
                 raw = result
-            return dict(raw) if isinstance(raw, dict) else {}
+            if not is_object_dict(raw):
+                raise PlatformServiceError(
+                    message=f"{binding} returned non-object result",
+                    tool_binding=binding,
+                )
+            return {str(key): val for key, val in raw.items()}
         except PlatformServiceError:
             raise
         except Exception as exc:  # wraps-to-domain: re-raises as typed exception

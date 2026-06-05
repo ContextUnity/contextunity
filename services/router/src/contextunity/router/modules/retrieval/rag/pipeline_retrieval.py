@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable
 from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import is_object_list
 
 from contextunity.router.cortex.types import GraphState
 from contextunity.router.modules.retrieval import BaseRetrievalPipeline
 
+from ..pipeline import PipelineResult
 from .models import RetrievedDoc
 from .parity import DualReadHarness, ParityConfig
 from .pipeline_helpers import coerce_doc_from_envelope, get_type_limits
@@ -25,7 +28,7 @@ class RetrievalMixin:
     """Mixin providing retrieval methods for RetrievalPipeline."""
 
     def __init__(self) -> None:
-        self._base = BaseRetrievalPipeline()
+        self._base: BaseRetrievalPipeline = BaseRetrievalPipeline()
 
     def _get_active_providers(self, cfg: RagRetrievalSettings) -> list[str]:
         """Get active providers list, preferring cfg.provider if set."""
@@ -52,7 +55,7 @@ class RetrievalMixin:
 
         if cfg.general_retrieval_enabled:
             limit = int(cfg.general_retrieval_initial_count)
-            tasks = [
+            tasks: list[Awaitable[PipelineResult]] = [
                 self._base.execute(
                     q,
                     limit=limit,
@@ -63,17 +66,17 @@ class RetrievalMixin:
             ]
             results = await asyncio.gather(*tasks, return_exceptions=True)
             for res in results:
-                if isinstance(res, Exception):
+                if isinstance(res, BaseException):
                     logger.error("Provider retrieval failed: %s", res)
                     continue
-                for env in getattr(res, "units", []) or []:
+                for env in res.units:
                     if d := coerce_doc_from_envelope(env):
                         docs.append(d)
             return docs
 
         # Per-type mode
         limits = get_type_limits(cfg)
-        calls = []
+        calls: list[Awaitable[PipelineResult]] = []
         for q in retrieval_queries:
             for st, lim in limits.items():
                 calls.append(
@@ -86,10 +89,10 @@ class RetrievalMixin:
                 )
         results = await asyncio.gather(*calls, return_exceptions=True)
         for res in results:
-            if isinstance(res, Exception):
+            if isinstance(res, BaseException):
                 logger.error("Provider retrieval failed: %s", res)
                 continue
-            for env in getattr(res, "units", []) or []:
+            for env in res.units:
                 if d := coerce_doc_from_envelope(env):
                     docs.append(d)
 
@@ -100,7 +103,7 @@ class RetrievalMixin:
             except Exception:
                 fallback_limit = 30
             fallback_limit = max(fallback_limit, int(sum(limits.values()) or 15))
-            tasks = [
+            fallback_tasks: list[Awaitable[PipelineResult]] = [
                 self._base.execute(
                     q,
                     limit=fallback_limit,
@@ -109,12 +112,12 @@ class RetrievalMixin:
                 )
                 for q in retrieval_queries
             ]
-            fallback_results = await asyncio.gather(*tasks, return_exceptions=True)
+            fallback_results = await asyncio.gather(*fallback_tasks, return_exceptions=True)
             for res in fallback_results:
-                if isinstance(res, Exception):
+                if isinstance(res, BaseException):
                     logger.error("Provider fallback retrieval failed: %s", res)
                     continue
-                for env in getattr(res, "units", []) or []:
+                for env in res.units:
                     if d := coerce_doc_from_envelope(env):
                         docs.append(d)
         return docs
@@ -147,7 +150,12 @@ class RetrievalMixin:
         """Check if web search should run."""
         if state.get("enable_web_search") is False:
             return False
-        domains = state.get("web_allowed_domains") or []
+        domains_raw: object = state.get("web_allowed_domains") or []
+        domains = (
+            [domain for domain in domains_raw if isinstance(domain, str)]
+            if is_object_list(domains_raw)
+            else []
+        )
         return bool(domains)
 
     async def _retrieve_web(
@@ -198,7 +206,7 @@ class RetrievalMixin:
             limit = int(cfg.general_retrieval_initial_count)
         else:
             limit = int(sum(get_type_limits(cfg).values()) or 15)
-        asyncio.create_task(
+        _ = asyncio.create_task(
             harness.compare(
                 query=query,
                 primary_docs=primary_docs,

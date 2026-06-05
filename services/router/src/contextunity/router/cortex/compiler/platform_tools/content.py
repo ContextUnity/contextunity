@@ -2,7 +2,7 @@
 
 Registers 6 generic content-oriented tools wrapping pure LLM capabilities.
 These tools have ZERO domain imports (no commerce/, news_engine/).
-They accept generic dict[str, Any] state and produce generic output.
+They accept generic GraphState and produce StateUpdate-compatible output.
 
 Architecture:
     Executor(state, config) → reads state keys → LLM call → writes state keys
@@ -23,11 +23,11 @@ Tools:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .helpers.content import run_text_generation
 from .helpers.contracts import PlatformResult, PlatformState
@@ -46,7 +46,7 @@ logger = get_contextunit_logger(__name__)
 class ClassifyConfig(BaseModel, frozen=True):
     """Config for router_classify tool."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     model: str = Field(default="", description="LLM model key override")
     taxonomy_key: str = Field(default="taxonomy", description="State key holding taxonomy/schema")
@@ -60,7 +60,7 @@ class ClassifyConfig(BaseModel, frozen=True):
 class GenerateContentConfig(BaseModel, frozen=True):
     """Config for router_generate_content tool."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     model: str = Field(default="", description="LLM model key override")
     input_key: str = Field(
@@ -76,7 +76,7 @@ class GenerateContentConfig(BaseModel, frozen=True):
 class ReviewContentConfig(BaseModel, frozen=True):
     """Config for router_review_content tool."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     model: str = Field(default="", description="LLM model key override")
     input_key: str = Field(default="content_to_review", description="State key holding content")
@@ -89,7 +89,7 @@ class ReviewContentConfig(BaseModel, frozen=True):
 class FilterContentConfig(BaseModel, frozen=True):
     """Config for router_filter_content tool."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     model: str = Field(default="", description="LLM model key override")
     input_key: str = Field(default="items_to_filter", description="State key holding items")
@@ -105,7 +105,7 @@ class FilterContentConfig(BaseModel, frozen=True):
 class PlanContentConfig(BaseModel, frozen=True):
     """Config for router_plan_content tool."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     model: str = Field(default="", description="LLM model key override")
     input_key: str = Field(default="items_to_plan", description="State key holding source items")
@@ -118,7 +118,7 @@ class PlanContentConfig(BaseModel, frozen=True):
 class MatchSemanticConfig(BaseModel, frozen=True):
     """Config for router_match_semantic tool."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     model: str = Field(default="", description="LLM model key override")
     input_key: str = Field(default="match_candidates", description="State key holding candidates")

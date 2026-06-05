@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 from contextunity.core import ContextToken, WorkerClient, get_contextunit_logger
 
 logger = get_contextunit_logger(__name__)
 
 # Global client instances
-_worker_client: Optional[WorkerClient] = None
+_worker_client: WorkerClient | None = None
 
 
-async def get_worker_client(token: Optional[ContextToken] = None) -> WorkerClient:
+async def get_worker_client(token: ContextToken | None = None) -> WorkerClient:
     """Get or create Worker gRPC client.
 
     Args:
