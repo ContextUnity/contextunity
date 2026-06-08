@@ -52,21 +52,19 @@ class TestExtraProviders:
 
     @pytest.mark.anyio
     async def test_hf_hub_generate_text(self, mock_config):
-        try:
-            from huggingface_hub import AsyncInferenceClient  # noqa: F401
-        except ImportError:
-            pytest.skip("AsyncInferenceClient not found in huggingface_hub")
-        # Patch the AsyncInferenceClient class that was mocked in sys.modules
-        with patch("huggingface_hub.AsyncInferenceClient") as mock_client_class:
-            mock_client = mock_client_class.return_value
-            mock_resp = MagicMock()
-            mock_resp.choices = [MagicMock()]
-            mock_resp.choices[0].message.content = "HF Hub response"
+        mock_client = MagicMock()
+        mock_resp = MagicMock()
+        mock_resp.choices = [MagicMock()]
+        mock_resp.choices[0].message.content = "HF Hub response"
 
-            from unittest.mock import AsyncMock
+        from unittest.mock import AsyncMock
 
-            mock_client.chat_completion = AsyncMock(return_value=mock_resp)
+        mock_client.chat_completion = AsyncMock(return_value=mock_resp)
 
+        with patch(
+            "contextunity.router.modules.models.llm.hf_hub.load_async_inference_client",
+            return_value=mock_client,
+        ):
             model = HuggingFaceHubLLM(mock_config)
             request = ModelRequest(parts=[TextPart(text="Hello")])
             resp = await model.generate(request)

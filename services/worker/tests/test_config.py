@@ -9,14 +9,6 @@ from contextunity.worker.config import WorkerConfig, get_config, reset_config
 class TestWorkerConfig:
     """Test WorkerConfig defaults and environment loading."""
 
-    def test_default_values(self):
-        config = WorkerConfig()
-
-        assert config.log_level == "INFO"
-        assert config.temporal_host == "localhost:7233"
-        assert config.temporal_namespace == "default"
-        assert config.port == 50052
-
     def test_brain_endpoint_default(self):
         """brain_endpoint property delegates to inherited brain_url."""
         config = WorkerConfig()

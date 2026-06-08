@@ -38,6 +38,7 @@ contextunity-workshop = { workspace = true }
 contextunity-ext-commerce = { workspace = true }
 contextunity-rag = { workspace = true }
 contextunity-spatial = { workspace = true }
+contextunity = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -61,6 +62,7 @@ dev = [
   "sentry-sdk>=2.61.0",
   "basedpyright>=1.39.6",
   "django-stubs>=6.0.5",
+  "contextunity[view]",
 ]
 
 [tool.pytest.ini_options]

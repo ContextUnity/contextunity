@@ -580,6 +580,7 @@ source = { virtual = "." }
 [package.dev-dependencies]
 dev = [
     { name = "basedpyright" },
+    { name = "contextunity" },
     { name = "contextunity-brain" },
     { name = "contextunity-cli" },
     { name = "contextunity-core" },
@@ -606,6 +607,7 @@ dev = [
 [package.metadata.requires-dev]
 dev = [
     { name = "basedpyright", specifier = ">=1.39.6" },
+    { name = "contextunity", extras = ["view"], virtual = "." },
     { name = "contextunity-brain", editable = "services/brain" },
     { name = "contextunity-cli", editable = "packages/cli" },
     { name = "contextunity-core", editable = "packages/core" },
