@@ -47,7 +47,9 @@ These still call `mint_service_token` directly outside the CLI:
 
 - `services/view/.../admin_token.py`
 - `services/workshop/.../config.py`
-- `services/router/.../shield_client.py` (background fallback when caller token absent)
+
+Router ``shield_client`` now fail-closes without a caller token (no ``mint_service_token`` fallback).
+Router ``core/brain_token.get_brain_service_token`` requires non-empty ``allowed_tenants``.
 
 New code must not add more direct mint call sites.
 

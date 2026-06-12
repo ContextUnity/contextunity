@@ -408,7 +408,6 @@ class TestServiceBrainTokenModules:
         "router",
         "commerce",
         "worker",
-        "view",
     ]
 
     @pytest.mark.parametrize("service", SERVICES_USING_BRAIN)

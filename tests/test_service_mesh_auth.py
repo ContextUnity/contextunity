@@ -400,7 +400,7 @@ class TestServiceTokenPermissions:
         """Router's brain token must cover Search, IngestDocument, LogTrace, etc."""
         from contextunity.router.core.brain_token import get_brain_service_token
 
-        token = get_brain_service_token()
+        token = get_brain_service_token(allowed_tenants=("default",))
         assert "brain:read" in token.permissions
         assert "brain:write" in token.permissions
         assert "trace:write" in token.permissions
