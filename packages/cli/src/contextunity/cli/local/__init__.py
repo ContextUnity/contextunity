@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from contextunity.cli.local.env import (
+    FORGE_PORT,
     GRPC_SERVICE_SPECS,
     MANAGED_SERVICES,
     SERVICE_COLORS,
     SUPPRESSED_PATTERNS,
-    VIEW_PORT,
     build_service_command,
     build_service_env,
     check_endpoint_reachable,
@@ -24,7 +24,7 @@ __all__ = [
     "MANAGED_SERVICES",
     "SERVICE_COLORS",
     "SUPPRESSED_PATTERNS",
-    "VIEW_PORT",
+    "FORGE_PORT",
     "build_service_command",
     "build_service_env",
     "check_endpoint_reachable",

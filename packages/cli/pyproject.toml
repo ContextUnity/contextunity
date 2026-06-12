@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-view = ["contextunity-view"]
+forge = ["contextunity-forge"]
 
 [project.scripts]
 contextunity = "contextunity.cli.main:app"
@@ -37,4 +37,4 @@ contextunity-core = { workspace = true }
 contextunity-brain = { workspace = true }
 contextunity-router = { workspace = true }
 contextunity-worker = { workspace = true }
-contextunity-view = { workspace = true }
+contextunity-forge = { workspace = true }

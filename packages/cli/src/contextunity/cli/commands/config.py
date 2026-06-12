@@ -90,8 +90,10 @@ def config_init(
             "port": WorkerConfig().port,
             "worker_engine": "huey",
         },
-        "view": {
-            "port": 8300,
+        "forge": {
+            "http_port": 8300,
+            "mcp_port": 8301,
+            "mcp_enabled": False,
         },
         "shield": {
             "enabled": False,

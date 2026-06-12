@@ -96,6 +96,19 @@ class ExternalServiceSection(BaseModel):
         return self
 
 
+class ForgeSection(BaseModel):
+    """ContextForge local runtime options from ``contextunity.yml → forge:``."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    http_port: int = Field(default=8300, ge=1, le=65535, description="Starlette dashboard port")
+    mcp_port: int = Field(default=8301, ge=1, le=65535, description="FastMCP HTTP port")
+    mcp_enabled: bool = Field(
+        default=False,
+        description="When true, ``local up`` also starts Forge MCP (HTTP on mcp_port)",
+    )
+
+
 class CliConfig(ServiceConfig):
     """CLI configuration loaded from ``contextunity.yml``.
 
@@ -106,6 +119,7 @@ class CliConfig(ServiceConfig):
     """
 
     cli: CliSection = Field(default_factory=CliSection)
+    forge: ForgeSection = Field(default_factory=ForgeSection)
     shield: ExternalServiceSection = Field(default_factory=ExternalServiceSection)
 
 

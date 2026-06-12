@@ -20,12 +20,12 @@ from contextunity.cli.local.env import (
     build_service_command,
     build_service_env,
     check_endpoint_reachable,
-    is_view_available,
+    is_forge_available,
     redact_endpoint_for_display,
     setup_cli_logging,
 )
+from contextunity.cli.local.forge import start_forge_mcp_service, start_forge_service
 from contextunity.cli.local.runtime_env import build_runtime_env_overrides
-from contextunity.cli.local.view import start_view_service
 from rich.console import Console
 
 console = Console()
@@ -197,13 +197,20 @@ class LocalSupervisor:
         except (ValueError, OSError):
             pass
 
-    # ── View service (delegated) ──────────────────────────────
+    # ── Forge dashboard service (delegated) ───────────────────
 
-    def _start_view(self, mode: str) -> None:
-        if not is_view_available():
-            console.print("[yellow]View disabled: contextunity-view is not installed[/yellow]")
+    def _start_forge(self, mode: str) -> None:
+        if not is_forge_available():
+            console.print("[yellow]Forge disabled: contextunity-forge is not installed[/yellow]")
             return
-        start_view_service(
+        start_forge_service(
+            mode=mode,
+            env_overrides=build_runtime_env_overrides(),
+            subprocesses=self.subprocesses,
+            reader_tasks=self._reader_tasks,
+            stream_output_fn=self._stream_output,
+        )
+        start_forge_mcp_service(
             mode=mode,
             env_overrides=build_runtime_env_overrides(),
             subprocesses=self.subprocesses,
@@ -227,7 +234,7 @@ class LocalSupervisor:
     async def _run_embedded(self) -> None:
         self.print_external_services_status()
         await self.start_grpc_servers(mode="embedded")
-        self._start_view(mode="embedded")
+        self._start_forge(mode="embedded")
         console.print("\n[bold green]ContextUnity Local Platform is running. Press Ctrl+C to stop.[/bold green]\n")
         _ = await self._shutdown_event.wait()
         console.print("\n[yellow]Shutdown signal received. Stopping services...[/yellow]")
@@ -237,7 +244,7 @@ class LocalSupervisor:
         console.print("[yellow]⚠ RELOAD MODE ENABLED — services run as subprocesses[/yellow]")
         self.print_external_services_status()
         await self.start_grpc_servers(mode="subprocess")
-        self._start_view(mode="subprocess")
+        self._start_forge(mode="subprocess")
         console.print(
             "\n[bold green]ContextUnity Local Platform is running (reload mode). Press Ctrl+C to stop.[/bold green]\n"
         )
@@ -264,6 +271,11 @@ class LocalSupervisor:
             console.print(f"\n[yellow]🔄 [{ts}] Core changed — restarting all...[/yellow]")
             for name in list(self.subprocesses.keys()):
                 self._restart_service(name)
+        elif service in {"forge", "forge-mcp"}:
+            console.print(f"\n[yellow]🔄 [{ts}] {service} changed — restarting forge stack...[/yellow]")
+            self._restart_service("forge")
+            if "forge-mcp" in self.subprocesses:
+                self._restart_service("forge-mcp")
         else:
             console.print(f"\n[yellow]🔄 [{ts}] {service} changed — restarting...[/yellow]")
             self._restart_service(service)

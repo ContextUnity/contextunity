@@ -16,7 +16,7 @@ Unified developer command-line interface for local service lifecycle orchestrati
 ## Always-On Invariants
 
 1. **No Business Logic**: CLI commands must act only as thin orchestration wrappers. Do not embed domain business logic here.
-2. **Lazy Import Pattern**: Heavy dependencies (`brain`, `router`, `worker`, `view`) must be imported lazily inside specific command handlers. Top-level imports are restricted to lightweight utilities like `typer` or `rich`.
+2. **Lazy Import Pattern**: Heavy dependencies (`brain`, `router`, `worker`, `forge`) must be imported lazily inside specific command handlers. Top-level imports are restricted to lightweight utilities like `typer` or `rich`.
 3. **No Direct Database Queries**: Never execute raw SQL queries from the CLI. Always delegate to the appropriate storage abstractions (`SqliteVecStorageBackend` or `BrainPortableArchiveWriter`).
 4. **Configuration Safety**: All settings and paths must go through `contextunity.core.config`. No bare `os.getenv()`.
 5. **CLI Size Constraints**: Command definition modules (e.g. `main.py`) must remain under 400 lines. If a command handler grows, delegate to CLI subcommands in `commands/`.

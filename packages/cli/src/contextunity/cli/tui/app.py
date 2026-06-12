@@ -61,7 +61,7 @@ class SupervisorTUI(App[None]):
         Binding("r", "switch_tab('router')", "Router"),
         Binding("b", "switch_tab('brain')", "Brain"),
         Binding("w", "switch_tab('worker')", "Worker"),
-        Binding("v", "switch_tab('view')", "View"),
+        Binding("v", "switch_tab('forge')", "Forge"),
         Binding("c", "switch_tab('config')", "Config"),
         Binding("p", "show_projects", "Projects"),
     ]
@@ -141,8 +141,8 @@ class SupervisorTUI(App[None]):
     # ── Actions ───────────────────────────────────────────────
 
     def action_switch_tab(self, tab_id: str) -> None:
-        if tab_id == "view" and tab_id not in self._services:
-            self._log_main("[yellow]View disabled: contextunity-view is not installed[/yellow]")
+        if tab_id == "forge" and tab_id not in self._services:
+            self._log_main("[yellow]Forge disabled: contextunity-forge is not installed[/yellow]")
             return
         self.query_one("#tabs", TabbedContent).active = tab_id
 

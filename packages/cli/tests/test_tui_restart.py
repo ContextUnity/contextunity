@@ -11,7 +11,7 @@ def test_restart_targets_core_restarts_all_managed() -> None:
 
 
 def test_restart_targets_single_service() -> None:
-    managed = ("router", "brain", "worker", "view")
+    managed = ("router", "brain", "worker", "forge")
     assert restart_targets_for_change("brain", managed) == ("brain",)
 
 
@@ -20,6 +20,6 @@ def test_restart_targets_unknown_service_is_noop() -> None:
     assert restart_targets_for_change("shield", managed) == ()
 
 
-def test_restart_targets_view_when_managed() -> None:
-    managed = ("router", "brain", "worker", "view")
-    assert restart_targets_for_change("view", managed) == ("view",)
+def test_restart_targets_forge_when_managed() -> None:
+    managed = ("router", "brain", "worker", "forge")
+    assert restart_targets_for_change("forge", managed) == ("forge",)

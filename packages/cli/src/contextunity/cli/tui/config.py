@@ -107,13 +107,15 @@ def render_config_tab(log: RichLog) -> None:
             display = _redact(field_name, str(value))
             _write(log, f"  [cyan]{field_name}[/cyan] = {display}")
 
-        from contextunity.cli.local.env import is_view_available
+        from contextunity.cli.local.env import FORGE_PORT, is_forge_available
 
-        view_available = is_view_available()
-        _write(log, f"  [cyan]view.enabled[/cyan] = {str(view_available).lower()}")
-        _write(log, f"  [cyan]view.available[/cyan] = {str(view_available).lower()}")
-        if not view_available:
-            _write(log, "  [cyan]view.reason[/cyan] = not available: install contextunity-cli[view]")
+        forge_available = is_forge_available()
+        _write(log, f"  [cyan]forge.available[/cyan] = {str(forge_available).lower()}")
+        _write(log, f"  [cyan]forge.http_port[/cyan] = {FORGE_PORT}")
+        _write(log, f"  [cyan]forge.mcp_enabled[/cyan] = {str(config.forge.mcp_enabled).lower()}")
+        _write(log, f"  [cyan]forge.mcp_port[/cyan] = {config.forge.mcp_port}")
+        if not forge_available:
+            _write(log, "  [cyan]forge.reason[/cyan] = not available: install contextunity-forge")
 
         _write(log, "")
         _write(log, "[bold]Security[/bold]")

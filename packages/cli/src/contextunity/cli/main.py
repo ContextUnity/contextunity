@@ -223,37 +223,20 @@ def local_brain_validate(
         console.print(f"  Records: {reader.manifest.record_counts}")
 
 
-@local_app.command("create-view-admin")
+@local_app.command("create-forge-admin")
+def local_create_forge_admin() -> None:
+    """Deprecated alias — ContextForge uses token auth, not Django superusers."""
+    console.print(
+        "[yellow]ContextForge does not use Django admin. "
+        "Use forge token auth instead.[/yellow]"
+    )
+    raise typer.Exit(0)
+
+
+@local_app.command("create-view-admin", hidden=True)
 def local_create_view_admin() -> None:
-    """Create a Django superuser for the local View admin panel."""
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    from contextunity.cli.local.env import is_view_available
-
-    if not is_view_available():
-        console.print("[yellow]View disabled: contextunity-view is not installed[/yellow]")
-        raise typer.Exit(0)
-
-    env = os.environ.copy()
-    env["CU_LOCAL_MODE"] = "1"
-
-    view_cwd = Path.cwd() / "services" / "view"
-    cwd = str(view_cwd) if view_cwd.exists() else None
-
-    cmd = (
-        "import os; "
-        "os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings'); "
-        "from django.core.management import execute_from_command_line; "
-        "execute_from_command_line(['django-admin', 'createsuperuser'])"
-    )
-    result = subprocess.run(
-        [sys.executable, "-c", cmd],
-        cwd=cwd,
-        env=env,
-    )
-    raise typer.Exit(result.returncode)
+    """Deprecated: View was replaced by ContextForge."""
+    local_create_forge_admin()
 
 
 @app.command()

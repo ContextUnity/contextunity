@@ -18,7 +18,7 @@ console = Console()
 
 
 # Services managed by the local supervisor / TUI (subprocess restart scope).
-MANAGED_SERVICES = ["router", "brain", "worker", "view"]
+MANAGED_SERVICES = ["router", "brain", "worker", "forge"]
 
 # Single source of truth for subprocess module + gRPC ports.
 # (Services themselves still bind fixed ports internally; this keeps CLI/TUI behavior/logs consistent.)
@@ -28,25 +28,25 @@ GRPC_SERVICE_SPECS: dict[str, tuple[str, int]] = {
     "worker": ("contextunity.worker.local", 50052),
 }
 
-VIEW_PORT = 8300
+FORGE_PORT = 8300
 
 # Per-service log colors (Rich markup)
 SERVICE_COLORS: dict[str, str] = {
     "router": "cyan",
     "brain": "magenta",
     "worker": "yellow",
-    "view": "green",
+    "forge": "green",
 }
 
 
-def is_view_available() -> bool:
-    return find_spec("django") is not None and find_spec("contextunity.view") is not None
+def is_forge_available() -> bool:
+    return find_spec("contextunity.forge") is not None
 
 
 def managed_services() -> tuple[str, ...]:
-    if is_view_available():
+    if is_forge_available():
         return tuple(MANAGED_SERVICES)
-    return tuple(service for service in MANAGED_SERVICES if service != "view")
+    return tuple(service for service in MANAGED_SERVICES if service != "forge")
 
 
 def restart_targets_for_change(service: str, managed: tuple[str, ...]) -> tuple[str, ...]:
@@ -63,12 +63,7 @@ def restart_targets_for_change(service: str, managed: tuple[str, ...]) -> tuple[
 
 
 # Lines containing these substrings are suppressed from output
-SUPPRESSED_PATTERNS = (
-    "WARNING: This is a development server",
-    "Do not use it in a production setting",
-    "For more information on production servers",
-    "https://docs.djangoproject.com",
-)
+SUPPRESSED_PATTERNS: tuple[str, ...] = ()
 
 
 # ── Service commands ──────────────────────────────────────────────
@@ -80,16 +75,14 @@ def build_service_command(name: str) -> tuple[list[str], str | None]:
     Single source of truth for every service launch command.
     Used by both LocalSupervisor and SupervisorTUI.
     """
-    if name == "view":
-        view_cwd = Path.cwd() / "services" / "view"
-        cwd = str(view_cwd) if view_cwd.exists() else None
-        python_cmd = (
-            "import os; "
-            "os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings'); "
-            "from django.core.management import execute_from_command_line; "
-            f"execute_from_command_line(['django-admin', 'runserver', '{VIEW_PORT}', '--noreload'])"
-        )
-        return [sys.executable, "-c", python_cmd], cwd
+    if name == "forge":
+        forge_cwd = Path.cwd() / "services" / "forge"
+        cwd = str(forge_cwd) if forge_cwd.exists() else None
+        return [sys.executable, "-m", "contextunity.forge"], cwd
+    if name == "forge-mcp":
+        forge_cwd = Path.cwd() / "services" / "forge"
+        cwd = str(forge_cwd) if forge_cwd.exists() else None
+        return [sys.executable, "-m", "contextunity.forge", "mcp", "--http"], cwd
 
     module = GRPC_SERVICE_SPECS[name][0]
     return [sys.executable, "-m", module], None
@@ -183,13 +176,13 @@ def setup_cli_logging() -> None:
     setup_logging(json_format=False, redact_secrets=True)
 
     class CLIColoredFormatter(ContextUnitFormatter):
-        _SVC_NAMES: ClassVar[tuple[str, ...]] = ("router", "brain", "worker", "shield", "view")
+        _SVC_NAMES: ClassVar[tuple[str, ...]] = ("router", "brain", "worker", "shield", "forge")
         COLORS: ClassVar[dict[str, str]] = {
             "router": "\033[94m",  # blue
             "brain": "\033[95m",  # magenta
             "worker": "\033[92m",  # green
             "shield": "\033[91m",  # red
-            "view": "\033[93m",  # yellow
+            "forge": "\033[93m",  # yellow
         }
         RESET: ClassVar[str] = "\033[0m"
 

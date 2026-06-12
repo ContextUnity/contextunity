@@ -4,7 +4,7 @@
 
 ## Overview
 
-The CLI package orchestrates all core services (Brain, Router, Worker, View) in a single process for local development. It also provides data management commands for the local Brain storage backend.
+The CLI package orchestrates core services (Brain, Router, Worker, Forge) for local development. It also provides data management commands for the local Brain storage backend.
 
 **Entry point**: `contextunity` (installed via `[project.scripts]` in `pyproject.toml`).
 
@@ -22,10 +22,11 @@ The CLI package orchestrates all core services (Brain, Router, Worker, View) in 
 
 | Command | Description |
 |---------|-------------|
-| `contextunity local up` | Start Brain + Router + Worker (gRPC) + View (Django) in-process |
+| `contextunity local up` | Start Brain + Router + Worker (gRPC) + Forge (HTTP dashboard) |
 | `contextunity local brain-export` | Export local Brain data to Portable Archive v1 |
 | `contextunity local brain-validate` | Validate a portable archive before import |
-| `contextunity local create-view-admin` | Create Django admin superuser for View dashboard |
+
+Forge MCP is **not** a separate CLI flag — enable it in config (`forge.mcp_enabled: true`).
 
 #### `brain-export` options
 
@@ -57,7 +58,8 @@ ARCHIVE    Path to the portable archive directory (required)
 ```
 contextunity.cli
 ├── main.py               # Typer app, all command definitions
-├── local_supervisor.py   # LocalSupervisor — lifecycle orchestrator
+├── local/supervisor.py   # LocalSupervisor — lifecycle orchestrator
+├── local/forge.py        # Forge HTTP + optional MCP subprocesses
 └── commands/
     └── config.py         # config init / config show
 ```
@@ -72,27 +74,39 @@ contextunity.cli
 
 ```
 LocalSupervisor.run_forever()
-  ├── Sets CU_LOCAL_MODE=1
-  ├── Applies runtime overrides from CLI config (Redis, Shield, Zero)
+  ├── Sets CU_LOCAL_MODE=1 (infra wiring — does NOT disable Forge auth)
+  ├── Applies runtime overrides from CLI config (Redis, Shield)
   ├── Prints external service probe status (if configured)
   ├── start_grpc_servers()
-  │   ├── create_local_brain()   → gRPC server :50051 (SQLite backend)
-  │   ├── create_local_router()  → gRPC server :50050
-  │   └── create_local_worker()  → gRPC server :50052 (Huey/SQLite)
-  ├── start_view_service()
-  │   └── subprocess: Django runserver :8300
+  │   ├── create_local_brain()   → gRPC :50051 (SQLite backend)
+  │   ├── create_local_router()  → gRPC :50050
+  │   └── create_local_worker()  → gRPC :50052 (Huey/SQLite)
+  ├── start_forge_service()
+  │   └── subprocess: ContextForge HTTP :8300
+  ├── start_forge_mcp_service()   [when forge.mcp_enabled]
+  │   └── subprocess: ContextForge MCP HTTP :8301 (127.0.0.1)
   └── await shutdown_event (Ctrl+C / SIGTERM)
-      └── shutdown(): terminate Django, stop gRPC (grace=3s)
+      └── shutdown(): terminate subprocesses, stop gRPC (grace=3s)
 ```
 
 Service factory paths:
 
-| Service | Factory | Port |
-|---------|---------|------|
+| Service | Factory / command | Port |
+|---------|-------------------|------|
 | Brain | `contextunity.brain.service.local.create_local_brain()` | 50051 |
 | Router | `contextunity.router.service.local.create_local_router()` | 50050 |
 | Worker | `contextunity.worker.local.create_local_worker()` | 50052 |
-| View | Django subprocess | 8300 |
+| Forge HTTP | `python -m contextunity.forge` | 8300 |
+| Forge MCP | `python -m contextunity.forge mcp --http` | 8301 (optional) |
+
+### Forge auth (local up)
+
+When `CU_PROJECT_SECRET` is set, CLI mints HMAC tokens and passes them to Forge:
+
+- `CU_FORGE_BOOTSTRAP_BEARER` — auto-login for the HTTP dashboard
+- `CU_FORGE_MCP_BEARER` — auth for MCP HTTP tools (when MCP is enabled)
+
+Without `CU_PROJECT_SECRET`, Forge still starts but the browser redirects to `/login/`.
 
 ### How `brain-export` works
 
@@ -118,36 +132,40 @@ CLI search:  CU_CONFIG_DIR  →  CWD/.contextunity/  →  ~/.contextunity/  → 
 Services:    CU_CONFIG_DIR  →  CWD/                  →  /etc/contextunity/
 ```
 
-In production, Ansible deploys config to the service CWD (`/opt/contextunity/{svc}/{svc}.yml`), so it resolves at the CWD step. `/etc/contextunity/` is a last-resort fallback.
-
-`CU_CONFIG_DIR` overrides the search chain for both CLI and services.
-
-| File | Purpose |
-|------|---------|
-| `contextunity.yml` | Platform defaults + per-service sections (CLI only) |
-| `brain.yml` | Service-specific override (overrides contextunity.yml) |
-| `router.yml` | Service-specific override |
-| `worker.yml` | Service-specific override |
-
 Generate skeleton: `contextunity config init`
 
-### External Service Wiring
+### Forge section (`contextunity.yml`)
 
-`contextunity.yml` supports optional external service sections:
+```yaml
+forge:
+  http_port: 8300
+  mcp_port: 8301
+  mcp_enabled: false   # set true to start MCP with local up
+```
+
+| Setting | Default | Effect |
+|---------|---------|--------|
+| `http_port` | 8300 | Dashboard (always started when `contextunity-forge` is installed) |
+| `mcp_port` | 8301 | FastMCP HTTP bind on `127.0.0.1` |
+| `mcp_enabled` | `false` | When `true`, CLI spawns a second Forge subprocess for MCP |
+
+**stdio MCP** (Cursor IDE) is not started by CLI — run manually from `services/forge/`:
+
+```bash
+mise run mcp          # stdio (default)
+mise run mcp -- --http  # HTTP on :8301 (needs CU_FORGE_MCP_BEARER)
+```
+
+### External Service Wiring
 
 ```yaml
 shield:
   enabled: false
   url: localhost:50054
-
-zero:
-  enabled: false
-  url: localhost:50053
 ```
 
-- If `url` is set, CLI forwards it to local services via `CU_SHIELD_GRPC_URL` and `CU_ZERO_GRPC_URL`.
+- If `enabled: true`, CLI forwards `CU_SHIELD_GRPC_URL` to local services.
 - Startup/status perform TCP reachability probes and print results.
-- Credential fragments in endpoint strings are masked in CLI/TUI output by default.
 
 ## Dependencies
 
@@ -156,10 +174,12 @@ contextunity-core     # Config, exceptions, logging, discovery
 contextunity-brain    # Storage backends (SQLite, Postgres)
 contextunity-router   # LangGraph agents, RAG
 contextunity-worker   # Temporal/Huey workflows
-contextunity-view     # Django admin UI
+contextunity-forge    # ContextForge dashboard + MCP (optional extra)
 typer >= 0.12.0       # CLI framework
 rich >= 13.7.0        # Terminal output formatting
 ```
+
+Install Forge support: `uv sync --extra forge` (from monorepo root).
 
 ## When NOT to use
 

@@ -27,8 +27,8 @@ SERVICE_PATHS: dict[str, list[str]] = {
     "brain": [
         "services/brain/src/contextunity/brain/",
     ],
-    "view": [
-        "services/view/src/contextunity/view/",
+    "forge": [
+        "services/forge/src/contextunity/forge/",
     ],
     "worker": [
         "services/worker/src/contextunity/worker/",
