@@ -13,7 +13,7 @@
 #     cu-brain (.183):   ContextBrain (Knowledge/RAG) check
 #     cu-router (.184):  ContextRouter (LangGraph Agent) check
 #     cu-worker (.185):  ContextWorker (Temporal Workers) check
-#     cu-view (.186):    ContextView (Dashboard) + Workshop (MCP) check
+#     cu-forge (.186):   ContextForge (Dashboard + unified MCP) check
 #
 # Scale:
 #   Apps are stateless. Add cu-router-2, cu-worker-2 etc as needed.
@@ -122,7 +122,7 @@ config:
         - worker
       description: "ContextWorker -- Temporal Workers"
 
-    cu-view:
+    cu-forge:
       vmid: 186
       ip: "192.168.77.186"
       cores: 1

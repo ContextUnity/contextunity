@@ -293,39 +293,49 @@ def admin_delete(project_id: str):
         raise typer.Exit(1)
 
 
-@app.command("create-view")
-def create_view(hmac_secret: Annotated[str | None, typer.Option(help="Exact HMAC secret to use")] = None):
-    """Create the 'contextview' project in Shield with predefined admin permissions"""
-    db = _get_shield_db()
+@app.command("create-forge")
+def create_forge(
+    hmac_secret: Annotated[str | None, typer.Option(help="Exact HMAC secret to use")] = None,
+):
+    """Create the 'contextforge' project in Shield with Forge + Lab permissions."""
+    from contextunity.shield.forge_provisioning import FORGE_DEFAULT_PERMISSIONS, FORGE_PROJECT_ID
 
-    permissions = [
-        "brain:read",
-        "trace:read",
-        "memory:read",
-        "admin:read",
-        "admin:write",
-        "worker:*",
-    ]
+    db = _get_shield_db()
 
     from contextunity.core.cli.mint import generate_hmac_secret
 
     if hmac_secret:
-        print("🛡️  Using provided HMAC secret for contextview.")
+        print(f"🛡️  Using provided HMAC secret for {FORGE_PROJECT_ID}.")
     else:
         hmac_secret = generate_hmac_secret(urlsafe=True)
 
-    try:
-        record = db.create_project("contextview", hmac_secret=hmac_secret, permissions=permissions)
+    permissions = list(FORGE_DEFAULT_PERMISSIONS)
 
-        print("\n✅ contextview project created successfully in Shield.")
+    try:
+        record = db.create_project(FORGE_PROJECT_ID, hmac_secret=hmac_secret, permissions=permissions)
+
+        print(f"\n✅ {FORGE_PROJECT_ID} project created successfully in Shield.")
         print(f"   Key ID (kid):    {record.kid}")
         print(f"   Permissions:     {', '.join(permissions)}")
         if record.hmac_secret:
-            print(f"   HMAC Secret:     {record.hmac_secret}  <-- ADD TO VIEW .env AS CU_PROJECT_SECRET")
+            print(
+                f"   HMAC Secret:     {record.hmac_secret}  "
+                "<-- ADD TO forge.yaml / .env AS CU_PROJECT_SECRET"
+            )
+        if record.admin_token:
+            print(f"   Admin Token:     {record.admin_token}  <-- ADD TO ANSIBLE VAULT (policy RPC)")
+        print("   Set CU_SHIELD_GRPC_URL when running Forge against Enterprise Shield.")
 
     except ValueError as e:
         print(f"❌ Error: {e}")
         raise typer.Exit(1)
+
+
+@app.command("create-view")
+def create_view(hmac_secret: Annotated[str | None, typer.Option(help="Exact HMAC secret to use")] = None):
+    """Deprecated: use create-forge (registers contextforge, not contextview)."""
+    print("⚠️  create-view is deprecated — use `contextshield create-forge` (project: contextforge).")
+    create_forge(hmac_secret=hmac_secret)
 
 
 @app.command("project-list")

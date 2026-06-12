@@ -29,7 +29,7 @@ Each service deploys to its own isolated directory:
 │  └─────────────┘  └─────────────┘  └─────────────┘              │
 │                                                                  │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐              │
-│  │  cu-router   │  │  cu-worker   │  │  cu-view     │              │
+│  │  cu-router   │  │  cu-worker   │  │  cu-forge    │              │
 │  │  .77.124     │  │  .77.125     │  │  .77.126     │              │
 │  │  Router gRPC │  │  Worker gRPC │  │  Django :8300│              │
 │  │  :50050      │  │  :50052      │  │              │              │
@@ -83,7 +83,7 @@ vim inventory/group_vars/all_secrets.yml
 # Required secrets:
 #   postgres_password      — PostgreSQL superuser password
 #   brain_database_url     — Brain database connection string
-#   view_django_secret_key — Django secret key (ContextView)
+#   forge_project_secret   — ContextForge project HMAC (contextshield create-forge)
 #   vault_langfuse_public_key — Langfuse public key (ContextRouter observability)
 #   vault_langfuse_secret_key — Langfuse secret key (ContextRouter observability)
 
@@ -310,7 +310,7 @@ ssh cu-infra     # Redis + Temporal
 ssh cu-brain     # Brain service
 ssh cu-router    # Router service
 ssh cu-worker    # Worker service
-ssh cu-view      # View dashboard
+ssh cu-forge     # Forge dashboard + unified MCP
 ssh cu-shield    # Shield service
 ```
 

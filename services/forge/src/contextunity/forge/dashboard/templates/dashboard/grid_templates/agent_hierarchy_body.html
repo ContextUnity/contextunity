@@ -1,0 +1,61 @@
+{# GridViewTemplate host fragment — tree block lands upstream (option B) #}
+<div class="cu-card animate-in animate-in-delay-1" style="margin-bottom:1rem">
+  <form method="get" action="{{ request.url_for('agent_hierarchy') }}" class="cu-card-body" style="padding-top:1rem">
+    <div style="display:flex; gap:0.75rem; align-items:end">
+      <div style="flex:1">
+        <label class="cu-label">Trace ID</label>
+        <input type="text" name="trace_id" value="{{ trace_id or '' }}" placeholder="Enter trace ID to filter" class="cu-input">
+      </div>
+      <button type="submit" class="cu-btn cu-btn-primary">Filter</button>
+    </div>
+  </form>
+</div>
+
+<div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:0.6rem; margin-bottom:1rem"
+  class="animate-in animate-in-delay-2">
+  <div class="cu-kpi" style="border-left:3px solid #818cf8">
+    <div><div class="cu-kpi-value">{{ total_events }}</div><div class="cu-kpi-label">Total Events</div></div>
+  </div>
+  <div class="cu-kpi" style="border-left:3px solid #a78bfa">
+    <div><div class="cu-kpi-value">{{ hierarchy.tree | length }}</div><div class="cu-kpi-label">Root Nodes</div></div>
+  </div>
+  <div class="cu-kpi" style="border-left:3px solid #34d399">
+    <div><div class="cu-kpi-value">{{ hierarchy.nodes | length }}</div><div class="cu-kpi-label">Total Nodes</div></div>
+  </div>
+</div>
+
+<div class="cu-card animate-in animate-in-delay-3">
+  <div class="cu-card-header"><h2>Agent Hierarchy Tree</h2></div>
+  <div class="cu-card-body">
+    <div id="hierarchy-chart" style="width:100%; height:500px"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+<script>
+  function buildTreeData(tree) {
+    if (!tree || tree.length === 0) return { name: "No data", children: [] };
+    function convertNode(node) {
+      return {
+        name: node.label, value: node.id,
+        itemStyle: { color: ({router:"#818cf8",worker:"#22d3ee",brain:"#34d399",subagent:"#fbbf24"}[node.type]||"#6b7080") },
+        children: (node.children||[]).map(convertNode),
+      };
+    }
+    if (tree.length === 1) return convertNode(tree[0]);
+    return { name: "Root", children: tree.map(convertNode) };
+  }
+  const hierarchyData = {{ hierarchy_json | safe }};
+  const chart = echarts.init(document.getElementById("hierarchy-chart"), 'dark');
+  chart.setOption({
+    tooltip: { trigger: "item" },
+    series: [{
+      type: "tree", data: [buildTreeData(hierarchyData.tree || [])],
+      top:"5%", left:"7%", bottom:"5%", right:"20%", symbolSize:10,
+      label: { position:"left", verticalAlign:"middle", align:"right", fontSize:12, color:"#e8eaf0" },
+      leaves: { label: { position:"right", verticalAlign:"middle", align:"left" } },
+      emphasis: { focus:"descendant" }, expandAndCollapse:true,
+    }],
+  });
+  window.addEventListener("resize", () => chart.resize());
+</script>

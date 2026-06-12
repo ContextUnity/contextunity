@@ -1,0 +1,34 @@
+# Forge service configuration (example)
+# Copy to /etc/contextunity/forge.yaml or set equivalent env vars.
+
+log_level: INFO
+
+# gRPC AdminService (Forge Mode)
+host: "0.0.0.0"
+port: 50056
+
+# HTTP dashboards (Starlette — WS-3)
+# http_port: 8300
+
+# MCP (unified Forge + Lab tools — WS-7)
+# mcp_port: 8301
+
+router_url: "localhost:50050"
+brain_url: "localhost:50051"
+shield_url: "localhost:50054"
+
+# Shield project id (from `contextshield create-forge`)
+project_id: "contextforge"
+
+# Lab documentation tenant in Brain
+brain_tenant: "forge"
+
+security:
+  # Output of `contextshield create-forge` — never commit real values
+  project_secret: ""
+
+# Browser login (production). When set, /login/ accepts this password.
+# dashboard_password: "change-me"
+
+# Optional explicit session signing secret (defaults derived when omitted).
+# session_secret: ""

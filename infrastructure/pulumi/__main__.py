@@ -6,9 +6,9 @@ the ContextUnity stack WITHOUT Docker. All services run natively under systemd.
 Architecture:
     Container roles:
     - "data": PostgreSQL + pgvector, Redis, Temporal (managed by Ansible)
-    - "services": Brain, Router, Worker, View (managed by Ansible)
+    - "services": Brain, Router, Worker, Forge (managed by Ansible)
     - "all": Everything on one container (dev / small production)
-    - "view": contextunity.view dashboard only
+    - "forge": contextunity.forge dashboard + unified MCP only
 
     This program handles PROVISIONING only (create LXC containers).
     Host CONFIGURATION (install packages, configure services) is handled by Ansible.

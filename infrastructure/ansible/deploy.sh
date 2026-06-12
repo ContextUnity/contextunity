@@ -10,7 +10,7 @@ cd "$SCRIPT_DIR"
 VAULT_ARGS=(--ask-vault-pass)
 
 # ── Hosts ────────────────────────────────────────────────
-ALL_APP_HOSTS="cu-brain,cu-router,cu-shield,cu-view,cu-worker"
+ALL_APP_HOSTS="cu-brain,cu-router,cu-shield,cu-forge,cu-worker"
 
 # ── Colors ───────────────────────────────────────────────
 RED=$'\033[0;31m'
@@ -36,7 +36,7 @@ ${CYAN}Commands:${NC}
   ${GREEN}help${NC}                 Show this help
 
 ${CYAN}Hosts:${NC}
-  cu-brain, cu-router, cu-shield, cu-view, cu-worker, cu-data, cu-infra
+  cu-brain, cu-router, cu-shield, cu-forge, cu-worker, cu-data, cu-infra
   Comma-separated for multiple: cu-router,cu-brain
   Omit to target all app hosts.
 

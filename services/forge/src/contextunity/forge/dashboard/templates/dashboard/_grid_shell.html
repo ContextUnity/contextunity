@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ page_title }} — ContextForge{% endblock %}
+
+{% block extra_css %}
+{{ grid_css | safe }}
+{% endblock %}
+
+{% block content %}
+{{ grid_html | safe }}
+{% endblock %}
+
+{% block extra_js %}
+{{ grid_js | safe }}
+{% endblock %}

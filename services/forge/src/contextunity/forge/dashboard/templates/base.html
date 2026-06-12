@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="ContextForge — Observability Dashboard for AI Agent Orchestration">
+    <title>{% block title %}ContextForge{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap"
+        rel="stylesheet">
+    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    {% include "includes/_design_tokens.html" %}
+    {% include "includes/_design_components.html" %}
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <!-- Navigation -->
+    <nav class="cu-nav" id="main-nav">
+        <div class="cu-nav-inner">
+            <a href="{{ request.url_for('dashboard_index') }}" class="cu-nav-brand" style="display:flex; align-items:baseline; gap:0.5rem">
+                <div><span class="brand-dot"></span> ContextForge</div>
+                <div style="font-size:0.65rem; font-weight:500; color:var(--cm-muted); letter-spacing:0.02em; text-transform:none">dashboard</div>
+            </a>
+
+            <div style="display:flex; flex-grow:1; justify-content:center; gap:0.5rem">
+                <a href="{{ request.url_for('dashboard_index') }}"
+                    class="cu-nav-link {{ 'active' if active_nav == 'index' else '' }}">
+                    Overview
+                </a>
+                <a href="{{ request.url_for('agents_list') }}"
+                    class="cu-nav-link {{ 'active' if active_nav == 'agents' else '' }}">
+                    Agents
+                </a>
+                <a href="{{ request.url_for('traces_search') }}"
+                    class="cu-nav-link {{ 'active' if active_nav == 'traces' else '' }}">
+                    Traces
+                </a>
+                <a href="{{ request.url_for('events_search') }}"
+                    class="cu-nav-link {{ 'active' if active_nav == 'events' else '' }}">
+                    Events
+                </a>
+                <a href="{{ request.url_for('memory_stats') }}"
+                    class="cu-nav-link {{ 'active' if active_nav == 'memory' else '' }}">
+                    Memory
+                </a>
+            </div>
+            <span class="cu-nav-spacer" style="flex-grow:0; width:150px"></span>
+            <button class="cu-theme-toggle" onclick="toggleTheme()" title="Toggle theme" id="theme-toggle">🌙</button>
+        </div>
+    </nav>
+
+    <!-- Main content -->
+    <main class="cu-main">
+        {% block content %}{% endblock %}
+    </main>
+
+    <!-- Footer -->
+    <footer style="text-align:center; padding:2rem 1rem 1rem; font-size:0.7rem; color:var(--cm-muted)">
+        ContextForge Dashboard · <span id="cu-year"></span>
+    </footer>
+
+    <script>
+        function toggleTheme() {
+            const html = document.documentElement;
+            const current = html.getAttribute('data-theme');
+            const next = current === 'dark' ? 'light' : 'dark';
+            html.setAttribute('data-theme', next);
+            localStorage.setItem('cu-theme', next);
+            document.getElementById('theme-toggle').textContent = next === 'dark' ? '🌙' : '☀️';
+        }
+        (function () {
+            const saved = localStorage.getItem('cu-theme') || 'dark';
+            document.documentElement.setAttribute('data-theme', saved);
+            const btn = document.getElementById('theme-toggle');
+            if (btn) btn.textContent = saved === 'dark' ? '🌙' : '☀️';
+            document.getElementById('cu-year').textContent = new Date().getFullYear();
+        })();
+    </script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

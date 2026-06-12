@@ -15,8 +15,8 @@ service_ports:
   router: 50050
   worker: 50052
   shield: 50054
-  view: 8300
-  workshop: 50055
+  forge: 8300
+  forge_mcp: 8301
 
 # -- PostgreSQL --
 postgres_version: "16"
@@ -111,18 +111,22 @@ cu_service_config:
     extra_units:
       - name: contextunity-worker-temporal
 
-  view:
-    description: "ContextView -- Admin Dashboard (Django)"
-    exec: "gunicorn config.wsgi:application --bind 0.0.0.0:{{ service_ports.view }} --workers 2 --timeout 120"
-    port: "{{ service_ports.view }}"
-    env_template: view.env.j2
-    config_template: view.yml.j2
+  forge:
+    description: "ContextForge -- Observability dashboards + unified MCP"
+    exec: "contextunity-forge"
+    port: "{{ service_ports.forge }}"
+    env_template: forge.env.j2
+    config_template: forge.yml.j2
     stop_timeout: 15
     extra_units:
-      - name: contextunity-view-mcp
+      - name: contextunity-forge-mcp
     credentials:
-      - { name: django_secret_key, value: "{{ view_django_secret_key }}" }
-      - { name: postgres_dsn, value: "{{ postgres_dsn }}" }
+      - { name: cu_project_secret, value: "{{ forge_project_secret }}" }
+
+  # NOTE: 'view' and 'workshop' are retired — ContextForge replaces both.
+  # The CLI entrypoints survive only as deprecation shims (contextunity-view /
+  # contextworkshop exec `contextunity-forge`), so they are NOT deployed as
+  # systemd services. Removal release pinned in services/forge/CHANGELOG.md.
 
   shield:
     description: "ContextShield -- Security Authority"
@@ -134,11 +138,3 @@ cu_service_config:
     credentials:
       - { name: shield_master_key, value: "{{ shield_master_key }}" }
       - { name: shield_encryption_key, value: "{{ vault_shield_encryption_key | default('') }}" }
-
-  workshop:
-    description: "ContextWorkshop -- MCP Server"
-    exec: "contextworkshop serve"
-    port: "{{ service_ports.workshop }}"
-    env_template: workshop.env.j2
-    config_template: workshop.yml.j2
-    stop_timeout: 15

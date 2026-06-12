@@ -7,8 +7,7 @@
     "services/brain/src",
     "services/worker/src",
     "services/shield/src",
-    "services/view/src",
-    "services/workshop/src",
+    "services/forge/src",
     "extensions/commerce/src",
     "extensions/rag/src",
     "extensions/spatial/src"
@@ -21,7 +20,9 @@
     "**/__pycache__",
     "**/tests/**",
     "**/migrations/**",
-    "**/compiled/**"
+    "**/compiled/**",
+    "extensions/commerce/src/contextunity/commerce/catalogue/models.py",
+    "extensions/commerce/src/contextunity/commerce/core/models.py"
   ],
   "stubPath": "types/django/stubs",
   "venvPath": ".",
@@ -64,17 +65,8 @@
       "extraPaths": ["packages/core/src", "services/shield/src"]
     },
     {
-      "root": "services/view/src",
-      "extraPaths": [
-        "packages/core/src",
-        "services/router/src",
-        "types/django/stubs",
-        "services/view/src"
-      ]
-    },
-    {
-      "root": "services/workshop/src",
-      "extraPaths": ["packages/core/src", "services/workshop/src"]
+      "root": "services/forge/src",
+      "extraPaths": ["packages/core/src", "services/forge/src"]
     },
     {
       "root": "extensions/commerce/src",

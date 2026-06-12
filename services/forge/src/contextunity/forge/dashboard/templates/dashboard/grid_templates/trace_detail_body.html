@@ -1,0 +1,97 @@
+{# GridViewTemplate host fragment — timeline block lands upstream (option B) #}
+<div class="animate-in" style="margin-bottom:1rem">
+    <a href="{{ request.url_for('traces_search') }}" style="color:var(--cm-muted); font-size:0.85rem; text-decoration:none; font-weight:500">← Back to traces</a>
+</div>
+
+{% if not trace %}
+<div class="cu-card">
+    <div class="cu-empty">Trace not found.</div>
+</div>
+{% else %}
+
+<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:0.6rem; margin-bottom:1rem"
+    class="animate-in animate-in-delay-1">
+    <div class="cu-kpi" style="border-left:3px solid #818cf8">
+        <div><div class="cu-kpi-value">{{ trace.agent_display or trace.agent_id or "—" }}</div><div class="cu-kpi-label">Agent</div></div>
+    </div>
+    <div class="cu-kpi" style="border-left:3px solid #34d399">
+        <div><div class="cu-kpi-value">{{ trace.timing_ms | format_ms if trace.timing_ms else "—" }}</div><div class="cu-kpi-label">Duration</div></div>
+    </div>
+    <div class="cu-kpi" style="border-left:3px solid #fbbf24">
+        <div><div class="cu-kpi-value">{{ trace.token_usage.total_tokens if trace.token_usage else 0 }}</div><div class="cu-kpi-label">Tokens</div></div>
+    </div>
+    <div class="cu-kpi" style="border-left:3px solid #10b981">
+        <div><div class="cu-kpi-value">${{ cost_usd }}</div><div class="cu-kpi-label">Cost</div></div>
+    </div>
+    {% if trace.total_steps %}
+    <div class="cu-kpi" style="border-left:3px solid #a78bfa">
+        <div><div class="cu-kpi-value">{{ trace.total_steps }}</div><div class="cu-kpi-label">Steps</div></div>
+    </div>
+    {% endif %}
+</div>
+
+<div class="cu-card animate-in animate-in-delay-2" style="margin-bottom:1rem">
+    <div class="cu-card-header"><h2>📋 Info</h2></div>
+    <div class="cu-card-body"
+        style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:0.5rem 1.5rem; font-size:0.82rem">
+        <div><span style="color:var(--cm-muted)">Trace ID:</span> <code>{{ trace_id }}</code></div>
+        <div><span style="color:var(--cm-muted)">Tenant:</span> <code>{{ trace.tenant_id or "—" }}</code></div>
+        <div><span style="color:var(--cm-muted)">Agent:</span> <code>{{ trace.agent_id or "—" }}</code></div>
+        <div><span style="color:var(--cm-muted)">Graph:</span> <code>{{ trace.graph_name or "—" }}</code></div>
+        {% if trace.session_id %}
+        <div><span style="color:var(--cm-muted)">Session:</span> <code>{{ trace.session_id }}</code></div>
+        {% endif %}
+    </div>
+</div>
+
+{% if session_traces %}
+<div class="cu-card animate-in animate-in-delay-3" style="margin-bottom:1rem; overflow:hidden">
+    <div class="cu-card-header">
+        <h2>🔗 Session Traces</h2>
+        <span class="cu-badge cu-badge-slate" style="margin-left:auto">{{ session_traces | length }}</span>
+    </div>
+    <table class="cu-table">
+        <thead><tr><th>ID</th><th style="text-align:right">Duration</th><th>Time</th></tr></thead>
+        <tbody>
+            {% for st in session_traces %}
+            <tr {% if st.is_current %}style="background:rgba(129,140,248,0.08)"{% endif %}>
+                <td>
+                    {% if st.is_current %}
+                    <span class="cu-badge cu-badge-indigo">▶ {{ st.short_id }}</span>
+                    {% else %}
+                    <a href="{{ request.url_for('trace_detail', trace_id=st.id) }}"
+                        style="color:var(--cm-accent); text-decoration:none; font-size:0.75rem">{{ st.short_id }}</a>
+                    {% endif %}
+                </td>
+                <td style="text-align:right">{{ st.timing_ms | format_ms if st.timing_ms else "—" }}</td>
+                <td style="font-size:0.72rem; color:var(--cm-muted)">{{ st.created_at | human_date }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+{% if related_episodes %}
+<div class="cu-card animate-in animate-in-delay-4" style="margin-bottom:1rem">
+    <div class="cu-card-header">
+        <h2>💾 Related Episodes</h2>
+        <span class="cu-badge cu-badge-slate" style="margin-left:auto">{{ related_episodes | length }}</span>
+    </div>
+    <div class="cu-card-body">
+        {% for ep in related_episodes[:5] %}
+        <div style="padding:0.5rem 0.75rem; margin-bottom:0.4rem; background:var(--cm-surface-elevated); border-radius:8px; border-left:3px solid #34d399; font-size:0.8rem">
+            <div style="display:flex; gap:0.5rem; align-items:center; margin-bottom:0.2rem">
+                <span class="cu-badge cu-badge-emerald">{{ ep.event_type or "episode" }}</span>
+                <span style="font-size:0.68rem; color:var(--cm-muted)">{{ ep.created_at | human_date }}</span>
+            </div>
+            {% if ep.content %}
+            <div style="color:var(--cm-text-secondary)">{{ ep.content[:120] }}</div>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+{% endif %}

@@ -1,0 +1,65 @@
+[project]
+name = "contextunity-forge"
+version = "0.1.0"
+description = "ContextForge — consolidated observability (Forge Mode) and Lab tooling for ContextUnity"
+readme = "README.md"
+requires-python = "==3.13.*"
+authors = [
+    { name = "Pylypchuk Oleksii", email = "oleksii.pylypchuk@tuta.com" },
+]
+license = "Apache-2.0"
+license-files = ["LICENSE.md"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+    "contextunity-core",
+    "starlette>=0.40",
+    "uvicorn>=0.30",
+    "jinja2>=3.1.0",
+    "fastmcp>=2.0.0",
+    "grid-view-spec[starlette]>=2.0.0a1",
+    "itsdangerous>=2.2.0",
+]
+
+[project.scripts]
+contextunity-forge = "contextunity.forge.__main__:main"
+contextunity-forge-lab = "contextunity.forge.lab.cli:app"
+
+[project.urls]
+Homepage = "https://contextunity.dev"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/contextunity"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.25.0",
+    "ruff>=0.14.0",
+]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+# codegen.py embeds Jinja2 templates as Python string literals;
+# long lines inside those templates cannot be broken.
+"src/contextunity/forge/lab/compiler/codegen.py" = ["E501"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+
+[tool.uv.sources]
+contextunity-core = { workspace = true }
+grid-view-spec = { path = "../../../projects/grid-view-spec", editable = true }

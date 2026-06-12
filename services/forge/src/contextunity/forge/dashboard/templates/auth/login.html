@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}Sign in · ContextForge{% endblock %}
+
+{% block content %}
+<section style="max-width: 28rem; margin: 4rem auto; padding: 0 1rem;">
+    <div class="cu-card" style="padding: 2rem;">
+        <h1 style="margin: 0 0 0.5rem; font-size: 1.5rem;">ContextForge</h1>
+        <p style="margin: 0 0 1.5rem; color: var(--cm-muted); font-size: 0.9rem;">
+            Sign in to the observability dashboard.
+        </p>
+
+        {% if error %}
+        <div style="margin-bottom: 1rem; padding: 0.75rem 1rem; border-radius: 0.5rem; background: rgba(239, 68, 68, 0.12); color: #fca5a5;">
+            {{ error }}
+        </div>
+        {% endif %}
+
+        <form method="post" action="/login/" style="display: grid; gap: 1rem;">
+            <input type="hidden" name="next" value="{{ next }}">
+
+            {% if use_password %}
+            <label style="display: grid; gap: 0.35rem;">
+                <span style="font-size: 0.85rem; color: var(--cm-muted);">Password</span>
+                <input type="password" name="password" required autofocus
+                    style="padding: 0.65rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--cm-border); background: var(--cm-surface); color: var(--cm-text);">
+            </label>
+            {% else %}
+            <label style="display: grid; gap: 0.35rem;">
+                <span style="font-size: 0.85rem; color: var(--cm-muted);">Access token</span>
+                <textarea name="token" rows="4" required autofocus
+                    placeholder="Paste a ContextUnity token with admin:read"
+                    style="padding: 0.65rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--cm-border); background: var(--cm-surface); color: var(--cm-text); font-family: var(--cm-font-mono, monospace); font-size: 0.8rem;"></textarea>
+            </label>
+            {% endif %}
+
+            <button type="submit" class="cu-btn cu-btn-primary" style="width: 100%;">
+                Sign in
+            </button>
+        </form>
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.getElementById('main-nav')?.remove();
+</script>
+{% endblock %}

@@ -304,11 +304,11 @@ check_status() {
         echo -e "${GREEN}✅ Brain (NSZU):50053 - RUNNING${NC}"
     fi
 
-    # Check ContextView
+    # Check ContextForge
     if lsof -Pi :8300 -sTCP:LISTEN -t >/dev/null 2>&1; then
-        echo -e "${GREEN}✅ ContextView:8300 - RUNNING${NC}"
+        echo -e "${GREEN}✅ ContextForge:8300 - RUNNING${NC}"
     else
-        echo -e "${YELLOW}❌ ContextView:8300 - NOT RUNNING${NC}"
+        echo -e "${YELLOW}❌ ContextForge:8300 - NOT RUNNING${NC}"
     fi
 
     # Check Redis (may be in different projects)
@@ -326,42 +326,36 @@ check_status() {
     fi
 }
 
-# Start ContextView dashboard (optional, separate service)
-start_view() {
-    echo -e "${BLUE}📊 Starting ContextView Dashboard...${NC}"
-    cd "$CU_ROOT/services/view"
+# Start ContextForge dashboard (optional, separate service)
+start_forge() {
+    echo -e "${BLUE}📊 Starting ContextForge Dashboard...${NC}"
+    cd "$CU_ROOT"
 
-    # Check if already running
     if lsof -Pi :8300 -sTCP:LISTEN -t >/dev/null 2>&1; then
-        echo -e "${YELLOW}⚠️  ContextView already running on :8300${NC}"
+        echo -e "${YELLOW}⚠️  ContextForge already running on :8300${NC}"
         return
     fi
 
-    # ContextView reads its own config from settings.py + its own .env.
-    # Service-level env already loaded from .env.services at script start.
-
-    # Set defaults
-    export DATABASE_URL="${DATABASE_URL:-postgresql://contextunity:contextunity@localhost:5432/contextunity}"
     export CU_BRAIN_GRPC_URL="${CU_BRAIN_GRPC_URL:-localhost:50051}"
     export CU_ROUTER_GRPC_URL="${CU_ROUTER_GRPC_URL:-localhost:50050}"
     export CU_WORKER_GRPC_URL="${CU_WORKER_GRPC_URL:-localhost:50052}"
+    export CU_SHIELD_GRPC_URL="${CU_SHIELD_GRPC_URL:-localhost:50054}"
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
+    export FORGE_HTTP_HOST="${FORGE_HTTP_HOST:-0.0.0.0}"
 
-    # Run migrations if needed
-    if [ ! -f "$CU_ROOT/services/view/.migrated" ]; then
-        echo "Running migrations..."
-        uv run python manage.py migrate --noinput 2>/dev/null || true
-        touch "$CU_ROOT/services/view/.migrated"
-    fi
-
-    # Start in background
-    uv run python manage.py runserver 0.0.0.0:8300 > /tmp/cu.view.log 2>&1 &
-    VIEW_PID=$!
-    echo $VIEW_PID > /tmp/cu.view.pid
-    echo -e "${GREEN}✅ ContextView started (PID: $VIEW_PID, Port: 8300)${NC}"
+    uv run --package contextunity-forge python -m contextunity.forge > /tmp/cu.forge.log 2>&1 &
+    FORGE_PID=$!
+    echo $FORGE_PID > /tmp/cu.forge.pid
+    echo -e "${GREEN}✅ ContextForge started (PID: $FORGE_PID, Port: 8300)${NC}"
     echo "   URL: http://localhost:8300"
-    echo "   Logs: tail -f /tmp/cu.view.log"
+    echo "   Logs: tail -f /tmp/cu.forge.log"
     sleep 2
+}
+
+# Deprecated alias — forwards to ContextForge
+start_view() {
+    echo -e "${YELLOW}⚠️  'view' is deprecated; use 'forge' instead${NC}" >&2
+    start_forge
 }
 
 # Main
@@ -377,8 +371,11 @@ case "$SERVICE" in
         start_infrastructure
         check_status
         ;;
+    forge)
+        start_forge
+        check_status
+        ;;
     view)
-        # Start ContextView dashboard
         start_view
         check_status
         ;;
@@ -392,8 +389,8 @@ case "$SERVICE" in
         fi
         start_infrastructure
         # Optionally start ContextView with infrastructure (set START_VIEW=1)
-        if [ -n "${START_VIEW:-}" ] && [ "$START_VIEW" != "0" ]; then
-            start_view
+        if [ -n "${START_FORGE:-${START_VIEW:-}}" ] && [ "${START_FORGE:-${START_VIEW:-}}" != "0" ]; then
+            start_forge
         fi
         check_status
         ;;
@@ -401,12 +398,13 @@ case "$SERVICE" in
         check_status
         ;;
     *)
-        echo "Usage: $0 [services|infrastructure|view|all|status] [project]"
+        echo "Usage: $0 [services|infrastructure|forge|view|all|status] [project]"
         echo ""
         echo "Commands:"
         echo "  services                    # Start SHARED services (Brain, Router, Worker) - one instance for all projects"
         echo "  infrastructure [project]    # Start infrastructure (PostgreSQL, Redis, Temporal) for project (default: traverse)"
-        echo "  view                        # Start ContextView dashboard (monitoring UI)"
+        echo "  forge                       # Start ContextForge dashboard (monitoring UI)"
+        echo "  view                        # Deprecated alias for forge"
         echo "  all [project]               # Start services + infrastructure for project (default: traverse)"
         echo "  status                      # Check status of all services"
         echo ""
@@ -414,16 +412,16 @@ case "$SERVICE" in
         echo "  $0 services                 # Start shared services (Brain, Router, Worker)"
         echo "  $0 infrastructure traverse  # Start infrastructure for traverse"
         echo "  $0 all traverse             # Start services + infrastructure for traverse"
-        echo "  START_VIEW=1 $0 all        # Same + start ContextView (dashboard with infrastructure)"
+        echo "  START_FORGE=1 $0 all       # Same + start ContextForge (dashboard with infrastructure)"
         echo "  $0 all pinkpony             # Start services + infrastructure for pinkpony"
         echo "  $0 all nszu_report_analyst  # Start services + infrastructure for nszu (with project-specific Brain)"
-        echo "  $0 view                     # Start ContextView dashboard only"
+        echo "  $0 forge                    # Start ContextForge dashboard only"
         echo ""
         echo "Architecture:"
         echo "  - services: Brain, Router, Worker are SHARED across all projects (start once)"
         echo "    Exception: nszu_report_analyst can have its own Brain instance (port 50053)"
         echo "  - infrastructure: PostgreSQL, Redis, Temporal can be project-specific or shared"
-        echo "  - view: ContextView dashboard for monitoring (optional; run '\$0 view' or START_VIEW=1 with 'all')"
+        echo "  - forge: ContextForge dashboard for monitoring (optional; run '\$0 forge' or START_FORGE=1 with 'all')"
         echo ""
         echo "Brain Database Configuration:"
         echo "  - Shared Brain: BRAIN_DATABASE_URL from projects/traverse/.env (default: localhost:5432/contextunity)"
@@ -447,7 +445,7 @@ echo "  kill \$(cat /tmp/brain.pid)        # Stop shared Brain"
 [ -f /tmp/brain-nszu.pid ] && echo "  kill \$(cat /tmp/brain-nszu.pid)  # Stop NSZU Brain"
 echo "  kill \$(cat /tmp/router.pid)       # Stop Router"
 echo "  kill \$(cat /tmp/worker.pid)       # Stop Worker"
-[ -f /tmp/cu.view.pid ] && echo "  kill \$(cat /tmp/cu.view.pid)  # Stop ContextView"
+[ -f /tmp/cu.forge.pid ] && echo "  kill \$(cat /tmp/cu.forge.pid)  # Stop ContextForge"
 if [ -f "$PROJECT_DIR/docker-compose.yml" ]; then
     echo "  cd \$PROJECTS_ROOT/$PROJECT && docker compose down  # Stop infrastructure"
 elif [ -f "$PROJECTS_ROOT/traverse/docker-compose.yml" ]; then

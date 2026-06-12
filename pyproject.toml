@@ -21,8 +21,7 @@ members = [
   "services/router",
   "services/worker",
   "services/shield",
-  "services/view",
-  "services/workshop",
+  "services/forge",
 ]
 
 [tool.uv.sources]
@@ -33,8 +32,7 @@ contextunity-brain = { workspace = true }
 contextunity-router = { workspace = true }
 contextunity-worker = { workspace = true }
 contextunity-shield = { workspace = true }
-contextunity-view = { workspace = true }
-contextunity-workshop = { workspace = true }
+contextunity-forge = { workspace = true }
 contextunity-ext-commerce = { workspace = true }
 contextunity-rag = { workspace = true }
 contextunity-spatial = { workspace = true }
@@ -49,8 +47,7 @@ dev = [
   "contextunity-router",
   "contextunity-worker",
   "contextunity-shield",
-  "contextunity-view",
-  "contextunity-workshop",
+  "contextunity-forge",
   "contextunity-ext-commerce",
   "contextunity-rag",
   "contextunity-spatial",
@@ -62,7 +59,7 @@ dev = [
   "sentry-sdk>=2.61.0",
   "basedpyright>=1.39.6",
   "django-stubs>=6.0.5",
-  "contextunity[view]",
+  "mypy>=1.15.0",
 ]
 
 [tool.pytest.ini_options]

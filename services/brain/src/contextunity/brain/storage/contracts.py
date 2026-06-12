@@ -7,7 +7,8 @@ calls in ``services/brain/src/contextunity/brain/service/handlers/``.
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from contextlib import AbstractAsyncContextManager
+from typing import Any, Protocol, runtime_checkable
 
 from contextunity.core.types import JsonDict, JsonValue
 
@@ -429,6 +430,18 @@ class KnowledgeStoreProtocol(Protocol):
 
         Returns:
             A list of user fact dictionaries.
+        """
+        ...
+
+    async def tenant_connection(
+        self, tenant_id: str, user_id: str | None = None
+    ) -> AbstractAsyncContextManager[Any]:
+        """Return an async context manager yielding a pool connection with RLS tenant context.
+
+        Usage::
+
+            async with await self.storage.tenant_connection("*", user_id="*") as conn:
+                rows = await conn.execute(sql, params)
         """
         ...
 

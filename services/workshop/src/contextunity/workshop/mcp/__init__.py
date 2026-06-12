@@ -1,1 +1,0 @@
-"""contextunity.workshop MCP package."""
