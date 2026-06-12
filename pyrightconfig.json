@@ -77,6 +77,31 @@
       ]
     },
     {
+      "root": "extensions/commerce/scripts",
+      "extraPaths": [
+        "packages/core/src",
+        "types/django/stubs",
+        "extensions/commerce/src"
+      ]
+    },
+    {
+      "root": "extensions/commerce/plugins",
+      "extraPaths": [
+        "packages/core/src",
+        "types/django/stubs",
+        "extensions/commerce/src"
+      ]
+    },
+    {
+      "root": "extensions/commerce",
+      "extraPaths": [
+        "packages/core/src",
+        "types/django/stubs",
+        "extensions/commerce/src"
+      ],
+      "pythonVersion": "3.13"
+    },
+    {
       "root": "extensions/rag/src",
       "extraPaths": ["packages/core/src", "extensions/rag/src"]
     },

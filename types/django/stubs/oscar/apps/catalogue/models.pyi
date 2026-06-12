@@ -20,6 +20,8 @@ class AttributeOptionGroup(AbstractAttributeOptionGroup): ...
 class AttributeOption(AbstractAttributeOption): ...
 
 class ProductImage(models.Model):
+    id: int
+    product_id: int
     product: models.ForeignKey
     original: models.ImageField
     caption: str
