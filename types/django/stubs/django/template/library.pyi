@@ -35,3 +35,19 @@ class Library:
         needs_autoescape: bool = False,
         expects_localtime: bool = False,
     ) -> Callable[[_F], _F]: ...
+    @overload
+    def simple_tag(
+        self,
+        func: _F,
+        *,
+        takes_context: bool = False,
+        name: str | None = None,
+    ) -> _F: ...
+    @overload
+    def simple_tag(
+        self,
+        func: None = None,
+        *,
+        takes_context: bool = False,
+        name: str | None = None,
+    ) -> Callable[[_F], _F]: ...

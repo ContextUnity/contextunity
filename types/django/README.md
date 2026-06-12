@@ -5,6 +5,8 @@ Dev-only typing bundle for ContextUnity Django hosts. **Not a runtime package** 
 | Path | Role |
 |------|------|
 | [`pyrightconfig.base.json`](pyrightconfig.base.json) | Strict basedpyright baseline shared by all Django hosts (Python 3.13, no `report*`: `"none"` overrides) |
+| [`mypy.models.base.ini`](mypy.models.base.ini) | Shared mypy + `mypy_django_plugin` baseline for ORM model slices (local / pre-commit only) |
+| [`scripts/mypy-models.sh`](scripts/mypy-models.sh) | Wrapper: `PYTHONPATH=… DJANGO_SETTINGS_MODULE=… ./scripts/mypy-models.sh <paths>` |
 | [`stubs/`](stubs/) | Incremental third-party stub overrides (mostly Oscar for commerce) |
 | [`templates/host_typing.py`](templates/host_typing.py) | Reference skeleton for host `typing.py` (copy/adapt, do not import) |
 | [`tests/README.md`](tests/README.md) | Where host-side contract tests live (not in this folder) |
@@ -33,6 +35,39 @@ contextunity-types-django = { path = "../../types/django", editable = true }
 ```
 
 External Django host apps outside this monorepo may extend `pyrightconfig.base.json` on their own schedule — not part of the ContextUnity root gate.
+
+### Dual checker (pyright + mypy models slice)
+
+Django ORM modules with `if TYPE_CHECKING:` attribute blocks are checked by **mypy + django-stubs plugin**, not pyright (pyright treats `CharField` descriptors vs stub attrs as conflicts).
+
+| Checker | Scope | Where |
+|---------|-------|-------|
+| **basedpyright** | Host app code (views, dashboard, tests); **exclude** model package paths | Local pre-commit / pre-push |
+| **mypy** | ORM model paths only (`mypy.models.ini` per host) | Local pre-commit / pre-push |
+| **CI** | **ruff + pytest only** — no pyright/mypy, no `types/django` checkout required (NSZU) |
+
+**NSZU**
+
+```bash
+uv run basedpyright --project pyrightconfig.json --warnings
+DJANGO_SETTINGS_MODULE=contextmed.settings uv run mypy --config-file mypy.models.ini src/core/models
+```
+
+`pyrightconfig.json` excludes `src/core/models/**`.
+
+**Commerce** (monorepo pre-commit quality gate)
+
+```bash
+uv run basedpyright --project pyrightconfig.json --warnings
+cd extensions/commerce && PYTHONPATH=src:. DJANGO_SETTINGS_MODULE=tests.settings_test uv run mypy --config-file mypy.models.ini \
+  src/contextunity/commerce/catalogue/models.py src/contextunity/commerce/core/models.py
+```
+
+Root `pyrightconfig.json` excludes commerce `catalogue/models.py` and `core/models.py`.
+
+Commerce mypy slice is **local-only** until the baseline reaches 0 errors (currently ~43 in catalogue); not wired into monorepo `quality-gate.sh` yet.
+
+Copy [`mypy.models.base.ini`](mypy.models.base.ini) flags into host `mypy.models.ini`; set `[mypy.plugins.django-stubs] django_settings_module`.
 
 ### What hosts must provide themselves
 
@@ -89,13 +124,16 @@ Guard script — Pyright regression  Fixed list of files must stay at 0 errors a
 
 | Situation | Add | Where | CI today |
 |-----------|-----|-------|----------|
-| Host extends root `pyrightconfig.json` | Tier **0**: `uv run basedpyright --project pyrightconfig.json --warnings` | monorepo root | pre-commit |
+| Host extends root `pyrightconfig.json` | Tier **0**: `uv run basedpyright --project pyrightconfig.json --warnings` | monorepo root | **local pre-commit** (not CI) |
+| ORM models with `TYPE_CHECKING` attrs | **mypy** slice: host `mypy.models.ini` + `src/.../models` | NSZU / commerce | **local pre-push** (not CI) |
 | Module reaches **0 pyright errors** | Add path to Tier **A** import list + L2 guard paths | `test_django_imports.py` + `test_commerce_contract_boundaries.py` | contract job |
 | Module uses **JSONField / TypedDict / narrowing** on ORM or views | Tier **B** ORM contract tests | host `tests/test_orm_contracts.py` + fixtures in `conftest.py` + minimal `settings_test.py` | commerce Tier A/B job |
 | Host `typing.py` defines **`TypedModelAdmin` / `TypedModelForm`** | Tier **C** runtime subscript test | host `tests/test_django_typing_runtime.py` | commerce (with Tier B) |
 | Host has **L2 TypedDict modules** importable without Django | Import guard + optional JSON roundtrip tests | monorepo `tests/test_*_contract_boundaries.py` | `test_commerce_contract_boundaries.py` |
 | Guard modules must not use **`# pyright: ignore` / `cast` / `Any`** | Static bypass scan parametrized over guard paths | monorepo contract boundaries test | commerce |
-| Third-party **grid/table types** | Fix upstream in `django-grid-view`; import `django_grid_view.types` at runtime | upstream package | — |
+| **NSZU dashboard** strict typing on a view module (future) | Copy commerce pattern: guard list → Tier A → Tier B for that module | `projects/nszu/tests/` | not wired yet |
+| **View** strict admin (`ModelAdmin[Agent]`) (future) | Add `TypedModelAdmin` to `view/typing.py` + Tier C; Tier A/B as modules go clean | `services/view/tests/` | not wired yet |
+| Third-party **grid/table types** | Fix upstream in `grid-view-spec`; import `grid_view_spec.types` at runtime | upstream package | — |
 
 ### Reference implementation (commerce)
 
@@ -157,7 +195,7 @@ Full checklist also in [docs/architecture/type-boundaries.md §8.1–§9](../../
 | **Oscar** | Yes — incremental under `stubs/oscar/` | Untyped at runtime |
 | **Wagtail** | **No** | Ships typed surface; local stubs cause MRO/`Meta` conflicts |
 | **wagtail_localize** | Only when strict-typing `commerce/core/translators.py` | Deferred until needed |
-| **django-grid-view** | **No** | Import runtime types from `django_grid_view.types`; fix gaps upstream |
+| **grid-view-spec** | **No** | Import runtime types from `grid_view_spec.types`; fix gaps upstream |
 | **django** core | **Avoid** | Use django-stubs; partial overrides break commerce admin |
 | **Host `contextunity.*`** | Rare partial stubs only | e.g. commerce `mixins.pyi` for multiple inheritance MRO |
 

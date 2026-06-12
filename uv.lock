@@ -993,13 +993,13 @@ dependencies = [
     { name = "django-ckeditor-5" },
     { name = "django-countries" },
     { name = "django-environ" },
-    { name = "django-grid-view" },
     { name = "django-htmx" },
     { name = "django-jazzmin" },
     { name = "django-jsoneditor" },
     { name = "django-oscar" },
     { name = "django-storages", extra = ["s3"] },
     { name = "fastmcp" },
+    { name = "grid-view-spec" },
     { name = "grpcio" },
     { name = "huey" },
     { name = "lxml" },
@@ -1033,6 +1033,7 @@ dev = [
 dev = [
     { name = "contextunity-types-django" },
     { name = "django-stubs" },
+    { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-django" },
@@ -1048,13 +1049,13 @@ requires-dist = [
     { name = "django-ckeditor-5", specifier = ">=0.2.15" },
     { name = "django-countries", specifier = ">=8.2.0" },
     { name = "django-environ", specifier = ">=0.11.0" },
-    { name = "django-grid-view", specifier = ">=1.0.0" },
     { name = "django-htmx", specifier = ">=1.17.0" },
     { name = "django-jazzmin", specifier = ">=3.0.1" },
     { name = "django-jsoneditor", specifier = ">=0.2.4" },
     { name = "django-oscar", specifier = ">=3.2.0" },
     { name = "django-storages", extras = ["s3"], specifier = ">=1.14.0" },
     { name = "fastmcp", specifier = ">=2.14.5" },
+    { name = "grid-view-spec", editable = "../projects/grid-view-spec" },
     { name = "grpcio", specifier = ">=1.62.0" },
     { name = "huey", specifier = ">=2.5.0" },
     { name = "lxml", specifier = ">=5.1.0" },
@@ -1085,6 +1086,7 @@ provides-extras = ["dev"]
 dev = [
     { name = "contextunity-types-django", editable = "types/django" },
     { name = "django-stubs", specifier = ">=6.0.5" },
+    { name = "mypy", specifier = ">=1.15.0" },
     { name = "pytest", specifier = ">=9.0.2" },
     { name = "pytest-asyncio", specifier = ">=1.3.0" },
     { name = "pytest-django", specifier = ">=4.11.1" },
@@ -1494,6 +1496,7 @@ dev = [
     { name = "basedpyright" },
     { name = "django" },
     { name = "django-stubs" },
+    { name = "mypy" },
 ]
 
 [package.metadata]
@@ -1501,6 +1504,7 @@ requires-dist = [
     { name = "basedpyright", marker = "extra == 'dev'", specifier = ">=1.39.6" },
     { name = "django", marker = "extra == 'dev'", specifier = ">=5.0" },
     { name = "django-stubs", marker = "extra == 'dev'", specifier = ">=6.0.5" },
+    { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.15.0" },
 ]
 provides-extras = ["dev"]
 
@@ -1887,18 +1891,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/2c/e4/465d2699cd388c0005fb8d6ae6709f239917c6d8790ac35719676fffdcf3/django_filter-25.2.tar.gz", hash = "sha256:760e984a931f4468d096f5541787efb8998c61217b73006163bf2f9523fe8f23", size = 143818, upload-time = "2025-10-05T09:51:31.521Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c1/40/6a02495c5658beb1f31eb09952d8aa12ef3c2a66342331ce3a35f7132439/django_filter-25.2-py3-none-any.whl", hash = "sha256:9c0f8609057309bba611062fe1b720b4a873652541192d232dd28970383633e3", size = 94145, upload-time = "2025-10-05T09:51:29.728Z" },
-]
-
-[[package]]
-name = "django-grid-view"
-version = "1.2.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "django" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/a7/97/9d0eff6f255d02e954b86b75762dc99d1e35cd5215ff533a1b175791c14b/django_grid_view-1.2.0.tar.gz", hash = "sha256:365fd646cfed4f1baf00c1c3d36cbaeb48ccdc9c81a1cea85d6401f1cb208c5e", size = 219646, upload-time = "2026-06-05T19:33:18.478Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/a1/35/098ab5c016605cc8f3029dd60bb767f2af3fe37b5c3225b882dde201db7f/django_grid_view-1.2.0-py3-none-any.whl", hash = "sha256:4d7c8431776b7968c50b58beab7a5bc3850abdaeeaa5a93945db4b28a87748c3", size = 246019, upload-time = "2026-06-05T19:33:17.035Z" },
 ]
 
 [[package]]
@@ -2751,9 +2743,7 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/7a/75/7e9cd1126a1e1f0cd67b0eda02e5221b28488d352684704a78ed505bd719/greenlet-3.4.0-cp313-cp313-macosx_11_0_universal2.whl", hash = "sha256:43748988b097f9c6f09364f260741aa73c80747f63389824435c7a50bfdfd5c1", size = 285856, upload-time = "2026-04-08T15:52:45.82Z" },
     { url = "https://files.pythonhosted.org/packages/9d/c4/3e2df392e5cb199527c4d9dbcaa75c14edcc394b45040f0189f649631e3c/greenlet-3.4.0-cp313-cp313-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:5566e4e2cd7a880e8c27618e3eab20f3494452d12fd5129edef7b2f7aa9a36d1", size = 610208, upload-time = "2026-04-08T16:24:39.674Z" },
     { url = "https://files.pythonhosted.org/packages/da/af/750cdfda1d1bd30a6c28080245be8d0346e669a98fdbae7f4102aa95fff3/greenlet-3.4.0-cp313-cp313-manylinux_2_24_ppc64le.manylinux_2_28_ppc64le.whl", hash = "sha256:1054c5a3c78e2ab599d452f23f7adafef55062a783a8e241d24f3b633ba6ff82", size = 621269, upload-time = "2026-04-08T16:30:59.767Z" },
-    { url = "https://files.pythonhosted.org/packages/e0/93/c8c508d68ba93232784bbc1b5474d92371f2897dfc6bc281b419f2e0d492/greenlet-3.4.0-cp313-cp313-manylinux_2_24_s390x.manylinux_2_28_s390x.whl", hash = "sha256:98eedd1803353daf1cd9ef23eef23eda5a4d22f99b1f998d273a8b78b70dd47f", size = 628455, upload-time = "2026-04-08T16:40:40.698Z" },
     { url = "https://files.pythonhosted.org/packages/54/78/0cbc693622cd54ebe25207efbb3a0eb07c2639cb8594f6e3aaaa0bb077a8/greenlet-3.4.0-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:f82cb6cddc27dd81c96b1506f4aa7def15070c3b2a67d4e46fd19016aacce6cf", size = 617549, upload-time = "2026-04-08T15:56:34.893Z" },
-    { url = "https://files.pythonhosted.org/packages/7f/46/cfaaa0ade435a60550fd83d07dfd5c41f873a01da17ede5c4cade0b9bab8/greenlet-3.4.0-cp313-cp313-manylinux_2_39_riscv64.whl", hash = "sha256:b7857e2202aae67bc5725e0c1f6403c20a8ff46094ece015e7d474f5f7020b55", size = 426238, upload-time = "2026-04-08T16:43:06.865Z" },
     { url = "https://files.pythonhosted.org/packages/ba/c0/8966767de01343c1ff47e8b855dc78e7d1a8ed2b7b9c83576a57e289f81d/greenlet-3.4.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:227a46251ecba4ff46ae742bc5ce95c91d5aceb4b02f885487aff269c127a729", size = 1575310, upload-time = "2026-04-08T16:26:21.671Z" },
     { url = "https://files.pythonhosted.org/packages/b8/38/bcdc71ba05e9a5fda87f63ffc2abcd1f15693b659346df994a48c968003d/greenlet-3.4.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:5b99e87be7eba788dd5b75ba1cde5639edffdec5f91fe0d734a249535ec3408c", size = 1640435, upload-time = "2026-04-08T15:57:32.572Z" },
     { url = "https://files.pythonhosted.org/packages/a1/c2/19b664b7173b9e4ef5f77e8cef9f14c20ec7fce7920dc1ccd7afd955d093/greenlet-3.4.0-cp313-cp313-win_amd64.whl", hash = "sha256:849f8bc17acd6295fcb5de8e46d55cc0e52381c56eaf50a2afd258e97bc65940", size = 238760, upload-time = "2026-04-08T17:04:03.878Z" },
