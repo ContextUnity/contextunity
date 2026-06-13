@@ -37,6 +37,7 @@ jobs:
       contextshield: ${{ steps.filter.outputs.contextshield }}
       contextview: ${{ steps.filter.outputs.contextview }}
       contextworkshop: ${{ steps.filter.outputs.contextworkshop }}
+      contextforge: ${{ steps.filter.outputs.contextforge }}
       cli: ${{ steps.filter.outputs.cli }}
       commerce: ${{ steps.filter.outputs.commerce }}
       rag: ${{ steps.filter.outputs.rag }}
@@ -106,6 +107,9 @@ jobs:
             contextworkshop:
               - 'services/workshop/**'
               - 'packages/core/**'
+            contextforge:
+              - 'services/forge/**'
+              - 'packages/core/**'
             cli:
               - 'packages/cli/**'
               - 'packages/core/**'
@@ -147,6 +151,7 @@ jobs:
                 "${{ steps.filter.outputs.contextshield }}" == "true" || \
                 "${{ steps.filter.outputs.contextview }}" == "true" || \
                 "${{ steps.filter.outputs.contextworkshop }}" == "true" || \
+                "${{ steps.filter.outputs.contextforge }}" == "true" || \
                 "${{ steps.filter.outputs.cli }}" == "true" || \
                 "${{ steps.filter.outputs.commerce }}" == "true" || \
                 "${{ steps.filter.outputs.rag }}" == "true" || \
@@ -204,6 +209,22 @@ jobs:
       - run: uv build --package contextunity-core
       - run: uv run basedpyright packages/core/src --warnings
       - run: uv run pytest packages/core/tests/ -v --tb=short
+
+  build-contextforge:
+    name: build (contextforge)
+    needs: [changes, lint]
+    if: >-
+      needs.changes.outputs.contextforge == 'true' ||
+      needs.changes.outputs.cli == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - name: Prepare standalone pyproject.toml
+        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/forge/pyproject.toml
+      - run: uv build --package contextunity-forge
+      - run: uv run basedpyright services/forge/src --warnings
+      - run: uv run pytest services/forge/tests/ -v --tb=short
 
   build-cli:
     name: build (contextunity-cli)
@@ -336,6 +357,7 @@ jobs:
       - build-contextworker
       - build-contextshield
       - build-contextview
+      - build-contextforge
       - build-cli
     if: >-
       always() && !cancelled() &&
@@ -348,6 +370,7 @@ jobs:
         needs.changes.outputs.contextworker == 'true' ||
         needs.changes.outputs.contextshield == 'true' ||
         needs.changes.outputs.contextview == 'true' ||
+        needs.changes.outputs.contextforge == 'true' ||
         needs.changes.outputs.cli == 'true' ||
         needs.changes.outputs.is_release == 'true'
       ) &&
@@ -357,6 +380,7 @@ jobs:
       (needs.changes.outputs.contextworker != 'true' && needs.changes.outputs.release_service != 'contextworker' || needs.build-contextworker.result == 'success' || needs.build-contextworker.result == 'skipped') &&
       (needs.changes.outputs.contextshield != 'true' || needs.build-contextshield.result == 'success' || needs.build-contextshield.result == 'skipped') &&
       (needs.changes.outputs.contextview != 'true' || needs.build-contextview.result == 'success' || needs.build-contextview.result == 'skipped') &&
+      (needs.changes.outputs.contextforge != 'true' || needs.build-contextforge.result == 'success' || needs.build-contextforge.result == 'skipped') &&
       (needs.changes.outputs.cli != 'true' && needs.changes.outputs.release_service != 'cli' || needs.build-cli.result == 'success' || needs.build-cli.result == 'skipped')
     runs-on: ubuntu-latest
     steps:

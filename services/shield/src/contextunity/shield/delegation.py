@@ -157,7 +157,7 @@ class ChainToken:
 
     @property
     def effective_tenants(self) -> tuple[str, ...]:
-        """Compute effective tenants (intersection, empty = admin).
+        """Compute effective tenants (intersection; empty grants no tenant access unless admin:all).
 
         Returns:
             tuple[str, ...]: An instance of tuple[str, ...].
@@ -332,13 +332,21 @@ class DelegationChain:
                 parent_permissions=last.permissions, requested_permissions=tuple(permissions)
             )
 
-        # Clamp tenants (intersection)
+        # Clamp tenants: child must stay within parent scope. An empty parent
+        # tenant list grants nothing — only an explicit admin:all capability
+        # lets a child adopt tenants (matches core TokenBuilder semantics).
         new_tenants = last.allowed_tenants
         if allowed_tenants is not None:
-            if last.allowed_tenants:
-                new_tenants = tuple(t for t in allowed_tenants if t in last.allowed_tenants)
-            else:
-                new_tenants = tuple(allowed_tenants)
+            from contextunity.core.permissions.constants import Permissions
+            from contextunity.core.permissions.inheritance import expand_permissions
+            from contextunity.core.permissions.validation import validate_attenuation_tenants
+
+            parent_is_admin = Permissions.ADMIN_ALL in expand_permissions(list(last.permissions))
+            new_tenants = validate_attenuation_tenants(
+                last.allowed_tenants,
+                tuple(allowed_tenants),
+                parent_is_admin=parent_is_admin,
+            )
 
         # Clamp TTL (minimum)
         new_exp = last.exp_unix
@@ -490,12 +498,15 @@ class DelegationChain:
         if not set(child.permissions).issubset(set(parent.permissions)):
             return False
 
-        # Tenants: child must be subset (or parent is admin)
-        if parent.allowed_tenants:
-            if child.allowed_tenants:
-                if not set(child.allowed_tenants).issubset(set(parent.allowed_tenants)):
-                    return False
-        # If parent has no tenants (admin), child can set tenants
+        # Tenants: child must be a subset of parent. An empty parent tenant
+        # list grants nothing — only an explicit admin:all capability lets a
+        # child introduce tenants (matches core TokenBuilder semantics).
+        if not set(child.allowed_tenants).issubset(set(parent.allowed_tenants)):
+            from contextunity.core.permissions.constants import Permissions
+            from contextunity.core.permissions.inheritance import expand_permissions
+
+            if Permissions.ADMIN_ALL not in expand_permissions(list(parent.permissions)):
+                return False
 
         # TTL: child must not exceed parent
         if parent.exp_unix is not None and child.exp_unix is not None:

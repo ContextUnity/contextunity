@@ -60,6 +60,7 @@ dev = [
   "basedpyright>=1.39.6",
   "django-stubs>=6.0.5",
   "mypy>=1.15.0",
+  "pre-commit>=4.5.1",
 ]
 
 [tool.pytest.ini_options]

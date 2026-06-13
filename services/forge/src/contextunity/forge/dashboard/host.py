@@ -18,6 +18,7 @@ from starlette.requests import Request
 
 from contextunity.forge.auth.middleware import get_token_from_request
 from contextunity.forge.config import get_config
+from contextunity.forge.dashboard.grid_i18n import forge_grid_translate
 
 if TYPE_CHECKING:
     from jinja2 import Environment
@@ -142,6 +143,9 @@ class ForgeGridViewHost(StarletteGridViewHost):
         self._forge_request: Request = request
         self.prefs = prefs or default_sqlite_prefs()
         self._jinja_env = jinja_env
+
+    def translate(self, key: str, /) -> str:
+        return forge_grid_translate(key)
 
     def template_exists(self, name: str, /) -> bool:
         if self._jinja_env is None:

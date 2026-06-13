@@ -59,6 +59,7 @@ async def agents_list(request: Request) -> JSONResponse | object:
         agents_rows(ctx["agents"]),
         page_title="Agents",
         active_nav="agents",
+        page_layout="table",
     )
 
 
@@ -100,6 +101,7 @@ async def events_search(request: Request) -> JSONResponse | object:
         (),
         page_title="Events",
         active_nav="events",
+        page_layout="table",
     )
 
 
@@ -127,6 +129,7 @@ async def memory_stats(request: Request) -> JSONResponse | object:
         (),
         page_title="Memory",
         active_nav="memory",
+        page_layout="table",
     )
 
 
@@ -140,12 +143,24 @@ async def memory_events(request: Request) -> JSONResponse | object:
         (),
         page_title="Memory Events",
         active_nav="memory",
+        page_layout="table",
     )
 
 
 async def traces_search(request: Request) -> JSONResponse | object:
     """Traces search page — GET /traces/"""
-    ctx = await traces_search_context()
+    from contextunity.forge.dashboard.pages.builders import DEFAULT_TRACE_TIME_RANGE
+
+    qp = request.query_params
+    ctx = await traces_search_context(
+        time_range=qp.get("range") or DEFAULT_TRACE_TIME_RANGE,
+        tenant_id=qp.get("tenant_id", ""),
+        agent_id=qp.get("agent_id", ""),
+        graph_name=qp.get("graph_name", ""),
+        user_id=qp.get("user_id", ""),
+        session_id=qp.get("session_id", ""),
+        service=qp.get("service", ""),
+    )
     spec = build_traces_spec(ctx)
     return await render_dashboard_page(
         request,
@@ -153,6 +168,7 @@ async def traces_search(request: Request) -> JSONResponse | object:
         traces_rows(ctx["traces"]),
         page_title="Traces",
         active_nav="traces",
+        page_layout="table",
     )
 
 
@@ -187,6 +203,7 @@ routes: list[Route] = [
     Route("/memory/", memory_stats, name="memory_stats"),
     Route("/memory/events/", memory_events, name="memory_events"),
     Route("/traces/", traces_search, name="traces_search"),
+    Route("/traces/{trace_id}", trace_detail, name="trace_detail_noslash"),
     Route("/traces/{trace_id}/", trace_detail, name="trace_detail"),
     Route("/api/chart-data/", chart_data, name="chart_data"),
 ]

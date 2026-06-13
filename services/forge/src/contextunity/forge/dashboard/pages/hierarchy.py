@@ -97,9 +97,7 @@ def build_agent_hierarchy(events: list[JsonDict]) -> JsonDict:
         }
 
     tree = [build_tree(root_id) for root_id in root_nodes]
-    edge_rows: list[JsonDict] = [
-        {"from": parent, "to": child} for parent, child in edges
-    ]
+    edge_rows: list[JsonDict] = [{"from": parent, "to": child} for parent, child in edges]
     return {
         "tree": json_dict_list_as_json(tree),
         "nodes": json_dict_list_as_json(list(nodes.values())),

@@ -1,5 +1,15 @@
-"""Forge authentication — session tokens via Shield (no local mint_service_token)."""
+"""Forge authentication — operator bearer only (no local token mint)."""
 
-from contextunity.forge.auth.session import ForgeSession, get_forge_session, reset_forge_session
+from contextunity.forge.auth.operator_bearer import (
+    resolve_context_token_from_bearer,
+    resolve_operator_bearer_string,
+    resolve_operator_context_token,
+    set_request_operator_bearer,
+)
 
-__all__ = ["ForgeSession", "get_forge_session", "reset_forge_session"]
+__all__ = [
+    "resolve_context_token_from_bearer",
+    "resolve_operator_bearer_string",
+    "resolve_operator_context_token",
+    "set_request_operator_bearer",
+]

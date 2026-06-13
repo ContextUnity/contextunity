@@ -59,7 +59,7 @@ def render_config_tab(log: RichLog) -> None:
         if cu_config_dir:
             search_dirs = [Path(cu_config_dir)]
         else:
-            search_dirs = list(CLI_FALLBACK_DIRS)
+            search_dirs = list(CLI_FALLBACK_DIRS())
         search_dirs.append(SYSTEM_CONFIG_DIR)
 
         _write(log, "")

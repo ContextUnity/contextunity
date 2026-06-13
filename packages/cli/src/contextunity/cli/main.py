@@ -14,7 +14,10 @@ from typing import Annotated
 
 import typer
 from contextunity.cli.command_contracts import list_command_contracts, render_contracts_markdown
+from contextunity.cli.commands.auth import auth_app
 from contextunity.cli.commands.config import config_app
+from contextunity.cli.commands.forge import forge_app
+from contextunity.cli.commands.local_auth import local_auth_app
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 from rich.console import Console
@@ -69,10 +72,6 @@ logger = get_contextunit_logger(__name__)
 @app.command()
 def up(
     ctx: typer.Context,
-    reload: Annotated[
-        bool,
-        typer.Option("--reload", "-r", help="Auto-reload services on code changes (dev mode)."),
-    ] = False,
     tui: Annotated[
         bool,
         typer.Option("--tui", help="Launch TUI with per-service log tabs."),
@@ -102,7 +101,7 @@ def up(
 
     if target == "local":
         console.print("[cyan]Resolved target: local up[/cyan]")
-        _local_up(reload=reload, tui=tui)
+        _local_up(tui=tui)
     elif target.startswith("stack:"):
         console.print(
             "[red]Error: Target '"
@@ -118,37 +117,76 @@ def up(
 # --- Local Sub-commands ---
 local_app = typer.Typer(help="Manage the local zero-infra platform.")
 app.add_typer(local_app, name="local")
+local_app.add_typer(local_auth_app, name="auth")
+
+
+@local_app.command("init")
+def local_init_command(
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", "-y", help="Auto-confirm config overwrite prompts."),
+    ] = False,
+    skip_auth: Annotated[
+        bool,
+        typer.Option("--skip-auth", help="Skip operator login (not recommended)."),
+    ] = False,
+) -> None:
+    """Bootstrap local development: config skeleton + operator login."""
+    from contextunity.cli.commands.config import config_init
+    from contextunity.cli.commands.local_auth import run_local_auth_login
+    from contextunity.core.exceptions import ConfigurationError
+    from contextunity.core.operator_credentials import has_active_local_operator_credentials
+
+    config_init(yes=yes)
+
+    if skip_auth:
+        console.print("[yellow]Skipped operator login (--skip-auth).[/yellow]")
+    elif has_active_local_operator_credentials("local"):
+        console.print("[dim]Local operator credentials already present (profile=local).[/dim]")
+    else:
+        try:
+            run_local_auth_login(profile="local")
+            console.print("[green]✓ Local operator credentials ready (profile=local)[/green]")
+        except ConfigurationError as exc:
+            console.print(f"[red]Operator login failed:[/red] {exc}")
+            console.print("Fix CU_PROJECT_SECRET, then run [bold]contextunity local auth login[/bold].")
+            raise typer.Exit(1) from exc
+
+    console.print("\n[bold cyan]Next:[/bold cyan] [bold]contextunity local up[/bold]")
 
 
 @local_app.command("up")
 def local_up_command(
-    reload: Annotated[
-        bool,
-        typer.Option("--reload", "-r", help="Auto-reload services on code changes (dev mode)."),
-    ] = False,
     tui: Annotated[
         bool,
         typer.Option("--tui", help="Launch TUI with per-service log tabs."),
     ] = False,
 ) -> None:
     """Start the fully local, gracefully degraded platform."""
-    _local_up(reload=reload, tui=tui)
+    _local_up(tui=tui)
 
 
-def _local_up(*, reload: bool = False, tui: bool = False) -> None:
+def _local_up(*, tui: bool = False) -> None:
     """local up."""
+    from contextunity.cli.local.credentials_gate import ensure_local_operator_credentials
+
+    ensure_local_operator_credentials()
+
+    from contextunity.cli.local.dev_mode import dev_mode_enabled
+
+    dev_mode = dev_mode_enabled()
+
     if tui:
         from contextunity.cli.tui import run_tui
 
-        # TUI always watches for changes — it's a dev dashboard
-        run_tui(reload=True)
+        run_tui(dev_mode=dev_mode)
         return
 
     import asyncio
 
     from contextunity.cli.local import LocalSupervisor
 
-    supervisor = LocalSupervisor(reload=reload)
+    supervisor = LocalSupervisor(dev_mode=dev_mode)
     try:
         asyncio.run(supervisor.run_forever())
     except KeyboardInterrupt:
@@ -226,10 +264,7 @@ def local_brain_validate(
 @local_app.command("create-forge-admin")
 def local_create_forge_admin() -> None:
     """Deprecated alias — ContextForge uses token auth, not Django superusers."""
-    console.print(
-        "[yellow]ContextForge does not use Django admin. "
-        "Use forge token auth instead.[/yellow]"
-    )
+    console.print("[yellow]ContextForge does not use Django admin. Use forge token auth instead.[/yellow]")
     raise typer.Exit(0)
 
 
@@ -322,6 +357,10 @@ def contracts(
 
 # --- Config Sub-commands ---
 app.add_typer(config_app, name="config")
+
+# --- Auth + Forge (operator surface) ---
+app.add_typer(auth_app, name="auth")
+app.add_typer(forge_app, name="forge")
 
 if __name__ == "__main__":
     app()

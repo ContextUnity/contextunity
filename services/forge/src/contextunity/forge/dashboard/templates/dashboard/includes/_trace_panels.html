@@ -1,0 +1,80 @@
+{# Trace Detail — Security, Session Timeline, Raw Metadata #}
+{# Context: trace, session_traces (from parent) #}
+
+{# ── Security & Access Control (Tool Access Policy only) ── #}
+{# Token identity fields are shown in the ContextToken section of Identity & Context #}
+{% if trace.allowed_tools_list or trace.denied_tools_list %}
+<div class="cu-card animate-in animate-in-delay-3" style="margin-bottom:1rem">
+    <div class="cu-card-header">
+        <h2>🛠️ Tool Access Policy</h2>
+    </div>
+    <div class="cu-card-body">
+        <div style="display:flex; flex-direction:column; gap:0.75rem">
+            {# Allowed Tools (Runtime Config) #}
+            {% if trace.allowed_tools_list %}
+            <div>
+                <span style="font-size:0.7rem; color:var(--cm-muted)">Allowed in this Run:</span>
+                <div style="display:flex; flex-wrap:wrap; gap:0.25rem; margin-top:0.15rem">
+                    {% for t in trace.allowed_tools_list %}
+                    <span class="cu-badge cu-badge-emerald" style="font-size:0.65rem">{{t}}</span>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
+            {# Denied Tools #}
+            {% if trace.denied_tools_list %}
+            <div>
+                <span style="font-size:0.7rem; color:var(--cm-muted)">Explicitly Denied:</span>
+                <div style="display:flex; flex-wrap:wrap; gap:0.25rem; margin-top:0.15rem">
+                    {% for t in trace.denied_tools_list %}
+                    <span class="cu-badge cu-badge-rose" style="font-size:0.65rem">{{t}}</span>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{# ── Session Timeline ── #}
+{% if session_traces %}
+<div class="cu-card animate-in animate-in-delay-4" style="margin-bottom:1rem">
+    <div class="cu-card-header">
+        <h2>📈 Session Timeline</h2>
+        <span class="cu-badge cu-badge-slate" style="margin-left:auto">{{session_traces|length}} traces</span>
+    </div>
+    <div class="cu-card-body" style="display:flex; gap:0.35rem; flex-wrap:wrap">
+        {% for st in session_traces %}
+        <a href="{{ request.url_for('trace_detail', trace_id=st.id) }}"
+            class="mono {% if st.is_current %}session-link-current{% else %}session-link{% endif %}">
+            {{st.short_id}}
+            {% if st.timing_ms %}<span style="font-size:0.65rem; margin-left:0.2rem" class="{% if st.timing_ms > 15000 %}cu-timing-slow{% elif st.timing_ms > 5000 %}cu-timing-mid{% else %}cu-timing-fast{% endif %}">{{st.timing_ms|format_ms}}</span>{% endif %}
+        </a>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+{# ── Raw Metadata ── #}
+{% with md=trace.raw_metadata %}
+{% if md %}
+<details class="cu-card animate-in animate-in-delay-4" style="margin-bottom:1rem">
+    <summary class="cu-card-header" style="cursor:pointer; list-style:none">
+        <h2>📋 Raw Metadata</h2>
+        <span style="margin-left:auto; font-size:0.72rem; color:var(--cm-muted)">click to expand</span>
+    </summary>
+    <div class="cu-card-body">
+        <div style="display:flex; flex-direction:column; gap:0.75rem; font-size:0.82rem">
+            {% for key, val in md.items() %}
+            <div style="display:flex; flex-direction:column; gap:0.25rem;">
+                <span style="color:var(--cm-muted); font-weight:600; font-size:0.75rem;">{{key}}:</span>
+                <pre style="font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size:0.75rem; white-space:pre-wrap; word-break:break-all; background:rgba(0,0,0,0.15); padding:0.5rem 0.75rem; border-radius:6px; border:1px solid rgba(255,255,255,0.05); color:var(--cm-text); margin:0;">{% if key == "project_config" or key == "_inner_provenance" %}{{ val|pprint_json }}{% else %}{{ val|truncatechars(300) }}{% endif %}</pre>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</details>
+{% endif %}
+{% endwith %}

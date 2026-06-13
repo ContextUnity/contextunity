@@ -13,35 +13,35 @@ from rich.console import Console
 console = Console()
 
 
+def build_forge_subprocess_env(
+    *,
+    mode: str = "subprocess",
+    env_overrides: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Public env builder for Forge HTTP + MCP subprocesses (incl. hot-reload restarts)."""
+    from contextunity.cli.local.runtime_env import build_runtime_env_overrides
+
+    return _build_forge_env(
+        mode=mode,
+        env_overrides=env_overrides or build_runtime_env_overrides(),
+    )
+
+
 def _build_forge_env(*, mode: str, env_overrides: dict[str, str]) -> dict[str, str]:
     """Shared env for Forge HTTP and MCP subprocesses."""
     env = os.environ.copy()
     env.update(env_overrides)
 
+    from contextunity.core.operator_credentials import load_profile_token
+
+    bearer = (load_profile_token() or "").strip()
+    if bearer:
+        env["CU_FORGE_BOOTSTRAP_BEARER"] = bearer
+        env["CU_FORGE_MCP_BEARER"] = bearer
+
     from contextunity.cli.config import get_cli_config
 
     cli_config = get_cli_config()
-    project_secret = cli_config.security.project_secret.strip()
-    if project_secret:
-        env["CU_PROJECT_SECRET"] = project_secret
-        try:
-            from contextunity.forge.auth.hmac_identity import (
-                mint_dashboard_hmac_bearer_for_project,
-            )
-            from contextunity.forge.config import FORGE_PROJECT_ID
-
-            bearer = mint_dashboard_hmac_bearer_for_project(
-                FORGE_PROJECT_ID,
-                project_secret,
-            )
-            env["CU_FORGE_BOOTSTRAP_BEARER"] = bearer
-            env["CU_FORGE_MCP_BEARER"] = bearer
-        except Exception as exc:
-            console.print(
-                f"[yellow]Forge bootstrap token not minted ({exc}); "
-                "set CU_PROJECT_SECRET or use /login/[/yellow]"
-            )
-
     env["CU_EMBEDDED"] = "0" if mode == "subprocess" else "1"
     env["MCP_PORT"] = str(cli_config.forge.mcp_port)
     return env
@@ -110,14 +110,10 @@ def start_forge_mcp_service(
 
     env = _build_forge_env(mode=mode, env_overrides=env_overrides)
     if not env.get("CU_FORGE_MCP_BEARER", "").strip():
-        console.print(
-            "[yellow]Forge MCP skipped: set CU_PROJECT_SECRET so CLI can mint CU_FORGE_MCP_BEARER[/yellow]"
-        )
+        console.print("[yellow]Forge MCP skipped: run `contextunity local auth login` first[/yellow]")
         return
 
-    console.print(
-        f"[cyan]Starting ContextForge MCP (HTTP) on 127.0.0.1:{cli_config.forge.mcp_port}...[/cyan]"
-    )
+    console.print(f"[cyan]Starting ContextForge MCP (HTTP) on 127.0.0.1:{cli_config.forge.mcp_port}...[/cyan]")
     cmd, cwd = build_service_command("forge-mcp")
     _spawn_forge_subprocess(
         name="forge-mcp",

@@ -318,10 +318,7 @@ def create_forge(
         print(f"   Key ID (kid):    {record.kid}")
         print(f"   Permissions:     {', '.join(permissions)}")
         if record.hmac_secret:
-            print(
-                f"   HMAC Secret:     {record.hmac_secret}  "
-                "<-- ADD TO forge.yaml / .env AS CU_PROJECT_SECRET"
-            )
+            print(f"   HMAC Secret:     {record.hmac_secret}  <-- ADD TO forge.yaml / .env AS CU_PROJECT_SECRET")
         if record.admin_token:
             print(f"   Admin Token:     {record.admin_token}  <-- ADD TO ANSIBLE VAULT (policy RPC)")
         print("   Set CU_SHIELD_GRPC_URL when running Forge against Enterprise Shield.")

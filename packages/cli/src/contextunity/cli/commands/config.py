@@ -150,6 +150,7 @@ def config_init(
             _ = f.write("# Automatically loaded by tools and services\n")
             _ = f.write(f"CU_CONFIG_DIR={target_dir.absolute()}\n")
             _ = f.write("CU_LOCAL_MODE=1\n")
+            _ = f.write("DEV_MODE=true\n")
             _ = f.write("\n")
             _ = f.write("# Redis encryption key for project secrets stored in Redis.\n")
             _ = f.write(
@@ -163,7 +164,9 @@ def config_init(
     else:
         console.print(f"[yellow]Skipped existing .env: {cwd_env}[/yellow]")
 
-    console.print("\n[bold cyan]Next step:[/bold cyan] Run [bold]contextunity up[/bold] to start the local platform.")
+    console.print(
+        "\n[bold cyan]Next step:[/bold cyan] Run [bold]contextunity local init[/bold] or [bold]contextunity local up[/bold]."
+    )
 
 
 @config_app.command("show")

@@ -1,9 +1,4 @@
-"""Forge HTTP ContextToken middleware — Starlette (WS-3).
-
-Protected routes require ``admin:read`` (mutations: ``admin:write``).
-Unauthenticated HTML requests redirect to ``/login/``.
-CLI ``local up`` passes ``CU_FORGE_BOOTSTRAP_BEARER`` (HMAC-minted) — not a bypass flag.
-"""
+"""Forge HTTP ContextToken middleware — operator bearer only."""
 
 from __future__ import annotations
 
@@ -13,22 +8,19 @@ from urllib.parse import quote
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.permissions import Permissions
-from contextunity.core.token_utils import (
-    build_verifier_backend_from_token_string,
-    extract_and_verify_token_from_http_request,
-    verify_token_string,
-)
+from contextunity.core.token_utils import extract_and_verify_token_from_http_request
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.types import ASGIApp
 
-from contextunity.forge.auth.bootstrap import apply_cli_bootstrap_session
-from contextunity.forge.auth.login import (
-    SESSION_AUTH_KEY,
-    SESSION_TOKEN_KEY,
-    resolve_dashboard_identity,
+from contextunity.forge.auth.bootstrap import apply_env_bootstrap_session
+from contextunity.forge.auth.operator_bearer import (
+    resolve_context_token_from_bearer,
+    resolve_operator_bearer_string,
+    set_request_operator_bearer,
 )
+from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_TOKEN_KEY
 from contextunity.forge.config import get_config
 
 if TYPE_CHECKING:
@@ -88,7 +80,7 @@ def _login_redirect(request: Request) -> RedirectResponse:
 
 
 class ForgeAuthMiddleware(BaseHTTPMiddleware):
-    """Starlette middleware that verifies ContextToken on every request."""
+    """Starlette middleware — operator bearer from env bootstrap or session."""
 
     def __init__(
         self,
@@ -108,9 +100,9 @@ class ForgeAuthMiddleware(BaseHTTPMiddleware):
         if _is_public_path(path):
             return await call_next(request)
 
-        _ = apply_cli_bootstrap_session(request, config)
+        _ = apply_env_bootstrap_session(request, config)
 
-        token = self._resolve_token(request, config)
+        token, bearer = self._resolve_token(request, config)
         if token is None:
             logger.warning("Forge: unauthenticated request to %s", path)
             redirect = None
@@ -118,9 +110,7 @@ class ForgeAuthMiddleware(BaseHTTPMiddleware):
                 redirect = _login_redirect(request)
             return _missing_auth(html_redirect=redirect)
 
-        required = (
-            Permissions.ADMIN_WRITE if path in self._write_paths else Permissions.ADMIN_READ
-        )
+        required = Permissions.ADMIN_WRITE if path in self._write_paths else Permissions.ADMIN_READ
         if not _has_permission(token, required):
             logger.warning(
                 "Forge: token lacks %s on %s (has: %s)",
@@ -130,35 +120,45 @@ class ForgeAuthMiddleware(BaseHTTPMiddleware):
             )
             return _forbidden(required)
 
+        set_request_operator_bearer(bearer)
         request.state.forge_token = token
-        return await call_next(request)
+        try:
+            return await call_next(request)
+        finally:
+            set_request_operator_bearer(None)
 
-    def _resolve_token(self, request: Request, config: ForgeConfig) -> ContextToken | None:
+    def _resolve_token(
+        self,
+        request: Request,
+        config: ForgeConfig,
+    ) -> tuple[ContextToken | None, str]:
         session = request.session
         if session.get(SESSION_AUTH_KEY):
             stored = session.get(SESSION_TOKEN_KEY)
             if isinstance(stored, str) and stored.strip():
-                verified = extract_and_verify_token_from_http_request(
-                    _SessionTokenProbe(stored),
-                    shield_url=config.shield_url,
-                    service_name="Forge",
-                    config=config,
-                )
-                if verified is not None:
-                    return verified
-            return resolve_dashboard_identity(config)
+                bearer = stored.strip()
+                token = resolve_context_token_from_bearer(bearer, config)
+                if token is not None:
+                    return token, bearer
 
-        return extract_and_verify_token_from_http_request(
+        env_bearer = resolve_operator_bearer_string()
+        if env_bearer:
+            token = resolve_context_token_from_bearer(env_bearer, config)
+            if token is not None:
+                return token, env_bearer
+
+        token = extract_and_verify_token_from_http_request(
             request,
             shield_url=config.shield_url,
             service_name="Forge",
             config=config,
         )
+        if token is not None:
+            auth = request.headers.get("authorization", "")
+            bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else auth.strip()
+            return token, bearer
 
-
-class _SessionTokenProbe:
-    def __init__(self, token: str) -> None:
-        self.headers = {"authorization": f"Bearer {token}"}
+        return None, ""
 
 
 def get_token_from_request(request: Request) -> ContextToken | None:
@@ -167,20 +167,11 @@ def get_token_from_request(request: Request) -> ContextToken | None:
 
 
 def verify_grpc_token(bearer: str, *, config: ForgeConfig | None = None) -> ContextToken | None:
-    """Verify a raw bearer string for gRPC contexts."""
-    from contextunity.forge.config import get_config
+    """Verify or parse an operator bearer string."""
+    from contextunity.forge.config import get_config as _get_config
 
-    cfg = config or get_config()
-
-    backend = build_verifier_backend_from_token_string(
-        bearer,
-        shield_url=cfg.shield_url,
-        service_name="Forge",
-        config=cfg,
-    )
-    if backend is None:
-        return None
-    return verify_token_string(bearer, backend)
+    cfg = config or _get_config()
+    return resolve_context_token_from_bearer(bearer, cfg)
 
 
 __all__ = ["ForgeAuthMiddleware", "get_token_from_request", "verify_grpc_token"]

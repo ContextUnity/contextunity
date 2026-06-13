@@ -42,13 +42,14 @@ class LocalSupervisor:
     - Optionally watches for file changes and restarts services (reload mode).
     """
 
-    def __init__(self, reload: bool = False) -> None:
-        self.reload: bool = reload
+    def __init__(self, *, dev_mode: bool = False) -> None:
+        self.dev_mode: bool = dev_mode
         self.grpc_servers: list[grpc.aio.Server] = []
         self.subprocesses: dict[str, subprocess.Popen[bytes]] = {}
         self._shutdown_event: asyncio.Event = asyncio.Event()
         self._watcher_task: asyncio.Task[None] | None = None
         self._reader_tasks: dict[str, asyncio.Task[None]] = {}
+        self._shutdown_started = False
 
         setup_cli_logging()
         self._apply_runtime_env_from_cli()
@@ -226,10 +227,13 @@ class LocalSupervisor:
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(sig, self._shutdown_event.set)
 
-        if self.reload:
-            await self._run_with_reload()
-        else:
-            await self._run_embedded()
+        try:
+            if self.dev_mode:
+                await self._run_with_reload()
+            else:
+                await self._run_embedded()
+        finally:
+            await self.shutdown()
 
     async def _run_embedded(self) -> None:
         self.print_external_services_status()
@@ -238,7 +242,6 @@ class LocalSupervisor:
         console.print("\n[bold green]ContextUnity Local Platform is running. Press Ctrl+C to stop.[/bold green]\n")
         _ = await self._shutdown_event.wait()
         console.print("\n[yellow]Shutdown signal received. Stopping services...[/yellow]")
-        await self.shutdown()
 
     async def _run_with_reload(self) -> None:
         console.print("[yellow]⚠ RELOAD MODE ENABLED — services run as subprocesses[/yellow]")
@@ -246,7 +249,7 @@ class LocalSupervisor:
         await self.start_grpc_servers(mode="subprocess")
         self._start_forge(mode="subprocess")
         console.print(
-            "\n[bold green]ContextUnity Local Platform is running (reload mode). Press Ctrl+C to stop.[/bold green]\n"
+            "\n[bold green]ContextUnity Local Platform is running (DEV_MODE). Press Ctrl+C to stop.[/bold green]\n"
         )
         from contextunity.cli.watcher import watch_and_reload
 
@@ -261,7 +264,6 @@ class LocalSupervisor:
                 except asyncio.CancelledError:
                     pass
         console.print("\n[yellow]Shutdown signal received. Stopping services...[/yellow]")
-        await self.shutdown()
 
     # ── Reload helpers ────────────────────────────────────────
 
@@ -289,21 +291,16 @@ class LocalSupervisor:
 
         proc = self.subprocesses[name]
         if proc.poll() is None:
-            try:
-                os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
-            except (ProcessLookupError, OSError):
-                proc.terminate()
-            try:
-                _ = proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-                except (ProcessLookupError, OSError):
-                    proc.kill()
+            self._terminate_process(name, proc)
             time.sleep(0.5)
 
         cmd, cwd = build_service_command(name)
-        env = build_service_env()
+        if name in {"forge", "forge-mcp"}:
+            from contextunity.cli.local.forge import build_forge_subprocess_env
+
+            env = build_forge_subprocess_env()
+        else:
+            env = build_service_env()
         new_proc = subprocess.Popen(
             cmd,
             cwd=cwd,
@@ -318,27 +315,48 @@ class LocalSupervisor:
 
     # ── Shutdown ──────────────────────────────────────────────
 
+    def _terminate_process(self, name: str, proc: subprocess.Popen[bytes]) -> None:
+        """Terminate a managed subprocess process group and reap it."""
+        if proc.poll() is not None:
+            return
+
+        console.print(f"[cyan]Stopping {name}...[/cyan]")
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+        except (ProcessLookupError, OSError):
+            proc.terminate()
+
+        try:
+            _ = proc.wait(timeout=5)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except (ProcessLookupError, OSError):
+            proc.kill()
+
+        try:
+            _ = proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            console.print(f"[red]Failed to stop {name}; pid {proc.pid} is still running[/red]")
+
     async def shutdown(self):
         """Gracefully stop all managed services."""
+        if self._shutdown_started:
+            return
+        self._shutdown_started = True
+
+        for name, proc in list(self.subprocesses.items()):
+            self._terminate_process(name, proc)
+        self.subprocesses.clear()
+
         for task in self._reader_tasks.values():
             _ = task.cancel()
+        if self._reader_tasks:
+            _ = await asyncio.gather(*self._reader_tasks.values(), return_exceptions=True)
         self._reader_tasks.clear()
-
-        for name, proc in self.subprocesses.items():
-            if proc.poll() is None:
-                console.print(f"[cyan]Stopping {name}...[/cyan]")
-                try:
-                    os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
-                except (ProcessLookupError, OSError):
-                    proc.terminate()
-                try:
-                    _ = proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    try:
-                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-                    except (ProcessLookupError, OSError):
-                        proc.kill()
-        self.subprocesses.clear()
 
         if self.grpc_servers:
             _ = await asyncio.gather(*(srv.stop(grace=3) for srv in self.grpc_servers))

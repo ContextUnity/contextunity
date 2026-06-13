@@ -16,31 +16,41 @@ from __future__ import annotations
 from pathlib import Path
 from typing import ClassVar
 
-from contextunity.core.config import load_service_config
+from contextunity.core.config import default_operator_fallback_dirs, load_service_config
 from contextunity.core.config.models import ServiceConfig
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Singleton for project root
 _project_root: Path | None = None
 
+
 # CLI fallback dirs — searched when CU_CONFIG_DIR is not set.
 # Services default to [CWD]; CLI adds user-level config dirs.
-CLI_FALLBACK_DIRS: list[Path] = [
-    Path.cwd() / ".contextunity",
-    Path.home() / ".contextunity",
-]
+# CLI fallback dirs — searched when CU_CONFIG_DIR is not set (cwd evaluated per call).
+def cli_fallback_dirs() -> list[Path]:
+    return list(default_operator_fallback_dirs())
+
+
+CLI_FALLBACK_DIRS = cli_fallback_dirs  # callable kept for tests importing the name
 
 
 def get_project_root() -> Path:
-    """Get the project root directory (where workspace pyproject.toml lives).
-
-    From packages/cli/src/contextunity/cli/config.py:
-    - parent.parent.parent.parent.parent.parent.parent = project root
-    """
+    """Monorepo root (``pyproject.toml`` + ``services/``), from cwd or package path."""
     global _project_root
-    if _project_root is None:
-        # Navigate from packages/cli/src/contextunity/cli/config.py to project root
-        _project_root = Path(__file__).parent.parent.parent.parent.parent.parent.resolve()
+    if _project_root is not None:
+        return _project_root
+
+    def _is_monorepo_root(path: Path) -> bool:
+        return (path / "pyproject.toml").is_file() and (path / "services").is_dir()
+
+    for start in (Path.cwd(), Path(__file__).resolve()):
+        base = start if start.is_dir() else start.parent
+        for candidate in (base, *base.parents):
+            if _is_monorepo_root(candidate):
+                _project_root = candidate.resolve()
+                return _project_root
+
+    _project_root = Path(__file__).resolve().parents[5]
     return _project_root
 
 
@@ -118,6 +128,10 @@ class CliConfig(ServiceConfig):
     (``brain:``, ``router:``, etc.) are accepted but not needed.
     """
 
+    project_id: str = Field(
+        default="contextunity",
+        description="Shield/HMAC project id for operator auth mint",
+    )
     cli: CliSection = Field(default_factory=CliSection)
     forge: ForgeSection = Field(default_factory=ForgeSection)
     shield: ExternalServiceSection = Field(default_factory=ExternalServiceSection)
@@ -135,7 +149,7 @@ def get_cli_config() -> CliConfig:
         _cli_config = load_service_config(
             CliConfig,
             "contextunity",
-            fallback_dirs=CLI_FALLBACK_DIRS,
+            fallback_dirs=cli_fallback_dirs(),
         )
     return _cli_config
 

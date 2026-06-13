@@ -3,10 +3,8 @@
 Scans AGENTS.md files, chunks by markdown sections, and upserts
 to Brain's ``_doc`` tenant for semantic search.
 
-Token wiring: Brain ingestion token obtained via
-``get_forge_session().get_ingestion_token()`` (Shield-issued session token
-with ``brain:write`` + ``memory:write`` scoped to tenant ``_doc`` only).
-No local ``mint_service_token`` calls.
+Token wiring: ingestion bearer from ``resolve_operator_bearer_string()``
+(``CU_FORGE_MCP_BEARER``). No local ``mint_service_token`` calls.
 
 Monorepo layout (corrected — audit S5):
     contextunity.brain   → services/brain
@@ -28,8 +26,8 @@ from contextunity.core.narrowing import as_str
 from contextunity.core.types import JsonDict
 from fastmcp import FastMCP
 
-from contextunity.forge.auth.session import get_forge_session
 from contextunity.forge.config import get_config
+from contextunity.forge.lab.brain_client import brain_client_from_operator_bearer
 
 logger = get_contextunit_logger(__name__)
 
@@ -194,22 +192,10 @@ _brain_client: BrainClient | None = None
 
 
 def _get_brain() -> BrainClient:
-    """Get or create BrainClient singleton using ForgeSession ingestion token.
-
-    Uses ``get_forge_session().get_ingestion_token()`` — a Shield-issued token
-    with brain:write + memory:write scoped to tenant ``_doc`` only.
-    """
+    """Get or create BrainClient singleton using operator bearer."""
     global _brain_client
     if _brain_client is None:
-        config = get_config()
-        session = get_forge_session()
-        token = session.get_ingestion_token()
-        _brain_client = BrainClient(
-            tenant_id=None,
-            host=config.brain_url,
-            token=token,
-        )
-        logger.info("BrainClient (ingestion) connected: %s", config.brain_url)
+        _brain_client = brain_client_from_operator_bearer(label="ingestion")
     return _brain_client
 
 

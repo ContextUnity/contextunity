@@ -33,7 +33,12 @@ class ServiceProcessManager:
     def start_one(self, name: str) -> subprocess.Popen[bytes]:
         """Start a single service and return the Popen handle."""
         cmd, cwd = build_service_command(name)
-        env = build_service_env()
+        if name in {"forge", "forge-mcp"}:
+            from contextunity.cli.local.forge import build_forge_subprocess_env
+
+            env = build_forge_subprocess_env()
+        else:
+            env = build_service_env()
         proc = subprocess.Popen(
             cmd,
             cwd=cwd,

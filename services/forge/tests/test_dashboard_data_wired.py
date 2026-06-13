@@ -65,10 +65,14 @@ class FakeBrainAdminClient:
             "episodes": {"count": 10},
             "knowledge_nodes": {"count": 20},
         }
-        self._traces = traces if traces is not None else [
-            {"id": "trace-aaa111", "agent_id": "svc:agent_x", "timing_ms": 500},
-            {"id": "trace-bbb222", "agent_id": "svc:agent_y", "timing_ms": 40000},
-        ]
+        self._traces = (
+            traces
+            if traces is not None
+            else [
+                {"id": "trace-aaa111", "agent_id": "svc:agent_x", "timing_ms": 500},
+                {"id": "trace-bbb222", "agent_id": "svc:agent_y", "timing_ms": 40000},
+            ]
+        )
         self._traces_total = traces_total or len(self._traces)
         self._trace_detail = trace_detail
         self._filter_options = filter_options or {
@@ -77,21 +81,29 @@ class FakeBrainAdminClient:
             "graph_names": ["graph_a"],
             "user_ids": ["user1"],
         }
-        self._related_episodes = related_episodes if related_episodes is not None else [
-            {
-                "id": "ep-001",
-                "user_id": "user1",
-                "session_id": "sess-1",
-                "tenant_id": "ns1",
-                "created_at": "2026-06-11T10:00:00",
-                "content": "episode content",
-                "metadata": {"event_type": "tool_call", "tool_calls": []},
-            }
-        ]
-        self._session_traces = session_traces if session_traces is not None else [
-            {"id": "trace-sess-1", "session_id": "sess-1"},
-            {"id": "trace-sess-2", "session_id": "sess-1"},
-        ]
+        self._related_episodes = (
+            related_episodes
+            if related_episodes is not None
+            else [
+                {
+                    "id": "ep-001",
+                    "user_id": "user1",
+                    "session_id": "sess-1",
+                    "tenant_id": "ns1",
+                    "created_at": "2026-06-11T10:00:00",
+                    "content": "episode content",
+                    "metadata": {"event_type": "tool_call", "tool_calls": []},
+                }
+            ]
+        )
+        self._session_traces = (
+            session_traces
+            if session_traces is not None
+            else [
+                {"id": "trace-sess-1", "session_id": "sess-1"},
+                {"id": "trace-sess-2", "session_id": "sess-1"},
+            ]
+        )
         self._episodes = episodes or {
             "events": [
                 {
@@ -115,9 +127,13 @@ class FakeBrainAdminClient:
             ],
             "total": 2,
         }
-        self._knowledge_nodes = knowledge_nodes if knowledge_nodes is not None else [
-            {"id": "kn-001", "kind": "fact", "content": "some fact"},
-        ]
+        self._knowledge_nodes = (
+            knowledge_nodes
+            if knowledge_nodes is not None
+            else [
+                {"id": "kn-001", "kind": "fact", "content": "some fact"},
+            ]
+        )
         self._raise_on = raise_on
 
     def _maybe_raise(self, method: str) -> None:
@@ -310,6 +326,22 @@ async def test_traces_search_total_is_enriched_count() -> None:
     assert ctx["total_traces"] == len(ctx["traces"])
 
 
+async def test_traces_search_passes_time_range_hours_to_brain() -> None:
+    """Server-side range filter maps to Brain admin_search_traces hours."""
+    fake = FakeBrainAdminClient()
+    captured: dict[str, object] = {}
+
+    async def capture_admin_search_traces(**kwargs: object) -> dict:
+        captured.update(kwargs)
+        return await FakeBrainAdminClient.admin_search_traces(fake, **kwargs)
+
+    fake.admin_search_traces = capture_admin_search_traces  # type: ignore[method-assign]
+
+    ctx = await traces_search_context(client=fake, time_range="7d")
+    assert ctx["time_range"] == "7d"
+    assert captured.get("hours") == 24 * 7
+
+
 # ---------------------------------------------------------------------------
 # trace_detail_context tests
 # ---------------------------------------------------------------------------
@@ -346,13 +378,20 @@ async def test_trace_detail_session_traces_flow() -> None:
         "token_usage": {"input_tokens": 100, "output_tokens": 50, "total_cost": 0.0},
         "metadata": {"model_key": "gpt-5-mini"},
     }
-    fake = FakeBrainAdminClient(trace_detail=trace_dict)
+    fake = FakeBrainAdminClient(
+        trace_detail=trace_dict,
+        session_traces=[
+            {"id": "tr99", "timing_ms": 1000, "created_at": "2026-06-11T10:00:00"},
+            {"id": "trace-sess-2", "timing_ms": 500, "created_at": "2026-06-11T09:00:00"},
+        ],
+    )
     ctx = await trace_detail_context("tr99", client=fake)
 
     assert len(ctx["session_traces"]) == 2
-    ids = {t["id"] for t in ctx["session_traces"]}
-    assert "trace-sess-1" in ids
-    assert "trace-sess-2" in ids
+    current = [t for t in ctx["session_traces"] if t.get("is_current")]
+    assert len(current) == 1
+    assert current[0]["id"] == "tr99"
+    assert all(t["short_id"].endswith("…") for t in ctx["session_traces"])
 
 
 async def test_trace_detail_none_when_not_found() -> None:
@@ -418,7 +457,13 @@ async def test_events_search_item_fields() -> None:
     ctx = await events_search_context(client=fake)
 
     expected_keys = (
-        "id", "event_type", "agent_id", "created_at", "content", "trace_id", "session_id"
+        "id",
+        "event_type",
+        "agent_id",
+        "created_at",
+        "content",
+        "trace_id",
+        "session_id",
     )
     for item in ctx["agent_events"] + ctx["memory_events"]:
         for key in expected_keys:

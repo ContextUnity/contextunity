@@ -1,0 +1,314 @@
+"""Operator auth — Stage A (local HMAC) and Stage B (Shield session) tests."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from contextunity.cli.auth import (
+    clear_profile,
+    load_profile,
+    mint_shield_session_token,
+    save_profile,
+    verify_stored_token,
+)
+from contextunity.cli.client import CLIClient
+from contextunity.cli.operator_policy import validate_profile_for_use
+from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.operator_auth import (
+    LOCAL_PLATFORM_ADMIN_TTL_S,
+    LOCAL_SCOPED_TTL_S,
+    mint_local_operator_token,
+)
+from contextunity.core.operator_credentials import (
+    KIND_LOCAL_PLATFORM_ADMIN,
+    KIND_LOCAL_SCOPED,
+    TARGET_LOCAL,
+)
+from contextunity.core.permissions import Permissions
+
+mint_local_admin_token = mint_local_operator_token
+
+
+def _local_profile_entry(
+    *,
+    bearer: str,
+    kind: str,
+    exp: float,
+    tenants: list[str] | None = None,
+) -> dict[str, object]:
+    entry: dict[str, object] = {
+        "token": bearer,
+        "kind": kind,
+        "target": TARGET_LOCAL,
+        "project_id": PROJECT_ID,
+        "brain_url": "localhost:50051",
+        "exp_unix": exp,
+        "minted_at": "2026-06-12T00:00:00Z",
+    }
+    if tenants:
+        entry["allowed_tenants"] = tenants
+    return entry
+
+
+PROJECT_ID = "test-project"
+PROJECT_SECRET = "test-secret-for-cli-auth"
+
+
+@pytest.fixture(autouse=True)
+def _reset_cli_auth_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "contextunity.core.config.factory._load_dotenv_chain",
+        lambda **_kwargs: None,
+    )
+    monkeypatch.setenv("CU_PROJECT_SECRET", PROJECT_SECRET)
+    from contextunity.core.discovery.store import reset_project_store
+    from contextunity.core.signing import reset_signing_backend
+
+    reset_project_store()
+    reset_signing_backend()
+    monkeypatch.setattr(
+        "contextunity.core.discovery.get_project_key",
+        lambda project_id, **kwargs: {"project_secret": PROJECT_SECRET},
+    )
+    yield
+    reset_project_store()
+    reset_signing_backend()
+
+
+@pytest.fixture
+def credentials_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "credentials.json"
+    monkeypatch.delenv("CU_CONFIG_DIR", raising=False)
+    monkeypatch.delenv("CONTEXTUNITY_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("CU_OPERATOR_CREDENTIALS", str(path))
+    return path
+
+
+def test_stage_a_platform_ttl_is_24h() -> None:
+    started = time.time()
+    _bearer, _token, exp = mint_local_admin_token(
+        project_id=PROJECT_ID,
+        project_secret=PROJECT_SECRET,
+    )
+    remaining = exp - started
+    assert LOCAL_PLATFORM_ADMIN_TTL_S - 2 <= remaining <= LOCAL_PLATFORM_ADMIN_TTL_S + 2
+
+
+def test_stage_a_scoped_ttl_is_7d() -> None:
+    started = time.time()
+    _bearer, _token, exp = mint_local_admin_token(
+        project_id=PROJECT_ID,
+        project_secret=PROJECT_SECRET,
+        allowed_tenants=("demo",),
+    )
+    remaining = exp - started
+    assert LOCAL_SCOPED_TTL_S - 2 <= remaining <= LOCAL_SCOPED_TTL_S + 2
+
+
+def test_stage_a_mint_platform_operator_token() -> None:
+    bearer, token, exp_unix = mint_local_admin_token(
+        project_id=PROJECT_ID,
+        project_secret=PROJECT_SECRET,
+    )
+    assert bearer.count(".") == 2
+    assert Permissions.ADMIN_ALL in token.permissions
+    assert Permissions.ADMIN_READ in token.permissions
+    assert token.allowed_tenants == ()
+    assert exp_unix > 0
+    verified = verify_stored_token(bearer)
+    assert Permissions.ADMIN_ALL in verified.permissions
+
+
+def test_stage_a_mint_scoped_operator_token() -> None:
+    bearer, token, _exp = mint_local_admin_token(
+        project_id=PROJECT_ID,
+        project_secret=PROJECT_SECRET,
+        allowed_tenants=("demo", "nszu"),
+    )
+    assert Permissions.ADMIN_READ in token.permissions
+    assert Permissions.ADMIN_ALL not in token.permissions
+    assert token.allowed_tenants == ("demo", "nszu")
+    verified = verify_stored_token(bearer)
+    assert verified.allowed_tenants == ("demo", "nszu")
+
+
+def test_stage_a_save_and_load_profile(credentials_path: Path) -> None:
+    bearer, _token, exp = mint_local_admin_token(
+        project_id=PROJECT_ID,
+        project_secret=PROJECT_SECRET,
+    )
+    save_profile(
+        "local",
+        _local_profile_entry(
+            bearer=bearer,
+            kind=KIND_LOCAL_PLATFORM_ADMIN,
+            exp=exp,
+        ),
+    )
+    assert credentials_path.is_file()
+    assert oct(credentials_path.stat().st_mode & 0o777) == oct(0o600)
+
+    loaded = load_profile("local")
+    assert loaded is not None
+    assert loaded["kind"] == KIND_LOCAL_PLATFORM_ADMIN
+    assert loaded["token"] == bearer
+
+
+def test_stage_a_missing_secret_fails_closed() -> None:
+    with pytest.raises(ConfigurationError, match="CU_PROJECT_SECRET"):
+        mint_local_admin_token(project_id=PROJECT_ID, project_secret="")
+
+
+def test_cli_client_token_resolution_order(
+    credentials_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bearer, _token, exp = mint_local_admin_token(
+        project_id=PROJECT_ID,
+        project_secret=PROJECT_SECRET,
+    )
+    save_profile(
+        "local",
+        _local_profile_entry(
+            bearer=bearer,
+            kind=KIND_LOCAL_PLATFORM_ADMIN,
+            exp=exp,
+        ),
+    )
+
+    explicit = CLIClient(token="explicit-token")
+    assert explicit._resolve_token_string() == "explicit-token"
+
+    monkeypatch.setenv("CU_TOKEN", "env-token")
+    from_env = CLIClient()
+    assert from_env._resolve_token_string() == "env-token"
+
+    monkeypatch.delenv("CU_TOKEN", raising=False)
+    from_file = CLIClient()
+    assert from_file._resolve_token_string() == bearer
+
+
+def test_cli_client_fail_closed_without_token(
+    credentials_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("CU_TOKEN", raising=False)
+    client = CLIClient()
+    with pytest.raises(ConfigurationError, match="No operator token"):
+        client._resolve_token_string()
+
+
+@pytest.mark.asyncio
+async def test_stage_b_mint_shield_session_token() -> None:
+    with patch(
+        "contextunity.cli.auth._request_session_token",
+        return_value=("shield-session-token", "kid-1", 9999999999.0),
+    ):
+        bearer, exp = await mint_shield_session_token(
+            project_id=PROJECT_ID,
+            project_secret=PROJECT_SECRET,
+            shield_url="localhost:50055",
+        )
+    assert bearer == "shield-session-token"
+    assert exp == 9999999999.0
+
+
+@pytest.mark.asyncio
+async def test_stage_b_missing_shield_url_fails_closed() -> None:
+    with pytest.raises(ConfigurationError, match="shield_url"):
+        await mint_shield_session_token(
+            project_id=PROJECT_ID,
+            project_secret=PROJECT_SECRET,
+            shield_url="",
+        )
+
+
+def test_clear_profile_removes_credentials(credentials_path: Path) -> None:
+    bearer, _token, exp = mint_local_admin_token(
+        project_id=PROJECT_ID,
+        project_secret=PROJECT_SECRET,
+    )
+    save_profile(
+        "local",
+        _local_profile_entry(
+            bearer=bearer,
+            kind=KIND_LOCAL_PLATFORM_ADMIN,
+            exp=exp,
+        ),
+    )
+    assert clear_profile("local") is True
+    assert load_profile("local") is None
+    raw = json.loads(credentials_path.read_text()) if credentials_path.exists() else {"profiles": {}}
+    assert raw.get("profiles") == {}
+
+
+def test_cli_client_rejects_local_profile_for_remote_brain(
+    credentials_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bearer, _, exp = mint_local_admin_token(
+        project_id=PROJECT_ID,
+        project_secret=PROJECT_SECRET,
+    )
+    save_profile(
+        "local",
+        _local_profile_entry(
+            bearer=bearer,
+            kind=KIND_LOCAL_PLATFORM_ADMIN,
+            exp=exp,
+        ),
+    )
+    client = CLIClient(url="remote:brain.prod.example:50051", profile="local")
+    with pytest.raises(ConfigurationError, match="Local mint credentials"):
+        client._resolve_token_string()
+
+
+def test_validate_profile_rejects_local_on_remote_brain() -> None:
+    entry = _local_profile_entry(
+        bearer="token",
+        kind=KIND_LOCAL_PLATFORM_ADMIN,
+        exp=9999999999.0,
+    )
+    with pytest.raises(ConfigurationError, match="Local mint credentials"):
+        validate_profile_for_use(entry, brain_url="brain.prod.example:50051")  # type: ignore[arg-type]
+
+
+def test_cli_client_resolves_profile_from_env(
+    credentials_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bearer_local, _, exp = mint_local_admin_token(
+        project_id=PROJECT_ID,
+        project_secret=PROJECT_SECRET,
+    )
+    bearer_remote, _, _ = mint_local_admin_token(
+        project_id=PROJECT_ID,
+        project_secret=PROJECT_SECRET,
+        allowed_tenants=("demo",),
+    )
+    save_profile(
+        "local",
+        _local_profile_entry(
+            bearer=bearer_local,
+            kind=KIND_LOCAL_PLATFORM_ADMIN,
+            exp=exp,
+        ),
+    )
+    save_profile(
+        "tenant-demo",
+        _local_profile_entry(
+            bearer=bearer_remote,
+            kind=KIND_LOCAL_SCOPED,
+            exp=exp,
+            tenants=["demo"],
+        ),
+    )
+
+    monkeypatch.setenv("CU_OPERATOR_PROFILE", "tenant-demo")
+    client = CLIClient()
+    assert client.profile == "tenant-demo"
+    assert client._resolve_token_string() == bearer_remote

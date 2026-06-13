@@ -6,6 +6,7 @@ Starlette-based service with a unified FastMCP process.
 
 **Types & payloads:** [docs/architecture/type-boundaries.md](../../docs/architecture/type-boundaries.md)
 **Code quality:** [docs/architecture/code-quality.md](../../docs/architecture/code-quality.md)
+**Operator auth:** [docs/reference/operator-auth.md](../../docs/reference/operator-auth.md)
 **Consolidation plan:** [H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../planner/plans/active/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
 
 ## Ports
@@ -24,8 +25,8 @@ Run from `services/forge/` (same as other CU services) unless noted.
 |------|---------|
 | Workspace | `services/forge/` |
 | Run | `mise run forge` |
-| Local via CLI | `contextunity local up` mints `CU_FORGE_BOOTSTRAP_BEARER` from `CU_PROJECT_SECRET` |
-| Production login | `/login/` with `FORGE_DASHBOARD_PASSWORD` or pasted access token |
+| Local via CLI | `contextunity local auth login` → `contextunity local up` (sets bearer + local HMAC verifier env) |
+| Standalone | export bearer from credentials — see `services/forge/.env.example` |
 | MCP | `mise run mcp` |
 | Tests | `mise run test` or `uv run pytest tests/` |
 | Lint | `mise run lint` |
@@ -56,12 +57,11 @@ environments; never expose `0.0.0.0` in production.
 ## Security Invariants
 
 1. **`mint_service_token` is FORBIDDEN** in all of `services/forge/src/`.
-   Operators provision the project once via `contextshield create-forge`;
-   runtime identity flows through `ForgeSession` (HMAC bootstrap → `IssueSessionToken`).
-   See `auth/session.py` and [security-model.md](../../docs/architecture/security-model.md).
+   Forge does **not** mint operator tokens. CLI mints locally; Forge receives
+   `CU_FORGE_BOOTSTRAP_BEARER` and forwards the same bearer to Brain gRPC.
+   See [operator-auth.md](../../docs/reference/operator-auth.md) and `auth/operator_bearer.py`.
 
-2. **No `get_brain_service_token`** — use `ForgeSession.get_brain_token()` /
-   `get_admin_token()` / `get_ingestion_token()`.
+2. **`CU_PROJECT_SECRET` on Forge is local verifier-only** — allowed only for `CU_LOCAL_MODE=1` local HMAC bearer verification. Forge must never mint operator tokens from it.
 
 3. **Brain reads via Brain Admin RPC** (`admin:read` token) — no direct SQL, no
    `brain_db` imports, no `SET LOCAL app.current_tenant = '*'`.
@@ -87,14 +87,16 @@ service:
 src/contextunity/forge/
 ├── __init__.py
 ├── __main__.py          # uvicorn entrypoint (HTTP 8300)
-├── config.py            # ForgeConfig — DO NOT EDIT during WS-1
-├── app.py               # Starlette ASGI app (skeleton; routes land in WS-3)
-├── auth/                # ContextToken middleware + Shield session cache
-│   ├── middleware.py    # placeholder; wired in WS-3
-│   └── session.py       # ForgeSession — DO NOT EDIT during WS-1
+├── config.py            # ForgeConfig
+├── app.py               # Starlette ASGI app
+├── auth/                # Operator bearer + HTTP middleware
+│   ├── operator_bearer.py
+│   ├── middleware.py
+│   ├── bootstrap.py
+│   └── login.py
 ├── dashboard/           # Forge Mode (was services/view) — WS-3 + WS-4
 ├── lab/                 # Lab Mode (was services/workshop) — WS-2
-├── data/                # BrainDataClient gRPC wrappers — WS-8
+├── data/                # BrainAdminClient gRPC wrappers — WS-8
 ├── mcp/                 # Unified FastMCP server — WS-2 + WS-3
 ├── service/             # Admin gRPC servicer — WS-3
 └── store/               # Agent config SQLite — WS-5
@@ -110,7 +112,7 @@ src/contextunity/forge/
 | WS-4 | grid-view-spec migration | **done** (timeline/tree blocks deferred upstream) |
 | WS-5 | Drop Django | planned |
 | WS-6 | Infra + compatibility | planned |
-| WS-7 | Security / Shield / MCP hardening | in progress (WS-7a skeleton landed) |
+| WS-7 | Security / Shield / MCP hardening | in progress |
 | WS-8 | Brain Admin RPC | planned |
 | WS-9 | Fail-closed bootstrap (platform) | planned |
 

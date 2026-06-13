@@ -68,4 +68,7 @@ class TestShieldMetadataSpot:
             / "shield_client.py"
         ).read_text(encoding="utf-8")
         assert re.search(r"\bmint_service_token\s*\(", source) is None
-        assert "from contextunity.core.tokens import" not in source or "mint_service_token" not in source
+        assert (
+            "from contextunity.core.tokens import" not in source
+            or "mint_service_token" not in source
+        )

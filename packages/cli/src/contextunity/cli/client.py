@@ -1,0 +1,88 @@
+"""Thin CLI client — token resolution and SDK BrainClient factory."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from contextunity.core.config import get_core_config, get_env, resolve_operator_profile
+from contextunity.core.exceptions import ConfigurationError
+
+if TYPE_CHECKING:
+    from contextunity.core.sdk import BrainClient
+    from contextunity.core.tokens import ContextToken
+
+
+class CLIClient:
+    """Operator-side client for umbrella CLI commands (remote-capable)."""
+
+    def __init__(
+        self,
+        *,
+        profile: str | None = None,
+        tenant: str | None = None,
+        url: str | None = None,
+        token: str | None = None,
+    ) -> None:
+        self.profile = profile if profile is not None else resolve_operator_profile(default="local")
+        self.tenant = tenant
+        self.url = url
+        self._token_override = token
+
+    def _resolve_token_string(self) -> str:
+        if self._token_override:
+            return self._token_override.strip()
+
+        env_token = (get_env("CU_TOKEN") or "").strip()
+        if env_token:
+            return env_token
+
+        from contextunity.cli.auth import load_profile_token
+        from contextunity.cli.operator_policy import validate_profile_for_use
+        from contextunity.core.operator_credentials import load_profile
+
+        stored_profile = load_profile(self.profile)
+        stored = load_profile_token(self.profile)
+        if stored and stored_profile is not None:
+            validate_profile_for_use(stored_profile, brain_url=self.resolve_brain_url())
+            return stored
+
+        raise ConfigurationError(
+            "No operator token found. Run `contextunity local auth login` or "
+            "`contextunity auth login`, or set CU_TOKEN.",
+            code="CONFIGURATION_ERROR",
+        )
+
+    def _resolve_token(self) -> ContextToken:
+        from contextunity.cli.auth import verify_stored_token
+
+        return verify_stored_token(self._resolve_token_string())
+
+    def resolve_brain_url(self) -> str:
+        if self.url:
+            raw = self.url.strip()
+            if raw.startswith("remote:"):
+                return raw.removeprefix("remote:")
+            return raw
+        config = get_core_config()
+        return config.brain_url or "localhost:50051"
+
+    def brain(self) -> BrainClient:
+        """Return a BrainClient carrying the resolved operator token."""
+        from contextunity.core.sdk import BrainClient
+
+        return BrainClient(host=self.resolve_brain_url(), token=self._resolve_token())
+
+    def router(self) -> None:
+        raise NotImplementedError("CLIClient.router() is not implemented yet.")
+
+    def worker(self) -> None:
+        raise NotImplementedError("CLIClient.worker() is not implemented yet.")
+
+    def shield(self) -> None:
+        raise NotImplementedError("CLIClient.shield() is not implemented yet.")
+
+    def forge(self) -> None:
+        raise NotImplementedError("CLIClient.forge() is not implemented yet — use `brain()` for admin RPCs.")
+
+
+__all__ = ["CLIClient"]

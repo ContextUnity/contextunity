@@ -1,26 +1,23 @@
-"""Forge dashboard login — HTML form + session cookie auth."""
+"""Forge dashboard login — paste operator bearer into session."""
 
 from __future__ import annotations
 
-import secrets
 from urllib.parse import unquote
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.permissions import Permissions
-from contextunity.core.token_utils import extract_and_verify_token_from_http_request
-from contextunity.core.tokens import ContextToken
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 from starlette.routing import Route
 
-from contextunity.forge.config import ForgeConfig, get_config
+from contextunity.forge.auth.bootstrap import apply_env_bootstrap_session
+from contextunity.forge.auth.operator_bearer import resolve_context_token_from_bearer
+from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_TOKEN_KEY
+from contextunity.forge.config import get_config
 from contextunity.forge.dashboard.jinja_env import dashboard_templates
 
 logger = get_contextunit_logger(__name__)
 
-SESSION_AUTH_KEY = "forge_dashboard_auth"
-SESSION_TOKEN_KEY = "context_token"
 LOGIN_ROUTE_NAME = "forge_login"
 LOGOUT_ROUTE_NAME = "forge_logout"
 
@@ -36,18 +33,18 @@ def _safe_next_path(raw: str | None) -> str:
     return path
 
 
-def _login_context(*, error: str = "", next_path: str = "/") -> dict[str, str | bool]:
-    cfg = get_config()
-    return {
-        "error": error,
-        "next": next_path,
-        "use_password": bool(cfg.dashboard_password),
-    }
+def _login_context(*, error: str = "", next_path: str = "/") -> dict[str, str]:
+    return {"error": error, "next": next_path}
 
 
 async def login_page(request: Request) -> Response:
     """Render the dashboard login form."""
+    cfg = get_config()
     next_path = _safe_next_path(request.query_params.get("next"))
+
+    if apply_env_bootstrap_session(request, cfg) or request.session.get(SESSION_AUTH_KEY):
+        return RedirectResponse(next_path, status_code=302)
+
     return _templates.TemplateResponse(
         request,
         "auth/login.html",
@@ -56,26 +53,12 @@ async def login_page(request: Request) -> Response:
 
 
 async def login_submit(request: Request) -> Response:
-    """Validate credentials and establish a browser session."""
+    """Validate pasted bearer and establish a browser session."""
     cfg = get_config()
-
     form = await request.form()
     next_path = _safe_next_path(str(form.get("next", "/")))
-
-    if cfg.dashboard_password:
-        password = str(form.get("password", ""))
-        if not secrets.compare_digest(password, cfg.dashboard_password):
-            return _templates.TemplateResponse(
-                request,
-                "auth/login.html",
-                _login_context(error="Invalid password.", next_path=next_path),
-                status_code=401,
-            )
-        request.session[SESSION_AUTH_KEY] = True
-        logger.info("Forge dashboard session opened via password login")
-        return RedirectResponse(next_path, status_code=302)
-
     token_raw = str(form.get("token", "")).strip()
+
     if not token_raw:
         return _templates.TemplateResponse(
             request,
@@ -84,12 +67,7 @@ async def login_submit(request: Request) -> Response:
             status_code=401,
         )
 
-    verified = extract_and_verify_token_from_http_request(
-        _TokenProbe(token_raw),
-        shield_url=cfg.shield_url,
-        service_name="Forge",
-        config=cfg,
-    )
+    verified = resolve_context_token_from_bearer(token_raw, cfg)
     if verified is None or not verified.has_permission(Permissions.ADMIN_READ):
         return _templates.TemplateResponse(
             request,
@@ -111,24 +89,6 @@ async def logout(request: Request) -> Response:
     return RedirectResponse("/login/", status_code=302)
 
 
-class _TokenProbe:
-    """Minimal request shim so core HTTP token helpers can verify form tokens."""
-
-    def __init__(self, token: str) -> None:
-        self.headers = {"authorization": f"Bearer {token}"}
-
-
-def resolve_dashboard_identity(config: ForgeConfig) -> ContextToken | None:
-    """Return server-side identity after password login (Shield or HMAC)."""
-    from contextunity.forge.auth.hmac_identity import resolve_dashboard_hmac_token
-    from contextunity.forge.auth.session import get_forge_session
-
-    try:
-        return get_forge_session(config=config).get_admin_token()
-    except ConfigurationError:
-        return resolve_dashboard_hmac_token(config)
-
-
 def login_routes() -> list[Route]:
     """Starlette routes for login/logout."""
     return [
@@ -144,5 +104,4 @@ __all__ = [
     "SESSION_AUTH_KEY",
     "SESSION_TOKEN_KEY",
     "login_routes",
-    "resolve_dashboard_identity",
 ]

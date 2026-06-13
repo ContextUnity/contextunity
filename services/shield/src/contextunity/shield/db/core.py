@@ -31,7 +31,12 @@ class ShieldDBCore:
         self._fernet = None
 
         if master_key:
-            self._fernet = Fernet(master_key.encode())
+            try:
+                self._fernet = Fernet(master_key.encode())
+            except (ValueError, TypeError) as exc:
+                raise ShieldValidationError(
+                    f"SHIELD_MASTER_KEY is not a valid Fernet key (urlsafe base64, 32 bytes): {exc}"
+                ) from exc
             logger.info("ShieldDB: encryption enabled")
         else:
             logger.warning("ShieldDB: no SHIELD_MASTER_KEY \u2014 private keys stored UNENCRYPTED")

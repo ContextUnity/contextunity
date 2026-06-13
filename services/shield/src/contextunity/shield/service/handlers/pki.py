@@ -183,32 +183,30 @@ class PKIHandler:
         if not private_key:
             return self._respond({"error": "not_found", "message": f"Project '{project_id}' not found"})
 
-        # Auto-provision service permissions from manifest (additive-only)
         required_services = payload.get("requiredServices")
         if required_services is None:
             required_services = payload.get("required_services")
+        required_service_permissions: set[str] = set()
         if is_json_dict(required_services):
-            needed: set[str] = set()
             for svc, enabled in required_services.items():
                 if enabled and svc in self._SERVICE_PERMISSIONS_MAP:
-                    needed.update(self._SERVICE_PERMISSIONS_MAP[svc])
-            if needed:
-                policy = self._db.get_policy(project_id)
-                existing: set[str] = set(policy.allowed_permissions) if policy else set()
-                missing = needed - existing
-                if missing:
-                    merged = sorted(existing | missing)
-                    _ = self._db.update_policy(project_id, only_permissions=merged)
-                    logger.info(
-                        "Auto-provisioned permissions for '%s': %s",
-                        project_id,
-                        ", ".join(sorted(missing)),
-                    )
+                    required_service_permissions.update(self._SERVICE_PERMISSIONS_MAP[svc])
 
-        # Get policy for permission constraints (re-read after possible update)
+        # Get policy for permission constraints.
         policy = self._db.get_policy(project_id)
         policy_permissions: set[str] = set(policy.allowed_permissions) if policy else set()
         max_ttl = policy.max_ttl_seconds if policy else 86400
+        missing_required = required_service_permissions - policy_permissions
+        if missing_required:
+            return self._respond(
+                {
+                    "error": "permission_denied",
+                    "message": (
+                        "Required service permissions exceed project policy: "
+                        f"{sorted(missing_required)}. Sync project policy explicitly before issuing a session token."
+                    ),
+                }
+            )
 
         requested_obj = payload.get("requestedToken") or payload.get("requested_token")
         requested: ContextUnitPayload = {}
@@ -243,7 +241,16 @@ class PKIHandler:
         _pub_b64, _algorithm, kid = key_info
         now = time.time()
         requested_exp_raw = requested.get("exp_unix")
-        requested_exp = float(str(requested_exp_raw)) if requested_exp_raw else None
+        requested_exp: float | None = None
+        if requested_exp_raw:
+            try:
+                requested_exp = float(str(requested_exp_raw))
+            except (TypeError, ValueError):
+                return self._respond(
+                    {"error": "invalid_argument", "message": "exp_unix must be a numeric Unix timestamp"}
+                )
+            if requested_exp <= now:
+                return self._respond({"error": "invalid_argument", "message": "exp_unix must be in the future"})
         expires_at = min(now + max_ttl, requested_exp) if requested_exp else now + max_ttl
 
         # Session tokens issued from a project bootstrap proof must remain bound to that project.
@@ -295,8 +302,7 @@ class PKIHandler:
         Returns:
             tuple[str, ContextUnit | None]: An instance of tuple[str, ContextUnit | None].
         """
-        import hashlib
-        import hmac
+        from contextunity.shield.token_hash import verify_admin_token_hash
 
         if not token_str or not token_str.startswith("shield-admin:"):
             return "", self._respond({"error": "unauthenticated"})
@@ -306,7 +312,6 @@ class PKIHandler:
             return "", self._respond({"error": "invalid_token_format"})
 
         project_id = parts[1]
-        token_hash = hashlib.sha256(token_str.encode()).hexdigest()
 
         conn = self._db.open_connection()
         try:
@@ -322,7 +327,7 @@ class PKIHandler:
         if not stored_hash:
             return "", self._respond({"error": "no_admin_token"})
 
-        if not hmac.compare_digest(stored_hash, token_hash):
+        if not verify_admin_token_hash(token_str, stored_hash):
             return "", self._respond({"error": "invalid_admin_token"})
 
         return project_id, None

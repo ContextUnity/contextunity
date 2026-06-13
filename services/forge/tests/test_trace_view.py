@@ -1,4 +1,5 @@
 """Tests for trace_view.build_trace_detail_context and builders.trace_detail_context."""
+
 from __future__ import annotations
 
 import json
@@ -82,6 +83,9 @@ class FakeClient:
     async def get_session_traces(self, session_id: str, **_: object) -> list[dict]:
         return []
 
+    async def get_knowledge_nodes(self, **_: object) -> list[dict]:
+        return []
+
     async def close(self) -> None:
         pass
 
@@ -89,6 +93,41 @@ class FakeClient:
 # ---------------------------------------------------------------------------
 # Sync tests against build_trace_detail_context
 # ---------------------------------------------------------------------------
+
+
+def test_session_traces_enriched_with_short_id_and_current() -> None:
+    trace = _make_trace()
+    session = [
+        {"id": "trace-abc-123", "timing_ms": 100, "created_at": "2026-01-01T00:00:00"},
+        {"id": "other-trace-id", "timing_ms": 200, "created_at": "2026-01-01T00:01:00"},
+    ]
+    ctx = build_trace_detail_context(trace, "trace-abc-123", session_traces=session)
+    rows = ctx["session_traces"]
+    assert rows[0]["short_id"] == "trace-abc-12…"
+    assert rows[0]["is_current"] is True
+    assert rows[1]["is_current"] is False
+
+
+def test_trace_detail_template_renders_graph_journey() -> None:
+    from contextunity.forge.dashboard.jinja_env import make_jinja_env
+    from contextunity.forge.dashboard.json_convert import to_json_object
+
+    trace = _make_trace()
+    ctx = build_trace_detail_context(trace, "trace-abc-123")
+    template_ctx = to_json_object({k: v for k, v in ctx.items() if k not in {"active_nav"}})
+
+    class _Req:
+        def url_for(self, name: str, **kwargs: object) -> str:
+            if kwargs:
+                return f"/{name}/{kwargs.get('trace_id', '')}"
+            return f"/{name}/"
+
+    env = make_jinja_env()
+    tpl = env.get_template("dashboard/grid_templates/trace_detail_body.html")
+    html = tpl.render(request=_Req(), **template_ctx)
+    assert "Graph Journey" in html
+    assert "cu-timeline" in html
+    assert "CONTEXTTOKEN" in html
 
 
 def test_cost_usd_positive() -> None:

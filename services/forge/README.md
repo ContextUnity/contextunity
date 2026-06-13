@@ -4,18 +4,20 @@ Consolidated **Forge Mode** (observability UI) and **Lab Mode** (compiler, MCP, 
 
 Authoritative plan: [planner/plans/active/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../planner/plans/active/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
 
-## Provisioning
+## Auth (local)
 
 ```bash
-contextshield create-forge
-# → CU_PROJECT_SECRET in forge.yaml / .env
-# → CU_SHIELD_GRPC_URL for Enterprise session tokens
+contextunity local auth login
+contextunity local up    # sets bearer + local HMAC verifier env for Forge
 ```
 
-See [docs/runbooks/forge-provisioning.md](../../docs/runbooks/forge-provisioning.md).
+Standalone — see [docs/reference/operator-auth.md](../../docs/reference/operator-auth.md) and
+`services/forge/.env.example`.
 
 ## Development
 
 ```bash
 uv run pytest services/forge/tests -q
 ```
+
+See [docs/runbooks/forge-provisioning.md](../../docs/runbooks/forge-provisioning.md).

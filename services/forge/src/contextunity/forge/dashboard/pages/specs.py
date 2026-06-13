@@ -50,6 +50,10 @@ from contextunity.forge.dashboard.pages.rows import (
 )
 
 
+def _fmt_num(value: object) -> str:
+    return f"{as_int(value):,}"
+
+
 def _header(block_id: str, title: str, *, subtitle: str = "") -> GridViewHeader:
     return GridViewHeader(id=block_id, title=title, subtitle=subtitle, presentation="plain")
 
@@ -172,8 +176,8 @@ def build_index_spec(ctx: IndexContext) -> GridViewSpec:
         GridViewCard(
             id="tokens",
             title="Tokens (24h)",
-            value=str(ctx.get("tokens_24h_total", 0)),
-            subtitle=f"{ctx.get('total_tokens', 0)} total",
+            value=_fmt_num(ctx.get("tokens_24h_total", 0)),
+            subtitle=f"{_fmt_num(ctx.get('total_tokens', 0))} total",
             icon="🔤",
         ),
         GridViewCard(
@@ -200,7 +204,11 @@ def build_index_spec(ctx: IndexContext) -> GridViewSpec:
     )
 
     blocks: list[GridViewBlock] = [
-        _header(header_id, "ContextForge Dashboard", subtitle="Real-time observability"),
+        _header(
+            header_id,
+            "ContextForge Dashboard",
+            subtitle="Real-time observability for your AI agent ecosystem",
+        ),
         GridViewCards(id=cards_id, cards=cards, presentation="grid"),
     ]
 
@@ -272,9 +280,7 @@ def build_index_spec(ctx: IndexContext) -> GridViewSpec:
     if has_charts:
         root_blocks.append(charts_id)
     if has_tools:
-        extra_areas.append(
-            GridViewArea(id="tools_card", type="table-card", blocks=(tools_id,))
-        )
+        extra_areas.append(GridViewArea(id="tools_card", type="table-card", blocks=(tools_id,)))
 
     return GridViewSpec(
         id="forge_index",
@@ -371,14 +377,13 @@ def build_agents_spec(ctx: AgentsListContext) -> GridViewSpec:
     return GridViewSpec(
         id="forge_agents",
         blocks=(
-            _header(header_id, "Agents", subtitle="Registered agents"),
+            _header(header_id, "Agents", subtitle="Registered agents and runtime health"),
             filters,
             toolbar,
             table,
         ),
         layout=_table_card_layout(
             header_id=header_id,
-            filters_id=filters_id,
             toolbar_id=toolbar_id,
             table_id=table_id,
         ),
@@ -490,8 +495,8 @@ def build_traces_spec(ctx: TracesSearchContext) -> GridViewSpec:
                 "range",
                 "Time Range",
                 "range",
-                ["1h", "6h", "24h", "7d", "30d"],
-                current=as_str(ctx.get("time_range"), default="24h"),
+                ["1h", "6h", "24h", "7d", "30d", "all"],
+                current=as_str(ctx.get("time_range"), default="30d"),
             ),
         ),
         state=GridViewFilterState(
@@ -501,7 +506,7 @@ def build_traces_spec(ctx: TracesSearchContext) -> GridViewSpec:
                 "graph_name": as_str(ctx.get("graph_name")),
                 "user_id": as_str(ctx.get("user_id")),
                 "session_id": as_str(ctx.get("session_id")),
-                "range": as_str(ctx.get("time_range"), default="24h"),
+                "range": as_str(ctx.get("time_range"), default="30d"),
             }
         ),
         target=table_id,
@@ -543,15 +548,14 @@ def build_traces_spec(ctx: TracesSearchContext) -> GridViewSpec:
             ),
             GridViewColumn(id="cost_usd", label="Cost", field="cost_usd", align="right"),
             GridViewColumn(
-                id="timing_ms",
+                id="duration_display",
                 label="Duration",
-                field="timing_ms",
-                type="number",
+                field="duration_display",
                 align="right",
             ),
             GridViewColumn(id="created_at", label="Time", field="created_at", type="datetime"),
         ),
-        row_href="/traces/{id}",
+        row_href="/traces/{id}/",
         empty_message="No traces found. Try a wider time range.",
     )
     return GridViewSpec(
@@ -560,7 +564,9 @@ def build_traces_spec(ctx: TracesSearchContext) -> GridViewSpec:
             _header(
                 header_id,
                 "Execution Traces",
-                subtitle=f"{ctx['total_traces']} results",
+                subtitle=(
+                    f"Agent execution traces from Context Brain · {ctx['total_traces']} results"
+                ),
             ),
             filters,
             toolbar,
@@ -568,7 +574,6 @@ def build_traces_spec(ctx: TracesSearchContext) -> GridViewSpec:
         ),
         layout=_table_card_layout(
             header_id=header_id,
-            filters_id=filters_id,
             toolbar_id=toolbar_id,
             table_id=table_id,
         ),
@@ -616,7 +621,7 @@ def build_events_spec(ctx: EventsSearchContext) -> GridViewSpec:
     return GridViewSpec(
         id="forge_events",
         blocks=(
-            _header(header_id, "Events", subtitle="Agent and memory episodic events"),
+            _header(header_id, "Events", subtitle="Episodic agent and memory events"),
             ctx_rows_note,
             toolbar,
             table,
@@ -737,7 +742,7 @@ def build_memory_stats_spec(ctx: MemoryStatsContext) -> GridViewSpec:
     return GridViewSpec(
         id="forge_memory",
         blocks=(
-            _header(header_id, "Memory", subtitle="Layer stats and recent activity"),
+            _header(header_id, "Memory", subtitle="Knowledge graph and episodic layer statistics"),
             GridViewCards(id=cards_id, cards=cards, presentation="panel"),
             nodes_table,
             events_table,
@@ -792,11 +797,7 @@ def build_trace_detail_spec(ctx: TraceDetailContext) -> GridViewSpec:
     body_id = "trace_detail_body"
     trace_id = as_str(ctx["trace_id"])
     template_ctx = to_json_object(
-        {
-            key: value
-            for key, value in ctx.items()
-            if key not in {"request", "active_nav", "title"}
-        }
+        {key: value for key, value in ctx.items() if key not in {"request", "active_nav", "title"}}
     )
     return GridViewSpec(
         id="forge_trace_detail",
@@ -819,11 +820,7 @@ def build_agent_hierarchy_spec(ctx: AgentHierarchyContext) -> GridViewSpec:
     header_id = "hierarchy_header"
     body_id = "hierarchy_body"
     template_ctx = to_json_object(
-        {
-            key: value
-            for key, value in ctx.items()
-            if key not in {"request", "active_nav", "title"}
-        }
+        {key: value for key, value in ctx.items() if key not in {"request", "active_nav", "title"}}
     )
     return GridViewSpec(
         id="forge_agent_hierarchy",

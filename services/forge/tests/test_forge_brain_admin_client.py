@@ -1,9 +1,8 @@
 """Tests for Forge BrainAdminClient (WS-8).
 
 Covers:
-- Client calls each of the 5 Brain Admin RPCs with the admin:read token
-  obtained from ForgeSession.get_admin_token().
-- Token is acquired via session, never via mint_service_token.
+- Client calls each of the 5 Brain Admin RPCs with the operator bearer in metadata.
+- Bearer comes from env/session — never via mint_service_token in Forge.
 - Each RPC method forwards the correct payload to the Brain stub.
 """
 
@@ -80,16 +79,10 @@ class TestBrainAdminClientCalls:
 
     @pytest.fixture(autouse=True)
     def _patch_session_and_channel(self, monkeypatch):
-        """Patch ForgeSession token provider and gRPC channel creation."""
-        admin_token = _make_admin_token()
-
-        # Patch get_forge_session to return a mock with get_admin_token()
-        mock_session = MagicMock()
-        mock_session.get_admin_token.return_value = admin_token
-
+        """Patch operator bearer and gRPC channel creation."""
         monkeypatch.setattr(
-            "contextunity.forge.data.brain_admin_client._get_admin_token",
-            lambda: admin_token,
+            "contextunity.forge.auth.operator_bearer.resolve_operator_bearer_string",
+            lambda: "test-bearer",
         )
 
         # Patch create_channel to return a mock channel
@@ -231,7 +224,7 @@ class TestBrainAdminClientCalls:
 
 
 class TestTokenAcquisition:
-    """Verify the client retrieves the token from ForgeSession, not mint_service_token."""
+    """Verify the client uses operator bearer, not Forge-side mint."""
 
     def test_no_mint_service_token_import_in_client(self):
         """brain_admin_client.py must not import or call mint_service_token."""
@@ -258,12 +251,11 @@ class TestTokenAcquisition:
             "brain_admin_client.py must not use get_brain_service_token"
         )
 
-    def test_uses_forge_session_for_token(self):
-        """_get_admin_token() must call get_forge_session().get_admin_token()."""
+    def test_uses_operator_bearer_for_metadata(self):
+        """BrainAdminClient forwards operator bearer in gRPC metadata."""
         import inspect
 
         import contextunity.forge.data.brain_admin_client as mod
 
         source = inspect.getsource(mod)
-        assert "get_forge_session" in source
-        assert "get_admin_token" in source
+        assert "resolve_operator_bearer_string" in source

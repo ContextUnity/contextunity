@@ -1,4 +1,5 @@
 """Cost estimation helpers for trace token usage (ported from view helpers)."""
+
 from __future__ import annotations
 
 from contextunity.core.narrowing import as_int, as_str
@@ -50,8 +51,9 @@ def estimate_trace_cost(trace: JsonDict) -> float:
     tu = as_json_dict(trace.get("token_usage"))
     meta = as_json_dict(trace.get("metadata"))
     model_key = as_str(meta.get("model_key"))
-    return estimate_cost(
-        model_key,
-        as_int(tu.get("input_tokens")),
-        as_int(tu.get("output_tokens")),
-    )
+    inp = as_int(tu.get("input_tokens"))
+    out = as_int(tu.get("output_tokens"))
+    total = as_int(tu.get("total_tokens"))
+    if not inp and not out and total:
+        out = total
+    return estimate_cost(model_key, inp, out)

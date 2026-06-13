@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 import os
 import re
@@ -80,7 +79,9 @@ class ShieldDBPKIMixin(ShieldDBCore):
         raw_token_bytes = os.urandom(32)
         token_b64 = base64.b64encode(raw_token_bytes).decode()
         admin_token = f"shield-admin:{project_id}:{token_b64}"
-        admin_token_hash = hashlib.sha256(admin_token.encode()).hexdigest()
+        from contextunity.shield.token_hash import hash_admin_token
+
+        admin_token_hash = hash_admin_token(admin_token)
 
         _ = conn.execute(
             """INSERT INTO project_keys
@@ -295,7 +296,9 @@ class ShieldDBPKIMixin(ShieldDBCore):
         raw_token_bytes = os.urandom(32)
         token_b64 = base64.b64encode(raw_token_bytes).decode()
         admin_token = f"shield-admin:{project_id}:{token_b64}"
-        admin_token_hash = hashlib.sha256(admin_token.encode()).hexdigest()
+        from contextunity.shield.token_hash import hash_admin_token
+
+        admin_token_hash = hash_admin_token(admin_token)
 
         _ = conn.execute(
             "UPDATE project_keys SET admin_token_hash = ? WHERE project_id = ?", (admin_token_hash, project_id)

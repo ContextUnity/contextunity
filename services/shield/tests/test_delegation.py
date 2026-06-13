@@ -229,3 +229,62 @@ class TestDelegationChain:
         empty = ChainToken(token_id="empty", chain=())
         chain = DelegationChain()
         assert chain.verify(empty, verifier=verifier) is False
+
+
+class TestTenantAttenuationSemantics:
+    """Empty allowed_tenants grants nothing — only admin:all may adopt tenants.
+
+    Pins the cross-service contract: Shield chain attenuation must match core
+    TokenBuilder semantics and Brain admin handlers, where an empty
+    allowed_tenants list is never treated as cross-tenant access.
+    """
+
+    def test_empty_tenant_parent_rejects_tenant_widening(self, signer) -> None:
+        """A non-admin parent with no tenants cannot delegate tenant access."""
+        chain = DelegationChain(signer=signer)
+        root = chain.mint_root(permissions=["brain:read"], ttl=3600)
+        with pytest.raises(SecurityError, match="requested tenants exceed parent scope"):
+            chain.attenuate(root, allowed_tenants=["tenant_x"])
+
+    def test_admin_all_parent_may_adopt_tenants(self, signer, verifier) -> None:
+        """An explicit admin:all parent may scope a child to named tenants."""
+        chain = DelegationChain(signer=signer)
+        root = chain.mint_root(permissions=["admin:all"], ttl=3600)
+        attenuated = chain.attenuate(root, allowed_tenants=["tenant_x"])
+        assert attenuated.effective_tenants == ("tenant_x",)
+        assert chain.verify(attenuated, verifier=verifier) is True
+
+    def test_tenant_expansion_rejected_not_silently_clamped(self, signer) -> None:
+        """Requesting tenants beyond a non-empty parent raises instead of intersecting."""
+        chain = DelegationChain(signer=signer)
+        root = chain.mint_root(
+            permissions=["brain:read"],
+            allowed_tenants=["tenant_b"],
+            ttl=3600,
+        )
+        with pytest.raises(SecurityError, match="requested tenants exceed parent scope"):
+            chain.attenuate(root, allowed_tenants=["tenant_b", "other"])
+
+    def test_verify_rejects_forged_tenant_widening_block(self, signer, verifier) -> None:
+        """A signed child block that introduces tenants over an empty non-admin parent fails verification."""
+        chain = DelegationChain(signer=signer)
+        root = chain.mint_root(permissions=["brain:read"], ttl=3600)
+        forged_block = chain._sign_block(
+            index=1,
+            permissions=("brain:read",),
+            allowed_tenants=("tenant_x",),
+            exp_unix=root.chain[0].exp_unix,
+        )
+        forged = ChainToken(
+            token_id=root.token_id,
+            chain=root.chain + (forged_block,),
+            revocation_id=root.revocation_id,
+        )
+        assert chain.verify(forged, verifier=verifier) is False
+
+    def test_verify_accepts_admin_parent_tenant_adoption(self, signer, verifier) -> None:
+        """Verification allows tenant adoption only when the parent carries admin:all."""
+        chain = DelegationChain(signer=signer)
+        root = chain.mint_root(permissions=["admin:all"], ttl=3600)
+        child = chain.attenuate(root, allowed_tenants=["tenant_x"])
+        assert chain.verify(child, verifier=verifier) is True

@@ -84,6 +84,19 @@ class ShieldConfig(ServiceConfig):
         # For now, allow empty string only if backend is plaintext or env (which doesn't use it)
         return v
 
+    @field_validator("shield_master_key")
+    @classmethod
+    def validate_shield_master_key(cls, v: str, _info: ValidationInfo) -> str:
+        """Reject malformed Fernet keys at config load instead of at first key use."""
+        if v:
+            from cryptography.fernet import Fernet
+
+            try:
+                _ = Fernet(v.encode())
+            except (ValueError, TypeError) as exc:
+                raise ValueError(f"SHIELD_MASTER_KEY must be a urlsafe base64 32-byte Fernet key: {exc}") from exc
+        return v
+
 
 def load_config(config_path: str | None = None) -> ShieldConfig:
     """Load shield config through the unified config loader.

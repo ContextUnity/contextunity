@@ -1,8 +1,8 @@
 """Forge Brain Admin gRPC client (WS-8).
 
 Thin async wrapper over the 5 Brain Admin RPCs introduced in WS-8.
-Acquires the ``admin:read`` session token via
-``get_forge_session().get_admin_token()`` — never via ``mint_service_token``.
+Forwards the operator bearer from ``CU_FORGE_BOOTSTRAP_BEARER`` or the HTTP
+session — Brain verifies the token signature and scopes.
 
 Security contract (mirrors Brain interceptor):
 - All calls require ``admin:read`` (enforced by Brain's interceptor).
@@ -13,8 +13,6 @@ Security contract (mirrors Brain interceptor):
 """
 
 from __future__ import annotations
-
-from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.brain_pb2_grpc import BrainServiceStub
@@ -28,30 +26,6 @@ from contextunity.core.types import ContextUnitPayload, JsonDict
 
 logger = get_contextunit_logger(__name__)
 
-if TYPE_CHECKING:
-    from contextunity.core.tokens import ContextToken
-
-# ── Type alias for clarity ──────────────────────────────
-
-
-def _get_admin_token() -> ContextToken:
-    """Resolve admin:read token — Shield session first, else HMAC (CU_PROJECT_SECRET)."""
-    from contextunity.core.exceptions import ConfigurationError
-    from contextunity.forge.auth.hmac_identity import resolve_dashboard_hmac_token
-    from contextunity.forge.auth.session import get_forge_session
-    from contextunity.forge.config import get_config
-
-    try:
-        return get_forge_session().get_admin_token()
-    except ConfigurationError:
-        token = resolve_dashboard_hmac_token(get_config())
-        if token is None:
-            raise ConfigurationError(
-                "Forge Brain client requires Shield session or CU_PROJECT_SECRET (HMAC mode)",
-                code="CONFIGURATION_ERROR",
-            ) from None
-        return token
-
 
 class BrainAdminClient:
     """Async client for Brain Admin RPCs (WS-8).
@@ -62,9 +36,8 @@ class BrainAdminClient:
             tenants = await client.list_tenants()
             traces = await client.admin_search_traces(tenant_id="nszu", limit=50)
 
-    The client acquires the ``admin:read`` token from the process-wide
-    ``ForgeSession`` on each call (the session caches the token and only
-    re-verifies when expired).
+    The client forwards the operator bearer on each call (from env bootstrap
+    or the signed HTTP session cookie).
     """
 
     def __init__(self, host: str | None = None) -> None:
@@ -82,13 +55,18 @@ class BrainAdminClient:
     # ── internal ──────────────────────────────────────────
 
     def _metadata(self) -> GrpcMetadata:
-        """Build gRPC metadata bearing the signed admin:read token."""
-        from contextunity.core import create_grpc_metadata_with_token
-        from contextunity.core.signing import get_signing_backend
+        """Build gRPC metadata with the operator bearer (Brain verifies)."""
+        from contextunity.core.exceptions import ConfigurationError
 
-        token = _get_admin_token()
-        backend = get_signing_backend()
-        return create_grpc_metadata_with_token(token, backend=backend)
+        from contextunity.forge.auth.operator_bearer import resolve_operator_bearer_string
+
+        bearer = resolve_operator_bearer_string()
+        if not bearer:
+            raise ConfigurationError(
+                "Forge Brain client requires CU_FORGE_BOOTSTRAP_BEARER",
+                code="CONFIGURATION_ERROR",
+            )
+        return (("authorization", f"Bearer {bearer}"),)
 
     async def _call(self, rpc_name: str, payload: ContextUnitPayload) -> ContextUnitPayload:
         """Dispatch a unary Brain Admin RPC and return the response payload."""

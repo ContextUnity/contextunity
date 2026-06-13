@@ -62,9 +62,7 @@ class TestAdminRpcsInPermissionMap:
     def test_all_admin_rpcs_require_admin_read(self):
         for rpc in self.ADMIN_RPCS:
             perm = RPC_PERMISSION_MAP[rpc]
-            assert perm == Permissions.ADMIN_READ, (
-                f"{rpc} should require admin:read, got {perm!r}"
-            )
+            assert perm == Permissions.ADMIN_READ, f"{rpc} should require admin:read, got {perm!r}"
 
     def test_admin_rpcs_present_on_servicer(self):
         """Admin RPCs must exist on the generated BrainServiceServicer."""
@@ -202,9 +200,7 @@ class TestAdminHandlersMixinOnServicer:
         from contextunity.brain.service.brain_service import BrainService
 
         for method in self.ADMIN_METHODS:
-            assert hasattr(BrainService, method), (
-                f"BrainService missing admin method {method}"
-            )
+            assert hasattr(BrainService, method), f"BrainService missing admin method {method}"
 
 
 # ── Permission token semantics ──────────────────────────────────────────────
@@ -253,9 +249,7 @@ class TestRpcPermissionMapComplete:
         expected = {
             name
             for name in dir(servicer)
-            if not name.startswith("_")
-            and name[:1].isupper()
-            and callable(getattr(servicer, name))
+            if not name.startswith("_") and name[:1].isupper() and callable(getattr(servicer, name))
         }
         assert set(RPC_PERMISSION_MAP) == expected, (
             f"Map/servicer mismatch. "

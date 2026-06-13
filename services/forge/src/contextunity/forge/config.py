@@ -11,6 +11,8 @@ from contextunity.core.config import (
     get_env,
     load_service_config,
 )
+from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.operator_credentials import is_loopback_host
 from contextunity.core.types import JsonDict
 from pydantic import Field
 
@@ -34,12 +36,12 @@ class ForgeConfig(ServiceConfig):
     """ContextForge service configuration.
 
     Environment variables:
-        CU_PROJECT_SECRET: HMAC secret from `contextshield create-forge`
-        CU_SHIELD_GRPC_URL: Shield endpoint for IssueSessionToken
+        CU_FORGE_BOOTSTRAP_BEARER: operator token (CLI sets this on `local up`)
         CU_BRAIN_GRPC_URL: Brain gRPC endpoint
         MCP_PORT: MCP streamable-http port (default 8301)
         FORGE_BRAIN_TENANT: Brain tenant for Lab doc index (default _doc)
         MONOREPO_ROOT: Path to ContextUnity monorepo root (auto-detected)
+        FORGE_SESSION_SECRET: optional Starlette cookie signing key (dev default built-in)
     """
 
     project_id: str = Field(
@@ -62,11 +64,11 @@ class ForgeConfig(ServiceConfig):
     )
     dashboard_password: str = Field(
         default="",
-        description="Shared dashboard login password (FORGE_DASHBOARD_PASSWORD)",
+        description="Deprecated — ignored. Use CU_FORGE_BOOTSTRAP_BEARER.",
     )
     session_secret: str = Field(
         default="",
-        description="Starlette session signing secret (FORGE_SESSION_SECRET)",
+        description="Optional override for Starlette session cookies (production).",
     )
 
     @property
@@ -74,13 +76,7 @@ class ForgeConfig(ServiceConfig):
         """Secret key for Starlette SessionMiddleware."""
         if self.session_secret.strip():
             return self.session_secret.strip()
-        if self.local_mode:
-            return "forge-local-dev-session"
-        if self.dashboard_password:
-            return f"forge-session:{self.dashboard_password}"
-        if self.security.project_secret:
-            return f"forge-session:{self.security.project_secret[:32]}"
-        return "forge-change-me-in-production"
+        return "forge-dev-session"
 
     @property
     def monorepo_path(self) -> Path:
@@ -108,8 +104,6 @@ def load_config(config_path: str | None = None) -> ForgeConfig:
         extra["monorepo_root"] = v
     if v := get_env("FORGE_DATA_DIR"):
         extra["data_dir"] = v
-    if v := get_env("FORGE_DASHBOARD_PASSWORD"):
-        extra["dashboard_password"] = v
     if v := get_env("FORGE_SESSION_SECRET"):
         extra["session_secret"] = v
 
@@ -121,9 +115,37 @@ def load_config(config_path: str | None = None) -> ForgeConfig:
     )
 
 
+def validate_http_runtime_security(host: str, config: ForgeConfig) -> None:
+    """Fail closed for network-exposed Forge HTTP startup."""
+    if is_loopback_host(host):
+        return
+    if not config.session_secret.strip():
+        raise ConfigurationError(
+            message=(
+                "FORGE_SESSION_SECRET is required when Forge HTTP binds a non-loopback host. "
+                "Bind FORGE_HTTP_HOST=127.0.0.1 for local development."
+            ),
+            code="CONFIGURATION_ERROR",
+        )
+    if (get_env("CU_FORGE_BOOTSTRAP_BEARER") or "").strip():
+        raise ConfigurationError(
+            message=(
+                "CU_FORGE_BOOTSTRAP_BEARER is loopback/local-only and cannot be used with "
+                "a non-loopback Forge HTTP bind. Use browser login/callback or bind 127.0.0.1."
+            ),
+            code="CONFIGURATION_ERROR",
+        )
+
+
 _registry = ServiceConfigRegistry(load_config)
 
 get_config = _registry.get
 reset_config = _registry.reset
 
-__all__ = ["ForgeConfig", "get_config", "load_config", "reset_config"]
+__all__ = [
+    "ForgeConfig",
+    "get_config",
+    "load_config",
+    "reset_config",
+    "validate_http_runtime_security",
+]

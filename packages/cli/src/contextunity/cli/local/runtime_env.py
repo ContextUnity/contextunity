@@ -11,13 +11,21 @@ def build_runtime_env_overrides() -> dict[str, str]:
 
     cli_config = get_cli_config()
     shield_url = cli_config.shield.url.strip() if cli_config.shield.enabled else ""
-    return {
+    from contextunity.cli.local.dev_mode import dev_mode_enabled
+
+    overrides: dict[str, str] = {
         "CU_LOCAL_MODE": "1",
         "PYTHONUNBUFFERED": "1",
         "REDIS_ENABLED": "1" if cli_config.redis.enabled else "0",
         "REDIS_URL": cli_config.redis.url if cli_config.redis.enabled else "",
         "CU_SHIELD_GRPC_URL": shield_url,
     }
+    project_secret = cli_config.security.project_secret.strip()
+    if project_secret:
+        overrides["CU_PROJECT_SECRET"] = project_secret
+    if dev_mode_enabled():
+        overrides["DEV_MODE"] = "1"
+    return overrides
 
 
 def apply_runtime_env_overrides() -> None:

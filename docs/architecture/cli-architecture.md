@@ -34,7 +34,10 @@ packages/cli/src/contextunity/cli/
 
 ---
 
-## Service Factory Paths
+## Related documentation
+
+- [Operator authentication](../reference/operator-auth.md) — credentials file, local/remote login, Forge bootstrap
+- [CLI package README](../../packages/cli/README.md)
 
 All three service factories follow the same naming pattern: `<package>.local` with a `create_local_<service>()` function.
 
@@ -63,8 +66,9 @@ LocalSupervisor:
   1. create_local_brain()  → SQLite-backed gRPC Brain (port 50051)
   2. create_local_router() → LangGraph-backed gRPC Router (port 50052)
   3. create_local_worker() → Huey-backed gRPC Worker (port 50053)
-  4. subprocess: Django View on :8300 (CU_LOCAL_MODE=1)
-  5. await SIGINT/SIGTERM → graceful shutdown
+  4. subprocess: ContextForge HTTP on :8300 (`CU_FORGE_BOOTSTRAP_BEARER` from CLI)
+  5. optional subprocess: ContextForge MCP HTTP on :8301 when `forge.mcp_enabled`
+  6. await SIGINT/SIGTERM → graceful shutdown
 ```
 
 ### 2. Execution Flow for `contextunity local brain-export`

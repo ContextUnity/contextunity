@@ -17,18 +17,12 @@ router_url: "localhost:50050"
 brain_url: "localhost:50051"
 shield_url: "localhost:50054"
 
-# Shield project id (from `contextshield create-forge`)
 project_id: "contextforge"
-
-# Lab documentation tenant in Brain
 brain_tenant: "forge"
 
-security:
-  # Output of `contextshield create-forge` — never commit real values
-  project_secret: ""
-
-# Browser login (production). When set, /login/ accepts this password.
-# dashboard_password: "change-me"
-
-# Optional explicit session signing secret (defaults derived when omitted).
-# session_secret: ""
+# Operator bearer for dashboard + Brain admin (standalone local HMAC):
+#   export CU_FORGE_BOOTSTRAP_BEARER="$(jq -r '.profiles.local.token' ~/.contextunity/credentials.json)"
+#   export CU_PROJECT_SECRET="${CU_PROJECT_SECRET:?set local HMAC secret}"
+#   export CU_LOCAL_MODE=1
+# CLI `contextunity local up` passes these automatically.
+# See services/forge/.env.example

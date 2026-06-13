@@ -2,7 +2,8 @@
 
 Registers tools from two surfaces:
 - **Lab tools** (from forge/lab/): docs, devtools, ingestion — folded from workshop.
-- **Forge read tools** (placeholder hooks, landing in WS-3): traces, memory, agent query.
+- **Forge observability tools** (WS-3): traces, tenants, analytics, memory, episodes —
+  admin:read via operator bearer.
 
 Transport:
     stdio:            Default, for Cursor / Claude Desktop (trust OS user).
@@ -12,8 +13,8 @@ Transport:
 
 Security:
     - Devtools (``run_ruff``, ``run_tests``) tagged ``action`` — subprocess only, no Brain token.
-    - Ingestion tools require write token from ForgeSession.get_ingestion_token().
-    - Brain read tools use ForgeSession.get_brain_token().
+    - Ingestion tools require write bearer via ``CU_FORGE_MCP_BEARER``.
+    - Brain read tools use the same operator bearer (``BrainAdminClient`` / ``BrainClient``).
     - NO ``mint_service_token`` / ``get_brain_service_token`` calls anywhere in this file.
 
 Port wiring (audit S6): ``ForgeConfig.mcp_port`` passed into ``mcp.run(port=...)``.
@@ -113,8 +114,16 @@ mcp = FastMCP(
         "- `refresh_docs` — Smart scan & re-index changed docs\n"
         "- `check_staleness` — Detect stale documentation\n"
         "- `cleanup_stale` — Remove vectors for deleted files\n\n"
-        "## Forge Read Tools (WS-3 — placeholder)\n"
-        "Traces, memory, and agent query tools land in WS-3.\n"
+        "## Forge Observability Tools (tag: observability, admin:read)\n"
+        "- `search_traces` — Cross-tenant trace search (AdminSearchTraces)\n"
+        "- `get_trace_details` — Full trace by ID (AdminGetTraceDetails)\n"
+        "- `list_tenants` — Tenants visible to admin token (ListTenants)\n"
+        "- `get_filter_options` — Distinct filter values (AdminGetFilterOptions)\n"
+        "- `get_analytics_summary` — Rich analytics summary (AdminGetAnalyticsSummary)\n"
+        "- `get_system_analytics` — Cheap aggregates (AdminGetSystemAnalytics)\n"
+        "- `get_knowledge_nodes` — Knowledge node listing (AdminGetKnowledgeNodes)\n"
+        "- `get_memory_layer_stats` — Memory layer stats (AdminGetMemoryLayerStats)\n"
+        "- `search_episodes` — Episodic event search (AdminSearchEpisodes)\n"
     ),
 )
 
@@ -125,9 +134,10 @@ devtools.register(mcp)
 docs.register(mcp)
 ingestion.register(mcp)
 
-# ── Forge read tools (WS-3 placeholder) ────────────────────────────────────────
-# TODO(WS-3): register traces, memory, agent query tools here.
-# Each will use get_forge_session().get_brain_token() / get_admin_token().
+# ── Forge observability tools (WS-3) ───────────────────────────────────────────
+from contextunity.forge.mcp.tools import observability  # noqa: E402
+
+observability.register(mcp)
 
 __all__ = ["mcp"]
 
@@ -166,10 +176,11 @@ def run(transport: str = "stdio", *, port: int | None = None, host: str | None =
         # Today that is a shared bearer (CU_FORGE_MCP_BEARER) verified by
         # forge.auth.mcp.check_mcp_tool_access. Without it the tools would be
         # callable unauthenticated over the network.
-        if not (get_env("CU_FORGE_MCP_BEARER") or "").strip() and not insecure:
+        bearer = (get_env("CU_FORGE_MCP_BEARER") or "").strip()
+        if not bearer and not insecure:
             raise RuntimeError(
                 "Forge MCP HTTP transport started without CU_FORGE_MCP_BEARER. "
-                "Set a bearer token (or FORGE_MCP_INSECURE=1 for a trusted-network dev box)."
+                "Run `contextunity local up` or set CU_FORGE_MCP_BEARER."
             )
 
         # Wire the per-request auth gate (WS-7): every HTTP tool call must carry
@@ -182,7 +193,12 @@ def run(transport: str = "stdio", *, port: int | None = None, host: str | None =
         logger.info(
             "Starting Forge MCP server (%s) on %s:%d", transport, effective_host, effective_port
         )
-        mcp.run(transport, host=effective_host, port=effective_port)
+        mcp.run(
+            transport,
+            host=effective_host,
+            port=effective_port,
+            show_banner=False,
+        )
     else:
         logger.info("Starting Forge MCP server (stdio)")
-        mcp.run("stdio")
+        mcp.run("stdio", show_banner=False)

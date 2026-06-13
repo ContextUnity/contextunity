@@ -2,6 +2,7 @@
 
 No Django, no Redis, no settings — pure dict transforms.
 """
+
 from __future__ import annotations
 
 import ast
@@ -119,6 +120,7 @@ def enrich_steps(
         step_agg_tokens = tot_tok
         step_agg_usd = step_usd
         step_count = 0 if step.get("ignore") else 1
+        preset_cum = as_int(step.get("cumulative_tokens")) if step.get("is_group") else 0
         children = as_json_dict_list(step.get("children"))
         if children:
             child_count, child_tokens, child_usd = enrich_steps(children, trace, prompt_versions)
@@ -126,11 +128,16 @@ def enrich_steps(
                 step_count += child_count - 1
             else:
                 step_count += child_count
-            step_agg_tokens = max(step_agg_tokens, child_tokens)
+            step_agg_tokens = max(step_agg_tokens, child_tokens, preset_cum)
             step_agg_usd = max(step_agg_usd, child_usd)
+        elif preset_cum:
+            step_agg_tokens = max(step_agg_tokens, preset_cum)
         if step.get("is_group"):
-            step["cumulative_tokens"] = step_agg_tokens
-            step["cumulative_usd"] = as_float(step.get("cumulative_usd")) or step_agg_usd
+            step["cumulative_tokens"] = max(step_agg_tokens, preset_cum)
+            step["cumulative_usd"] = max(
+                as_float(step.get("cumulative_usd")),
+                step_agg_usd,
+            )
         total_steps += step_count
         agg_tokens += step_agg_tokens
         agg_usd += step_agg_usd
@@ -217,9 +224,7 @@ def build_trace_detail_context(
     cost_usd = 0.0
     journey_steps: list[JsonDict] = []
     _related_episodes: list[JsonDict] = related_episodes if related_episodes is not None else []
-    _related_knowledge: list[JsonDict] = (
-        related_knowledge if related_knowledge is not None else []
-    )
+    _related_knowledge: list[JsonDict] = related_knowledge if related_knowledge is not None else []
     _redis_state: JsonDict = redis_state if redis_state is not None else {}
     messages_flow_json = "[]"
     graph_info_json = "{}"
@@ -235,11 +240,10 @@ def build_trace_detail_context(
         else:
             trace["duration_class"] = "cu-badge-emerald"
 
+        from contextunity.forge.dashboard.pages.tokens import apply_resolved_tokens_to_trace
+
+        apply_resolved_tokens_to_trace(trace)
         tu = as_json_dict(trace.get("token_usage"))
-        tu["input_tokens"] = as_int(tu.get("input_tokens"))
-        tu["output_tokens"] = as_int(tu.get("output_tokens"))
-        tu["total_tokens"] = as_int(tu["input_tokens"]) + as_int(tu["output_tokens"])
-        trace["token_usage"] = tu
 
         cost_usd = as_float(tu.get("total_cost")) or estimate_trace_cost(trace)
 
@@ -294,9 +298,7 @@ def build_trace_detail_context(
             iters = 1
             for step in nested_steps:
                 s_name = (
-                    as_str(step.get("node"))
-                    or as_str(step.get("name"))
-                    or as_str(step.get("tool"))
+                    as_str(step.get("node")) or as_str(step.get("name")) or as_str(step.get("tool"))
                 )
                 if s_name:
                     if s_name in seen:
@@ -323,6 +325,7 @@ def build_trace_detail_context(
             if as_int(trace_tu.get("total_tokens")) == 0 and total_tok > 0:
                 trace_tu["total_tokens"] = total_tok
                 trace["token_usage"] = trace_tu
+            trace["total_tokens"] = as_int(trace.get("total_tokens")) or total_tok
             if total_usd > cost_usd:
                 cost_usd = total_usd
             trace["cost_usd"] = cost_usd
@@ -330,6 +333,7 @@ def build_trace_detail_context(
             trace["total_steps"] = 0
             trace["nested_steps"] = []
 
+        trace["user_query"] = as_str(meta.get("user_query"))
         trace["user_prompt"] = ""
         for tc in as_json_dict_list(trace.get("tool_calls")):
             args = as_json_dict(tc.get("args"))
@@ -339,6 +343,8 @@ def build_trace_detail_context(
             query = as_str(args.get("query"))
             if query:
                 trace["user_prompt"] = query[:500]
+                if not trace["user_query"]:
+                    trace["user_query"] = query[:500]
 
         shown_keys = frozenset(
             {
@@ -400,22 +406,29 @@ def build_trace_detail_context(
                         "role": "assistant",
                         "label": "Final Response",
                         "content": (
-                            "(generated res — "
-                            f"{as_int(tu.get('output_tokens'))} output tokens)"
+                            f"(generated res — {as_int(tu.get('output_tokens'))} output tokens)"
                         ),
                     }
                 )
         messages_flow_json = json.dumps(messages_flow, ensure_ascii=False, default=str)
 
-        # graph_info
+        # graph_info — derive tool flow from nested steps when journey_steps empty
         graph_flow: list[str] = []
         seen_tools: set[str] = set()
-        for step in journey_steps:
-            tool = as_str(step.get("tool"))
-            stype = as_str(step.get("type"))
-            if tool and stype in ("tool", "tool_call", "assistant") and tool not in seen_tools:
-                seen_tools.add(tool)
-                graph_flow.append(tool)
+
+        def _collect_graph_flow(steps: list[JsonDict]) -> None:
+            for step in steps:
+                tool = as_str(step.get("tool"))
+                stype = as_str(step.get("type"))
+                if tool and stype in ("tool", "tool_call", "assistant") and tool not in seen_tools:
+                    seen_tools.add(tool)
+                    graph_flow.append(tool)
+                children = as_json_dict_list(step.get("children"))
+                if children:
+                    _collect_graph_flow(children)
+
+        flow_source = journey_steps or as_json_dict_list(trace.get("nested_steps"))
+        _collect_graph_flow(flow_source)
 
         graph_info: dict[str, object] = {
             "name": as_str(trace.get("graph_name"), default="—"),
@@ -438,6 +451,17 @@ def build_trace_detail_context(
             "redis_encrypted": bool(trace.get("redis_encrypted", False)),
         }
         graph_info_json = json.dumps(graph_info, ensure_ascii=False, default=str)
+
+    if trace is not None and _session_traces:
+        enriched: list[JsonDict] = []
+        for row in _session_traces:
+            st = dict(row)
+            tid = as_str(st.get("id"))
+            st["id"] = tid
+            st["short_id"] = tid[:12] + "…" if tid else "—"
+            st["is_current"] = tid == trace_id
+            enriched.append(st)
+        _session_traces = enriched
 
     return {
         "active_nav": "traces",

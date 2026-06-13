@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from grid_view_spec.backends.starlette.static import GRID_STATIC_URL_PREFIX
 from grid_view_spec.render.block_registry import blocks_require_charts
 from grid_view_spec.types.spec import GridViewSpec
 
-GRID_STATIC_PREFIX = "/static/grid"
+GRID_STATIC_PREFIX = GRID_STATIC_URL_PREFIX
 
 
 def grid_asset_flags(spec: GridViewSpec) -> dict[str, bool]:
@@ -30,11 +31,13 @@ def grid_js_tags(
     load_charts: bool = False,
     load_ag_grid: bool = False,
     preferences_url: str = "",
+    i18n_catalog_json: str = "{}",
 ) -> str:
     parts = [
         (
             "<script>window.GridView=window.GridView||{};"
-            f"GridView.preferencesUrl='{preferences_url}';</script>"
+            f"GridView.preferencesUrl='{preferences_url}';"
+            f"window.GridViewI18n={i18n_catalog_json};</script>"
         ),
         f'<script src="{GRID_STATIC_PREFIX}/gridviewspec.min.js"></script>',
     ]

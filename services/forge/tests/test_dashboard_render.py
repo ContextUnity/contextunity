@@ -51,4 +51,26 @@ def test_route_renders_grid_view_spec(client: TestClient, path: str) -> None:
     """HTML dashboard routes must embed a validated GridViewSpec render."""
     resp = client.get(path)
     assert resp.status_code == 200
-    assert 'data-cm-grid-view-spec' in resp.text or 'cm-grid-view-spec' in resp.text
+    assert "data-cm-grid-view-spec" in resp.text or "cm-grid-view-spec" in resp.text
+
+
+def test_index_renders_kpi_card_values(client: TestClient) -> None:
+    """Overview KPI cards must SSR values (not title-only stubs)."""
+    resp = client.get("/")
+    assert resp.status_code == 200
+    html = resp.text
+    assert "cm-card-value" in html
+    assert "cm-card-label" in html
+    assert "Tokens (24h)" in html
+    assert 'id="forge-grid-page"' in html
+    assert "cm-dashboard-page cm-page-table-layout" not in html
+
+
+def test_traces_page_renders_table_rows(client: TestClient) -> None:
+    """Traces list must include SSR table rows when Brain returns data."""
+    resp = client.get("/traces/?range=all")
+    assert resp.status_code == 200
+    assert "traces_table" in resp.text
+    assert "cm-page-table-layout" in resp.text
+    if "cm-row" in resp.text:
+        assert "tokens_display" in resp.text or "cm-card-value" not in resp.text

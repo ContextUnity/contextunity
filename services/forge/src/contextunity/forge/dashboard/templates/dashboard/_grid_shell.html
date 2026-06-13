@@ -6,7 +6,9 @@
 {% endblock %}
 
 {% block content %}
+<div class="cm-dashboard-page{% if page_layout == 'table' %} cm-page-table-layout{% endif %}" id="forge-grid-page">
 {{ grid_html | safe }}
+</div>
 {% endblock %}
 
 {% block extra_js %}

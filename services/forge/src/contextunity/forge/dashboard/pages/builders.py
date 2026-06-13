@@ -34,6 +34,24 @@ if TYPE_CHECKING:
 
 logger = get_contextunit_logger(__name__)
 
+DEFAULT_TRACE_TIME_RANGE = "30d"
+
+_TRACE_RANGE_HOURS: dict[str, int] = {
+    "1h": 1,
+    "6h": 6,
+    "24h": 24,
+    "7d": 24 * 7,
+    "30d": 24 * 30,
+}
+
+
+def _hours_for_time_range(time_range: str) -> int | None:
+    """Map dashboard range token to Brain ``hours`` filter (``None`` = no time limit)."""
+    key = time_range.strip()
+    if not key or key == "all":
+        return None
+    return _TRACE_RANGE_HOURS.get(key)
+
 
 def _string_list(raw: object) -> list[str]:
     values: list[str] = []
@@ -71,16 +89,13 @@ def _enrich_trace_for_display(trace: JsonDict, service: str) -> bool:
     else:
         trace["duration_class"] = "cu-badge-emerald"
 
+    from contextunity.forge.dashboard.pages.tokens import apply_resolved_tokens_to_trace
+
+    apply_resolved_tokens_to_trace(trace)
     tu = as_json_dict(trace.get("token_usage"))
-    inp = as_int(tu.get("input_tokens"))
-    out = as_int(tu.get("output_tokens"))
-    total = inp + out
 
     meta = as_json_dict(trace.get("metadata"))
     model_key = as_str(meta.get("model_key"))
-
-    trace["tokens_display"] = f"{total:,}" if total else ""
-    trace["tokens_detail"] = f"{inp:,} in / {out:,} out" if total and (inp or out) else ""
 
     cost = as_float(tu.get("total_cost"))
     if cost <= 0:
@@ -99,6 +114,13 @@ def _enrich_trace_for_display(trace: JsonDict, service: str) -> bool:
 
     graph_name = as_str(trace.get("graph_name"))
     trace["graph_display"] = graph_name.split(":")[-1] if ":" in graph_name else graph_name
+
+    from contextunity.forge.dashboard.filters import format_ms
+
+    if ms:
+        trace["duration_display"] = format_ms(ms)
+    else:
+        trace["duration_display"] = "—"
 
     tool_names = [as_str(tc.get("tool")) for tc in tools if as_str(tc.get("tool"))]
     tool_summary = ", ".join(tool_names[:3])
@@ -334,9 +356,7 @@ async def agent_hierarchy_context(
             if owns:
                 await c.close()
     except Exception:
-        logger.warning(
-            "agent_hierarchy_context: brain unavailable, using fallback", exc_info=True
-        )
+        logger.warning("agent_hierarchy_context: brain unavailable, using fallback", exc_info=True)
     return ctx
 
 
@@ -348,6 +368,13 @@ async def agent_hierarchy_context(
 async def traces_search_context(
     *,
     client: "BrainAdminClient | None" = None,  # noqa: F821
+    time_range: str = DEFAULT_TRACE_TIME_RANGE,
+    tenant_id: str = "",
+    agent_id: str = "",
+    graph_name: str = "",
+    user_id: str = "",
+    session_id: str = "",
+    service: str = "",
 ) -> TracesSearchContext:
     """Traces search page context."""
     ctx: TracesSearchContext = {
@@ -355,16 +382,16 @@ async def traces_search_context(
         "traces": [],
         "total_traces": 0,
         "agent_ids": [],
-        "agent_id": "",
+        "agent_id": agent_id,
         "tenant_ids": [],
-        "tenant_id": "",
+        "tenant_id": tenant_id,
         "graph_names": [],
-        "graph_name": "",
+        "graph_name": graph_name,
         "user_ids": [],
-        "user_id": "",
-        "session_id": "",
-        "service": "",
-        "time_range": "24h",
+        "user_id": user_id,
+        "session_id": session_id,
+        "service": service,
+        "time_range": time_range or DEFAULT_TRACE_TIME_RANGE,
     }
     try:
         from contextunity.forge.data.brain_admin_client import BrainAdminClient
@@ -372,16 +399,31 @@ async def traces_search_context(
         owns = client is None
         c: BrainAdminClient = client or BrainAdminClient()
         try:
-            res = await c.admin_search_traces(limit=200)
+            hours = _hours_for_time_range(ctx["time_range"])
+            res = await c.admin_search_traces(
+                tenant_id=tenant_id or None,
+                agent_id=agent_id or None,
+                service=service or None,
+                hours=hours,
+                limit=200,
+            )
             raw_traces: list[JsonDict] = as_json_dict_list(res.get("traces"))
             traces: list[JsonDict] = []
             for trace in raw_traces:
-                if _enrich_trace_for_display(trace, service=""):
+                if tenant_id and as_str(trace.get("tenant_id")) != tenant_id:
+                    continue
+                if graph_name and as_str(trace.get("graph_name")) != graph_name:
+                    continue
+                if user_id and as_str(trace.get("user_id")) != user_id:
+                    continue
+                if session_id and as_str(trace.get("session_id")) != session_id:
+                    continue
+                if _enrich_trace_for_display(trace, service=service):
                     traces.append(trace)
             ctx["traces"] = traces
             ctx["total_traces"] = len(traces)
 
-            fo = await c.get_filter_options()
+            fo = await c.get_filter_options(tenant_id=tenant_id or None)
             ctx["agent_ids"] = _string_list(fo.get("agent_ids"))
             ctx["tenant_ids"] = _string_list(fo.get("tenant_ids"))
             ctx["graph_names"] = _string_list(fo.get("graph_names"))
@@ -428,16 +470,16 @@ async def trace_detail_context(
             trace = await c.admin_get_trace_details(trace_id)
 
             related_episodes: list[JsonDict] = []
+            related_knowledge: list[JsonDict] = []
             session_traces: list[JsonDict] = []
 
             if trace is not None:
                 related_episodes = await c.get_related_episodes(trace_id)
+                tenant_id = as_str(trace.get("tenant_id")) or None
+                related_knowledge = await c.get_knowledge_nodes(limit=10, tenant_id=tenant_id)
                 session_id = as_str(trace.get("session_id")) or None
                 if session_id:
-                    tenant_id = as_str(trace.get("tenant_id")) or None
-                    session_traces = await c.get_session_traces(
-                        session_id, tenant_id=tenant_id
-                    )
+                    session_traces = await c.get_session_traces(session_id, tenant_id=tenant_id)
         finally:
             if owns:
                 await c.close()
@@ -448,6 +490,7 @@ async def trace_detail_context(
             trace,
             trace_id,
             related_episodes=related_episodes,
+            related_knowledge=related_knowledge,
             session_traces=session_traces,
         )
         ctx = detail
@@ -518,9 +561,7 @@ async def events_search_context(
             if owns:
                 await c.close()
     except Exception:
-        logger.warning(
-            "events_search_context: brain unavailable, using fallback", exc_info=True
-        )
+        logger.warning("events_search_context: brain unavailable, using fallback", exc_info=True)
     return ctx
 
 
@@ -568,9 +609,7 @@ async def event_detail_context(
             if owns:
                 await c.close()
     except Exception:
-        logger.warning(
-            "event_detail_context: brain unavailable, using fallback", exc_info=True
-        )
+        logger.warning("event_detail_context: brain unavailable, using fallback", exc_info=True)
     return ctx
 
 
@@ -605,9 +644,7 @@ async def memory_stats_context(
             eps = await c.search_episodes(limit=30)
 
             ctx["layer_stats"] = {
-                "episodic": {
-                    "total_items": as_int(as_json_dict(mem.get("episodes")).get("count"))
-                },
+                "episodic": {"total_items": as_int(as_json_dict(mem.get("episodes")).get("count"))},
                 "knowledge": {
                     "total_items": as_int(as_json_dict(mem.get("knowledge_nodes")).get("count"))
                 },
@@ -631,9 +668,7 @@ async def memory_stats_context(
             if owns:
                 await c.close()
     except Exception:
-        logger.warning(
-            "memory_stats_context: brain unavailable, using fallback", exc_info=True
-        )
+        logger.warning("memory_stats_context: brain unavailable, using fallback", exc_info=True)
     return ctx
 
 
@@ -679,9 +714,7 @@ async def memory_events_context(
             if owns:
                 await c.close()
     except Exception:
-        logger.warning(
-            "memory_events_context: brain unavailable, using fallback", exc_info=True
-        )
+        logger.warning("memory_events_context: brain unavailable, using fallback", exc_info=True)
     return ctx
 
 

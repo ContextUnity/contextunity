@@ -24,6 +24,7 @@ from contextunity.forge.store.agents import AgentRecord, AgentStore
 # Fake Brain client
 # ---------------------------------------------------------------------------
 
+
 class FakeBrainAdminClient:
     """Minimal in-memory fake for BrainAdminClient."""
 
@@ -57,10 +58,14 @@ class FakeBrainAdminClient:
             "episodes": {"count": 10},
             "knowledge_nodes": {"count": 20},
         }
-        self._traces = traces if traces is not None else [
-            {"id": "t1", "tenant_id": "ns1"},
-            {"id": "t2", "tenant_id": "ns2"},
-        ]
+        self._traces = (
+            traces
+            if traces is not None
+            else [
+                {"id": "t1", "tenant_id": "ns1"},
+                {"id": "t2", "tenant_id": "ns2"},
+            ]
+        )
         self._traces_total = traces_total or len(self._traces)
         self._trace_detail = trace_detail
         self._raise_on = raise_on
@@ -118,6 +123,7 @@ class FakeBrainAdminClient:
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _make_store(tmp_path: Path) -> AgentStore:
     return AgentStore(tmp_path / "agents.db")
 
@@ -125,6 +131,7 @@ def _make_store(tmp_path: Path) -> AgentStore:
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
+
 
 async def test_index_maps_real_data(tmp_path: Path) -> None:
     store = _make_store(tmp_path)

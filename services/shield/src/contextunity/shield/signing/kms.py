@@ -217,13 +217,12 @@ class KmsBackend:
         if not token_str or not token_str.strip():
             return None
 
+        # Strict 3-part wire format (kid.payload.sig), matching Ed25519Backend.
+        # A kid-less token must never verify — it would bypass key-rotation tracking.
         parts = token_str.strip().rsplit(".", 2)
-        if len(parts) == 3:
-            _kid, payload_b64, sig_b64 = parts
-        elif len(parts) == 2:
-            payload_b64, sig_b64 = parts
-        else:
+        if len(parts) != 3:
             return None
+        _kid, payload_b64, sig_b64 = parts
 
         if not sig_b64:
             return None

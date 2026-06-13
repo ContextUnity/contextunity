@@ -99,14 +99,33 @@ Service factory paths:
 | Forge HTTP | `python -m contextunity.forge` | 8300 |
 | Forge MCP | `python -m contextunity.forge mcp --http` | 8301 (optional) |
 
-### Forge auth (local up)
+### Operator authentication
 
-When `CU_PROJECT_SECRET` is set, CLI mints HMAC tokens and passes them to Forge:
+See [docs/reference/operator-auth.md](../../docs/reference/operator-auth.md) for the full contract.
 
-- `CU_FORGE_BOOTSTRAP_BEARER` — auto-login for the HTTP dashboard
-- `CU_FORGE_MCP_BEARER` — auth for MCP HTTP tools (when MCP is enabled)
+Quick start:
 
-Without `CU_PROJECT_SECRET`, Forge still starts but the browser redirects to `/login/`.
+```bash
+contextunity local init          # config + local auth login
+contextunity local auth login    # profile=local, admin:all, 24h TTL
+contextunity local up            # requires local credentials
+```
+
+### DEV_MODE (hot-reload only)
+
+Set in repo `.env` (created by `contextunity config init` or `contextunity local init`):
+
+```bash
+DEV_MODE=true
+CU_PROJECT_SECRET=...   # required for local auth login
+```
+
+| `DEV_MODE` | Effect |
+|------------|--------|
+| `true` | File watcher restarts services on code changes (`local up` and `local up --tui`) |
+| `false` / unset | No hot-reload (safe when CLI is installed as a package) |
+
+Forge dashboard auth: CLI passes operator bearer to Forge on `local up`. Run `contextunity local auth login` first (`CU_PROJECT_SECRET` required for mint on CLI side only).
 
 ### How `brain-export` works
 
@@ -145,7 +164,7 @@ forge:
 
 | Setting | Default | Effect |
 |---------|---------|--------|
-| `http_port` | 8300 | Dashboard (always started when `contextunity-forge` is installed) |
+| `http_port` | 8300 | Dashboard (started with `local up` when `contextunity-forge` is installed) |
 | `mcp_port` | 8301 | FastMCP HTTP bind on `127.0.0.1` |
 | `mcp_enabled` | `false` | When `true`, CLI spawns a second Forge subprocess for MCP |
 
@@ -174,12 +193,12 @@ contextunity-core     # Config, exceptions, logging, discovery
 contextunity-brain    # Storage backends (SQLite, Postgres)
 contextunity-router   # LangGraph agents, RAG
 contextunity-worker   # Temporal/Huey workflows
-contextunity-forge    # ContextForge dashboard + MCP (optional extra)
+contextunity-forge    # ContextForge dashboard + MCP
 typer >= 0.12.0       # CLI framework
 rich >= 13.7.0        # Terminal output formatting
 ```
 
-Install Forge support: `uv sync --extra forge` (from monorepo root).
+Monorepo dev install: `uv sync` from repo root (includes all workspace packages).
 
 ## When NOT to use
 

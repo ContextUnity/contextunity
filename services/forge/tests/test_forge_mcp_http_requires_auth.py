@@ -104,8 +104,6 @@ def test_http_insecure_flag_allows_non_loopback(monkeypatch: pytest.MonkeyPatch)
 def test_stdio_needs_no_auth_config(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CU_FORGE_MCP_BEARER", raising=False)
     captured: dict[str, object] = {}
-    monkeypatch.setattr(
-        mcp_server.mcp, "run", lambda *a, **k: captured.update(args=a, kwargs=k)
-    )
+    monkeypatch.setattr(mcp_server.mcp, "run", lambda *a, **k: captured.update(args=a, kwargs=k))
     mcp_server.run("stdio")
     assert captured["args"] == ("stdio",)

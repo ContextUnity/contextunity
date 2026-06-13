@@ -1,69 +1,80 @@
 # ContextForge provisioning
 
-Register the **`contextforge`** Shield project and wire Forge runtime identity.
+Wire Forge to Brain with an **operator bearer** — Forge never mints tokens locally.
 
-## One-time operator steps
+## Local development (recommended)
 
-### 1. Create project in Shield
-
-From the Shield service directory (or any cwd with `SHIELD_MASTER_KEY` / `SHIELD_DB_PATH`):
+First-run bootstrap:
 
 ```bash
-uv run contextshield create-forge
+contextunity local init          # contextunity.yml + .env skeleton + local auth login
+# or manually:
+contextunity config init
+contextunity local auth login    # needs CU_PROJECT_SECRET in CLI env — mints profile=local
+contextunity local up            # Brain/Router/Worker + Forge on :8300
 ```
 
-Output includes:
+CLI reads bearer from `credentials.json` and sets `CU_FORGE_BOOTSTRAP_BEARER` on the Forge subprocess. For local HMAC verification it also passes `CU_PROJECT_SECRET` and `CU_LOCAL_MODE=1`; Forge still does not mint tokens.
+Forge dashboard: `http://127.0.0.1:8300/`
 
-| Field | Env / file |
-|---|---|
-| HMAC Secret | `CU_PROJECT_SECRET` in `forge.yaml` or service `.env` |
-| Admin Token | Ansible vault (remote `SyncProjectPolicy` only) |
-| kid | informational |
+## Standalone Forge (without `local up`)
 
-`create-view` is **deprecated** and delegates to `create-forge`.
-
-### 2. Configure Forge service
-
-Copy `services/forge/forge.yaml.example` → `/etc/contextunity/forge.yaml` (or project-local).
-
-Required:
-
-- `security.project_secret` / `CU_PROJECT_SECRET`
-- `shield_url` / `CU_SHIELD_GRPC_URL` (Enterprise — Forge session uses `IssueSessionToken`)
-
-Recommended for browser access:
-
-- `CU_PROJECT_SECRET` — shared HMAC secret (Open Source path; same as other CU services)
-- `FORGE_DASHBOARD_PASSWORD` — optional shared password for `/login/`
-- `FORGE_SESSION_SECRET` — optional cookie signing secret
-
-`contextunity local up` mints `CU_FORGE_BOOTSTRAP_BEARER` for Forge when `CU_PROJECT_SECRET` is set.
-Setting `CU_LOCAL_MODE=1` alone does **not** disable dashboard auth.
-
-### 3. Runtime identity (no local mint)
-
-Forge loads **`ForgeSession`** (`forge/auth/session.py`):
-
-1. HMAC bootstrap with `CU_PROJECT_SECRET`
-2. `IssueSessionToken` from Shield with attenuated permissions
-3. Brain / Admin clients consume cached session tokens — **not** `mint_service_token`
-
-```python
-from contextunity.forge.auth.session import get_forge_session
-
-session = get_forge_session()
-await session.startup()
-token = session.get_brain_token()
+```bash
+contextunity local auth login
+export CU_FORGE_BOOTSTRAP_BEARER="$(jq -r '.profiles.local.token' "${CU_CONFIG_DIR:-$HOME/.contextunity}/credentials.json")"
+export CU_PROJECT_SECRET="${CU_PROJECT_SECRET:?set local HMAC secret}"
+export CU_LOCAL_MODE=1
+export CU_BRAIN_GRPC_URL="${CU_BRAIN_GRPC_URL:-localhost:50051}"
+python -m contextunity.forge
 ```
+
+See `services/forge/.env.example`.
+
+## Production / Enterprise
+
+1. Provision the `contextforge` Shield project once:
+
+   ```bash
+   uv run contextshield create-forge
+   ```
+
+2. Operators authenticate via Shield:
+
+   ```bash
+   contextunity auth login --profile remote
+   ```
+
+3. Pass the operator bearer to Forge (`CU_FORGE_BOOTSTRAP_BEARER`) or paste at `/login/`.
+
+Forge does **not** read `credentials.json` and does **not** call `IssueSessionToken` itself — it forwards the operator bearer to Brain. `CU_PROJECT_SECRET` is required only for local HMAC bearer verification; remote/Shield sessions use Shield public-key verification instead.
+
+Optional:
+
+- `FORGE_SESSION_SECRET` — Starlette cookie signing (not operator auth; dev default built-in)
+- `CU_FORGE_MCP_BEARER` — same bearer for MCP HTTP on port 8301
+
+## Runtime identity
+
+```text
+CLI mint (local auth login)  →  credentials.json
+local up / manual export     →  CU_FORGE_BOOTSTRAP_BEARER
+local HMAC verification      →  CU_PROJECT_SECRET + CU_LOCAL_MODE=1
+Forge middleware             →  session cookie OR env bearer
+BrainAdminClient / MCP       →  same bearer in gRPC metadata
+Brain interceptor            →  verifies signature + scopes
+```
+
+Implementation: `forge/auth/operator_bearer.py`, `forge/data/brain_admin_client.py`.
 
 ## Verification
 
 ```bash
-uv run pytest services/shield/tests/test_cli_create_forge.py -q
 uv run pytest services/forge/tests -q
+uv run pytest services/shield/tests/test_cli_create_forge.py -q
 ```
 
 ## Related
 
-- [ContextForge consolidation plan](../../planner/plans/active/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md) — WS-7a
+- [Operator auth](../reference/operator-auth.md) — canonical contract
+- [ContextForge consolidation plan](../../planner/plans/active/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
 - [Security model](../architecture/security-model.md)

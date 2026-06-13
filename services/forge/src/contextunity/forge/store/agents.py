@@ -76,13 +76,8 @@ class AgentStore:
                 )
                 """
             )
-            cursor.execute(
-                "CREATE INDEX IF NOT EXISTS idx_agents_tenant_id "
-                "ON agents(tenant_id)"
-            )
-            cursor.execute(
-                "CREATE INDEX IF NOT EXISTS idx_agents_status ON agents(status)"
-            )
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_agents_tenant_id ON agents(tenant_id)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_agents_status ON agents(status)")
             self._conn.commit()
 
     def _now_iso(self) -> str:
@@ -150,9 +145,7 @@ class AgentStore:
                 (record.agent_id,),
             )
             existing = cursor.fetchone()
-            created_at = (
-                existing["created_at"] if existing else now_iso
-            )
+            created_at = existing["created_at"] if existing else now_iso
 
             cursor.execute(
                 """
@@ -187,11 +180,7 @@ class AgentStore:
                     self._dumps(record.denied_tools),
                     record.tenant_id,
                     self._dumps(record.config),
-                    (
-                        record.last_activity.isoformat()
-                        if record.last_activity
-                        else None
-                    ),
+                    (record.last_activity.isoformat() if record.last_activity else None),
                     record.error_count,
                     record.request_count,
                     created_at,

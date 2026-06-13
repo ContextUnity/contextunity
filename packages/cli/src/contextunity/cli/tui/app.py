@@ -66,9 +66,9 @@ class SupervisorTUI(App[None]):
         Binding("p", "show_projects", "Projects"),
     ]
 
-    def __init__(self, reload: bool = False) -> None:
+    def __init__(self, *, dev_mode: bool = False) -> None:
         super().__init__()
-        self.reload: bool = reload
+        self.dev_mode: bool = dev_mode
         self._svc: ServiceProcessManager = ServiceProcessManager(on_log=self._log_main)
         self._services: tuple[str, ...] = managed_services()
         self._stopping: bool = False
@@ -121,7 +121,7 @@ class SupervisorTUI(App[None]):
         for name, proc in self._svc.start_all(self._services).items():
             self._start_reader(name, proc)
         self._log_main("[green]All services started.[/green]")
-        if self.reload:
+        if self.dev_mode:
             self._start_watcher()
 
     async def on_shutdown(self) -> None:
@@ -169,7 +169,7 @@ class SupervisorTUI(App[None]):
                 on_change=self._on_file_change,
             )
         )
-        self._log_main("[cyan]👁 File watcher enabled (reload mode)[/cyan]")
+        self._log_main("[cyan]👁 File watcher enabled (DEV_MODE)[/cyan]")
 
     def _on_file_change(self, service: str) -> None:
         """Handle file change event from watcher.

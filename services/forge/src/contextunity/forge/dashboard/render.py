@@ -8,6 +8,7 @@ from functools import partial
 from typing import TypedDict
 
 from grid_view_spec.backends.jinja2.renderer import render_html
+from grid_view_spec.i18n import get_js_i18n_catalog_json
 from grid_view_spec.types.json import RowDict
 from grid_view_spec.types.spec import GridViewSpec
 from starlette.requests import Request
@@ -26,6 +27,7 @@ class _GridShellContext(TypedDict):
     request: Request
     page_title: str
     active_nav: str
+    page_layout: str
     grid_html: str
     grid_css: str
     grid_js: str
@@ -38,6 +40,7 @@ async def render_dashboard_page(
     *,
     page_title: str,
     active_nav: str,
+    page_layout: str = "dashboard",
 ) -> Response:
     """Build a base-wrapped HTML page from a GridViewSpec."""
     host = ForgeGridViewHost(request, jinja_env=_jinja_env)
@@ -51,12 +54,14 @@ async def render_dashboard_page(
         "request": request,
         "page_title": page_title,
         "active_nav": active_nav,
+        "page_layout": page_layout,
         "grid_html": grid_html,
         "grid_css": grid_css_tags(load_ag_grid=flags["load_ag_grid"]),
         "grid_js": grid_js_tags(
             load_charts=flags["load_charts"],
             load_ag_grid=flags["load_ag_grid"],
             preferences_url=host.url_for("grid_prefs"),
+            i18n_catalog_json=get_js_i18n_catalog_json(host),
         ),
     }
     return _templates.TemplateResponse(

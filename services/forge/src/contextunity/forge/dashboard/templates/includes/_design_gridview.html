@@ -1,0 +1,279 @@
+{# GridViewSpec polish — Material-inspired elevation & motion inside Forge pages #}
+<style>
+    /* Prevent flex collapse when Forge shell is not viewport-filled (tables vanished). */
+    #forge-grid-page.cm-dashboard-page {
+        display: flex;
+        flex-direction: column;
+        flex: 0 1 auto;
+        min-height: auto;
+        width: 100%;
+        animation: forgeFadeUp 0.45s ease-out;
+    }
+
+    #forge-grid-page .cm-grid-view-spec,
+    #forge-grid-page .cm-area-stack {
+        flex: 0 1 auto;
+        min-height: auto;
+        width: 100%;
+    }
+
+    #forge-grid-page .cm-area-stack > .cm-area-table-card {
+        flex: 0 0 auto;
+        min-height: auto;
+    }
+
+    #forge-grid-page .cm-area-table-card > .cm-block-table {
+        flex: 0 0 auto;
+        min-height: auto;
+        overflow: visible;
+    }
+
+    #forge-grid-page .cm-area-table-card > .cm-table-shell,
+    #forge-grid-page .cm-simple-wrapper {
+        flex: 0 0 auto;
+        min-height: auto;
+        overflow: visible;
+    }
+
+    #forge-grid-page .cm-table-viewport {
+        overflow-x: auto;
+        overflow-y: visible;
+        max-height: none;
+    }
+
+    /* Page shell */
+
+    @keyframes forgeFadeUp {
+        from { opacity: 0; transform: translateY(8px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Headers */
+    #forge-grid-page .cm-block-header,
+    #forge-grid-page .cm-header-block {
+        margin-bottom: 0.25rem;
+    }
+
+    #forge-grid-page .cm-header-title,
+    #forge-grid-page .cm-block-header h1,
+    #forge-grid-page .cm-block-header .cm-title {
+        font-size: 1.55rem !important;
+        font-weight: 800 !important;
+        letter-spacing: -0.02em;
+        background: linear-gradient(135deg, var(--cm-gradient-start), var(--cm-gradient-end));
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+
+    #forge-grid-page .cm-header-subtitle,
+    #forge-grid-page .cm-block-header .cm-subtitle {
+        color: var(--cm-muted) !important;
+        font-size: 0.82rem !important;
+    }
+
+    /* KPI / stat cards (view-style cu-kpi) */
+    #forge-grid-page .cm-card-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 0.6rem;
+        margin-bottom: 1rem;
+        width: 100%;
+    }
+
+    #forge-grid-page .cm-card-grid--list {
+        grid-template-columns: 1fr;
+    }
+
+    #forge-grid-page .cm-card {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        text-decoration: none;
+        color: inherit;
+        position: relative;
+        overflow: hidden;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    #forge-grid-page .cm-card--link {
+        cursor: pointer;
+    }
+
+    #forge-grid-page .cm-card-subtitle {
+        font-size: 0.62rem;
+        color: var(--cm-muted);
+        margin-top: 0.1rem;
+    }
+
+    #forge-grid-page .cm-card-icon {
+        width: 32px;
+        height: 32px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 8px;
+        background: var(--cm-accent-glow);
+        flex-shrink: 0;
+        font-size: 1.1rem;
+    }
+
+    /* KPI / stat cards (MD elevation 1 → 2 on hover) */
+    #forge-grid-page .cm-kpi-card,
+    #forge-grid-page .cm-card,
+    #forge-grid-page .cm-stat-card {
+        background: var(--cm-surface) !important;
+        border: 1px solid var(--cm-border) !important;
+        border-radius: var(--cm-radius) !important;
+        box-shadow: var(--cm-shadow-sm) !important;
+        transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease !important;
+        overflow: hidden;
+        position: relative;
+    }
+
+    #forge-grid-page .cm-kpi-card::before,
+    #forge-grid-page .cm-stat-card::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 3px;
+        background: linear-gradient(180deg, var(--cm-gradient-start), var(--cm-gradient-end));
+        opacity: 0.85;
+    }
+
+    #forge-grid-page a.cm-kpi-card:hover,
+    #forge-grid-page a.cm-stat-card:hover,
+    #forge-grid-page .cm-kpi-card:hover {
+        transform: translateY(-2px);
+        box-shadow: var(--cm-shadow-lg) !important;
+        border-color: color-mix(in srgb, var(--cm-accent) 35%, var(--cm-border)) !important;
+    }
+
+    #forge-grid-page .cm-card-value,
+    #forge-grid-page .cm-kpi-value {
+        font-variant-numeric: tabular-nums;
+        font-weight: 800 !important;
+        letter-spacing: -0.02em;
+    }
+
+    #forge-grid-page .cm-card-label,
+    #forge-grid-page .cm-kpi-label {
+        font-size: 0.62rem !important;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--cm-muted) !important;
+        font-weight: 600 !important;
+    }
+
+    #forge-grid-page .cm-card-subtitle,
+    #forge-grid-page .cm-kpi-subtitle {
+        font-size: 0.68rem !important;
+        color: var(--cm-muted) !important;
+    }
+
+    /* Table cards */
+    #forge-grid-page .cm-area-table-card,
+    #forge-grid-page .cm-table-card {
+        background: var(--cm-surface);
+        border: 1px solid var(--cm-border);
+        border-radius: var(--cm-radius-lg);
+        box-shadow: var(--cm-shadow-md);
+        overflow: hidden;
+    }
+
+    #forge-grid-page .cm-table thead th {
+        background: var(--cm-surface-elevated) !important;
+        font-size: 0.68rem !important;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--cm-muted) !important;
+        font-weight: 600 !important;
+        border-bottom: 1px solid var(--cm-border) !important;
+    }
+
+    #forge-grid-page .cm-row {
+        transition: background 0.15s ease;
+    }
+
+    #forge-grid-page .cm-row:hover {
+        background: color-mix(in srgb, var(--cm-accent) 6%, var(--cm-surface-elevated)) !important;
+    }
+
+    #forge-grid-page .cm-row td {
+        font-size: 0.82rem;
+        border-bottom: 1px solid var(--cm-border-subtle) !important;
+    }
+
+    #forge-grid-page .cm-row td:last-child,
+    #forge-grid-page .cm-row th:last-child {
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* Toolbar & filters */
+    #forge-grid-page .cm-toolbar,
+    #forge-grid-page .cm-filters-toolbar {
+        background: var(--cm-surface-elevated);
+        border-bottom: 1px solid var(--cm-border);
+        padding: 0.65rem 1rem;
+    }
+
+    #forge-grid-page .cm-filter select,
+    #forge-grid-page .cm-filter input,
+    #forge-grid-page .cm-search input {
+        border-radius: 8px !important;
+        border: 1px solid var(--cm-border) !important;
+        background: var(--cm-surface) !important;
+        color: var(--cm-text) !important;
+        font-size: 0.82rem !important;
+        transition: box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+
+    #forge-grid-page .cm-filter select:focus,
+    #forge-grid-page .cm-search input:focus {
+        outline: none;
+        border-color: var(--cm-accent) !important;
+        box-shadow: 0 0 0 3px var(--cm-accent-glow) !important;
+    }
+
+    #forge-grid-page .cm-btn-primary,
+    #forge-grid-page button.cm-apply-filters {
+        background: linear-gradient(135deg, var(--cm-gradient-start), var(--cm-gradient-end)) !important;
+        color: #fff !important;
+        border: none !important;
+        border-radius: 8px !important;
+        font-weight: 600 !important;
+        box-shadow: 0 2px 8px rgba(99, 102, 241, 0.25);
+    }
+
+    /* Charts */
+    #forge-grid-page .cm-chart-card,
+    #forge-grid-page .cm-block-chart {
+        background: var(--cm-surface);
+        border: 1px solid var(--cm-border);
+        border-radius: var(--cm-radius-lg);
+        box-shadow: var(--cm-shadow-sm);
+        padding: 1rem;
+    }
+
+    /* Empty states */
+    #forge-grid-page .cm-empty,
+    #forge-grid-page .cm-table-empty {
+        color: var(--cm-muted);
+        padding: 2.5rem 1rem;
+        text-align: center;
+        font-size: 0.88rem;
+    }
+
+    /* Content / info blocks */
+    #forge-grid-page .cm-content-info {
+        border-left: 3px solid var(--cm-accent);
+        background: color-mix(in srgb, var(--cm-accent) 8%, var(--cm-surface));
+        border-radius: var(--cm-radius);
+        padding: 0.75rem 1rem;
+        margin-bottom: 0.75rem;
+        font-size: 0.82rem;
+        color: var(--cm-text-secondary);
+    }
+</style>

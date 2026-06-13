@@ -91,6 +91,17 @@ def test_trace_detail(client: TestClient) -> None:
     assert resp.status_code in (200, 401, 403)
 
 
+def test_trace_detail_without_trailing_slash_no_redirect(client: TestClient) -> None:
+    """GET /traces/{id} must not 307 to add a slash (table links used to omit it)."""
+    resp = client.get(
+        "/traces/trace-uuid-here",
+        follow_redirects=False,
+        headers={"Accept": "application/json"},
+    )
+    assert resp.status_code != 307
+    assert resp.status_code in (200, 401, 403)
+
+
 def test_chart_data_api(client: TestClient) -> None:
     """GET /api/chart-data/ — should return JSON 200 or 401/403."""
     resp = client.get("/api/chart-data/")

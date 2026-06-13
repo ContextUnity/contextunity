@@ -3,8 +3,9 @@
 These tools require a running Brain service. They query the ``_doc``
 tenant in Brain for indexed documentation chunks.
 
-Token wiring: Brain token obtained via ``get_forge_session().get_brain_token()``
-(Shield-issued session token). No local ``mint_service_token`` calls.
+Token wiring: Brain token from ``resolve_operator_bearer_string()`` (env
+``CU_FORGE_MCP_BEARER`` / ``CU_FORGE_BOOTSTRAP_BEARER``). No local
+``mint_service_token`` calls.
 """
 
 from __future__ import annotations
@@ -14,8 +15,8 @@ from contextunity.core.narrowing import as_str
 from contextunity.core.types import JsonDict, JsonValue
 from fastmcp import FastMCP
 
-from contextunity.forge.auth.session import get_forge_session
 from contextunity.forge.config import get_config
+from contextunity.forge.lab.brain_client import brain_client_from_operator_bearer
 
 logger = get_contextunit_logger(__name__)
 
@@ -23,18 +24,10 @@ _brain_client: BrainClient | None = None
 
 
 def _get_brain() -> BrainClient:
-    """Get or create BrainClient singleton using ForgeSession brain token."""
+    """Get or create BrainClient singleton using operator bearer."""
     global _brain_client
     if _brain_client is None:
-        config = get_config()
-        session = get_forge_session()
-        token = session.get_brain_token()
-        _brain_client = BrainClient(
-            tenant_id=None,
-            host=config.brain_url,
-            token=token,
-        )
-        logger.info("BrainClient connected: %s", config.brain_url)
+        _brain_client = brain_client_from_operator_bearer(label="docs")
     return _brain_client
 
 
