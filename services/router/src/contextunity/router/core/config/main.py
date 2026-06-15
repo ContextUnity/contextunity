@@ -115,6 +115,7 @@ def load_config(config_path: str | None = None) -> RouterConfig:
         "DEBUG_TOOLS_MESSAGES": "debug_tools_messages",
         "CU_ROUTER_DEBUG": "debug",
         "CU_ROUTER_PII_ENCRYPTION_TTL_SEC": "privacy.pii_encryption_ttl_seconds",
+        "CU_ROUTER_ALLOW_PLAINTEXT_PII": "privacy.allow_plaintext_pii",
         # Model configuration
         "CU_ROUTER_DEFAULT_LLM": "models.default_llm",
         "CU_ROUTER_ALLOW_GLOBAL_FALLBACK": "models.allow_global_fallback",
