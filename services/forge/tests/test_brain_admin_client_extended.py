@@ -48,7 +48,7 @@ class TestGetFilterOptions:
 
         monkeypatch.setattr(
             "contextunity.forge.data.brain_admin_client.create_channel",
-            lambda host: _MockChannel(),
+            lambda host, config=None: _MockChannel(),
         )
         monkeypatch.setattr(
             "contextunity.forge.data.brain_admin_client.BrainServiceStub",

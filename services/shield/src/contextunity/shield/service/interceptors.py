@@ -80,7 +80,7 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
             config = load_shield_config()
             db_path = getattr(config, "shield_db_path", "") or "data/shield.db"
             master_key = getattr(config, "shield_master_key", "")
-            self._db = ShieldDB(db_path, master_key=master_key)
+            self._db = ShieldDB(db_path, master_key=master_key, dev_mode=config.dev_mode)
         return self._db
 
     @override

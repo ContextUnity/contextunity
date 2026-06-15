@@ -91,6 +91,22 @@ token = ContextToken(
 
 Registration and tenant scope: see `docs/architecture/project-tenant-registration.md`.
 
+### Revocation vs Key Resolution
+
+Redis-backed revocation and signing-key resolution intentionally have different
+failure semantics:
+
+- **Revocation checks fail closed.** If a token has a `revocation_id`, Redis must
+  be reachable; missing Redis, missing `redis[async]`, timeouts, and transport
+  errors all treat the token as revoked. The only exception is explicit
+  `local_mode` without Redis, where revocation is skipped for local development.
+- **Key resolution allows an HMAC fallback only when no ProjectStore record
+  exists.** Registered projects use ProjectStore as the source of truth; if a
+  record exists but lacks `project_secret`, verification rejects the token
+  instead of falling back to `CU_PROJECT_SECRET`.
+- In production, configure Redis and register project key material explicitly so
+  revocation and key lookup do not depend on local-only fallback behavior.
+
 ### Canonical Permissions Table
 | Permission | Who uses it | Grants |
 |-----------|-------------|--------|

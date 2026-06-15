@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess  # nosec B404 — used only for git root detection
 from pathlib import Path
+from typing import ClassVar
 
 from contextunity.core.config import (
     ServiceConfig,
@@ -14,7 +15,7 @@ from contextunity.core.config import (
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.operator_credentials import is_loopback_host
 from contextunity.core.types import JsonDict
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 FORGE_PROJECT_ID: str = "contextforge"
 
@@ -43,6 +44,8 @@ class ForgeConfig(ServiceConfig):
         MONOREPO_ROOT: Path to ContextUnity monorepo root (auto-detected)
         FORGE_SESSION_SECRET: optional Starlette cookie signing key (dev default built-in)
     """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(use_enum_values=True, extra="forbid")
 
     project_id: str = Field(
         default=FORGE_PROJECT_ID,

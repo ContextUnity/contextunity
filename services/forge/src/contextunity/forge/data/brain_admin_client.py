@@ -49,7 +49,7 @@ class BrainAdminClient:
         """
         config = get_core_config()
         self._host = host or config.brain_url or "localhost:50051"
-        self._channel = create_channel(self._host)
+        self._channel = create_channel(self._host, config=config)
         self._stub = BrainServiceStub(self._channel)
 
     # ── internal ──────────────────────────────────────────

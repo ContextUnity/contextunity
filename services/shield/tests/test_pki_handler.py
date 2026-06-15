@@ -34,7 +34,7 @@ def make_request(payload_dict):
 @pytest.fixture
 def db(tmp_path):
     db_path = str(tmp_path / "test_pki_handler.db")
-    return ShieldDB(db_path)
+    return ShieldDB(db_path, dev_mode=True)
 
 
 @pytest.fixture

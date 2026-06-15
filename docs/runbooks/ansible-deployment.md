@@ -86,6 +86,8 @@ ContextUnity core services and projects enforce a strict 3-tier configuration hi
 `grpc_tls_enabled` goes in `hosts.yml` (config, not secret), and controls:
 - Whether TLS cert files are deployed
 - Whether TLS env vars appear in `.env`
+- mTLS requires CA, server cert/key, and client cert/key paths when
+  `GRPC_TLS_REQUIRE_CLIENT_AUTH=true` (the ContextUnity default)
 
 ## Ansible File Layout
 

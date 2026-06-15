@@ -11,8 +11,8 @@ class ShieldDB(ShieldDBPKIMixin, ShieldDBPolicyMixin, ShieldDBRevocationMixin):
     """SQLite-backed PKI database for Shield.
 
     All private keys are encrypted with SHIELD_MASTER_KEY using Fernet.
-    If no master key is provided, private keys are stored in plaintext
-    (appropriate for dev/testing only).
+    Plaintext storage is allowed only when callers explicitly pass
+    ``dev_mode=True`` for local development or tests.
     """
 
 

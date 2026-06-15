@@ -6,6 +6,7 @@ import sqlite3
 from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 from contextunity.shield.db.sqlite_access import fetch_one, sql_bytes, sql_optional_text, sql_text
 from contextunity.shield.exceptions import ShieldValidationError
 from cryptography.fernet import Fernet
@@ -21,11 +22,13 @@ class ShieldDBCore:
     _db_path: str
     _fernet: Fernet | None
 
-    def __init__(self, db_path: str, *, master_key: str = "") -> None:
+    def __init__(self, db_path: str, *, master_key: str = "", dev_mode: bool = False) -> None:
         """Initialize a new instance of ShieldDBCore.
 
         Args:
             db_path (str): The db path parameter.
+            master_key (str): Fernet key for private-key encryption at rest.
+            dev_mode (bool): Allow plaintext key storage for local development only.
         """
         self._db_path = db_path
         self._fernet = None
@@ -39,6 +42,12 @@ class ShieldDBCore:
                 ) from exc
             logger.info("ShieldDB: encryption enabled")
         else:
+            if not dev_mode:
+                raise ConfigurationError(
+                    "SHIELD_MASTER_KEY is required outside dev mode: ShieldDB refuses "
+                    "to store private keys unencrypted. Set SHIELD_MASTER_KEY or use "
+                    "DEV_MODE=1 for local development."
+                )
             logger.warning("ShieldDB: no SHIELD_MASTER_KEY \u2014 private keys stored UNENCRYPTED")
 
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)

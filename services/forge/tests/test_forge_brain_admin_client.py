@@ -90,7 +90,7 @@ class TestBrainAdminClientCalls:
         mock_channel.close = AsyncMock()
         monkeypatch.setattr(
             "contextunity.forge.data.brain_admin_client.create_channel",
-            lambda host: mock_channel,
+            lambda host, config=None: mock_channel,
         )
 
         # Patch BrainServiceStub to return a mock stub

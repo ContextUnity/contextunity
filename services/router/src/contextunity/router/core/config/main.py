@@ -1,8 +1,10 @@
 """Main configuration class that combines all config modules."""
 
+from typing import ClassVar
+
 from contextunity.core import get_contextunit_logger
 from contextunity.core.config import ServiceConfig, SharedSecurityConfig, set_env_default
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from .models import LLMConfig, ModelsConfig, PrivacyConfig, RouterSection
 from .providers import (
@@ -27,6 +29,8 @@ from .security import SecurityConfig
 
 class RouterConfig(ServiceConfig):
     """Main configuration class for contextunity.router."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(use_enum_values=True, extra="forbid")
 
     # Server settings
     port: int = 50050

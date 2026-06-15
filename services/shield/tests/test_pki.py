@@ -21,7 +21,7 @@ class TestShieldDB:
     def db(self, tmp_path):
         """Create a temporary ShieldDB."""
         db_path = str(tmp_path / "test_shield.db")
-        return ShieldDB(db_path)
+        return ShieldDB(db_path, dev_mode=True)
 
     @pytest.fixture
     def encrypted_db(self, tmp_path):
@@ -285,7 +285,7 @@ class TestPKIEndToEnd:
 
     def test_create_project_and_verify_token(self, tmp_path):
         """Test full lifecycle: create, sign, verify."""
-        db = ShieldDB(str(tmp_path / "e2e.db"))
+        db = ShieldDB(str(tmp_path / "e2e.db"), dev_mode=True)
         record = db.create_project("e2e-project")
 
         # Get private key and sign a token
@@ -317,7 +317,7 @@ class TestPKIEndToEnd:
 
     def test_rotated_key_invalidates_old_tokens(self, tmp_path):
         """Test that key rotation invalidates tokens signed with old key."""
-        db = ShieldDB(str(tmp_path / "rotate.db"))
+        db = ShieldDB(str(tmp_path / "rotate.db"), dev_mode=True)
         record = db.create_project("rot-project")
 
         # Sign with old key

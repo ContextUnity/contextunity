@@ -64,10 +64,7 @@ def _get_shield_db():
     db_path = config.shield_db_path or "/opt/contextunity.shield/data/shield.db"
     master_key = config.shield_master_key
 
-    if not master_key:
-        print("⚠️  Warning: SHIELD_MASTER_KEY is not set. Private keys will be stored unencrypted.")
-
-    return ShieldDB(db_path, master_key=master_key)
+    return ShieldDB(db_path, master_key=master_key, dev_mode=config.dev_mode)
 
 
 class _PolicyUpdateKwargs(TypedDict, total=False):

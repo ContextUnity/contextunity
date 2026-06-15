@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import ClassVar
 
 from contextunity.core.config import (
     ServiceConfig,
     ServiceConfigRegistry,
     load_service_config,
 )
-from pydantic import Field, ValidationInfo, field_validator
+from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
 
 class SecretBackendType(StrEnum):
@@ -32,6 +33,8 @@ class EncryptionBackendType(StrEnum):
 
 class ShieldConfig(ServiceConfig):
     """contextunity.shield service configuration."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(use_enum_values=True, extra="forbid")
 
     # Server settings
     port: int = 50054

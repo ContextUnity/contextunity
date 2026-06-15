@@ -153,7 +153,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
                 "must be encrypted at rest. Set SHIELD_MASTER_KEY (Fernet key) or "
                 "DEV_MODE=1 for local development."
             )
-        self._shield_db = ShieldDB(db_path, master_key=master_key)
+        self._shield_db = ShieldDB(db_path, master_key=master_key, dev_mode=config.dev_mode)
         self._pki = PKIHandler(self._shield_db, make_response)
 
         logger.info(

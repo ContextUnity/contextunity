@@ -245,6 +245,9 @@ cu_service_extras:
 ## gRPC TLS (mTLS)
 
 TLS is **enabled by default** (`grpc_tls_enabled: true`).
+The complete local `.env` fallback block is documented in
+`../.env.services.example`; production deployments should still source secrets
+from systemd credentials / Ansible Vault, not plaintext env files.
 
 ### Step 1: Generate Certificates
 
