@@ -120,29 +120,33 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  view:
+  forge:
     build:
       context: .
-      dockerfile: services/view/Dockerfile
-    container_name: cu-view
+      dockerfile: services/forge/Dockerfile
+    container_name: cu-forge
     environment:
-      DEBUG: ${DEBUG:-true}
-      SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-insecure-key-change-in-production}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@postgres:5432/${POSTGRES_DB:-contextunity}
-      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      FORGE_HTTP_HOST: 0.0.0.0
+      FORGE_SESSION_SECRET: ${FORGE_SESSION_SECRET:-docker-dev-forge-session-change-me}
       CU_BRAIN_GRPC_URL: brain:50051
-      CU_ROUTER_GRPC_URL: router:50050
       CU_SHIELD_GRPC_URL: shield:50054
-      ADMIN_PORT: ${ADMIN_PORT:-8000}
+      CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
+      CU_LOCAL_MODE: ${CU_LOCAL_MODE:-1}
+      CU_FORGE_BOOTSTRAP_BEARER: ${CU_FORGE_BOOTSTRAP_BEARER:-}
+      MONOREPO_ROOT: /app
+      FORGE_DATA_DIR: /data/forge
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
-      - "${ADMIN_PORT:-8000}:8000"
+      - "${FORGE_HTTP_PORT:-8300}:8300"
+    volumes:
+      - forge_data:/data/forge
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      brain:
+        condition: service_started
     restart: unless-stopped
+    # Set CU_FORGE_BOOTSTRAP_BEARER (from `contextunity local auth login`) for dashboard Brain reads.
 
 volumes:
   postgres_data:
   redis_data:
+  forge_data:

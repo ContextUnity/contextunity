@@ -9,15 +9,15 @@ Dev-only typing bundle for ContextUnity Django hosts. **Not a runtime package** 
 | [`templates/host_typing.py`](templates/host_typing.py) | Reference skeleton for host `typing.py` (copy/adapt, do not import) |
 | [`tests/README.md`](tests/README.md) | Where host-side contract tests live (not in this folder) |
 
-Runtime Protocols, request classes, admin generic bases, and domain TypedDicts stay in **each host** (`commerce.typing`, `view.typing`, `dashboard.typing`, …).
+Runtime Protocols, request classes, admin generic bases, and domain TypedDicts stay in **each host** (e.g. `commerce.typing`, …).
 
 ---
 
 ## How to wire a host project
 
-### Monorepo hosts (commerce, view)
+### Monorepo hosts (commerce, extensions)
 
-Pyright is configured once at the repo root — [`pyrightconfig.json`](../../pyrightconfig.json) includes all services/extensions and sets `stubPath` + `executionEnvironments` per package. **Do not add per-host `pyrightconfig.json`.**
+Pyright is configured once at the repo root — [`pyrightconfig.json`](../../pyrightconfig.json) includes all services/extensions and sets `stubPath` + `executionEnvironments` per package. **Do not add per-host `pyrightconfig.json` inside the monorepo.**
 
 ```bash
 uv run basedpyright --project pyrightconfig.json --warnings
@@ -32,23 +32,7 @@ Dev dependency (optional editable meta-package):
 contextunity-types-django = { path = "../../types/django", editable = true }
 ```
 
-### External host (NSZU)
-
-Same pattern; paths relative to the NSZU repo:
-
-```json
-{
-  "extends": "../../contextunity/types/django/pyrightconfig.base.json",
-  "include": ["src/dashboard"],
-  "stubPath": "../../contextunity/types/django/stubs",
-  "extraPaths": [
-    "../../contextunity/packages/core/src",
-    "src"
-  ]
-}
-```
-
-NSZU uses baseline + **django-stubs** only. Oscar/Wagtail stubs under `stubs/oscar/` and `stubs/wagtail/` are **commerce-only** — do not rely on them in NSZU.
+External Django host apps outside this monorepo may extend `pyrightconfig.base.json` on their own schedule — not part of the ContextUnity root gate.
 
 ### What hosts must provide themselves
 
@@ -69,8 +53,8 @@ Start from [`templates/host_typing.py`](templates/host_typing.py): `PermissionUs
 
 - **`PermissionUser`** — minimal `has_perm` Protocol for views.
 - **`AuthenticatedHttpRequest`** — pick one style and stay consistent within the host:
-  - **Class inheriting `HttpRequest`** (commerce, view) — good when middleware attaches attributes.
-  - **`Protocol` with `user` + `GET`** (NSZU) — good when django-stubs `AbstractBaseUser` is needed on `user`.
+  - **Class inheriting `HttpRequest`** (commerce) — good when middleware attaches attributes.
+  - **`Protocol` with `user` + `GET`** — good when django-stubs `AbstractBaseUser` is needed on `user`.
 - **`TemplateContext = dict[str, object]`** — render contexts are not `JsonDict`.
 
 Commerce adds: `ContextUnitHttpRequest`, `StaffHttpRequest`, `HttpRequestWithBody`.
@@ -84,9 +68,7 @@ Commerce solves this in **one file** with `TYPE_CHECKING` / `else` in [`extensio
 - **`TYPE_CHECKING` branch** — pyright sees `ModelAdmin[_ModelT]`, `ModelForm[_ModelT]`, …
 - **`else` branch** — runtime classes inherit plain `ModelAdmin` + implement `__class_getitem__` returning `self`
 
-Do **not** add a separate `.pyi` for host `typing.py` unless you have a exceptional third-party re-export seam (commerce uses one partial stub for `JazzminTranslatableAdmin` MRO only: `stubs/contextunity/commerce/catalogue/admin/mixins.pyi`).
-
-**View / NSZU today:** admin uses plain `admin.ModelAdmin` or `UnfoldModelAdmin` without subscripts — **no `TypedModelAdmin` needed** until you strict-type admin modules and adopt `TypedModelAdmin[Model]`.
+Do **not** add a separate `.pyi` for host `typing.py` unless you have an exceptional third-party re-export seam (commerce uses one partial stub for `JazzminTranslatableAdmin` MRO only: `stubs/contextunity/commerce/catalogue/admin/mixins.pyi`).
 
 ---
 
@@ -113,8 +95,6 @@ Guard script — Pyright regression  Fixed list of files must stay at 0 errors a
 | Host `typing.py` defines **`TypedModelAdmin` / `TypedModelForm`** | Tier **C** runtime subscript test | host `tests/test_django_typing_runtime.py` | commerce (with Tier B) |
 | Host has **L2 TypedDict modules** importable without Django | Import guard + optional JSON roundtrip tests | monorepo `tests/test_*_contract_boundaries.py` | `test_commerce_contract_boundaries.py` |
 | Guard modules must not use **`# pyright: ignore` / `cast` / `Any`** | Static bypass scan parametrized over guard paths | monorepo contract boundaries test | commerce |
-| **NSZU dashboard** strict typing on a view module (future) | Copy commerce pattern: guard list → Tier A → Tier B for that module | `projects/nszu/tests/` | not wired yet |
-| **View** strict admin (`ModelAdmin[Agent]`) (future) | Add `TypedModelAdmin` to `view/typing.py` + Tier C; Tier A/B as modules go clean | `services/view/tests/` | not wired yet |
 | Third-party **grid/table types** | Fix upstream in `django-grid-view`; import `django_grid_view.types` at runtime | upstream package | — |
 
 ### Reference implementation (commerce)

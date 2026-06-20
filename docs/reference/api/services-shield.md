@@ -7,8 +7,8 @@ Package: `contextunity.shield`
 Code path: `services/shield`
 Role: Policy, firewall, secrets, signing, delegation, PKI/security boundaries.
 
-Modules: `63`  
-Public classes/functions/methods: `150`
+Modules: `73`  
+Public classes/functions/methods: `185`
 
 ## `contextunity.shield`
 
@@ -62,7 +62,7 @@ Path: `services/shield/src/contextunity/shield/admin.py`
 manage_policy(project_id: str, action: str, permissions: list[str] | None = None) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'manage_policy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'manage_policy', 'name': 'object'}], 'implicit': True}]
 ```
 
-Manage policy.
+Manage policy via SyncProjectPolicy RPC.
 
 ## `contextunity.shield.audit`
 
@@ -92,12 +92,10 @@ Types of auditable security events.
 class AuditTrail
 ```
 
-Structured audit trail for security events.
-
 ### Function `get_audit_trail`
 
 ```python
-get_audit_trail(kwargs = {}) -> AuditTrail
+get_audit_trail(log_path: str | Path | None = None, logger_name: str = 'contextunity.shield.audit', enabled: bool = True) -> AuditTrail
 ```
 
 Get or create the global audit trail instance.
@@ -180,13 +178,21 @@ admin_delete(project_id: str)
 
 Revoke the admin token for a project.
 
+### Function `create_forge`
+
+```python
+create_forge(hmac_secret: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'create_forge', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'create_forge', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Exact HMAC secret to use'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'create_forge', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None)
+```
+
+Create the 'contextforge' project in Shield with Forge + Lab permissions.
+
 ### Function `create_view`
 
 ```python
-create_view(hmac_secret: str = {'arguments': ['None', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Exact HMAC secret to use'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}})
+create_view(hmac_secret: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'create_view', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'create_view', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Exact HMAC secret to use'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'create_view', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None)
 ```
 
-Create the 'contextview' project in Shield with predefined admin permissions
+Deprecated: use create-forge (registers contextforge, not contextview).
 
 ### Function `main`
 
@@ -199,7 +205,7 @@ contextshield main entry point.
 ### Function `project_create`
 
 ```python
-project_create(project_id: str, services: str = {'arguments': ['None', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Comma-separated list of services (brain,router,worker,shield...)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, hmac_secret: str = {'arguments': ['None', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Exact HMAC secret to use'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}})
+project_create(project_id: str, services: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'project_create', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_create', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Comma-separated list of services (brain,router,worker,shield...)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_create', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, hmac_secret: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'project_create', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_create', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Exact HMAC secret to use'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_create', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None)
 ```
 
 Create project and generate PKI keys
@@ -223,7 +229,7 @@ List all registered projects and their keys.
 ### Function `project_policy`
 
 ```python
-project_policy(project_id: str, ttl: int = {'arguments': ['None', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Set max TTL in seconds'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, set_permissions: str = {'arguments': ['None', "'--set'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Comma-separated list of allowed permissions'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, allow: str = {'arguments': ['None', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to add'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, deny: str = {'arguments': ['None', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to remove'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, admin_token: str = {'arguments': ['None', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Use remote RPC authenticated with admin token'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}})
+project_policy(project_id: str, ttl: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'project_policy', 'name': 'int'}, 'operator': '|', 'right': 'None'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Set max TTL in seconds'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, set_permissions: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'project_policy', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--set'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Comma-separated list of allowed permissions'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, allow: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'project_policy', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to add'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, deny: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'project_policy', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to remove'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, admin_token: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'project_policy', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Use remote RPC authenticated with admin token'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None)
 ```
 
 Manage project's token policy.
@@ -231,7 +237,7 @@ Manage project's token policy.
 ### Function `project_reset_hmac`
 
 ```python
-project_reset_hmac(project_id: str, hmac_secret: str = {'arguments': ['None', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Optional specific HMAC secret to set'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}})
+project_reset_hmac(project_id: str, hmac_secret: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Optional specific HMAC secret to set'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None)
 ```
 
 Reset (regenerate) the HMAC secret for a project
@@ -255,7 +261,7 @@ Re-encrypt the Shield DB with a new SHIELD_MASTER_KEY.
 ### Function `serve`
 
 ```python
-serve(port: int = {'arguments': ['None', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Port to bind the gRPC service (default: from config or 50054)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}})
+serve(port: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'serve', 'name': 'int'}, 'operator': '|', 'right': 'None'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Port to bind the gRPC service (default: from config or 50054)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None)
 ```
 
 Start the contextunity.shield gRPC service
@@ -375,10 +381,18 @@ Path: `services/shield/src/contextunity/shield/config.py`
 ### Function `validate_master_key`
 
 ```python
-validate_master_key(cls, v: str, _info) -> str
+validate_master_key(cls, v: str, _info: ValidationInfo) -> str
 ```
 
 Validate the given master key.
+
+### Function `validate_shield_master_key`
+
+```python
+validate_shield_master_key(cls, v: str, _info: ValidationInfo) -> str
+```
+
+Reject malformed Fernet keys at config load instead of at first key use.
 
 ## `contextunity.shield.db`
 
@@ -407,6 +421,42 @@ class ShieldDBCore
 ```
 
 Core sqlite and cryptography operations for Shield PKI.
+
+## `contextunity.shield.db.core.ShieldDBCore`
+
+Path: `services/shield/src/contextunity/shield/db/core.py`
+
+### Function `decrypt_hmac_secret_text`
+
+```python
+decrypt_hmac_secret_text(encrypted: str | None) -> str | None
+```
+
+Decrypt an HMAC secret column value.
+
+### Function `decrypt_private_blob`
+
+```python
+decrypt_private_blob(encrypted: bytes) -> bytes
+```
+
+Decrypt a private-key blob using the configured Fernet key.
+
+### Function `fetch_project_key_blobs`
+
+```python
+fetch_project_key_blobs(project_id: str) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'fetch_project_key_blobs', 'name': 'bytes'}, {'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'fetch_project_key_blobs', 'name': 'str'}, 'operator': '|', 'right': 'None'}], 'implicit': True}] | None
+```
+
+Load encrypted private key and HMAC secret blobs for a project.
+
+### Function `open_connection`
+
+```python
+open_connection()
+```
+
+Open a new sqlite connection for the Shield PKI database.
 
 ## `contextunity.shield.db.models`
 
@@ -596,6 +646,100 @@ revoke_project_tokens(project_id: str, reason: str = '') -> int
 
 Revoke all tokens for a project. Returns count of revocation entries created.
 
+## `contextunity.shield.db.sqlite_access`
+
+Path: `services/shield/src/contextunity/shield/db/sqlite_access.py`
+
+Typed helpers for sqlite3 row access in Shield DB code.
+
+### Class `SqlCursorProtocol`
+
+```python
+class SqlCursorProtocol
+```
+
+Minimal cursor surface for typed row reads.
+
+### Class `SqlExecuteCallable`
+
+```python
+class SqlExecuteCallable
+```
+
+Callable surface for ``sqlite3.Connection.execute``.
+
+### Function `fetch_all`
+
+```python
+fetch_all(conn, sql: str, params: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'fetch_all', 'name': 'object'}, '...'], 'implicit': True}] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> list[SqlRow]
+```
+
+Run a query and return all rows as tuples.
+
+### Function `fetch_one`
+
+```python
+fetch_one(conn, sql: str, params: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'fetch_one', 'name': 'object'}, '...'], 'implicit': True}] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> SqlRow | None
+```
+
+Run a query and return the first row as a tuple, or ``None``.
+
+### Function `sql_bytes`
+
+```python
+sql_bytes(row: SqlRow, index: int = 0) -> bytes
+```
+
+Return a bytes column from a sqlite row.
+
+### Function `sql_float`
+
+```python
+sql_float(row: SqlRow, index: int = 0) -> float
+```
+
+Return a float column from a sqlite row.
+
+### Function `sql_int`
+
+```python
+sql_int(row: SqlRow, index: int = 0) -> int
+```
+
+Return an integer column from a sqlite row.
+
+### Function `sql_optional_text`
+
+```python
+sql_optional_text(row: SqlRow, index: int = 0) -> str | None
+```
+
+Return an optional string column from a sqlite row.
+
+### Function `sql_text`
+
+```python
+sql_text(row: SqlRow, index: int = 0) -> str
+```
+
+Return a string column from a sqlite row.
+
+## `contextunity.shield.db.sqlite_access.SqlCursorProtocol`
+
+Path: `services/shield/src/contextunity/shield/db/sqlite_access.py`
+
+### Function `fetchall`
+
+```python
+fetchall() -> list[object]
+```
+
+### Function `fetchone`
+
+```python
+fetchone() -> object | None
+```
+
 ## `contextunity.shield.delegation`
 
 Path: `services/shield/src/contextunity/shield/delegation.py`
@@ -623,8 +767,6 @@ A token backed by a delegation chain.
 ```python
 class DelegationChain
 ```
-
-Creates and validates cryptographic delegation chains.
 
 ## `contextunity.shield.delegation.AttenuationBlock`
 
@@ -824,8 +966,6 @@ Result from RAG context security check.
 class RAGContextValidator
 ```
 
-Validate RAG-retrieved context chunks for security threats.
-
 ## `contextunity.shield.firewall.rag.RAGContextValidator`
 
 Path: `services/shield/src/contextunity/shield/firewall/rag.py`
@@ -858,15 +998,11 @@ Shield — unified AI firewall.
 class Shield
 ```
 
-Unified AI firewall orchestrating security validators for prompt evaluation.
-
 ### Class `ShieldBlockedError`
 
 ```python
 class ShieldBlockedError
 ```
-
-Raised when the AI Firewall determines a request is unsafe.
 
 ### Class `ShieldResult`
 
@@ -958,6 +1094,74 @@ check(text: str) -> ValidatorResult
 
 Check text for jailbreak attempt patterns.
 
+## `contextunity.shield.forge_provisioning`
+
+Path: `services/shield/src/contextunity/shield/forge_provisioning.py`
+
+Shield provisioning constants for ContextForge (contextforge project).
+
+## `contextunity.shield.helpers`
+
+Path: `services/shield/src/contextunity/shield/helpers.py`
+
+Shared typing helpers for Shield gRPC handlers (re-exports and local-only utilities).
+
+### Class `ShieldResponseFactory`
+
+```python
+class ShieldResponseFactory
+```
+
+Build a protobuf ``ContextUnit`` from a response payload mapping.
+
+### Function `get_str_dict`
+
+```python
+get_str_dict(payload: Mapping[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_str_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_str_dict', 'name': 'object'}], 'implicit': True}], key: str) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_str_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_str_dict', 'name': 'str'}], 'implicit': True}]
+```
+
+Return ``payload[key]`` as ``dict[str, str]`` (string keys and values only).
+
+### Function `payload_str_list`
+
+```python
+payload_str_list(payload: ContextUnitPayload, key: str) -> list[str]
+```
+
+Return a list of strings from payload, accepting either list or scalar string.
+
+### Function `protobuf_response`
+
+```python
+protobuf_response(payload: Mapping[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'protobuf_response', 'name': 'str'}, {'cls': 'ExprName', 'member': 'protobuf_response', 'name': 'object'}], 'implicit': True}])
+```
+
+Build a protobuf ``ContextUnit`` response from a payload mapping.
+
+### Function `request_payload`
+
+```python
+request_payload(request: object) -> ContextUnitPayload
+```
+
+Extract typed payload from a protobuf, SDK, or test-double request.
+
+### Function `require_str_dict`
+
+```python
+require_str_dict(payload: Mapping[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'require_str_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'require_str_dict', 'name': 'object'}], 'implicit': True}], key: str) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'require_str_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'require_str_dict', 'name': 'str'}], 'implicit': True}]
+```
+
+Return ``payload[key]`` as ``dict[str, str]`` or reject invalid entries.
+
+### Function `struct_to_payload`
+
+```python
+struct_to_payload(payload_field: Message) -> ContextUnitPayload
+```
+
+Convert a protobuf ``Struct`` payload field to ``ContextUnitPayload``.
+
 ## `contextunity.shield.middleware`
 
 Path: `services/shield/src/contextunity/shield/middleware.py`
@@ -985,8 +1189,6 @@ Result from middleware processing.
 ```python
 class ShieldMiddleware
 ```
-
-Pre-LLM guard layer for contextunity.router.
 
 ## `contextunity.shield.middleware.ShieldMiddleware`
 
@@ -1044,8 +1246,6 @@ A single authorization rule.
 class PolicyEngine
 ```
 
-Declarative policy engine.
-
 ### Class `PolicyResult`
 
 ```python
@@ -1089,7 +1289,7 @@ Path: `services/shield/src/contextunity/shield/policy.py`
 ### Function `evaluate`
 
 ```python
-evaluate(token: ContextToken, context: ContextValues) -> bool
+evaluate(_token: ContextToken, context: ContextValues) -> bool
 ```
 
 Evaluate.
@@ -1101,7 +1301,7 @@ Path: `services/shield/src/contextunity/shield/policy.py`
 ### Function `evaluate`
 
 ```python
-evaluate(token: ContextToken, context: ContextValues) -> bool
+evaluate(token: ContextToken, _context: ContextValues) -> bool
 ```
 
 Evaluate.
@@ -1149,10 +1349,92 @@ Path: `services/shield/src/contextunity/shield/policy.py`
 ### Function `evaluate`
 
 ```python
-evaluate(token: ContextToken, context: ContextValues) -> bool
+evaluate(_token: ContextToken, _context: ContextValues) -> bool
 ```
 
 Evaluate.
+
+## `contextunity.shield.redis_access`
+
+Path: `services/shield/src/contextunity/shield/redis_access.py`
+
+Typed helpers isolating redis-py at the Shield boundary.
+
+### Class `RedisExistsClient`
+
+```python
+class RedisExistsClient
+```
+
+Minimal Redis client surface for existence checks.
+
+### Class `RedisGetClient`
+
+```python
+class RedisGetClient
+```
+
+Minimal Redis client surface for string reads.
+
+### Class `RedisWireClient`
+
+```python
+class RedisWireClient
+```
+
+Adapt a redis-py async client to typed Shield revocation helpers.
+
+### Function `redis_get_text`
+
+```python
+redis_get_text(client: RedisGetClient, key: str) -> str | None
+```
+
+Return a decoded string value for ``key``, if present.
+
+### Function `redis_key_exists`
+
+```python
+redis_key_exists(client: RedisExistsClient, key: str) -> bool
+```
+
+Return whether ``key`` exists in Redis.
+
+## `contextunity.shield.redis_access.RedisExistsClient`
+
+Path: `services/shield/src/contextunity/shield/redis_access.py`
+
+### Function `exists`
+
+```python
+exists(key: str) -> int
+```
+
+## `contextunity.shield.redis_access.RedisGetClient`
+
+Path: `services/shield/src/contextunity/shield/redis_access.py`
+
+### Function `get`
+
+```python
+get(key: str) -> str | bytes | None
+```
+
+## `contextunity.shield.redis_access.RedisWireClient`
+
+Path: `services/shield/src/contextunity/shield/redis_access.py`
+
+### Function `exists`
+
+```python
+exists(key: str) -> int
+```
+
+### Function `get`
+
+```python
+get(key: str) -> str | bytes | None
+```
 
 ## `contextunity.shield.revocation`
 
@@ -1165,8 +1447,6 @@ Token revocation store — instant token invalidation.
 ```python
 class RevocationStore
 ```
-
-Redis-backed token revocation store.
 
 ## `contextunity.shield.revocation.RevocationStore`
 
@@ -1183,7 +1463,7 @@ Close Redis connection.
 ### Function `get_reason`
 
 ```python
-get_reason(revocation_id: str) -> Optional[str]
+get_reason(revocation_id: str) -> str | None
 ```
 
 Get revocation reason (for audit).
@@ -1410,8 +1690,6 @@ Cloud KMS signing backend — Phase 2 (Enterprise).
 class KmsBackend
 ```
 
-Cloud KMS signing backend.
-
 ## `contextunity.shield.signing.kms.KmsBackend`
 
 Path: `services/shield/src/contextunity/shield/signing/kms.py`
@@ -1443,8 +1721,6 @@ OpenTelemetry integration for contextunity.shield.
 ```python
 class InstrumentedShield
 ```
-
-Shield wrapper that adds OpenTelemetry tracing.
 
 ### Function `is_available`
 
@@ -1527,3 +1803,25 @@ create_server_credentials(cert_path: str = '', key_path: str = '', ca_cert_path:
 ```
 
 Create gRPC server credentials for TLS.
+
+## `contextunity.shield.token_hash`
+
+Path: `services/shield/src/contextunity/shield/token_hash.py`
+
+Salted hashing for Shield admin tokens.
+
+### Function `hash_admin_token`
+
+```python
+hash_admin_token(token_str: str) -> str
+```
+
+Hash an admin token with a random salt (PBKDF2-SHA256).
+
+### Function `verify_admin_token_hash`
+
+```python
+verify_admin_token_hash(token_str: str, stored: str) -> bool
+```
+
+Constant-time check of a token against a stored hash (salted or legacy).

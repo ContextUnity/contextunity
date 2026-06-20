@@ -31,7 +31,7 @@ ContextUnity distinguishes **three auth paths**. Do not conflate them.
 |------|-----------|------------|
 | **Bootstrap project auth** | `AuthBackend.get_auth_metadata()` → `TokenBuilder.mint_root()` signed by project HMAC/Shield | SDK clients with `token=None` (extensions, Temporal activities, CLI after bootstrap) |
 | **Verified caller token** | HTTP/gRPC metadata → `extract_and_verify_token_*` | Django views, authenticated API handlers |
-| **Platform service identity** | `get_brain_service_token(caller)` in `core/tokens.py` (wraps cached `mint_service_token` with least-privilege map) | Router, Worker, View, Commerce calling Brain only |
+| **Platform service identity** | `get_brain_service_token(caller)` in `core/tokens.py` (wraps cached `mint_service_token` with least-privilege map) | Router, Worker, Commerce calling Brain only |
 
 ### Removed / forbidden in project code
 
@@ -40,13 +40,12 @@ ContextUnity distinguishes **three auth paths**. Do not conflate them.
   verified request token.
 - **Direct `mint_service_token` in extensions** — forbidden. CLI dev utilities
   (`packages/cli`) may mint short-lived tokens for local Router introspection only.
+- **Direct `mint_service_token` in Forge** — forbidden. Forge forwards operator bearer
+  (`CU_FORGE_BOOTSTRAP_BEARER` / credentials from `contextunity local auth login`).
 
 ### Outliers (tech debt — migrate to bootstrap or centralized factories)
 
-These still call `mint_service_token` directly outside the CLI:
-
-- `services/view/.../admin_token.py`
-- `services/workshop/.../config.py`
+Legacy View/Workshop call sites were removed with the `services/forge` merge. Remaining direct mint usage is limited to core/Router/Worker paths scheduled for session-token migration.
 
 Router ``shield_client`` now fail-closes without a caller token (no ``mint_service_token`` fallback).
 Router ``core/brain_token.get_brain_service_token`` requires non-empty ``allowed_tenants``.

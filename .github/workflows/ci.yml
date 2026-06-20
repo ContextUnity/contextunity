@@ -35,8 +35,6 @@ jobs:
       contextrouter: ${{ steps.filter.outputs.contextrouter }}
       contextworker: ${{ steps.filter.outputs.contextworker }}
       contextshield: ${{ steps.filter.outputs.contextshield }}
-      contextview: ${{ steps.filter.outputs.contextview }}
-      contextworkshop: ${{ steps.filter.outputs.contextworkshop }}
       contextforge: ${{ steps.filter.outputs.contextforge }}
       cli: ${{ steps.filter.outputs.cli }}
       commerce: ${{ steps.filter.outputs.commerce }}
@@ -101,12 +99,6 @@ jobs:
             contextshield:
               - 'services/shield/**'
               - 'packages/core/**'
-            contextview:
-              - 'services/view/**'
-              - 'packages/core/**'
-            contextworkshop:
-              - 'services/workshop/**'
-              - 'packages/core/**'
             contextforge:
               - 'services/forge/**'
               - 'packages/core/**'
@@ -149,8 +141,6 @@ jobs:
                 "${{ steps.filter.outputs.contextrouter }}" == "true" || \
                 "${{ steps.filter.outputs.contextworker }}" == "true" || \
                 "${{ steps.filter.outputs.contextshield }}" == "true" || \
-                "${{ steps.filter.outputs.contextview }}" == "true" || \
-                "${{ steps.filter.outputs.contextworkshop }}" == "true" || \
                 "${{ steps.filter.outputs.contextforge }}" == "true" || \
                 "${{ steps.filter.outputs.cli }}" == "true" || \
                 "${{ steps.filter.outputs.commerce }}" == "true" || \
@@ -320,28 +310,6 @@ jobs:
       - run: uv build --package contextunity-shield
       - run: uv run pytest services/shield/tests/ -v --tb=short
 
-  build-contextview:
-    name: build (contextview)
-    needs: [changes, lint]
-    if: needs.changes.outputs.contextview == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-env
-      - name: Django system check
-        working-directory: services/view
-        run: uv run python manage.py check --deploy
-        env:
-          DJANGO_SETTINGS_MODULE: config.settings
-          SECRET_KEY: ci-test-key
-          DATABASE_URL: sqlite:///tmp/ci_test.db
-          CU_BRAIN_GRPC_URL: localhost:50051
-      - name: Test
-        run: |
-          if [ -d "services/view/tests" ]; then
-            uv run pytest services/view/tests/ -v --tb=short
-          fi
-
   # ═══════════════════════════════════════════════
   # Stage 4: Integration tests (cross-package contracts)
   # ═══════════════════════════════════════════════
@@ -356,7 +324,6 @@ jobs:
       - build-contextrouter
       - build-contextworker
       - build-contextshield
-      - build-contextview
       - build-contextforge
       - build-cli
     if: >-
@@ -369,7 +336,6 @@ jobs:
         needs.changes.outputs.contextrouter == 'true' ||
         needs.changes.outputs.contextworker == 'true' ||
         needs.changes.outputs.contextshield == 'true' ||
-        needs.changes.outputs.contextview == 'true' ||
         needs.changes.outputs.contextforge == 'true' ||
         needs.changes.outputs.cli == 'true' ||
         needs.changes.outputs.is_release == 'true'
@@ -379,7 +345,6 @@ jobs:
       (needs.changes.outputs.contextrouter != 'true' && needs.changes.outputs.release_service != 'contextrouter' || needs.build-contextrouter.result == 'success' || needs.build-contextrouter.result == 'skipped') &&
       (needs.changes.outputs.contextworker != 'true' && needs.changes.outputs.release_service != 'contextworker' || needs.build-contextworker.result == 'success' || needs.build-contextworker.result == 'skipped') &&
       (needs.changes.outputs.contextshield != 'true' || needs.build-contextshield.result == 'success' || needs.build-contextshield.result == 'skipped') &&
-      (needs.changes.outputs.contextview != 'true' || needs.build-contextview.result == 'success' || needs.build-contextview.result == 'skipped') &&
       (needs.changes.outputs.contextforge != 'true' || needs.build-contextforge.result == 'success' || needs.build-contextforge.result == 'skipped') &&
       (needs.changes.outputs.cli != 'true' && needs.changes.outputs.release_service != 'cli' || needs.build-cli.result == 'success' || needs.build-cli.result == 'skipped')
     runs-on: ubuntu-latest

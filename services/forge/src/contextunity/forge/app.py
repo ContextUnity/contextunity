@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
-from grid_view_spec.backends.starlette.static import grid_static_mounts
+from grid_view_spec.backends.starlette.static import grid_static_mount
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -54,7 +54,7 @@ all_routes.extend(login_routes())
 all_routes.extend(dashboard_routes)
 
 try:
-    all_routes.extend(grid_static_mounts())
+    all_routes.append(grid_static_mount())
 except FileNotFoundError as exc:
     logger.warning("GridViewSpec static assets unavailable: %s", exc)
 

@@ -14,7 +14,7 @@ Generate deterministic code-reference artifacts from source, not from an LLM pro
 Outputs:
 
 - `contextunity/docs/reference/api/index.md`
-- `contextunity/docs/reference/api/{packages-core,packages-cli,services-brain,services-router,services-shield,services-view,services-worker}.md`
+- `contextunity/docs/reference/api/{packages-core,packages-cli,services-brain,services-router,services-shield,services-forge,services-worker}.md`
 - `planner/.context-planner/index/api.json`
 - `contextunity/docs/repo_map.txt`
 
@@ -27,7 +27,7 @@ Default scope is the current canonical core/platform Python surface:
 - `contextunity/services/brain/src` -> `contextunity.brain`
 - `contextunity/services/router/src` -> `contextunity.router`
 - `contextunity/services/shield/src` -> `contextunity.shield`
-- `contextunity/services/view/src` -> `contextunity.view`
+- `contextunity/services/forge/src` -> `contextunity.forge`
 - `contextunity/services/worker/src` -> `contextunity.worker`
 
 Commerce/RAG are extension surfaces and should get a separate extension-map pass if needed.

@@ -62,6 +62,7 @@ staticfiles/
 
 # Agent tooling caches
 .lean-ctx/
+vendor/
 scratch.py
 # Mutation testing
 # Mutation testing

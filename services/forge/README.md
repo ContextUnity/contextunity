@@ -2,7 +2,9 @@
 
 Consolidated **Forge Mode** (observability UI) and **Lab Mode** (compiler, MCP, devtools).
 
-Authoritative plan: [planner/plans/active/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../planner/plans/active/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
+Authoritative plan (complete): [planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
+
+Architecture: [docs/architecture/forge-service.md](../../docs/architecture/forge-service.md)
 
 ## Auth (local)
 
@@ -21,3 +23,15 @@ uv run pytest services/forge/tests -q
 ```
 
 See [docs/runbooks/forge-provisioning.md](../../docs/runbooks/forge-provisioning.md).
+
+## Docker Compose
+
+Build context: repo root (`.`). Image copies `packages/core` + `services/forge` only. Dependencies (`grid-view-spec[starlette]`, etc.) resolve from **PyPI** like a normal install — publish `grid-view-spec` before `docker compose build forge`.
+
+```bash
+export CU_PROJECT_SECRET=...
+export CU_FORGE_BOOTSTRAP_BEARER=...
+docker compose up -d forge
+```
+
+Dashboard: `http://127.0.0.1:8300/`

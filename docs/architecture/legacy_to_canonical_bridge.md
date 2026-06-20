@@ -22,8 +22,8 @@ The following table categorizes verified legacy entities currently active in the
 | Current path / term | Classification | Canonical target before CP-1 |
 | --- | --- | --- |
 | `contextunity/services/zero/` / ContextZero | Existing implementation source (currently living as `router/cortex/privacy/`) | **RouterShadower** (`router/cortex/shadower/`) |
-| `contextunity/services/view/` / ContextView | Existing dashboard source | **ContextForge Forge Mode** |
-| `contextunity/services/workshop/` / ContextWorkshop | Existing development/MCP source | **ContextForge Lab Mode + Forge shared** |
+| `contextunity/services/view/` / ContextView | **Removed** — merged into `services/forge` (Forge Mode) | **ContextForge Forge Mode** |
+| `contextunity/services/workshop/` / ContextWorkshop | **Removed** — merged into `services/forge` (Lab Mode) | **ContextForge Lab Mode + Forge shared** |
 | `knowledge_nodes` | Legacy Brain knowledge table | **BrainCell** / `cells` |
 | `taxonomy_path` | Legacy BrainCell scope column | **`scope_path`** |
 | `agent_experiences` | Legacy Q-value learning-trace table | **BrainSynapse** / `synapses` |
@@ -42,16 +42,13 @@ During the Phase 0 audit, the following critical code paths were identified as e
 * `contextunity/extensions/commerce/src/contextunity/commerce/harvester/migrations/0006_init_brain_schema.py`
 * `contextunity/services/router/src/contextunity/router/modules/providers/storage/postgres/store.py`
 * `contextunity/services/router/src/contextunity/router/modules/providers/storage/postgres/models.py`
-* `contextunity/services/view/src/contextunity/view/data/brain_db/knowledge.py`
-* `contextunity/services/view/src/contextunity/view/data/brain_db/traces.py`
-* `contextunity/services/view/src/contextunity/view/data/brain_db/agents.py`
+* ~~`services/view/.../brain_db/*`~~ — removed; Forge uses Brain Admin gRPC (`services/forge/data/brain_admin_client.py`)
 
 ### Services & Infrastructure (`ContextZero`, `ContextView`, `ContextWorkshop`)
 * `contextunity/infrastructure/scripts/start_contextunity_services.sh`
 * `contextunity/infrastructure/ansible/inventory/group_vars/all/vars.yml`
 * `contextunity/infrastructure/pulumi/Pulumi.dev.yaml.example`
-* `contextunity/services/view/` (Django Admin Dashboard)
-* `contextunity/services/workshop/` (MCP Server / IDE logic)
+* `contextunity/services/forge/` (ContextForge — Forge Mode dashboards + Lab Mode + unified MCP)
 * `contextunity/packages/core/src/contextunity/core/exceptions.py` (Error definitions referencing `Zero`)
 * `contextunity/website/src/content/docs/zero.mdx` (Astro documentation)
 
@@ -67,7 +64,7 @@ The findings listed above have direct implications for Phase 1 execution:
    * Data preservation vs. Reset: Phase 1 documentation must state whether the data within these tables will be migrated safely or simply dropped and recreated (given that Phase 1 represents a "reset").
 
 2. **Codebase Structural Refactoring:**
-   * `contextunity/services/view/` and `contextunity/services/workshop/` will be conceptually merged/re-classified as modes within `ContextForge`. Code directories do not necessarily need to be merged immediately, but the documentation, environment variables (e.g., `START_VIEW`), and Ansible roles must reflect the canonical name `ContextForge` over time.
+   * `services/view/` and `services/workshop/` are **merged into `services/forge/`** (complete). Ansible, CLI, and docs reference ContextForge.
    * `ContextZero` infrastructure remnants must be fully purged. The transitional `router/cortex/privacy/` module must be explicitly renamed to `router/cortex/shadower/` to align with the RouterShadower canonical role.
 
 3. **Continuous Integration:**

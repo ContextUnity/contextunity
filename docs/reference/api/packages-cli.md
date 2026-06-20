@@ -7,14 +7,90 @@ Package: `contextunity.cli`
 Code path: `packages/cli`
 Role: Unified local platform CLI, config commands, local supervisor, operational entrypoints.
 
-Modules: `22`  
-Public classes/functions/methods: `70`
+Modules: `34`  
+Public classes/functions/methods: `102`
 
 ## `contextunity.cli`
 
 Path: `packages/cli/src/contextunity/cli/__init__.py`
 
 ContextUnity CLI — unified local development interface.
+
+## `contextunity.cli.auth`
+
+Path: `packages/cli/src/contextunity/cli/auth.py`
+
+Operator auth — local credentials (core) and Shield session (remote).
+
+### Function `mint_shield_session_token`
+
+```python
+mint_shield_session_token(project_id: str, project_secret: str, shield_url: str) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'mint_shield_session_token', 'name': 'str'}, {'cls': 'ExprName', 'member': 'mint_shield_session_token', 'name': 'float'}], 'implicit': True}]
+```
+
+Stage B — Shield IssueSessionToken with admin:read attenuation.
+
+### Function `verify_stored_token`
+
+```python
+verify_stored_token(token_str: str) -> ContextToken
+```
+
+## `contextunity.cli.client`
+
+Path: `packages/cli/src/contextunity/cli/client.py`
+
+Thin CLI client — token resolution and SDK BrainClient factory.
+
+### Class `CLIClient`
+
+```python
+class CLIClient
+```
+
+Operator-side client for umbrella CLI commands (remote-capable).
+
+## `contextunity.cli.client.CLIClient`
+
+Path: `packages/cli/src/contextunity/cli/client.py`
+
+### Function `brain`
+
+```python
+brain() -> BrainClient
+```
+
+Return a BrainClient carrying the resolved operator token.
+
+### Function `forge`
+
+```python
+forge() -> None
+```
+
+### Function `resolve_brain_url`
+
+```python
+resolve_brain_url() -> str
+```
+
+### Function `router`
+
+```python
+router() -> None
+```
+
+### Function `shield`
+
+```python
+shield() -> None
+```
+
+### Function `worker`
+
+```python
+worker() -> None
+```
 
 ## `contextunity.cli.command_contracts`
 
@@ -60,6 +136,36 @@ Path: `packages/cli/src/contextunity/cli/commands/__init__.py`
 
 CLI commands module.
 
+## `contextunity.cli.commands.auth`
+
+Path: `packages/cli/src/contextunity/cli/commands/auth.py`
+
+contextunity auth — remote Shield operator login.
+
+### Function `auth_login`
+
+```python
+auth_login(profile: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'auth_login', 'name': 'str'}, {'arguments': ["'--profile'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'auth_login', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Credentials profile name (default: remote).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'auth_login', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_REMOTE_PROFILE'}, url: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'auth_login', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--url'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'auth_login', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Shield gRPC URL override.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'auth_login', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None) -> None
+```
+
+Login via Shield IssueSessionToken and store credentials.
+
+### Function `auth_logout`
+
+```python
+auth_logout(profile: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'auth_logout', 'name': 'str'}, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'auth_logout', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_REMOTE_PROFILE'}) -> None
+```
+
+Remove stored operator credentials.
+
+### Function `auth_status`
+
+```python
+auth_status(profile: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'auth_status', 'name': 'str'}, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'auth_status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_REMOTE_PROFILE'}, as_json: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'auth_status', 'name': 'bool'}, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'auth_status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False) -> None
+```
+
+Show stored operator credential status.
+
 ## `contextunity.cli.commands.config`
 
 Path: `packages/cli/src/contextunity/cli/commands/config.py`
@@ -69,7 +175,7 @@ Configuration management commands for ContextUnity CLI.
 ### Function `config_init`
 
 ```python
-config_init(yes: bool = {'arguments': ['False', "'--yes'", "'-y'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Auto-confirm overwrite prompts for existing config/env files.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}) -> None
+config_init(yes: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'config_init', 'name': 'bool'}, {'arguments': ["'--yes'", "'-y'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'config_init', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Auto-confirm overwrite prompts for existing config/env files.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'config_init', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False) -> None
 ```
 
 Create local config skeleton in CU_CONFIG_DIR or ~/.contextunity.
@@ -77,10 +183,94 @@ Create local config skeleton in CU_CONFIG_DIR or ~/.contextunity.
 ### Function `config_show`
 
 ```python
-config_show(json: bool = {'arguments': ['False', "'--json'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Output in JSON format.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, show_secrets: bool = {'arguments': ['False', "'--show-secrets'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Show full secret values (default: masked in output).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}) -> None
+config_show(json: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'config_show', 'name': 'bool'}, {'arguments': ["'--json'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'config_show', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Output in JSON format.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'config_show', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False, show_secrets: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'config_show', 'name': 'bool'}, {'arguments': ["'--show-secrets'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'config_show', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Show full secret values (default: masked in output).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'config_show', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False) -> None
 ```
 
 Show resolved profiles and configuration status.
+
+## `contextunity.cli.commands.forge`
+
+Path: `packages/cli/src/contextunity/cli/commands/forge.py`
+
+contextunity forge — umbrella admin commands via SDK BrainAdminMixin.
+
+### Function `forge_events`
+
+```python
+forge_events(profile: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'str'}, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = 'default', tenant: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'forge_events', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, url: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'forge_events', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, token: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'forge_events', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, session: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'forge_events', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--session'", "'-s'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, hours: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'int'}, {'arguments': ["'--hours'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = 24, limit: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'int'}, {'arguments': ["'--limit'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = 50, as_json: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'bool'}, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False) -> None
+```
+
+Search episodic events.
+
+### Function `forge_memory`
+
+```python
+forge_memory(profile: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'forge_memory', 'name': 'str'}, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_memory', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = 'default', tenant: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'forge_memory', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_memory', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, url: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'forge_memory', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_memory', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, token: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'forge_memory', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_memory', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, as_json: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'forge_memory', 'name': 'bool'}, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_memory', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False) -> None
+```
+
+Memory layer statistics.
+
+### Function `forge_status`
+
+```python
+forge_status(profile: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'forge_status', 'name': 'str'}, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = 'default', tenant: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'forge_status', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, url: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'forge_status', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, token: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'forge_status', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, hours: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'forge_status', 'name': 'int'}, {'arguments': ["'--hours'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = 24, as_json: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'forge_status', 'name': 'bool'}, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False) -> None
+```
+
+List tenants and analytics summary.
+
+### Function `forge_traces`
+
+```python
+forge_traces(profile: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'forge_traces', 'name': 'str'}, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = 'default', tenant: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'forge_traces', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, url: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'forge_traces', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, token: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'forge_traces', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, session: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'forge_traces', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--session'", "'-s'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, hours: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'forge_traces', 'name': 'int'}, {'arguments': ["'--hours'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = 24, limit: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'forge_traces', 'name': 'int'}, {'arguments': ["'--limit'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = 50, as_json: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'forge_traces', 'name': 'bool'}, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False) -> None
+```
+
+Search traces or list session traces.
+
+## `contextunity.cli.commands.local_auth`
+
+Path: `packages/cli/src/contextunity/cli/commands/local_auth.py`
+
+contextunity local auth — operator login for the local stack.
+
+### Function `local_auth_login`
+
+```python
+local_auth_login(tenant: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'local_auth_login', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'local_auth_login', 'name': 'str'}}, {'arguments': ["'--tenant'", "'-t'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_auth_login', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Project-dev scope: admin:read + allowed_tenants. Omit for local platform admin:all.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_auth_login', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = {'cls': 'ExprList', 'elements': []}, profile: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'local_auth_login', 'name': 'str'}, {'arguments': ["'--profile'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_auth_login', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Credentials profile name (default: local).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_auth_login', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LOCAL_PROFILE'}) -> None
+```
+
+Mint local HMAC operator token and store in credentials.json.
+
+### Function `local_auth_logout`
+
+```python
+local_auth_logout(profile: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'local_auth_logout', 'name': 'str'}, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_auth_logout', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LOCAL_PROFILE'}) -> None
+```
+
+Remove stored local operator credentials.
+
+### Function `local_auth_profiles`
+
+```python
+local_auth_profiles(as_json: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'local_auth_profiles', 'name': 'bool'}, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_auth_profiles', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False) -> None
+```
+
+List stored credential profile names.
+
+### Function `local_auth_status`
+
+```python
+local_auth_status(profile: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'local_auth_status', 'name': 'str'}, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_auth_status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LOCAL_PROFILE'}, as_json: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'local_auth_status', 'name': 'bool'}, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_auth_status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False) -> None
+```
+
+Show stored local operator credential status.
+
+### Function `run_local_auth_login`
+
+```python
+run_local_auth_login(tenants: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'run_local_auth_login', 'name': 'str'}, '...'], 'implicit': True}] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, profile: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LOCAL_PROFILE'}) -> CredentialProfile
+```
+
+Mint and persist a local operator credential profile.
 
 ## `contextunity.cli.config`
 
@@ -112,6 +302,14 @@ class ExternalServiceSection
 
 Optional external service connectivity for local CLI runtime.
 
+### Class `ForgeSection`
+
+```python
+class ForgeSection
+```
+
+ContextForge local runtime options from ``contextunity.yml → forge:``.
+
 ### Class `TuiSection`
 
 ```python
@@ -119,6 +317,12 @@ class TuiSection
 ```
 
 TUI-specific settings from ``contextunity.yml → cli.tui:`` section.
+
+### Function `cli_fallback_dirs`
+
+```python
+cli_fallback_dirs() -> list[Path]
+```
 
 ### Function `get_cli_config`
 
@@ -134,7 +338,7 @@ Get the cached CliConfig singleton, creating on first call.
 get_project_root() -> Path
 ```
 
-Get the project root directory (where workspace pyproject.toml lives).
+Monorepo root (``pyproject.toml`` + ``services/``), from cwd or package path.
 
 ### Function `reset_cli_config`
 
@@ -144,11 +348,83 @@ reset_cli_config() -> None
 
 Reset the cached singleton (for tests only).
 
+## `contextunity.cli.introspection_client`
+
+Path: `packages/cli/src/contextunity/cli/introspection_client.py`
+
+CLI gRPC client for router ``IntrospectRegistrations``.
+
+### Function `extract_introspection_projects`
+
+```python
+extract_introspection_projects(payload: Mapping[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'extract_introspection_projects', 'name': 'str'}, {'cls': 'ExprName', 'member': 'extract_introspection_projects', 'name': 'object'}], 'implicit': True}]) -> list[IntrospectionProjectWire]
+```
+
+Extract projects from introspection response payload.
+
+### Function `fetch_introspection_registrations`
+
+```python
+fetch_introspection_registrations(router_url: str, token: str | ContextToken, project_id: str | None = None, timeout_s: float = 3) -> list[IntrospectionProjectWire]
+```
+
+Call ``IntrospectRegistrations`` and return parsed project contracts.
+
+### Function `parse_introspection_project`
+
+```python
+parse_introspection_project(raw: Mapping[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'parse_introspection_project', 'name': 'str'}, {'cls': 'ExprName', 'member': 'parse_introspection_project', 'name': 'object'}], 'implicit': True}]) -> IntrospectionProjectWire
+```
+
+Narrow one project wire dict (L2 JSON) into typed view for CLI/TUI.
+
+## `contextunity.cli.io_stdio`
+
+Path: `packages/cli/src/contextunity/cli/io_stdio.py`
+
+Binary stdio helpers for subprocess log streaming.
+
+### Function `read_binary_line`
+
+```python
+read_binary_line(stream: IO[bytes]) -> bytes
+```
+
+Read a single line from a binary stdout stream.
+
 ## `contextunity.cli.local`
 
 Path: `packages/cli/src/contextunity/cli/local/__init__.py`
 
 Local platform package — supervisor, service commands, and network utilities.
+
+## `contextunity.cli.local.credentials_gate`
+
+Path: `packages/cli/src/contextunity/cli/local/credentials_gate.py`
+
+Fail-closed gate for local platform startup when operator credentials are missing.
+
+### Function `ensure_local_operator_credentials`
+
+```python
+ensure_local_operator_credentials(profile: str | None = None) -> None
+```
+
+Exit non-zero when no active local operator profile is available.
+
+## `contextunity.cli.local.dev_mode`
+
+Path: `packages/cli/src/contextunity/cli/local/dev_mode.py`
+
+DEV_MODE gate for CLI hot-reload and dev-only subprocess behavior.
+
+### Function `dev_mode_enabled`
+
+```python
+dev_mode_enabled() -> bool
+```
+
+Return True when ``DEV_MODE`` env or loaded config enables developer mode.
 
 ## `contextunity.cli.local.env`
 
@@ -180,6 +456,18 @@ check_endpoint_reachable(endpoint: str, timeout_s: float = 0.8) -> tuple[{'cls':
 
 Best-effort TCP reachability probe for external service endpoint.
 
+### Function `is_forge_available`
+
+```python
+is_forge_available() -> bool
+```
+
+### Function `managed_services`
+
+```python
+managed_services() -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'managed_services', 'name': 'str'}, '...'], 'implicit': True}]
+```
+
 ### Function `redact_endpoint_for_display`
 
 ```python
@@ -188,6 +476,14 @@ redact_endpoint_for_display(endpoint: str) -> str
 
 Redact credentials from endpoint-like values while preserving host:port.
 
+### Function `restart_targets_for_change`
+
+```python
+restart_targets_for_change(service: str, managed: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'restart_targets_for_change', 'name': 'str'}, '...'], 'implicit': True}]) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'restart_targets_for_change', 'name': 'str'}, '...'], 'implicit': True}]
+```
+
+Map file-watcher tokens to subprocess names that should restart.
+
 ### Function `setup_cli_logging`
 
 ```python
@@ -195,6 +491,58 @@ setup_cli_logging() -> None
 ```
 
 Configure colored CLI logs once per process.
+
+## `contextunity.cli.local.forge`
+
+Path: `packages/cli/src/contextunity/cli/local/forge.py`
+
+ContextForge dashboard + optional MCP subprocess lifecycle.
+
+### Function `build_forge_subprocess_env`
+
+```python
+build_forge_subprocess_env(mode: str = 'subprocess', env_overrides: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'build_forge_subprocess_env', 'name': 'str'}, {'cls': 'ExprName', 'member': 'build_forge_subprocess_env', 'name': 'str'}], 'implicit': True}] | None = None) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'build_forge_subprocess_env', 'name': 'str'}, {'cls': 'ExprName', 'member': 'build_forge_subprocess_env', 'name': 'str'}], 'implicit': True}]
+```
+
+Public env builder for Forge HTTP + MCP subprocesses (incl. hot-reload restarts).
+
+### Function `start_forge_mcp_service`
+
+```python
+start_forge_mcp_service(mode: str, env_overrides: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'str'}, {'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'str'}], 'implicit': True}], subprocesses: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'subprocess'}, {'cls': 'ExprName', 'member': None, 'name': 'Popen'}]}, 'slice': {'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'bytes'}}], 'implicit': True}], reader_tasks: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'asyncio'}, {'cls': 'ExprName', 'member': None, 'name': 'Task'}]}, 'slice': 'None'}], 'implicit': True}], stream_output_fn: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'subprocess'}, {'cls': 'ExprName', 'member': None, 'name': 'Popen'}]}, 'slice': {'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'bytes'}}]}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'Awaitable'}, 'slice': 'None'}], 'implicit': True}]) -> None
+```
+
+Spawn Forge MCP (HTTP on loopback) when ``forge.mcp_enabled`` is true.
+
+### Function `start_forge_service`
+
+```python
+start_forge_service(mode: str, env_overrides: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'start_forge_service', 'name': 'str'}, {'cls': 'ExprName', 'member': 'start_forge_service', 'name': 'str'}], 'implicit': True}], subprocesses: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'start_forge_service', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'start_forge_service', 'name': 'subprocess'}, {'cls': 'ExprName', 'member': None, 'name': 'Popen'}]}, 'slice': {'cls': 'ExprName', 'member': 'start_forge_service', 'name': 'bytes'}}], 'implicit': True}], reader_tasks: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'start_forge_service', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'start_forge_service', 'name': 'asyncio'}, {'cls': 'ExprName', 'member': None, 'name': 'Task'}]}, 'slice': 'None'}], 'implicit': True}], stream_output_fn: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'start_forge_service', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'start_forge_service', 'name': 'subprocess'}, {'cls': 'ExprName', 'member': None, 'name': 'Popen'}]}, 'slice': {'cls': 'ExprName', 'member': 'start_forge_service', 'name': 'bytes'}}]}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'start_forge_service', 'name': 'Awaitable'}, 'slice': 'None'}], 'implicit': True}]) -> None
+```
+
+Spawn the ContextForge HTTP dashboard (uvicorn) as a subprocess.
+
+## `contextunity.cli.local.runtime_env`
+
+Path: `packages/cli/src/contextunity/cli/local/runtime_env.py`
+
+Runtime environment overrides for local CLI and subprocess launches.
+
+### Function `apply_runtime_env_overrides`
+
+```python
+apply_runtime_env_overrides() -> None
+```
+
+Apply runtime overrides to the current process environment.
+
+### Function `build_runtime_env_overrides`
+
+```python
+build_runtime_env_overrides() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'build_runtime_env_overrides', 'name': 'str'}, {'cls': 'ExprName', 'member': 'build_runtime_env_overrides', 'name': 'str'}], 'implicit': True}]
+```
+
+Build canonical runtime env overrides from CliConfig.
 
 ## `contextunity.cli.local.supervisor`
 
@@ -254,30 +602,24 @@ start_grpc_servers(mode: str = 'embedded')
 
 Initialize and start the lightweight gRPC servers.
 
-## `contextunity.cli.local.view`
-
-Path: `packages/cli/src/contextunity/cli/local/view.py`
-
-View (Django) service lifecycle — migrations, startup, and subprocess management.
-
-### Function `start_view_service`
-
-```python
-start_view_service(mode: str, env_overrides: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'start_view_service', 'name': 'str'}, {'cls': 'ExprName', 'member': 'start_view_service', 'name': 'str'}], 'implicit': True}], subprocesses: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'start_view_service', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'start_view_service', 'name': 'subprocess'}, {'cls': 'ExprName', 'member': None, 'name': 'Popen'}]}, 'slice': {'cls': 'ExprName', 'member': 'start_view_service', 'name': 'bytes'}}], 'implicit': True}], reader_tasks: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'start_view_service', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'start_view_service', 'name': 'asyncio'}, {'cls': 'ExprName', 'member': None, 'name': 'Task'}]}, 'slice': 'None'}], 'implicit': True}], stream_output_fn: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'start_view_service', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'start_view_service', 'name': 'subprocess'}, {'cls': 'ExprName', 'member': None, 'name': 'Popen'}]}, 'slice': {'cls': 'ExprName', 'member': 'start_view_service', 'name': 'bytes'}}]}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'start_view_service', 'name': 'Coroutine'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'start_view_service', 'name': 'Any'}, {'cls': 'ExprName', 'member': 'start_view_service', 'name': 'Any'}, 'None'], 'implicit': True}}], 'implicit': True}]) -> None
-```
-
-Spawn the Django development server as a subprocess.
-
 ## `contextunity.cli.main`
 
 Path: `packages/cli/src/contextunity/cli/main.py`
 
 ContextUnity CLI — unified entry point.
 
+### Class `CliContext`
+
+```python
+class CliContext
+```
+
+Mutable state shared across Typer subcommands.
+
 ### Function `contracts`
 
 ```python
-contracts(json: bool = {'arguments': ['False', "'--json'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Output contracts in JSON format.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, out: str | None = {'arguments': ['None', "'--out'", "'-o'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Write contracts export to a manual file path.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, format: str = {'arguments': ["'markdown'", "'--format'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Export format for --out: markdown or json.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}) -> None
+contracts(json: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'contracts', 'name': 'bool'}, {'arguments': ["'--json'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'contracts', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Output contracts in JSON format.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'contracts', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False, out: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'contracts', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--out'", "'-o'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'contracts', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Write contracts export to a manual file path.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'contracts', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, format: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'contracts', 'name': 'str'}, {'arguments': ["'--format'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'contracts', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Export format for --out: markdown or json.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'contracts', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = 'markdown') -> None
 ```
 
 Show typed command behavior contracts for implemented CLI commands.
@@ -285,7 +627,7 @@ Show typed command behavior contracts for implemented CLI commands.
 ### Function `local_brain_export`
 
 ```python
-local_brain_export(output: str = {'arguments': ["'./brain-export-v1'", "'--output'", "'-o'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Output directory for the portable archive.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, tenant: list[str] = {'arguments': [{'cls': 'ExprList', 'elements': ["'default'"]}, "'--tenant'", "'-t'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant IDs to export (repeatable).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, db_path: str = {'arguments': ["'~/.contextunity/brain_local.sqlite3'", "'--db-path'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Path to local SQLite brain database.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}) -> None
+local_brain_export(output: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'str'}, {'arguments': ["'--output'", "'-o'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Output directory for the portable archive.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = './brain-export-v1', tenant: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'str'}}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--tenant'", "'-t'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant IDs to export (repeatable).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, db_path: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'str'}, {'arguments': ["'--db-path'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Path to local SQLite brain database.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = '~/.contextunity/brain_local.sqlite3') -> None
 ```
 
 Export local Brain data to a portable archive (v1).
@@ -293,10 +635,18 @@ Export local Brain data to a portable archive (v1).
 ### Function `local_brain_validate`
 
 ```python
-local_brain_validate(archive: str = {'arguments': ['...', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}, 'name': 'help', 'value': "'Path to the portable archive directory.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}}) -> None
+local_brain_validate(archive: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'local_brain_validate', 'name': 'str'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_validate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}, 'name': 'help', 'value': "'Path to the portable archive directory.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_validate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}}], 'implicit': True}]) -> None
 ```
 
 Validate a portable Brain archive before import.
+
+### Function `local_create_forge_admin`
+
+```python
+local_create_forge_admin() -> None
+```
+
+Deprecated alias — ContextForge uses token auth, not Django superusers.
 
 ### Function `local_create_view_admin`
 
@@ -304,12 +654,20 @@ Validate a portable Brain archive before import.
 local_create_view_admin() -> None
 ```
 
-Create a Django superuser for the local View admin panel.
+Deprecated: View was replaced by ContextForge.
+
+### Function `local_init_command`
+
+```python
+local_init_command(yes: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'local_init_command', 'name': 'bool'}, {'arguments': ["'--yes'", "'-y'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_init_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Auto-confirm config overwrite prompts.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_init_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False, skip_auth: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'local_init_command', 'name': 'bool'}, {'arguments': ["'--skip-auth'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_init_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Skip operator login (not recommended).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_init_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False) -> None
+```
+
+Bootstrap local development: config skeleton + operator login.
 
 ### Function `local_up_command`
 
 ```python
-local_up_command(reload: bool = {'arguments': ['False', "'--reload'", "'-r'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Auto-reload services on code changes (dev mode).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, tui: bool = {'arguments': ['False', "'--tui'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Launch TUI with per-service log tabs.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}) -> None
+local_up_command(tui: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'local_up_command', 'name': 'bool'}, {'arguments': ["'--tui'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_up_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Launch TUI with per-service log tabs.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_up_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False) -> None
 ```
 
 Start the fully local, gracefully degraded platform.
@@ -317,7 +675,7 @@ Start the fully local, gracefully degraded platform.
 ### Function `main_callback`
 
 ```python
-main_callback(ctx, config_dir: str | None = {'arguments': ['None', "'--config-dir'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Path to the directory containing configuration files.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}) -> None
+main_callback(_ctx, config_dir: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'main_callback', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--config-dir'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'main_callback', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Path to the directory containing configuration files.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'main_callback', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None) -> None
 ```
 
 Global callback — passes CLI-level options to subcommands via context.
@@ -333,7 +691,7 @@ Check running services and external integrations.
 ### Function `up`
 
 ```python
-up(ctx, reload: bool = {'arguments': ['False', "'--reload'", "'-r'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Auto-reload services on code changes (dev mode).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, tui: bool = {'arguments': ['False', "'--tui'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Launch TUI with per-service log tabs.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}) -> None
+up(ctx, tui: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'up', 'name': 'bool'}, {'arguments': ["'--tui'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'up', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Launch TUI with per-service log tabs.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'up', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False) -> None
 ```
 
 Start local platform with config-driven Redis/Shield wiring.
@@ -346,83 +704,25 @@ version() -> None
 
 Show ContextUnity version.
 
+## `contextunity.cli.operator_policy`
+
+Path: `packages/cli/src/contextunity/cli/operator_policy.py`
+
+Shared operator credential validation for CLI token resolution.
+
+### Function `validate_profile_for_use`
+
+```python
+validate_profile_for_use(profile: CredentialProfile, brain_url: str) -> None
+```
+
+Ensure a stored profile matches the Brain endpoint the CLI will call.
+
 ## `contextunity.cli.project_registry_schema`
 
 Path: `packages/cli/src/contextunity/cli/project_registry_schema.py`
 
-Reusable contracts for Router project registration introspection payloads.
-
-### Class `GraphEdgeRegistration`
-
-```python
-class GraphEdgeRegistration
-```
-
-Graph edge entry exposed by Router introspection.
-
-### Class `GraphNodeRegistration`
-
-```python
-class GraphNodeRegistration
-```
-
-Graph node entry exposed by Router introspection.
-
-### Class `GraphRegistration`
-
-```python
-class GraphRegistration
-```
-
-Graph registration entry exposed by Router introspection.
-
-### Class `PolicyRegistration`
-
-```python
-class PolicyRegistration
-```
-
-Policy section exposed by Router introspection.
-
-### Class `ProjectRegistration`
-
-```python
-class ProjectRegistration
-```
-
-Top-level project registration payload for CLI/TUI consumers.
-
-### Class `ServiceRegistration`
-
-```python
-class ServiceRegistration
-```
-
-Service toggles exposed by Router introspection.
-
-### Class `ToolRegistration`
-
-```python
-class ToolRegistration
-```
-
-Tool entry exposed by Router introspection.
-
-### Function `extract_project_registrations`
-
-```python
-extract_project_registrations(payload: Mapping[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'extract_project_registrations', 'name': 'str'}, {'cls': 'ExprName', 'member': 'extract_project_registrations', 'name': 'object'}], 'implicit': True}]) -> list[ProjectRegistration]
-```
-
-Extract and normalize project registrations from introspection payload.
-
-### Function `normalize_project_registration`
-
-```python
-normalize_project_registration(raw: Mapping[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'normalize_project_registration', 'name': 'str'}, {'cls': 'ExprName', 'member': 'normalize_project_registration', 'name': 'object'}], 'implicit': True}]) -> ProjectRegistration
-```
-
-Normalize one raw project payload into a typed reusable contract.
+Backward-compatible re-exports — prefer ``contextunity.cli.introspection_client``.
 
 ## `contextunity.cli.tui`
 
@@ -433,7 +733,7 @@ TUI package — Textual-based supervisor dashboard.
 ### Function `run_tui`
 
 ```python
-run_tui(reload: bool = False) -> None
+run_tui(dev_mode: bool = False) -> None
 ```
 
 ## `contextunity.cli.tui.app`
@@ -531,7 +831,7 @@ Single project column in the Projects tab.
 ### Function `introspect_registrations`
 
 ```python
-introspect_registrations() -> list[ProjectRegistration]
+introspect_registrations() -> list[IntrospectionProjectWire]
 ```
 
 Call IntrospectRegistrations on the local Router via gRPC.
@@ -539,7 +839,7 @@ Call IntrospectRegistrations on the local Router via gRPC.
 ### Function `render_project_content`
 
 ```python
-render_project_content(project_id: str, data: ProjectRegistration) -> str
+render_project_content(project_id: str, data: IntrospectionProjectWire) -> str
 ```
 
 Render one project card body.
@@ -650,6 +950,14 @@ RichLog that stores raw lines and re-renders on terminal resize.
 
 Path: `packages/cli/src/contextunity/cli/tui/widgets.py`
 
+### Function `iter_buffer_lines`
+
+```python
+iter_buffer_lines() -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'iter_buffer_lines', 'name': 'str'}, '...'], 'implicit': True}]
+```
+
+Return a snapshot of buffered raw log lines (newest retained).
+
 ### Function `on_resize`
 
 ```python
@@ -661,7 +969,7 @@ Reflow content when widget width changes.
 ### Function `write`
 
 ```python
-write(content: object, width: int | None = None, expand: bool = False, shrink: bool = True, scroll_end: bool | None = None, animate: bool = False) -> BufferedRichLog
+write(content: object, width: int | None = None, expand: bool = False, shrink: bool = True, scroll_end: bool | None = None, animate: bool = False) -> Self
 ```
 
 Write content and store raw text in ring buffer.

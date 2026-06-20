@@ -14,7 +14,7 @@ Use this skill when `docs/repo_map.txt` is stale, missing, too noisy, or when pu
 Generated companion artifacts:
 
 - `docs/reference/api/index.md`
-- `docs/reference/api/{packages-core,packages-cli,services-brain,services-router,services-shield,services-view,services-worker}.md`
+- `docs/reference/api/{packages-core,packages-cli,services-brain,services-router,services-shield,services-forge,services-worker}.md`
 - `../planner/.context-planner/index/api.json`
 
 ## Regenerate

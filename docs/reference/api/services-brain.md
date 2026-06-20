@@ -7,8 +7,8 @@ Package: `contextunity.brain`
 Code path: `services/brain`
 Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 
-Modules: `201`  
-Public classes/functions/methods: `457`
+Modules: `216`  
+Public classes/functions/methods: `578`
 
 ## `contextunity.brain`
 
@@ -297,7 +297,7 @@ Path: `services/brain/src/contextunity/brain/core/interfaces.py`
 ### Function `process`
 
 ```python
-process(state: GraphState) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'process', 'name': 'str'}, {'cls': 'ExprName', 'member': 'process', 'name': 'Any'}], 'implicit': True}]
+process(state: GraphState) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'process', 'name': 'str'}, {'cls': 'ExprName', 'member': 'process', 'name': 'object'}], 'implicit': True}]
 ```
 
 Execute agent logic on the current graph state.
@@ -309,7 +309,7 @@ Path: `services/brain/src/contextunity/brain/core/interfaces.py`
 ### Function `sink`
 
 ```python
-sink(envelope: ContextUnit, token: ContextToken) -> Any
+sink(envelope: ContextUnit, token: ContextToken) -> object
 ```
 
 Persist a ContextUnit to the target storage.
@@ -321,7 +321,7 @@ Path: `services/brain/src/contextunity/brain/core/interfaces.py`
 ### Function `read`
 
 ```python
-read(query: str, limit: int = 5, filters: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'read', 'name': 'str'}, {'cls': 'ExprName', 'member': 'read', 'name': 'Any'}], 'implicit': True}] | None = None, token: ContextToken) -> list[ContextUnit]
+read(query: str, limit: int = 5, filters: JsonDict | None = None, token: ContextToken) -> list[ContextUnit]
 ```
 
 Retrieve ContextUnits matching a query.
@@ -366,6 +366,14 @@ Path: `services/brain/src/contextunity/brain/core/registry.py`
 
 Simplified registry system with factory pattern.
 
+### Class `ComponentConstructor`
+
+```python
+class ComponentConstructor
+```
+
+Runtime class constructor wrapper with an explicit object return type.
+
 ### Class `ComponentFactory`
 
 ```python
@@ -373,6 +381,14 @@ class ComponentFactory
 ```
 
 Factory for creating core components.
+
+### Class `GraphBuilder`
+
+```python
+class GraphBuilder
+```
+
+Factory object that builds and returns a graph instance.
 
 ### Class `Registry`
 
@@ -385,7 +401,7 @@ Minimal registry for dynamic component registration.
 ### Function `register_agent`
 
 ```python
-register_agent(name: str) -> Any
+register_agent(name: str) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'register_agent', 'name': 'C'}]}, {'cls': 'ExprName', 'member': 'register_agent', 'name': 'C'}], 'implicit': True}]
 ```
 
 Register an agent class.
@@ -393,7 +409,7 @@ Register an agent class.
 ### Function `register_connector`
 
 ```python
-register_connector(name: str) -> Any
+register_connector(name: str) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'register_connector', 'name': 'C'}]}, {'cls': 'ExprName', 'member': 'register_connector', 'name': 'C'}], 'implicit': True}]
 ```
 
 Register a connector class for dynamic selection.
@@ -401,7 +417,7 @@ Register a connector class for dynamic selection.
 ### Function `register_graph`
 
 ```python
-register_graph(name: str) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_graph', 'name': 'Callable'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': []}, {'cls': 'ExprName', 'member': 'register_graph', 'name': 'object'}], 'implicit': True}}]}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_graph', 'name': 'Callable'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': []}, {'cls': 'ExprName', 'member': 'register_graph', 'name': 'object'}], 'implicit': True}}], 'implicit': True}]
+register_graph(name: str) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'register_graph', 'name': 'GraphBuilder'}]}, {'cls': 'ExprName', 'member': 'register_graph', 'name': 'GraphBuilder'}], 'implicit': True}]
 ```
 
 Decorator to register a graph builder.
@@ -409,7 +425,7 @@ Decorator to register a graph builder.
 ### Function `register_provider`
 
 ```python
-register_provider(name: str) -> Any
+register_provider(name: str) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'register_provider', 'name': 'C'}]}, {'cls': 'ExprName', 'member': 'register_provider', 'name': 'C'}], 'implicit': True}]
 ```
 
 Register a provider class for dynamic selection.
@@ -417,7 +433,7 @@ Register a provider class for dynamic selection.
 ### Function `register_transformer`
 
 ```python
-register_transformer(name: str) -> Any
+register_transformer(name: str) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'register_transformer', 'name': 'C'}]}, {'cls': 'ExprName', 'member': 'register_transformer', 'name': 'C'}], 'implicit': True}]
 ```
 
 Register a transformer class for dynamic selection.
@@ -433,7 +449,7 @@ Scan a directory for Python plugins and import them.
 ### Function `select_connector`
 
 ```python
-select_connector(name: str, kwargs: Any = {}) -> Any
+select_connector(name: str, kwargs: object = {}) -> object
 ```
 
 Dynamically select a connector from registry.
@@ -441,7 +457,7 @@ Dynamically select a connector from registry.
 ### Function `select_provider`
 
 ```python
-select_provider(name: str, kwargs: Any = {}) -> Any
+select_provider(name: str, kwargs: object = {}) -> object
 ```
 
 Dynamically select a provider from registry.
@@ -449,7 +465,7 @@ Dynamically select a provider from registry.
 ### Function `select_transformer`
 
 ```python
-select_transformer(name: str, kwargs: Any = {}) -> Any
+select_transformer(name: str, kwargs: object = {}) -> object
 ```
 
 Dynamically select a transformer from registry.
@@ -461,7 +477,7 @@ Path: `services/brain/src/contextunity/brain/core/registry.py`
 ### Function `create_connector`
 
 ```python
-create_connector(name: str, kwargs: Any = {}) -> Any
+create_connector(name: str, kwargs: object = {}) -> object
 ```
 
 Create a data connector instance.
@@ -469,7 +485,7 @@ Create a data connector instance.
 ### Function `create_provider`
 
 ```python
-create_provider(name: str, kwargs: Any = {}) -> Any
+create_provider(name: str, kwargs: object = {}) -> object
 ```
 
 Create a storage provider instance.
@@ -477,10 +493,28 @@ Create a storage provider instance.
 ### Function `create_transformer`
 
 ```python
-create_transformer(name: str, kwargs: Any = {}) -> Any
+create_transformer(name: str, kwargs: object = {}) -> object
 ```
 
 Create a transformer instance.
+
+### Function `register_connector_factory`
+
+```python
+register_connector_factory(cls, name: str, factory: ComponentConstructor) -> None
+```
+
+### Function `register_provider_factory`
+
+```python
+register_provider_factory(cls, name: str, factory: ComponentConstructor) -> None
+```
+
+### Function `register_transformer_factory`
+
+```python
+register_transformer_factory(cls, name: str, factory: ComponentConstructor) -> None
+```
 
 ## `contextunity.brain.core.registry.Registry`
 
@@ -489,7 +523,7 @@ Path: `services/brain/src/contextunity/brain/core/registry.py`
 ### Function `get`
 
 ```python
-get(key: str) -> Any
+get(key: str) -> object
 ```
 
 Retrieve the requested operation.
@@ -513,7 +547,7 @@ List all available keys in the registry.
 ### Function `register`
 
 ```python
-register(key: str, value: Any, overwrite: bool = False) -> None
+register(key: str, value: object, overwrite: bool = False) -> None
 ```
 
 Register the specified operation.
@@ -544,6 +578,18 @@ Path: `services/brain/src/contextunity/brain/evaluators.py`
 
 Module providing Module docstring is missing capabilities.
 
+### Class `GroundTruthCase`
+
+```python
+class GroundTruthCase
+```
+
+### Class `MatchAgent`
+
+```python
+class MatchAgent
+```
+
 ### Class `MatchEvaluator`
 
 ```python
@@ -567,7 +613,7 @@ Path: `services/brain/src/contextunity/brain/evaluators.py`
 ### Function `evaluate`
 
 ```python
-evaluate(agent_func) -> Dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'evaluate', 'name': 'str'}, {'cls': 'ExprName', 'member': 'evaluate', 'name': 'float'}], 'implicit': True}]
+evaluate(agent_func: MatchAgent) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'evaluate', 'name': 'str'}, {'cls': 'ExprName', 'member': 'evaluate', 'name': 'float'}], 'implicit': True}]
 ```
 
 Run evaluation against the provided agent function.
@@ -586,6 +632,12 @@ class IngestionService
 
 Handles the ETL pipeline for ingesting knowledge into contextunity.brain.
 
+### Class `TextEmbedder`
+
+```python
+class TextEmbedder
+```
+
 ## `contextunity.brain.ingest.IngestionService`
 
 Path: `services/brain/src/contextunity/brain/ingest.py`
@@ -593,10 +645,20 @@ Path: `services/brain/src/contextunity/brain/ingest.py`
 ### Function `ingest_document`
 
 ```python
-ingest_document(content: Any, metadata: Dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'ingest_document', 'name': 'str'}, {'cls': 'ExprName', 'member': 'ingest_document', 'name': 'Any'}], 'implicit': True}], modality: str = 'text', embedder: Any = None, tenant_id: str = 'default', user_id: str | None = None, source_type: str = 'document') -> str
+ingest_document(content: str | bytes, metadata: JsonDict, modality: str = 'text', embedder: TextEmbedder | None = None, tenant_id: str = 'default', user_id: str | None = None, source_type: str = 'document') -> str
 ```
 
 Process and store content based on its modality.
+
+## `contextunity.brain.ingest.TextEmbedder`
+
+Path: `services/brain/src/contextunity/brain/ingest.py`
+
+### Function `embed_async`
+
+```python
+embed_async(text: str) -> list[float]
+```
 
 ## `contextunity.brain.ingestion`
 
@@ -640,6 +702,14 @@ Path: `services/brain/src/contextunity/brain/ingestion/rag/config.py`
 
 Configuration and path constants for the ingestion pipeline.
 
+### Class `IngestionPluginWithSourceDir`
+
+```python
+class IngestionPluginWithSourceDir
+```
+
+Plugin exposing a default assets subdirectory name.
+
 ### Function `ensure_directories_exist`
 
 ```python
@@ -659,7 +729,7 @@ Get standardized asset paths from configuration.
 ### Function `get_plugin_source_dir`
 
 ```python
-get_plugin_source_dir(plugin_type: str, config: RagIngestionConfig | None = None, plugin_instance: Any | None = None) -> Path
+get_plugin_source_dir(plugin_type: str, config: RagIngestionConfig | None = None, plugin_instance: IngestionPluginWithSourceDir | None = None) -> Path
 ```
 
 Get source directory for a specific plugin type.
@@ -783,7 +853,7 @@ Iterate over files matching extensions in directory.
 ### Function `load_text_files`
 
 ```python
-load_text_files(directory: Path, extensions: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'load_text_files', 'name': 'str'}, '...'], 'implicit': True}] = {'cls': 'ExprTuple', 'elements': ["'.txt'", "'.md'"], 'implicit': False}, transform: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'load_text_files', 'name': 'LoadedFile'}]}, {'cls': 'ExprName', 'member': 'load_text_files', 'name': 'Any'}], 'implicit': True}] | None = None) -> list[Any]
+load_text_files(directory: Path, extensions: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'load_text_files', 'name': 'str'}, '...'], 'implicit': True}] = {'cls': 'ExprTuple', 'elements': ["'.txt'", "'.md'"], 'implicit': False}, transform: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'load_text_files', 'name': 'LoadedFile'}]}, {'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'load_text_files', 'name': 'LoadedFile'}, 'operator': '|', 'right': 'None'}], 'implicit': True}] | None = None) -> list[LoadedFile]
 ```
 
 Load all text files from directory.
@@ -909,7 +979,7 @@ Plugin registry for ingestion plugins.
 ### Function `get_all_plugins`
 
 ```python
-get_all_plugins() -> list[Type[IngestionPlugin]]
+get_all_plugins() -> list[type[IngestionPlugin]]
 ```
 
 Get all registered plugins.
@@ -917,7 +987,7 @@ Get all registered plugins.
 ### Function `get_plugin_class`
 
 ```python
-get_plugin_class(source_type: str) -> Type[IngestionPlugin]
+get_plugin_class(source_type: str) -> type[IngestionPlugin]
 ```
 
 Retrieve a plugin class by source type.
@@ -1201,7 +1271,7 @@ Prompts for knowledge graph extraction.
 ### Function `build_taxonomy_context`
 
 ```python
-build_taxonomy_context(taxonomy: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'build_taxonomy_context', 'name': 'str'}, {'cls': 'ExprName', 'member': 'build_taxonomy_context', 'name': 'Any'}], 'implicit': True}] | None) -> str
+build_taxonomy_context(taxonomy: JsonDict | None) -> str
 ```
 
 Build taxonomy context string for the extraction prompt.
@@ -1209,7 +1279,7 @@ Build taxonomy context string for the extraction prompt.
 ### Function `format_extraction_prompt`
 
 ```python
-format_extraction_prompt(text: str, taxonomy: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'format_extraction_prompt', 'name': 'str'}, {'cls': 'ExprName', 'member': 'format_extraction_prompt', 'name': 'Any'}], 'implicit': True}] | None = None) -> str
+format_extraction_prompt(text: str, taxonomy: JsonDict | None = None) -> str
 ```
 
 Format the extraction prompt with text and taxonomy context.
@@ -1223,7 +1293,7 @@ Secure graph serialization utilities.
 ### Function `load_graph_secure`
 
 ```python
-load_graph_secure(file_path: Path, hash_file_path: Path | None = None) -> Any
+load_graph_secure(file_path: Path, hash_file_path: Path | None = None) -> [str]
 ```
 
 Load a graph securely with integrity verification.
@@ -1231,7 +1301,7 @@ Load a graph securely with integrity verification.
 ### Function `save_graph_secure`
 
 ```python
-save_graph_secure(graph: Any, file_path: Path, hash_file_path: Path | None = None) -> None
+save_graph_secure(graph: [str], file_path: Path, hash_file_path: Path | None = None) -> None
 ```
 
 Save a graph securely with integrity verification.
@@ -1323,7 +1393,7 @@ Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/analyzer
 ### Function `analyze_batch`
 
 ```python
-analyze_batch(chunks: list[str]) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'analyze_batch', 'name': 'str'}, {'cls': 'ExprName', 'member': 'analyze_batch', 'name': 'Any'}], 'implicit': True}]]
+analyze_batch(chunks: list[str]) -> list[JsonDict]
 ```
 
 Analyze book chunks in batch for themes and topics.
@@ -1331,7 +1401,7 @@ Analyze book chunks in batch for themes and topics.
 ### Function `chunk_by_chapters`
 
 ```python
-chunk_by_chapters(content: str, chapters: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'chunk_by_chapters', 'name': 'str'}, {'cls': 'ExprName', 'member': 'chunk_by_chapters', 'name': 'Any'}], 'implicit': True}]]) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'chunk_by_chapters', 'name': 'str'}, {'cls': 'ExprName', 'member': 'chunk_by_chapters', 'name': 'Any'}], 'implicit': True}]]
+chunk_by_chapters(content: str, chapters: list[JsonDict]) -> list[JsonDict]
 ```
 
 Split content by chapter boundaries.
@@ -1373,7 +1443,7 @@ Extract text using pymupdf4llm for better formatting.
 ### Function `extract_toc`
 
 ```python
-extract_toc(pdf_path: Path) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'extract_toc', 'name': 'str'}, {'cls': 'ExprName', 'member': 'extract_toc', 'name': 'Any'}], 'implicit': True}]]
+extract_toc(pdf_path: Path) -> list[JsonDict]
 ```
 
 Extract table of contents from PDF.
@@ -1491,7 +1561,7 @@ Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/transfor
 ### Function `create_structured_records`
 
 ```python
-create_structured_records(transformation_result: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'create_structured_records', 'name': 'str'}, {'cls': 'ExprName', 'member': 'create_structured_records', 'name': 'Any'}], 'implicit': True}], taxonomy: StructData | None = None) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'create_structured_records', 'name': 'str'}, {'cls': 'ExprName', 'member': 'create_structured_records', 'name': 'Any'}], 'implicit': True}]]
+create_structured_records(transformation_result: JsonDict, taxonomy: StructData | None = None) -> list[JsonDict]
 ```
 
 Create structured records from transformation result.
@@ -1499,7 +1569,7 @@ Create structured records from transformation result.
 ### Function `transform_multiple_pdfs`
 
 ```python
-transform_multiple_pdfs(pdf_paths: list[Path]) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'transform_multiple_pdfs', 'name': 'str'}, {'cls': 'ExprName', 'member': 'transform_multiple_pdfs', 'name': 'Any'}], 'implicit': True}]]
+transform_multiple_pdfs(pdf_paths: list[Path]) -> list[JsonDict]
 ```
 
 Transform multiple PDFs.
@@ -1507,7 +1577,7 @@ Transform multiple PDFs.
 ### Function `transform_pdf`
 
 ```python
-transform_pdf(pdf_path: Path) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'transform_pdf', 'name': 'str'}, {'cls': 'ExprName', 'member': 'transform_pdf', 'name': 'Any'}], 'implicit': True}]
+transform_pdf(pdf_path: Path) -> JsonDict
 ```
 
 Transform a single PDF into processed content.
@@ -1531,6 +1601,18 @@ class QuestionAnalyzer
 ```
 
 Handles question extraction, validation, and analysis.
+
+## `contextunity.brain.ingestion.rag.plugins.qa.analyzer.QuestionAnalyzer`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/analyzer.py`
+
+### Function `analyze_segments_batch`
+
+```python
+analyze_segments_batch(chunks: list[JsonDict]) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'analyze_segments_batch', 'name': 'int'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'analyze_segments_batch', 'name': 'dict'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'analyze_segments_batch', 'name': 'str'}, {'cls': 'ExprName', 'member': 'analyze_segments_batch', 'name': 'str'}], 'implicit': True}}], 'implicit': True}]
+```
+
+Analyze conversation segments in batch using LLM.
 
 ## `contextunity.brain.ingestion.rag.plugins.qa.plugin`
 
@@ -1679,7 +1761,7 @@ Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/transforme
 ### Function `transform_content`
 
 ```python
-transform_content(content: str, taxonomy: StructData | None = None, session_title: str = '') -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'transform_content', 'name': 'str'}, {'cls': 'ExprName', 'member': 'transform_content', 'name': 'Any'}], 'implicit': True}]]
+transform_content(content: str, taxonomy: StructData | None = None, session_title: str = '') -> list[JsonDict]
 ```
 
 Transform raw QA content into structured Q&A pairs.
@@ -1743,7 +1825,7 @@ Extract YouTube ID from filename and return clean title.
 ### Function `smart_glue_words`
 
 ```python
-smart_glue_words(words: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'smart_glue_words', 'name': 'str'}, {'cls': 'ExprName', 'member': 'smart_glue_words', 'name': 'Any'}], 'implicit': True}]]) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'smart_glue_words', 'name': 'str'}, {'cls': 'ExprName', 'member': 'smart_glue_words', 'name': 'Any'}], 'implicit': True}]]
+smart_glue_words(words: list[JsonDict]) -> list[JsonDict]
 ```
 
 Combine words into sentences using smart gluing logic.
@@ -1811,7 +1893,7 @@ Processors for ingestion pipeline.
 ### Function `generate_persona_profile`
 
 ```python
-generate_persona_profile(args: Any = (), kwargs: Any = {}) -> Any
+generate_persona_profile(all_data: list[RawData], output_path: Path, core_cfg: BrainConfig, persona_name: str = 'Speaker Name', bio_text: str | None = None, sample_count: int = 50, max_chars_per_sample: int = 500, max_output_tokens: int = 8192) -> None
 ```
 
 Lazy import wrapper to avoid circular imports at module import time.
@@ -1897,10 +1979,170 @@ Taxonomy builder (CleanText -> taxonomy.json).
 ### Function `build_taxonomy`
 
 ```python
-build_taxonomy(source_root: Path, output_path: Path, config: RagIngestionConfig, core_cfg: BrainConfig, force_rebuild: bool = False, workers: int = 4) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'build_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'build_taxonomy', 'name': 'Any'}], 'implicit': True}]
+build_taxonomy(source_root: Path, output_path: Path, config: RagIngestionConfig, core_cfg: BrainConfig, force_rebuild: bool = False, workers: int = 4) -> JsonDict
 ```
 
 Build taxonomy from CleanText samples.
+
+## `contextunity.brain.ingestion.rag.protocols`
+
+Path: `services/brain/src/contextunity/brain/ingestion/rag/protocols.py`
+
+Protocol surfaces for optional third-party ingestion dependencies.
+
+### Class `DiscoveryEngineV1Bindings`
+
+```python
+class DiscoveryEngineV1Bindings
+```
+
+Typed accessors for ``google.cloud.discoveryengine_v1``.
+
+### Function `bs4_parse`
+
+```python
+bs4_parse(html: str) -> _HtmlSoup
+```
+
+Parse HTML with BeautifulSoup when ``bs4`` is installed.
+
+### Function `discovery_engine_v1_bindings`
+
+```python
+discovery_engine_v1_bindings() -> DiscoveryEngineV1Bindings
+```
+
+Load Discovery Engine v1 symbols without propagating library ``Any``.
+
+### Function `fitz_get_toc`
+
+```python
+fitz_get_toc(path: str | Path) -> list[tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'fitz_get_toc', 'name': 'int'}, {'cls': 'ExprName', 'member': 'fitz_get_toc', 'name': 'str'}, {'cls': 'ExprName', 'member': 'fitz_get_toc', 'name': 'int'}], 'implicit': True}]]
+```
+
+Read PDF table of contents as (level, title, page) tuples.
+
+### Function `fitz_is_available`
+
+```python
+fitz_is_available() -> bool
+```
+
+Return whether PyMuPDF can be loaded.
+
+### Function `fitz_open`
+
+```python
+fitz_open(path: str | Path) -> _PdfDocument
+```
+
+Open a PDF via PyMuPDF without propagating ``Any`` from dynamic imports.
+
+### Function `fitz_page_count`
+
+```python
+fitz_page_count(path: str | Path) -> int
+```
+
+Return total page count for a PDF.
+
+### Function `fitz_page_text`
+
+```python
+fitz_page_text(doc: _PdfDocument, page_index: int) -> str
+```
+
+Extract plain text from a single PDF page.
+
+### Function `gcs_storage_client`
+
+```python
+gcs_storage_client() -> _GcsClient
+```
+
+Construct a GCS client without propagating library ``Any``.
+
+### Function `import_module_object`
+
+```python
+import_module_object(name: str) -> object
+```
+
+Load a module without propagating ``importlib``'s ``Any``.
+
+### Function `pymupdf4llm_to_markdown`
+
+```python
+pymupdf4llm_to_markdown(path: str | Path, kwargs: object = {}) -> str
+```
+
+Convert PDF to markdown via pymupdf4llm when installed.
+
+### Function `soup_anchor_hrefs`
+
+```python
+soup_anchor_hrefs(soup: _HtmlSoup) -> list[str]
+```
+
+Extract absolute-ready href strings from anchor tags.
+
+### Function `soup_decompose_tags`
+
+```python
+soup_decompose_tags(soup: _HtmlSoup, names: list[str]) -> None
+```
+
+Remove script/style/noscript tags from a parsed document.
+
+### Function `soup_meta_content`
+
+```python
+soup_meta_content(soup: _HtmlSoup, name: str | None = None, prop: str | None = None) -> str
+```
+
+### Function `soup_plain_text`
+
+```python
+soup_plain_text(soup: _HtmlSoup) -> str
+```
+
+### Function `soup_title_text`
+
+```python
+soup_title_text(soup: _HtmlSoup) -> str
+```
+
+### Function `toc_entry_to_json`
+
+```python
+toc_entry_to_json(level: int, title: str, page: int) -> JsonDict
+```
+
+Normalize a TOC tuple into ingestion JSON.
+
+### Function `trafilatura_extract`
+
+```python
+trafilatura_extract(html: str) -> str
+```
+
+Extract main text with trafilatura when installed.
+
+### Function `try_activate_pymupdf_layout`
+
+```python
+try_activate_pymupdf_layout() -> None
+```
+
+Activate pymupdf.layout when present (optional quality improvement).
+
+### Function `urlopen_response`
+
+```python
+urlopen_response(req: object, timeout: float) -> _HttpResponse
+```
+
+``urllib.request.urlopen`` with a typed response surface.
 
 ## `contextunity.brain.ingestion.rag.settings`
 
@@ -2383,7 +2625,7 @@ Keyword taxonomy utilities.
 ### Function `get_taxonomy_keywords`
 
 ```python
-get_taxonomy_keywords(taxonomy: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_taxonomy_keywords', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_taxonomy_keywords', 'name': 'Any'}], 'implicit': True}] | None) -> list[str]
+get_taxonomy_keywords(taxonomy: JsonDict | None) -> list[str]
 ```
 
 Retrieve the taxonomy keywords information.
@@ -2391,7 +2633,7 @@ Retrieve the taxonomy keywords information.
 ### Function `load_keyword_taxonomy`
 
 ```python
-load_keyword_taxonomy(path: Path | None = None) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'load_keyword_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'load_keyword_taxonomy', 'name': 'Any'}], 'implicit': True}] | None
+load_keyword_taxonomy(path: Path | None = None) -> JsonDict | None
 ```
 
 Load keyword taxonomy.
@@ -2443,7 +2685,7 @@ Represent and manage Vertex Import Record logic within the system.
 ### Function `create_record`
 
 ```python
-create_record(record_id: str, content: str, source_type: str, title: str, metadata = {}) -> VertexImportRecord
+create_record(record_id: str, content: str, source_type: str, title: str, metadata: JsonValue = {}) -> VertexImportRecord
 ```
 
 Create a JSONL record for Vertex AI Search.
@@ -2517,7 +2759,7 @@ Record a new reflection entry.
 ### Function `get_reflections`
 
 ```python
-get_reflections(agent_id: str, limit: int = 5) -> List[ReflectionEntry]
+get_reflections(agent_id: str, limit: int = 5) -> list[ReflectionEntry]
 ```
 
 Retrieve recent reflections for a specific agent.
@@ -2535,6 +2777,86 @@ class AddEpisodePayload
 ```
 
 Payload for AddEpisode RPC.
+
+### Class `AdminGetAnalyticsSummaryPayload`
+
+```python
+class AdminGetAnalyticsSummaryPayload
+```
+
+Payload for AdminGetAnalyticsSummary admin RPC.
+
+### Class `AdminGetFilterOptionsPayload`
+
+```python
+class AdminGetFilterOptionsPayload
+```
+
+Payload for AdminGetFilterOptions admin RPC.
+
+### Class `AdminGetKnowledgeNodesPayload`
+
+```python
+class AdminGetKnowledgeNodesPayload
+```
+
+Payload for AdminGetKnowledgeNodes admin RPC.
+
+### Class `AdminGetMemoryLayerStatsPayload`
+
+```python
+class AdminGetMemoryLayerStatsPayload
+```
+
+Payload for AdminGetMemoryLayerStats admin RPC.
+
+### Class `AdminGetRelatedEpisodesPayload`
+
+```python
+class AdminGetRelatedEpisodesPayload
+```
+
+Payload for AdminGetRelatedEpisodes admin RPC.
+
+### Class `AdminGetSessionTracesPayload`
+
+```python
+class AdminGetSessionTracesPayload
+```
+
+Payload for AdminGetSessionTraces admin RPC.
+
+### Class `AdminGetSystemAnalyticsPayload`
+
+```python
+class AdminGetSystemAnalyticsPayload
+```
+
+Payload for AdminGetSystemAnalytics admin RPC.
+
+### Class `AdminGetTraceDetailsPayload`
+
+```python
+class AdminGetTraceDetailsPayload
+```
+
+Payload for AdminGetTraceDetails admin RPC.
+
+### Class `AdminSearchEpisodesPayload`
+
+```python
+class AdminSearchEpisodesPayload
+```
+
+Payload for AdminSearchEpisodes admin RPC.
+
+### Class `AdminSearchTracesPayload`
+
+```python
+class AdminSearchTracesPayload
+```
+
+Payload for AdminSearchTraces admin RPC.
 
 ### Class `CreateKGRelationPayload`
 
@@ -2600,6 +2922,14 @@ class GraphSearchPayload
 
 Payload for GraphSearch RPC.
 
+### Class `ListTenantsPayload`
+
+```python
+class ListTenantsPayload
+```
+
+Payload for ListTenants admin RPC.
+
 ### Class `LogTracePayload`
 
 ```python
@@ -2607,6 +2937,14 @@ class LogTracePayload
 ```
 
 Payload for LogTrace RPC.
+
+### Class `MatchDuckDBPayload`
+
+```python
+class MatchDuckDBPayload
+```
+
+Payload for MatchDuckDB RPC (presigned Parquet URLs).
 
 ### Class `QueryExperiencesPayload`
 
@@ -2672,37 +3010,7 @@ class UpdateExperienceQPayload
 
 Payload for UpdateExperienceQ RPC.
 
-### Class `UpsertFactPayload`
-
-```python
-class UpsertFactPayload
-```
-
-Payload for UpsertFact RPC.
-
-### Class `UpsertPayload`
-
-```python
-class UpsertPayload
-```
-
-Payload for Upsert RPC.
-
-### Class `UpsertTaxonomyPayload`
-
-```python
-class UpsertTaxonomyPayload
-```
-
-Payload for UpsertTaxonomy RPC.
-
-### Class `WriteBlackboardPayload`
-
-```python
-class WriteBlackboardPayload
-```
-
-Payload for WriteBlackboard RPC.
+_Module has 4 more public symbols; see JSON index for the complete list._
 
 ## `contextunity.brain.reward_constants`
 
@@ -2782,15 +3090,11 @@ Local embeddings using SentenceTransformers.
 get_embedder(config: BrainConfig | None = None) -> ApiEmbedder | LocalEmbedder
 ```
 
-Get embedder based on config or EMBEDDER_TYPE env var.
-
 ### Function `get_embedding_cache`
 
 ```python
-get_embedding_cache(redis_url: Optional[str] = None) -> EmbeddingCache
+get_embedding_cache(redis_url: str | None = None) -> EmbeddingCache
 ```
-
-Get or create the singleton embedding cache.
 
 ## `contextunity.brain.service.embedders.ApiEmbedder`
 
@@ -2802,23 +3106,17 @@ Path: `services/brain/src/contextunity/brain/service/embedders.py`
 embed(text: str) -> list[float]
 ```
 
-Embed.
-
 ### Function `embed_async`
 
 ```python
 embed_async(text: str) -> list[float]
 ```
 
-Embed async.
-
 ### Function `get_instance`
 
 ```python
-get_instance(cls) -> 'ApiEmbedder'
+get_instance(cls) -> ApiEmbedder
 ```
-
-Retrieve the instance information.
 
 ## `contextunity.brain.service.embedders.EmbeddingCache`
 
@@ -2827,10 +3125,8 @@ Path: `services/brain/src/contextunity/brain/service/embedders.py`
 ### Function `get`
 
 ```python
-get(model: str, text: str) -> Optional[list[float]]
+get(model: str, text: str) -> list[float] | None
 ```
-
-Try to get cached embedding. Returns None on miss.
 
 ### Function `make_key`
 
@@ -2838,15 +3134,11 @@ Try to get cached embedding. Returns None on miss.
 make_key(model: str, text: str) -> str
 ```
 
-Deterministic cache key from model + text.
-
 ### Function `put`
 
 ```python
 put(model: str, text: str, embedding: list[float]) -> None
 ```
-
-Store embedding in cache (Redis + in-memory).
 
 ## `contextunity.brain.service.embedders.LocalEmbedder`
 
@@ -2858,29 +3150,143 @@ Path: `services/brain/src/contextunity/brain/service/embedders.py`
 embed(text: str) -> list[float]
 ```
 
-Embed.
-
 ### Function `embed_async`
 
 ```python
 embed_async(text: str) -> list[float]
 ```
 
-Embed async.
-
 ### Function `get_instance`
 
 ```python
-get_instance(cls) -> 'LocalEmbedder'
+get_instance(cls) -> LocalEmbedder
 ```
 
-Retrieve the instance information.
+## `contextunity.brain.service.handler_base`
+
+Path: `services/brain/src/contextunity/brain/service/handler_base.py`
+
+Typed attributes shared by Brain gRPC handler mixins.
+
+### Class `BrainHandlerBase`
+
+```python
+class BrainHandlerBase
+```
+
+Initialized via ``super().__init__`` from ``BrainService`` (last mixin before servicer).
 
 ## `contextunity.brain.service.handlers`
 
 Path: `services/brain/src/contextunity/brain/service/handlers/__init__.py`
 
 Service handlers - modular mixins for gRPC methods.
+
+## `contextunity.brain.service.handlers.admin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/admin.py`
+
+Admin handler mixin — cross-tenant observability RPCs (WS-8).
+
+### Class `AdminHandlersMixin`
+
+```python
+class AdminHandlersMixin
+```
+
+Mixin for Brain Admin cross-tenant observability RPCs (WS-8).
+
+## `contextunity.brain.service.handlers.admin.AdminHandlersMixin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/admin.py`
+
+### Function `AdminGetAnalyticsSummary`
+
+```python
+AdminGetAnalyticsSummary(request, context)
+```
+
+Rich analytics summary with per-hour breakdown, token costs, tool usage.
+
+### Function `AdminGetFilterOptions`
+
+```python
+AdminGetFilterOptions(request, context)
+```
+
+Distinct filter values from agent_traces for admin UI dropdowns.
+
+### Function `AdminGetKnowledgeNodes`
+
+```python
+AdminGetKnowledgeNodes(request, context)
+```
+
+List knowledge_nodes with optional tenant/kind filter (cross-tenant).
+
+### Function `AdminGetMemoryLayerStats`
+
+```python
+AdminGetMemoryLayerStats(request, context)
+```
+
+Cross-tenant memory layer stats.
+
+### Function `AdminGetRelatedEpisodes`
+
+```python
+AdminGetRelatedEpisodes(request, context)
+```
+
+Fetch episodic_events related to a trace by trace_id (cross-tenant).
+
+### Function `AdminGetSessionTraces`
+
+```python
+AdminGetSessionTraces(request, context)
+```
+
+Fetch all traces for a given session_id (cross-tenant, admin-only).
+
+### Function `AdminGetSystemAnalytics`
+
+```python
+AdminGetSystemAnalytics(request, context)
+```
+
+Cross-tenant system analytics aggregates.
+
+### Function `AdminGetTraceDetails`
+
+```python
+AdminGetTraceDetails(request, context)
+```
+
+Get full trace details by trace_id (cross-tenant, admin-only).
+
+### Function `AdminSearchEpisodes`
+
+```python
+AdminSearchEpisodes(request, context)
+```
+
+Cross-tenant episodic event search with pagination.
+
+### Function `AdminSearchTraces`
+
+```python
+AdminSearchTraces(request, context)
+```
+
+Cross-tenant trace search.
+
+### Function `ListTenants`
+
+```python
+ListTenants(request, context)
+```
+
+List tenants the caller may administer.
 
 ## `contextunity.brain.service.handlers.blackboard`
 
@@ -2893,6 +3299,8 @@ Blackboard handlers — Flat Memory Phase A.
 ```python
 class BlackboardHandlersMixin
 ```
+
+Mixin for blackboard read/write handlers.
 
 ## `contextunity.brain.service.handlers.blackboard.BlackboardHandlersMixin`
 
@@ -2926,6 +3334,8 @@ Commerce handlers - products, enrichment, verifications.
 class CommerceHandlersMixin
 ```
 
+Mixin for Commerce/Gardener operations on BrainService.
+
 ## `contextunity.brain.service.handlers.commerce.CommerceHandlersMixin`
 
 Path: `services/brain/src/contextunity/brain/service/handlers/commerce.py`
@@ -2933,7 +3343,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/commerce.py`
 ### Function `GetPendingVerifications`
 
 ```python
-GetPendingVerifications(request, context)
+GetPendingVerifications(request, context) -> AsyncIterator
 ```
 
 Stream items for manual review (Gardener).
@@ -2966,6 +3376,8 @@ Knowledge handlers - search, upsert, KG operations.
 class KnowledgeHandlersMixin
 ```
 
+Mixin for core knowledge gRPC handlers.
+
 ## `contextunity.brain.service.handlers.knowledge.KnowledgeHandlersMixin`
 
 Path: `services/brain/src/contextunity/brain/service/handlers/knowledge.py`
@@ -2989,7 +3401,7 @@ Graph traversal search.
 ### Function `QueryMemory`
 
 ```python
-QueryMemory(request, context)
+QueryMemory(request, context) -> AsyncIterator
 ```
 
 Hybrid search for relevant knowledge (legacy, use Search).
@@ -2997,7 +3409,7 @@ Hybrid search for relevant knowledge (legacy, use Search).
 ### Function `Search`
 
 ```python
-Search(request, context)
+Search(request, context) -> AsyncIterator
 ```
 
 Semantic/Hybrid search.
@@ -3022,6 +3434,8 @@ Memory handlers - episodes and facts.
 class MemoryHandlersMixin
 ```
 
+Mixin for episodic and entity memory handlers.
+
 ## `contextunity.brain.service.handlers.memory.MemoryHandlersMixin`
 
 Path: `services/brain/src/contextunity/brain/service/handlers/memory.py`
@@ -3045,7 +3459,7 @@ Get episode count and date range for a tenant.
 ### Function `GetRecentEpisodes`
 
 ```python
-GetRecentEpisodes(request, context)
+GetRecentEpisodes(request, context) -> AsyncIterator
 ```
 
 Get recent episodes for a user.
@@ -3053,7 +3467,7 @@ Get recent episodes for a user.
 ### Function `GetUserFacts`
 
 ```python
-GetUserFacts(request, context)
+GetUserFacts(request, context) -> AsyncIterator
 ```
 
 Get all known facts about a user.
@@ -3086,6 +3500,8 @@ Taxonomy handlers - upsert and get taxonomy.
 class TaxonomyHandlersMixin
 ```
 
+Mixin for taxonomy operations.
+
 ## `contextunity.brain.service.handlers.taxonomy.TaxonomyHandlersMixin`
 
 Path: `services/brain/src/contextunity/brain/service/handlers/taxonomy.py`
@@ -3093,7 +3509,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/taxonomy.py`
 ### Function `GetTaxonomy`
 
 ```python
-GetTaxonomy(request, context)
+GetTaxonomy(request, context) -> AsyncIterator
 ```
 
 Export taxonomy from DB.
@@ -3118,6 +3534,8 @@ Trace handlers - agent execution traces.
 class TraceHandlersMixin
 ```
 
+Mixin for agent trace handlers.
+
 ## `contextunity.brain.service.handlers.traces.TraceHandlersMixin`
 
 Path: `services/brain/src/contextunity/brain/service/handlers/traces.py`
@@ -3125,7 +3543,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/traces.py`
 ### Function `GetTraces`
 
 ```python
-GetTraces(request, context)
+GetTraces(request, context) -> AsyncIterator
 ```
 
 Get agent traces with optional filters.
@@ -3147,7 +3565,7 @@ Helper functions for gRPC service.
 ### Function `extract_token_from_context`
 
 ```python
-extract_token_from_context(context: object | None = None) -> Optional[ContextToken]
+extract_token_from_context(_context: object | None = None) -> ContextToken | None
 ```
 
 Extract token from context.
@@ -3155,7 +3573,7 @@ Extract token from context.
 ### Function `resolve_tenant_id`
 
 ```python
-resolve_tenant_id(token: Optional[ContextToken], payload_tenant_id: str | None = None) -> str
+resolve_tenant_id(token: ContextToken | None, payload_tenant_id: str | None = None) -> str
 ```
 
 Derive the canonical tenant_id for this RPC.
@@ -3163,7 +3581,7 @@ Derive the canonical tenant_id for this RPC.
 ### Function `validate_tenant_access`
 
 ```python
-validate_tenant_access(token: Optional[ContextToken], tenant_id: str, context) -> None
+validate_tenant_access(token: ContextToken | None, tenant_id: str, _context) -> None
 ```
 
 Validate the token grants access to the specified tenant.
@@ -3171,7 +3589,7 @@ Validate the token grants access to the specified tenant.
 ### Function `validate_token_for_read`
 
 ```python
-validate_token_for_read(unit: ContextUnit, token: Optional[ContextToken], context, required_permission: str | None = None) -> None
+validate_token_for_read(_unit: ContextUnit, token: ContextToken | None, _context, required_permission: str | None = None) -> None
 ```
 
 Validate ContextToken for read operations.
@@ -3179,7 +3597,7 @@ Validate ContextToken for read operations.
 ### Function `validate_token_for_write`
 
 ```python
-validate_token_for_write(unit: ContextUnit, token: Optional[ContextToken], context, required_permission: str | None = None) -> None
+validate_token_for_write(_unit: ContextUnit, token: ContextToken | None, _context, required_permission: str | None = None) -> None
 ```
 
 Validate ContextToken for write operations.
@@ -3187,7 +3605,7 @@ Validate ContextToken for write operations.
 ### Function `validate_user_access`
 
 ```python
-validate_user_access(token: Optional[ContextToken], user_id: str | None, context) -> None
+validate_user_access(token: ContextToken | None, user_id: str | None, _context) -> None
 ```
 
 Validate the token grants access to the specified user_id.
@@ -3313,7 +3731,7 @@ Run full NLP enrichment on text.
 ### Function `get_instance`
 
 ```python
-get_instance(cls, language: str = 'en') -> 'NLPEnricher'
+get_instance(cls, language: str = 'en') -> NLPEnricher
 ```
 
 Retrieve the instance information.
@@ -3362,11 +3780,33 @@ Path: `services/brain/src/contextunity/brain/storage/__init__.py`
 
 Unified Storage Layer for contextunity.brain.
 
+## `contextunity.brain.storage.admin_factory`
+
+Path: `services/brain/src/contextunity/brain/storage/admin_factory.py`
+
+Factory for backend-specific admin query implementations.
+
+### Function `create_admin_ops`
+
+```python
+create_admin_ops(storage: KnowledgeStoreProtocol) -> AdminQueryProtocol
+```
+
+Return the admin query backend matching ``storage``.
+
 ## `contextunity.brain.storage.contracts`
 
 Path: `services/brain/src/contextunity/brain/storage/contracts.py`
 
 Canonical storage protocol for Brain backends.
+
+### Class `AdminQueryProtocol`
+
+```python
+class AdminQueryProtocol
+```
+
+Cross-tenant admin observability queries (Brain Admin RPC backing store).
 
 ### Class `KnowledgeStoreProtocol`
 
@@ -3376,6 +3816,82 @@ class KnowledgeStoreProtocol
 
 Minimum storage interface consumed by Brain gRPC handlers.
 
+## `contextunity.brain.storage.contracts.AdminQueryProtocol`
+
+Path: `services/brain/src/contextunity/brain/storage/contracts.py`
+
+### Function `get_analytics_summary`
+
+```python
+get_analytics_summary(tenant_id: str | None, hours: int | None) -> JsonDict
+```
+
+### Function `get_filter_options`
+
+```python
+get_filter_options(tenant_id: str | None) -> JsonDict
+```
+
+### Function `get_knowledge_nodes`
+
+```python
+get_knowledge_nodes(tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
+```
+
+### Function `get_memory_layer_stats`
+
+```python
+get_memory_layer_stats(tenant_id: str | None) -> JsonDict
+```
+
+### Function `get_related_episodes`
+
+```python
+get_related_episodes(trace_id: str) -> list[JsonDict]
+```
+
+### Function `get_session_traces`
+
+```python
+get_session_traces(session_id: str, tenant_id: str | None) -> list[JsonDict]
+```
+
+### Function `get_system_analytics`
+
+```python
+get_system_analytics(tenant_id: str | None, hours: int | None) -> JsonDict
+```
+
+### Function `get_trace_details`
+
+```python
+get_trace_details(trace_id: str) -> JsonDict | None
+```
+
+### Function `get_trace_tenant`
+
+```python
+get_trace_tenant(trace_id: str) -> str | None
+```
+
+### Function `list_tenants`
+
+```python
+list_tenants() -> list[JsonDict]
+```
+
+### Function `search_episodes`
+
+```python
+search_episodes(tenant_id: str | None, user_id: str | None, session_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'search_episodes', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'search_episodes', 'name': 'JsonDict'}}, {'cls': 'ExprName', 'member': 'search_episodes', 'name': 'int'}], 'implicit': True}]
+```
+
+### Function `search_traces`
+
+```python
+search_traces(tenant_id: str | None, agent_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'search_traces', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'search_traces', 'name': 'JsonDict'}}, {'cls': 'ExprName', 'member': 'search_traces', 'name': 'int'}], 'implicit': True}]
+```
+
 ## `contextunity.brain.storage.contracts.KnowledgeStoreProtocol`
 
 Path: `services/brain/src/contextunity/brain/storage/contracts.py`
@@ -3383,7 +3899,7 @@ Path: `services/brain/src/contextunity/brain/storage/contracts.py`
 ### Function `add_episode`
 
 ```python
-add_episode(id: str, user_id: str, content: str, tenant_id: str, embedding: list[float] | None = None, metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'add_episode', 'name': 'str'}, {'cls': 'ExprName', 'member': 'add_episode', 'name': 'Any'}], 'implicit': True}] | None = None, session_id: str | None = None) -> None
+add_episode(id: str, user_id: str, content: str, tenant_id: str, embedding: list[float] | None = None, metadata: JsonDict | None = None, session_id: str | None = None) -> None
 ```
 
 Store an episodic memory entry representing an interaction segment.
@@ -3391,7 +3907,7 @@ Store an episodic memory entry representing an interaction segment.
 ### Function `count_episodes`
 
 ```python
-count_episodes(tenant_id: str) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'count_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'count_episodes', 'name': 'Any'}], 'implicit': True}]
+count_episodes(tenant_id: str) -> JsonDict
 ```
 
 Count the total number of stored episodes within a tenant.
@@ -3415,7 +3931,7 @@ Create or migration-verify the database tables and indices.
 ### Function `get_all_taxonomy`
 
 ```python
-get_all_taxonomy(tenant_id: str, domain: str | None = None) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_all_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_all_taxonomy', 'name': 'Any'}], 'implicit': True}]]
+get_all_taxonomy(tenant_id: str, domain: str | None = None) -> list[JsonDict]
 ```
 
 List all registered taxonomy categories.
@@ -3423,7 +3939,7 @@ List all registered taxonomy categories.
 ### Function `get_old_episodes`
 
 ```python
-get_old_episodes(tenant_id: str, older_than_days: int = 30, limit: int = 100) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_old_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_old_episodes', 'name': 'Any'}], 'implicit': True}]]
+get_old_episodes(tenant_id: str, older_than_days: int = 30, limit: int = 100) -> list[JsonDict]
 ```
 
 Retrieve old episodes that are candidates for archival or cleanup.
@@ -3431,7 +3947,7 @@ Retrieve old episodes that are candidates for archival or cleanup.
 ### Function `get_recent_episodes`
 
 ```python
-get_recent_episodes(user_id: str, tenant_id: str, limit: int = 5) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_recent_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_recent_episodes', 'name': 'Any'}], 'implicit': True}]]
+get_recent_episodes(user_id: str, tenant_id: str, limit: int = 5) -> list[JsonDict]
 ```
 
 Retrieve recent episodic memory records sorted chronologically.
@@ -3439,7 +3955,7 @@ Retrieve recent episodic memory records sorted chronologically.
 ### Function `get_traces`
 
 ```python
-get_traces(tenant_id: str, user_id: str | None = None, agent_id: str | None = None, session_id: str | None = None, limit: int = 20, since: str | None = None) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_traces', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_traces', 'name': 'Any'}], 'implicit': True}]]
+get_traces(tenant_id: str, user_id: str | None = None, agent_id: str | None = None, session_id: str | None = None, limit: int = 20, since: str | None = None) -> list[JsonDict]
 ```
 
 Retrieve historical execution traces matching the specified filters.
@@ -3447,7 +3963,7 @@ Retrieve historical execution traces matching the specified filters.
 ### Function `get_user_facts`
 
 ```python
-get_user_facts(user_id: str, tenant_id: str) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_user_facts', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_user_facts', 'name': 'Any'}], 'implicit': True}]]
+get_user_facts(user_id: str, tenant_id: str) -> list[JsonDict]
 ```
 
 Retrieve all long-term personalization facts stored for a user.
@@ -3455,7 +3971,7 @@ Retrieve all long-term personalization facts stored for a user.
 ### Function `graph_search`
 
 ```python
-graph_search(tenant_id: str, user_id: str | None = None, entrypoint_ids: list[str], max_hops: int = 2, allowed_relations: list[str] | None = None, max_results: int = 200) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'graph_search', 'name': 'str'}, {'cls': 'ExprName', 'member': 'graph_search', 'name': 'Any'}], 'implicit': True}]
+graph_search(tenant_id: str, user_id: str | None = None, entrypoint_ids: list[str], max_hops: int = 2, allowed_relations: list[str] | None = None, max_results: int = 200) -> GraphTraversalResult
 ```
 
 Perform a graph traversal query starting from specific root entity IDs.
@@ -3463,7 +3979,7 @@ Perform a graph traversal query starting from specific root entity IDs.
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: Any | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, _: Any = {}) -> list[Any]
+hybrid_search(query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, _: object = {}) -> list[SearchResult]
 ```
 
 Execute a unified search combining vector similarity and keyword search.
@@ -3471,7 +3987,7 @@ Execute a unified search combining vector similarity and keyword search.
 ### Function `log_trace`
 
 ```python
-log_trace(tenant_id: str, agent_id: str, session_id: str | None = None, user_id: str | None = None, graph_name: str | None = None, tool_calls: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}]] | None = None, token_usage: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, timing_ms: int | None = None, security_flags: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, provenance: list[str] | None = None) -> str
+log_trace(tenant_id: str, agent_id: str, session_id: str | None = None, user_id: str | None = None, graph_name: str | None = None, tool_calls: list[JsonDict] | None = None, token_usage: JsonDict | None = None, timing_ms: int | None = None, security_flags: JsonDict | None = None, metadata: JsonDict | None = None, provenance: list[str] | None = None) -> str
 ```
 
 Log an execution trace for observability, audit, or billing.
@@ -3487,15 +4003,23 @@ Remove blackboard entries whose TTL has passed.
 ### Function `read_blackboard`
 
 ```python
-read_blackboard(ids: list[str], tenant_id: str) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'read_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'read_blackboard', 'name': 'Any'}], 'implicit': True}]]
+read_blackboard(ids: list[str], tenant_id: str) -> list[JsonDict]
 ```
 
 Retrieve blackboard records by their unique identifiers.
 
+### Function `tenant_connection`
+
+```python
+tenant_connection(tenant_id: str, user_id: str | None = None) -> AbstractAsyncContextManager[Any]
+```
+
+Return an async context manager yielding a pool connection with RLS tenant context.
+
 ### Function `upsert_fact`
 
 ```python
-upsert_fact(user_id: str, tenant_id: str, key: str, value: Any, confidence: float = 1.0, source_id: str | None = None) -> None
+upsert_fact(user_id: str, tenant_id: str, key: str, value: JsonValue, confidence: float = 1.0, source_id: str | None = None) -> None
 ```
 
 Add or update a distilled fact about a user's preferences or traits.
@@ -3503,7 +4027,7 @@ Add or update a distilled fact about a user's preferences or traits.
 ### Function `upsert_graph`
 
 ```python
-upsert_graph(nodes: list[Any], edges: list[Any], tenant_id: str, user_id: str | None = None) -> None
+upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], tenant_id: str, user_id: str | None = None) -> None
 ```
 
 Insert or update entity nodes and relations in the Knowledge Graph.
@@ -3511,7 +4035,7 @@ Insert or update entity nodes and relations in the Knowledge Graph.
 ### Function `upsert_taxonomy`
 
 ```python
-upsert_taxonomy(tenant_id: str, domain: str, name: str, path: str, keywords: list[str], metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'upsert_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'upsert_taxonomy', 'name': 'Any'}], 'implicit': True}] | None = None) -> None
+upsert_taxonomy(tenant_id: str, domain: str, name: str, path: str, keywords: list[str], metadata: JsonDict | None = None) -> None
 ```
 
 Insert or update a taxonomy node in the hierarchical taxonomy tree.
@@ -3519,7 +4043,7 @@ Insert or update a taxonomy node in the hierarchical taxonomy tree.
 ### Function `write_blackboard`
 
 ```python
-write_blackboard(tenant_id: str, scope_path: str, content: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}], metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}] | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}]
+write_blackboard(tenant_id: str, scope_path: str, content: JsonDict, metadata: JsonDict | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> JsonDict
 ```
 
 Write a new entry or update an existing scoped entry in the blackboard.
@@ -3545,7 +4069,7 @@ Path: `services/brain/src/contextunity/brain/storage/duckdb_store.py`
 ### Function `close`
 
 ```python
-close()
+close() -> None
 ```
 
 Close.
@@ -3561,7 +4085,7 @@ Import Parquet files for analysis.
 ### Function `query`
 
 ```python
-query(sql: str) -> List[Dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'query', 'name': 'str'}, {'cls': 'ExprName', 'member': 'query', 'name': 'object'}], 'implicit': True}]]
+query(sql: str) -> list[JsonDict]
 ```
 
 Execute analytical query.
@@ -3587,7 +4111,7 @@ Path: `services/brain/src/contextunity/brain/storage/gcs.py`
 ### Function `sink`
 
 ```python
-sink(envelope: ContextUnit, token: ContextToken) -> Any
+sink(envelope: ContextUnit, token: ContextToken) -> None
 ```
 
 Sink.
@@ -3612,6 +4136,12 @@ Path: `services/brain/src/contextunity/brain/storage/portable/importer.py`
 
 Portable Archive v1 — Importer.
 
+### Class `ImportReport`
+
+```python
+class ImportReport
+```
+
 ### Class `ImportResult`
 
 ```python
@@ -3623,7 +4153,7 @@ Accumulates import results and errors.
 ### Function `import_portable_archive`
 
 ```python
-import_portable_archive(store: Any, archive_path: Path, tenant_map: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'import_portable_archive', 'name': 'str'}, {'cls': 'ExprName', 'member': 'import_portable_archive', 'name': 'str'}], 'implicit': True}] | None = None, dry_run: bool = True) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'import_portable_archive', 'name': 'str'}, {'cls': 'ExprName', 'member': 'import_portable_archive', 'name': 'Any'}], 'implicit': True}]
+import_portable_archive(store: KnowledgeStoreProtocol, archive_path: Path, tenant_map: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'import_portable_archive', 'name': 'str'}, {'cls': 'ExprName', 'member': 'import_portable_archive', 'name': 'str'}], 'implicit': True}] | None = None, dry_run: bool = True) -> ImportReport
 ```
 
 Import a portable archive into a target store.
@@ -3638,15 +4168,11 @@ Path: `services/brain/src/contextunity/brain/storage/portable/importer.py`
 fail(rtype: str, rec_id: str, err: Exception) -> None
 ```
 
-Fail.
-
 ### Function `inc`
 
 ```python
 inc(rtype: str) -> None
 ```
-
-Inc.
 
 ## `contextunity.brain.storage.portable.models`
 
@@ -3776,6 +4302,42 @@ validate() -> list[str]
 
 Dry-run validation. Returns list of errors (empty = valid).
 
+## `contextunity.brain.storage.portable.sqlite_export`
+
+Path: `services/brain/src/contextunity/brain/storage/portable/sqlite_export.py`
+
+Shared SQLite portable export/import typing guards.
+
+### Class `SqlitePortableExport`
+
+```python
+class SqlitePortableExport
+```
+
+SQLite store surface used for direct table export/import.
+
+### Function `is_sqlite_export_store`
+
+```python
+is_sqlite_export_store(store: KnowledgeStoreProtocol) -> TypeGuard[SqlitePortableExport]
+```
+
+## `contextunity.brain.storage.portable.sqlite_export.SqlitePortableExport`
+
+Path: `services/brain/src/contextunity/brain/storage/portable/sqlite_export.py`
+
+### Function `get_sqlite_connection`
+
+```python
+get_sqlite_connection()
+```
+
+### Function `has_sqlite_vec`
+
+```python
+has_sqlite_vec() -> bool
+```
+
 ## `contextunity.brain.storage.portable.writer`
 
 Path: `services/brain/src/contextunity/brain/storage/portable/writer.py`
@@ -3797,7 +4359,7 @@ Path: `services/brain/src/contextunity/brain/storage/portable/writer.py`
 ### Function `export`
 
 ```python
-export(store: Any, tenant_ids: list[str]) -> PortableManifest
+export(store: KnowledgeStoreProtocol, tenant_ids: list[str]) -> PortableManifest
 ```
 
 Export selected tenants from store to archive directory.
@@ -3817,7 +4379,7 @@ Knowledge graph queries (Postgres).
 ### Function `fetch_kg_facts`
 
 ```python
-fetch_kg_facts(conn, tenant_id: str, entrypoints: Iterable[str], allowed_relations: list[str] | None, max_depth: int, max_facts: int) -> list[tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'fetch_kg_facts', 'name': 'str'}, {'cls': 'ExprName', 'member': 'fetch_kg_facts', 'name': 'str'}, {'cls': 'ExprName', 'member': 'fetch_kg_facts', 'name': 'str'}], 'implicit': True}]]
+fetch_kg_facts(conn: PgConnection, tenant_id: str, entrypoints: Iterable[str], allowed_relations: list[str] | None, max_depth: int, max_facts: int) -> list[tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'fetch_kg_facts', 'name': 'str'}, {'cls': 'ExprName', 'member': 'fetch_kg_facts', 'name': 'str'}, {'cls': 'ExprName', 'member': 'fetch_kg_facts', 'name': 'str'}], 'implicit': True}]]
 ```
 
 Fetch kg facts.
@@ -3825,7 +4387,7 @@ Fetch kg facts.
 ### Function `graph_search`
 
 ```python
-graph_search(conn, tenant_id: str, entrypoint_ids: list[str], allowed_relations: list[str] | None, max_hops: int, max_results: int = 200) -> GraphTraversalResult
+graph_search(conn: PgConnection, tenant_id: str, entrypoint_ids: list[str], allowed_relations: list[str] | None, max_hops: int, max_results: int = 200) -> GraphTraversalResult
 ```
 
 Structural graph traversal returning nodes and edges.
@@ -3907,7 +4469,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/models.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(query_text: str, query_vec: List[float], tenant_id: str, limit: int = 8, kwargs = {}) -> List[SearchResult]
+hybrid_search(query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Perform hybrid (semantic + keyword) search over the vector storage.
@@ -3915,7 +4477,7 @@ Perform hybrid (semantic + keyword) search over the vector storage.
 ### Function `upsert_graph`
 
 ```python
-upsert_graph(nodes: List[GraphNode], edges: List[GraphEdge], tenant_id: str, user_id: str | None = None) -> None
+upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], tenant_id: str, user_id: str | None = None) -> None
 ```
 
 Insert or update LangGraph graph definitions.
@@ -3941,7 +4503,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/provider.py`
 ### Function `read`
 
 ```python
-read(query: str, limit: int = 5, filters: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'read', 'name': 'str'}, {'cls': 'ExprName', 'member': 'read', 'name': 'Any'}], 'implicit': True}] | None = None, token: ContextToken) -> list[ContextUnit]
+read(query: str, limit: int = 5, filters: JsonDict | None = None, token: ContextToken) -> list[ContextUnit]
 ```
 
 Read/search from Postgres knowledge store.
@@ -3949,7 +4511,7 @@ Read/search from Postgres knowledge store.
 ### Function `sink`
 
 ```python
-sink(envelope: ContextUnit, token: ContextToken) -> Any
+sink(envelope: ContextUnit, token: ContextToken) -> None
 ```
 
 Sink.
@@ -4014,6 +4576,96 @@ class PostgresKnowledgeStore
 
 PostgreSQL knowledge store with pgvector and ltree support.
 
+## `contextunity.brain.storage.postgres.store.admin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/admin.py`
+
+PostgreSQL admin observability queries for Brain Admin RPCs.
+
+### Class `PostgresAdminOps`
+
+```python
+class PostgresAdminOps
+```
+
+Admin observability queries against the PostgreSQL Brain backend.
+
+## `contextunity.brain.storage.postgres.store.admin.PostgresAdminOps`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/admin.py`
+
+### Function `get_analytics_summary`
+
+```python
+get_analytics_summary(tenant_id: str | None, hours: int | None) -> JsonDict
+```
+
+### Function `get_filter_options`
+
+```python
+get_filter_options(tenant_id: str | None) -> JsonDict
+```
+
+### Function `get_knowledge_nodes`
+
+```python
+get_knowledge_nodes(tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
+```
+
+### Function `get_memory_layer_stats`
+
+```python
+get_memory_layer_stats(tenant_id: str | None) -> JsonDict
+```
+
+### Function `get_related_episodes`
+
+```python
+get_related_episodes(trace_id: str) -> list[JsonDict]
+```
+
+### Function `get_session_traces`
+
+```python
+get_session_traces(session_id: str, tenant_id: str | None) -> list[JsonDict]
+```
+
+### Function `get_system_analytics`
+
+```python
+get_system_analytics(tenant_id: str | None, hours: int | None) -> JsonDict
+```
+
+### Function `get_trace_details`
+
+```python
+get_trace_details(trace_id: str) -> JsonDict | None
+```
+
+### Function `get_trace_tenant`
+
+```python
+get_trace_tenant(trace_id: str) -> str | None
+```
+
+### Function `list_tenants`
+
+```python
+list_tenants() -> list[JsonDict]
+```
+
+### Function `search_episodes`
+
+```python
+search_episodes(tenant_id: str | None, user_id: str | None, session_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'search_episodes', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'search_episodes', 'name': 'JsonDict'}}, {'cls': 'ExprName', 'member': 'search_episodes', 'name': 'int'}], 'implicit': True}]
+```
+
+### Function `search_traces`
+
+```python
+search_traces(tenant_id: str | None, agent_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'search_traces', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'search_traces', 'name': 'JsonDict'}}, {'cls': 'ExprName', 'member': 'search_traces', 'name': 'int'}], 'implicit': True}]
+```
+
 ## `contextunity.brain.storage.postgres.store.base`
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/store/base.py`
@@ -4051,7 +4703,7 @@ Ensure database schema and tables exist.
 ### Function `tenant_connection`
 
 ```python
-tenant_connection(tenant_id: str, user_id: str | None = None)
+tenant_connection(tenant_id: str, user_id: str | None = None) -> AbstractAsyncContextManager[AsyncConnection[Any]]
 ```
 
 Async context manager: pool connection with RLS tenant context.
@@ -4085,7 +4737,7 @@ Delete blackboard records whose TTL has expired.
 ### Function `read_blackboard`
 
 ```python
-read_blackboard(ids: list[str], tenant_id: str) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'read_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'read_blackboard', 'name': 'Any'}], 'implicit': True}]]
+read_blackboard(ids: list[str], tenant_id: str) -> list[JsonDict]
 ```
 
 Read blackboard records by UUIDs — strictly batched.
@@ -4093,7 +4745,7 @@ Read blackboard records by UUIDs — strictly batched.
 ### Function `write_blackboard`
 
 ```python
-write_blackboard(tenant_id: str, scope_path: str, content: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}], metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}] | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}]
+write_blackboard(tenant_id: str, scope_path: str, content: JsonDict, metadata: JsonDict | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> JsonDict
 ```
 
 Write a blackboard record, return its UUID.
@@ -4119,7 +4771,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/episodes.py`
 ### Function `add_episode`
 
 ```python
-add_episode(id: str, user_id: str, content: str, tenant_id: str, embedding: List[float] | None = None, metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'add_episode', 'name': 'str'}, {'cls': 'ExprName', 'member': 'add_episode', 'name': 'Any'}], 'implicit': True}] | None = None, session_id: str | None = None) -> None
+add_episode(id: str, user_id: str, content: str, tenant_id: str, embedding: list[float] | None = None, metadata: JsonDict | None = None, session_id: str | None = None) -> None
 ```
 
 Add an episodic event.
@@ -4127,7 +4779,7 @@ Add an episodic event.
 ### Function `count_episodes`
 
 ```python
-count_episodes(tenant_id: str = 'default') -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'count_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'count_episodes', 'name': 'Any'}], 'implicit': True}]
+count_episodes(tenant_id: str = 'default') -> JsonDict
 ```
 
 Get episode count and date range for a tenant.
@@ -4135,7 +4787,7 @@ Get episode count and date range for a tenant.
 ### Function `delete_old_episodes`
 
 ```python
-delete_old_episodes(tenant_id: str = 'default', older_than_days: int = 30, episode_ids: List[str] | None = None) -> int
+delete_old_episodes(tenant_id: str = 'default', older_than_days: int = 30, episode_ids: list[str] | None = None) -> int
 ```
 
 Delete episodes older than N days (or by explicit IDs).
@@ -4143,7 +4795,7 @@ Delete episodes older than N days (or by explicit IDs).
 ### Function `get_old_episodes`
 
 ```python
-get_old_episodes(tenant_id: str = 'default', older_than_days: int = 30, limit: int = 100) -> List[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_old_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_old_episodes', 'name': 'Any'}], 'implicit': True}]]
+get_old_episodes(tenant_id: str = 'default', older_than_days: int = 30, limit: int = 100) -> list[JsonDict]
 ```
 
 Get episodes older than N days for distillation.
@@ -4151,7 +4803,7 @@ Get episodes older than N days for distillation.
 ### Function `get_recent_episodes`
 
 ```python
-get_recent_episodes(user_id: str, tenant_id: str, limit: int = 5) -> List[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_recent_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_recent_episodes', 'name': 'Any'}], 'implicit': True}]]
+get_recent_episodes(user_id: str, tenant_id: str, limit: int = 5) -> list[JsonDict]
 ```
 
 Get recent episodes for a user.
@@ -4159,7 +4811,7 @@ Get recent episodes for a user.
 ### Function `get_user_facts`
 
 ```python
-get_user_facts(user_id: str, tenant_id: str = 'default') -> List[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_user_facts', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_user_facts', 'name': 'Any'}], 'implicit': True}]]
+get_user_facts(user_id: str, tenant_id: str = 'default') -> list[JsonDict]
 ```
 
 Get all facts for a user.
@@ -4167,7 +4819,7 @@ Get all facts for a user.
 ### Function `upsert_fact`
 
 ```python
-upsert_fact(user_id: str, tenant_id: str = 'default', key: str, value: Any, confidence: float = 1.0, source_id: str | None = None) -> None
+upsert_fact(user_id: str, tenant_id: str = 'default', key: str, value: JsonValue, confidence: float = 1.0, source_id: str | None = None) -> None
 ```
 
 Upsert a user fact.
@@ -4201,7 +4853,7 @@ Structural graph traversal.
 ### Function `upsert_graph`
 
 ```python
-upsert_graph(nodes: List[GraphNode], edges: List[GraphEdge], tenant_id: str, user_id: str | None = None) -> None
+upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], tenant_id: str, user_id: str | None = None) -> None
 ```
 
 Upsert knowledge graph nodes and edges.
@@ -4215,7 +4867,7 @@ Shared helpers for PostgreSQL storage.
 ### Function `execute`
 
 ```python
-execute(conn: AsyncConnection[Any], query: str, params: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'execute', 'name': 'str'}, {'cls': 'ExprName', 'member': 'execute', 'name': 'Any'}], 'implicit': True}]) -> Any
+execute(conn: PgConnection, query: str, params: Mapping[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'execute', 'name': 'str'}, {'cls': 'ExprName', 'member': 'execute', 'name': 'object'}], 'implicit': True}]) -> object
 ```
 
 Execute query with params.
@@ -4223,7 +4875,7 @@ Execute query with params.
 ### Function `fetch_all`
 
 ```python
-fetch_all(conn: AsyncConnection[Any], query: str, params: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'fetch_all', 'name': 'str'}, {'cls': 'ExprName', 'member': 'fetch_all', 'name': 'Any'}], 'implicit': True}]) -> List[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'fetch_all', 'name': 'str'}, {'cls': 'ExprName', 'member': 'fetch_all', 'name': 'Any'}], 'implicit': True}]]
+fetch_all(conn: PgConnection, query: str, params: Mapping[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'fetch_all', 'name': 'str'}, {'cls': 'ExprName', 'member': 'fetch_all', 'name': 'object'}], 'implicit': True}]) -> list[JsonDict]
 ```
 
 Execute query and fetch all rows as dicts.
@@ -4231,7 +4883,7 @@ Execute query and fetch all rows as dicts.
 ### Function `set_tenant_context`
 
 ```python
-set_tenant_context(conn, tenant_id: str | None, user_id: str | None = None) -> None
+set_tenant_context(conn: PgConnection, tenant_id: str | None, user_id: str | None = None) -> None
 ```
 
 Set the RLS tenant context for the current transaction.
@@ -4239,7 +4891,7 @@ Set the RLS tenant context for the current transaction.
 ### Function `vec`
 
 ```python
-vec(v: List[float]) -> str
+vec(v: list[float]) -> str
 ```
 
 Format vector for pgvector: [0.1,0.2,0.3]
@@ -4265,7 +4917,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(query_text: str, query_vec: List[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: List[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, _ = {}) -> List[SearchResult]
+hybrid_search(query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, kwargs: object = {}) -> list[SearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
@@ -4291,7 +4943,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/taxonomy.py`
 ### Function `get_all_taxonomy`
 
 ```python
-get_all_taxonomy(tenant_id: str, domain: Optional[str] = None) -> List[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_all_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_all_taxonomy', 'name': 'Any'}], 'implicit': True}]]
+get_all_taxonomy(tenant_id: str, domain: str | None = None) -> list[JsonDict]
 ```
 
 Get all taxonomy nodes.
@@ -4299,7 +4951,7 @@ Get all taxonomy nodes.
 ### Function `upsert_taxonomy`
 
 ```python
-upsert_taxonomy(tenant_id: str, domain: str, name: str, path: str, keywords: List[str], metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'upsert_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'upsert_taxonomy', 'name': 'Any'}], 'implicit': True}] | None = None) -> None
+upsert_taxonomy(tenant_id: str, domain: str, name: str, path: str, keywords: list[str], metadata: JsonDict | None = None) -> None
 ```
 
 Upsert a taxonomy node.
@@ -4325,7 +4977,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/traces.py`
 ### Function `get_traces`
 
 ```python
-get_traces(tenant_id: str, user_id: str | None = None, agent_id: str | None = None, session_id: str | None = None, limit: int = 20, since: str | None = None) -> List[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_traces', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_traces', 'name': 'Any'}], 'implicit': True}]]
+get_traces(tenant_id: str, user_id: str | None = None, agent_id: str | None = None, session_id: str | None = None, limit: int = 20, since: str | None = None) -> list[JsonDict]
 ```
 
 Get agent traces with optional filters.
@@ -4333,7 +4985,7 @@ Get agent traces with optional filters.
 ### Function `log_trace`
 
 ```python
-log_trace(tenant_id: str, agent_id: str, session_id: str | None = None, user_id: str | None = None, graph_name: str | None = None, tool_calls: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}]] | None = None, token_usage: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, timing_ms: int | None = None, security_flags: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, provenance: list[str] | None = None) -> str
+log_trace(tenant_id: str, agent_id: str, session_id: str | None = None, user_id: str | None = None, graph_name: str | None = None, tool_calls: list[JsonDict] | None = None, token_usage: JsonDict | None = None, timing_ms: int | None = None, security_flags: JsonDict | None = None, metadata: JsonDict | None = None, provenance: list[str] | None = None) -> str
 ```
 
 Log an agent execution trace.
@@ -4343,6 +4995,180 @@ Log an agent execution trace.
 Path: `services/brain/src/contextunity/brain/storage/sqlite/__init__.py`
 
 Modular SQLite-Vec storage backend for local Brain.
+
+## `contextunity.brain.storage.sqlite.admin_ops`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_ops.py`
+
+SQLite implementations for Brain Admin RPCs (local ``SqliteVecStorageBackend``).
+
+### Class `AsyncSqliteAdminOps`
+
+```python
+class AsyncSqliteAdminOps
+```
+
+Async ``AdminQueryProtocol`` wrapper over sync ``SqliteAdminOps``.
+
+### Class `SqliteAdminOps`
+
+```python
+class SqliteAdminOps
+```
+
+Admin observability queries against the local SQLite Brain backend.
+
+## `contextunity.brain.storage.sqlite.admin_ops.AsyncSqliteAdminOps`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_ops.py`
+
+### Function `get_analytics_summary`
+
+```python
+get_analytics_summary(tenant_id: str | None, hours: int | None) -> JsonDict
+```
+
+### Function `get_filter_options`
+
+```python
+get_filter_options(tenant_id: str | None) -> JsonDict
+```
+
+### Function `get_knowledge_nodes`
+
+```python
+get_knowledge_nodes(tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
+```
+
+### Function `get_memory_layer_stats`
+
+```python
+get_memory_layer_stats(tenant_id: str | None) -> JsonDict
+```
+
+### Function `get_related_episodes`
+
+```python
+get_related_episodes(trace_id: str) -> list[JsonDict]
+```
+
+### Function `get_session_traces`
+
+```python
+get_session_traces(session_id: str, tenant_id: str | None) -> list[JsonDict]
+```
+
+### Function `get_system_analytics`
+
+```python
+get_system_analytics(tenant_id: str | None, hours: int | None) -> JsonDict
+```
+
+### Function `get_trace_details`
+
+```python
+get_trace_details(trace_id: str) -> JsonDict | None
+```
+
+### Function `get_trace_tenant`
+
+```python
+get_trace_tenant(trace_id: str) -> str | None
+```
+
+### Function `list_tenants`
+
+```python
+list_tenants() -> list[JsonDict]
+```
+
+### Function `search_episodes`
+
+```python
+search_episodes(tenant_id: str | None, user_id: str | None, session_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'search_episodes', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'search_episodes', 'name': 'JsonDict'}}, {'cls': 'ExprName', 'member': 'search_episodes', 'name': 'int'}], 'implicit': True}]
+```
+
+### Function `search_traces`
+
+```python
+search_traces(tenant_id: str | None, agent_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'search_traces', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'search_traces', 'name': 'JsonDict'}}, {'cls': 'ExprName', 'member': 'search_traces', 'name': 'int'}], 'implicit': True}]
+```
+
+## `contextunity.brain.storage.sqlite.admin_ops.SqliteAdminOps`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_ops.py`
+
+### Function `get_analytics_summary`
+
+```python
+get_analytics_summary(tenant_id: str | None, hours: int | None) -> JsonDict
+```
+
+### Function `get_filter_options`
+
+```python
+get_filter_options(tenant_id: str | None) -> JsonDict
+```
+
+### Function `get_knowledge_nodes`
+
+```python
+get_knowledge_nodes(tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
+```
+
+### Function `get_memory_layer_stats`
+
+```python
+get_memory_layer_stats(tenant_id: str | None) -> JsonDict
+```
+
+### Function `get_related_episodes`
+
+```python
+get_related_episodes(trace_id: str) -> list[JsonDict]
+```
+
+### Function `get_session_traces`
+
+```python
+get_session_traces(session_id: str, tenant_id: str | None) -> list[JsonDict]
+```
+
+### Function `get_system_analytics`
+
+```python
+get_system_analytics(tenant_id: str | None, hours: int | None) -> JsonDict
+```
+
+### Function `get_trace_details`
+
+```python
+get_trace_details(trace_id: str) -> JsonDict | None
+```
+
+### Function `get_trace_tenant`
+
+```python
+get_trace_tenant(trace_id: str) -> str | None
+```
+
+### Function `list_tenants`
+
+```python
+list_tenants() -> list[JsonDict]
+```
+
+### Function `search_episodes`
+
+```python
+search_episodes(tenant_id: str | None, user_id: str | None, session_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'search_episodes', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'search_episodes', 'name': 'JsonDict'}}, {'cls': 'ExprName', 'member': 'search_episodes', 'name': 'int'}], 'implicit': True}]
+```
+
+### Function `search_traces`
+
+```python
+search_traces(tenant_id: str | None, agent_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'search_traces', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'search_traces', 'name': 'JsonDict'}}, {'cls': 'ExprName', 'member': 'search_traces', 'name': 'int'}], 'implicit': True}]
+```
 
 ## `contextunity.brain.storage.sqlite.blackboard`
 
@@ -4373,7 +5199,7 @@ Delete blackboard records whose TTL has expired.
 ### Function `read_blackboard`
 
 ```python
-read_blackboard(ids: list[str], tenant_id: str) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'read_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'read_blackboard', 'name': 'Any'}], 'implicit': True}]]
+read_blackboard(ids: list[str], tenant_id: str) -> list[JsonDict]
 ```
 
 Read blackboard records by UUIDs, excluding expired TTL.
@@ -4381,7 +5207,7 @@ Read blackboard records by UUIDs, excluding expired TTL.
 ### Function `write_blackboard`
 
 ```python
-write_blackboard(tenant_id: str, scope_path: str, content: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}], metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}] | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'str'}, {'cls': 'ExprName', 'member': 'write_blackboard', 'name': 'Any'}], 'implicit': True}]
+write_blackboard(tenant_id: str, scope_path: str, content: JsonDict, metadata: JsonDict | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> JsonDict
 ```
 
 Write a blackboard record, return its UUID.
@@ -4392,10 +5218,26 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/codecs.py`
 
 JSON and vector serialization helpers for SQLite storage.
 
+### Function `fetchone_row`
+
+```python
+fetchone_row(cur) -> | None
+```
+
+Return a typed ``sqlite3.Row`` from ``fetchone()``, or ``None``.
+
+### Function `json_dict_field`
+
+```python
+json_dict_field(raw: object) -> JsonDict
+```
+
+Parse a DB text/JSON column into ``JsonDict``.
+
 ### Function `json_dumps`
 
 ```python
-json_dumps(data: Any) -> str | None
+json_dumps(data: object) -> str | None
 ```
 
 Serialize to JSON string, None-safe.
@@ -4403,7 +5245,7 @@ Serialize to JSON string, None-safe.
 ### Function `json_loads`
 
 ```python
-json_loads(raw: str | None) -> Any
+json_loads(raw: str | None) -> JsonValue
 ```
 
 Deserialize JSON string, None-safe.
@@ -4411,10 +5253,18 @@ Deserialize JSON string, None-safe.
 ### Function `row_to_dict`
 
 ```python
-row_to_dict(row) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'row_to_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'row_to_dict', 'name': 'Any'}], 'implicit': True}]
+row_to_dict(row) -> JsonDict
 ```
 
 Convert sqlite3.Row to dict with JSON deserialization for known fields.
+
+### Function `sqlite_cell`
+
+```python
+sqlite_cell(row, key: str) -> object
+```
+
+Read one column from a ``sqlite3.Row``.
 
 ### Function `vec_to_bytes`
 
@@ -4442,6 +5292,14 @@ Provides ``_get_connection()`` for domain mixins.
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/connection.py`
 
+### Function `get_sqlite_connection`
+
+```python
+get_sqlite_connection()
+```
+
+Public connection accessor for portable archive import/export.
+
 ### Function `has_sqlite_vec`
 
 ```python
@@ -4449,6 +5307,14 @@ has_sqlite_vec() -> bool
 ```
 
 Check if the sqlite vec condition is satisfied.
+
+### Function `tenant_connection`
+
+```python
+tenant_connection(tenant_id: str, user_id: str | None = None) -> AsyncContextManager
+```
+
+Yield a SQLite connection (no RLS — tenant scope is application-level).
 
 ## `contextunity.brain.storage.sqlite.episodes`
 
@@ -4471,7 +5337,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/episodes.py`
 ### Function `add_episode`
 
 ```python
-add_episode(id: str, user_id: str, content: str, tenant_id: str, embedding: list[float] | None = None, metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'add_episode', 'name': 'str'}, {'cls': 'ExprName', 'member': 'add_episode', 'name': 'Any'}], 'implicit': True}] | None = None, session_id: str | None = None) -> None
+add_episode(id: str, user_id: str, content: str, tenant_id: str, embedding: list[float] | None = None, metadata: JsonDict | None = None, session_id: str | None = None) -> None
 ```
 
 Add an episodic event.
@@ -4479,7 +5345,7 @@ Add an episodic event.
 ### Function `count_episodes`
 
 ```python
-count_episodes(tenant_id: str) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'count_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'count_episodes', 'name': 'Any'}], 'implicit': True}]
+count_episodes(tenant_id: str) -> JsonDict
 ```
 
 Get episode count and date range for a tenant.
@@ -4495,7 +5361,7 @@ Delete episodes older than N days (or by explicit IDs).
 ### Function `get_old_episodes`
 
 ```python
-get_old_episodes(tenant_id: str = 'default', older_than_days: int = 30, limit: int = 100) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_old_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_old_episodes', 'name': 'Any'}], 'implicit': True}]]
+get_old_episodes(tenant_id: str = 'default', older_than_days: int = 30, limit: int = 100) -> list[JsonDict]
 ```
 
 Get episodes older than N days for distillation.
@@ -4503,7 +5369,7 @@ Get episodes older than N days for distillation.
 ### Function `get_recent_episodes`
 
 ```python
-get_recent_episodes(user_id: str, tenant_id: str, limit: int = 5) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_recent_episodes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_recent_episodes', 'name': 'Any'}], 'implicit': True}]]
+get_recent_episodes(user_id: str, tenant_id: str, limit: int = 5) -> list[JsonDict]
 ```
 
 Get recent episodes for a user.
@@ -4529,7 +5395,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/facts.py`
 ### Function `get_user_facts`
 
 ```python
-get_user_facts(user_id: str, tenant_id: str = 'default') -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_user_facts', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_user_facts', 'name': 'Any'}], 'implicit': True}]]
+get_user_facts(user_id: str, tenant_id: str = 'default') -> list[JsonDict]
 ```
 
 Get all facts for a user.
@@ -4537,7 +5403,7 @@ Get all facts for a user.
 ### Function `upsert_fact`
 
 ```python
-upsert_fact(user_id: str, tenant_id: str = 'default', key: str, value: Any, confidence: float = 1.0, source_id: str | None = None) -> None
+upsert_fact(user_id: str, tenant_id: str = 'default', key: str, value: JsonValue, confidence: float = 1.0, source_id: str | None = None) -> None
 ```
 
 Upsert a user fact.
@@ -4563,7 +5429,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/graph.py`
 ### Function `graph_search`
 
 ```python
-graph_search(tenant_id: str, user_id: str | None = None, entrypoint_ids: list[str], max_hops: int = 2, allowed_relations: list[str] | None = None, max_results: int = 200) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'graph_search', 'name': 'str'}, {'cls': 'ExprName', 'member': 'graph_search', 'name': 'Any'}], 'implicit': True}]
+graph_search(tenant_id: str, user_id: str | None = None, entrypoint_ids: list[str], max_hops: int = 2, allowed_relations: list[str] | None = None, max_results: int = 200) -> GraphTraversalResult
 ```
 
 Structural graph traversal from entrypoint_ids.
@@ -4571,7 +5437,7 @@ Structural graph traversal from entrypoint_ids.
 ### Function `upsert_graph`
 
 ```python
-upsert_graph(nodes: list[Any], edges: list[Any], tenant_id: str, user_id: str | None = None) -> None
+upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], tenant_id: str, user_id: str | None = None) -> None
 ```
 
 Upsert knowledge graph nodes and edges.
@@ -4619,7 +5485,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: Any | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, _: Any = {}) -> list[Any]
+hybrid_search(query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, _: object = {}) -> list[SearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
@@ -4679,7 +5545,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/taxonomy.py`
 ### Function `get_all_taxonomy`
 
 ```python
-get_all_taxonomy(tenant_id: str, domain: str | None = None) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_all_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_all_taxonomy', 'name': 'Any'}], 'implicit': True}]]
+get_all_taxonomy(tenant_id: str, domain: str | None = None) -> list[JsonDict]
 ```
 
 Get all taxonomy nodes, optionally filtered by domain.
@@ -4687,7 +5553,7 @@ Get all taxonomy nodes, optionally filtered by domain.
 ### Function `upsert_taxonomy`
 
 ```python
-upsert_taxonomy(tenant_id: str, domain: str, name: str, path: str, keywords: list[str], metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'upsert_taxonomy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'upsert_taxonomy', 'name': 'Any'}], 'implicit': True}] | None = None) -> None
+upsert_taxonomy(tenant_id: str, domain: str, name: str, path: str, keywords: list[str], metadata: JsonDict | None = None) -> None
 ```
 
 Upsert a taxonomy node.
@@ -4706,6 +5572,12 @@ class TracesMixin
 
 SQLite trace operations matching Postgres contract.
 
+### Function `sqlite_row_to_json_dict`
+
+```python
+sqlite_row_to_json_dict(row) -> JsonDict
+```
+
 ## `contextunity.brain.storage.sqlite.traces.TracesMixin`
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/traces.py`
@@ -4713,7 +5585,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/traces.py`
 ### Function `get_traces`
 
 ```python
-get_traces(tenant_id: str, user_id: str | None = None, agent_id: str | None = None, session_id: str | None = None, limit: int = 20, since: str | None = None) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_traces', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_traces', 'name': 'Any'}], 'implicit': True}]]
+get_traces(tenant_id: str, user_id: str | None = None, agent_id: str | None = None, session_id: str | None = None, limit: int = 20, since: str | None = None) -> list[JsonDict]
 ```
 
 Get agent traces with optional filters.
@@ -4721,7 +5593,7 @@ Get agent traces with optional filters.
 ### Function `log_trace`
 
 ```python
-log_trace(tenant_id: str, agent_id: str, session_id: str | None = None, user_id: str | None = None, graph_name: str | None = None, tool_calls: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}]] | None = None, token_usage: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, timing_ms: int | None = None, security_flags: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'log_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'log_trace', 'name': 'Any'}], 'implicit': True}] | None = None, provenance: list[str] | None = None) -> str
+log_trace(tenant_id: str, agent_id: str, session_id: str | None = None, user_id: str | None = None, graph_name: str | None = None, tool_calls: list[JsonDict] | None = None, token_usage: JsonDict | None = None, timing_ms: int | None = None, security_flags: JsonDict | None = None, metadata: JsonDict | None = None, provenance: list[str] | None = None) -> str
 ```
 
 Log an agent execution trace. Returns generated trace UUID.

@@ -2,7 +2,7 @@
 
 Dev-only pyright config (`pyrightconfig.base.json`) and `stubs/`. **No runtime Python package.**
 
-Host apps (commerce, view, NSZU) extend this baseline and keep local Protocols in their own `typing.py`.
+Host apps (commerce, …) extend this baseline and keep local Protocols in their own `typing.py`.
 
 | Task | Command / doc |
 |------|----------------|

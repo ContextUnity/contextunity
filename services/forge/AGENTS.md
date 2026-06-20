@@ -1,21 +1,23 @@
 # ContextForge — Agent Instructions
 
 Consolidated observability (Forge Mode dashboards) and Lab tooling for ContextUnity.
-Merges `services/view` (ContextView) and `services/workshop` (ContextWorkshop) into one
+Merges former `services/view` (ContextView) and `services/workshop` (ContextWorkshop) into one
 Starlette-based service with a unified FastMCP process.
 
 **Types & payloads:** [docs/architecture/type-boundaries.md](../../docs/architecture/type-boundaries.md)
 **Code quality:** [docs/architecture/code-quality.md](../../docs/architecture/code-quality.md)
 **Operator auth:** [docs/reference/operator-auth.md](../../docs/reference/operator-auth.md)
-**Consolidation plan:** [H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../planner/plans/active/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
+**Consolidation plan (complete):** [H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
+**Admin tooling plan (complete):** [H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md](../../planner/plans/complete/forge/H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md)
 
 ## Ports
 
 | Process | Port | Protocol |
 |---------|------|----------|
 | HTTP (Starlette / uvicorn) | **8300** | HTTP/1.1, ASGI |
-| MCP server | **8301** | FastMCP streamable-http / SSE |
-| Admin gRPC | **50056** | gRPC |
+| MCP server | **8301** | FastMCP streamable-http / SSE / stdio |
+
+Brain observability reads use **Brain Admin gRPC** on Brain's port (`CU_BRAIN_GRPC_URL`, default 50051) via `BrainAdminClient` — Forge does not host a separate Admin gRPC servicer.
 
 ## Entry & Execution
 
@@ -37,12 +39,11 @@ Run from `services/forge/` (same as other CU services) unless noted.
 
 ContextForge runs as **two separate processes** — never one:
 
-1. **`python -m contextunity.forge`** — Starlette ASGI on port 8300 + Admin gRPC on 50056.
+1. **`python -m contextunity.forge`** — Starlette ASGI on port 8300.
 2. **`python -m contextunity.forge mcp`** (or `contextunity-forge mcp`) — standalone FastMCP
    server on port 8301.
 
-The MCP server is **never** spawned inside the ASGI worker lifecycle (avoids the View
-`AppConfig.ready()` anti-pattern — see S7 in the security audit).
+The MCP server is **never** spawned inside the ASGI worker lifecycle.
 
 ### stdio vs. HTTP MCP transport
 
@@ -66,8 +67,7 @@ environments; never expose `0.0.0.0` in production.
 3. **Brain reads via Brain Admin RPC** (`admin:read` token) — no direct SQL, no
    `brain_db` imports, no `SET LOCAL app.current_tenant = '*'`.
 
-4. **Lab doc-index tenant is `_doc`** (Phase 0 Decision #1) — not `forge`, not `workshop`.
-   `ForgeConfig.brain_tenant` default will be changed to `_doc` (tracked in WS-1 follow-up).
+4. **Lab doc-index tenant is `_doc`** (Phase 0 Decision #1) — `ForgeConfig.brain_tenant` default is `_doc`.
 
 5. **Subprocess tools** (`run_ruff`, `run_tests`) must never receive a Brain write token.
    HTTP MCP defaults to read-only tool surface; `action` tier requires `admin:write` token.
@@ -86,35 +86,26 @@ service:
 ```text
 src/contextunity/forge/
 ├── __init__.py
-├── __main__.py          # uvicorn entrypoint (HTTP 8300)
+├── __main__.py          # uvicorn entrypoint (HTTP 8300) + CLI dispatch
 ├── config.py            # ForgeConfig
 ├── app.py               # Starlette ASGI app
-├── auth/                # Operator bearer + HTTP middleware
+├── auth/                # Operator bearer + HTTP/MCP middleware
 │   ├── operator_bearer.py
 │   ├── middleware.py
 │   ├── bootstrap.py
-│   └── login.py
-├── dashboard/           # Forge Mode (was services/view) — WS-3 + WS-4
-├── lab/                 # Lab Mode (was services/workshop) — WS-2
-├── data/                # BrainAdminClient gRPC wrappers — WS-8
-├── mcp/                 # Unified FastMCP server — WS-2 + WS-3
-├── service/             # Admin gRPC servicer — WS-3
-└── store/               # Agent config SQLite — WS-5
+│   ├── login.py
+│   └── mcp.py
+├── dashboard/           # Forge Mode — GridViewSpec pages
+├── lab/                 # Lab Mode — compiler, doc MCP, devtools
+├── cli/                 # contextunity-forge status/traces/memory/events
+├── data/                # BrainAdminClient gRPC wrappers
+├── mcp/                 # Unified FastMCP server
+└── store/               # Agent config SQLite
 ```
 
-## Workstream Status
+## Consolidation status (2026-06-15)
 
-| WS | Title | Status |
-|----|-------|--------|
-| WS-1 | Scaffold | **active** |
-| WS-2 | Fold Lab Mode (workshop) | planned |
-| WS-3 | Forge Mode on Starlette | planned |
-| WS-4 | grid-view-spec migration | **done** (timeline/tree blocks deferred upstream) |
-| WS-5 | Drop Django | planned |
-| WS-6 | Infra + compatibility | planned |
-| WS-7 | Security / Shield / MCP hardening | in progress |
-| WS-8 | Brain Admin RPC | planned |
-| WS-9 | Fail-closed bootstrap (platform) | planned |
+Structural workstreams WS-1–WS-8 are **complete**. Phase 8 adds functional surfaces (Librarian, review queues, evidence) on top of this service. Upstream `timeline`/`tree` grid-view-spec blocks remain optional (trace detail / agent hierarchy use `template` escape hatch today).
 
 ## Primary Skill Routing
 
