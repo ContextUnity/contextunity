@@ -31,6 +31,7 @@ from contextunity.forge.dashboard.pages.specs import (
     build_memory_stats_spec,
     build_trace_detail_spec,
     build_traces_spec,
+    filter_agent_rows,
 )
 from contextunity.forge.dashboard.prefs import save_grid_prefs
 from contextunity.forge.dashboard.render import render_dashboard_page
@@ -52,11 +53,17 @@ async def dashboard_index(request: Request) -> JSONResponse | object:
 async def agents_list(request: Request) -> JSONResponse | object:
     """Agents list page — GET /agents/"""
     ctx = await agents_list_context()
-    spec = build_agents_spec(ctx)
+    tenant = request.query_params.get("tenant", "").strip()
+    status = request.query_params.get("status", "").strip()
+    ctx["tenant_filter"] = tenant
+    ctx["status_filter"] = status
+    all_rows = agents_rows(ctx["agents"])
+    spec = build_agents_spec(ctx, rows=all_rows)
+    visible = filter_agent_rows(all_rows, tenant=tenant, status=status)
     return await render_dashboard_page(
         request,
         spec,
-        agents_rows(ctx["agents"]),
+        visible,
         page_title="Agents",
         active_nav="agents",
         page_layout="table",

@@ -36,6 +36,30 @@ logger = get_contextunit_logger(__name__)
 
 DEFAULT_TRACE_TIME_RANGE = "30d"
 
+
+_TOKEN_RELOGIN_HINT = (
+    "operator token expired or revoked — run `contextunity local auth login` and reload"
+)
+
+
+def _log_builder_fallback(builder: str, exc: BaseException) -> str | None:
+    """Log a builder fallback concisely (no traceback).
+
+    Returns a short user-facing hint for auth/expiry failures so the page can
+    surface it instead of a blank fallback; ``None`` for ordinary failures.
+    """
+    from contextunity.core.exceptions import PlatformServiceError, SecurityError
+
+    msg = str(exc)
+    if isinstance(exc, (PlatformServiceError, SecurityError)) and (
+        "UNAUTHENTICATED" in msg or "token expired" in msg or "token revoked" in msg
+    ):
+        logger.warning("%s: %s", builder, _TOKEN_RELOGIN_HINT)
+        return _TOKEN_RELOGIN_HINT
+    logger.warning("%s: unavailable (%s: %s)", builder, type(exc).__name__, exc)
+    return None
+
+
 _TRACE_RANGE_HOURS: dict[str, int] = {
     "1h": 1,
     "6h": 6,
@@ -189,8 +213,8 @@ async def index_context(
         _store = store or default_store()
         ctx["total_agents"] = _store.count()
         ctx["active_agents"] = _store.count(status="active")
-    except Exception:
-        logger.warning("index_context: store unavailable, using fallback", exc_info=True)
+    except Exception as exc:
+        _log_builder_fallback("index_context:store", exc)
 
     try:
         from contextunity.forge.data.brain_admin_client import BrainAdminClient
@@ -227,8 +251,8 @@ async def index_context(
         finally:
             if owns:
                 await c.close()
-    except Exception:
-        logger.warning("index_context: brain unavailable, using fallback", exc_info=True)
+    except Exception as exc:
+        _log_builder_fallback("index_context:brain", exc)
 
     return ctx
 
@@ -253,8 +277,8 @@ async def agents_list_context(*, store: "AgentStore | None" = None) -> AgentsLis
         _store = store or default_store()
         ctx["agents"] = _store.list()
         ctx["tenants"] = _store.tenants()
-    except Exception:
-        logger.warning("agents_list_context: store unavailable, using fallback", exc_info=True)
+    except Exception as exc:
+        _log_builder_fallback("agents_list_context:store", exc)
     return ctx
 
 
@@ -309,8 +333,8 @@ async def agent_detail_context(
         finally:
             if owns:
                 await c.close()
-    except Exception:
-        logger.warning("agent_detail_context: store unavailable, using fallback", exc_info=True)
+    except Exception as exc:
+        _log_builder_fallback("agent_detail_context:store", exc)
     return ctx
 
 
@@ -355,8 +379,8 @@ async def agent_hierarchy_context(
         finally:
             if owns:
                 await c.close()
-    except Exception:
-        logger.warning("agent_hierarchy_context: brain unavailable, using fallback", exc_info=True)
+    except Exception as exc:
+        _log_builder_fallback("agent_hierarchy_context:brain", exc)
     return ctx
 
 
@@ -431,8 +455,10 @@ async def traces_search_context(
         finally:
             if owns:
                 await c.close()
-    except Exception:
-        logger.warning("traces_search_context: brain unavailable, using fallback", exc_info=True)
+    except Exception as exc:
+        hint = _log_builder_fallback("traces_search_context:brain", exc)
+        if hint:
+            ctx["error_message"] = hint
     return ctx
 
 
@@ -494,8 +520,8 @@ async def trace_detail_context(
             session_traces=session_traces,
         )
         ctx = detail
-    except Exception:
-        logger.warning("trace_detail: brain unavailable, using fallback", exc_info=True)
+    except Exception as exc:
+        _log_builder_fallback("trace_detail:brain", exc)
     return ctx
 
 
@@ -560,8 +586,8 @@ async def events_search_context(
         finally:
             if owns:
                 await c.close()
-    except Exception:
-        logger.warning("events_search_context: brain unavailable, using fallback", exc_info=True)
+    except Exception as exc:
+        _log_builder_fallback("events_search_context:brain", exc)
     return ctx
 
 
@@ -608,8 +634,8 @@ async def event_detail_context(
         finally:
             if owns:
                 await c.close()
-    except Exception:
-        logger.warning("event_detail_context: brain unavailable, using fallback", exc_info=True)
+    except Exception as exc:
+        _log_builder_fallback("event_detail_context:brain", exc)
     return ctx
 
 
@@ -667,8 +693,8 @@ async def memory_stats_context(
         finally:
             if owns:
                 await c.close()
-    except Exception:
-        logger.warning("memory_stats_context: brain unavailable, using fallback", exc_info=True)
+    except Exception as exc:
+        _log_builder_fallback("memory_stats_context:brain", exc)
     return ctx
 
 
@@ -713,8 +739,8 @@ async def memory_events_context(
         finally:
             if owns:
                 await c.close()
-    except Exception:
-        logger.warning("memory_events_context: brain unavailable, using fallback", exc_info=True)
+    except Exception as exc:
+        _log_builder_fallback("memory_events_context:brain", exc)
     return ctx
 
 
@@ -750,6 +776,6 @@ async def chart_data_payload(
         finally:
             if owns:
                 await c.close()
-    except Exception:
-        logger.warning("chart_data_payload: brain unavailable, using fallback", exc_info=True)
+    except Exception as exc:
+        _log_builder_fallback("chart_data_payload:brain", exc)
     return payload

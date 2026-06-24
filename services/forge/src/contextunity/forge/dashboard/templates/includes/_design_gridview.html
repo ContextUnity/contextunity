@@ -183,14 +183,12 @@
         overflow: hidden;
     }
 
-    #forge-grid-page .cm-table thead th {
-        background: var(--cm-surface-elevated) !important;
-        font-size: 0.68rem !important;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: var(--cm-muted) !important;
-        font-weight: 600 !important;
-        border-bottom: 1px solid var(--cm-border) !important;
+    /* Table header — theme via GridViewSpec tokens, not package internals.
+       Color/weight/uppercase/letter-spacing already match package defaults. */
+    #forge-grid-page {
+        --cm-table-head-bg: var(--cm-surface-elevated);
+        --cm-table-header-divider: var(--cm-border);
+        --cm-table-header-font-size: 0.68rem;
     }
 
     #forge-grid-page .cm-row {

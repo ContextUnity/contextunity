@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from contextunity.core.types import JsonDict
 
@@ -107,6 +107,7 @@ class TracesSearchContext(TypedDict):
     session_id: str
     service: str
     time_range: str
+    error_message: NotRequired[str]
 
 
 class TraceDetailContext(TypedDict):

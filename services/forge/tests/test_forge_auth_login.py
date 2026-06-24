@@ -161,3 +161,67 @@ def test_non_loopback_http_refuses_bootstrap_bearer(monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", "bearer")
     with pytest.raises(ConfigurationError, match="CU_FORGE_BOOTSTRAP_BEARER"):
         validate_http_runtime_security("0.0.0.0", ForgeConfig(session_secret="session-secret"))
+
+
+def test_bootstrap_refreshes_expired_session_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stale (expired) browser session must be refreshed from the env bearer.
+
+    Reproduces the Forge→Brain "token expired" regression: after
+    ``contextunity local auth login`` the env carries a fresh bearer, but the
+    browser session still holds the previous, now-expired token. The bootstrap
+    must re-seed the session instead of short-circuiting on SESSION_AUTH_KEY.
+    """
+    from starlette.requests import Request
+
+    from contextunity.forge.auth.bootstrap import apply_env_bootstrap_session
+    from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_TOKEN_KEY
+    from contextunity.forge.config import get_config
+
+    expired_bearer, _, _ = mint_local_operator_token(
+        project_id=FORGE_PROJECT, project_secret=TEST_SECRET, ttl_s=-10
+    )
+    fresh_bearer, _, _ = mint_local_operator_token(
+        project_id=FORGE_PROJECT, project_secret=TEST_SECRET
+    )
+    monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", fresh_bearer)
+    monkeypatch.setenv("CU_LOCAL_MODE", "1")
+    monkeypatch.setenv("CU_PROJECT_SECRET", TEST_SECRET)
+    monkeypatch.setenv("FORGE_HTTP_HOST", "127.0.0.1")
+    reset_config()
+    config = get_config()
+
+    session: dict[str, object] = {SESSION_AUTH_KEY: True, SESSION_TOKEN_KEY: expired_bearer}
+    request = Request({"type": "http", "method": "GET", "headers": [], "session": session})
+
+    refreshed = apply_env_bootstrap_session(request, config)
+    assert refreshed is True
+    assert session[SESSION_TOKEN_KEY] == fresh_bearer
+
+
+def test_bootstrap_keeps_valid_session_without_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A still-valid session must not be overwritten by the env bearer."""
+    from starlette.requests import Request
+
+    from contextunity.forge.auth.bootstrap import apply_env_bootstrap_session
+    from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_TOKEN_KEY
+    from contextunity.forge.config import get_config
+
+    valid_bearer, _, _ = mint_local_operator_token(
+        project_id=FORGE_PROJECT, project_secret=TEST_SECRET
+    )
+    other_bearer, _, _ = mint_local_operator_token(
+        project_id=FORGE_PROJECT, project_secret=TEST_SECRET
+    )
+    monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", other_bearer)
+    monkeypatch.setenv("CU_LOCAL_MODE", "1")
+    monkeypatch.setenv("CU_PROJECT_SECRET", TEST_SECRET)
+    monkeypatch.setenv("FORGE_HTTP_HOST", "127.0.0.1")
+    reset_config()
+    config = get_config()
+
+    session: dict[str, object] = {SESSION_AUTH_KEY: True, SESSION_TOKEN_KEY: valid_bearer}
+    request = Request({"type": "http", "method": "GET", "headers": [], "session": session})
+
+    refreshed = apply_env_bootstrap_session(request, config)
+    assert refreshed is False
+    assert session[SESSION_TOKEN_KEY] == valid_bearer

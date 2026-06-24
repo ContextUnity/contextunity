@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 
 from contextunity.core.narrowing import as_int, as_str
 from contextunity.core.types import is_json_dict, is_object_list
+from grid_view_spec.search.facets import apply_faceted_options, compute_row_facets
 from grid_view_spec.types.actions import GridViewLinkAction
 from grid_view_spec.types.blocks import GridViewBlock
 from grid_view_spec.types.content import (
@@ -296,40 +298,58 @@ def build_index_spec(ctx: IndexContext) -> GridViewSpec:
     )
 
 
-def build_agents_spec(ctx: AgentsListContext) -> GridViewSpec:
+# Agent facet param → row field. "tenant" filter maps to the row's "tenant_id".
+_AGENT_FACET_FIELD = {"tenant": "tenant_id", "status": "status"}
+
+
+def filter_agent_rows(
+    rows: Sequence[JsonObject],
+    *,
+    tenant: str = "",
+    status: str = "",
+    exclude: str | None = None,
+) -> list[JsonObject]:
+    """Filter agent rows by tenant/status, omitting ``exclude`` (exclude-own faceting)."""
+    out = list(rows)
+    if tenant and exclude != "tenant":
+        out = [r for r in out if as_str(r.get("tenant_id")) == tenant]
+    if status and exclude != "status":
+        out = [r for r in out if as_str(r.get("status")) == status]
+    return out
+
+
+def build_agents_spec(ctx: AgentsListContext, *, rows: Sequence[JsonObject] = ()) -> GridViewSpec:
     header_id = "agents_header"
     filters_id = "agents_filters"
     toolbar_id = "agents_toolbar"
     table_id = "agents_table"
 
+    tenant_current = as_str(ctx.get("tenant_filter"))
+    status_current = as_str(ctx.get("status_filter"))
     tenants = [as_str(t) for t in ctx["tenants"] if as_str(t)]
+    schema = (
+        _select_filter("tenant", "Tenant", "tenant", tenants, current=tenant_current),
+        _select_filter(
+            "status", "Status", "status", ["active", "inactive", "error"], current=status_current
+        ),
+    )
+    if rows:
+        facets = compute_row_facets(
+            schema,
+            apply_filters=lambda exclude: filter_agent_rows(
+                rows, tenant=tenant_current, status=status_current, exclude=exclude
+            ),
+            field_for=lambda f: _AGENT_FACET_FIELD.get(f.param, f.param),
+        )
+        schema = apply_faceted_options(schema, facets)
     filters = GridViewFilters(
         id=filters_id,
         presentation="panel",
-        schema=(
-            _select_filter(
-                "tenant",
-                "Tenant",
-                "tenant",
-                tenants,
-                current=as_str(ctx.get("tenant_filter")),
-            ),
-            _select_filter(
-                "status",
-                "Status",
-                "status",
-                ["active", "inactive", "error"],
-                current=as_str(ctx.get("status_filter")),
-            ),
-        ),
-        state=GridViewFilterState(
-            values={
-                "tenant": as_str(ctx.get("tenant_filter")),
-                "status": as_str(ctx.get("status_filter")),
-            }
-        ),
+        schema=schema,
+        state=GridViewFilterState(values={"tenant": tenant_current, "status": status_current}),
         target=table_id,
         auto_apply=False,
+        facets=True,
     )
     toolbar = GridViewToolbar(
         id=toolbar_id,
@@ -511,6 +531,7 @@ def build_traces_spec(ctx: TracesSearchContext) -> GridViewSpec:
         ),
         target=table_id,
         auto_apply=False,
+        facets=True,
     )
     toolbar = GridViewToolbar(
         id=toolbar_id,

@@ -27,7 +27,7 @@ def introspect_registrations() -> list[IntrospectionProjectWire]:
 
     token = mint_service_token(
         "tui-introspect",
-        permissions=(Permissions.ROUTER_INTROSPECT,),
+        permissions=(Permissions.ROUTER_INTROSPECT, Permissions.ADMIN_ALL),
         allowed_tenants=("*",),
         ttl_s=60,
     )
