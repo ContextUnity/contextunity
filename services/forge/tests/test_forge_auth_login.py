@@ -6,12 +6,7 @@ import base64
 import json
 
 import pytest
-from contextunity.core.discovery import register_project
-from contextunity.core.discovery.store import (
-    InMemoryProjectStore,
-    reset_project_store,
-    set_project_store,
-)
+from contextunity.core.config import reset_core_config
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.operator_auth import mint_local_operator_token
 from contextunity.core.signing import reset_signing_backend
@@ -36,12 +31,12 @@ def _reset_forge_config(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda **_kwargs: None,
     )
     monkeypatch.delenv("CU_FORGE_BOOTSTRAP_BEARER", raising=False)
-    set_project_store(InMemoryProjectStore())
-    assert register_project(FORGE_PROJECT, project_secret=TEST_SECRET)
+    monkeypatch.setenv("CU_PROJECT_SECRET", TEST_SECRET)
+    reset_core_config()
     reset_config()
     reset_signing_backend()
     yield
-    reset_project_store()
+    reset_core_config()
     reset_config()
     reset_signing_backend()
 
@@ -81,7 +76,6 @@ def test_bootstrap_bearer_uses_local_project_secret_without_discovery(
     client: TestClient,
 ) -> None:
     bearer = _mint_bearer()
-    set_project_store(InMemoryProjectStore())
     monkeypatch.setenv("CU_LOCAL_MODE", "1")
     monkeypatch.setenv("CU_PROJECT_SECRET", TEST_SECRET)
     monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", bearer)

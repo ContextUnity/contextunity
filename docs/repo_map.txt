@@ -1,7 +1,7 @@
 # ContextUnity Repo Map
 
 Generated for agent orientation. Use as an index, not as architectural proof.
-Generated: 2026-06-15T19:11:36Z
+Generated: 2026-06-25T17:17:33Z
 Engine: griffe + curated component anchors
 Canonical detailed API docs: docs/reference/api/index.md
 Canonical API JSON: ../planner/.context-planner/index/api.json
@@ -19,8 +19,8 @@ Excluded: extensions, migrations, egg-info, generated protobuf stubs, static/ven
 - Package: `contextunity.core`
 - Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 - API: `docs/reference/api/packages-core.md`
-- Modules indexed: 170
-- Public symbols indexed: 595
+- Modules indexed: 159
+- Public symbols indexed: 542
 
 Key anchors:
 - `packages/core/README.md`
@@ -64,6 +64,7 @@ Key anchors:
 - `packages/cli/AGENTS.md`
 - `packages/cli/pyproject.toml`
 - `packages/cli/src/contextunity/cli/tui/services.py`
+- `packages/cli/tests/test_tui_service_shutdown.py`
 - `packages/cli/src/contextunity/cli/commands/config.py`
 - `packages/cli/src/contextunity/cli/config.py`
 - `packages/cli/src/contextunity/cli/tui/config.py`
@@ -74,7 +75,7 @@ Test anchors:
 - `packages/cli/tests/test_introspection_client.py`
 - `packages/cli/tests/test_local_credentials_gate.py`
 - `packages/cli/tests/test_local_supervisor_shutdown.py`
-- `packages/cli/tests/test_tui_restart.py`
+- `packages/cli/tests/test_tui_projects.py`
 
 Symbol-dense modules:
 - `contextunity.cli.main` (12 symbols)
@@ -127,8 +128,8 @@ Symbol-dense modules:
 - Package: `contextunity.router`
 - Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 - API: `docs/reference/api/services-router.md`
-- Modules indexed: 382
-- Public symbols indexed: 1022
+- Modules indexed: 381
+- Public symbols indexed: 1016
 
 Key anchors:
 - `services/router/README.md`
@@ -202,7 +203,7 @@ Symbol-dense modules:
 - Role: Observability dashboards (GridViewSpec) and unified MCP devtools surface.
 - API: `docs/reference/api/services-forge.md`
 - Modules indexed: 66
-- Public symbols indexed: 198
+- Public symbols indexed: 199
 
 Key anchors:
 - `services/forge/README.md`
@@ -215,17 +216,17 @@ Key anchors:
 Test anchors:
 - `services/forge/tests/support/sqlite_admin_client.py`
 - `services/forge/tests/test_agent_store.py`
+- `services/forge/tests/test_agents_facets.py`
 - `services/forge/tests/test_brain_admin_client_extended.py`
 - `services/forge/tests/test_config_strictness.py`
 - `services/forge/tests/test_dashboard_canonical_admin_storage.py`
-- `services/forge/tests/test_dashboard_data.py`
 
 Symbol-dense modules:
 - `contextunity.forge.dashboard.context_types` (13 symbols)
 - `contextunity.forge.lab.mcp.tools.schemas` (12 symbols)
 - `contextunity.forge.dashboard.pages.builders` (11 symbols)
+- `contextunity.forge.dashboard.pages.specs` (11 symbols)
 - `contextunity.forge.dashboard.routes` (11 symbols)
-- `contextunity.forge.dashboard.pages.specs` (10 symbols)
 - `contextunity.forge.mcp.tools.observability` (10 symbols)
 
 ### ContextWorker

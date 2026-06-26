@@ -7,8 +7,8 @@ Package: `contextunity.router`
 Code path: `services/router`
 Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 
-Modules: `382`  
-Public classes/functions/methods: `1022`
+Modules: `381`
+Public classes/functions/methods: `1016`
 
 ## `contextunity.router`
 
@@ -43,7 +43,7 @@ Main Typer application root — registers all CLI subcommands (serve, local, tok
 ### Function `cli`
 
 ```python
-cli(verbose: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'cli', 'name': 'bool'}, {'arguments': ["'--verbose'", "'-v'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Enable verbose logging'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False, config_path: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'cli', 'name': 'Path'}, 'operator': '|', 'right': 'None'}, {'arguments': ["'--config'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Path to settings.toml'"}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'exists', 'value': 'True'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'dir_okay', 'value': 'False'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None) -> None
+cli(verbose: Annotated[bool, {'arguments': ["'--verbose'", "'-v'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Enable verbose logging'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False, config_path: Annotated[Path | None, {'arguments': ["'--config'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Path to settings.toml'"}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'exists', 'value': 'True'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'dir_okay', 'value': 'False'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
 ```
 
 Bootstrap logging, suppress noisy libraries, and load layered config before any subcommand runs.
@@ -79,7 +79,7 @@ Models CLI commands for testing and validation.
 ### Function `generate`
 
 ```python
-generate(model: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'generate', 'name': 'str'}, {'arguments': ['...', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Model key, e.g. vertex/gemini-2.5-flash'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}], prompt: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'generate', 'name': 'str'}, {'arguments': ['...', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Text prompt to send'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = 'Say hello in one short sentence.', stream: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'generate', 'name': 'bool'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Enable streaming output'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = True) -> None
+generate(model: Annotated[str, {'arguments': ['...', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Model key, e.g. vertex/gemini-2.5-flash'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], prompt: Annotated[str, {'arguments': ['...', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Text prompt to send'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'Say hello in one short sentence.', stream: Annotated[bool, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Enable streaming output'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = True) -> None
 ```
 
 Quick smoke test for an LLM model.
@@ -87,7 +87,7 @@ Quick smoke test for an LLM model.
 ### Function `test_multimodal`
 
 ```python
-test_multimodal(provider: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'test_multimodal', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'test_multimodal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Test specific provider (default: all)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'test_multimodal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None, modality: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'test_multimodal', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'test_multimodal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'text, image, audio, video, or stream'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'test_multimodal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = None) -> None
+test_multimodal(provider: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'test_multimodal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Test specific provider (default: all)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'test_multimodal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, modality: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'test_multimodal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'text, image, audio, video, or stream'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'test_multimodal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
 ```
 
 Run multimodal capability tests across LLM providers.
@@ -101,7 +101,7 @@ CLI command registry.
 ### Function `iter_commands`
 
 ```python
-iter_commands() -> Iterator[tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'iter_commands', 'name': 'str'}, {'cls': 'ExprBinOp', 'left': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'iter_commands', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Typer'}]}, 'operator': '|', 'right': {'cls': 'ExprName', 'member': 'iter_commands', 'name': 'TyperCommand'}}], 'implicit': True}]]
+iter_commands() -> Iterator[tuple[str, | TyperCommand]]
 ```
 
 Yield ``(name, app)`` pairs for all registered CLI command groups.
@@ -143,7 +143,7 @@ Router → Brain service token factory.
 ### Function `get_brain_service_token`
 
 ```python
-get_brain_service_token(allowed_tenants: Iterable[str]) -> ContextToken
+get_brain_service_token(*, allowed_tenants: Iterable[str]) -> ContextToken
 ```
 
 Return a cached ContextToken for Router → Brain calls.
@@ -387,7 +387,7 @@ ContextVar-based runtime context for access tokens and provenance accumulation d
 ### Function `append_provenance`
 
 ```python
-append_provenance(item: str | tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'append_provenance', 'name': 'str'}, '...'], 'implicit': True}]) -> None
+append_provenance(item: str | tuple[str, ...]) -> None
 ```
 
 Append a provenance step (node name, Shield path, or PII tag) to the active accumulator.
@@ -395,7 +395,7 @@ Append a provenance step (node name, Shield path, or PII tag) to the active accu
 ### Function `get_accumulated_provenance`
 
 ```python
-get_accumulated_provenance() -> list[str | tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_accumulated_provenance', 'name': 'str'}, '...'], 'implicit': True}]]
+get_accumulated_provenance() -> list[str | tuple[str, ...]]
 ```
 
 Return a snapshot of all provenance entries collected in the current contextvar scope.
@@ -411,7 +411,7 @@ Return the active ``ContextToken`` from the ``_current_access_token`` contextvar
 ### Function `init_provenance_accumulator`
 
 ```python
-init_provenance_accumulator() -> Token[list[str | tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'init_provenance_accumulator', 'name': 'str'}, '...'], 'implicit': True}]] | None]
+init_provenance_accumulator() -> Token[list[str | tuple[str, ...]] | None]
 ```
 
 Set a fresh empty list into the ``_provenance_accumulator`` contextvar and return the reset token.
@@ -435,7 +435,7 @@ Restore ``_current_access_token`` to its previous value via the contextvar reset
 ### Function `reset_provenance_accumulator`
 
 ```python
-reset_provenance_accumulator(token_ref: Token[list[str | tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'reset_provenance_accumulator', 'name': 'str'}, '...'], 'implicit': True}]] | None]) -> None
+reset_provenance_accumulator(token_ref: Token[list[str | tuple[str, ...]] | None]) -> None
 ```
 
 Restore ``_provenance_accumulator`` to its previous state via the contextvar reset token.
@@ -595,7 +595,7 @@ Path: `services/router/src/contextunity/router/core/flow_manager.py`
 ### Function `run`
 
 ```python
-run(flow: FlowConfig, token: ContextToken) -> FlowResult
+run(flow: FlowConfig, *, token: ContextToken) -> FlowResult
 ```
 
 Execute the connect → transform → sink pipeline for *flow* and return aggregated results.
@@ -669,7 +669,7 @@ Path: `services/router/src/contextunity/router/core/interfaces.py`
 ### Function `read`
 
 ```python
-read(query: str, limit: int = 5, filters: JsonDict | None = None) -> list[ContextUnit]
+read(query: str, *, limit: int = 5, filters: JsonDict | None = None) -> list[ContextUnit]
 ```
 
 Retrieve ContextUnits matching a query.
@@ -761,7 +761,7 @@ Plugin manifest parsed from plugin.yaml.
 ### Function `get_loaded_plugins`
 
 ```python
-get_loaded_plugins() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_loaded_plugins', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_loaded_plugins', 'name': 'PluginContext'}], 'implicit': True}]
+get_loaded_plugins() -> dict[str, PluginContext]
 ```
 
 Return all loaded plugins.
@@ -903,7 +903,7 @@ Normalize registry entries to :class:`RunnableGraphFactory`.
 ### Function `register_agent`
 
 ```python
-register_agent(name: str) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_agent', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_agent', 'name': 'BaseAgent'}}]}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_agent', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_agent', 'name': 'BaseAgent'}}], 'implicit': True}]
+register_agent(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_agent', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_agent', 'name': 'BaseAgent'}}]}, type[BaseAgent]]
 ```
 
 Decorator: register an agent class under *name* in ``agent_registry``.
@@ -911,7 +911,7 @@ Decorator: register an agent class under *name* in ``agent_registry``.
 ### Function `register_connector`
 
 ```python
-register_connector(name: str) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_connector', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_connector', 'name': 'BaseConnector'}}]}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_connector', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_connector', 'name': 'BaseConnector'}}], 'implicit': True}]
+register_connector(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_connector', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_connector', 'name': 'BaseConnector'}}]}, type[BaseConnector]]
 ```
 
 Decorator: register a connector class under *name* (accessible via ``select_connector``).
@@ -919,7 +919,7 @@ Decorator: register a connector class under *name* (accessible via ``select_conn
 ### Function `register_graph`
 
 ```python
-register_graph(name: str) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'register_graph', 'name': 'RunnableGraphFactory'}, 'operator': '|', 'right': {'cls': 'ExprName', 'member': 'register_graph', 'name': 'ZeroArgGraphThunk'}}]}, {'cls': 'ExprName', 'member': 'register_graph', 'name': 'RunnableGraphFactory'}], 'implicit': True}]
+register_graph(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'register_graph', 'name': 'RunnableGraphFactory'}, 'operator': '|', 'right': {'cls': 'ExprName', 'member': 'register_graph', 'name': 'ZeroArgGraphThunk'}}]}, RunnableGraphFactory]
 ```
 
 Decorator: register a graph factory under *name* in ``graph_registry``.
@@ -927,7 +927,7 @@ Decorator: register a graph factory under *name* in ``graph_registry``.
 ### Function `register_provider`
 
 ```python
-register_provider(name: str) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_provider', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_provider', 'name': 'BaseProvider'}}]}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_provider', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_provider', 'name': 'BaseProvider'}}], 'implicit': True}]
+register_provider(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_provider', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_provider', 'name': 'BaseProvider'}}]}, type[BaseProvider]]
 ```
 
 Decorator: register a storage provider class under *name* (accessible via ``select_provider``).
@@ -935,7 +935,7 @@ Decorator: register a storage provider class under *name* (accessible via ``sele
 ### Function `register_transformer`
 
 ```python
-register_transformer(name: str) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_transformer', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_transformer', 'name': 'BaseTransformer'}}]}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_transformer', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_transformer', 'name': 'BaseTransformer'}}], 'implicit': True}]
+register_transformer(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_transformer', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_transformer', 'name': 'BaseTransformer'}}]}, type[BaseTransformer]]
 ```
 
 Decorator: register a transformer class under *name* (accessible via ``select_transformer``).
@@ -1055,7 +1055,7 @@ List all available keys in the registry.
 ### Function `register`
 
 ```python
-register(key: str, value: _VT, overwrite: bool = False) -> None
+register(key: str, value: _VT, *, overwrite: bool = False) -> None
 ```
 
 Add *value* under *key*. Raises ``KeyError`` if already registered and *overwrite* is ``False``.
@@ -1109,7 +1109,7 @@ Authenticated user context passed from host apps (api/telegram) to the brain.
 ### Function `normalize_query`
 
 ```python
-normalize_query(query: object) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'normalize_query', 'name': 'str'}, {'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'normalize_query', 'name': 'JsonDict'}, 'operator': '|', 'right': 'None'}], 'implicit': True}]
+normalize_query(query: object) -> tuple[str, JsonDict | None]
 ```
 
 Normalize QueryLike into `(query_text, extra_filters)` without breaking IRead/IWrite.
@@ -1413,7 +1413,7 @@ Routing functions for dispatcher agent graph edges.
 ### Function `should_continue`
 
 ```python
-should_continue(state: GraphState) -> Literal[{'cls': 'ExprTuple', 'elements': ["'tools'", "'end'"], 'implicit': True}]
+should_continue(state: GraphState) -> Literal['tools', 'end']
 ```
 
 Decide whether to continue tool execution or end.
@@ -1421,7 +1421,7 @@ Decide whether to continue tool execution or end.
 ### Function `should_execute_tools`
 
 ```python
-should_execute_tools(state: GraphState) -> Literal[{'cls': 'ExprTuple', 'elements': ["'execute'", "'blocked'", "'end'"], 'implicit': True}]
+should_execute_tools(state: GraphState) -> Literal['execute', 'blocked', 'end']
 ```
 
 Decide whether to execute tools or handle security violations.
@@ -1473,7 +1473,7 @@ Return whether ``value`` is a complete, well-typed dispatcher graph state.
 ### Function `make_dispatcher_state`
 
 ```python
-make_dispatcher_state(messages: Sequence[BaseMessage], access_token: ContextToken, tenant_id: str, session_id: str, platform: str, trace_id: str, max_iterations: int, allowed_tools: list[str], denied_tools: list[str], metadata: ExecutionMetadata | None = None) -> DispatcherState
+make_dispatcher_state(*, messages: Sequence[BaseMessage], access_token: ContextToken, tenant_id: str, session_id: str, platform: str, trace_id: str, max_iterations: int, allowed_tools: list[str], denied_tools: list[str], metadata: ExecutionMetadata | None = None) -> DispatcherState
 ```
 
 Create a fully initialized ``DispatcherState`` with zero-value defaults.
@@ -1509,7 +1509,7 @@ LangGraph vendor boundary — narrow Protocol surfaces for graph construction.
 ### Function `graph_add_typed_conditional_edges`
 
 ```python
-graph_add_typed_conditional_edges(graph: _GraphConditionalRouter, source: str, path: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'graph_add_typed_conditional_edges', 'name': 'GraphState'}]}, {'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'graph_add_typed_conditional_edges', 'name': 'Hashable'}, 'operator': '|', 'right': {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'graph_add_typed_conditional_edges', 'name': 'Sequence'}, 'slice': {'cls': 'ExprName', 'member': 'graph_add_typed_conditional_edges', 'name': 'Hashable'}}}], 'implicit': True}], path_map: Mapping[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'graph_add_typed_conditional_edges', 'name': 'str'}, {'cls': 'ExprName', 'member': 'graph_add_typed_conditional_edges', 'name': 'str'}], 'implicit': True}]) -> None
+graph_add_typed_conditional_edges(graph: _GraphConditionalRouter, source: str, path: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'graph_add_typed_conditional_edges', 'name': 'GraphState'}]}, Hashable | Sequence[Hashable]], path_map: Mapping[str, str]) -> None
 ```
 
 Add conditional routing through the vendor boundary.
@@ -1517,7 +1517,7 @@ Add conditional routing through the vendor boundary.
 ### Function `graph_add_typed_node`
 
 ```python
-graph_add_typed_node(graph: _GraphNodeAdder, node: str, action: NodeFunc | Runnable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'graph_add_typed_node', 'name': 'object'}, {'cls': 'ExprName', 'member': 'graph_add_typed_node', 'name': 'object'}], 'implicit': True}]) -> None
+graph_add_typed_node(graph: _GraphNodeAdder, node: str, action: NodeFunc | Runnable[object, object]) -> None
 ```
 
 Add a named node through the vendor boundary.
@@ -1611,7 +1611,7 @@ Mask PII in text before sending to an external LLM.
 ### Function `anonymize_dict`
 
 ```python
-anonymize_dict(data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'anonymize_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'anonymize_dict', 'name': 'object'}], 'implicit': True}]) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'anonymize_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'anonymize_dict', 'name': 'object'}], 'implicit': True}]
+anonymize_dict(data: dict[str, object]) -> dict[str, object]
 ```
 
 Mask PII in a dictionary (e.g. ContextUnit payload).
@@ -1627,7 +1627,7 @@ Restore PII in LLM response text.
 ### Function `get_stats`
 
 ```python
-get_stats() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_stats', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_stats', 'name': 'int'}], 'implicit': True}]
+get_stats() -> dict[str, int]
 ```
 
 Return cumulative anonymization statistics for this session.
@@ -1761,7 +1761,7 @@ Create a deep copy of this dataframe.
 ### Function `drop`
 
 ```python
-drop(columns: list[str]) -> PandasFrameLike
+drop(*, columns: list[str]) -> PandasFrameLike
 ```
 
 Return a new dataframe with the specified columns dropped.
@@ -1769,7 +1769,7 @@ Return a new dataframe with the specified columns dropped.
 ### Function `select_dtypes`
 
 ```python
-select_dtypes(include: list[str]) -> PandasFrameLike
+select_dtypes(*, include: list[str]) -> PandasFrameLike
 ```
 
 Select a subset of columns matching specified data types.
@@ -1781,7 +1781,7 @@ Path: `services/router/src/contextunity/router/cortex/privacy/masking/contracts.
 ### Function `apply`
 
 ```python
-apply(func: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'apply', 'name': 'object'}]}, {'cls': 'ExprName', 'member': 'apply', 'name': 'object'}], 'implicit': True}]) -> PandasSeriesLike
+apply(func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'apply', 'name': 'object'}]}, object]) -> PandasSeriesLike
 ```
 
 Apply a function element-wise to the series values.
@@ -1789,7 +1789,7 @@ Apply a function element-wise to the series values.
 ### Function `items`
 
 ```python
-items() -> Iterable[tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'items', 'name': 'object'}, {'cls': 'ExprName', 'member': 'items', 'name': 'object'}], 'implicit': True}]]
+items() -> Iterable[tuple[object, object]]
 ```
 
 Iterate over (index, value) tuples.
@@ -1801,7 +1801,7 @@ Path: `services/router/src/contextunity/router/cortex/privacy/masking/contracts.
 ### Function `analyze`
 
 ```python
-analyze(text: str, language: str) -> list[PresidioResultLike]
+analyze(text: str, *, language: str) -> list[PresidioResultLike]
 ```
 
 Analyze text to identify personally identifiable information (PII) entities.
@@ -1967,7 +1967,7 @@ Mask PII columns in a pandas DataFrame.
 ### Function `mask_dict`
 
 ```python
-mask_dict(data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'mask_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'mask_dict', 'name': 'object'}], 'implicit': True}], column_rules: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'mask_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'mask_dict', 'name': 'EntityRule'}], 'implicit': True}] | None = None) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'mask_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'mask_dict', 'name': 'object'}], 'implicit': True}]
+mask_dict(data: dict[str, object], column_rules: dict[str, EntityRule] | None = None) -> dict[str, object]
 ```
 
 Mask PII values in a dict using column_rules.
@@ -2091,7 +2091,7 @@ Return existing token or create a new one. Consistent within session.
 ### Function `get_session_stats`
 
 ```python
-get_session_stats() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_session_stats', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_session_stats', 'name': 'int'}], 'implicit': True}]
+get_session_stats() -> dict[str, int]
 ```
 
 Return per-entity-type counts of masked values in this session.
@@ -2175,7 +2175,7 @@ Check whether text contains any PII masking tokens.
 ### Function `unmask_dict`
 
 ```python
-unmask_dict(data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'unmask_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'unmask_dict', 'name': 'object'}], 'implicit': True}]) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'unmask_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'unmask_dict', 'name': 'object'}], 'implicit': True}]
+unmask_dict(data: dict[str, object]) -> dict[str, object]
 ```
 
 Recursively unmask PII tokens in a dict.
@@ -2253,7 +2253,7 @@ Path: `services/router/src/contextunity/router/cortex/privacy/persona.py`
 ### Function `create_persona`
 
 ```python
-create_persona(template_name: str, session_id: str = '', custom_traits: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'create_persona', 'name': 'str'}, {'cls': 'ExprName', 'member': 'create_persona', 'name': 'str'}], 'implicit': True}] | None = None) -> Persona
+create_persona(template_name: str, session_id: str = '', custom_traits: dict[str, str] | None = None) -> Persona
 ```
 
 Create an active persona from a template.
@@ -2301,7 +2301,7 @@ Register a custom persona template, making it available for activation.
 ### Function `switch_persona`
 
 ```python
-switch_persona(session_id: str, new_template_name: str, custom_traits: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'switch_persona', 'name': 'str'}, {'cls': 'ExprName', 'member': 'switch_persona', 'name': 'str'}], 'implicit': True}] | None = None) -> Persona
+switch_persona(session_id: str, new_template_name: str, custom_traits: dict[str, str] | None = None) -> Persona
 ```
 
 Switch the active persona for a session.
@@ -2315,7 +2315,7 @@ Capability stripping wrapper for LangGraph nodes.
 ### Function `make_secure_node`
 
 ```python
-make_secure_node(node_name: str, node_func: NodeFunc, node_spec: CompilerNodeSpec | None = None, requires_llm: bool = True, prompt_signature: str | None = None, _schema_tools: list[str] | None = None, execute_tools: list[str] | None = None, service_scopes: list[str] | None = None, pass_through_token: bool = False) -> NodeFunc
+make_secure_node(node_name: str, node_func: NodeFunc, node_spec: CompilerNodeSpec | None = None, *, requires_llm: bool = True, prompt_signature: str | None = None, _schema_tools: list[str] | None = None, execute_tools: list[str] | None = None, service_scopes: list[str] | None = None, pass_through_token: bool = False) -> NodeFunc
 ```
 
 Wrap a LangGraph node to enforce strict capability stripping and security invariants.
@@ -2489,7 +2489,7 @@ Path: `services/router/src/contextunity/router/cortex/services/dispatcher.py`
 ### Function `invoke`
 
 ```python
-invoke(messages: Sequence[BaseMessage], access_token: ContextToken, tenant_id: str = 'default', session_id: str = 'default', platform: str = 'api', metadata: ExecutionMetadata | None = None, max_iterations: int = 10, allowed_tools: list[str] | None = None, denied_tools: list[str] | None = None, trace_id: str | None = None) -> DispatcherState
+invoke(messages: Sequence[BaseMessage], *, access_token: ContextToken, tenant_id: str = 'default', session_id: str = 'default', platform: str = 'api', metadata: ExecutionMetadata | None = None, max_iterations: int = 10, allowed_tools: list[str] | None = None, denied_tools: list[str] | None = None, trace_id: str | None = None) -> DispatcherState
 ```
 
 Invoke the dispatcher agent.
@@ -2505,7 +2505,7 @@ Reset the compiled graph, forcing recompilation on next use.
 ### Function `stream`
 
 ```python
-stream(messages: Sequence[BaseMessage], access_token: ContextToken, tenant_id: str = 'default', session_id: str = 'default', platform: str = 'api', metadata: ExecutionMetadata | None = None, max_iterations: int = 10, allowed_tools: list[str] | None = None, denied_tools: list[str] | None = None, trace_id: str | None = None) -> AsyncIterator[StateUpdate]
+stream(messages: Sequence[BaseMessage], *, access_token: ContextToken, tenant_id: str = 'default', session_id: str = 'default', platform: str = 'api', metadata: ExecutionMetadata | None = None, max_iterations: int = 10, allowed_tools: list[str] | None = None, denied_tools: list[str] | None = None, trace_id: str | None = None) -> AsyncIterator[StateUpdate]
 ```
 
 Stream results from the dispatcher agent.
@@ -2569,7 +2569,7 @@ Return all taxonomy category names.
 ### Function `get_canonical_map`
 
 ```python
-get_canonical_map() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_canonical_map', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_canonical_map', 'name': 'str'}], 'implicit': True}]
+get_canonical_map() -> dict[str, str]
 ```
 
 Return the synonym-to-canonical-term mapping from the taxonomy.
@@ -2683,7 +2683,7 @@ Fetch the latest checkpoint tuple for a thread from Redis.
 ### Function `alist`
 
 ```python
-alist(config: RunnableConfig | None, filter: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'alist', 'name': 'str'}, {'cls': 'ExprName', 'member': 'alist', 'name': 'object'}], 'implicit': True}] | None = None, before: RunnableConfig | None = None, limit: int | None = None) -> AsyncIterator[CheckpointTuple]
+alist(config: RunnableConfig | None, *, filter: dict[str, object] | None = None, before: RunnableConfig | None = None, limit: int | None = None) -> AsyncIterator[CheckpointTuple]
 ```
 
 List available checkpoints. Returns only the current checkpoint (minimal implementation).
@@ -2699,7 +2699,7 @@ Persist a checkpoint to Redis with the configured TTL.
 ### Function `aput_writes`
 
 ```python
-aput_writes(config: RunnableConfig, writes: Sequence[tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'aput_writes', 'name': 'str'}, {'cls': 'ExprName', 'member': 'aput_writes', 'name': 'object'}], 'implicit': True}]], task_id: str, task_path: str = '') -> None
+aput_writes(config: RunnableConfig, writes: Sequence[tuple[str, object]], task_id: str, task_path: str = '') -> None
 ```
 
 Append intermediate channel writes to a checkpoint's pending writes in Redis.
@@ -2849,7 +2849,7 @@ Path: `services/router/src/contextunity/router/cortex/subagents/types.py`
 ### Function `from_dict`
 
 ```python
-from_dict(cls, data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'from_dict', 'name': 'str'}, {'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'from_dict', 'name': 'str'}, 'operator': '|', 'right': 'None'}], 'implicit': True}]) -> IsolationContext
+from_dict(cls, data: dict[str, str | None]) -> IsolationContext
 ```
 
 Reconstruct an IsolationContext from a serialized dictionary.
@@ -2857,7 +2857,7 @@ Reconstruct an IsolationContext from a serialized dictionary.
 ### Function `to_dict`
 
 ```python
-to_dict() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'to_dict', 'name': 'str'}, {'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'to_dict', 'name': 'str'}, 'operator': '|', 'right': 'None'}], 'implicit': True}]
+to_dict() -> dict[str, str | None]
 ```
 
 Serialize the isolation context to a plain dictionary.
@@ -2871,7 +2871,7 @@ Runtime tenant scope resolution for secure nodes and tools.
 ### Function `resolve_node_effective_tenants`
 
 ```python
-resolve_node_effective_tenants(state: GraphState, node_name: str, token: ContextToken | None = None, node_spec: CompilerNodeSpec | None = None) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'resolve_node_effective_tenants', 'name': 'str'}, '...'], 'implicit': True}]
+resolve_node_effective_tenants(state: GraphState, node_name: str, *, token: ContextToken | None = None, node_spec: CompilerNodeSpec | None = None) -> tuple[str, ...]
 ```
 
 Resolve effective tenant scope for a graph node at execution time.
@@ -3131,7 +3131,7 @@ Path: `services/router/src/contextunity/router/cortex/types.py`
 ### Function `add_typed_conditional_edges`
 
 ```python
-add_typed_conditional_edges(source: str, path: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'add_typed_conditional_edges', 'name': 'GraphState'}]}, {'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'add_typed_conditional_edges', 'name': 'Hashable'}, 'operator': '|', 'right': {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'add_typed_conditional_edges', 'name': 'Sequence'}, 'slice': {'cls': 'ExprName', 'member': 'add_typed_conditional_edges', 'name': 'Hashable'}}}], 'implicit': True}], path_map: Mapping[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'add_typed_conditional_edges', 'name': 'str'}, {'cls': 'ExprName', 'member': 'add_typed_conditional_edges', 'name': 'str'}], 'implicit': True}]) -> None
+add_typed_conditional_edges(source: str, path: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'add_typed_conditional_edges', 'name': 'GraphState'}]}, Hashable | Sequence[Hashable]], path_map: Mapping[str, str]) -> None
 ```
 
 Add conditional routing with a simple string path map.
@@ -3147,7 +3147,7 @@ Add a fixed edge between two nodes.
 ### Function `add_typed_node`
 
 ```python
-add_typed_node(node: str, action: NodeFunc | Runnable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'add_typed_node', 'name': 'object'}, {'cls': 'ExprName', 'member': 'add_typed_node', 'name': 'object'}], 'implicit': True}]) -> None
+add_typed_node(node: str, action: NodeFunc | Runnable[object, object]) -> None
 ```
 
 Add a named node without leaking LangGraph overload details.
@@ -3175,7 +3175,7 @@ Path: `services/router/src/contextunity/router/cortex/types.py`
 ### Function `ainvoke`
 
 ```python
-ainvoke(input: object, config: RunnableConfig | None = None) -> object
+ainvoke(input: object, *, config: RunnableConfig | None = None) -> object
 ```
 
 Execute this node only.
@@ -3187,7 +3187,7 @@ Path: `services/router/src/contextunity/router/cortex/types.py`
 ### Function `dict`
 
 ```python
-dict() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'dict', 'name': 'object'}], 'implicit': True}]
+dict() -> dict[str, object]
 ```
 
 Serialize to a plain dict.
@@ -3199,7 +3199,7 @@ Path: `services/router/src/contextunity/router/cortex/types.py`
 ### Function `model_dump`
 
 ```python
-model_dump() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'model_dump', 'name': 'str'}, {'cls': 'ExprName', 'member': 'model_dump', 'name': 'object'}], 'implicit': True}]
+model_dump() -> dict[str, object]
 ```
 
 Serialize to a plain dict.
@@ -3211,7 +3211,7 @@ Path: `services/router/src/contextunity/router/cortex/types.py`
 ### Function `ainvoke`
 
 ```python
-ainvoke(input: object, config: RunnableConfig | None = None, kwargs: object = {}) -> object
+ainvoke(input: object, kwargs: object = {}, *, config: RunnableConfig | None = None) -> object
 ```
 
 Run the graph to completion.
@@ -3219,7 +3219,7 @@ Run the graph to completion.
 ### Function `astream_events`
 
 ```python
-astream_events(input: object, config: RunnableConfig | None = None, version: str = 'v2', kwargs: object = {}) -> AsyncIterator[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'astream_events', 'name': 'str'}, {'cls': 'ExprName', 'member': 'astream_events', 'name': 'object'}], 'implicit': True}]]
+astream_events(input: object, kwargs: object = {}, *, config: RunnableConfig | None = None, version: str = 'v2') -> AsyncIterator[dict[str, object]]
 ```
 
 Stream LangGraph v2 events.
@@ -3273,7 +3273,7 @@ Message helpers shared across cortex graph nodes.
 ### Function `format_conversation_history`
 
 ```python
-format_conversation_history(messages: Sequence[BaseMessage | MessageDict] | None, last_n: int = 10, max_content_len: int = 500, exclude_last: bool = False) -> str
+format_conversation_history(messages: Sequence[BaseMessage | MessageDict] | None, *, last_n: int = 10, max_content_len: int = 500, exclude_last: bool = False) -> str
 ```
 
 Format recent conversation messages as simplified ``Role: content`` text lines.
@@ -3323,7 +3323,7 @@ Destroy the session, wiping PII mappings and ephemeral keys from RAM.
 ### Function `emit_tool_result`
 
 ```python
-emit_tool_result(tool_name: str, result: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'emit_tool_result', 'name': 'str'}, {'cls': 'ExprName', 'member': 'emit_tool_result', 'name': 'object'}], 'implicit': True}], node_name: str | None = None) -> None
+emit_tool_result(tool_name: str, result: dict[str, object], *, node_name: str | None = None) -> None
 ```
 
 Emits prompt-level privacy operations as tool_result events in the Graph Journey.
@@ -3339,7 +3339,7 @@ Return the total number of unique PII entities masked in this session.
 ### Function `hide_dict`
 
 ```python
-hide_dict(data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'hide_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'hide_dict', 'name': 'object'}], 'implicit': True}]) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'hide_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'hide_dict', 'name': 'object'}], 'implicit': True}]
+hide_dict(data: dict[str, object]) -> dict[str, object]
 ```
 
 Anonymize PII inside a dictionary, recursing into nested JSON structures.
@@ -3387,7 +3387,7 @@ Anonymize PII inside arbitrary JSON-like values (scalars, lists, dicts).
 ### Function `reveal_dict`
 
 ```python
-reveal_dict(data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'reveal_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'reveal_dict', 'name': 'object'}], 'implicit': True}]) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'reveal_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'reveal_dict', 'name': 'object'}], 'implicit': True}]
+reveal_dict(data: dict[str, object]) -> dict[str, object]
 ```
 
 Deanonymize surrogate PII tokens inside a dictionary.
@@ -3431,7 +3431,7 @@ Runtime taxonomy loader utilities.
 ### Function `get_taxonomy_canonical_map`
 
 ```python
-get_taxonomy_canonical_map(taxonomy_path: str | None = None) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_taxonomy_canonical_map', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_taxonomy_canonical_map', 'name': 'str'}], 'implicit': True}]
+get_taxonomy_canonical_map(*, taxonomy_path: str | None = None) -> dict[str, str]
 ```
 
 Build a mapping from lowercased synonyms to their canonical category names.
@@ -3439,7 +3439,7 @@ Build a mapping from lowercased synonyms to their canonical category names.
 ### Function `get_taxonomy_top_level_categories`
 
 ```python
-get_taxonomy_top_level_categories(taxonomy_path: str | None = None, limit: int = 20) -> str
+get_taxonomy_top_level_categories(*, taxonomy_path: str | None = None, limit: int = 20) -> str
 ```
 
 Retrieve and format a list of top-level taxonomy categories for prompt injection.
@@ -3461,7 +3461,7 @@ LangChain vendor boundaries — shared by cortex, modules, and tools.
 ### Function `invoke_runnable_ainvoke`
 
 ```python
-invoke_runnable_ainvoke(runnable: object, input: object, config: RunnableConfig | None = None) -> object
+invoke_runnable_ainvoke(runnable: object, input: object, *, config: RunnableConfig | None = None) -> object
 ```
 
 Invoke ``ainvoke`` on a LangGraph/LangChain runnable at the vendor boundary.
@@ -3485,7 +3485,7 @@ Run a LangChain tool synchronously at the vendor boundary.
 ### Function `langchain_tool`
 
 ```python
-langchain_tool(args: object = (), kwargs: object = {}) -> StructuredTool | Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'langchain_tool', 'name': 'Callable'}, 'slice': {'cls': 'ExprTuple', 'elements': ['...', {'cls': 'ExprName', 'member': 'langchain_tool', 'name': 'object'}], 'implicit': True}}]}, {'cls': 'ExprName', 'member': 'langchain_tool', 'name': 'StructuredTool'}], 'implicit': True}]
+langchain_tool(args: object = (), kwargs: object = {}) -> StructuredTool | Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'langchain_tool', 'name': 'Callable'}, 'slice': {'cls': 'ExprTuple', 'elements': ['...', {'cls': 'ExprName', 'member': 'langchain_tool', 'name': 'object'}], 'implicit': True}}]}, StructuredTool]
 ```
 
 Typed facade over LangChain's ``tool`` decorator factory.
@@ -3493,7 +3493,7 @@ Typed facade over LangChain's ``tool`` decorator factory.
 ### Function `structured_tool_from_function`
 
 ```python
-structured_tool_from_function(func: Callable[{'cls': 'ExprTuple', 'elements': ['...', {'cls': 'ExprName', 'member': 'structured_tool_from_function', 'name': 'object'}], 'implicit': True}], name: str, description: str, tags: list[str], handle_tool_error: bool) -> StructuredTool
+structured_tool_from_function(*, func: Callable[..., object], name: str, description: str, tags: list[str], handle_tool_error: bool) -> StructuredTool
 ```
 
 Build a LangChain ``StructuredTool`` with inferred ``args_schema``.
@@ -3501,7 +3501,7 @@ Build a LangChain ``StructuredTool`` with inferred ``args_schema``.
 ### Function `tool_arun_method`
 
 ```python
-tool_arun_method(tool: BaseTool) -> Callable[{'cls': 'ExprTuple', 'elements': ['...', {'cls': 'ExprName', 'member': 'tool_arun_method', 'name': 'object'}], 'implicit': True}]
+tool_arun_method(tool: BaseTool) -> Callable[..., object]
 ```
 
 Return the vendor private async runner for wrapped tool delegation.
@@ -3509,7 +3509,7 @@ Return the vendor private async runner for wrapped tool delegation.
 ### Function `tool_run_method`
 
 ```python
-tool_run_method(tool: BaseTool) -> Callable[{'cls': 'ExprTuple', 'elements': ['...', {'cls': 'ExprName', 'member': 'tool_run_method', 'name': 'object'}], 'implicit': True}]
+tool_run_method(tool: BaseTool) -> Callable[..., object]
 ```
 
 Return the vendor private sync runner for wrapped tool delegation.
@@ -3619,7 +3619,7 @@ Path: `services/router/src/contextunity/router/modules/connectors/serper.py`
 ### Function `search`
 
 ```python
-search() -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'search', 'name': 'str'}, {'cls': 'ExprName', 'member': 'search', 'name': 'str'}], 'implicit': True}]]
+search() -> list[dict[str, str]]
 ```
 
 Execute search and return normalized results.
@@ -3627,7 +3627,7 @@ Execute search and return normalized results.
 ### Function `search_raw`
 
 ```python
-search_raw() -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'search_raw', 'name': 'str'}, {'cls': 'ExprName', 'member': 'search_raw', 'name': 'object'}], 'implicit': True}]]
+search_raw() -> list[dict[str, object]]
 ```
 
 Execute search and return raw results.
@@ -3751,7 +3751,7 @@ Path: `services/router/src/contextunity/router/modules/models/base.py`
 ### Function `generate`
 
 ```python
-generate(request: ModelRequest, retry_policy: RetryPolicy | None = None, kwargs: object = {}) -> ModelResponse
+generate(request: ModelRequest, kwargs: object = {}, *, retry_policy: RetryPolicy | None = None) -> ModelResponse
 ```
 
 Generate a response with automatic retry.
@@ -3805,7 +3805,7 @@ Call ``getattr(target, name)(*args, **kwargs)`` through :func:`await_call`.
 ### Function `build_kwargs`
 
 ```python
-build_kwargs(kwargs: object = {}) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'build_kwargs', 'name': 'str'}, {'cls': 'ExprName', 'member': 'build_kwargs', 'name': 'object'}], 'implicit': True}]
+build_kwargs(kwargs: object = {}) -> dict[str, object]
 ```
 
 Drop ``None`` values so SDK optional params are omitted, not sent as null.
@@ -3845,7 +3845,7 @@ Yield non-empty text deltas from an OpenAI-compatible stream.
 ### Function `load_sdk_attribute`
 
 ```python
-load_sdk_attribute(module_names: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'load_sdk_attribute', 'name': 'str'}, '...'], 'implicit': True}], attribute_name: str, error_message: str) -> object
+load_sdk_attribute(*, module_names: tuple[str, ...], attribute_name: str, error_message: str) -> object
 ```
 
 Import the first available module and return ``attribute_name``.
@@ -3853,7 +3853,7 @@ Import the first available module and return ``attribute_name``.
 ### Function `load_sdk_factory`
 
 ```python
-load_sdk_factory(module_names: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'load_sdk_factory', 'name': 'str'}, '...'], 'implicit': True}], factory_name: str, error_message: str, kwargs: object = {}) -> object
+load_sdk_factory(kwargs: object = {}, *, module_names: tuple[str, ...], factory_name: str, error_message: str) -> object
 ```
 
 Import the first available module and construct ``factory_name(**kwargs)``.
@@ -3893,7 +3893,7 @@ Extract incremental text from an OpenAI-compatible stream chunk.
 ### Function `resolve_json_object_mode`
 
 ```python
-resolve_json_object_mode(request_response_format: object, provider_response_format: object) -> bool
+resolve_json_object_mode(*, request_response_format: object, provider_response_format: object) -> bool
 ```
 
 Return True when either request or provider config requests JSON output.
@@ -3901,7 +3901,7 @@ Return True when either request or provider config requests JSON output.
 ### Function `resolve_max_output_tokens`
 
 ```python
-resolve_max_output_tokens(request_max_output_tokens: int | None, provider_max_tokens: int | None) -> int | None
+resolve_max_output_tokens(*, request_max_output_tokens: int | None, provider_max_tokens: int | None) -> int | None
 ```
 
 Prefer ``ModelRequest.max_output_tokens`` over provider config.
@@ -3917,7 +3917,7 @@ Prefer ``ModelRequest`` field over ``provider_config`` when set.
 ### Function `resolve_temperature`
 
 ```python
-resolve_temperature(request_temperature: float | None, provider_temperature: float | None) -> float | None
+resolve_temperature(*, request_temperature: float | None, provider_temperature: float | None) -> float | None
 ```
 
 Prefer ``ModelRequest.temperature`` over provider config.
@@ -4165,7 +4165,7 @@ Shared utilities for OpenAI-compatible providers.
 ### Function `build_native_openai_messages`
 
 ```python
-build_native_openai_messages(request: 'ModelRequest', is_reasoning_model: bool = False) -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'build_native_openai_messages', 'name': 'str'}, {'cls': 'ExprName', 'member': 'build_native_openai_messages', 'name': 'object'}], 'implicit': True}]]
+build_native_openai_messages(request: 'ModelRequest', is_reasoning_model: bool = False) -> list[dict[str, object]]
 ```
 
 Build native OpenAI API compatible messages with multimodal support.
@@ -4181,7 +4181,7 @@ Build OpenAI-compatible messages with multimodal support.
 ### Function `generate_asr_openai_compat`
 
 ```python
-generate_asr_openai_compat(request: 'ModelRequest', base_url: str, api_key: str | None, provider: str, whisper_model: str = 'whisper-1') -> 'ModelResponse'
+generate_asr_openai_compat(request: 'ModelRequest', *, base_url: str, api_key: str | None, provider: str, whisper_model: str = 'whisper-1') -> 'ModelResponse'
 ```
 
 Generate ASR (speech-to-text) using OpenAI-compatible /audio/transcriptions.
@@ -4273,7 +4273,7 @@ automatic_speech_recognition(data: bytes) -> object
 ### Function `chat_completion`
 
 ```python
-chat_completion(messages: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'chat_completion', 'name': 'str'}, {'cls': 'ExprName', 'member': 'chat_completion', 'name': 'str'}], 'implicit': True}]], max_tokens: int, temperature: float, stream: bool = False) -> object | AsyncIterator[object]
+chat_completion(*, messages: list[dict[str, str]], max_tokens: int, temperature: float, stream: bool = False) -> object | AsyncIterator[object]
 ```
 
 ### Function `image_to_text`
@@ -4291,7 +4291,7 @@ text_classification(prompt: str) -> object
 ### Function `text_generation`
 
 ```python
-text_generation(prompt: str, max_new_tokens: int, temperature: float) -> object
+text_generation(prompt: str, *, max_new_tokens: int, temperature: float) -> object
 ```
 
 ### Function `visual_question_answering`
@@ -4431,7 +4431,7 @@ Client for OpenAI Batch API.
 ### Function `run_batch_completions`
 
 ```python
-run_batch_completions(config: RouterConfig, requests: list[JsonDict], model: str = 'gpt-4o-mini', description: str | None = None, wait: bool = True) -> list[BatchResult]
+run_batch_completions(config: RouterConfig, requests: list[JsonDict], *, model: str = 'gpt-4o-mini', description: str | None = None, wait: bool = True) -> list[BatchResult]
 ```
 
 Run batch completions with simple interface.
@@ -4451,7 +4451,7 @@ Cancel a batch job.
 ### Function `create_batch`
 
 ```python
-create_batch(requests: list[BatchRequest], description: str | None = None) -> BatchJob
+create_batch(requests: list[BatchRequest], *, description: str | None = None) -> BatchJob
 ```
 
 Create a new batch job.
@@ -4483,7 +4483,7 @@ List recent batch jobs.
 ### Function `wait_for_completion`
 
 ```python
-wait_for_completion(batch_id: str, poll_interval: int = 60, max_wait: int = 86400) -> BatchJob
+wait_for_completion(batch_id: str, *, poll_interval: int = 60, max_wait: int = 86400) -> BatchJob
 ```
 
 Wait for batch job to complete.
@@ -4565,7 +4565,7 @@ Build OpenAI-compatible messages with multimodal support.
 ### Function `generate_asr_openai_compat`
 
 ```python
-generate_asr_openai_compat(request: 'ModelRequest', base_url: str, api_key: str | None, provider: str, whisper_model: str = 'whisper-1') -> 'ModelResponse'
+generate_asr_openai_compat(request: 'ModelRequest', *, base_url: str, api_key: str | None, provider: str, whisper_model: str = 'whisper-1') -> 'ModelResponse'
 ```
 
 Generate ASR (speech-to-text) using OpenAI-compatible /audio/transcriptions.
@@ -4627,7 +4627,7 @@ Path: `services/router/src/contextunity/router/modules/models/llm/rlm.py`
 ### Function `prepare_product_matching_prompt`
 
 ```python
-prepare_product_matching_prompt(supplier_products: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'prepare_product_matching_prompt', 'name': 'str'}, {'cls': 'ExprName', 'member': 'prepare_product_matching_prompt', 'name': 'object'}], 'implicit': True}]], site_products: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'prepare_product_matching_prompt', 'name': 'str'}, {'cls': 'ExprName', 'member': 'prepare_product_matching_prompt', 'name': 'object'}], 'implicit': True}]], matching_instructions: str | None = None) -> str
+prepare_product_matching_prompt(supplier_products: list[dict[str, object]], site_products: list[dict[str, object]], *, matching_instructions: str | None = None) -> str
 ```
 
 Prepare RLM prompt for bulk product matching.
@@ -4635,7 +4635,7 @@ Prepare RLM prompt for bulk product matching.
 ### Function `prepare_taxonomy_classification_prompt`
 
 ```python
-prepare_taxonomy_classification_prompt(products: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'prepare_taxonomy_classification_prompt', 'name': 'str'}, {'cls': 'ExprName', 'member': 'prepare_taxonomy_classification_prompt', 'name': 'object'}], 'implicit': True}]], taxonomy_tree: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'prepare_taxonomy_classification_prompt', 'name': 'str'}, {'cls': 'ExprName', 'member': 'prepare_taxonomy_classification_prompt', 'name': 'object'}], 'implicit': True}], classification_rules: str | None = None) -> str
+prepare_taxonomy_classification_prompt(products: list[dict[str, object]], taxonomy_tree: dict[str, object], *, classification_rules: str | None = None) -> str
 ```
 
 Prepare RLM prompt for bulk taxonomy classification.
@@ -4693,7 +4693,7 @@ Extract completion text from an RLM result object.
 ### Function `rlm_usage_tokens`
 
 ```python
-rlm_usage_tokens(result: object) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'rlm_usage_tokens', 'name': 'int'}, {'cls': 'ExprName', 'member': 'rlm_usage_tokens', 'name': 'int'}], 'implicit': True}] | None
+rlm_usage_tokens(result: object) -> tuple[int, int] | None
 ```
 
 Extract input/output token counts from an RLM result object.
@@ -4731,7 +4731,7 @@ Typed boundaries for optional HuggingFace ``transformers`` / ``torch`` imports.
 ### Function `classification_label_score`
 
 ```python
-classification_label_score(row: object) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'classification_label_score', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'classification_label_score', 'name': 'float'}, 'operator': '|', 'right': 'None'}], 'implicit': True}]
+classification_label_score(row: object) -> tuple[str | None, float | None]
 ```
 
 Extract label/score from a transformers classification row.
@@ -5083,7 +5083,7 @@ Retrieve a registered item by its key, resolving and loading it lazily if needed
 ### Function `register`
 
 ```python
-register(key: str, value: type[TProvider], overwrite: bool = False) -> None
+register(key: str, value: type[TProvider], *, overwrite: bool = False) -> None
 ```
 
 Explicitly register an item in the registry.
@@ -5117,7 +5117,7 @@ Bind tools to all candidate langchain models with fallback chain.
 ### Function `generate`
 
 ```python
-generate(request: ModelRequest, retry_policy: RetryPolicy | None = None, kwargs: object = {}) -> ModelResponse
+generate(request: ModelRequest, kwargs: object = {}, *, retry_policy: RetryPolicy | None = None) -> ModelResponse
 ```
 
 Bypass wrapper-level brain events — delegates directly to ``_generate``.
@@ -5159,7 +5159,7 @@ Path: `services/router/src/contextunity/router/modules/models/registry/main.py`
 ### Function `create_embeddings`
 
 ```python
-create_embeddings(key: str, config: RouterConfig | None = None, kwargs: object = {}) -> BaseEmbeddings
+create_embeddings(key: str, kwargs: object = {}, *, config: RouterConfig | None = None) -> BaseEmbeddings
 ```
 
 Instantiate an embeddings model by explicit key with optional provider kwargs.
@@ -5167,15 +5167,15 @@ Instantiate an embeddings model by explicit key with optional provider kwargs.
 ### Function `create_llm`
 
 ```python
-create_llm(key: str, config: RouterConfig | None = None, kwargs: object = {}) -> BaseLLM
+create_llm(key: str, kwargs: object = {}, *, config: RouterConfig | None = None) -> BaseLLM
 ```
 
-Instantiate an LLM by explicit key, resolving API credentials via Shield or inline secrets.
+Instantiate an LLM by explicit key, resolving API credentials via Shield.
 
 ### Function `get_embeddings`
 
 ```python
-get_embeddings(key: str | None = None, config: RouterConfig | None = None) -> BaseEmbeddings
+get_embeddings(key: str | None = None, *, config: RouterConfig | None = None) -> BaseEmbeddings
 ```
 
 Resolve and instantiate an embeddings model.
@@ -5183,7 +5183,7 @@ Resolve and instantiate an embeddings model.
 ### Function `get_llm`
 
 ```python
-get_llm(key: str | None = None, config: RouterConfig | None = None) -> BaseLLM
+get_llm(key: str | None = None, *, config: RouterConfig | None = None) -> BaseLLM
 ```
 
 Resolve and instantiate an LLM by ``provider/model`` key.
@@ -5191,7 +5191,7 @@ Resolve and instantiate an LLM by ``provider/model`` key.
 ### Function `get_llm_with_fallback`
 
 ```python
-get_llm_with_fallback(key: str | None = None, fallback_keys: list[str] | None = None, strategy: ModelSelectionStrategy = 'fallback', config: RouterConfig | None = None, budget_usd: float | None = None) -> BaseLLM
+get_llm_with_fallback(key: str | None = None, *, fallback_keys: list[str] | None = None, strategy: ModelSelectionStrategy = 'fallback', config: RouterConfig | None = None, budget_usd: float | None = None) -> BaseLLM
 ```
 
 Get a model with fallback support.
@@ -5199,7 +5199,7 @@ Get a model with fallback support.
 ### Function `register_embeddings`
 
 ```python
-register_embeddings(provider: str, name: str) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_embeddings', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_embeddings', 'name': 'BaseEmbeddings'}}]}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_embeddings', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_embeddings', 'name': 'BaseEmbeddings'}}], 'implicit': True}]
+register_embeddings(provider: str, name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_embeddings', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_embeddings', 'name': 'BaseEmbeddings'}}]}, type[BaseEmbeddings]]
 ```
 
 Decorator: register an embeddings class under ``provider/name`` in the embeddings registry.
@@ -5207,7 +5207,7 @@ Decorator: register an embeddings class under ``provider/name`` in the embedding
 ### Function `register_llm`
 
 ```python
-register_llm(provider: str, name: str) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_llm', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_llm', 'name': 'BaseLLM'}}]}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_llm', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_llm', 'name': 'BaseLLM'}}], 'implicit': True}]
+register_llm(provider: str, name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_llm', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_llm', 'name': 'BaseLLM'}}]}, type[BaseLLM]]
 ```
 
 Decorator: register an LLM class under ``provider/name`` in the LLM registry.
@@ -5451,7 +5451,7 @@ Extract the set of required modalities from parts.
 ### Function `to_text_prompt`
 
 ```python
-to_text_prompt(include_system: bool = False) -> str
+to_text_prompt(*, include_system: bool = False) -> str
 ```
 
 Concatenate text-only parts (and optionally the system prompt) into a single plain string.
@@ -5483,7 +5483,7 @@ Replay LangGraph ``astream_events`` v2 payloads into ``BrainAutoTracer``.
 ### Function `replay_astream_event_to_tracer`
 
 ```python
-replay_astream_event_to_tracer(tracer: BrainAutoTracer, event: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'replay_astream_event_to_tracer', 'name': 'str'}, {'cls': 'ExprName', 'member': 'replay_astream_event_to_tracer', 'name': 'object'}], 'implicit': True}]) -> None
+replay_astream_event_to_tracer(tracer: BrainAutoTracer, event: dict[str, object]) -> None
 ```
 
 Feed one ``astream_events`` v2 event into ``BrainAutoTracer`` callbacks.
@@ -5533,7 +5533,7 @@ Return the fully built hierarchical steps tree.
 ### Function `get_token_usage`
 
 ```python
-get_token_usage() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_token_usage', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_token_usage', 'name': 'float'}], 'implicit': True}]
+get_token_usage() -> dict[str, float]
 ```
 
 Aggregate token usage and cost across all llm spans.
@@ -5541,7 +5541,7 @@ Aggregate token usage and cost across all llm spans.
 ### Function `get_tool_calls_summary`
 
 ```python
-get_tool_calls_summary() -> list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_tool_calls_summary', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_tool_calls_summary', 'name': 'str'}], 'implicit': True}]]
+get_tool_calls_summary() -> list[dict[str, str]]
 ```
 
 Return a flat list of executed tool calls for summary.
@@ -5549,7 +5549,7 @@ Return a flat list of executed tool calls for summary.
 ### Function `on_chain_error`
 
 ```python
-on_chain_error(error: BaseException, run_id: UUID, parent_run_id: UUID | None = None, kwargs: object = {}) -> None
+on_chain_error(error: BaseException, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
 ```
 
 On chain error.
@@ -5557,7 +5557,7 @@ On chain error.
 ### Function `on_chat_model_error`
 
 ```python
-on_chat_model_error(error: BaseException, run_id: UUID, parent_run_id: UUID | None = None, kwargs: object = {}) -> None
+on_chat_model_error(error: BaseException, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
 ```
 
 On chat model error.
@@ -5565,7 +5565,7 @@ On chat model error.
 ### Function `on_tool_error`
 
 ```python
-on_tool_error(error: BaseException, run_id: UUID, parent_run_id: UUID | None = None, kwargs: object = {}) -> None
+on_tool_error(error: BaseException, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
 ```
 
 On tool error.
@@ -5591,7 +5591,7 @@ Path: `services/router/src/contextunity/router/modules/observability/brain_event
 ### Function `handle_llm_end`
 
 ```python
-handle_llm_end(node_name: str | None, data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'handle_llm_end', 'name': 'str'}, {'cls': 'ExprName', 'member': 'handle_llm_end', 'name': 'object'}], 'implicit': True}], run_id: UUID) -> None
+handle_llm_end(node_name: str | None, data: dict[str, object], run_id: UUID) -> None
 ```
 
 Close the active LLM span with timing, tokens, and cost.
@@ -5599,7 +5599,7 @@ Close the active LLM span with timing, tokens, and cost.
 ### Function `handle_llm_error`
 
 ```python
-handle_llm_error(node_name: str | None, data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'handle_llm_error', 'name': 'str'}, {'cls': 'ExprName', 'member': 'handle_llm_error', 'name': 'object'}], 'implicit': True}], run_id: UUID) -> None
+handle_llm_error(node_name: str | None, data: dict[str, object], run_id: UUID) -> None
 ```
 
 Mark the active LLM span as errored.
@@ -5607,7 +5607,7 @@ Mark the active LLM span as errored.
 ### Function `handle_llm_start`
 
 ```python
-handle_llm_start(node_name: str | None, data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'handle_llm_start', 'name': 'str'}, {'cls': 'ExprName', 'member': 'handle_llm_start', 'name': 'object'}], 'implicit': True}], run_id: UUID) -> None
+handle_llm_start(node_name: str | None, data: dict[str, object], run_id: UUID) -> None
 ```
 
 Create a child LLM span under the active node group.
@@ -5615,7 +5615,7 @@ Create a child LLM span under the active node group.
 ### Function `handle_tool_result`
 
 ```python
-handle_tool_result(node_name: str | None, data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'handle_tool_result', 'name': 'str'}, {'cls': 'ExprName', 'member': 'handle_tool_result', 'name': 'object'}], 'implicit': True}], run_id: UUID) -> None
+handle_tool_result(node_name: str | None, data: dict[str, object], run_id: UUID) -> None
 ```
 
 Create a completed tool span from a federated/platform tool_result event.
@@ -5623,7 +5623,7 @@ Create a completed tool span from a federated/platform tool_result event.
 ### Function `on_custom_event`
 
 ```python
-on_custom_event(name: str, data: object, run_id: UUID, tags: list[str] | None = None, metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'on_custom_event', 'name': 'str'}, {'cls': 'ExprName', 'member': 'on_custom_event', 'name': 'object'}], 'implicit': True}] | None = None, kwargs: object = {}) -> None
+on_custom_event(name: str, data: object, kwargs: object = {}, *, run_id: UUID, tags: list[str] | None = None, metadata: dict[str, object] | None = None) -> None
 ```
 
 Handle BrainEvent custom events from graph node executors.
@@ -5637,7 +5637,7 @@ Parse ``brain_event`` custom callback payloads into typed fields.
 ### Function `parse_brain_custom_event`
 
 ```python
-parse_brain_custom_event(data: object) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'parse_brain_custom_event', 'name': 'str'}, {'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'parse_brain_custom_event', 'name': 'str'}, 'operator': '|', 'right': 'None'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'parse_brain_custom_event', 'name': 'dict'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'parse_brain_custom_event', 'name': 'str'}, {'cls': 'ExprName', 'member': 'parse_brain_custom_event', 'name': 'object'}], 'implicit': True}}], 'implicit': True}] | None
+parse_brain_custom_event(data: object) -> tuple[str, str | None, dict[str, object]] | None
 ```
 
 Return ``(event_type, node_name, payload)`` from a custom callback payload.
@@ -5689,7 +5689,7 @@ Minimum host interface required by tracer mixins.
 ### Function `copy_object_dict`
 
 ```python
-copy_object_dict(raw: object) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'copy_object_dict', 'name': 'str'}, {'cls': 'ExprName', 'member': 'copy_object_dict', 'name': 'object'}], 'implicit': True}]
+copy_object_dict(raw: object) -> dict[str, object]
 ```
 
 Copy a runtime object mapping into ``dict[str, object]`` when possible.
@@ -5725,25 +5725,25 @@ Path: `services/router/src/contextunity/router/modules/observability/contracts.p
 ### Function `handle_llm_end`
 
 ```python
-handle_llm_end(node_name: str | None, data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'handle_llm_end', 'name': 'str'}, {'cls': 'ExprName', 'member': 'handle_llm_end', 'name': 'object'}], 'implicit': True}], run_id: UUID) -> None
+handle_llm_end(node_name: str | None, data: dict[str, object], run_id: UUID) -> None
 ```
 
 ### Function `handle_llm_error`
 
 ```python
-handle_llm_error(node_name: str | None, data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'handle_llm_error', 'name': 'str'}, {'cls': 'ExprName', 'member': 'handle_llm_error', 'name': 'object'}], 'implicit': True}], run_id: UUID) -> None
+handle_llm_error(node_name: str | None, data: dict[str, object], run_id: UUID) -> None
 ```
 
 ### Function `handle_llm_start`
 
 ```python
-handle_llm_start(node_name: str | None, data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'handle_llm_start', 'name': 'str'}, {'cls': 'ExprName', 'member': 'handle_llm_start', 'name': 'object'}], 'implicit': True}], run_id: UUID) -> None
+handle_llm_start(node_name: str | None, data: dict[str, object], run_id: UUID) -> None
 ```
 
 ### Function `handle_tool_result`
 
 ```python
-handle_tool_result(node_name: str | None, data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'handle_tool_result', 'name': 'str'}, {'cls': 'ExprName', 'member': 'handle_tool_result', 'name': 'object'}], 'implicit': True}], run_id: UUID) -> None
+handle_tool_result(node_name: str | None, data: dict[str, object], run_id: UUID) -> None
 ```
 
 ## `contextunity.router.modules.observability.contracts.LangchainCallbackMixinHost`
@@ -5753,13 +5753,13 @@ Path: `services/router/src/contextunity/router/modules/observability/contracts.p
 ### Function `handle_model_end`
 
 ```python
-handle_model_end(response: object, run_id: UUID, parent_run_id: UUID | None = None, kwargs: object = {}) -> None
+handle_model_end(response: object, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
 ```
 
 ### Function `read_token_delta`
 
 ```python
-read_token_delta(outputs: object) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'read_token_delta', 'name': 'int'}, {'cls': 'ExprName', 'member': 'read_token_delta', 'name': 'int'}, {'cls': 'ExprName', 'member': 'read_token_delta', 'name': 'float'}], 'implicit': True}] | None
+read_token_delta(outputs: object) -> tuple[int, int, float] | None
 ```
 
 ## `contextunity.router.modules.observability.contracts.TracerHost`
@@ -5807,7 +5807,7 @@ Path: `services/router/src/contextunity/router/modules/observability/langchain_h
 ### Function `handle_model_end`
 
 ```python
-handle_model_end(response: object, run_id: UUID, parent_run_id: UUID | None = None, kwargs: object = {}) -> None
+handle_model_end(response: object, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
 ```
 
 Shared logic for LLM completion — token extraction, timing, cost.
@@ -5815,7 +5815,7 @@ Shared logic for LLM completion — token extraction, timing, cost.
 ### Function `on_chain_end`
 
 ```python
-on_chain_end(outputs: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'on_chain_end', 'name': 'str'}, {'cls': 'ExprName', 'member': 'on_chain_end', 'name': 'object'}], 'implicit': True}], run_id: UUID, parent_run_id: UUID | None = None, kwargs: object = {}) -> None
+on_chain_end(outputs: dict[str, object], kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
 ```
 
 On chain end.
@@ -5823,7 +5823,7 @@ On chain end.
 ### Function `on_chain_start`
 
 ```python
-on_chain_start(serialized: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'on_chain_start', 'name': 'str'}, {'cls': 'ExprName', 'member': 'on_chain_start', 'name': 'object'}], 'implicit': True}], inputs: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'on_chain_start', 'name': 'str'}, {'cls': 'ExprName', 'member': 'on_chain_start', 'name': 'object'}], 'implicit': True}], run_id: UUID, parent_run_id: UUID | None = None, tags: list[str] | None = None, kwargs: object = {}) -> None
+on_chain_start(serialized: dict[str, object], inputs: dict[str, object], kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None, tags: list[str] | None = None) -> None
 ```
 
 On chain start.
@@ -5831,7 +5831,7 @@ On chain start.
 ### Function `on_chat_model_end`
 
 ```python
-on_chat_model_end(response: object, run_id: UUID, parent_run_id: UUID | None = None, kwargs: object = {}) -> None
+on_chat_model_end(response: object, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
 ```
 
 On chat model end.
@@ -5839,7 +5839,7 @@ On chat model end.
 ### Function `on_chat_model_start`
 
 ```python
-on_chat_model_start(serialized: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'on_chat_model_start', 'name': 'str'}, {'cls': 'ExprName', 'member': 'on_chat_model_start', 'name': 'object'}], 'implicit': True}], messages: list[list[BaseMessage]], run_id: UUID, parent_run_id: UUID | None = None, kwargs: object = {}) -> None
+on_chat_model_start(serialized: dict[str, object], messages: list[list[BaseMessage]], kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
 ```
 
 On chat model start.
@@ -5847,7 +5847,7 @@ On chat model start.
 ### Function `on_llm_end`
 
 ```python
-on_llm_end(response: object, run_id: UUID, parent_run_id: UUID | None = None, kwargs: object = {}) -> None
+on_llm_end(response: object, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
 ```
 
 On llm end.
@@ -5855,7 +5855,7 @@ On llm end.
 ### Function `on_tool_end`
 
 ```python
-on_tool_end(output: object, run_id: UUID, parent_run_id: UUID | None = None, kwargs: object = {}) -> None
+on_tool_end(output: object, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
 ```
 
 On tool end.
@@ -5863,7 +5863,7 @@ On tool end.
 ### Function `on_tool_start`
 
 ```python
-on_tool_start(serialized: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'on_tool_start', 'name': 'str'}, {'cls': 'ExprName', 'member': 'on_tool_start', 'name': 'object'}], 'implicit': True}], input_str: str, run_id: UUID, parent_run_id: UUID | None = None, kwargs: object = {}) -> None
+on_tool_start(serialized: dict[str, object], input_str: str, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
 ```
 
 On tool start.
@@ -5871,7 +5871,7 @@ On tool start.
 ### Function `read_token_delta`
 
 ```python
-read_token_delta(outputs: object) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'read_token_delta', 'name': 'int'}, {'cls': 'ExprName', 'member': 'read_token_delta', 'name': 'int'}, {'cls': 'ExprName', 'member': 'read_token_delta', 'name': 'float'}], 'implicit': True}] | None
+read_token_delta(outputs: object) -> tuple[int, int, float] | None
 ```
 
 Read cumulative token usage from ``outputs`` (or its ``update`` envelope).
@@ -5963,7 +5963,7 @@ Flush pending langfuse events.
 ### Function `get_current_trace_context`
 
 ```python
-get_current_trace_context() -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_current_trace_context', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_current_trace_context', 'name': 'str'}], 'implicit': True}] | None
+get_current_trace_context() -> dict[str, str] | None
 ```
 
 Retrieve the requested current trace context.
@@ -5971,7 +5971,7 @@ Retrieve the requested current trace context.
 ### Function `get_langfuse_callbacks`
 
 ```python
-get_langfuse_callbacks(session_id: str | None = None, user_id: str | None = None, platform: str | None = None, tags: list[str] | None = None, langfuse_ctx: LangfuseRequestCtx | None = None) -> list['BaseCallbackHandler']
+get_langfuse_callbacks(*, session_id: str | None = None, user_id: str | None = None, platform: str | None = None, tags: list[str] | None = None, langfuse_ctx: LangfuseRequestCtx | None = None) -> list['BaseCallbackHandler']
 ```
 
 Return LangChain callback handlers for Langfuse tracing.
@@ -5995,7 +5995,7 @@ Build a direct langfuse dashboard url for the current active trace.
 ### Function `retrieval_span`
 
 ```python
-retrieval_span(name: str, input_data: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'retrieval_span', 'name': 'str'}, {'cls': 'ExprName', 'member': 'retrieval_span', 'name': 'object'}], 'implicit': True}] | None = None, langfuse_ctx: LangfuseRequestCtx | None = None) -> Generator[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'retrieval_span', 'name': 'dict'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'retrieval_span', 'name': 'str'}, {'cls': 'ExprName', 'member': 'retrieval_span', 'name': 'object'}], 'implicit': True}}, 'None', 'None'], 'implicit': True}]
+retrieval_span(*, name: str, input_data: dict[str, object] | None = None, langfuse_ctx: LangfuseRequestCtx | None = None) -> Generator[dict[str, object], None, None]
 ```
 
 Create a Langfuse span for a retrieval-like operation.
@@ -6003,7 +6003,7 @@ Create a Langfuse span for a retrieval-like operation.
 ### Function `trace_context`
 
 ```python
-trace_context(session_id: str, platform: str, name: str = 'rag_request', user_id: str | None = None, trace_input: object | None = None, trace_metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'trace_context', 'name': 'str'}, {'cls': 'ExprName', 'member': 'trace_context', 'name': 'object'}], 'implicit': True}] | None = None, trace_tags: list[str] | None = None, trace_id: str | None = None, parent_span_id: str | None = None, tenant_id: str | None = None, agent_id: str | None = None, graph_name: str | None = None, langfuse_ctx: LangfuseRequestCtx | None = None) -> Generator[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'trace_context', 'name': 'object'}, 'operator': '|', 'right': 'None'}, 'None', 'None'], 'implicit': True}]
+trace_context(*, session_id: str, platform: str, name: str = 'rag_request', user_id: str | None = None, trace_input: object | None = None, trace_metadata: dict[str, object] | None = None, trace_tags: list[str] | None = None, trace_id: str | None = None, parent_span_id: str | None = None, tenant_id: str | None = None, agent_id: str | None = None, graph_name: str | None = None, langfuse_ctx: LangfuseRequestCtx | None = None) -> Generator[object | None, None, None]
 ```
 
 Open a Langfuse trace span for the current request; yield the trace object and flush on exit.
@@ -6047,7 +6047,7 @@ Effective secret key.
 ### Function `from_metadata`
 
 ```python
-from_metadata(cls, metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'from_metadata', 'name': 'str'}, {'cls': 'ExprName', 'member': 'from_metadata', 'name': 'object'}], 'implicit': True}] | None) -> 'LangfuseRequestCtx'
+from_metadata(cls, metadata: dict[str, object] | None) -> 'LangfuseRequestCtx'
 ```
 
 Extract langfuse settings from request execution metadata.
@@ -6221,7 +6221,7 @@ Path: `services/router/src/contextunity/router/modules/protocols/agui/mapper.py`
 ### Function `clear_tool_call`
 
 ```python
-clear_tool_call(tool_name: str, tool_key: str | None = None) -> None
+clear_tool_call(tool_name: str, *, tool_key: str | None = None) -> None
 ```
 
 Clear tool call.
@@ -6229,7 +6229,7 @@ Clear tool call.
 ### Function `map_tool_args`
 
 ```python
-map_tool_args(tool_name: str, args: JsonDict, tool_key: str | None = None) -> ToolCallArgs
+map_tool_args(tool_name: str, args: JsonDict, *, tool_key: str | None = None) -> ToolCallArgs
 ```
 
 Map tool args.
@@ -6237,7 +6237,7 @@ Map tool args.
 ### Function `map_tool_end`
 
 ```python
-map_tool_end(tool_name: str, tool_key: str | None = None) -> ToolCallEnd
+map_tool_end(tool_name: str, *, tool_key: str | None = None) -> ToolCallEnd
 ```
 
 Map tool end.
@@ -6245,7 +6245,7 @@ Map tool end.
 ### Function `map_tool_result`
 
 ```python
-map_tool_result(tool_name: str, result: JsonValue, tool_key: str | None = None) -> ToolCallResult
+map_tool_result(tool_name: str, result: JsonValue, *, tool_key: str | None = None) -> ToolCallResult
 ```
 
 Map tool result.
@@ -6253,7 +6253,7 @@ Map tool result.
 ### Function `map_tool_start`
 
 ```python
-map_tool_start(tool_name: str, args: JsonDict | None = None, tool_key: str | None = None) -> ToolCallStart
+map_tool_start(tool_name: str, args: JsonDict | None = None, *, tool_key: str | None = None) -> ToolCallStart
 ```
 
 Map tool start.
@@ -6435,7 +6435,7 @@ expire(name: str, time: int) -> object
 ### Function `zadd`
 
 ```python
-zadd(name: str, mapping: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'zadd', 'name': 'str'}, {'cls': 'ExprName', 'member': 'zadd', 'name': 'float'}], 'implicit': True}]) -> object
+zadd(name: str, mapping: dict[str, float]) -> object
 ```
 
 ### Function `zcard`
@@ -6485,7 +6485,7 @@ Clean up resources.
 ### Function `read`
 
 ```python
-read(query: str, limit: int = 5, filters: JsonDict | None = None) -> list[ContextUnit]
+read(query: str, *, limit: int = 5, filters: JsonDict | None = None) -> list[ContextUnit]
 ```
 
 Retrieve from brain using contextunit protocol.
@@ -6501,7 +6501,7 @@ Sink delegates to brain upsert via protobuf stub.
 ### Function `upsert`
 
 ```python
-upsert(content: str, tenant_id: str = 'default', source_type: str = 'document', metadata: JsonDict | None = None) -> str
+upsert(content: str, *, tenant_id: str = 'default', source_type: str = 'document', metadata: JsonDict | None = None) -> str
 ```
 
 Upsert content to brain using contextunit protocol.
@@ -6549,7 +6549,7 @@ Google Cloud Storage provider.
 ### Function `list_gcs_blobs`
 
 ```python
-list_gcs_blobs(bucket_name: str, prefix: str = '', max_results: int = 50) -> list[GCSBlobEntry]
+list_gcs_blobs(bucket_name: str, *, prefix: str = '', max_results: int = 50) -> list[GCSBlobEntry]
 ```
 
 List blobs in a bucket using a lazily imported GCS client.
@@ -6589,7 +6589,7 @@ blob(blob_name: str) -> GCSBlob
 ### Function `list_blobs`
 
 ```python
-list_blobs(prefix: str = '', max_results: int | None = None) -> Iterable[GCSListBlob]
+list_blobs(*, prefix: str = '', max_results: int | None = None) -> Iterable[GCSListBlob]
 ```
 
 ## `contextunity.router.modules.providers.storage.gcs.GCSClient`
@@ -6609,7 +6609,7 @@ Path: `services/router/src/contextunity/router/modules/providers/storage/gcs.py`
 ### Function `read`
 
 ```python
-read(query: str, limit: int = 1, filters: JsonDict | None = None) -> list[ContextUnit]
+read(query: str, *, limit: int = 1, filters: JsonDict | None = None) -> list[ContextUnit]
 ```
 
 Read a blob from gcs.
@@ -6645,7 +6645,7 @@ Knowledge graph queries -- ltree-based traversal, path queries, and entity resol
 ### Function `fetch_kg_facts`
 
 ```python
-fetch_kg_facts(conn: DictConnection, tenant_id: str, entrypoints: Iterable[str], allowed_relations: list[str] | None, max_depth: int, max_facts: int) -> list[tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'fetch_kg_facts', 'name': 'str'}, {'cls': 'ExprName', 'member': 'fetch_kg_facts', 'name': 'str'}, {'cls': 'ExprName', 'member': 'fetch_kg_facts', 'name': 'str'}], 'implicit': True}]]
+fetch_kg_facts(*, conn: DictConnection, tenant_id: str, entrypoints: Iterable[str], allowed_relations: list[str] | None, max_depth: int, max_facts: int) -> list[tuple[str, str, str]]
 ```
 
 Fetch kg facts.
@@ -6703,7 +6703,7 @@ Path: `services/router/src/contextunity/router/modules/providers/storage/postgre
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(query_text: str, query_vec: list[float], candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, graph_depth: int = 2, allowed_relations: list[str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, tenant_id: str, user_id: str | None = None) -> list[SearchResult]
+hybrid_search(*, query_text: str, query_vec: list[float], candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, graph_depth: int = 2, allowed_relations: list[str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, tenant_id: str, user_id: str | None = None) -> list[SearchResult]
 ```
 
 Run hybrid vector + keyword search with optional graph-walk enrichment.
@@ -6711,7 +6711,7 @@ Run hybrid vector + keyword search with optional graph-walk enrichment.
 ### Function `upsert_graph`
 
 ```python
-upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], tenant_id: str, user_id: str | None = None) -> None
+upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], *, tenant_id: str, user_id: str | None = None) -> None
 ```
 
 Store nodes and edges transactionally (upsert semantics).
@@ -6737,7 +6737,7 @@ Path: `services/router/src/contextunity/router/modules/providers/storage/postgre
 ### Function `read`
 
 ```python
-read(query: str, limit: int = 5, filters: JsonDict | None = None) -> list[ContextUnit]
+read(query: str, *, limit: int = 5, filters: JsonDict | None = None) -> list[ContextUnit]
 ```
 
 Read.
@@ -6767,7 +6767,7 @@ Postgres schema DDL for knowledge store (pgvector + ltree).
 ### Function `build_schema_sql`
 
 ```python
-build_schema_sql(vector_dim: int) -> Sequence[str]
+build_schema_sql(*, vector_dim: int) -> Sequence[str]
 ```
 
 Build schema sql.
@@ -6793,7 +6793,7 @@ Path: `services/router/src/contextunity/router/modules/providers/storage/postgre
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(query_text: str, query_vec: list[float], candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, graph_depth: int = 2, allowed_relations: list[str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, tenant_id: str, user_id: str | None = None) -> list[SearchResult]
+hybrid_search(*, query_text: str, query_vec: list[float], candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, graph_depth: int = 2, allowed_relations: list[str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, tenant_id: str, user_id: str | None = None) -> list[SearchResult]
 ```
 
 Run vector + full-text search, fuse scores, and return ranked nodes.
@@ -6801,7 +6801,7 @@ Run vector + full-text search, fuse scores, and return ranked nodes.
 ### Function `upsert_graph`
 
 ```python
-upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], tenant_id: str, user_id: str | None = None) -> None
+upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], *, tenant_id: str, user_id: str | None = None) -> None
 ```
 
 Insert or update langgraph graph definitions.
@@ -6827,7 +6827,7 @@ Path: `services/router/src/contextunity/router/modules/providers/storage/vertex.
 ### Function `read`
 
 ```python
-read(query: str, limit: int = 5, filters: JsonDict | None = None) -> list[ContextUnit]
+read(query: str, *, limit: int = 5, filters: JsonDict | None = None) -> list[ContextUnit]
 ```
 
 Read.
@@ -6865,7 +6865,7 @@ Citation record extracted from Vertex grounding metadata.
 ### Function `generate_with_grounding`
 
 ```python
-generate_with_grounding(query: str, messages: Sequence[object] | None = None, system_prompt: str | None = None, graph_facts: list[str] | None = None, style_prompt: str | None = None, filter: str | None = None) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'generate_with_grounding', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'generate_with_grounding', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'generate_with_grounding', 'name': 'VertexGroundingCitation'}}], 'implicit': True}]
+generate_with_grounding(*, query: str, messages: Sequence[object] | None = None, system_prompt: str | None = None, graph_facts: list[str] | None = None, style_prompt: str | None = None, filter: str | None = None) -> tuple[str, list[VertexGroundingCitation]]
 ```
 
 Generate response using Vertex AI Gemini with native grounding.
@@ -6885,7 +6885,7 @@ class DiscoveryEngineSearchClient
 ### Function `search_vertex_ai_async`
 
 ```python
-search_vertex_ai_async(query: str, max_results: int, source_type_filter: str | None = None, project_id: str, location: str = 'global', data_store_id: str) -> list[RetrievedDoc]
+search_vertex_ai_async(*, query: str, max_results: int, source_type_filter: str | None = None, project_id: str, location: str = 'global', data_store_id: str) -> list[RetrievedDoc]
 ```
 
 Execute a Discovery Engine search and return parsed results.
@@ -6935,7 +6935,7 @@ Path: `services/router/src/contextunity/router/modules/retrieval/orchestrator.py
 ### Function `search`
 
 ```python
-search(query: QueryLike, limit: int = 5, filters: JsonDict | None = None, providers: list[str] | None = None) -> RetrievalResult
+search(query: QueryLike, *, limit: int = 5, filters: JsonDict | None = None, providers: list[str] | None = None) -> RetrievalResult
 ```
 
 Search.
@@ -6969,7 +6969,7 @@ Path: `services/router/src/contextunity/router/modules/retrieval/pipeline.py`
 ### Function `execute`
 
 ```python
-execute(query: QueryLike, limit: int = 5, filters: JsonDict | None = None, providers: list[str] | None = None) -> PipelineResult
+execute(query: QueryLike, *, limit: int = 5, filters: JsonDict | None = None, providers: list[str] | None = None) -> PipelineResult
 ```
 
 Execute the operation task.
@@ -7047,13 +7047,13 @@ Path: `services/router/src/contextunity/router/modules/retrieval/rag/_ranking_ve
 ### Function `rank`
 
 ```python
-rank(request: object) -> RankResponse
+rank(*, request: object) -> RankResponse
 ```
 
 ### Function `ranking_config_path`
 
 ```python
-ranking_config_path(project: str, location: str, ranking_config: str) -> str
+ranking_config_path(*, project: str, location: str, ranking_config: str) -> str
 ```
 
 ## `contextunity.router.modules.retrieval.rag.background_tasks`
@@ -7065,7 +7065,7 @@ Strong references for fire-and-forget asyncio tasks in RAG retrieval.
 ### Function `spawn_background_task`
 
 ```python
-spawn_background_task(coro: Coroutine[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'spawn_background_task', 'name': 'object'}, {'cls': 'ExprName', 'member': 'spawn_background_task', 'name': 'object'}, {'cls': 'ExprName', 'member': 'spawn_background_task', 'name': '_T'}], 'implicit': True}]) -> [_T]
+spawn_background_task(coro: Coroutine[object, object, _T]) -> [_T]
 ```
 
 Schedule *coro* and retain a strong reference until it completes.
@@ -7079,7 +7079,7 @@ Citation extraction and deduplication for the RAG capability.
 ### Function `build_citations`
 
 ```python
-build_citations(documents: list[RetrievedDoc], citations_books: int | None = None, citations_videos: int | None = None, citations_qa: int | None = None, citations_web: int | None = None, builders: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'build_citations', 'name': 'str'}, {'cls': 'ExprName', 'member': 'build_citations', 'name': 'CitationBuilder'}], 'implicit': True}] | None = None) -> list[Citation]
+build_citations(documents: list[RetrievedDoc], *, citations_books: int | None = None, citations_videos: int | None = None, citations_qa: int | None = None, citations_web: int | None = None, builders: dict[str, CitationBuilder] | None = None) -> list[Citation]
 ```
 
 Build citations from RetrievedDoc list.
@@ -7099,7 +7099,7 @@ Citation formatter for UI schemas.
 ### Function `format_citations_to_ui`
 
 ```python
-format_citations_to_ui(raw_citations: list[Citation], allowed_types: Iterable[str] | None = None) -> list[UICitation]
+format_citations_to_ui(raw_citations: list[Citation], *, allowed_types: Iterable[str] | None = None) -> list[UICitation]
 ```
 
 Convert brain Citation models to canonical UI citation schema (camelCase).
@@ -7113,7 +7113,7 @@ Lightweight MMR selection to reduce near-duplicates.
 ### Function `mmr_select`
 
 ```python
-mmr_select(query: str, candidates: list[RetrievedDoc], k: int, lambda_mult: float) -> list[RetrievedDoc]
+mmr_select(*, query: str, candidates: list[RetrievedDoc], k: int, lambda_mult: float) -> list[RetrievedDoc]
 ```
 
 Greedily select up to *k* documents by Maximal Marginal Relevance using Jaccard token overlap.
@@ -7185,7 +7185,7 @@ Path: `services/router/src/contextunity/router/modules/retrieval/rag/parity.py`
 ### Function `compare`
 
 ```python
-compare(query: str, primary_docs: list[RetrievedDoc], primary_ms: float, limit: int) -> None
+compare(*, query: str, primary_docs: list[RetrievedDoc], primary_ms: float, limit: int) -> None
 ```
 
 Run shadow retrieval, compute overlap metrics, and log results.
@@ -7271,7 +7271,7 @@ Get graph facts from taxonomy concepts in state.
 ### Function `get_type_limits`
 
 ```python
-get_type_limits(cfg: RagRetrievalSettings) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_type_limits', 'name': 'str'}, {'cls': 'ExprName', 'member': 'get_type_limits', 'name': 'int'}], 'implicit': True}]
+get_type_limits(cfg: RagRetrievalSettings) -> dict[str, int]
 ```
 
 Resolve per-type limits for RAG retrieval.
@@ -7315,7 +7315,7 @@ Vertex AI Ranking API integration.
 ### Function `rerank_documents`
 
 ```python
-rerank_documents(query: str, documents: list[RetrievedDoc], top_n: int | None = None, source_type: str | None = None) -> list[RetrievedDoc]
+rerank_documents(query: str, documents: list[RetrievedDoc], *, top_n: int | None = None, source_type: str | None = None) -> list[RetrievedDoc]
 ```
 
 Rerank documents using Vertex AI Ranking API (async).
@@ -7329,7 +7329,7 @@ Reranker factory -- selects and instantiates the configured reranker backend (Ve
 ### Function `get_reranker`
 
 ```python
-get_reranker(cfg: RagRetrievalSettings, provider: str) -> BaseReranker
+get_reranker(*, cfg: RagRetrievalSettings, provider: str) -> BaseReranker
 ```
 
 Instantiate the reranker backend selected by *cfg*; fall back to ``NoopReranker`` when disabled or unknown.
@@ -7355,7 +7355,7 @@ Path: `services/router/src/contextunity/router/modules/retrieval/rag/rerankers/b
 ### Function `rerank`
 
 ```python
-rerank(query: str, documents: list[RetrievedDoc], top_n: int | None = None, source_type: str | None = None) -> list[RetrievedDoc]
+rerank(*, query: str, documents: list[RetrievedDoc], top_n: int | None = None, source_type: str | None = None) -> list[RetrievedDoc]
 ```
 
 Return documents sorted by relevance.
@@ -7381,7 +7381,7 @@ Path: `services/router/src/contextunity/router/modules/retrieval/rag/rerankers/n
 ### Function `rerank`
 
 ```python
-rerank(query: str, documents: list[RetrievedDoc], top_n: int | None = None, source_type: str | None = None) -> list[RetrievedDoc]
+rerank(*, query: str, documents: list[RetrievedDoc], top_n: int | None = None, source_type: str | None = None) -> list[RetrievedDoc]
 ```
 
 Return *documents* truncated to *top_n* without reordering.
@@ -7407,7 +7407,7 @@ Path: `services/router/src/contextunity/router/modules/retrieval/rag/rerankers/v
 ### Function `rerank`
 
 ```python
-rerank(query: str, documents: list[RetrievedDoc], top_n: int | None = None, source_type: str | None = None) -> list[RetrievedDoc]
+rerank(*, query: str, documents: list[RetrievedDoc], top_n: int | None = None, source_type: str | None = None) -> list[RetrievedDoc]
 ```
 
 Send *documents* to the Vertex Ranking API and return them re-scored by semantic relevance to *query*.
@@ -7451,7 +7451,7 @@ RAG retrieval and citation settings (UI-facing knobs).
 ### Function `get_effective_data_store_id`
 
 ```python
-get_effective_data_store_id(runtime: RuntimeRagSettings | None = None) -> str
+get_effective_data_store_id(*, runtime: RuntimeRagSettings | None = None) -> str
 ```
 
 Resolve datastore id using runtime override when provided.
@@ -7459,7 +7459,7 @@ Resolve datastore id using runtime override when provided.
 ### Function `get_rag_retrieval_settings`
 
 ```python
-get_rag_retrieval_settings(runtime: RuntimeRagSettings | None = None) -> RagRetrievalSettings
+get_rag_retrieval_settings(*, runtime: RuntimeRagSettings | None = None) -> RagRetrievalSettings
 ```
 
 Load RagRetrievalSettings from env + apply runtime overrides.
@@ -7597,7 +7597,7 @@ Tool discovery and registration for dispatcher agent.
 ### Function `deregister_tool`
 
 ```python
-deregister_tool(name: str, project_id: str = '') -> bool
+deregister_tool(name: str, *, project_id: str = '') -> bool
 ```
 
 Remove a tool from the registry by name.
@@ -7653,7 +7653,7 @@ List all registered tool names.
 ### Function `register_tool`
 
 ```python
-register_tool(tool_instance: BaseTool, permission: str = '', scope: str = 'read', tenant: str = '', allowed_tenants: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'register_tool', 'name': 'str'}, '...'], 'implicit': True}] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, project_id: str = '') -> None
+register_tool(tool_instance: BaseTool, *, permission: str = '', scope: str = 'read', tenant: str = '', allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, project_id: str = '') -> None
 ```
 
 Register a tool instance in the global or per-project registry.
@@ -7791,7 +7791,7 @@ Path: `services/router/src/contextunity/router/modules/tools/cognee.py`
 ### Function `build_graph`
 
 ```python
-build_graph(content: str) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'build_graph', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'build_graph', 'name': 'JsonDict'}}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'build_graph', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'build_graph', 'name': 'JsonDict'}}], 'implicit': True}]
+build_graph(content: str) -> tuple[list[JsonDict], list[JsonDict]]
 ```
 
 Build knowledge graph from text content using cognee.
@@ -8074,7 +8074,7 @@ Result of logging a full execution trace.
 class TraceStep
 ```
 
-A detailed step in the execution graph (rendered in contextunity.view).
+A detailed step in the execution graph (rendered in ContextForge).
 
 ### Class `TraceTokens`
 
@@ -8113,7 +8113,7 @@ Mark a tool as infrastructure — exempt from permission checks.
 ### Function `wrap`
 
 ```python
-wrap(cls, tool: BaseTool, permission: str = '', scope: str = 'read', tenant: str = '', allowed_tenants: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'wrap', 'name': 'str'}, '...'], 'implicit': True}] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> SecureTool
+wrap(cls, tool: BaseTool, *, permission: str = '', scope: str = 'read', tenant: str = '', allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> SecureTool
 ```
 
 Wrap a raw BaseTool in SecureTool with permission enforcement.
@@ -8127,7 +8127,7 @@ contextunity.shield security tools for Dispatcher Agent.
 ### Function `audit_event`
 
 ```python
-audit_event(event_type: str, description: str, tenant_id: str = 'default', actor: str = '', metadata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'audit_event', 'name': 'str'}, {'cls': 'ExprName', 'member': 'audit_event', 'name': 'str'}], 'implicit': True}] | None = None) -> str
+audit_event(event_type: str, description: str, tenant_id: str = 'default', actor: str = '', metadata: dict[str, str] | None = None) -> str
 ```
 
 Log a security audit event to the contextunity.shield audit trail.
@@ -8181,7 +8181,7 @@ Create LangChain-compatible SQL tools bound to a specific config.
 ### Function `execute_sql`
 
 ```python
-execute_sql(sql: str, config: SQLToolConfig) -> SQLResult
+execute_sql(sql: str, *, config: SQLToolConfig) -> SQLResult
 ```
 
 Execute validated SQL via the project-provided ``db_executor``.
@@ -8189,7 +8189,7 @@ Execute validated SQL via the project-provided ``db_executor``.
 ### Function `validate_sql`
 
 ```python
-validate_sql(sql: str, config: SQLToolConfig | None = None) -> SQLResult
+validate_sql(sql: str, *, config: SQLToolConfig | None = None) -> SQLResult
 ```
 
 Validate and sanitize SQL.  Return ``{"valid": True, "sql": cleaned}``
@@ -8223,7 +8223,7 @@ Shared helpers for RAG ingestion transformers resolving config from ContextUnit 
 ### Function `payload_metadata`
 
 ```python
-payload_metadata(unit_payload: ContextUnitPayload | None) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'payload_metadata', 'name': 'ContextUnitPayload'}, {'cls': 'ExprName', 'member': 'payload_metadata', 'name': 'JsonDict'}], 'implicit': True}]
+payload_metadata(unit_payload: ContextUnitPayload | None) -> tuple[ContextUnitPayload, JsonDict]
 ```
 
 Return typed payload and L2 metadata dict from a ContextUnit wire payload.
@@ -8231,7 +8231,7 @@ Return typed payload and L2 metadata dict from a ContextUnit wire payload.
 ### Function `resolve_rag_ingestion_config`
 
 ```python
-resolve_rag_ingestion_config(payload: ContextUnitPayload, metadata: JsonDict, configured: RagIngestionConfig | None, default_loader: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': []}, {'cls': 'ExprName', 'member': 'resolve_rag_ingestion_config', 'name': 'RagIngestionConfig'}], 'implicit': True}]) -> RagIngestionConfig
+resolve_rag_ingestion_config(payload: ContextUnitPayload, metadata: JsonDict, *, configured: RagIngestionConfig | None, default_loader: Callable[{'cls': 'ExprList', 'elements': []}, RagIngestionConfig]) -> RagIngestionConfig
 ```
 
 Resolve ``RagIngestionConfig`` from payload content, metadata, or fallbacks.
@@ -8287,7 +8287,7 @@ Ingestion-stage transformer: wraps ``build_graph_from_clean_text`` as a ContextU
 ### Function `build_graph_from_clean_text`
 
 ```python
-build_graph_from_clean_text(config: RagIngestionConfig, core_cfg: BrainConfig, workers: int = 0, overwrite: bool = True) -> str
+build_graph_from_clean_text(*, config: RagIngestionConfig, core_cfg: BrainConfig, workers: int = 0, overwrite: bool = True) -> str
 ```
 
 Aggregate clean-text JSONL for each source type, run ``GraphBuilder``
@@ -8299,7 +8299,7 @@ Path: `services/router/src/contextunity/router/modules/transformers/graph.py`
 ### Function `configure`
 
 ```python
-configure(params: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'configure', 'name': 'str'}, {'cls': 'ExprName', 'member': 'configure', 'name': 'object'}], 'implicit': True}] | None) -> None
+configure(params: dict[str, object] | None) -> None
 ```
 
 Extract ``RagIngestionConfig`` and ``BrainConfig`` from *params* for later use in ``transform``.
@@ -8349,7 +8349,7 @@ Path: `services/router/src/contextunity/router/modules/transformers/keyphrases.p
 ### Function `configure`
 
 ```python
-configure(params: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'configure', 'name': 'str'}, {'cls': 'ExprName', 'member': 'configure', 'name': 'object'}], 'implicit': True}] | None) -> None
+configure(params: dict[str, object] | None) -> None
 ```
 
 Validate *params* via ``KeyphraseConfig`` and replace the active config.
@@ -8425,7 +8425,7 @@ Path: `services/router/src/contextunity/router/modules/transformers/ner.py`
 ### Function `configure`
 
 ```python
-configure(params: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'configure', 'name': 'str'}, {'cls': 'ExprName', 'member': 'configure', 'name': 'object'}], 'implicit': True}] | None) -> None
+configure(params: dict[str, object] | None) -> None
 ```
 
 Configure ner transformer.
@@ -8455,7 +8455,7 @@ Ingestion stage transformer: taxonomy.json -> ontology.json.
 ### Function `build_ontology_from_taxonomy`
 
 ```python
-build_ontology_from_taxonomy(config: RagIngestionConfig, overwrite: bool = True) -> Path
+build_ontology_from_taxonomy(*, config: RagIngestionConfig, overwrite: bool = True) -> Path
 ```
 
 Generate ``ontology.json`` containing entity type and relation label whitelists
@@ -8467,7 +8467,7 @@ Path: `services/router/src/contextunity/router/modules/transformers/ontology.py`
 ### Function `configure`
 
 ```python
-configure(params: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'configure', 'name': 'str'}, {'cls': 'ExprName', 'member': 'configure', 'name': 'object'}], 'implicit': True}] | None) -> None
+configure(params: dict[str, object] | None) -> None
 ```
 
 Extract ``RagIngestionConfig`` from *params* for later use in ``transform``.
@@ -8497,7 +8497,7 @@ Ingestion-stage transformer: wraps ``build_shadow_records`` as a ContextUnit pip
 ### Function `build_shadow_records`
 
 ```python
-build_shadow_records(config: RagIngestionConfig, core_cfg: BrainConfig, only_types: list[str], overwrite: bool = True, workers: int = 1) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'build_shadow_records', 'name': 'str'}, {'cls': 'ExprName', 'member': 'build_shadow_records', 'name': 'str'}], 'implicit': True}]
+build_shadow_records(*, config: RagIngestionConfig, core_cfg: BrainConfig, only_types: list[str], overwrite: bool = True, workers: int = 1) -> dict[str, str]
 ```
 
 Run all source-type plugins in parallel to produce shadow JSONL files.
@@ -8509,7 +8509,7 @@ Path: `services/router/src/contextunity/router/modules/transformers/shadow.py`
 ### Function `configure`
 
 ```python
-configure(params: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'configure', 'name': 'str'}, {'cls': 'ExprName', 'member': 'configure', 'name': 'object'}], 'implicit': True}] | None) -> None
+configure(params: dict[str, object] | None) -> None
 ```
 
 Extract ``RagIngestionConfig`` and ``BrainConfig`` from *params* for later use in ``transform``.
@@ -8565,7 +8565,7 @@ Ingestion stage transformer: CleanText -> taxonomy.json.
 ### Function `build_taxonomy_from_clean_text`
 
 ```python
-build_taxonomy_from_clean_text(config: RagIngestionConfig, core_cfg: BrainConfig, force: bool = False, workers: int = 0) -> str
+build_taxonomy_from_clean_text(*, config: RagIngestionConfig, core_cfg: BrainConfig, force: bool = False, workers: int = 0) -> str
 ```
 
 Delegate to ``build_taxonomy`` to extract a concept hierarchy from clean-text JSONL.
@@ -8577,7 +8577,7 @@ Path: `services/router/src/contextunity/router/modules/transformers/taxonomy.py`
 ### Function `configure`
 
 ```python
-configure(params: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'configure', 'name': 'str'}, {'cls': 'ExprName', 'member': 'configure', 'name': 'object'}], 'implicit': True}] | None) -> None
+configure(params: dict[str, object] | None) -> None
 ```
 
 Extract ``RagIngestionConfig`` and ``BrainConfig`` from *params* for later use in ``transform``.
@@ -8617,7 +8617,7 @@ gRPC error handling decorators for contextunity.router dispatcher service.
 ### Function `grpc_error_handler`
 
 ```python
-grpc_error_handler(method: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'P'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'Coroutine'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'object'}, {'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'object'}, {'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'ContextUnit'}], 'implicit': True}}], 'implicit': True}]) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'P'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'Coroutine'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'object'}, {'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'object'}, {'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'ContextUnit'}], 'implicit': True}}], 'implicit': True}]
+grpc_error_handler(method: Callable[P, Coroutine[object, object, ContextUnit]]) -> Callable[P, Coroutine[object, object, ContextUnit]]
 ```
 
 Wrap a unary gRPC method with the router's error response factory.
@@ -8625,7 +8625,7 @@ Wrap a unary gRPC method with the router's error response factory.
 ### Function `grpc_stream_error_handler`
 
 ```python
-grpc_stream_error_handler(method: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grpc_stream_error_handler', 'name': 'P'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'grpc_stream_error_handler', 'name': 'AsyncIterator'}, 'slice': {'cls': 'ExprName', 'member': 'grpc_stream_error_handler', 'name': 'ContextUnit'}}], 'implicit': True}]) -> Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grpc_stream_error_handler', 'name': 'P'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'grpc_stream_error_handler', 'name': 'AsyncIterator'}, 'slice': {'cls': 'ExprName', 'member': 'grpc_stream_error_handler', 'name': 'ContextUnit'}}], 'implicit': True}]
+grpc_stream_error_handler(method: Callable[P, AsyncIterator[ContextUnit]]) -> Callable[P, AsyncIterator[ContextUnit]]
 ```
 
 Wrap a streaming gRPC method with the router's error response factory.
@@ -8653,7 +8653,7 @@ Graph registration helpers for RegisterManifest.
 ### Function `deregister_project_graphs`
 
 ```python
-deregister_project_graphs(project_tools: ProjectToolMap, project_graphs: ProjectGraphMap, project_router_callbacks: RouterCallbackMap, project_configs: ProjectConfigMap | None = None, project_id: str) -> list[str]
+deregister_project_graphs(*, project_tools: ProjectToolMap, project_graphs: ProjectGraphMap, project_router_callbacks: RouterCallbackMap, project_configs: ProjectConfigMap | None = None, project_id: str) -> list[str]
 ```
 
 Remove all tools and graph registry entries for a project.
@@ -8661,7 +8661,7 @@ Remove all tools and graph registry entries for a project.
 ### Function `register_graph_for_project`
 
 ```python
-register_graph_for_project(project_id: str, graph_config: GraphEntry, available_tools: set[str] | None = None) -> str
+register_graph_for_project(project_id: str, graph_config: GraphEntry, *, available_tools: set[str] | None = None) -> str
 ```
 
 Compile and register a project graph under a namespaced registry key.
@@ -8767,7 +8767,7 @@ Tool entry in introspection output.
 ### Function `build_introspection_project_json`
 
 ```python
-build_introspection_project_json(project_id: str, tools: list[IntrospectionToolWire], graphs: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'build_introspection_project_json', 'name': 'str'}, {'cls': 'ExprName', 'member': 'build_introspection_project_json', 'name': 'IntrospectionGraphJsonWire'}], 'implicit': True}], services: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'build_introspection_project_json', 'name': 'str'}, {'cls': 'ExprName', 'member': 'build_introspection_project_json', 'name': 'IntrospectionServiceWire'}], 'implicit': True}], policy: IntrospectionPolicyWire) -> IntrospectionProjectJsonWire
+build_introspection_project_json(*, project_id: str, tools: list[IntrospectionToolWire], graphs: dict[str, IntrospectionGraphJsonWire], services: dict[str, IntrospectionServiceWire], policy: IntrospectionPolicyWire) -> IntrospectionProjectJsonWire
 ```
 
 Assemble one project record for ``IntrospectRegistrations`` payload.
@@ -8783,7 +8783,7 @@ Build tool rows from in-memory manifest ``tools`` config.
 ### Function `introspection_registrations_payload`
 
 ```python
-introspection_registrations_payload(projects: list[IntrospectionProjectJsonWire]) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'introspection_registrations_payload', 'name': 'str'}, {'cls': 'ExprName', 'member': 'introspection_registrations_payload', 'name': 'object'}], 'implicit': True}]
+introspection_registrations_payload(projects: list[IntrospectionProjectJsonWire]) -> dict[str, object]
 ```
 
 Wrap projects for ``make_response`` (L3 ``ContextUnit`` open map).
@@ -8791,7 +8791,7 @@ Wrap projects for ``make_response`` (L3 ``ContextUnit`` open map).
 ### Function `sanitize_introspection_edge`
 
 ```python
-sanitize_introspection_edge(edge: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'sanitize_introspection_edge', 'name': 'str'}, {'cls': 'ExprName', 'member': 'sanitize_introspection_edge', 'name': 'object'}], 'implicit': True}]) -> IntrospectionGraphEdgeJsonWire
+sanitize_introspection_edge(edge: dict[str, object]) -> IntrospectionGraphEdgeJsonWire
 ```
 
 Keep edge structure for JSON wire (key ``from``), drop internals.
@@ -8799,7 +8799,7 @@ Keep edge structure for JSON wire (key ``from``), drop internals.
 ### Function `sanitize_introspection_graph`
 
 ```python
-sanitize_introspection_graph(graph_key: str, gdata: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'sanitize_introspection_graph', 'name': 'str'}, {'cls': 'ExprName', 'member': 'sanitize_introspection_graph', 'name': 'object'}], 'implicit': True}]) -> IntrospectionGraphJsonWire
+sanitize_introspection_graph(graph_key: str, gdata: dict[str, object]) -> IntrospectionGraphJsonWire
 ```
 
 Sanitize a single graph entry for introspection JSON wire.
@@ -8807,7 +8807,7 @@ Sanitize a single graph entry for introspection JSON wire.
 ### Function `sanitize_introspection_node`
 
 ```python
-sanitize_introspection_node(node: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'sanitize_introspection_node', 'name': 'str'}, {'cls': 'ExprName', 'member': 'sanitize_introspection_node', 'name': 'object'}], 'implicit': True}]) -> IntrospectionGraphNodeWire
+sanitize_introspection_node(node: dict[str, object]) -> IntrospectionGraphNodeWire
 ```
 
 Strip secrets from a manifest node dict, keep observable fields.
@@ -8815,7 +8815,7 @@ Strip secrets from a manifest node dict, keep observable fields.
 ### Function `sanitize_introspection_policy`
 
 ```python
-sanitize_introspection_policy(policy: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'sanitize_introspection_policy', 'name': 'str'}, {'cls': 'ExprName', 'member': 'sanitize_introspection_policy', 'name': 'object'}], 'implicit': True}]) -> IntrospectionPolicyWire
+sanitize_introspection_policy(policy: dict[str, object]) -> IntrospectionPolicyWire
 ```
 
 Strip secret refs from policy for introspection wire.
@@ -8823,7 +8823,7 @@ Strip secret refs from policy for introspection wire.
 ### Function `sanitize_introspection_services`
 
 ```python
-sanitize_introspection_services(raw: object) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'sanitize_introspection_services', 'name': 'str'}, {'cls': 'ExprName', 'member': 'sanitize_introspection_services', 'name': 'IntrospectionServiceWire'}], 'implicit': True}]
+sanitize_introspection_services(raw: object) -> dict[str, IntrospectionServiceWire]
 ```
 
 Narrow manifest ``services`` map for introspection wire.
@@ -8883,7 +8883,7 @@ Path: `services/router/src/contextunity/router/service/mixins/execution/agent.py
 ### Function `ExecuteAgent`
 
 ```python
-ExecuteAgent(request: ContextUnit, context: ServicerContext[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'ExecuteAgent', 'name': 'ContextUnit'}, {'cls': 'ExprName', 'member': 'ExecuteAgent', 'name': 'ContextUnit'}], 'implicit': True}]) -> ContextUnit
+ExecuteAgent(request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]) -> ContextUnit
 ```
 
 Execute a specific named agent/graph (unary RPC).
@@ -8891,7 +8891,7 @@ Execute a specific named agent/graph (unary RPC).
 ### Function `StreamAgent`
 
 ```python
-StreamAgent(request: ContextUnit, context: ServicerContext[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'StreamAgent', 'name': 'ContextUnit'}, {'cls': 'ExprName', 'member': 'StreamAgent', 'name': 'ContextUnit'}], 'implicit': True}]) -> AsyncIterator[ContextUnit]
+StreamAgent(request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]) -> AsyncIterator[ContextUnit]
 ```
 
 Stream agent/graph execution with per-node progress events.
@@ -8917,7 +8917,7 @@ Path: `services/router/src/contextunity/router/service/mixins/execution/dispatch
 ### Function `ExecuteDispatcher`
 
 ```python
-ExecuteDispatcher(request: ContextUnit, context: ServicerContext[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'ExecuteDispatcher', 'name': 'ContextUnit'}, {'cls': 'ExprName', 'member': 'ExecuteDispatcher', 'name': 'ContextUnit'}], 'implicit': True}]) -> ContextUnit
+ExecuteDispatcher(request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]) -> ContextUnit
 ```
 
 Execute the dispatcher agent (unary RPC).
@@ -8925,7 +8925,7 @@ Execute the dispatcher agent (unary RPC).
 ### Function `StreamDispatcher`
 
 ```python
-StreamDispatcher(request: ContextUnit, context: ServicerContext[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'StreamDispatcher', 'name': 'ContextUnit'}, {'cls': 'ExprName', 'member': 'StreamDispatcher', 'name': 'ContextUnit'}], 'implicit': True}]) -> AsyncIterator[ContextUnit]
+StreamDispatcher(request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]) -> AsyncIterator[ContextUnit]
 ```
 
 Stream dispatcher agent execution with per-event progress.
@@ -8939,7 +8939,7 @@ Shared state preparation and response formatting for execution mixin handlers.
 ### Function `build_execution_token`
 
 ```python
-build_execution_token(token: ContextToken, agent_id: str | None = None, platform: str | None = None) -> ContextToken
+build_execution_token(token: ContextToken, *, agent_id: str | None = None, platform: str | None = None) -> ContextToken
 ```
 
 Attenuate a project token for graph execution.
@@ -8947,7 +8947,7 @@ Attenuate a project token for graph execution.
 ### Function `build_run_config`
 
 ```python
-build_run_config(user_config: GraphRunConfigInput | None, callbacks: list[BaseCallbackHandler], default_recursion_limit: int | None = None) -> RunnableConfig
+build_run_config(user_config: GraphRunConfigInput | None, callbacks: list[BaseCallbackHandler], *, default_recursion_limit: int | None = None) -> RunnableConfig
 ```
 
 Build a ``RunnableConfig`` from validated execution payload config and callbacks.
@@ -8971,7 +8971,7 @@ Extract the last user message from execution input.
 ### Function `extract_state_update_from_chain_output`
 
 ```python
-extract_state_update_from_chain_output(output: object) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'extract_state_update_from_chain_output', 'name': 'str'}, {'cls': 'ExprName', 'member': 'extract_state_update_from_chain_output', 'name': 'object'}], 'implicit': True}]
+extract_state_update_from_chain_output(output: object) -> dict[str, object]
 ```
 
 Normalize ``on_chain_end`` output into a LangGraph state update dict.
@@ -8979,7 +8979,7 @@ Normalize ``on_chain_end`` output into a LangGraph state update dict.
 ### Function `get_registered_project_config`
 
 ```python
-get_registered_project_config(configs: ProjectConfigMap, tenant_id: str, project_id: str | None = None) -> RegisteredProjectConfig
+get_registered_project_config(configs: ProjectConfigMap, tenant_id: str, *, project_id: str | None = None) -> RegisteredProjectConfig
 ```
 
 Resolve runtime registration store entry for execution.
@@ -8987,7 +8987,7 @@ Resolve runtime registration store entry for execution.
 ### Function `invoke_graph`
 
 ```python
-invoke_graph(graph: RunnableGraph, execution_input: GraphInput, run_config: RunnableConfig) -> object
+invoke_graph(graph: RunnableGraph, execution_input: GraphInput, *, run_config: RunnableConfig) -> object
 ```
 
 Call ``graph.ainvoke`` when the resolved registry object is a compiled graph.
@@ -8995,7 +8995,7 @@ Call ``graph.ainvoke`` when the resolved registry object is a compiled graph.
 ### Function `iter_graph_events`
 
 ```python
-iter_graph_events(graph: RunnableGraph, execution_input: GraphInput, run_config: RunnableConfig) -> AsyncIterator[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'iter_graph_events', 'name': 'str'}, {'cls': 'ExprName', 'member': 'iter_graph_events', 'name': 'object'}], 'implicit': True}]]
+iter_graph_events(graph: RunnableGraph, execution_input: GraphInput, *, run_config: RunnableConfig) -> AsyncIterator[dict[str, object]]
 ```
 
 Stream LangGraph events from a resolved registry graph.
@@ -9003,7 +9003,7 @@ Stream LangGraph events from a resolved registry graph.
 ### Function `log_execution_trace`
 
 ```python
-log_execution_trace(auto_tracer: BrainAutoTracer, result: GraphResult, token: ContextToken | None, tenant_id: str, params: ExecuteAgentPayload, metadata: ExecutionMetadata, effective_user_id: str | None, graph_name: str, wall_ms: int, last_user_msg: str, guard_result: ShieldCheckResult | None, execution_input: GraphInput, stream: bool = False, error: str = '') -> None
+log_execution_trace(*, auto_tracer: BrainAutoTracer, result: GraphResult, token: ContextToken | None, tenant_id: str, params: ExecuteAgentPayload, metadata: ExecutionMetadata, effective_user_id: str | None, graph_name: str, wall_ms: int, last_user_msg: str, guard_result: ShieldCheckResult | None, execution_input: GraphInput, stream: bool = False, error: str = '') -> None
 ```
 
 Log execution trace to Brain via brain_trace_tools.
@@ -9043,7 +9043,7 @@ Resolve tenant for dispatcher entrypoints.
 ### Function `resolve_execution_project_id`
 
 ```python
-resolve_execution_project_id(graph_selector: str, resolved_graph_name: str) -> str
+resolve_execution_project_id(*, graph_selector: str, resolved_graph_name: str) -> str
 ```
 
 Resolve the registration project id for execution and callback lookup.
@@ -9089,7 +9089,7 @@ Return a shallow copy of execution metadata for safe mutation.
 ### Function `execution_metadata_for_trace`
 
 ```python
-execution_metadata_for_trace(metadata: ExecutionMetadata) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'execution_metadata_for_trace', 'name': 'str'}, {'cls': 'ExprName', 'member': 'execution_metadata_for_trace', 'name': 'object'}], 'implicit': True}]
+execution_metadata_for_trace(metadata: ExecutionMetadata) -> dict[str, object]
 ```
 
 Widen typed execution metadata for Langfuse trace context.
@@ -9097,7 +9097,7 @@ Widen typed execution metadata for Langfuse trace context.
 ### Function `execution_metadata_from_payload`
 
 ```python
-execution_metadata_from_payload(meta: JsonDict, model_key: str | None = None, project_id: str | None = None, project_config: RegisteredProjectConfig | None = None, system_prompt: str | None = None) -> ExecutionMetadata
+execution_metadata_from_payload(meta: JsonDict, *, model_key: str | None = None, project_id: str | None = None, project_config: RegisteredProjectConfig | None = None, system_prompt: str | None = None) -> ExecutionMetadata
 ```
 
 Narrow L2 ``JsonDict`` client metadata into ``ExecutionMetadata``.
@@ -9131,7 +9131,7 @@ Path: `services/router/src/contextunity/router/service/mixins/execution/node.py`
 ### Function `ExecuteNode`
 
 ```python
-ExecuteNode(request: ContextUnit, context: ServicerContext[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'ExecuteNode', 'name': 'ContextUnit'}, {'cls': 'ExprName', 'member': 'ExecuteNode', 'name': 'ContextUnit'}], 'implicit': True}]) -> ContextUnit
+ExecuteNode(request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]) -> ContextUnit
 ```
 
 Execute a single node from a compiled graph (unary RPC).
@@ -9169,7 +9169,7 @@ Result of :func:`~contextunity.router.service.mixins.execution.helpers.resolve_g
 ### Function `coerce_graph_run_config_input`
 
 ```python
-coerce_graph_run_config_input(raw: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'coerce_graph_run_config_input', 'name': 'str'}, {'cls': 'ExprName', 'member': 'coerce_graph_run_config_input', 'name': 'WireValue'}], 'implicit': True}] | GraphRunConfigInput | None) -> GraphRunConfigInput | None
+coerce_graph_run_config_input(raw: dict[str, WireValue] | GraphRunConfigInput | None) -> GraphRunConfigInput | None
 ```
 
 Coerce L3 wire config to L4 ``GraphRunConfigInput`` (single choke point).
@@ -9195,7 +9195,7 @@ Path: `services/router/src/contextunity/router/service/mixins/introspection.py`
 ### Function `IntrospectRegistrations`
 
 ```python
-IntrospectRegistrations(request: ContextUnit, context: ServicerContext[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'IntrospectRegistrations', 'name': 'ContextUnit'}, {'cls': 'ExprName', 'member': 'IntrospectRegistrations', 'name': 'ContextUnit'}], 'implicit': True}]) -> ContextUnit
+IntrospectRegistrations(request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]) -> ContextUnit
 ```
 
 Return sanitized manifest data for registered projects.
@@ -9230,7 +9230,7 @@ Restore all project registrations from Redis.
 
 Path: `services/router/src/contextunity/router/service/mixins/registration.py`
 
-Registration mixin — RegisterTools, DeregisterTools, graph registration.
+Registration mixin — RegisterManifest and project graph registration.
 
 ### Class `RegistrationMixin`
 
@@ -9247,26 +9247,10 @@ Path: `services/router/src/contextunity/router/service/mixins/registration.py`
 ### Function `RegisterManifest`
 
 ```python
-RegisterManifest(request: ContextUnit, context: ServicerContext[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'RegisterManifest', 'name': 'ContextUnit'}, {'cls': 'ExprName', 'member': 'RegisterManifest', 'name': 'ContextUnit'}], 'implicit': True}]) -> ContextUnit
+RegisterManifest(request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]) -> ContextUnit
 ```
 
 Register project tools and graph via manifest or pre-compiled bundle.
-
-### Function `get_cached_stream_secret`
-
-```python
-get_cached_stream_secret(project_id: str) -> str | None
-```
-
-Return in-memory stream auth secret for *project_id*, if cached.
-
-### Function `put_cached_stream_secret`
-
-```python
-put_cached_stream_secret(project_id: str, secret: str) -> None
-```
-
-Cache stream auth secret for reconnecting project executors.
 
 ## `contextunity.router.service.mixins.stream`
 
@@ -9292,22 +9276,10 @@ Mixin providing ToolExecutorStream bidi RPC handler.
 
 Path: `services/router/src/contextunity/router/service/mixins/stream.py`
 
-### Function `get_cached_stream_secret`
-
-```python
-get_cached_stream_secret(project_id: str) -> str | None
-```
-
-### Function `put_cached_stream_secret`
-
-```python
-put_cached_stream_secret(project_id: str, secret: str) -> None
-```
-
 ### Function `stream_reader`
 
 ```python
-stream_reader(request_iterator: AsyncIterator, manager: StreamExecutorManager, send_queue: [dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'stream_reader', 'name': 'str'}, {'cls': 'ExprName', 'member': 'stream_reader', 'name': 'object'}], 'implicit': True}] | None], context: ServicerContext[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'stream_reader', 'name': 'contextunit_pb2'}, {'cls': 'ExprName', 'member': None, 'name': 'ContextUnit'}]}, {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'stream_reader', 'name': 'contextunit_pb2'}, {'cls': 'ExprName', 'member': None, 'name': 'ContextUnit'}]}], 'implicit': True}], auth_ctx: VerifiedAuthContext) -> None
+stream_reader(request_iterator: AsyncIterator, manager: StreamExecutorManager, send_queue: [dict[str, object] | None], context: ServicerContext[, ], auth_ctx: VerifiedAuthContext) -> None
 ```
 
 ## `contextunity.router.service.mixins.stream.StreamMixin`
@@ -9317,31 +9289,15 @@ Path: `services/router/src/contextunity/router/service/mixins/stream.py`
 ### Function `ToolExecutorStream`
 
 ```python
-ToolExecutorStream(request_iterator: AsyncIterator, context: ServicerContext[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'ToolExecutorStream', 'name': 'contextunit_pb2'}, {'cls': 'ExprName', 'member': None, 'name': 'ContextUnit'}]}, {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'ToolExecutorStream', 'name': 'contextunit_pb2'}, {'cls': 'ExprName', 'member': None, 'name': 'ContextUnit'}]}], 'implicit': True}]) -> AsyncIterator
+ToolExecutorStream(request_iterator: AsyncIterator, context: ServicerContext[, ]) -> AsyncIterator
 ```
 
 Handle bidirectional stream for project-side tool execution.
 
-### Function `get_cached_stream_secret`
-
-```python
-get_cached_stream_secret(project_id: str) -> str | None
-```
-
-Return in-memory stream auth secret for *project_id*, if cached.
-
-### Function `put_cached_stream_secret`
-
-```python
-put_cached_stream_secret(project_id: str, secret: str) -> None
-```
-
-Cache stream auth secret for reconnecting project executors.
-
 ### Function `stream_reader`
 
 ```python
-stream_reader(request_iterator: AsyncIterator, manager: StreamExecutorManager, send_queue: [dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'stream_reader', 'name': 'str'}, {'cls': 'ExprName', 'member': 'stream_reader', 'name': 'object'}], 'implicit': True}] | None], context: ServicerContext[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'stream_reader', 'name': 'contextunit_pb2'}, {'cls': 'ExprName', 'member': None, 'name': 'ContextUnit'}]}, {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'stream_reader', 'name': 'contextunit_pb2'}, {'cls': 'ExprName', 'member': None, 'name': 'ContextUnit'}]}], 'implicit': True}], auth_ctx: VerifiedAuthContext) -> None
+stream_reader(request_iterator: AsyncIterator, manager: StreamExecutorManager, send_queue: [dict[str, object] | None], context: ServicerContext[, ], auth_ctx: VerifiedAuthContext) -> None
 ```
 
 Read incoming messages from project stream.
@@ -9445,7 +9401,7 @@ Registration token verification helpers.
 ### Function `build_registration_verifier`
 
 ```python
-build_registration_verifier(token_str: str, project_id: str) -> VerifierBackend
+build_registration_verifier(*, token_str: str, project_id: str) -> VerifierBackend
 ```
 
 Build a verifier backend for registration/auth bootstrap.
@@ -9453,7 +9409,7 @@ Build a verifier backend for registration/auth bootstrap.
 ### Function `extract_registration_token_string`
 
 ```python
-extract_registration_token_string(context: ServicerContext[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'extract_registration_token_string', 'name': 'ContextUnit'}, {'cls': 'ExprName', 'member': 'extract_registration_token_string', 'name': 'ContextUnit'}], 'implicit': True}]) -> str
+extract_registration_token_string(context: ServicerContext[ContextUnit, ContextUnit]) -> str
 ```
 
 Extract bearer token from gRPC metadata for registration RPCs.
@@ -9461,7 +9417,7 @@ Extract bearer token from gRPC metadata for registration RPCs.
 ### Function `get_verified_registration_auth_context`
 
 ```python
-get_verified_registration_auth_context(context: ServicerContext[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'get_verified_registration_auth_context', 'name': 'ContextUnit'}, {'cls': 'ExprName', 'member': 'get_verified_registration_auth_context', 'name': 'ContextUnit'}], 'implicit': True}], project_id: str) -> VerifiedAuthContext
+get_verified_registration_auth_context(context: ServicerContext[ContextUnit, ContextUnit], *, project_id: str) -> VerifiedAuthContext
 ```
 
 Verify registration token and return canonical auth context.
@@ -9499,18 +9455,18 @@ Project ``RegisterManifest`` bundle fields into the runtime store shape.
 ### Function `registered_project_config_from_persisted`
 
 ```python
-registered_project_config_from_persisted(payload: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'registered_project_config_from_persisted', 'name': 'str'}, {'cls': 'ExprName', 'member': 'registered_project_config_from_persisted', 'name': 'object'}], 'implicit': True}], graph_map: JsonDict) -> RegisteredProjectConfig
+registered_project_config_from_persisted(payload: dict[str, object], graph_map: JsonDict) -> RegisteredProjectConfig
 ```
 
 Rebuild ``RegisteredProjectConfig`` from a Redis-persisted bundle payload.
 
-### Function `tools_from_bundle_tools`
+### Function `tools_from_graph_federated_tools`
 
 ```python
-tools_from_bundle_tools(raw_tools: list[dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'tools_from_bundle_tools', 'name': 'str'}, {'cls': 'ExprName', 'member': 'tools_from_bundle_tools', 'name': 'object'}], 'implicit': True}]]) -> list[RegisteredToolEntry]
+tools_from_graph_federated_tools(bundle: ContextUnitPayload, *, project_id: str) -> list[RegisteredToolEntry]
 ```
 
-Narrow bundle ``tools`` list into ``RegisteredToolEntry`` records.
+Project graph-scoped federated tool metadata into registered tool entries.
 
 ## `contextunity.router.service.registration_redis`
 
@@ -9584,6 +9540,14 @@ scan_iter(match: str) -> AsyncIterator[str]
 set(key: str, value: str) -> None
 ```
 
+### Function `set_many`
+
+```python
+set_many(mapping: dict[str, str]) -> None
+```
+
+Write all key/value pairs in a single MULTI/EXEC transaction.
+
 ## `contextunity.router.service.registration_redis.RegistrationRedisOps`
 
 Path: `services/router/src/contextunity/router/service/registration_redis.py`
@@ -9618,6 +9582,12 @@ scan_iter(match: str) -> AsyncIterator[str]
 set(key: str, value: str) -> None
 ```
 
+### Function `set_many`
+
+```python
+set_many(mapping: dict[str, str]) -> None
+```
+
 ## `contextunity.router.service.registration_redis.RegistrationRedisStore`
 
 Path: `services/router/src/contextunity/router/service/registration_redis.py`
@@ -9636,7 +9606,7 @@ Close the underlying Redis connection.
 list_registration_keys() -> list[str]
 ```
 
-List all registration keys (hash filtering is caller-side).
+List full registration bundle keys.
 
 ### Function `load_payload`
 
@@ -9649,10 +9619,18 @@ Load and parse a registration payload from a full Redis key.
 ### Function `persist`
 
 ```python
-persist(project_id: str, payload: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'persist', 'name': 'str'}, {'cls': 'ExprName', 'member': 'persist', 'name': 'object'}], 'implicit': True}]) -> None
+persist(project_id: str, payload: dict[str, object]) -> None
 ```
 
 Serialize and store a registration payload.
+
+### Function `persist_registration_atomic`
+
+```python
+persist_registration_atomic(project_id: str, payload: dict[str, object], *, manifest_hash: str) -> None
+```
+
+Atomically write the bundle and manifest hash.
 
 ### Function `project_key`
 
@@ -9668,21 +9646,13 @@ read_hash(project_id: str) -> str | None
 
 Return stored manifest hash, if any.
 
-### Function `read_stream_secret`
-
-```python
-read_stream_secret(project_id: str) -> str | None
-```
-
-Read persisted BiDi stream auth secret, if any.
-
 ### Function `remove`
 
 ```python
 remove(project_id: str) -> int
 ```
 
-Delete persisted payload, manifest hash, and stream secret keys.
+Delete persisted payload and manifest hash keys.
 
 ### Function `write_hash`
 
@@ -9692,27 +9662,27 @@ write_hash(project_id: str, manifest_hash: str) -> None
 
 Persist manifest hash for idempotent RegisterManifest.
 
-### Function `write_stream_secret`
-
-```python
-write_stream_secret(project_id: str, stream_secret: str) -> None
-```
-
-Persist BiDi stream auth secret under the registration Redis namespace.
-
 ## `contextunity.router.service.registration_tools`
 
 Path: `services/router/src/contextunity/router/service/registration_tools.py`
 
-Tool registration helpers shared by RegisterManifest and Redis restore.
+Federated tool registration helpers shared by RegisterManifest and Redis restore.
 
-### Function `create_tools_from_bundle`
+### Function `registered_federated_tool_entries`
 
 ```python
-create_tools_from_bundle(bundle: ContextUnitPayload, project_id: str) -> list[BaseTool]
+registered_federated_tool_entries(bundle: ContextUnitPayload, *, project_id: str) -> list[dict[str, object]]
 ```
 
-Build all tools declared by a registration bundle without mutating global registries.
+Return validated graph-scoped federated tool metadata entries.
+
+### Function `registered_federated_tool_names`
+
+```python
+registered_federated_tool_names(bundle: ContextUnitPayload, *, project_id: str) -> list[str]
+```
+
+Return graph-scoped federated tool names allowed to open BiDi streams.
 
 ## `contextunity.router.service.security`
 
@@ -9731,7 +9701,7 @@ Recursively coerce values into protobuf ``Struct``-safe types.
 ### Function `validate_dispatcher_access`
 
 ```python
-validate_dispatcher_access(unit: ContextUnit, context: object, permission: str = {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'Permissions'}, {'cls': 'ExprName', 'member': None, 'name': 'ROUTER_EXECUTE'}]}, rpc_name: str = 'ExecuteDispatcher') -> 'ContextToken'
+validate_dispatcher_access(unit: ContextUnit, context: object, *, permission: str = {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'Permissions'}, {'cls': 'ExprName', 'member': None, 'name': 'ROUTER_EXECUTE'}]}, rpc_name: str = 'ExecuteDispatcher') -> 'ContextToken'
 ```
 
 Validate access token, permissions, and unit-level capability.
@@ -9739,7 +9709,7 @@ Validate access token, permissions, and unit-level capability.
 ### Function `validate_introspection_access`
 
 ```python
-validate_introspection_access(unit: ContextUnit, context: object, project_id: str | None = None) -> ContextToken
+validate_introspection_access(unit: ContextUnit, context: object, *, project_id: str | None = None) -> ContextToken
 ```
 
 Validate RPC auth and project-scoped introspection rights.
@@ -9775,7 +9745,7 @@ Minimal result from inline Shield check.
 ### Function `check_user_input`
 
 ```python
-check_user_input(user_input: str, request_id: str = '', tenant: str = '') -> ShieldCheckResult
+check_user_input(user_input: str, *, request_id: str = '', tenant: str = '') -> ShieldCheckResult
 ```
 
 Check user input through Shield Scan RPC (if configured).
@@ -9785,14 +9755,6 @@ Check user input through Shield Scan RPC (if configured).
 Path: `services/router/src/contextunity/router/service/shield_client.py`
 
 Shield client — stateless secret operations via gRPC.
-
-### Function `generate_stream_secret`
-
-```python
-generate_stream_secret() -> str
-```
-
-Generate a cryptographically secure stream authentication token.
 
 ### Function `get_shield_url`
 
@@ -9805,7 +9767,7 @@ Get Shield URL from Router config (resolved at startup).
 ### Function `shield_get_secret`
 
 ```python
-shield_get_secret(path: str, shield_url: str | None = None, tenant_id: str | None = None) -> str | None
+shield_get_secret(path: str, *, shield_url: str | None = None, tenant_id: str | None = None) -> str | None
 ```
 
 Fetch a secret value from Shield.  Returns value or None.
@@ -9813,7 +9775,7 @@ Fetch a secret value from Shield.  Returns value or None.
 ### Function `shield_metadata`
 
 ```python
-shield_metadata(tenant_id: str | None = None) -> GrpcMetadata
+shield_metadata(*, tenant_id: str | None = None) -> GrpcMetadata
 ```
 
 Create gRPC metadata for Router → Shield calls (SPOT, fail-closed).
@@ -9821,7 +9783,7 @@ Create gRPC metadata for Router → Shield calls (SPOT, fail-closed).
 ### Function `shield_put_secret`
 
 ```python
-shield_put_secret(path: str, value: str, shield_url: str | None = None, tenant_id: str | None = None, tags: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'shield_put_secret', 'name': 'str'}, {'cls': 'ExprName', 'member': 'shield_put_secret', 'name': 'str'}], 'implicit': True}] | None = None) -> ContextUnitPayload
+shield_put_secret(path: str, value: str, *, shield_url: str | None = None, tenant_id: str | None = None, tags: dict[str, str] | None = None) -> ContextUnitPayload
 ```
 
 Store a secret in Shield via gRPC ``PutSecret``. Raises ``PlatformServiceError`` on remote failure.
@@ -9829,7 +9791,7 @@ Store a secret in Shield via gRPC ``PutSecret``. Raises ``PlatformServiceError``
 ### Function `shield_verify_secret`
 
 ```python
-shield_verify_secret(path: str, candidate: str, shield_url: str | None = None, tenant_id: str | None = None) -> bool
+shield_verify_secret(path: str, candidate: str, *, shield_url: str | None = None, tenant_id: str | None = None) -> bool
 ```
 
 Verify a candidate secret against Shield — stateless, constant-time.
@@ -9887,7 +9849,7 @@ Signal all active streams to shut down gracefully.
 ### Function `execute`
 
 ```python
-execute(project_id: str, tool_name: str, args: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'execute', 'name': 'str'}, {'cls': 'ExprName', 'member': 'execute', 'name': 'object'}], 'implicit': True}], timeout: float = 30.0) -> JsonDict
+execute(project_id: str, tool_name: str, args: dict[str, object], timeout: float = 30.0) -> JsonDict
 ```
 
 Send execution request to project via bidi stream and await result.
@@ -9911,7 +9873,7 @@ Check if a project has an active stream capable of executing a tool.
 ### Function `register`
 
 ```python
-register(project_id: str, tool_names: list[str], send_queue: [dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'register', 'name': 'str'}, {'cls': 'ExprName', 'member': 'register', 'name': 'object'}], 'implicit': True}] | None]) -> StreamExecutor
+register(project_id: str, tool_names: list[str], send_queue: [dict[str, object] | None]) -> StreamExecutor
 ```
 
 Register an active bidi stream executor for a project.
@@ -9919,7 +9881,7 @@ Register an active bidi stream executor for a project.
 ### Function `resolve_result`
 
 ```python
-resolve_result(project_id: str, request_id: str, result: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'resolve_result', 'name': 'str'}, {'cls': 'ExprName', 'member': 'resolve_result', 'name': 'object'}], 'implicit': True}]) -> None
+resolve_result(project_id: str, request_id: str, result: dict[str, object]) -> None
 ```
 
 Resolve a pending execution request with the project's response.
@@ -9927,7 +9889,7 @@ Resolve a pending execution request with the project's response.
 ### Function `track_stream`
 
 ```python
-track_stream(send_queue: [dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'track_stream', 'name': 'str'}, {'cls': 'ExprName', 'member': 'track_stream', 'name': 'object'}], 'implicit': True}] | None])
+track_stream(send_queue: [dict[str, object] | None])
 ```
 
 Track a raw bidi stream for graceful shutdown draining.
@@ -9935,7 +9897,7 @@ Track a raw bidi stream for graceful shutdown draining.
 ### Function `unregister`
 
 ```python
-unregister(project_id: str, send_queue: [dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'unregister', 'name': 'str'}, {'cls': 'ExprName', 'member': 'unregister', 'name': 'object'}], 'implicit': True}] | None] | None = None) -> bool
+unregister(project_id: str, *, send_queue: [dict[str, object] | None] | None = None) -> bool
 ```
 
 Remove stream executor when project disconnects.
@@ -9943,7 +9905,7 @@ Remove stream executor when project disconnects.
 ### Function `untrack_stream`
 
 ```python
-untrack_stream(send_queue: [dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'untrack_stream', 'name': 'str'}, {'cls': 'ExprName', 'member': 'untrack_stream', 'name': 'object'}], 'implicit': True}] | None], done) -> None
+untrack_stream(send_queue: [dict[str, object] | None], done) -> None
 ```
 
 Mark a bidi stream as closed and signal its done event.
@@ -9957,24 +9919,10 @@ Validation helpers for federated stream executor payloads.
 ### Function `validate_stream_result`
 
 ```python
-validate_stream_result(result: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'validate_stream_result', 'name': 'str'}, {'cls': 'ExprName', 'member': 'validate_stream_result', 'name': 'object'}], 'implicit': True}]) -> JsonDict
+validate_stream_result(result: dict[str, object]) -> JsonDict
 ```
 
 Validate and copy a project stream result before resolving a pending request.
-
-## `contextunity.router.service.tool_factory`
-
-Path: `services/router/src/contextunity/router/service/tool_factory.py`
-
-Factory for creating BaseTool instances from registration config.
-
-### Function `create_tool_from_config`
-
-```python
-create_tool_from_config(name: str, tool_type: str, description: str, config: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'create_tool_from_config', 'name': 'str'}, {'cls': 'ExprName', 'member': 'create_tool_from_config', 'name': 'WireValue'}], 'implicit': True}]) -> list[BaseTool]
-```
-
-Create BaseTool instance(s) from registration config.
 
 ## `contextunity.router.utils`
 
@@ -9991,7 +9939,7 @@ Async retry utility for transient external API failures.
 ### Function `retry_with_backoff_async`
 
 ```python
-retry_with_backoff_async(fn: Callable[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprList', 'elements': []}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'retry_with_backoff_async', 'name': 'Awaitable'}, 'slice': {'cls': 'ExprName', 'member': 'retry_with_backoff_async', 'name': 'T'}}], 'implicit': True}], attempts: int = 3, base_delay_s: float = 0.4, max_delay_s: float = 4.0, jitter_s: float = 0.2, retry_on: tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'retry_with_backoff_async', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'retry_with_backoff_async', 'name': 'Exception'}}, '...'], 'implicit': True}] = {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': None, 'name': 'Exception'}], 'implicit': False}) -> T
+retry_with_backoff_async(fn: Callable[{'cls': 'ExprList', 'elements': []}, Awaitable[T]], *, attempts: int = 3, base_delay_s: float = 0.4, max_delay_s: float = 4.0, jitter_s: float = 0.2, retry_on: tuple[type[Exception], ...] = {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': None, 'name': 'Exception'}], 'implicit': False}) -> T
 ```
 
 Run async fn() with exponential backoff (non-blocking sleep).

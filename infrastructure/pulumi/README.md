@@ -89,11 +89,12 @@ ansible-playbook -i inventory/hosts.yml playbooks/site.yml
 ## Container Roles
 
 | Role | What it runs | Typical use |
+|------|--------------|-------------|
 |------|-------------|-------------|
 | `data` | PostgreSQL + pgvector, Redis, Temporal | Dedicated data container |
-| `services` | Brain, Router, Worker, View | ContextUnity services |
+| `services` | Brain, Router, Worker, optional Forge | ContextUnity services |
 | `all` | Everything on one container | Dev or small production |
-| `view` | contextunity.view dashboard only | Separate monitoring |
+| `forge` | contextunity.forge dashboard only | Separate monitoring |
 
 ## Stack Outputs
 

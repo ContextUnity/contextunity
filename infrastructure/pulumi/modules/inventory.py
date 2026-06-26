@@ -15,7 +15,7 @@ from .config import InfraConfig
 
 # Map service names to Ansible roles
 _DATA_SERVICES = {"postgresql", "redis", "temporal"}
-_APP_SERVICES = {"brain", "router", "worker", "view", "workshop", "shield"}
+_APP_SERVICES = {"brain", "router", "worker", "forge", "shield"}
 
 
 def _build_inventory(config: InfraConfig) -> dict:
@@ -24,7 +24,7 @@ def _build_inventory(config: InfraConfig) -> dict:
     Groups containers by what they run:
     - all: every container
     - cu_data: containers running data services (postgresql, redis, temporal)
-    - cu_app: containers running app services (brain, router, worker, view)
+    - cu_app: containers running app services (brain, router, worker, forge)
     - cu_postgres: specifically PostgreSQL hosts (for cross-referencing)
     - cu_redis: specifically Redis hosts
     - cu_temporal: specifically Temporal hosts

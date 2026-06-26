@@ -179,6 +179,29 @@ class TestPromptRefResolution:
             _manifest(config={"planner_prompt": "Respond with JSON."}),
         )
 
+    def test_shield_prompt_ref_without_resolved_prompt_passes_with_version(self):
+        nodes = [
+            _node(
+                "planner",
+                prompt_ref="src/chat/prompts.py::PLANNER_PROMPT",
+                prompt_version="1234abcd",
+            )
+        ]
+        validate_manifest_security(
+            nodes,
+            [],
+            _manifest(config={}, services={"shield": {"enabled": True}}),
+        )
+
+    def test_shield_prompt_ref_without_version_rejected(self):
+        nodes = [_node("planner", prompt_ref="src/chat/prompts.py::PLANNER_PROMPT")]
+        with pytest.raises(RouterGraphBuilderError, match="no prompt_version"):
+            validate_manifest_security(
+                nodes,
+                [],
+                _manifest(config={}, services={"shield": {"enabled": True}}),
+            )
+
 
 # model_secret_ref — no path traversal
 # ═══════════════════════════════════════════════════════════════════

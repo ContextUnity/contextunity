@@ -42,37 +42,26 @@ async def build_registration_verifier(
             f"Registration token project mismatch: token='{caller_project_id}', target='{project_id}'"
         )
 
-    from contextunity.core.discovery import get_project_key
-
-    key_data = get_project_key(project_id) or {}
-    stored_secret = key_data.get("project_secret")
-
     if "session" in key_version:
-        public_key_b64 = key_data.get("public_key_b64")
-        if not public_key_b64:
-            from contextunity.router.service.shield_client import get_shield_url
+        from contextunity.router.service.shield_client import get_shield_url
 
-            shield_url = get_shield_url()
-            if not shield_url:
-                raise SecurityError(
-                    f"No public key for project '{project_id}' and Shield is not configured."
-                )
-
-            from contextunity.core.token_utils import fetch_project_public_key_async
-
-            from contextunity.router.core import get_core_config as get_router_config
-
-            public_key_b64, returned_kid = await fetch_project_public_key_async(
-                project_id,
-                kid,
-                shield_url,
-                provenance="router:register_manifest:fetch_public_key",
-                config=get_router_config(),
+        shield_url = get_shield_url()
+        if not shield_url:
+            raise SecurityError(
+                f"No public key for project '{project_id}' and Shield is not configured."
             )
 
-            from contextunity.core.discovery import update_project_public_key
+        from contextunity.core.token_utils import fetch_project_public_key_async
 
-            _ = update_project_public_key(project_id, public_key_b64, returned_kid)
+        from contextunity.router.core import get_core_config as get_router_config
+
+        public_key_b64, _returned_kid = await fetch_project_public_key_async(
+            project_id,
+            kid,
+            shield_url,
+            provenance="router:register_manifest:fetch_public_key",
+            config=get_router_config(),
+        )
 
         try:
             from contextunity.core.ed25519 import Ed25519Backend
@@ -81,6 +70,9 @@ async def build_registration_verifier(
 
         return Ed25519Backend(public_key_b64=public_key_b64, kid=kid)
 
+    from contextunity.core.config import get_core_config
+
+    stored_secret = get_core_config().security.project_secret
     if stored_secret:
         from contextunity.core.signing import HmacBackend
 
@@ -88,7 +80,7 @@ async def build_registration_verifier(
 
     raise SecurityError(
         f"No project-scoped HMAC secret available for project '{project_id}'. "
-        + "Use a Shield session token or register project key material before HMAC bootstrap."
+        + "Set CU_PROJECT_SECRET or use a Shield session token."
     )
 
 

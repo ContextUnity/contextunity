@@ -39,11 +39,7 @@ class DummyService(RegistrationMixin):
         self._project_tools: dict[str, list[str]] = {}
         self._project_graphs: dict[str, dict[str, str]] = {}
         self._project_configs: dict[str, dict] = {}
-        self._stream_secrets: dict[str, str] = {}
         self._project_router_callbacks: dict[str, dict[str, list[str]]] = {}
-        from threading import Lock
-
-        self._stream_secrets_lock = Lock()
 
     async def _persist_registration(self, pid: str, bundle: dict) -> None:
         _ = pid, bundle
@@ -54,9 +50,6 @@ class DummyService(RegistrationMixin):
 
     async def _save_manifest_hash(self, pid: str, h: str) -> None:
         _ = pid, h
-
-    async def _persist_stream_secret(self, pid: str, secret: str) -> None:
-        _ = pid, secret
 
     def _register_graph(self, pid: str, config, **kwargs) -> str:
         _ = kwargs
@@ -97,7 +90,6 @@ async def test_register_manifest_rejects_token_scoped_to_other_project() -> None
                 "edges": [{"from_node": "__start__", "to_node": "n1"}],
             }
         },
-        "tools": [],
         "policy": {},
     }
 
@@ -112,15 +104,9 @@ async def test_register_manifest_rejects_token_scoped_to_other_project() -> None
     mock_context = _make_context()
     with (
         patch("contextunity.router.service.mixins.registration.parse_unit", return_value=mock_unit),
-        patch("contextunity.core.discovery.verify_project_owner", return_value=True),
-        patch("contextunity.core.discovery.register_project"),
         patch(
             "contextunity.core.token_utils.verify_token_string",
             return_value=_make_mock_token((Permissions.register("project_a"),)),
-        ),
-        patch(
-            "contextunity.core.discovery.get_project_key",
-            return_value={"project_secret": "mock_secret"},
         ),
     ):
         response = await service.RegisterManifest(MagicMock(), mock_context)

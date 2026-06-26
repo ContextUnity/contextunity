@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.manifest.tenants import parse_allowed_tenants_field
-from contextunity.core.sdk.payload import get_dict_list, get_json_dict
+from contextunity.core.sdk.payload import get_json_dict
 from contextunity.core.types import (
     ContextUnitPayload,
     JsonDict,
     is_json_dict,
     is_object_dict,
-    is_object_list,
 )
 
 from contextunity.router.cortex.compiler.types import CompilerNodeSpec, NodeMeta
@@ -20,8 +18,7 @@ from contextunity.router.cortex.types import (
     RegisteredProjectConfig,
     RegisteredToolEntry,
 )
-
-logger = get_contextunit_logger(__name__)
+from contextunity.router.service.registration_tools import registered_federated_tool_entries
 
 
 def coerce_compiler_node_spec(raw: JsonDict) -> CompilerNodeSpec:
@@ -140,10 +137,14 @@ def _tool_dict_to_registered(raw: JsonDict) -> RegisteredToolEntry | None:
     return entry
 
 
-def tools_from_bundle_tools(raw_tools: list[dict[str, object]]) -> list[RegisteredToolEntry]:
-    """Narrow bundle ``tools`` list into ``RegisteredToolEntry`` records."""
+def tools_from_graph_federated_tools(
+    bundle: ContextUnitPayload, *, project_id: str
+) -> list[RegisteredToolEntry]:
+    """Project graph-scoped federated tool metadata into registered tool entries."""
     result: list[RegisteredToolEntry] = []
-    for index, raw in enumerate(raw_tools):
+    for index, raw in enumerate(
+        registered_federated_tool_entries(bundle, project_id=project_id)
+    ):
         if not is_json_dict(raw):
             raise ConfigurationError(message=f"Tool entry at index {index} must be JSON object")
         entry = _tool_dict_to_registered(raw)
@@ -190,13 +191,14 @@ def registered_project_config_from_bundle(
     """Project ``RegisterManifest`` bundle fields into the runtime store shape."""
     config: RegisteredProjectConfig = {}
     project_id_raw = bundle.get("project_id")
+    project_id = project_id_raw if isinstance(project_id_raw, str) else ""
     if isinstance(project_id_raw, str) and project_id_raw:
         config["project_id"] = project_id_raw
     allowed = parse_allowed_tenants_field(bundle.get("allowed_tenants"))
     if allowed:
         config["allowed_tenants"] = allowed
     config["policy"] = get_json_dict(bundle, "policy")
-    config["tools"] = tools_from_bundle_tools(get_dict_list(bundle, "tools"))
+    config["tools"] = tools_from_graph_federated_tools(bundle, project_id=project_id)
     config["services"] = get_json_dict(bundle, "services")
     config["graph"] = _graph_map_from_json(graph_map)
     all_nodes = nodes_from_graph_map(graph_map)
@@ -212,26 +214,6 @@ def registered_project_config_from_persisted(
     """Rebuild ``RegisteredProjectConfig`` from a Redis-persisted bundle payload."""
     policy_raw = payload.get("policy")
     services_raw = payload.get("services")
-    tools_raw = payload.get("tools")
-
-    tools: list[RegisteredToolEntry] = []
-    if is_object_list(tools_raw):
-        for index, item_obj in enumerate(tools_raw):
-            if is_json_dict(item_obj):
-                entry = _tool_dict_to_registered(item_obj)
-                if entry is not None:
-                    tools.append(entry)
-                else:
-                    logger.warning(
-                        "Persisted registration skipped malformed tool row at index %d",
-                        index,
-                    )
-            else:
-                logger.warning(
-                    "Persisted registration skipped non-object tool row at index %d",
-                    index,
-                )
-
     config: RegisteredProjectConfig = {}
     project_id_raw = payload.get("project_id")
     if isinstance(project_id_raw, str) and project_id_raw:
@@ -240,7 +222,11 @@ def registered_project_config_from_persisted(
     if allowed:
         config["allowed_tenants"] = allowed
     config["policy"] = policy_raw if is_json_dict(policy_raw) else {}
-    config["tools"] = tools
+    config["tools"] = (
+        tools_from_graph_federated_tools(payload, project_id=project_id_raw)
+        if isinstance(project_id_raw, str) and project_id_raw
+        else []
+    )
     config["services"] = services_raw if is_json_dict(services_raw) else {}
     config["graph"] = _graph_map_from_json(graph_map)
     all_nodes = nodes_from_graph_map(graph_map)
@@ -254,5 +240,5 @@ __all__ = [
     "nodes_from_graph_map",
     "registered_project_config_from_bundle",
     "registered_project_config_from_persisted",
-    "tools_from_bundle_tools",
+    "tools_from_graph_federated_tools",
 ]

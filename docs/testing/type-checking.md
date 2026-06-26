@@ -14,7 +14,7 @@ uv run basedpyright packages/core/src --warnings
 
 ## Configuration
 
-Single root [`pyrightconfig.json`](../pyrightconfig.json) extends [`types/django/pyrightconfig.base.json`](../../types/django/pyrightconfig.base.json):
+Single root [`pyrightconfig.json`](../../pyrightconfig.json) extends [`types/django/pyrightconfig.base.json`](../../types/django/pyrightconfig.base.json):
 
 - **Included**: `packages/{core,cli}/src`, all `services/*/src`, `extensions/{commerce,rag,spatial}/src`
 - **Excluded**: protobuf stubs, tests, migrations
@@ -25,7 +25,7 @@ Single root [`pyrightconfig.json`](../pyrightconfig.json) extends [`types/django
 
 ## Pre-Commit Hook
 
-Via [`.pre-commit-config.yaml`](../.pre-commit-config.yaml): protos, ruff (`check --fix` + `format`), basedpyright (`--warnings`, zero errors/warnings), pytest for staged areas.
+Via [`.pre-commit-config.yaml`](../../.pre-commit-config.yaml): protos, ruff (`check --fix` + `format`), basedpyright (`--warnings`, zero errors/warnings), pytest for staged areas.
 
 ```bash
 uv run pre-commit run --all-files
@@ -33,7 +33,7 @@ uv run pre-commit run --all-files
 
 ## Pre-Push Hook
 
-Full pytest including `tests/integration_inproc` and all extension tests — see [`scripts/hooks/pre-push`](../scripts/hooks/pre-push).
+Full pytest including `tests/integration_inproc` and all extension tests — see [`scripts/hooks/pre-push`](../../scripts/hooks/pre-push).
 
 ## Rules
 

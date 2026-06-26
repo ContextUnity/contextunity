@@ -7,8 +7,8 @@ Starlette-based service with a unified FastMCP process.
 **Types & payloads:** [docs/architecture/type-boundaries.md](../../docs/architecture/type-boundaries.md)
 **Code quality:** [docs/architecture/code-quality.md](../../docs/architecture/code-quality.md)
 **Operator auth:** [docs/reference/operator-auth.md](../../docs/reference/operator-auth.md)
-**Consolidation plan (complete):** [H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
-**Admin tooling plan (complete):** [H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md](../../planner/plans/complete/forge/H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md)
+**Consolidation plan (complete):** [H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../../planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
+**Admin tooling plan (complete):** [H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md](../../../planner/plans/complete/forge/H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md)
 
 ## Ports
 

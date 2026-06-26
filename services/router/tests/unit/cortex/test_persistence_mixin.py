@@ -14,6 +14,9 @@ class _FakeRedisBackend:
     async def set(self, key: str, value: str) -> None:
         self.data[key] = value
 
+    async def set_many(self, mapping: dict[str, str]) -> None:
+        self.data.update(mapping)
+
     async def get(self, key: str) -> str | None:
         return self.data.get(key)
 
@@ -59,6 +62,7 @@ class _PersistenceHarness(PersistenceMixin):
 async def test_restore_skips_hash_keys():
     payload = {
         "project_id": "nszu",
+        "allowed_tenants": ["nszu"],
         "default_graph": "main",
         "graph": {"main": {"template": "yaml:retrieval_augmented"}},
         "policy": {},
@@ -67,7 +71,6 @@ async def test_restore_skips_hash_keys():
         {
             "router:registrations:nszu": json.dumps(payload),
             "router:registrations:nszu:hash": "abc123",
-            "router:registrations:nszu:stream": "stream-secret",
         }
     )
     mixin = _PersistenceHarness(backend)
@@ -82,6 +85,7 @@ async def test_restore_skips_hash_keys():
 async def test_restore_deletes_stale_record_with_hash_and_logs_code(caplog):
     payload = {
         "project_id": "nszu",
+        "allowed_tenants": ["nszu"],
         "default_graph": "main",
         # Old/invalid shape: GraphEntry expects dict, not raw string.
         "graph": {"main": ""},
@@ -102,7 +106,6 @@ async def test_restore_deletes_stale_record_with_hash_and_logs_code(caplog):
         (
             "router:registrations:nszu",
             "router:registrations:nszu:hash",
-            "router:registrations:nszu:stream",
         )
     ]
     assert "CONFIGURATION_ERROR" in caplog.text
@@ -111,39 +114,35 @@ async def test_restore_deletes_stale_record_with_hash_and_logs_code(caplog):
 
 @pytest.mark.asyncio
 async def test_restore_registers_tools_from_persisted_bundle():
+    # Federated stream tools are restored from graph-scoped registration config.
     payload = {
         "project_id": "nszu",
         "allowed_tenants": ["nszu"],
         "default_graph": "main",
-        "graph": {"main": {"template": "yaml:retrieval_augmented"}},
-        "policy": {},
-        "tools": [
-            {
-                "name": "execute_nszu_sql",
-                "type": "sql",
-                "description": "Execute SQL",
-                "config": {"read_only": True, "execution": "federated"},
+        "graph": {
+            "main": {
+                "template": "yaml:retrieval_augmented",
+                "config": {
+                    "federated_tools": [
+                        {
+                            "name": "execute_nszu_sql",
+                            "type": "sql",
+                            "description": "Execute SQL",
+                            "config": {"read_only": True},
+                        }
+                    ]
+                },
             }
-        ],
+        },
+        "policy": {},
     }
     backend = _FakeRedisBackend({"router:registrations:nszu": json.dumps(payload)})
     mixin = _PersistenceHarness(backend)
 
-    registered: list[tuple[str, str]] = []
+    await mixin.restore_registrations()
 
-    def _track_register(tool_instance, *, allowed_tenants=(), tenant="", project_id=""):
-        assert project_id == "nszu"
-        registered.append((tool_instance.name, tuple(allowed_tenants) or (tenant,)))
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(
-            "contextunity.router.modules.tools.register_tool",
-            _track_register,
-        )
-        await mixin.restore_registrations()
-
-    assert ("execute_nszu_sql", ("nszu",)) in registered
-    assert "execute_nszu_sql" in mixin._project_tools["nszu"]
+    assert mixin._project_tools["nszu"] == ["execute_nszu_sql"]
+    assert backend.deleted_calls == []
 
 
 @pytest.mark.asyncio
@@ -304,7 +303,6 @@ async def test_restore_rejects_multi_graph_without_default_graph(caplog):
         (
             "router:registrations:nszu",
             "router:registrations:nszu:hash",
-            "router:registrations:nszu:stream",
         )
     ]
     assert "Persisted multi-graph registration missing valid default_graph" in caplog.text

@@ -6,7 +6,7 @@ import time
 from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
-from contextunity.core import get_contextunit_logger
+from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.types import is_object_dict
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
@@ -75,10 +75,15 @@ async def agent_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
 
     from contextunity.router.cortex.config_resolution import metadata_project_id
 
+    ctx_token = state.get("__token__")
+    tenant_id = ""
+    if isinstance(ctx_token, ContextToken) and ctx_token.allowed_tenants:
+        tenant_id = ctx_token.allowed_tenants[0]
+
     llm = model_registry.create_llm(
         model_name,
         project_id=metadata_project_id(state),
-        tenant_id=state.get("tenant_id", ""),
+        tenant_id=tenant_id,
     )
     if not isinstance(llm, _LLMWithToolBind):
         logger.warning("Model '%s' does not support tool binding", model_name)

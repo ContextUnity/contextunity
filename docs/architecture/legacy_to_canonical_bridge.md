@@ -7,7 +7,7 @@
 
 ## Overview
 
-This document maps the legacy terminology and service names—currently existing as hardcoded strings, database tables, and service directories in the ContextUnity codebase—to the canonical "Agentic Swarm Ecosystem" doctrine adopted in Phase 0. 
+This document maps the legacy terminology and service names—currently existing as hardcoded strings, database tables, and service directories in the ContextUnity codebase—to the canonical "Agentic Swarm Ecosystem" doctrine adopted in Phase 0.
 
 Because Phase 1 will execute a **Breaking Storage Reset** and codebase realignment, this map serves as the single source of truth for tracking what needs to be renamed, dropped, or migrated. It prevents "ghost code" from surviving the transition and provides clear instructions for database migration scripts.
 

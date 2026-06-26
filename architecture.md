@@ -1,57 +1,52 @@
 # ContextUnity Architecture
 
-updated: 2026-02-14
+updated: 2026-06-25
 status: active
 
 ## Core Model
 
-ContextUnity is a modular AI service mesh built on the **Mind / Memory / Hands** metaphor:
+ContextUnity is a modular AI service mesh built around Router, Brain, Worker, Shield, Forge, and domain extensions.
 
-| Metaphor | Service | Responsibility |
-|----------|---------|----------------|
+| Layer | Service | Responsibility |
+|-------|---------|----------------|
 | **Kernel** | `contextunity.core` | Shared types, ContextUnit protocol, gRPC contracts, token primitives |
-| **Mind** | `contextunity.router` | AI Gateway — LangGraph agent orchestration, multi-model routing, plugin system |
-| **Memory** | `contextunity.brain` | Semantic memory — vector storage, knowledge graph, taxonomy, gRPC service |
-| **Hands** | `contextunity.worker` | Durable execution — Temporal workflows, schedules, agent registry |
-| **Platform** | `contextunity.commerce` | Product intelligence — Django Oscar PIM, harvester, catalog management |
-| **Security** | `contextunity.shield` | AI Firewall, policy engine, compliance, audit trail, signing backends |
-| **Privacy** | `contextunity.zero` | PII anonymization, persona engine, privacy proxy |
-| **Dashboard** | `contextunity.view` | Admin UI, MCP server (20+ tools), agent config, observability |
-| **Geo** | `contextunity.spatial` | Geospatial intelligence (planned) — `extensions/spatial/` |
-| **DevOps** | `contextunity.workshop` | CI/CD pipelines, deployment automation (planned) |
+| **CLI** | `contextunity.cli` | Local stack orchestration, auth bootstrap, developer commands |
+| **Mind** | `contextunity.router` | AI Gateway, LangGraph orchestration, multi-model routing, tool execution |
+| **Memory** | `contextunity.brain` | Semantic memory, vector storage, knowledge graph, taxonomy, gRPC service |
+| **Hands** | `contextunity.worker` | Durable execution, Temporal workflows, schedules, agent registry |
+| **Security** | `contextunity.shield` | AI firewall, policy engine, compliance, audit trail, signing backends |
+| **Operations** | `contextunity.forge` | Starlette dashboard, FastMCP tools, Brain Admin observability |
+| **Platform** | `contextunity.commerce` | Django Oscar PIM, harvester, catalog management |
+| **Knowledge App** | `contextunity.rag` | Router-backed chat and Telegram gateway |
+| **Geo** | `contextunity.spatial` | Geospatial extension scaffold |
 
 ## Communication
 
 All inter-service communication uses **gRPC** with the **ContextUnit** protocol.
-Capability-based access control via **ContextToken** (see `website/src/content/docs/core/security-scope.md`).
+Capability-based access control uses **ContextToken** (see `website/src/content/docs/core/security-scope.md`).
 
-```
-┌──────────────┐    gRPC     ┌──────────────┐    gRPC     ┌──────────────┐
-│  Router      │────────────▶│    Brain     │────────────▶│   Worker     │
-│  (Mind)      │◀────────────│  (Memory)    │◀────────────│  (Hands)     │
-└──────────────┘ ContextUnit └──────────────┘ ContextUnit └──────────────┘
-       │                            │                            │
-       ▼                            ▼                            ▼
- ┌───────────┐              ┌───────────┐              ┌───────────┐
- │  Shield   │              │ Commerce  │              │   View    │
- │(Security) │              │(Platform) │              │(Dashboard)│
- └───────────┘              └───────────┘              └───────────┘
+```text
+       Brain                    Router                    Worker
+        |                         |                         |
+        v                         v                         v
+      Shield                   Commerce                   Forge
+    (Security)                (Platform)                (Dashboard)
 ```
 
 ## Boundaries and Principles
 
-- **Shared services** (Brain, Router, Worker) start once and serve multiple projects
-- **Tenant isolation** enforced by tenant-aware data access (schema or RLS)
-- **Security checks** happen at service boundaries via ContextToken
-- **Projects** integrate via gRPC SDK auto-discovery (via `REDIS_URL` / `REDIS_SECRET_KEY`), with fallback to environment overrides (`CU_BRAIN_GRPC_URL`, etc.)
-- **Configuration** flows through Pydantic settings — no direct `os.environ` (enforced by cu.core-rules)
-- **400-Line Code Scale** — modules exceeding 400 lines must be refactored into subpackages
+- **Shared services** (Brain, Router, Worker) start once and serve multiple projects.
+- **Tenant isolation** is enforced by tenant-aware data access (schema or RLS).
+- **Security checks** happen at service boundaries via ContextToken.
+- **Projects** integrate via gRPC SDK auto-discovery (`REDIS_URL` / `REDIS_SECRET_KEY`) with env override fallback (`CU_BRAIN_GRPC_URL`, etc.).
+- **Configuration** flows through Pydantic settings; service code must not read raw `os.environ`.
+- **400-Line Code Scale**: modules exceeding 400 lines must be refactored into subpackages.
 
 ## Key Protocols
 
 ### ContextUnit
 
-Universal data envelope for all inter-service communication:
+Universal data envelope for inter-service communication:
 
 ```protobuf
 message ContextUnit {
@@ -69,29 +64,27 @@ Full specification: `website/src/content/docs/core/security-scope.md`.
 
 ## Configuration Stack
 
-```
+```text
 Environment Variables (highest priority)
-    ↓
-.env file (service root)
-    ↓
-TOML config (settings.toml)
-    ↓
-Pydantic model defaults (lowest priority)
+    -> .env file (service root)
+    -> TOML config (settings.toml)
+    -> Pydantic model defaults (lowest priority)
 ```
 
-Each service defines its own config model extending `SharedConfig` from contextunity.core.
+Each service defines its own config model extending `SharedConfig` from `contextunity.core`.
 
 ## Licensing
 
 | Component | License |
 |-----------|---------|
-| core, router, brain, worker | Apache 2.0 |
-| shield, commerce, view, zero | Commercial |
+| core, cli, router, brain, worker, forge, commerce | Apache 2.0 |
+| shield | Commercial |
 
 ## References
 
-- Deployment: `docs/deployment.md`
-- Documentation index: `docs/README.md`
+- Deployment: `infrastructure/deployment.md`
+- Architecture docs: `docs/architecture/`
+- Website docs: `website/src/content/docs/`
 - Core security scope: `website/src/content/docs/core/security-scope.md`
 - Router docs: `website/src/content/docs/router/`
 - Service quickstarts and agent contracts: `services/<name>/README.md` and `services/<name>/AGENTS.md`

@@ -26,10 +26,11 @@ uv run ansible-playbook -i inventory/hosts.yml playbooks/set_root_password.yml
 All commands from repo root (or with `PROJECTS_ROOT` set if projects live elsewhere, e.g. `cu-projects`):
 
 | Command | What runs |
+|---------|-----------|
 |--------|------------|
 | `./infrastructure/scripts/start_contextunity_services.sh **services**` | Shared services only: Brain (:50051), Router (:50050), Worker (:50052). No Docker, no project. |
-| `./infrastructure/scripts/start_contextunity_services.sh **infrastructure** [project]` | Docker infra for one project (default `traverse`): PostgreSQL, Redis, Temporal. Does **not** start Brain/Router/Worker or contextunity.view. |
-| `./infrastructure/scripts/start_contextunity_services.sh **all** [project]` | Services + infrastructure for that project. For `contextmed_report_analyst` starts a project-specific Brain. Use `START_FORGE=1` to also start ContextForge. |
+| `./infrastructure/scripts/start_contextunity_services.sh **infrastructure** [project]` | Docker infra for one project (default `traverse`): PostgreSQL, Redis, Temporal. Does **not** start Brain/Router/Worker or ContextForge. |
+| `./infrastructure/scripts/start_contextunity_services.sh **all** [project]` | Services + infrastructure for that project. Use `START_FORGE=1` to also start ContextForge. |
 | `./infrastructure/scripts/start_contextunity_services.sh **forge**` | ContextForge dashboard only (Starlette on :8300). Optional; not started by `all` unless `START_FORGE=1`. |
 | `./infrastructure/scripts/start_contextunity_services.sh **view**` | Deprecated alias for `forge`. |
 | `./infrastructure/scripts/start_contextunity_services.sh **status**` | Prints status (ports/processes) for Brain, Router, Worker, ContextForge, Redis, Temporal. |

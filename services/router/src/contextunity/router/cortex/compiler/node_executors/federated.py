@@ -96,26 +96,6 @@ def _is_connection_error(error_msg: str) -> bool:
     return any(p in lower for p in _CONNECTION_ERROR_PATTERNS)
 
 
-def _normalize_federated_args(args: dict[str, object], tool_name: str) -> dict[str, object]:
-    """Map planner/tool state into handler kwargs expected by federated tools."""
-    if tool_name != "medical_sql" or "sql" in args:
-        return args
-
-    nested = args.get("data")
-    if is_object_dict(nested) and "sql" in nested:
-        merged = {str(key): value for key, value in nested.items()}
-        for key, value in args.items():
-            if key != "data" and key not in merged:
-                merged[key] = value
-        return merged
-
-    for alias in ("query", "statement"):
-        if alias in args:
-            return {**args, "sql": args[alias]}
-
-    return args
-
-
 def _get_stream_executor_manager():
     """Lazy import to avoid circular dependencies at module level."""
     from contextunity.router.service.stream_executors import (
@@ -230,26 +210,8 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
             else:
                 final_args = {"data": input_data}
 
-        final_args = _normalize_federated_args(final_args, tool_name)
-
-        if tool_name == "medical_sql" and "sql" not in final_args:
-            missing_sql_error = (
-                "Planner output missing required 'sql' field for medical_sql execution"
-            )
-            logger.warning(
-                "Federated %s: skipping — %s (args keys=%s)",
-                node_name,
-                missing_sql_error,
-                list(final_args.keys()),
-            )
-            return _federated_skip_update(
-                node_name,
-                state_output_key,
-                {
-                    "error": missing_sql_error,
-                    "__skipped__": True,
-                },
-            )
+        if nc.tool_config:
+            final_args["tool_config"] = dict(nc.tool_config)
 
         # Skip execution if upstream set an error
         # Check both state-level error (TypedDict) and error inside the input dict

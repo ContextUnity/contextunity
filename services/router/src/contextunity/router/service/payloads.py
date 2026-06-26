@@ -242,22 +242,22 @@ class RegisterManifestPayload(StrictPayloadModel):
     Bundle is compiled project-side with secrets resolved from project's os.environ.
 
     Security: ``extra='forbid'`` prevents payload injection.
-    ``bundle`` MUST NOT contain ``project_secret`` — secrets are resolved from env.
+    ``bundle`` MUST NOT contain ``project_secret`` or inline ``secrets`` —
+    those are resolved from the project environment or Shield.
 
     ::
 
         {
             "bundle": {
                 "project_id": "my-project",
-                "tenant_id": "my-project",
+                "allowed_tenants": ["my-project"],
                 "default_graph": "main",
                 "graph": {
                     "main": {"template": "yaml:retrieval_augmented"},
                     "gardener": {"template": "yaml:gardener"}
                 },
                 "tools": [...],
-                "policy": {...},
-                "secrets": {"openai": "sk-..."}  // present when Shield unavailable
+                "policy": {...}
             },
         }
     """

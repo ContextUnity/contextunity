@@ -31,6 +31,8 @@ class RegistrationRedisOps(Protocol):
 
     async def set(self, key: str, value: str) -> None: ...
 
+    async def set_many(self, mapping: dict[str, str]) -> None: ...
+
     async def get(self, key: str) -> str | None: ...
 
     async def delete(self, *keys: str) -> int: ...
@@ -65,6 +67,15 @@ class _AsyncRedisClose(Protocol):
     def aclose(self) -> Awaitable[object]: ...
 
 
+class _AsyncRedisPipeline(Protocol):
+    def set(self, name: str, value: str) -> object: ...
+    def execute(self) -> Awaitable[object]: ...
+
+
+class _AsyncRedisPipelineFactory(Protocol):
+    def pipeline(self, transaction: bool = ...) -> _AsyncRedisPipeline: ...
+
+
 def _async_redis_set(client: _AsyncRedisSet, name: str, value: str) -> Awaitable[object]:
     return client.set(name, value)
 
@@ -79,6 +90,10 @@ def _async_redis_delete(client: _AsyncRedisDelete, *names: str) -> Awaitable[obj
 
 def _async_redis_close(client: _AsyncRedisClose) -> Awaitable[object]:
     return client.aclose()
+
+
+def _async_redis_pipeline(client: _AsyncRedisPipelineFactory) -> _AsyncRedisPipeline:
+    return client.pipeline(transaction=True)
 
 
 async def _async_redis_scan_keys(
@@ -109,6 +124,17 @@ class AsyncRegistrationRedisClient:
 
     async def set(self, key: str, value: str) -> None:
         _ = await _async_redis_set(self._r, key, value)
+
+    async def set_many(self, mapping: dict[str, str]) -> None:
+        """Write all key/value pairs in a single MULTI/EXEC transaction.
+
+        Redis queues the ``SET`` commands inside ``MULTI`` and applies them
+        atomically on ``EXEC``.
+        """
+        pipe = _async_redis_pipeline(self._r)
+        for key, value in mapping.items():
+            _ = pipe.set(key, value)
+        _ = await pipe.execute()
 
     async def get(self, key: str) -> str | None:
         val: object = await _async_redis_get(self._r, key)
@@ -152,17 +178,6 @@ class RegistrationRedisStore:
     def _hash_key(self, project_id: str) -> str:
         return f"{self._prefix}:{project_id}:hash"
 
-    def _stream_key(self, project_id: str) -> str:
-        return f"{self._prefix}:{project_id}:stream"
-
-    async def write_stream_secret(self, project_id: str, stream_secret: str) -> None:
-        """Persist BiDi stream auth secret under the registration Redis namespace."""
-        await self._client.set(self._stream_key(project_id), stream_secret)
-
-    async def read_stream_secret(self, project_id: str) -> str | None:
-        """Read persisted BiDi stream auth secret, if any."""
-        return await self._client.get(self._stream_key(project_id))
-
     async def persist(self, project_id: str, payload: dict[str, object]) -> None:
         """Serialize and store a registration payload."""
         await self._client.set(
@@ -170,12 +185,30 @@ class RegistrationRedisStore:
             json_dumps(payload, default=str),
         )
 
+    async def persist_registration_atomic(
+        self,
+        project_id: str,
+        payload: dict[str, object],
+        *,
+        manifest_hash: str,
+    ) -> None:
+        """Atomically write the bundle and manifest hash.
+
+        Replaces independent ``SET`` calls with one transactional write so
+        restore never sees a bundle that lacks its ``:hash`` sidecar.
+        """
+        await self._client.set_many(
+            {
+                self._project_key(project_id): json_dumps(payload, default=str),
+                self._hash_key(project_id): manifest_hash,
+            }
+        )
+
     async def remove(self, project_id: str) -> int:
-        """Delete persisted payload, manifest hash, and stream secret keys."""
+        """Delete persisted payload and manifest hash keys."""
         return await self._client.delete(
             self._project_key(project_id),
             self._hash_key(project_id),
-            self._stream_key(project_id),
         )
 
     async def read_hash(self, project_id: str) -> str | None:
@@ -187,10 +220,12 @@ class RegistrationRedisStore:
         await self._client.set(self._hash_key(project_id), manifest_hash)
 
     async def list_registration_keys(self) -> list[str]:
-        """List all registration keys (hash filtering is caller-side)."""
+        """List full registration bundle keys."""
         keys: list[str] = []
         async for key in self._client.scan_iter(f"{self._prefix}:*"):
-            keys.append(key)
+            suffix = key.removeprefix(f"{self._prefix}:")
+            if ":" not in suffix:
+                keys.append(key)
         return keys
 
     async def load_payload(self, key: str) -> JsonDict | None:

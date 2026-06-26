@@ -246,18 +246,9 @@ def shield_verify_secret(
     return match
 
 
-def generate_stream_secret() -> str:
-    """Generate a cryptographically secure stream authentication token.
-
-    Uses ``secrets.token_urlsafe(32)`` — 256 bits of entropy.
-    """
-    return secrets.token_urlsafe(32)
-
-
 __all__ = [
     "shield_metadata",
     "shield_put_secret",
     "shield_get_secret",
     "shield_verify_secret",
-    "generate_stream_secret",
 ]

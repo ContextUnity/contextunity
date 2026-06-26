@@ -107,9 +107,9 @@ class TestGetRegisteredProjectConfig:
         assert result == {"policy": {"mode": "strict"}}
 
     def test_tenant_fallback_when_project_id_omitted(self):
-        """Default registration sets tenant_id=project_id; lookup by tenant works."""
-        configs = {"acme": {"tools": []}}
-        assert get_registered_project_config(configs, "acme") == {"tools": []}
+        """Legacy callers may omit project_id; fallback lookup by tenant remains supported."""
+        configs = {"acme": {"policy": {}}}
+        assert get_registered_project_config(configs, "acme") == {"policy": {}}
 
     def test_distinct_tenant_does_not_alias_project_key(self):
         configs = {"proj-a": {"policy": {}}}

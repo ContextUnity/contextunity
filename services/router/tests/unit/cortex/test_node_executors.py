@@ -71,16 +71,20 @@ async def test_agent_node_global_goal_prompt_ref_injected():
         patch(
             "contextunity.router.modules.models.model_registry.create_llm",
             return_value=mock_model,
-        ),
+        ) as create_llm,
         patch(
             "contextunity.router.modules.tools.discover_all_tools",
             return_value=[mock_tool],
         ),
     ):
         executor = make_agent_node(node_spec, manifest)
-        await executor(_make_state(messages=[{"role": "user", "content": "hi"}]), {})
+        await executor(
+            _make_state(tenant_id="spoofed_tenant", messages=[{"role": "user", "content": "hi"}]),
+            {},
+        )
 
     call_msgs = mock_bound.ainvoke.call_args[0][0]
+    assert create_llm.call_args.kwargs["tenant_id"] == "test_tenant"
     assert call_msgs[0].type == "system"
     assert "Goal:" in call_msgs[0].content
     assert "Solve the user's request using only approved tools." in call_msgs[0].content
@@ -343,6 +347,74 @@ async def test_llm_node_executor():
         assert result["classification"] == "result_content"
         mock_get_registry.return_value.create_llm.assert_called_once()
         mock_model.generate.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_llm_node_prompt_ref_uses_shield_prompt_when_enabled(monkeypatch):
+    from contextunity.core.sdk.prompt_integrity import compute_prompt_version
+
+    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
+
+    node_spec = {
+        "name": "planner",
+        "type": "llm",
+        "model": "openai/gpt-5-mini",
+        "prompt_ref": "src/prompts.py::PLANNER_PROMPT",
+        "config": {"state_output_key": "answer"},
+    }
+    manifest = {"config": {"planner_prompt": "Injected local prompt"}}
+
+    shield_prompt = "Canonical Shield prompt"
+
+    monkeypatch.setattr(
+        "contextunity.router.service.shield_client.shield_get_secret",
+        lambda path, *, tenant_id=None, shield_url=None: shield_prompt,
+    )
+
+    token = ContextToken(
+        token_id="node-token",
+        user_id="test-user",
+        allowed_tenants=("tenant-b",),
+        permissions=(
+            "shield:secrets:read",
+            "shield:secrets:read:tenant-b/api_keys/openai/gpt-5-mini",
+        ),
+    )
+    state = _make_state(
+        __token__=token,
+        metadata={
+            "project_id": "nszu",
+            "project_config": {
+                "project_id": "nszu",
+                "allowed_tenants": ["tenant-a", "tenant-b"],
+                "services": {"shield": {"enabled": True}},
+                "nodes": [{"name": "planner", "prompt_version": compute_prompt_version(shield_prompt)}],
+                "graph": {"default": {"config": {}, "nodes": []}},
+            },
+        },
+        messages=[{"role": "user", "content": "test"}],
+    )
+
+    with patch(
+        "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
+    ) as mock_get_registry:
+        mock_model = AsyncMock()
+        mock_model.generate.return_value = ModelResponse(
+            text="done",
+            raw_provider=ProviderInfo(
+                provider="openai",
+                model_name="gpt-5-mini",
+                model_key="openai/gpt-5-mini",
+            ),
+        )
+        mock_get_registry.return_value.create_llm.return_value = mock_model
+
+        executor = make_llm_node(node_spec, manifest)
+        await executor(state, {})
+
+    request = mock_model.generate.call_args.args[0]
+    assert "Canonical Shield prompt" in request.system
+    assert "Injected local prompt" not in request.system
 
 
 @pytest.mark.asyncio

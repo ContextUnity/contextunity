@@ -4,7 +4,7 @@ All future implementation phases must preserve this debug observability baseline
 
 ## Core Concepts
 
-1. **UniversalDebugBus:** 
+1. **UniversalDebugBus:**
    - The centralized pub/sub system for routing structured traces, logs, and diagnostic events across the ecosystem.
 2. **DLQ-0 (Dead Letter Queue Zero):**
    - The final resting place for completely un-routable, un-parsable, or critically failed events. Must never drop messages.

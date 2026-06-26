@@ -32,6 +32,10 @@ Use this skill when implementing or modifying service authorization logic, handl
      ```bash
      uv run pytest services/shield/tests/
      ```
+   - Preserve Shield secret namespace contracts:
+     - API-key reads require `shield:secrets:read:{tenant}/api_keys/{suffix}`.
+     - Prompt reads require coarse `shield:secrets:read`, tenant scope, verified project ownership, and `agent_id=node:{project}:{node}`.
+     - Bootstrap writes use coarse `shield:secrets:write`; do not add per-prompt read/write scopes.
 
 4. **Verify Overall Conformance**:
    - Confirm changes did not break core security boundaries by running:

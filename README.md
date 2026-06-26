@@ -45,7 +45,7 @@ uv run --package contextunity-router contextrouter serve
 
 ## Security & key management
 
-ContextUnity enforces zero-trust per-project token isolation and **manifest-driven capability stripping** (ABAC). Router attenuates token permissions per LangGraph node from the project manifest.
+ContextUnity enforces zero-trust per-project token isolation and **manifest-driven capability stripping** (ABAC). Router attenuates token permissions per LangGraph node from the project manifest. In Shield mode, canonical prompts live in Shield and are fetched at execution time through project-qualified node tokens.
 
 ```bash
 mise run mint-hmac      # Open-source HMAC dev secret

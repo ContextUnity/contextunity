@@ -3,26 +3,33 @@
 
 log_level: INFO
 
-# gRPC AdminService (Forge Mode)
-host: "0.0.0.0"
-port: 50056
+# Starlette dashboard
+http_port: 8300
 
-# HTTP dashboards (Starlette — WS-3)
-# http_port: 8300
+# Unified FastMCP HTTP/SSE port; stdio mode ignores this.
+mcp_port: 8301
 
-# MCP (unified Forge + Lab tools — WS-7)
-# mcp_port: 8301
-
-router_url: "localhost:50050"
-brain_url: "localhost:50051"
-shield_url: "localhost:50054"
-
+# Shield project id used for Forge/operator auth.
 project_id: "contextforge"
-brain_tenant: "forge"
 
-# Operator bearer for dashboard + Brain admin (standalone local HMAC):
-#   export CU_FORGE_BOOTSTRAP_BEARER="$(jq -r '.profiles.local.token' ~/.contextunity/credentials.json)"
-#   export CU_PROJECT_SECRET="${CU_PROJECT_SECRET:?set local HMAC secret}"
-#   export CU_LOCAL_MODE=1
-# CLI `contextunity local up` passes these automatically.
-# See services/forge/.env.example
+# Canonical documentation tenant for Lab doc index.
+brain_tenant: "_doc"
+
+# Runtime data directory for AgentStore and grid preferences.
+# data_dir: "~/.contextunity/forge"
+
+# Monorepo root for Lab/devtools.
+# monorepo_root: "/path/to/contextunity"
+
+# Optional Starlette session secret override.
+# session_secret: ""
+
+# Brain/Router/Shield endpoints are read from the standard CU_* env vars:
+# CU_BRAIN_GRPC_URL=localhost:50051
+# CU_ROUTER_GRPC_URL=localhost:50050
+# CU_SHIELD_GRPC_URL=localhost:50054
+#
+# Operator bearer for dashboard + Brain Admin:
+# CU_FORGE_BOOTSTRAP_BEARER=<token from `contextunity local auth login`>
+# CU_LOCAL_MODE=1
+# CU_PROJECT_SECRET=<local verifier secret>

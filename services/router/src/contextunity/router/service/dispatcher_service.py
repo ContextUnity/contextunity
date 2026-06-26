@@ -11,8 +11,6 @@ The class is composed from mixins:
 
 from __future__ import annotations
 
-import threading
-
 from contextunity.core import get_contextunit_logger, router_pb2_grpc
 
 from contextunity.router.service.mixins import (
@@ -55,9 +53,6 @@ class DispatcherService(
         # Per-graph router_callbacks for ExecuteNode authorization
         # project_id → {graph_key → [node_names exposed for direct execution]}
         self._project_router_callbacks: RouterCallbackMap = {}
-        # Per-registration one-time stream secrets (thread-safe)
-        self._stream_secrets: dict[str, str] = {}
-        self._stream_secrets_lock: threading.Lock = threading.Lock()
 
 
 __all__ = ["DispatcherService"]

@@ -4,7 +4,7 @@ This document describes the naming conventions, packaging, and database rules fo
 
 ## 1. Naming Conventions
 
-*   **Internal Python Name**: All services and packages must use the `contextunity.*` namespace (e.g., `contextunity.core`, `contextunity.commerce.api`, `contextunity.view.dashboard`).
+*   **Internal Python Name**: All services and packages must use the `contextunity.*` namespace (e.g., `contextunity.core`, `contextunity.commerce.api`, `contextunity.forge.dashboard`).
     *   **Prohibited**: Standalone names like `commerce`, `core`, `src.tasks`, `src.mcp`.
 *   **PyPI Package Name**: All build artifacts published to PyPI must use the `contextunity-*` prefix (e.g., `contextunity-core`, `contextunity-commerce`).
     *   **Prohibited**: `contextunity.core` or other dotted variants as packaging names.
@@ -12,7 +12,7 @@ This document describes the naming conventions, packaging, and database rules fo
 
 ## 2. Django Migration & Database Schema Protection
 
-When migrating legacy apps (which were formerly standalone services) to the `contextunity.*` namespace, the *database tables must not be implicitly renamed*. 
+When migrating legacy apps (which were formerly standalone services) to the `contextunity.*` namespace, the *database tables must not be implicitly renamed*.
 
 If you rename `src.wiki` to `contextunity.commerce.wiki`, Django will attempt to look for a table named `wiki_...` instead of `src_wiki_...`.
 

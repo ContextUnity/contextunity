@@ -7,8 +7,8 @@ Package: `contextunity.forge`
 Code path: `services/forge`
 Role: Observability dashboards (GridViewSpec) and unified MCP devtools surface.
 
-Modules: `66`  
-Public classes/functions/methods: `198`
+Modules: `66`
+Public classes/functions/methods: `199`
 
 ## `contextunity.forge`
 
@@ -47,7 +47,7 @@ Health-check endpoint — always 200 OK.
 ### Function `lifespan`
 
 ```python
-lifespan(_app: Starlette) -> AsyncGenerator[{'cls': 'ExprTuple', 'elements': ['None', 'None'], 'implicit': True}]
+lifespan(_app: Starlette) -> AsyncGenerator[None, None]
 ```
 
 Log Brain target; operator bearer comes from env (CLI local up or standalone).
@@ -70,7 +70,7 @@ Apply operator bearer from env into Forge HTTP session.
 apply_env_bootstrap_session(request: Request, config: ForgeConfig) -> bool
 ```
 
-Seed session from env only for loopback-local CLI handoff.
+Seed (or refresh) session from env for loopback-local CLI handoff.
 
 ## `contextunity.forge.auth.login`
 
@@ -127,7 +127,7 @@ Enforce :func:`check_mcp_tool_access` on every HTTP tool call.
 ### Function `check_mcp_tool_access`
 
 ```python
-check_mcp_tool_access(bearer: str | None, tool_name: str) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'check_mcp_tool_access', 'name': 'bool'}, {'cls': 'ExprName', 'member': 'check_mcp_tool_access', 'name': 'str'}], 'implicit': True}]
+check_mcp_tool_access(bearer: str | None, tool_name: str) -> tuple[bool, str]
 ```
 
 Check if the caller may invoke ``tool_name`` over HTTP transport.
@@ -147,7 +147,7 @@ Path: `services/forge/src/contextunity/forge/auth/mcp.py`
 ### Function `on_call_tool`
 
 ```python
-on_call_tool(context: MiddlewareContext[CallToolRequestParams], call_next: CallNext[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'on_call_tool', 'name': 'CallToolRequestParams'}, {'cls': 'ExprName', 'member': 'on_call_tool', 'name': 'ToolResult'}], 'implicit': True}]) -> ToolResult
+on_call_tool(context: MiddlewareContext[CallToolRequestParams], call_next: CallNext[CallToolRequestParams, ToolResult]) -> ToolResult
 ```
 
 ## `contextunity.forge.auth.middleware`
@@ -175,7 +175,7 @@ Retrieve the pre-verified token attached by ``ForgeAuthMiddleware``.
 ### Function `verify_grpc_token`
 
 ```python
-verify_grpc_token(bearer: str, config: ForgeConfig | None = None) -> ContextToken | None
+verify_grpc_token(bearer: str, *, config: ForgeConfig | None = None) -> ContextToken | None
 ```
 
 Verify or parse an operator bearer string.
@@ -339,7 +339,7 @@ GridViewSpec static asset helpers for Starlette (no Django static tag).
 ### Function `grid_asset_flags`
 
 ```python
-grid_asset_flags(spec: GridViewSpec) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grid_asset_flags', 'name': 'str'}, {'cls': 'ExprName', 'member': 'grid_asset_flags', 'name': 'bool'}], 'implicit': True}]
+grid_asset_flags(spec: GridViewSpec) -> dict[str, bool]
 ```
 
 Return which optional grid-view bundles a spec needs.
@@ -347,13 +347,13 @@ Return which optional grid-view bundles a spec needs.
 ### Function `grid_css_tags`
 
 ```python
-grid_css_tags(load_ag_grid: bool = False) -> str
+grid_css_tags(*, load_ag_grid: bool = False) -> str
 ```
 
 ### Function `grid_js_tags`
 
 ```python
-grid_js_tags(load_charts: bool = False, load_ag_grid: bool = False, preferences_url: str = '', i18n_catalog_json: str = '{}') -> str
+grid_js_tags(*, load_charts: bool = False, load_ag_grid: bool = False, preferences_url: str = '', i18n_catalog_json: str = '{}') -> str
 ```
 
 ## `contextunity.forge.dashboard.context_types`
@@ -653,7 +653,7 @@ object_list(raw: object) -> list[object]
 ### Function `to_json_object`
 
 ```python
-to_json_object(mapping: Mapping[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'to_json_object', 'name': 'str'}, {'cls': 'ExprName', 'member': 'to_json_object', 'name': 'object'}], 'implicit': True}]) -> JsonObject
+to_json_object(mapping: Mapping[str, object]) -> JsonObject
 ```
 
 Build a JsonObject from a loose string-keyed mapping.
@@ -681,7 +681,7 @@ Trace filtering and execution stats for agent detail pages.
 ### Function `build_agent_executions`
 
 ```python
-build_agent_executions(agent_traces: list[JsonDict], limit: int = 20) -> list[ExecutionRow]
+build_agent_executions(agent_traces: list[JsonDict], *, limit: int = 20) -> list[ExecutionRow]
 ```
 
 Map trace rows to execution table rows for agent detail.
@@ -727,7 +727,7 @@ ContextForge dashboard page context builders.
 ### Function `agent_detail_context`
 
 ```python
-agent_detail_context(pk: int, store: 'AgentStore | None' = None, client: 'BrainAdminClient | None' = None) -> AgentDetailContext
+agent_detail_context(pk: int, *, store: 'AgentStore | None' = None, client: 'BrainAdminClient | None' = None) -> AgentDetailContext
 ```
 
 Agent detail page context.
@@ -735,7 +735,7 @@ Agent detail page context.
 ### Function `agent_hierarchy_context`
 
 ```python
-agent_hierarchy_context(trace_id: str | None = None, client: 'BrainAdminClient | None' = None) -> AgentHierarchyContext
+agent_hierarchy_context(trace_id: str | None = None, *, client: 'BrainAdminClient | None' = None) -> AgentHierarchyContext
 ```
 
 Agent hierarchy visualization page context.
@@ -743,7 +743,7 @@ Agent hierarchy visualization page context.
 ### Function `agents_list_context`
 
 ```python
-agents_list_context(store: 'AgentStore | None' = None) -> AgentsListContext
+agents_list_context(*, store: 'AgentStore | None' = None) -> AgentsListContext
 ```
 
 Agents list page context.
@@ -751,7 +751,7 @@ Agents list page context.
 ### Function `chart_data_payload`
 
 ```python
-chart_data_payload(client: 'BrainAdminClient | None' = None) -> ChartDataPayload
+chart_data_payload(*, client: 'BrainAdminClient | None' = None) -> ChartDataPayload
 ```
 
 Chart data API payload from analytics traces_per_hour.
@@ -759,7 +759,7 @@ Chart data API payload from analytics traces_per_hour.
 ### Function `event_detail_context`
 
 ```python
-event_detail_context(event_id: str, client: 'BrainAdminClient | None' = None) -> EventDetailContext
+event_detail_context(event_id: str, *, client: 'BrainAdminClient | None' = None) -> EventDetailContext
 ```
 
 Event detail page context.
@@ -767,7 +767,7 @@ Event detail page context.
 ### Function `events_search_context`
 
 ```python
-events_search_context(client: 'BrainAdminClient | None' = None) -> EventsSearchContext
+events_search_context(*, client: 'BrainAdminClient | None' = None) -> EventsSearchContext
 ```
 
 Events search page context.
@@ -775,7 +775,7 @@ Events search page context.
 ### Function `index_context`
 
 ```python
-index_context(client: 'BrainAdminClient | None' = None, store: 'AgentStore | None' = None) -> IndexContext
+index_context(*, client: 'BrainAdminClient | None' = None, store: 'AgentStore | None' = None) -> IndexContext
 ```
 
 Dashboard index page context.
@@ -783,7 +783,7 @@ Dashboard index page context.
 ### Function `memory_events_context`
 
 ```python
-memory_events_context(client: 'BrainAdminClient | None' = None) -> MemoryEventsContext
+memory_events_context(*, client: 'BrainAdminClient | None' = None) -> MemoryEventsContext
 ```
 
 Memory events page context.
@@ -791,7 +791,7 @@ Memory events page context.
 ### Function `memory_stats_context`
 
 ```python
-memory_stats_context(client: 'BrainAdminClient | None' = None) -> MemoryStatsContext
+memory_stats_context(*, client: 'BrainAdminClient | None' = None) -> MemoryStatsContext
 ```
 
 Memory stats page context.
@@ -799,7 +799,7 @@ Memory stats page context.
 ### Function `trace_detail_context`
 
 ```python
-trace_detail_context(trace_id: str, client: 'BrainAdminClient | None' = None) -> TraceDetailContext
+trace_detail_context(trace_id: str, *, client: 'BrainAdminClient | None' = None) -> TraceDetailContext
 ```
 
 Trace detail page context.
@@ -807,7 +807,7 @@ Trace detail page context.
 ### Function `traces_search_context`
 
 ```python
-traces_search_context(client: 'BrainAdminClient | None' = None, time_range: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_TRACE_TIME_RANGE'}, tenant_id: str = '', agent_id: str = '', graph_name: str = '', user_id: str = '', session_id: str = '', service: str = '') -> TracesSearchContext
+traces_search_context(*, client: 'BrainAdminClient | None' = None, time_range: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_TRACE_TIME_RANGE'}, tenant_id: str = '', agent_id: str = '', graph_name: str = '', user_id: str = '', session_id: str = '', service: str = '') -> TracesSearchContext
 ```
 
 Traces search page context.
@@ -911,7 +911,7 @@ build_agent_hierarchy_spec(ctx: AgentHierarchyContext) -> GridViewSpec
 ### Function `build_agents_spec`
 
 ```python
-build_agents_spec(ctx: AgentsListContext) -> GridViewSpec
+build_agents_spec(ctx: AgentsListContext, *, rows: Sequence[JsonObject] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> GridViewSpec
 ```
 
 ### Function `build_event_detail_spec`
@@ -956,6 +956,14 @@ build_trace_detail_spec(ctx: TraceDetailContext) -> GridViewSpec
 build_traces_spec(ctx: TracesSearchContext) -> GridViewSpec
 ```
 
+### Function `filter_agent_rows`
+
+```python
+filter_agent_rows(rows: Sequence[JsonObject], *, tenant: str = '', status: str = '', exclude: str | None = None) -> list[JsonObject]
+```
+
+Filter agent rows by tenant/status, omitting ``exclude`` (exclude-own faceting).
+
 ## `contextunity.forge.dashboard.pages.tokens`
 
 Path: `services/forge/src/contextunity/forge/dashboard/pages/tokens.py`
@@ -965,7 +973,7 @@ Resolve token counts from trace payloads (token_usage + metadata.steps).
 ### Function `apply_resolved_tokens_to_trace`
 
 ```python
-apply_resolved_tokens_to_trace(trace: JsonDict) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'apply_resolved_tokens_to_trace', 'name': 'int'}, {'cls': 'ExprName', 'member': 'apply_resolved_tokens_to_trace', 'name': 'int'}, {'cls': 'ExprName', 'member': 'apply_resolved_tokens_to_trace', 'name': 'int'}], 'implicit': True}]
+apply_resolved_tokens_to_trace(trace: JsonDict) -> tuple[int, int, int]
 ```
 
 Normalize ``token_usage`` + display fields on ``trace``; return token triple.
@@ -973,7 +981,7 @@ Normalize ``token_usage`` + display fields on ``trace``; return token triple.
 ### Function `format_tokens_display`
 
 ```python
-format_tokens_display(inp: int, out: int, total: int) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'format_tokens_display', 'name': 'str'}, {'cls': 'ExprName', 'member': 'format_tokens_display', 'name': 'str'}], 'implicit': True}]
+format_tokens_display(inp: int, out: int, total: int) -> tuple[str, str]
 ```
 
 Build list-cell display strings ``(primary, detail)``.
@@ -981,7 +989,7 @@ Build list-cell display strings ``(primary, detail)``.
 ### Function `resolve_trace_token_totals`
 
 ```python
-resolve_trace_token_totals(trace: JsonDict) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'resolve_trace_token_totals', 'name': 'int'}, {'cls': 'ExprName', 'member': 'resolve_trace_token_totals', 'name': 'int'}, {'cls': 'ExprName', 'member': 'resolve_trace_token_totals', 'name': 'int'}], 'implicit': True}]
+resolve_trace_token_totals(trace: JsonDict) -> tuple[int, int, int]
 ```
 
 Return ``(input_tokens, output_tokens, total_tokens)`` for a trace row.
@@ -995,7 +1003,7 @@ Pure trace-detail transform functions (ported from Django view detail.py).
 ### Function `build_trace_detail_context`
 
 ```python
-build_trace_detail_context(trace: JsonDict | None, trace_id: str, related_episodes: list[JsonDict] | None = None, related_knowledge: list[JsonDict] | None = None, session_traces: list[JsonDict] | None = None, redis_state: JsonDict | None = None) -> TraceDetailContext
+build_trace_detail_context(trace: JsonDict | None, trace_id: str, *, related_episodes: list[JsonDict] | None = None, related_knowledge: list[JsonDict] | None = None, session_traces: list[JsonDict] | None = None, redis_state: JsonDict | None = None) -> TraceDetailContext
 ```
 
 Build the same context dict Django's trace_detail() produced.
@@ -1003,7 +1011,7 @@ Build the same context dict Django's trace_detail() produced.
 ### Function `enrich_steps`
 
 ```python
-enrich_steps(steps: list[JsonDict], trace: JsonDict, prompt_versions: dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'enrich_steps', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'enrich_steps', 'name': 'list'}, 'slice': {'cls': 'ExprName', 'member': 'enrich_steps', 'name': 'str'}}], 'implicit': True}]) -> tuple[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'enrich_steps', 'name': 'int'}, {'cls': 'ExprName', 'member': 'enrich_steps', 'name': 'int'}, {'cls': 'ExprName', 'member': 'enrich_steps', 'name': 'float'}], 'implicit': True}]
+enrich_steps(steps: list[JsonDict], trace: JsonDict, prompt_versions: dict[str, list[str]]) -> tuple[int, int, float]
 ```
 
 Calculate totals and inject visual helper properties into steps.
@@ -1039,7 +1047,7 @@ Render Forge dashboard pages through grid-view-spec.
 ### Function `render_dashboard_page`
 
 ```python
-render_dashboard_page(request: Request, spec: GridViewSpec, rows: Sequence[RowDict], page_title: str, active_nav: str, page_layout: str = 'dashboard') -> Response
+render_dashboard_page(request: Request, spec: GridViewSpec, rows: Sequence[RowDict], *, page_title: str, active_nav: str, page_layout: str = 'dashboard') -> Response
 ```
 
 Build a base-wrapped HTML page from a GridViewSpec.
@@ -1165,7 +1173,7 @@ Path: `services/forge/src/contextunity/forge/data/brain_admin_client.py`
 ### Function `admin_get_memory_layer_stats`
 
 ```python
-admin_get_memory_layer_stats(tenant_id: str | None = None, layer: str | None = None) -> JsonDict
+admin_get_memory_layer_stats(*, tenant_id: str | None = None, layer: str | None = None) -> JsonDict
 ```
 
 Cross-tenant memory layer stats.
@@ -1173,7 +1181,7 @@ Cross-tenant memory layer stats.
 ### Function `admin_get_system_analytics`
 
 ```python
-admin_get_system_analytics(tenant_id: str | None = None, hours: int | None = None) -> JsonDict
+admin_get_system_analytics(*, tenant_id: str | None = None, hours: int | None = None) -> JsonDict
 ```
 
 Cross-tenant system analytics aggregates.
@@ -1189,7 +1197,7 @@ Get full trace details by ID (cross-tenant).
 ### Function `admin_search_traces`
 
 ```python
-admin_search_traces(tenant_id: str | None = None, service: str | None = None, agent_id: str | None = None, status: str | None = None, hours: int | None = None, limit: int = 100, offset: int = 0) -> ContextUnitPayload
+admin_search_traces(*, tenant_id: str | None = None, service: str | None = None, agent_id: str | None = None, status: str | None = None, hours: int | None = None, limit: int = 100, offset: int = 0) -> ContextUnitPayload
 ```
 
 Cross-tenant trace search.
@@ -1205,7 +1213,7 @@ Close the underlying gRPC channel.
 ### Function `get_analytics_summary`
 
 ```python
-get_analytics_summary(tenant_id: str | None = None, hours: int | None = None) -> JsonDict
+get_analytics_summary(*, tenant_id: str | None = None, hours: int | None = None) -> JsonDict
 ```
 
 Rich analytics summary with per-hour breakdown, token costs, tool usage.
@@ -1213,7 +1221,7 @@ Rich analytics summary with per-hour breakdown, token costs, tool usage.
 ### Function `get_filter_options`
 
 ```python
-get_filter_options(tenant_id: str | None = None) -> JsonDict
+get_filter_options(*, tenant_id: str | None = None) -> JsonDict
 ```
 
 Distinct filter values from agent_traces (for admin UI dropdowns).
@@ -1221,7 +1229,7 @@ Distinct filter values from agent_traces (for admin UI dropdowns).
 ### Function `get_knowledge_nodes`
 
 ```python
-get_knowledge_nodes(tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
+get_knowledge_nodes(*, tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
 ```
 
 List knowledge_nodes with optional tenant/kind filter (cross-tenant).
@@ -1237,7 +1245,7 @@ Fetch episodic_events related to a trace by trace_id (cross-tenant).
 ### Function `get_session_traces`
 
 ```python
-get_session_traces(session_id: str, tenant_id: str | None = None) -> list[JsonDict]
+get_session_traces(session_id: str, *, tenant_id: str | None = None) -> list[JsonDict]
 ```
 
 Fetch all traces for a given session_id (cross-tenant, admin-only).
@@ -1253,7 +1261,7 @@ List tenants the caller may administer.
 ### Function `search_episodes`
 
 ```python
-search_episodes(tenant_id: str | None = None, user_id: str | None = None, session_id: str | None = None, hours: int | None = None, limit: int = 100, offset: int = 0) -> ContextUnitPayload
+search_episodes(*, tenant_id: str | None = None, user_id: str | None = None, session_id: str | None = None, hours: int | None = None, limit: int = 100, offset: int = 0) -> ContextUnitPayload
 ```
 
 Cross-tenant episodic event search with pagination.
@@ -1273,7 +1281,7 @@ Shared BrainClient factory using the operator bearer.
 ### Function `brain_client_from_operator_bearer`
 
 ```python
-brain_client_from_operator_bearer(label: str = 'forge') -> BrainClient
+brain_client_from_operator_bearer(*, label: str = 'forge') -> BrainClient
 ```
 
 Build BrainClient using CU_FORGE_BOOTSTRAP_BEARER / request bearer.
@@ -1287,7 +1295,7 @@ contextunity.forge lab CLI entry point.
 ### Function `compile_yaml`
 
 ```python
-compile_yaml(blueprint: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'str'}, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}, 'name': 'help', 'value': "'Path to the YAML blueprint file'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}}], 'implicit': True}], output: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'str'}, {'arguments': ["'--output'", "'-o'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Output directory'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = 'compiled') -> None
+compile_yaml(blueprint: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}, 'name': 'help', 'value': "'Path to the YAML blueprint file'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}}], output: Annotated[str, {'arguments': ["'--output'", "'-o'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Output directory'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'compiled') -> None
 ```
 
 Compile a YAML blueprint into Python code.
@@ -1295,7 +1303,7 @@ Compile a YAML blueprint into Python code.
 ### Function `serve_mcp`
 
 ```python
-serve_mcp(http: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'bool'}, {'arguments': ["'--http'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Start MCP server in streamable-http mode'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False, sse: Annotated[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'bool'}, {'arguments': ["'--sse'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Start MCP server in SSE mode'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], 'implicit': True}] = False) -> None
+serve_mcp(http: Annotated[bool, {'arguments': ["'--http'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Start MCP server in streamable-http mode'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False, sse: Annotated[bool, {'arguments': ["'--sse'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Start MCP server in SSE mode'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
 ```
 
 Start the unified Forge MCP server (stdio mode by default).
@@ -1323,7 +1331,7 @@ Code gen orchestrator for parsing Pipeline models into code.
 ### Function `generate_code`
 
 ```python
-generate_code(pipeline: Pipeline) -> dict[{'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'generate_code', 'name': 'str'}, {'cls': 'ExprName', 'member': 'generate_code', 'name': 'str'}], 'implicit': True}]
+generate_code(pipeline: Pipeline) -> dict[str, str]
 ```
 
 Generate Python files from a Pipeline model.
@@ -1675,7 +1683,7 @@ ContextForge unified MCP server — Documentation, DevTools, and Forge read tool
 ### Function `run`
 
 ```python
-run(transport: str = 'stdio', port: int | None = None, host: str | None = None) -> None
+run(transport: str = 'stdio', *, port: int | None = None, host: str | None = None) -> None
 ```
 
 Run the unified Forge MCP server.
@@ -1829,7 +1837,7 @@ Close the database connection.
 ### Function `count`
 
 ```python
-count(tenant_id: str | None = None, status: str | None = None) -> int
+count(*, tenant_id: str | None = None, status: str | None = None) -> int
 ```
 
 Count agents matching optional filters.
@@ -1853,7 +1861,7 @@ Retrieve an agent by ID.
 ### Function `list`
 
 ```python
-list(tenant_id: str | None = None, status: str | None = None, limit: int = 200, offset: int = 0) -> list[AgentRecord]
+list(*, tenant_id: str | None = None, status: str | None = None, limit: int = 200, offset: int = 0) -> list[AgentRecord]
 ```
 
 List agents with optional filtering.

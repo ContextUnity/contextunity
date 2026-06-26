@@ -24,8 +24,8 @@ services/<service>/
 ### 2. Information Hierarchy & Audience Layering
 - **Global/Human**: `website/src/content/docs/` (Astro site — guides, API reference, architecture)
 - **Service/Human**: `services/<service>/README.md` (quickstart, what/why/how-to-run)
-- **AI Agents**: `services/<service>/AGENTS.md` (local context), `.agent/skills/` (execution playbooks)
-- **Operations**: `docs/plans/` (roadmaps, active tasks)
+- **AI Agents**: `services/<service>/AGENTS.md` (local context), `.agents/skills/` and `.agents/workflows/` (execution playbooks)
+- **Operations**: standalone `../planner/plans/` (roadmaps, active tasks)
 
 ### 3. Canonical Document Models
 
@@ -53,7 +53,7 @@ services/<service>/
 - **Phantom Directories**: Watch for directories that exist in fulldoc but were never implemented or were moved to a different service (e.g., `subagents/` documented in Worker but actually lives in Router).
 
 ### 5. Code-to-Docs Roadmap Synchronization
-When checking off a plan from `docs/plans/`:
+When checking off a plan from standalone `../planner/plans/`:
 - Update `website/src/content/docs/core/roadmap.md`
 - Update the target Astro component page
 - Verify no client names or hallucinated features leaked
@@ -92,4 +92,3 @@ Compare the output against existing docs. Document ONLY what exists.
 - All CLI commands match real `cli.py` / `.mise.toml`?
 - All import paths match real source files?
 - No broken links to deleted rules/ or fulldoc files?
-

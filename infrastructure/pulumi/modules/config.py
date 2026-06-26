@@ -17,7 +17,7 @@ class ContainerSpec:
     cores: int = 4
     memory_mb: int = 4096
     disk_gb: int = 30
-    role: str = "services"  # services | data | all | view
+    role: str = "services"  # services | data | all | forge
     services: list[str] = field(default_factory=list)
     description: str = ""
 

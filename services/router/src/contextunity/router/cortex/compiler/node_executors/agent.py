@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Protocol, TypeGuard
 
-from contextunity.core import get_contextunit_logger
+from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_ref
 from contextunity.core.types import is_json_dict, is_object_dict, is_object_list
@@ -232,13 +232,16 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
         from contextunity.router.modules.models import model_registry
         from contextunity.router.modules.tools import discover_tools_for_project
 
-        try:
-            from contextunity.router.cortex.config_resolution import metadata_project_id
+        ctx_token = state.get("__token__")
+        tenant_id = ""
+        if isinstance(ctx_token, ContextToken) and ctx_token.allowed_tenants:
+            tenant_id = ctx_token.allowed_tenants[0]
 
+        try:
             llm = model_registry.create_llm(
                 model_name,
                 project_id=metadata_project_id(state),
-                tenant_id=state.get("tenant_id", ""),
+                tenant_id=tenant_id,
             )
         except Exception as exc:  # wraps-to-domain: re-raises as typed exception
             raise RouterLLMError(
@@ -277,10 +280,12 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
 
         # prompt_ref extends the base (goal or explicit)
         if prompt_ref:
+            from contextunity.router.cortex.prompt_source import resolve_node_prompt
+
             inner_config = manifest_config.get("config", manifest_config)
             ref_prompt = inner_config.get(f"{node_name}_prompt")
-            if ref_prompt:
-                ref_prompt_str = str(ref_prompt)
+            ref_prompt_str = resolve_node_prompt(state, node_name, ref_prompt)
+            if ref_prompt_str:
                 system_prompt = (
                     f"{system_prompt}\n\n{ref_prompt_str}" if system_prompt else ref_prompt_str
                 )

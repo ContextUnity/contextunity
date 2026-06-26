@@ -82,11 +82,11 @@ nodes:
 
   - name: execute_sql
     type: tool
-    tool_binding: router_sql_execute
+    tool_binding: federated:sql_execute
     config:
       output_mode: direct
+      timeout: 120
       tool_config:
-        timeout_seconds: 120
         max_rows: 1000
 
   - name: verify

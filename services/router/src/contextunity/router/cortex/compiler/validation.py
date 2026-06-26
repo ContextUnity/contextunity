@@ -244,17 +244,44 @@ def _validate_prompt_ref_resolved(
     if is_object_dict(inner_config):
         resolved_prompt = inner_config.get(f"{node_name}_prompt")
 
-    if not isinstance(resolved_prompt, str) or not resolved_prompt.strip():
+    if isinstance(resolved_prompt, str) and resolved_prompt.strip():
+        return
+
+    if _shield_prompts_enabled(config):
+        prompt_version = node_spec.get("prompt_version")
+        if isinstance(prompt_version, str) and prompt_version.strip():
+            return
         raise RouterGraphBuilderError(
             message=(
-                f"Node '{node_name}' declares prompt_ref '{prompt_ref}' but no resolved "
-                f"'{node_name}_prompt' was found in graph config. Ensure the project SDK "
-                "resolves prompt_ref before registration and the referenced prompt file exists."
+                f"Node '{node_name}' declares prompt_ref '{prompt_ref}' in Shield mode but "
+                "has no prompt_version. Ensure the project SDK resolved and versioned the "
+                "prompt before publishing it to Shield."
             ),
             node_name=node_name,
             prompt_ref=prompt_ref,
             prompt_key=f"{node_name}_prompt",
         )
+
+    raise RouterGraphBuilderError(
+        message=(
+            f"Node '{node_name}' declares prompt_ref '{prompt_ref}' but no resolved "
+            f"'{node_name}_prompt' was found in graph config. Ensure the project SDK "
+            "resolves prompt_ref before registration and the referenced prompt file exists."
+        ),
+        node_name=node_name,
+        prompt_ref=prompt_ref,
+        prompt_key=f"{node_name}_prompt",
+    )
+
+
+def _shield_prompts_enabled(config: ProjectManifest) -> bool:
+    services_raw = config.get("services")
+    if not is_object_dict(services_raw):
+        return False
+    shield_raw = services_raw.get("shield")
+    if not is_object_dict(shield_raw):
+        return False
+    return shield_raw.get("enabled") is True
 
 
 def _validate_tool_binding(tool_binding: str, node_name: str) -> None:

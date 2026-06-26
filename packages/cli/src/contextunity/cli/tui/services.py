@@ -53,18 +53,10 @@ class ServiceProcessManager:
 
     def stop_one(self, name: str) -> None:
         """Stop a single service subprocess."""
-        proc = self._procs.get(name)
-        if not proc or proc.poll() is not None:
+        proc = self._procs.pop(name, None)
+        if not proc:
             return
-        self._killed_pids.add(proc.pid)
-        try:
-            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
-            _ = proc.wait(timeout=3)
-        except (ProcessLookupError, OSError, subprocess.TimeoutExpired):
-            try:
-                proc.kill()
-            except OSError:
-                pass
+        self._terminate_and_reap(proc)
 
     def restart_one(self, name: str) -> subprocess.Popen[bytes]:
         """Stop then start a single service.  Returns the new Popen."""
@@ -79,21 +71,32 @@ class ServiceProcessManager:
 
     def stop_all(self) -> None:
         """Two-phase bulk shutdown: SIGTERM all, then wait with SIGKILL fallback."""
-        for proc in self._procs.values():
+        procs = list(self._procs.values())
+        for proc in procs:
             if proc.poll() is None:
                 self._killed_pids.add(proc.pid)
                 try:
                     os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
                 except (ProcessLookupError, OSError):
-                    proc.terminate()
-        for _name, proc in self._procs.items():
+                    try:
+                        proc.terminate()
+                    except OSError:
+                        pass
+        for proc in procs:
             try:
                 _ = proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 try:
                     os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
                 except (ProcessLookupError, OSError):
-                    proc.kill()
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+                try:
+                    _ = proc.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    pass
         self._procs.clear()
 
     # ── Fast shutdown (non-blocking) ─────────────────────────
@@ -101,7 +104,7 @@ class ServiceProcessManager:
     def close_pipes(self) -> None:
         """Close stdout pipes to unblock any threads blocked on readline().
 
-        Must be called BEFORE kill_all() during shutdown so that reader
+        Must be called BEFORE stop_all() during shutdown so that reader
         threads exit immediately instead of deadlocking on call_from_thread.
         """
         for proc in self._procs.values():
@@ -114,8 +117,8 @@ class ServiceProcessManager:
     def kill_all(self) -> None:
         """Send SIGTERM to all process groups without blocking waits.
 
-        Designed for the on_shutdown path where we must not block the
-        event loop.  The atexit handler will SIGKILL any survivors.
+        Designed only as a last-resort non-blocking path. Process handles stay
+        tracked so the atexit handler can SIGKILL any survivors.
         """
         for proc in self._procs.values():
             if proc.poll() is not None:
@@ -128,7 +131,6 @@ class ServiceProcessManager:
                     proc.terminate()
                 except OSError:
                     pass
-        self._procs.clear()
 
     # ── Queries ───────────────────────────────────────────────
 
@@ -145,7 +147,7 @@ class ServiceProcessManager:
         """Last-resort cleanup when the interpreter exits.
 
         Sends SIGKILL to every managed process group that is still alive.
-        This handles the case where on_shutdown was never called or
+        This handles the case where on_unmount was never called or
         kill_all left survivors that didn't respond to SIGTERM.
         """
         for proc in self._procs.values():
@@ -158,3 +160,32 @@ class ServiceProcessManager:
                     proc.kill()
                 except OSError:
                     pass
+
+    def _terminate_and_reap(self, proc: subprocess.Popen[bytes]) -> None:
+        """Terminate one process group and wait until its port can be released."""
+        if proc.poll() is not None:
+            return
+        self._killed_pids.add(proc.pid)
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+        except (ProcessLookupError, OSError):
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+        try:
+            _ = proc.wait(timeout=3)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except (ProcessLookupError, OSError):
+            try:
+                proc.kill()
+            except OSError:
+                return
+        try:
+            _ = proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass

@@ -82,6 +82,20 @@ services/shield/src/contextunity/shield/
 
 ---
 
+## Secrets Access Control
+
+Shield Secrets use coarse operation permissions plus protected namespace rules inside `service/handlers/secrets.py`.
+
+| Namespace | Write/List Contract | Read Contract |
+|-----------|---------------------|---------------|
+| `{tenant}/api_keys/{suffix}` | `shield:secrets:write` + tenant scope | `shield:secrets:read` + tenant scope + exact `shield:secrets:read:{tenant}/api_keys/{suffix}` |
+| `{project}/prompts/{node}` | `shield:secrets:write` + tenant scope | `shield:secrets:read` + tenant scope + verified `project_id == project` + `agent_id == node:{project}:{node}` |
+| Other paths | `shield:secrets:{operation}` + tenant scope | `shield:secrets:read` + tenant scope |
+
+Prompt access intentionally has no prompt-specific read or write permission. The permission to invoke an LLM node grants use of that node's Shield-backed prompt through Router token attenuation; Shield then validates the project-qualified node identity and tenant scope. Do not introduce per-path prompt scopes such as `shield:secrets:read:{project}/prompts/{node}` or per-path write scopes for bootstrap.
+
+---
+
 ## Admin Token Architecture
 Admin tokens decouple project operations from `SHIELD_MASTER_KEY` by proving that the client is authorized to perform operations (like updating policy settings) on a specific project or domain.
 

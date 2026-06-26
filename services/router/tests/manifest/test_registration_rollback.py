@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from threading import Lock
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -38,8 +37,6 @@ class RollbackHarness(RegistrationMixin):
         self._project_graphs = {}
         self._project_configs = {"tenant_a": {"stale": True}}
         self._project_router_callbacks = {}
-        self._stream_secrets = {}
-        self._stream_secrets_lock = Lock()
         self._register_graph_attempts = 0
         self.fail_on_graph_attempt = 2
         self.deregister_calls = 0
@@ -53,9 +50,6 @@ class RollbackHarness(RegistrationMixin):
 
     async def _save_manifest_hash(self, pid, h) -> None:
         _ = pid, h
-
-    async def _persist_stream_secret(self, pid, secret) -> None:
-        _ = pid, secret
 
     def _register_graph(self, project_id, graph_config, **kwargs):
         _ = kwargs
@@ -120,7 +114,6 @@ def multi_graph_bundle() -> dict:
                 ],
             },
         },
-        "tools": [],
         "policy": {},
     }
 
@@ -140,14 +133,7 @@ async def test_register_manifest_rolls_back_on_graph_failure(multi_graph_bundle)
 
     with (
         patch("contextunity.router.service.mixins.registration.parse_unit", return_value=mock_unit),
-        patch("contextunity.core.discovery.verify_project_owner", return_value=True),
-        patch("contextunity.core.discovery.register_project"),
-        patch("contextunity.core.discovery.update_project_stream_secret"),
         patch("contextunity.core.token_utils.verify_token_string", return_value=_make_token()),
-        patch(
-            "contextunity.core.discovery.get_project_key",
-            return_value={"project_secret": "mock_secret"},
-        ),
         patch("contextunity.router.modules.tools.register_tool"),
     ):
         await service.RegisterManifest(MagicMock(), context)

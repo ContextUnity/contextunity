@@ -282,6 +282,7 @@ The same capability is available as a platform tool (`router_rlm_process`) in YA
 ContextRouter enforces multi-layer security:
 - **SPOT Pattern** — `ContextToken` is the sole source of identity (no user_id/tenant_id in payloads)
 - **SecureNode Wrapping** — every compiled node enforces token scope (attenuated per-node)
+- **Shield-backed prompts** — enterprise prompts are fetched from Shield with `node:{project_id}:{node_name}` identity and checked against `prompt_version`
 - **Config Immutability** — frozen Pydantic schemas block runtime injection
 - **Three-Layer Registration** — tenant binding → permission check → Redis ownership verification
 - **Shield Pre-LLM Guard** — input scanning for prompt injection (Enterprise)

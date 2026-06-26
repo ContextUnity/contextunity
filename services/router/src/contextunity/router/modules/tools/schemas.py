@@ -48,7 +48,7 @@ class TotalTokenUsage(TypedDict, total=False):
 
 
 class TraceStep(TypedDict):
-    """A detailed step in the execution graph (rendered in contextunity.view)."""
+    """A detailed step in the execution graph (rendered in ContextForge)."""
 
     step: int
     iteration: int

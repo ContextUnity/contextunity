@@ -95,6 +95,7 @@ Follow `packages/core/AGENTS.md` for proto, exceptions, and tokens. In this serv
 7. **No domain imports** in platform tools (`cortex/compiler/platform_tools/`).
 8. **Named execution types** — gRPC stays L3 (`dict[str, WireValue]`); coerce once to L4 (`GraphRunConfigInput`, `RegisteredProjectConfig`) at ingress. See [type-boundaries.md](../../docs/architecture/type-boundaries.md).
 9. **Typing hygiene** — no `cast()`, `Any`, or `# type: ignore` for boundary fixes; use `TypeGuard`, `match`/`isinstance`, and vendor wrappers in `langchain_boundaries.py` / `graph_boundary.py`. SQLite/Postgres rows from `fetchone()` are `object` until validated (e.g. `(str(),) | (bytes(),)` for encrypted columns in `privacy/masking/store.py`).
+10. **Shield prompts** — when `services.shield.enabled` is true, Router must fetch prompts from Shield, not from stripped registration config. Node tokens use `agent_id=node:{project_id}:{node_name}`, effective `allowed_tenants`, and coarse `shield:secrets:read`; do not request per-prompt Shield scopes.
 
 ---
 
@@ -150,10 +151,10 @@ Follow `packages/core/AGENTS.md` for proto, exceptions, and tokens. In this serv
 
 | Layer | Module |
 |-------|--------|
-| Redis authoritative | `service/registration_redis.py` (`registration:*`, `:hash`, `:stream`) |
+| Redis authoritative | `service/registration_redis.py` (`router:registrations:*`, `:hash`) |
 | Startup restore | `service/mixins/persistence.py` → in-process `RouterRegistry` |
 | Compiler projection | `service/registration_projection.py` (malformed tool rows **skipped with warning** — lossy restore; re-register if tool lists look incomplete) |
-| Idempotency (H12) | Hash match → skip full re-register; **`get_or_create_project_stream_secret`** reuses BiDi secret. Non-match → new `secrets.token_urlsafe(32)` on `:stream` |
+| Idempotency (H12) | Hash match → skip full re-register after restoring in-memory graph/tool state from `router:registrations:{project_id}` if needed |
 
 Legacy file-based registration is not SSOT. Federated tools are graph-scoped; Redis key pattern `router:registrations:{project_id}`.
 

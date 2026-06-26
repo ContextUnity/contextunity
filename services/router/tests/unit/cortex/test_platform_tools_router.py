@@ -274,8 +274,8 @@ class TestRetrievalAugmentedTemplate:
         assert template.name == "retrieval_augmented"
         assert template.version == "1.0"
 
-    def test_all_nodes_have_router_tool_binding(self):
-        """Every node must have a router_* tool_binding."""
+    def test_all_nodes_have_explicit_tool_binding(self):
+        """Every tool node must have an explicit platform or federated tool_binding."""
         from contextunity.router.cortex.compiler.template_loader import (
             load_template,
         )
@@ -283,8 +283,8 @@ class TestRetrievalAugmentedTemplate:
         template = load_template("retrieval_augmented")
         for node in template.nodes:
             assert node.tool_binding is not None, f"Node '{node.name}' missing tool_binding"
-            assert node.tool_binding.startswith("router_"), (
-                f"Node '{node.name}' binding '{node.tool_binding}' must start with router_"
+            assert node.tool_binding.startswith(("router_", "platform:", "federated:")), (
+                f"Node '{node.name}' binding '{node.tool_binding}' must be explicit"
             )
 
 

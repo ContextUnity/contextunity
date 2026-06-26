@@ -72,6 +72,7 @@ Services/extensions: **import only** — never fork `JsonValue` or `ContextUnitP
 - Router stream wire → `StreamPayload` (= `ContextUnitPayload`); guards check `event_type` only.
 - JSON pipeline transformers → subclass `JsonConfigurableTransformer` with `JsonDict` params; domain objects in configure → service `BaseTransformer` override only.
 - SDK clients → use `sdk.payload` getters; no `.payload.get(` at call sites.
+- Shield-backed prompt contract crosses manifest/SDK/Router/Shield boundaries: manifest carries `prompt_ref` + `prompt_version`, SDK publishes canonical prompt text to Shield, Router fetches by attenuated node token, and Shield enforces project/node/tenant. Do not replace this with ad-hoc prompt text in registration bundles or new per-prompt scopes.
 - **Protocol vs `Callable`:** domain factories (graph registry, platform tools, node executors) → `Protocol` with named methods (`RunnableGraphFactory.build()`, `NodeFunc`); bare `Callable` only for decorator hooks, stdlib callbacks, or zero-arg thunks with no product contract. Never `Callable[[], object]` for graphs — see [type-boundaries.md § Protocol vs Callable](../../../docs/architecture/type-boundaries.md).
 
 ### 3.1 Narrowing helper routing (§4.5)

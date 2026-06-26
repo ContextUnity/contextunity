@@ -2,7 +2,7 @@
 
 Consolidated **Forge Mode** (observability UI) and **Lab Mode** (compiler, MCP, devtools).
 
-Authoritative plan (complete): [planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
+Authoritative plan (complete): [planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../../planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
 
 Architecture: [docs/architecture/forge-service.md](../../docs/architecture/forge-service.md)
 

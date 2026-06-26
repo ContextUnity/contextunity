@@ -386,7 +386,7 @@ def _redact_sensitive_keys(data: JsonValue) -> JsonValue:
 
     Domain considerations:
     - contextunity.brain (Storage/UI): Redact bulky texts (`_prompt`, `_prompts`, `schema_description`)
-      to prevent DB bloat and ensure fast rendering in contextunity.view traces.
+      to prevent DB bloat and ensure fast rendering in ContextForge traces.
     - contextunity.shield (Security): Redact cryptographic artifacts (`_signature`) from
       telemetry to minimize exposure of verification hashes outside the execution boundary.
     """
@@ -583,7 +583,7 @@ def prepare_execution(
     )
 
     # Ensure the actual enabled state is stored back in metadata
-    # so contextunity.view can display the 'Langfuse (Disabled)' badge
+    # so ContextForge can display the 'Langfuse (Disabled)' badge
     metadata["langfuse_enabled"] = langfuse_ctx.enabled
 
     auto_tracer = BrainAutoTracer()
@@ -657,7 +657,7 @@ def _build_security_flags(
     provenance: list[str],
     error: str,
 ) -> SecurityFlags:
-    """Build security context flags for trace persistence (contextunity.view badges)."""
+    """Build security context flags for trace persistence (ContextForge badges)."""
     flags: SecurityFlags = {}
 
     if guard_result is not None:
@@ -677,11 +677,8 @@ def _build_security_flags(
 
         cfg = _get_shared_cfg()
         redis_url = cfg.redis.url or ""
-        secret_key = cfg.security.redis_secret_key.strip()
-        redis_encrypted = bool(secret_key) and secret_key.lower() not in ("false", "0", "no", "")
         flags["redis_enabled"] = bool(cfg.redis.enabled and redis_url)
         flags["redis_tls"] = redis_url.startswith("rediss://")
-        flags["redis_encrypted"] = redis_encrypted
     except Exception:  # graceful-degrade: trace error must not crash execution
         pass  # Redis flags simply absent — view dashboard handles missing keys
 

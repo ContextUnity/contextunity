@@ -196,7 +196,7 @@ async def test_introspect_nonexistent_project_returns_empty(populated_service, i
 async def test_introspect_denied_for_unauthorized_project(populated_service, introspect_token):
     """Caller without project introspection permission cannot read a foreign project."""
     populated_service._project_tools["other_project"] = ["other_tool"]
-    populated_service._project_configs["other_project"] = {"tools": [], "graph": {}}
+    populated_service._project_configs["other_project"] = {"graph": {}}
 
     with _introspect_auth(introspect_token, {"project_id": "other_project"}):
         with pytest.raises(SecurityError, match="Introspection denied"):
@@ -209,7 +209,7 @@ async def test_introspect_denied_for_unauthorized_project(populated_service, int
 async def test_introspect_scoped_to_visible_projects_only(populated_service, introspect_token):
     """List-all returns only projects the token may introspect."""
     populated_service._project_tools["secret_project"] = ["secret_tool"]
-    populated_service._project_configs["secret_project"] = {"tools": [], "graph": {}}
+    populated_service._project_configs["secret_project"] = {"graph": {}}
 
     with _introspect_auth(introspect_token):
         response = await populated_service.IntrospectRegistrations(
@@ -304,7 +304,7 @@ async def test_introspect_marks_default_graph(populated_service, introspect_toke
 
 @pytest.mark.asyncio
 async def test_introspect_strips_secrets(populated_service, introspect_token):
-    """Response must NOT contain project_secret, api_keys, stream_secret, or model_secret_ref."""
+    """Response must NOT contain secret-bearing registration fields."""
     populated_service._project_configs["test_project"]["graph"]["analytics"]["nodes"].append(
         {
             "name": "secret_node",
@@ -328,7 +328,6 @@ async def test_introspect_strips_secrets(populated_service, introspect_token):
 
     assert "model_secret_ref" not in payload_str
     assert "project_secret" not in payload_str
-    assert "stream_secret" not in payload_str
     assert "api_keys" not in payload_str
 
 

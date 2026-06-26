@@ -271,12 +271,13 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
 
         # prompt_ref extends the base (persona or explicit), not replaces
         if node_spec.get("prompt_ref"):
+            from contextunity.router.cortex.prompt_source import resolve_node_prompt
+
             inner_config = manifest_config.get("config", manifest_config)
             ref_prompt = inner_config.get(f"{node_name}_prompt")
-            if ref_prompt is not None:
-                ref_text = str(ref_prompt).strip()
-                if ref_text:
-                    system_prompt = f"{system_prompt}\n\n{ref_text}" if system_prompt else ref_text
+            ref_text = resolve_node_prompt(state, node_name, ref_prompt)
+            if ref_text:
+                system_prompt = f"{system_prompt}\n\n{ref_text}" if system_prompt else ref_text
 
         # Read input from state (resolves dynamic → top-level → default)
         input_data_obj: object = read_state_input(state, state_input_key, default=[])

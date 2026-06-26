@@ -130,10 +130,9 @@ def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
 
     # ── SQL pipeline tools ──────────────────────────────────────────
     # SQL tools use node factories — adapters create the factory node and call it.
-    from . import sql_visualizer
-    from .helpers import sql_executor, sql_planner, sql_verifier
+    from . import sql_validate, sql_visualizer
+    from .helpers import sql_planner, sql_verifier
     from .helpers.adapters import (
-        sql_execute_adapter,
         sql_plan_adapter,
         sql_verify_adapter,
         sql_visualize_adapter,
@@ -141,7 +140,7 @@ def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
 
     _SQL_TOOLS = [
         ("router_sql_plan", sql_plan_adapter, sql_planner.SqlPlannerConfig),
-        ("router_sql_execute", sql_execute_adapter, sql_executor.SqlExecutorConfig),
+        ("router_sql_validate", sql_validate.validate_sql, sql_validate.SqlValidateConfig),
         ("router_sql_verify", sql_verify_adapter, sql_verifier.SqlVerifierConfig),
         ("router_sql_visualizer", sql_visualize_adapter, sql_visualizer.SqlVisualizerConfig),
     ]

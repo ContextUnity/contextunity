@@ -388,7 +388,7 @@ case "$SERVICE" in
             start_services
         fi
         start_infrastructure
-        # Optionally start ContextView with infrastructure (set START_VIEW=1)
+        # Optionally start ContextForge with infrastructure (START_VIEW is a deprecated alias)
         if [ -n "${START_FORGE:-${START_VIEW:-}}" ] && [ "${START_FORGE:-${START_VIEW:-}}" != "0" ]; then
             start_forge
         fi

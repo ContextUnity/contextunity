@@ -105,6 +105,11 @@ def rel(path: Path, base: Path) -> str:
     return path.resolve().relative_to(base.resolve()).as_posix()
 
 
+def clean_output(text: str) -> str:
+    """Normalize generated text so repository whitespace checks stay clean."""
+    return "\n".join(line.rstrip() for line in text.splitlines()).rstrip() + "\n"
+
+
 def rel_from(path: Path, base: Path) -> str:
     return os.path.relpath(path.resolve(), base.resolve())
 
@@ -114,7 +119,7 @@ def should_skip_path(path: str) -> bool:
     return bool(parts & EXCLUDED_PARTS) or path.endswith(EXCLUDED_SUFFIXES)
 
 
-def annotation_to_str(value: Any) -> str:
+def annotation_to_str(value: object) -> str:
     if value is None:
         return ""
     if isinstance(value, str):
@@ -130,12 +135,26 @@ def annotation_to_str(value: Any) -> str:
         if cls == "ExprSubscript":
             left = annotation_to_str(value.get("left"))
             slice_value = annotation_to_str(value.get("slice"))
-            return f"{left}[{slice_value}]" if slice_value else left
+            # Griffe represents tuple[...] as ExprSubscript with left=tuple and slice=ExprTuple.
+            if left == "tuple":
+                return f"tuple[{slice_value}]"
+            if left == "dict":
+                return f"dict[{slice_value}]"
+            if slice_value:
+                return f"{left}[{slice_value}]"
+            return left
         if cls == "ExprBinOp":
             left = annotation_to_str(value.get("left"))
             right = annotation_to_str(value.get("right"))
             op = value.get("operator", "|")
             return f"{left} {op} {right}".strip()
+        if cls == "ExprTuple":
+            elements_raw = value.get("elements")
+            elements = [annotation_to_str(item) for item in elements_raw] if isinstance(elements_raw, list) else []
+            # Griffe emits the slice of dict[...]/tuple[...] as an ExprTuple even when
+            # the source uses square-bracket syntax. Render it as comma-separated
+            # elements without parentheses so the surrounding brackets are clean.
+            return ", ".join(elements)
         if "name" in value:
             return str(value["name"])
     if isinstance(value, list):
@@ -160,27 +179,51 @@ def doc_summary(obj: dict[str, Any]) -> str:
 
 def signature(obj: dict[str, Any]) -> str:
     kind = obj.get("kind")
-    name = obj.get("name", "")
+    name = str(obj.get("name", ""))
     if kind == "class":
         return f"class {name}"
     if kind != "function":
-        return str(name)
-    params = []
+        return name
+    params: list[tuple[str, str]] = []
     for param in obj.get("parameters") or []:
+        if not isinstance(param, dict):
+            continue
         pname = param.get("name", "")
         if pname == "self":
             continue
         annot = annotation_to_str(param.get("annotation"))
         default = param.get("default")
+        kind_param = param.get("kind", "positional")
         rendered = str(pname)
+        if kind_param == "keyword-only":
+            rendered = f"*{rendered}"
+        elif kind_param == "var-positional":
+            rendered = f"*{rendered}"
+        elif kind_param == "var-keyword":
+            rendered = f"**{rendered}"
         if annot:
             rendered += f": {annot}"
         if default not in (None, ""):
             rendered += f" = {default}"
-        params.append(rendered)
+        params.append((str(kind_param), rendered))
+    # Normalize keyword-only parameters so the '*' separator appears once.
+    positional_parts: list[str] = []
+    keyword_parts: list[str] = []
+    for kind_param, rendered in params:
+        if kind_param == "keyword-only":
+            # Strip any leading * marker from the rendered text; we add the separator separately.
+            clean = rendered.lstrip("*")
+            keyword_parts.append(clean)
+        else:
+            positional_parts.append(rendered)
+    final_parts: list[str] = []
+    final_parts.extend(positional_parts)
+    if keyword_parts:
+        final_parts.append("*")
+        final_parts.extend(keyword_parts)
     returns = annotation_to_str(obj.get("returns"))
     suffix = f" -> {returns}" if returns else ""
-    return f"{name}({', '.join(params)}){suffix}"
+    return f"{name}({', '.join(final_parts)}){suffix}"
 
 
 def walk_public(
@@ -334,7 +377,7 @@ def write_api_docs(contextunity_root: Path, generated_at: str, components: list[
         index_lines.append(
             f"- [{comp['title']}]({comp['id']}.md) - {comp['module_count']} modules, {comp['symbol_count']} public classes/functions/methods"
         )
-    (out_dir / "index.md").write_text("\n".join(index_lines) + "\n", encoding="utf-8")
+    (out_dir / "index.md").write_text(clean_output("\n".join(index_lines)), encoding="utf-8")
 
     for comp in components:
         lines = [
@@ -347,7 +390,7 @@ def write_api_docs(contextunity_root: Path, generated_at: str, components: list[
             f"Code path: `{comp['path']}`",
             f"Role: {comp['role']}",
             "",
-            f"Modules: `{comp['module_count']}`  ",
+            f"Modules: `{comp['module_count']}`",
             f"Public classes/functions/methods: `{comp['symbol_count']}`",
             "",
         ]
@@ -379,7 +422,7 @@ def write_api_docs(contextunity_root: Path, generated_at: str, components: list[
                     f"_Module has {len(symbols) - 30} more public symbols; see JSON index for the complete list._"
                 )
                 lines.append("")
-        (out_dir / f"{comp['id']}.md").write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+        (out_dir / f"{comp['id']}.md").write_text(clean_output("\n".join(lines)), encoding="utf-8")
 
 
 def write_indexes(planner_root: Path, source_root: Path, generated_at: str, components: list[dict[str, Any]]) -> None:
@@ -478,7 +521,7 @@ def write_repo_map(
             "",
         ]
     )
-    out.write_text("\n".join(lines), encoding="utf-8")
+    out.write_text(clean_output("\n".join(lines)), encoding="utf-8")
 
 
 def default_contextunity_root() -> Path:

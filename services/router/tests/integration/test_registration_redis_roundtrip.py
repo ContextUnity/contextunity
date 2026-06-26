@@ -25,7 +25,6 @@ from contextunity.router.service.registration_redis import RegistrationRedisStor
 _PROJECT_ID = "nszu-platform"
 _TENANTS = ("clinical-tenant-a", "clinical-tenant-b")
 _MANIFEST_HASH = "sha256:deadbeef"
-_STREAM_SECRET = "stream-secret-roundtrip-001"
 
 
 def _sample_registration_payload() -> dict[str, object]:
@@ -40,16 +39,18 @@ def _sample_registration_payload() -> dict[str, object]:
             "langfuse": {"tracing_enabled": True},
         },
         "services": {"router": {"enabled": True}, "brain": {"enabled": True}},
-        "tools": [
-            {
-                "name": "medical_sql",
-                "type": "sql",
-                "description": "Hospital analytics SQL",
-                "config": {"timeout": 120},
-            },
-        ],
         "graph": {
             "analytics": {
+                "config": {
+                    "federated_tools": [
+                        {
+                            "name": "medical_sql",
+                            "type": "sql",
+                            "description": "Hospital analytics SQL",
+                            "config": {"graph_key": "analytics", "timeout": 120},
+                        },
+                    ],
+                },
                 "nodes": [
                     {
                         "name": "planner",
@@ -78,9 +79,15 @@ class _InMemoryRedis:
     def __init__(self) -> None:
         self.data: dict[str, str] = {}
         self.deleted: list[tuple[str, ...]] = []
+        self.tx_batches: list[tuple[str, ...]] = []
 
     async def set(self, key: str, value: str) -> None:
         self.data[key] = value
+
+    async def set_many(self, mapping: dict[str, str]) -> None:
+        # Record the transactional batch and apply all-or-nothing.
+        self.tx_batches.append(tuple(mapping.keys()))
+        self.data.update(mapping)
 
     async def get(self, key: str) -> str | None:
         return self.data.get(key)
@@ -134,28 +141,74 @@ async def test_registration_redis_payload_round_trip(store: RegistrationRedisSto
 
 
 @pytest.mark.asyncio
-async def test_registration_redis_hash_and_stream_sidecars(
+async def test_registration_redis_hash_sidecar(
     store: RegistrationRedisStore,
     redis_backend: _InMemoryRedis,
 ) -> None:
-    """Hash idempotency and BiDi stream secrets use dedicated keys."""
+    """Hash idempotency uses a dedicated key."""
     await store.persist(_PROJECT_ID, _sample_registration_payload())
     await store.write_hash(_PROJECT_ID, _MANIFEST_HASH)
-    await store.write_stream_secret(_PROJECT_ID, _STREAM_SECRET)
 
     assert await store.read_hash(_PROJECT_ID) == _MANIFEST_HASH
-    assert await store.read_stream_secret(_PROJECT_ID) == _STREAM_SECRET
 
     keys = await store.list_registration_keys()
-    assert f"router:registrations:{_PROJECT_ID}" in keys
-    assert f"router:registrations:{_PROJECT_ID}:hash" in keys
-    assert f"router:registrations:{_PROJECT_ID}:stream" in keys
+    assert keys == [f"router:registrations:{_PROJECT_ID}"]
 
     deleted = await store.remove(_PROJECT_ID)
-    assert deleted == 3
+    assert deleted == 2
     assert store.project_key(_PROJECT_ID) not in redis_backend.data
     assert await store.read_hash(_PROJECT_ID) is None
-    assert await store.read_stream_secret(_PROJECT_ID) is None
+
+
+@pytest.mark.asyncio
+async def test_persist_registration_atomic_writes_hash_sidecar_in_one_transaction(
+    store: RegistrationRedisStore,
+    redis_backend: _InMemoryRedis,
+) -> None:
+    """bundle + :hash must land in a single MULTI/EXEC batch."""
+    payload = _sample_registration_payload()
+    await store.persist_registration_atomic(
+        _PROJECT_ID,
+        payload,
+        manifest_hash=_MANIFEST_HASH,
+    )
+
+    # Exactly one transactional batch covering both keys.
+    assert len(redis_backend.tx_batches) == 1
+    assert set(redis_backend.tx_batches[0]) == {
+        f"router:registrations:{_PROJECT_ID}",
+        f"router:registrations:{_PROJECT_ID}:hash",
+    }
+
+    loaded = await store.load_payload(store.project_key(_PROJECT_ID))
+    assert loaded is not None
+    assert loaded.get("project_id") == _PROJECT_ID
+    assert await store.read_hash(_PROJECT_ID) == _MANIFEST_HASH
+
+
+@pytest.mark.asyncio
+async def test_persistence_mixin_atomic_persist_round_trips(
+    redis_backend: _InMemoryRedis,
+) -> None:
+    """``PersistenceMixin._persist_registration_atomic`` writes via the store."""
+
+    class _Harness(PersistenceMixin):
+        def __init__(self, backend: _InMemoryRedis) -> None:
+            self._backend = backend
+
+        async def _open_registration_store(self) -> RegistrationRedisStore:
+            return RegistrationRedisStore(self._backend)
+
+    harness = _Harness(redis_backend)
+    await harness._persist_registration_atomic(
+        _PROJECT_ID,
+        _sample_registration_payload(),
+        manifest_hash=_MANIFEST_HASH,
+    )
+
+    assert len(redis_backend.tx_batches) == 1
+    store = RegistrationRedisStore(redis_backend)
+    assert await store.read_hash(_PROJECT_ID) == _MANIFEST_HASH
 
 
 @pytest.mark.asyncio
@@ -225,11 +278,7 @@ async def test_persistence_restore_round_trip_via_registration_store(
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(
-            "contextunity.router.modules.tools.register_tool",
-            lambda *args, **kwargs: None,
-        )
-        mp.setattr(
-            "contextunity.router.service.mixins.persistence.create_tools_from_bundle",
+            "contextunity.router.service.mixins.persistence.registered_federated_tool_names",
             lambda _payload, project_id: [],
         )
         restored = await harness._restore_project_from_persistence(_PROJECT_ID)
@@ -243,15 +292,15 @@ async def test_persistence_restore_round_trip_via_registration_store(
 
 
 @pytest.mark.asyncio
-async def test_restore_registrations_skips_hash_and_stream_keys(
+async def test_restore_registrations_scans_bundle_keys_only(
     redis_backend: _InMemoryRedis,
 ) -> None:
-    """Startup scan must not treat ``:hash`` / ``:stream`` keys as bundle payloads."""
+    """Startup scan must ignore registration sidecars."""
     store = RegistrationRedisStore(redis_backend)
     payload = _sample_registration_payload()
     await store.persist(_PROJECT_ID, payload)
     await store.write_hash(_PROJECT_ID, _MANIFEST_HASH)
-    await store.write_stream_secret(_PROJECT_ID, _STREAM_SECRET)
+    redis_backend.data[f"router:registrations:{_PROJECT_ID}:sidecar"] = "obsolete"
 
     restore_calls: list[str] = []
 
@@ -278,11 +327,7 @@ async def test_restore_registrations_skips_hash_and_stream_keys(
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(
-            "contextunity.router.modules.tools.register_tool",
-            lambda *args, **kwargs: None,
-        )
-        mp.setattr(
-            "contextunity.router.service.mixins.persistence.create_tools_from_bundle",
+            "contextunity.router.service.mixins.persistence.registered_federated_tool_names",
             lambda _payload, project_id: [],
         )
         await harness.restore_registrations()

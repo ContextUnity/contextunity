@@ -1,70 +1,61 @@
-# View Service Operations Runbook
+# ContextForge Operations Runbook
 
-This guide covers operational commands, RPC services, and MCP tool listings for the ContextView dashboard service.
+This guide covers operational commands and MCP tool listings for ContextForge. The old ContextView service was merged into `services/forge`; `view` remains only as a deprecated alias in local startup scripts.
 
 ## Operations & Execution
 
-### Start Django Observability Server
+### Start Dashboard
+
 ```bash
-cd services/view
-uv run python src/manage.py runserver
+uv run --package contextunity-forge python -m contextunity.forge
 ```
 
-### Start FastMCP stdio Server (Command Line / Cursor CLI)
+The Starlette dashboard listens on `127.0.0.1:8300` by default.
+
+### Start FastMCP stdio Server
+
 ```bash
-cd services/view
-uv run python -m contextunity.view.mcp.server
+uv run --package contextunity-forge python -m contextunity.forge mcp
 ```
 
-### Start FastMCP SSE Server (Web Interfaces)
+### Start FastMCP HTTP/SSE Server
+
 ```bash
-cd services/view
-uv run python -m contextunity.view.mcp.server --sse --port 8101
+uv run --package contextunity-forge python -m contextunity.forge mcp --http
 ```
 
-### Run Unit Tests
+HTTP/SSE MCP binds loopback by default on port `8301` and requires `CU_FORGE_MCP_BEARER` unless `FORGE_MCP_INSECURE=1` is explicitly set.
+
+### Run Tests
+
 ```bash
-cd services/view
-uv run --package contextunity-view pytest
+uv run pytest services/forge/tests -q
 ```
 
----
+## Brain Admin Access
 
-## AdminService gRPC Interface
-
-ContextView exposes an `AdminService` gRPC interface (defined in `view.proto` under packages/core) offering 14 core RPCs:
-
-### 1. Agent Management
-* `ListAgents` — Query registered agents.
-* `GetAgentConfig` — Retrieve agent config values.
-* `UpdateAgentPermissions` — Save allowed permissions list.
-* `UpdateAgentTools` — Save allowed/denied tools list.
-* `GetAgentActivity` — Fetch agent step logs.
-
-### 2. Trace Observability
-* `GetTraceDetails` — Get full LangGraph trace data.
-* `SearchTraces` — Filter execution histories by service, agent, status, and time.
-* `GetTraceLangfuse` — Resolve corresponding Langfuse dashboard deep links.
-
-### 3. Memory Diagnostics
-* `GetMemoryStats` — Count entities and facts inside ContextBrain.
-* `BrowseMemory` — View details of episodic memories.
-
-### 4. Service Supervision
-* `GetServiceHealth` — Fetch health state of active services.
-* `GetServiceMetrics` — Query performance counters.
-
----
+Forge does not host a separate AdminService gRPC server and does not query Brain's database directly. Dashboard and MCP observability tools call ContextBrain Admin RPCs through `services/forge/src/contextunity/forge/data/brain_admin_client.py`.
 
 ## AI Administration Tools (FastMCP)
 
-The FastMCP server exposes 20+ tools categorized into 6 core functions:
-
 | Category | Available Tools |
-|---|---|
-| **Health** | `get_service_health`, `get_service_metrics`, `check_service_connectivity` |
-| **Memory** | `get_memory_stats`, `get_memory_layer_stats`, `get_memory_usage`, `browse_memory` |
-| **Agents** | `list_agents`, `get_agent_config`, `update_agent_permissions`, `get_agent_activity` |
-| **Traces** | `get_trace_details`, `search_traces`, `get_trace_chain_of_thought`, `get_trace_langfuse` |
-| **Analytics** | `get_system_analytics`, `get_error_analytics`, `get_performance_analytics` |
-| **Healing** | `detect_errors`, `heal_service`, `get_healing_status` |
+|----------|-----------------|
+| **Observability** | `search_traces`, `get_trace_details`, `list_tenants`, `get_filter_options`, `get_analytics_summary`, `get_system_analytics`, `get_knowledge_nodes`, `get_memory_layer_stats`, `search_episodes` |
+| **DevTools** | `run_ruff`, `run_tests`, `list_services`, `get_service_structure`, `get_service_fulldoc` |
+| **Docs** | `search_docs`, `get_doc`, `list_docs`, `doc_stats` |
+| **Ingestion** | `refresh_docs`, `check_staleness`, `cleanup_stale` |
+
+## Dashboard Routes
+
+| Route | Purpose |
+|-------|---------|
+| `/` | Overview |
+| `/traces/` | Trace search |
+| `/traces/{trace_id}/` | Trace detail |
+| `/agents/` | Agent records |
+| `/agents/hierarchy/` | Agent hierarchy |
+| `/events/` | Event search |
+| `/memory/` | Memory statistics |
+| `/memory/events/` | Episodic event search |
+| `/api/chart-data/` | Chart data API |
+| `/grid/preferences/` | Grid preference persistence |

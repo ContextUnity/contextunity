@@ -23,7 +23,7 @@ from contextunity.router.service.registration_redis import (
     RegistrationRedisStore,
     open_registration_redis_store,
 )
-from contextunity.router.service.registration_tools import create_tools_from_bundle
+from contextunity.router.service.registration_tools import registered_federated_tool_names
 
 logger = get_contextunit_logger(__name__)
 _REGISTRATION_HASH_FIELD = "__registration_hash"
@@ -78,6 +78,34 @@ class PersistenceMixin:
             logger.debug("Persisted registration for '%s' to Redis", project_id)
         except Exception as e:  # graceful-degrade: Redis optional, continue without
             logger.warning("Failed to persist registration to Redis: %s", e)
+        finally:
+            await store.close()
+
+    async def _persist_registration_atomic(
+        self,
+        project_id: str,
+        payload: dict[str, object],
+        *,
+        manifest_hash: str,
+    ) -> None:
+        """Persist bundle and manifest hash in one transaction.
+
+        Atomic MULTI/EXEC write so a restart can never observe a registration
+        bundle without its ``:hash`` sidecar. If Redis is unavailable the write
+        is skipped (in-memory state is still serving).
+        """
+        store = await self._open_registration_store()
+        if not store:
+            return
+        try:
+            await store.persist_registration_atomic(
+                project_id,
+                payload,
+                manifest_hash=manifest_hash,
+            )
+            logger.debug("Atomically persisted registration for '%s' to Redis", project_id)
+        except Exception as e:  # graceful-degrade: Redis optional, continue without
+            logger.warning("Failed atomic registration persist to Redis: %s", e)
         finally:
             await store.close()
 
@@ -155,18 +183,6 @@ class PersistenceMixin:
         finally:
             await store.close()
 
-    async def _persist_stream_secret(self, project_id: str, stream_secret: str) -> None:
-        """Persist BiDi stream auth secret under ``router:registrations:{id}:stream``."""
-        store = await self._open_registration_store()
-        if not store:
-            return
-        try:
-            await store.write_stream_secret(project_id, stream_secret)
-        except Exception as e:  # graceful-degrade: Redis optional, continue without
-            logger.warning("Failed to persist stream secret in Redis: %s", e)
-        finally:
-            await store.close()
-
     async def restore_registrations(self):
         """Restore all project registrations from Redis.
 
@@ -186,7 +202,7 @@ class PersistenceMixin:
             logger.info("Restoring %d project registration(s) from Redis...", len(keys))
 
             for key in keys:
-                if key.endswith((":hash", ":stream")):
+                if key.endswith(":hash"):
                     continue
                 project_id = key.split(":", 2)[-1]
                 registered_tools: set[str] = set()
@@ -200,21 +216,13 @@ class PersistenceMixin:
                         logger.warning("Persisted payload missing 'project_id', skipping.")
                         continue
                     project_id = project_id_raw
-                    allowed_tenants = resolve_bundle_allowed_tenants(dict(payload))
-                    tool_instances = create_tools_from_bundle(dict(payload), project_id=project_id)
+                    resolve_bundle_allowed_tenants(dict(payload))
+                    registered_tools = set(
+                        registered_federated_tool_names(dict(payload), project_id=project_id)
+                    )
 
                     if project_id in self._project_tools:
                         _ = self._deregister_project(project_id)
-
-                    from contextunity.router.modules.tools import register_tool
-
-                    for tool_instance in tool_instances:
-                        register_tool(
-                            tool_instance,
-                            allowed_tenants=tuple(allowed_tenants),
-                            project_id=project_id,
-                        )
-                        registered_tools.add(tool_instance.name)
 
                     graph_name: str | None = None
                     graph_map_raw = payload.get("graph")
@@ -300,17 +308,10 @@ class PersistenceMixin:
             if project_id in self._project_tools:
                 _ = self._deregister_project(project_id)
 
-            from contextunity.router.modules.tools import register_tool
-
-            allowed_tenants = resolve_bundle_allowed_tenants(dict(payload))
-            tool_instances = create_tools_from_bundle(dict(payload), project_id=project_id)
-            for tool_instance in tool_instances:
-                register_tool(
-                    tool_instance,
-                    allowed_tenants=tuple(allowed_tenants),
-                    project_id=project_id,
-                )
-                registered_tools.add(tool_instance.name)
+            resolve_bundle_allowed_tenants(dict(payload))
+            registered_tools = set(
+                registered_federated_tool_names(dict(payload), project_id=project_id)
+            )
 
             graph_map_raw = payload.get("graph")
             graph_map: JsonDict = graph_map_raw if is_json_dict(graph_map_raw) else {}

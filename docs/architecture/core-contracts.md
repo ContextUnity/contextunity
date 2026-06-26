@@ -32,7 +32,7 @@ packages/core/src/contextunity/core/
 │   ├── identity.py              # get_project_id(), get_tenant_id()
 │   ├── contextunit.py           # ContextUnit (Pydantic model)
 │   ├── models.py                # SecurityScopes, UnitMetrics, CotStep, SearchResult
-│   ├── prompt_integrity.py      # HMAC prompt signing/verification
+│   ├── prompt_integrity.py      # Prompt versioning + OSS HMAC signing
 │   ├── toolkit.py               # FederatedToolkit base class
 │   └── tools.py                 # @federated_tool decorator
 │

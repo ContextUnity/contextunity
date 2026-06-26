@@ -1,6 +1,6 @@
 """Universal automatic LangGraph tracer for contextunity.brain.
 This AsyncCallbackHandler builds a hierarchical ''steps'' tree compatible
-with the contextunity.view ``nested_steps`` dashboard architecture.
+with the ContextForge ``nested_steps`` dashboard architecture.
 Tracing sources (provider-agnostic):
   • **Tools** — captured via LangChain on_tool_start/end (tools ARE BaseTool).
   • **Token usage** — extracted from node output ``_token_usage`` in
@@ -35,7 +35,7 @@ logger = get_contextunit_logger(__name__)
 
 class BrainAutoTracer(LangchainCallbackMixin, BrainEventMixin, AsyncCallbackHandler):
     """Automatically records all Langchain/LangGraph execution steps into a hierarchical
-    tree structure that maps perfectly to contextunity.view's Graph Journey."""
+    tree structure that maps to ContextForge's Graph Journey."""
 
     def __init__(self) -> None:
         """Initialize the hierarchical span tree and per-node token-usage delta tracker."""

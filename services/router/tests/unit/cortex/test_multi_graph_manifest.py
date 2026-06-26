@@ -48,33 +48,24 @@ def registration_mixin():
     mixin._project_graphs = {}
     mixin._project_configs = {}
     mixin._project_tools = {}
-    mixin._stream_secrets = {}
-
-    import threading
-
-    mixin._stream_secrets_lock = threading.Lock()
 
     # Mock to avoid async auth dependencies
     mixin._check_manifest_hash = AsyncMock(return_value=False)
     mixin._persist_registration = AsyncMock()
+    mixin._persist_registration_atomic = AsyncMock()
     mixin._save_manifest_hash = MagicMock()
-    mixin._persist_stream_secret = AsyncMock()
     return mixin
 
 
 @patch("contextunity.router.cortex.compiler.builder.build_local_graph")
 @patch("contextunity.router.service.mixins.registration.get_verified_registration_auth_context")
 @patch("contextunity.core.authz.authorize")
-@patch("contextunity.core.discovery.verify_project_owner")
-@patch("contextunity.core.discovery.register_project")
 @patch("contextunity.router.core.registry.graph_registry")
 @patch("contextunity.router.service.mixins.registration.parse_unit")
 @pytest.mark.asyncio
 async def test_register_manifest_multi_graph(
     mock_parse_unit,
     mock_graph_register,
-    mock_reg_proj,
-    mock_verify,
     mock_authz,
     mock_get_ctx,
     mock_build,
@@ -82,7 +73,6 @@ async def test_register_manifest_multi_graph(
 ):
     """8.8 + 8.9: RegisterManifest iterates through 'graphs' map and registers all."""
     # Setup mocks
-    mock_verify.return_value = True
     mock_authz.return_value = MagicMock(denied=False)
     from contextunity.core.tokens import ContextToken
 

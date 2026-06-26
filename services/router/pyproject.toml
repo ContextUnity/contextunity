@@ -1,6 +1,6 @@
 [project]
 name = "contextunity-router"
-version = "0.20.0"
+version = "0.21.0"
 description = "The Mind of ContextUnity — modular LangGraph agent orchestration, plugin architecture, multi-model routing, and RAG pipeline coordination"
 readme = "README.md"
 requires-python = "==3.13.*"
@@ -192,4 +192,3 @@ markers = [
 contextunity-core = { workspace = true }
 contextunity-shield = { workspace = true }
 # rlms is now on PyPI, no git override needed
-

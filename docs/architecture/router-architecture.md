@@ -46,7 +46,7 @@ services/router/src/contextunity/router/
 │   └── tools/                     # Core tool registry (brain memory, security, privacy)
 │
 ├── service/                       # gRPC service layer (explicit submodule imports)
-│   ├── registration_redis.py      # Redis SSOT read/write (:hash, :stream)
+│   ├── registration_redis.py      # Redis SSOT read/write (:hash)
 │   ├── registration_projection.py # Bundle → RegisteredProjectConfig (lossy restore)
 │   ├── registration_auth.py       # Three-layer registration authentication
 │   ├── dispatcher_service.py      # gRPC DispatcherService façade
@@ -80,7 +80,7 @@ See **[project-tenant-registration.md](./project-tenant-registration.md)** for t
 
 - `project_id` = identity and owner; `allowed_tenants` = security scope (full set on SDK identity and bootstrap tokens)
 - **IntrospectRegistrations** is project-scoped via `router:introspect:{project_id}`, `tools:register:{project_id}`, or `admin:all` — **not** via `allowed_tenants` membership
-- Federated tools are graph-scoped; Redis SSOT is `router:registrations:{project_id}` (+ `:hash`, `:stream`)
+- Federated tools are graph-scoped; Redis SSOT is `router:registrations:{project_id}` (+ `:hash`)
 
 ### Registration implementation map
 
@@ -89,8 +89,7 @@ See **[project-tenant-registration.md](./project-tenant-registration.md)** for t
 | Redis persistence | `service/registration_redis.py` |
 | Startup restore → in-memory registry | `service/mixins/persistence.py` |
 | Compiler-ready projection | `service/registration_projection.py` (malformed tool rows skipped with **warning** — lossy restore; re-register if tool lists look incomplete) |
-| Hash idempotency (H12) | Hash match → skip full re-register; `get_or_create_project_stream_secret` reuses BiDi secret; non-match → new stream secret on `:stream` |
-| Legacy discovery key material | `contextunity:projects:{project_id}` (transitional; see project-tenant-registration.md) |
+| Hash idempotency (H12) | Hash match → skip full re-register after restoring in-memory graph/tool state from `router:registrations:{project_id}` if needed |
 
 ### Streaming trace (View ↔ Router)
 
@@ -128,11 +127,11 @@ Node types are validated at compile time via `Literal["llm", "embeddings", "agen
 - `ProjectManifest.federated_tool_map` — logical alias → concrete federated tool name (`node_factory._resolve_binding`, `_resolve_manifest_tool_name`)
 - Executor: `node_executors/federated.py` (BiDi stream back to consumer project)
 
-Federated **soft-skip** (upstream error, missing required args such as `sql` for `medical_sql`) must return structured state via `_federated_skip_update()` — sets `_last_node`, merges `intermediate_results`, and records `__skipped__`; do not return an empty `{}`. Platform nodes should publish `intermediate_results` on returns for the same traceability.
+Federated **soft-skip** on upstream errors must return structured state via `_federated_skip_update()` — sets `_last_node`, merges `intermediate_results`, and records `__skipped__`; do not return an empty `{}`. Tool-specific required arguments are validated by the project-side federated handler. Platform nodes should publish `intermediate_results` on returns for the same traceability.
 
 State I/O for executors uses `state_routing.read_state_input` / `write_state_output` (`dynamic` bucket plus reducer-managed top-level keys in `STATE_TOP_LEVEL_KEYS`). The helper `should_continue` in `state_routing.py` is unused by compiled templates today; routing is edge-driven.
 
-### Template structure (v1alpha6)
+### Template structure (v1alpha7)
 ```yaml
 name: template_name
 version: "1.0"
@@ -161,7 +160,7 @@ config:
 | Category | Source Modules | Description / Bindings |
 |----------|----------------|------------------------|
 | **RAG pipeline** | `extract.py`, `intent.py`, `retrieve.py`, `ground.py`, `generate.py`, `reflect.py`, `suggest.py`, `formatter.py`, `synthesizer.py`, `web_search.py`, `no_results.py` | 11 bindings covering query extraction, retrieval, web search, formatting, and grounding. |
-| **SQL analytics** | `sql_planner.py`, `sql_executor.py`, `sql_verifier.py`, `sql_visualizer.py` | 4 bindings for planning, executing, verifying, and visualizing analytical SQL queries. |
+| **SQL analytics** | `sql_planner.py`, `sql_validate.py`, `sql_verifier.py`, `sql_visualizer.py` | Platform bindings for planning, syntax validation, verification, and visualization. SQL execution is a `federated:*` project tool over BiDi. |
 | **Universal content** | `content.py` | 6 bindings: `router_classify`, `router_generate_content`, `router_review_content`, `router_filter_content`, `router_plan_content`, `router_match_semantic`. |
 | **RLM** | `rlm.py` | 1 binding: `router_rlm_process` for massive context processing. |
 | **Language** | `language.py` | 1 binding: `language_tool_check` for grammar and spelling verification. |
@@ -498,7 +497,7 @@ The Router is configured using the following environment variables (mapped to th
 ### Adding a Graph Template
 1. Create a YAML template file under `cortex/templates/my_template.yaml`.
 2. Define nodes specifying their `type` (llm, agent, tool, or embeddings) and `tool_binding` reference.
-3. Map node edges using the `from_node` and `to_node` v1alpha6 formatting rules.
+3. Map node edges using the `from_node` and `to_node` v1alpha7 formatting rules.
 4. Register the builder function mapping in the `builtin_graphs` dictionary inside `dispatcher.py`.
 5. Write validation tests verifying template compilation.
 

@@ -22,14 +22,12 @@ from contextunity.router.service.mixins.stream import StreamMixin
 def _make_ready_message(
     project_id: str = "proj_x",
     tool_names: list[str] | None = None,
-    stream_secret: str = "secret-abc",
 ) -> contextunit_pb2.ContextUnit:
     msg = contextunit_pb2.ContextUnit()
     payload = {
         "action": "ready",
         "project_id": project_id,
         "tools": tool_names or [],
-        "stream_secret": stream_secret,
     }
     msg.payload.update(payload)
     return msg
@@ -38,9 +36,8 @@ def _make_ready_message(
 class _FakeStreamHost(StreamMixin):
     """Minimal host with the attributes StreamMixin needs for validation."""
 
-    def __init__(self, project_tools: dict[str, list[str]], stream_secret: str) -> None:
+    def __init__(self, project_tools: dict[str, list[str]]) -> None:
         self._project_tools = project_tools
-        self.put_cached_stream_secret("proj_x", stream_secret)
 
 
 async def _collect_send_queue(q: asyncio.Queue) -> list[dict[str, object]]:
@@ -54,7 +51,7 @@ async def _collect_send_queue(q: asyncio.Queue) -> list[dict[str, object]]:
 async def test_ready_with_unregistered_tool_is_rejected() -> None:
     """tools not in _project_tools[project_id] must be rejected."""
     project_tools = {"proj_x": ["registered_tool"]}
-    host = _FakeStreamHost(project_tools, "secret-abc")
+    host = _FakeStreamHost(project_tools)
 
     # auth_ctx is bypassed by passing a mock that satisfies the early checks.
     auth_ctx = MagicMock()
@@ -94,7 +91,7 @@ async def test_ready_with_unregistered_tool_is_rejected() -> None:
 async def test_ready_with_subset_of_registered_tools_passes() -> None:
     """tools fully within _project_tools[project_id] must be accepted."""
     project_tools = {"proj_x": ["alpha", "beta", "gamma"]}
-    host = _FakeStreamHost(project_tools, "secret-abc")
+    host = _FakeStreamHost(project_tools)
 
     auth_ctx = MagicMock()
     auth_ctx.project_id = "proj_x"

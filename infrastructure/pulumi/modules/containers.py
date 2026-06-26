@@ -19,7 +19,7 @@ _STARTUP_ORDER = {
     "data": 1,
     "all": 2,
     "services": 3,
-    "view": 4,
+    "forge": 4,
     "projects": 5,
 }
 

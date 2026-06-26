@@ -18,6 +18,9 @@ service_ports:
   forge: 8300
   forge_mcp: 8301
 
+# -- Service health checks --
+cu_service_wait_host: "{{ ansible_default_ipv4.address | default(ansible_host | default(inventory_hostname)) }}"
+
 # -- PostgreSQL --
 postgres_version: "16"
 postgres_listen_addresses: "*"
@@ -65,8 +68,7 @@ cu_service_extras:
 # These are encrypted once in /etc/credstore.encrypted/{name}
 # and referenced by every service's systemd unit via LoadCredentialEncrypted.
 cu_shared_credentials:
-  - { name: redis_secret_key, value: "{{ redis_secret_key }}" }
-  - { name: cu_project_secret, value: "{{ view_project_secret }}" }
+  - { name: cu_project_secret, value: "{{ forge_project_secret }}" }
 
 # -- Service config (drives the generic cu_service role) --
 cu_service_config:

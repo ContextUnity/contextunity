@@ -4,7 +4,7 @@ This module provides execution sandboxing for declarative node execution.
 It intercepts node invocation to:
 1. Dynamically resolve and attenuate the caller's ContextToken down to the
    exact subset of permissions (scopes) required by the node's specification.
-2. Verify prompt integrity using HMAC signatures to prevent injection.
+2. Verify OSS prompt integrity with HMAC signatures and route Shield-backed prompts.
 3. Ensure PII anonymization is applied where requested by project policy.
 4. Propagate the stripped context token using a safe contextvar lifecycle.
 """
@@ -86,7 +86,7 @@ def make_secure_node(
             settings, such as PII masking overrides or specific secret references.
         requires_llm: Whether this node invokes a large language model. If True, automatically
             resolves the required Shield secret read permissions for the model API key.
-        prompt_signature: Optional HMAC signature of the prompt content to verify integrity.
+        prompt_signature: Optional OSS HMAC signature of the prompt content.
         _schema_tools: Tool names whose schemas are visible to the node.
         execute_tools: Tool names that the node has permission to execute.
         service_scopes: Explicit platform-level scopes required for external service calls.
@@ -99,7 +99,7 @@ def make_secure_node(
 
     Raises:
         SecurityError: If the token is missing, invalid, or does not contain required scopes.
-        TamperDetectedError: If the node's prompt text does not match the registered HMAC signature.
+        TamperDetectedError: If OSS prompt text does not match the registered HMAC signature.
     """
     # Read manifest-driven settings from node_spec (built-in graphs pass None)
     spec = node_spec or {}
@@ -149,11 +149,15 @@ def make_secure_node(
             list(effective_tenants),
         )
 
+        project_id_raw = metadata_project_config(_state).get("project_id")
+        project_id = project_id_raw if isinstance(project_id_raw, str) and project_id_raw else ""
+        agent_id = f"node:{project_id}:{node_name}" if project_id else f"node:{node_name}"
+
         attenuated_token = TokenBuilder().attenuate(
             token,
             permissions=required_scopes,
             allowed_tenants=effective_tenants,
-            agent_id=f"node:{node_name}",
+            agent_id=agent_id,
         )
 
         return set_current_access_token(attenuated_token), attenuated_token
@@ -247,6 +251,17 @@ def make_secure_node(
         )
 
         if actual_requires_llm:
+            from contextunity.router.cortex.prompt_source import project_uses_shield_prompts
+
+            prompt_ref = node_cfg.get("prompt_ref") or spec.get("prompt_ref")
+            if (
+                project_uses_shield_prompts(project_config)
+                and isinstance(prompt_ref, str)
+                and prompt_ref.strip()
+                and "shield:secrets:read" not in required_scopes
+            ):
+                required_scopes.append("shield:secrets:read")
+
             if actual_secret_ref:
                 # Per-node: Shield path = {tenant}/api_keys/{node_name}/model_secret_ref
                 shield_suffix = f"{node_name}/model_secret_ref"
@@ -290,11 +305,11 @@ def make_secure_node(
         return _ResolvedSecurity(required_scopes, actual_pii_masking, effective_tenants)
 
     def _check_prompt_integrity(state: GraphState) -> None:
-        """Verify that the node's prompt content matches its registered signature.
+        """Verify OSS prompt content against its registered signature.
 
-        Computes an HMAC of the prompt text using the tenant/project secret and compares
-        it against the expected signature. Prevents prompt injection or tampering at the
-        infrastructure level.
+        Shield-backed prompts are fetched from Shield by the executor and checked
+        against ``prompt_version`` there; this function only performs local OSS HMAC
+        verification.
 
         Args:
             state: The current graph state containing the prompt text and signature.
@@ -312,7 +327,23 @@ def make_secure_node(
         if not isinstance(prompt_text, str) or not prompt_text:
             return
 
-        # Dynamic resolution: prefer manifest config over build-time parameter.
+        project_id_raw = project_config.get("project_id")
+        project_id = (
+            project_id_raw
+            if isinstance(project_id_raw, str)
+            else str(metadata.get("tenant_id", ""))
+        )
+
+        # Shield mode: the runtime prompt is loaded by the executor from Shield
+        # using the attenuated node token and effective tenant. There is no local
+        # prompt/HMAC comparison here, because Shield is the prompt source.
+        from contextunity.router.cortex.prompt_source import project_uses_shield_prompts
+
+        if project_uses_shield_prompts(project_config):
+            return
+
+        # Open-source mode (no Shield): verify the HMAC signature against the
+        # shared ``CU_PROJECT_SECRET``.
         actual_signature = get_node_attr(
             project_config, node_name, "prompt_signature", prompt_signature
         )
@@ -332,25 +363,17 @@ def make_secure_node(
                 node_name=node_name,
             )
 
-        project_id_raw = project_config.get("project_id")
-        project_id = (
-            project_id_raw
-            if isinstance(project_id_raw, str)
-            else str(metadata.get("tenant_id", ""))
-        )
+        from contextunity.core.config import get_core_config
 
-        from contextunity.core.discovery import get_project_key
+        project_secret = get_core_config().security.project_secret
 
-        key_data = get_project_key(project_id) or {}
-        project_secret = key_data.get("project_secret")
-
-        if not isinstance(project_secret, str) or not project_secret:
+        if not project_secret:
             from contextunity.core.exceptions import TamperDetectedError
 
             raise TamperDetectedError(
                 message=(
                     f"Prompt integrity cannot be verified on node '{node_name}': "
-                    "project-scoped HMAC key material is unavailable."
+                    "CU_PROJECT_SECRET is unavailable."
                 ),
                 node_name=node_name,
             )
@@ -377,7 +400,7 @@ def make_secure_node(
         """Perform pre-execution validation, provenance tracking, and context setup.
 
         Resolves node permissions, attenuates the context token, appends node execution and
-        secret-read actions to the token's provenance log, verifies prompt integrity,
+        secret-read actions to the token's provenance log, verifies OSS prompt integrity,
         dispatches a telemetry start event, and injects the attenuated token into the state.
 
         Args:
@@ -410,7 +433,7 @@ def make_secure_node(
             elif req == "privacy:anonymize":
                 append_provenance("privacy:pii_applied")
 
-        # Prompt integrity: verify signature before execution
+        # Prompt integrity: OSS verifies HMAC; Shield mode loads prompt at execution.
         _check_prompt_integrity(state)
 
         try:

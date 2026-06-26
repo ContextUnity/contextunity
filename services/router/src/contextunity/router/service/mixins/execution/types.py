@@ -118,9 +118,9 @@ def coerce_graph_run_config_input(
 
 
 #: Security context flags for trace persistence.
-#: Rendered as badges in contextunity.view dashboard.
+#: Rendered as badges in ContextForge dashboard.
 #: Keys: shield_enabled, shield_mode, pii_masking_enabled, redis_enabled, redis_tls,
-#:        redis_encrypted, error.
+#:        error.
 SecurityFlags = dict[str, bool | str]
 
 

@@ -2,7 +2,7 @@
 # ──────────────────────────────────────────────────────────────
 # collect-llm-context.sh
 #
-# Assembles key ContextUnity documentation into 5 consolidated
+# Assembles active ContextUnity documentation into 3 consolidated
 # markdown files for optimized LLM context injection.
 # ──────────────────────────────────────────────────────────────
 set -euo pipefail
@@ -21,16 +21,16 @@ compile_files() {
     local target_file="$OUTPUT_DIR/$1"
     shift
     local file_list=("$@")
-    
+
     echo ">> Compiling ${#file_list[@]} files into $(basename "$target_file")..."
-    
+
     > "$target_file"
     for file in "${file_list[@]}"; do
         if [[ -f "$file" ]]; then
             echo -e "\n\n# ==========================================================================" >> "$target_file"
             echo -e "# FILE: $file" >> "$target_file"
             echo -e "# ==========================================================================\n" >> "$target_file"
-            cat "$file" >> "$target_file"
+            sed 's/[[:blank:]]*$//' "$file" >> "$target_file"
         fi
     done
 }
@@ -40,7 +40,7 @@ mapfile -t docs_files < <(find docs -path docs/contextunity-llm-context -prune -
 compile_files "01_docs.md" "${docs_files[@]}"
 
 # 2. Website Docs
-mapfile -t website_docs < <(find website/src/content/docs -name '*.md' -type f 2>/dev/null | sort || true)
+mapfile -t website_docs < <(find website/src/content/docs \( -name '*.md' -o -name '*.mdx' \) -type f 2>/dev/null | sort || true)
 compile_files "02_website_docs.md" "${website_docs[@]}"
 
 # 3. Rules, Skills, README, AGENTS
@@ -61,13 +61,5 @@ for sa in "${service_agents[@]}"; do
 done
 
 compile_files "03_rules_skills_agents.md" "${rules_skills_agents[@]}"
-
-# 4. Active Plans (not in done)
-mapfile -t active_plans < <(find docs/plans -name '*.md' -type f -not -path "*/done/*" 2>/dev/null | sort || true)
-compile_files "04_plans_active.md" "${active_plans[@]}"
-
-# 5. Done Plans
-mapfile -t done_plans < <(find docs/plans -name '*.md' -type f -path "*/done/*" 2>/dev/null | sort || true)
-compile_files "05_plans_done.md" "${done_plans[@]}"
 
 echo "✓ Context successfully assembled in ${OUTPUT_DIR}/"

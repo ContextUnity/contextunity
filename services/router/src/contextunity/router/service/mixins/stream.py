@@ -4,15 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import secrets
-import threading
 from collections.abc import AsyncIterator
 from typing import Protocol
 
 import grpc
 from contextunity.core import ContextUnit, contextunit_pb2, get_contextunit_logger
 from contextunity.core.authz.context import VerifiedAuthContext
-from contextunity.core.discovery import get_project_stream_secret
 from contextunity.core.types import is_object_list
 from grpc.aio import ServicerContext
 
@@ -26,9 +23,6 @@ logger = get_contextunit_logger(__name__)
 
 
 class StreamHost(Protocol):
-    def get_cached_stream_secret(self, project_id: str) -> str | None: ...
-    def put_cached_stream_secret(self, project_id: str, secret: str) -> None: ...
-
     # Per-project tool list — used to validate ``ready.tools`` is a subset
     # of the tools registered for each project.
     _project_tools: dict[str, list[str]]
@@ -46,19 +40,7 @@ class StreamHost(Protocol):
 class StreamMixin:
     """Mixin providing ToolExecutorStream bidi RPC handler."""
 
-    _stream_secrets: dict[str, str] = {}
-    _stream_secrets_lock: threading.Lock = threading.Lock()
     _project_tools: ProjectToolMap = {}
-
-    def get_cached_stream_secret(self, project_id: str) -> str | None:
-        """Return in-memory stream auth secret for *project_id*, if cached."""
-        with self._stream_secrets_lock:
-            return self._stream_secrets.get(project_id)
-
-    def put_cached_stream_secret(self, project_id: str, secret: str) -> None:
-        """Cache stream auth secret for reconnecting project executors."""
-        with self._stream_secrets_lock:
-            self._stream_secrets[project_id] = secret
 
     async def ToolExecutorStream(
         self: StreamHost,
@@ -178,8 +160,6 @@ class StreamMixin:
                         if is_object_list(tool_names_raw)
                         else []
                     )
-                    stream_secret_raw = payload.get("stream_secret", "")
-                    stream_secret = str(stream_secret_raw) if stream_secret_raw else ""
 
                     if not project_id or not tool_names:
                         logger.warning(
@@ -210,48 +190,6 @@ class StreamMixin:
                             "ToolExecutorStream requires stream executor permission",
                         )
                     else:
-                        # Secret is generated on every RegisterManifest and cached
-                        # both in memory and Redis so restarts or multi-router
-                        # deployments can accept the project reconnect.
-
-                        stored = self.get_cached_stream_secret(project_id)
-                        if not stored:
-                            stored = get_project_stream_secret(project_id)
-                            if stored:
-                                self.put_cached_stream_secret(project_id, stored)
-
-                        if not stored:
-                            logger.warning(
-                                "ToolExecutorStream: no stored secret for project '%s' — register or re-register tools first.",
-                                project_id,
-                            )
-                            await send_queue.put(
-                                {
-                                    "action": "error",
-                                    "error": (
-                                        f"No stream secret found for project '{project_id}'. "
-                                        "Register tools first to obtain a stream_secret."
-                                    ),
-                                }
-                            )
-                            continue
-
-                        if not secrets.compare_digest(stored.encode(), stream_secret.encode()):
-                            logger.warning(
-                                "ToolExecutorStream: authentication FAILED for project '%s' — stream_secret mismatch.",
-                                project_id,
-                            )
-                            await send_queue.put(
-                                {
-                                    "action": "error",
-                                    "error": (
-                                        f"Stream authentication failed for project '{project_id}'. "
-                                        "Invalid stream_secret. Re-register tools to obtain a new secret."
-                                    ),
-                                }
-                            )
-                            continue
-
                         # Validate that the requested tool_names are a subset
                         # of the tools registered for this project. Without this
                         # guard, a stale or malicious executor could subscribe to

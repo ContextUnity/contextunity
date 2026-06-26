@@ -17,6 +17,7 @@ from contextunity.cli.auth import (
 )
 from contextunity.cli.client import CLIClient
 from contextunity.cli.operator_policy import validate_profile_for_use
+from contextunity.core.config import reset_core_config
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.operator_auth import (
     LOCAL_PLATFORM_ADMIN_TTL_S,
@@ -65,17 +66,12 @@ def _reset_cli_auth_env(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda **_kwargs: None,
     )
     monkeypatch.setenv("CU_PROJECT_SECRET", PROJECT_SECRET)
-    from contextunity.core.discovery.store import reset_project_store
     from contextunity.core.signing import reset_signing_backend
 
-    reset_project_store()
+    reset_core_config()
     reset_signing_backend()
-    monkeypatch.setattr(
-        "contextunity.core.discovery.get_project_key",
-        lambda project_id, **kwargs: {"project_secret": PROJECT_SECRET},
-    )
     yield
-    reset_project_store()
+    reset_core_config()
     reset_signing_backend()
 
 
@@ -203,7 +199,11 @@ def test_cli_client_fail_closed_without_token(
 
 
 @pytest.mark.asyncio
-async def test_stage_b_mint_shield_session_token() -> None:
+async def test_stage_b_mint_shield_session_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _inline_to_thread(fn, /, *args, **kwargs):
+        return fn(*args, **kwargs)
+
+    monkeypatch.setattr("contextunity.cli.auth.asyncio.to_thread", _inline_to_thread)
     with patch(
         "contextunity.cli.auth._request_session_token",
         return_value=("shield-session-token", "kid-1", 9999999999.0),

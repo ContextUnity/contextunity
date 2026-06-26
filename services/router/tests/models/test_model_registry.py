@@ -91,6 +91,26 @@ class TestModelRegistry:
         assert isinstance(model, TestModel)
         assert model.name == "test-model"
 
+    def test_create_llm_uses_provider_env_without_discovery_key_store(self, registry, mock_config):
+        """API keys must come from Shield or provider env."""
+        mock_config.router = None
+
+        @registry.register_llm("test", "no-redis")
+        class TestModel(MockProvider):
+            def __init__(self, config, **kwargs):
+                super().__init__("no-redis")
+                self.api_key = kwargs.get("api_key")
+
+        model = registry.create_llm(
+            "test/no-redis",
+            config=mock_config,
+            tenant_id="tenant-a",
+            project_id="project-a",
+        )
+
+        assert isinstance(model, TestModel)
+        assert model.api_key is None
+
     def test_register_wildcard(self, registry, mock_config):
         """Test registering with wildcard pattern."""
 

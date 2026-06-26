@@ -193,18 +193,18 @@ class TestTokenSPOTContract:
 
 
 # ============================================================================
-# Manifest v1alpha6: Graph id auto-population
+# Manifest v1alpha7: Graph id auto-population
 # ============================================================================
 
 
 class TestManifestV1Alpha5:
-    """Manifest v1alpha6 contract tests.
+    """Manifest v1alpha7 contract tests.
 
     Phase 1.4 manifest cleanup:
     - graph `id` is auto-set from map key if omitted
     - explicit `id` that matches key is accepted (backward compat)
     - explicit `id` that conflicts with key raises ConfigurationError
-        - apiVersion: contextunity/v1alpha6 is accepted
+        - apiVersion: contextunity/v1alpha7 is accepted
     """
 
     def test_graph_entry_validates_id_matches_key(self):
@@ -225,14 +225,14 @@ class TestManifestV1Alpha5:
         with pytest.raises(ConfigurationError, match="does not match"):
             _validate_graph_id_consistency(graph_key="my-graph", entry_id="other-name")
 
-    def test_manifest_v1alpha6_apiversion_accepted(self):
-        """Manifest with apiVersion: contextunity/v1alpha6 must parse successfully."""
+    def test_manifest_v1alpha7_apiversion_accepted(self):
+        """Manifest with apiVersion: contextunity/v1alpha7 must parse successfully."""
         from contextunity.core.manifest.models import ContextUnityProject
 
         manifest_data = {
-            "apiVersion": "contextunity/v1alpha6",
+            "apiVersion": "contextunity/v1alpha7",
             "kind": "ContextUnityProject",
-            "project": {"id": "test", "name": "Test", "tenant": "test"},
+            "project": {"id": "test", "name": "Test"},
             "services": {"router": {"enabled": True}},
             "router": {
                 "graph": {"main": {"template": "yaml:retrieval_augmented"}},
@@ -240,7 +240,7 @@ class TestManifestV1Alpha5:
             },
         }
         project = ContextUnityProject.model_validate(manifest_data)
-        assert project.apiVersion == "contextunity/v1alpha6"
+        assert project.apiVersion == "contextunity/v1alpha7"
 
     def test_router_section_auto_sets_graph_ids_from_keys(self):
         """RouterSection must auto-populate RouterGraph.id from the dict key when id is None."""
@@ -255,13 +255,13 @@ class TestManifestV1Alpha5:
                 "policy": {"models": {"llm": {"default": "vertex/gemini-2.5-flash"}}},
             }
         )
-        # After v1alpha6: each graph's id auto-set from its key
+        # After v1alpha7: each graph's id auto-set from its key
         assert section.graph["rag-graph"].id == "rag-graph"
         assert section.graph["sql-graph"].id == "sql-graph"
 
 
 # ============================================================================
-# Manifest v1alpha6: local graph + node metadata contract
+# Manifest v1alpha7: local graph + node metadata contract
 # ============================================================================
 
 
@@ -328,9 +328,9 @@ class TestRouterGraphLocalContract:
 
         manifest = ContextUnityProject.model_validate(
             {
-                "apiVersion": "contextunity/v1alpha6",
+                "apiVersion": "contextunity/v1alpha7",
                 "kind": "ContextUnityProject",
-                "project": {"id": "test", "name": "Test", "tenant": "test"},
+            "project": {"id": "test", "name": "Test"},
                 "services": {"router": {"enabled": True}},
                 "router": {
                     "graph": {

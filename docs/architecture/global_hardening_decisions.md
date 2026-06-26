@@ -3,7 +3,7 @@
 This register records the irreversible security and architectural hardening decisions that bind all phases.
 
 ## 1. Token as Single Point of Truth (SPOT)
-- **Constraint:** All authentication and authorization MUST flow through the `ContextToken`. 
+- **Constraint:** All authentication and authorization MUST flow through the `ContextToken`.
 - **Affected:** Shield, Router, Brain, Worker.
 
 ## 2. No Autonomous Production Writes

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "contextunity-shield"
-version = "0.6.0"
+version = "0.6.1"
 description = "AI Firewall for ContextUnity — request signing, policy enforcement, prompt injection detection, and security middleware"
 requires-python = "==3.13.*"
 dependencies = [
@@ -47,4 +47,3 @@ contextunity-core = { workspace = true }
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-

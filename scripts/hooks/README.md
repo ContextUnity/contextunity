@@ -2,7 +2,7 @@
 
 | Event | Config | Checks |
 |-------|--------|--------|
-| **commit** | [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) | protos, **quality-gate** (ruff fix+format + basedpyright `--warnings` + pytest staged) |
+| **commit** | [`.pre-commit-config.yaml`](../../.pre-commit-config.yaml) | protos, **quality-gate** (ruff fix+format + basedpyright `--warnings` + pytest staged) |
 | **push** | [`pre-push`](pre-push) | root contracts, package/service suites, commerce Django contract guards |
 
 ```bash
@@ -26,9 +26,9 @@ Example: exit `5` = ruff check (+1) + pyright (+4).
 
 ## Pyright — один конфіг
 
-[`pyrightconfig.json`](../pyrightconfig.json) — усі packages/services/extensions. Extends [`types/django/pyrightconfig.base.json`](../types/django/pyrightconfig.base.json) (strict, Python 3.13, Django stubs via `stubPath`; без `report*`: `"none"` у конфігу).
+[`pyrightconfig.json`](../../pyrightconfig.json) — усі packages/services/extensions. Extends [`types/django/pyrightconfig.base.json`](../../types/django/pyrightconfig.base.json) (strict, Python 3.13, Django stubs via `stubPath`; без `report*`: `"none"` у конфігу).
 
-Канон: [docs/architecture/type-boundaries.md](../docs/architecture/type-boundaries.md) · skill `contract-boundaries`.
+Канон: [docs/architecture/type-boundaries.md](../../docs/architecture/type-boundaries.md) · skill `contract-boundaries`.
 
 **Заборонено** без обґрунтування в diff: `Any`, `cast()`, `# type: ignore` / `# pyright: ignore`.
 На межах — `contextunity.core.narrowing`, `is_json_dict`, `sdk.payload.get_*`, `Protocol`.

@@ -96,11 +96,11 @@ class ModelRegistry:
     def create_llm(
         self, key: str, *, config: RouterConfig | None = None, **kwargs: object
     ) -> BaseLLM:
-        """Instantiate an LLM by explicit key, resolving API credentials via Shield or inline secrets.
+        """Instantiate an LLM by explicit key, resolving API credentials via Shield.
 
         If ``tenant_id`` is passed in *kwargs*, the method attempts Shield-based
-        secret lookup first. Inline Redis keys are looked up by ``project_id``
-        when supplied, falling back to ``tenant_id`` for legacy registrations.
+        secret lookup. Without Shield, providers use their process environment
+        configuration.
 
         Raises:
             ValueError: If the key is not in ``provider/name`` format.
@@ -116,8 +116,7 @@ class ModelRegistry:
         # intercept and process tenant_id/shield_key_name for api_key retrieval
         _tid = kwargs.pop("tenant_id", None)
         tenant_id: str | None = str(_tid) if _tid else None
-        _pid = kwargs.pop("project_id", None)
-        project_id: str | None = str(_pid) if _pid else None
+        _ = kwargs.pop("project_id", None)
 
         if tenant_id and "api_key" not in kwargs:
             _skn = kwargs.pop("shield_key_name", None)
@@ -158,25 +157,6 @@ class ModelRegistry:
                 secret_val = shield_get_secret(shield_path, tenant_id=tenant_id)
                 if secret_val:
                     kwargs["api_key"] = secret_val
-
-            # Fallback 2: inline secrets (Redis scale-safe HMAC mode)
-            if "api_key" not in kwargs:
-                try:
-                    from contextunity.core.discovery import get_project_key
-
-                    secret_owner_id = project_id or tenant_id
-                    key_data = get_project_key(secret_owner_id)
-                    if key_data and "api_keys" in key_data:
-                        fallback_key = key_data["api_keys"].get(path_suffix)
-                        if fallback_key:
-                            kwargs["api_key"] = fallback_key
-                            logger.debug(
-                                "Using inline API key for %s/%s (Redis fallback)",
-                                secret_owner_id,
-                                path_suffix,
-                            )
-                except Exception as e:
-                    logger.debug("Failed inline key lookup for %s: %s", project_id or tenant_id, e)
 
         else:
             _ = kwargs.pop("shield_key_name", None)

@@ -140,7 +140,7 @@ brain-export
   └── Prints manifest summary
 ```
 
-The archive format is documented in `docs/plans/brain/high_sqlite_vec_backend_parity_export.md`.
+The archive format is documented in [`planner/plans/complete/brain/H-brain-sqlite-vec-brain-backend-parity-and-export.md`](../../../planner/plans/complete/brain/H-brain-sqlite-vec-brain-backend-parity-and-export.md).
 
 ## Configuration
 

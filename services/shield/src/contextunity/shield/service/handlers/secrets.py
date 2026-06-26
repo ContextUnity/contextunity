@@ -1,7 +1,7 @@
 """gRPC handlers for Secret Management RPCs.
 
 Implements GetSecret, PutSecret, ListSecrets, RotateSecret.
-All operations require ContextToken with "secrets:read" or "secrets:write".
+All operations require verified ContextToken auth with ``shield:secrets:*`` permissions.
 Secret values are NEVER logged.
 """
 
@@ -29,6 +29,22 @@ PATH_VALIDATION_PATTERN = re.compile(r"^[a-zA-Z0-9/_.-]+$")
 logger = get_contextunit_logger(__name__)
 
 
+def _secret_permission(operation: str, path: str) -> str:
+    return f"shield:secrets:{operation}:{path}"
+
+
+def _prompt_path_parts(path: str) -> tuple[str, str] | None:
+    parts = [segment for segment in path.split("/") if segment]
+    if len(parts) == 3 and parts[1] == "prompts":
+        return parts[0], parts[2]
+    return None
+
+
+def _is_api_key_path(path: str) -> bool:
+    parts = [segment for segment in path.split("/") if segment]
+    return len(parts) >= 3 and parts[1] == "api_keys"
+
+
 def _validate_secret_path(path: str) -> None:
     """Reject traversal and invalid path shapes before backend access."""
     if ".." in path:
@@ -37,6 +53,50 @@ def _validate_secret_path(path: str) -> None:
         raise SecurityError(code="validation_failed", message="Invalid characters in path.")
     if len([segment for segment in path.split("/") if segment]) > 4:
         raise SecurityError(code="validation_failed", message="Path depth exceeds maximum allowed depth.")
+
+
+def _require_secret_access(path: str, tenant_id: str, *, operation: str) -> None:
+    """Enforce tenant and protected-namespace authorization for Shield secrets."""
+    if not tenant_id:
+        raise SecurityError("Shield secret access requires tenant_id")
+
+    from contextunity.core.authz.context import get_auth_context
+
+    auth_ctx = get_auth_context()
+    if auth_ctx is None:
+        raise SecurityError("Shield secret access requires verified auth context")
+
+    if auth_ctx.has_permission("admin:all"):
+        return
+
+    if not auth_ctx.can_access_tenant(tenant_id):
+        raise SecurityError(f"Shield secret access denied for tenant '{tenant_id}'")
+
+    coarse = f"shield:secrets:{operation}"
+    if not auth_ctx.has_permission(coarse):
+        raise SecurityError(f"Shield secret access denied: missing permission '{coarse}'")
+
+    if operation != "read":
+        return
+
+    prompt_parts = _prompt_path_parts(path)
+    if prompt_parts is not None:
+        project_id, node_name = prompt_parts
+        if auth_ctx.project_id != project_id:
+            raise SecurityError("Shield prompt access denied: caller project does not own prompt")
+        expected_agent = f"node:{project_id}:{node_name}"
+        if auth_ctx.token.agent_id != expected_agent:
+            raise SecurityError(
+                "Shield prompt access denied: caller is not the owning project node"
+            )
+        return
+
+    if not _is_api_key_path(path):
+        return
+
+    exact = _secret_permission(operation, path)
+    if not auth_ctx.has_permission(exact):
+        raise SecurityError(f"Shield secret access denied: missing permission '{exact}'")
 
 
 class SecretsHandler:
@@ -68,6 +128,7 @@ class SecretsHandler:
             return protobuf_response({"error": "validation", "message": "Missing 'path'"})
 
         _validate_secret_path(path)
+        _require_secret_access(path, tenant_id, operation="read")
 
         logger.info("GetSecret path=%s tenant=%s", path, tenant_id)
 
@@ -104,6 +165,9 @@ class SecretsHandler:
         if not value:
             return protobuf_response({"error": "validation", "message": "Missing 'value'"})
 
+        _validate_secret_path(path)
+        _require_secret_access(path, tenant_id, operation="write")
+
         logger.info(
             "PutSecret path=%s tenant=%s by=%s value=%s",
             path,
@@ -138,6 +202,10 @@ class SecretsHandler:
         prefix = get_str(payload, "prefix")
         tenant_id = get_str(payload, "tenant_id")
 
+        if prefix:
+            _validate_secret_path(prefix)
+        _require_secret_access(prefix, tenant_id, operation="read")
+
         logger.info("ListSecrets prefix=%s tenant=%s", prefix, tenant_id)
 
         metas = await self._backend.list(prefix, tenant_id=tenant_id)
@@ -168,6 +236,9 @@ class SecretsHandler:
 
         if not path or not new_value:
             return protobuf_response({"error": "validation", "message": "Missing 'path' or 'new_value'"})
+
+        _validate_secret_path(path)
+        _require_secret_access(path, tenant_id, operation="write")
 
         logger.info("RotateSecret path=%s tenant=%s", path, tenant_id)
 

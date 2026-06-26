@@ -33,22 +33,18 @@ class DummyService(RegistrationMixin):
         self._project_tools = {}
         self._project_graphs = {}
         self._project_configs = {}
-        self._stream_secrets = {}
         self._project_router_callbacks = {}
-        from threading import Lock
-
-        self._stream_secrets_lock = Lock()
 
     async def _persist_registration(self, pid, bundle):
         pass
+
+    async def _persist_registration_atomic(self, pid, bundle, *, manifest_hash):
+        _ = pid, bundle, manifest_hash
 
     async def _check_manifest_hash(self, pid, h):
         return getattr(self, "mock_hash_match", False)
 
     async def _save_manifest_hash(self, pid, h):
-        pass
-
-    async def _persist_stream_secret(self, pid, secret):
         pass
 
     def _register_graph(self, pid, config, **kwargs):
@@ -65,6 +61,16 @@ def test_bundle() -> dict:
         "default_graph": "my_graph",
         "graph": {
             "my_graph": {
+                "config": {
+                    "federated_tools": [
+                        {
+                            "name": "execute_test_sql",
+                            "type": "bidi",
+                            "description": "Execute SQL on medical DB",
+                            "config": {"graph_key": "my_graph"},
+                        }
+                    ]
+                },
                 "nodes": [
                     {"name": "process", "type": "llm", "model": "openai/gpt-5-mini"},
                 ],
@@ -74,14 +80,6 @@ def test_bundle() -> dict:
                 ],
             }
         },
-        "tools": [
-            {
-                "name": "execute_test_sql",
-                "type": "sql",
-                "description": "Execute SQL on medical DB",
-                "config": {"read_only": True, "execution": "federated"},
-            }
-        ],
         "policy": {
             "allowed_tools": ["execute_test_sql"],
         },
@@ -122,13 +120,7 @@ async def test_register_manifest_success(test_bundle):
 
     with (
         patch("contextunity.router.service.mixins.registration.parse_unit", return_value=mock_unit),
-        patch("contextunity.core.discovery.verify_project_owner", return_value=True),
-        patch("contextunity.core.discovery.register_project"),
         patch("contextunity.core.token_utils.verify_token_string", return_value=_make_mock_token()),
-        patch(
-            "contextunity.core.discovery.get_project_key",
-            return_value={"project_secret": "mock_secret"},
-        ),
     ):
         response = await service.RegisterManifest(MagicMock(), _make_context())
 
@@ -163,13 +155,7 @@ async def test_register_manifest_hash_match(test_bundle):
 
     with (
         patch("contextunity.router.service.mixins.registration.parse_unit", return_value=mock_unit),
-        patch("contextunity.core.discovery.verify_project_owner", return_value=True),
-        patch("contextunity.core.discovery.register_project"),
         patch("contextunity.core.token_utils.verify_token_string", return_value=_make_mock_token()),
-        patch(
-            "contextunity.core.discovery.get_project_key",
-            return_value={"project_secret": "mock_secret"},
-        ),
     ):
         # Hash matches so it should skip registration
         response = await service.RegisterManifest(MagicMock(), _make_context())
@@ -177,8 +163,6 @@ async def test_register_manifest_hash_match(test_bundle):
 
         payload_dict = MessageToDict(response.payload)
         assert payload_dict["hash_matched"] is True
-        assert payload_dict["stream_secret"]
-        assert service._stream_secrets["tenant_a"] == payload_dict["stream_secret"]
 
 
 @pytest.mark.asyncio
@@ -189,11 +173,10 @@ async def test_register_manifest_rejects_bundle_with_project_secret():
     # Bundle with project_secret — should be rejected
     bad_bundle = {
         "project_id": "tenant_a",
-        "tenant_id": "tenant_a",
+        "allowed_tenants": ["tenant_a"],
         "graph": {
             "tenant_a": {"id": "tenant_a", "template": "yaml:retrieval_augmented", "config": {}}
         },
-        "tools": [],
         "policy": {},
         "project_secret": "leaked-secret",
     }
@@ -217,8 +200,32 @@ async def test_register_manifest_rejects_bundle_with_project_secret():
 
 
 @pytest.mark.asyncio
-async def test_register_manifest_rejects_non_string_inline_secret(test_bundle):
-    """Inline secrets must not be coerced from arbitrary JSON values."""
+async def test_register_manifest_rejects_root_tools(test_bundle):
+    """Root bundle tools are not a supported registration contract."""
+    service = DummyService()
+    bad_bundle = dict(test_bundle)
+    bad_bundle["tools"] = []
+
+    mock_unit = MagicMock()
+    mock_unit.payload = {"bundle": bad_bundle}
+    mock_unit.trace_id = __import__("uuid").uuid4()
+    from contextunity.core import SecurityScopes
+
+    mock_unit.security = SecurityScopes(write=["tools:register:tenant_a"])
+
+    with (
+        patch("contextunity.router.service.mixins.registration.parse_unit", return_value=mock_unit),
+        patch("contextunity.core.token_utils.verify_token_string", return_value=_make_mock_token()),
+    ):
+        mock_context = _make_context()
+        await service.RegisterManifest(MagicMock(), mock_context)
+
+    assert mock_context._code == grpc.StatusCode.PERMISSION_DENIED
+
+
+@pytest.mark.asyncio
+async def test_register_manifest_rejects_inline_secrets(test_bundle):
+    """Inline secrets are no longer accepted in RegisterManifest bundles."""
     service = DummyService()
     bad_bundle = dict(test_bundle)
     bad_bundle["secrets"] = {"CU_ROUTER_DEFAULT_MODEL_KEY": {"nested": "secret"}}
@@ -232,13 +239,7 @@ async def test_register_manifest_rejects_non_string_inline_secret(test_bundle):
 
     with (
         patch("contextunity.router.service.mixins.registration.parse_unit", return_value=mock_unit),
-        patch("contextunity.core.discovery.verify_project_owner", return_value=True),
-        patch("contextunity.core.discovery.register_project"),
         patch("contextunity.core.token_utils.verify_token_string", return_value=_make_mock_token()),
-        patch(
-            "contextunity.core.discovery.get_project_key",
-            return_value={"project_secret": "mock_secret"},
-        ),
     ):
         mock_context = _make_context()
         await service.RegisterManifest(MagicMock(), mock_context)
@@ -260,13 +261,8 @@ async def test_register_manifest_empty_permission_token_rejects(test_bundle):
 
     with (
         patch("contextunity.router.service.mixins.registration.parse_unit", return_value=mock_unit),
-        patch("contextunity.core.discovery.verify_project_owner", return_value=True),
         patch(
             "contextunity.core.token_utils.verify_token_string", return_value=_make_mock_token(())
-        ),
-        patch(
-            "contextunity.core.discovery.get_project_key",
-            return_value={"project_secret": "mock_secret"},
         ),
     ):
         mock_context = _make_context()

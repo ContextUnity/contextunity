@@ -19,8 +19,8 @@
 #   ├── shield.key      # Shield server private key
 #   ├── worker.crt      # Worker server certificate
 #   ├── worker.key      # Worker server private key
-#   ├── view.crt        # View server certificate
-#   ├── view.key        # View server private key
+#   ├── forge.crt       # Forge server certificate (consolidated view+workshop)
+#   ├── forge.key       # Forge server private key
 #   └── client.crt/key  # Generic client cert for projects (NSZU, etc.)
 #
 # After running, encrypt ca.key:
@@ -51,7 +51,7 @@ echo "   ✅ CA certificate generated"
 
 # ── 2. Generate service certificates ──────────────────────────────
 
-SERVICES=("brain" "router" "shield" "worker" "view" "workshop" "nszu" "client")
+SERVICES=("brain" "router" "shield" "worker" "forge" "nszu" "client")
 
 # Map services to their host IPs for SAN
 declare -A SERVICE_IPS=(
@@ -59,11 +59,13 @@ declare -A SERVICE_IPS=(
     [router]="192.168.77.124"
     [shield]="192.168.77.122"
     [worker]="192.168.77.125"
-    [view]="192.168.77.126"
-    [workshop]="192.168.77.127"
+    [forge]="192.168.77.126"
     [nszu]="192.168.77.128"
     [client]=""
 )
+# NOTE: 'view' and 'workshop' retired -- consolidated into 'forge' (cu-forge on .126).
+# Their previous certs/keys remain in the certs dir for any rollback path but are
+# no longer issued by this script.
 
 for SVC in "${SERVICES[@]}"; do
     echo "🔑 Generating $SVC certificate..."

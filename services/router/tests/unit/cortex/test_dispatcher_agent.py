@@ -7,9 +7,11 @@ after the monolith→modular refactoring.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from contextunity.core.tokens import ContextToken
+from langchain_core.messages import AIMessage, HumanMessage
 
 # ---------------------------------------------------------------------------
 # DispatcherState — shape & defaults
@@ -163,6 +165,46 @@ class TestBuilderStructure:
         mock_tools.return_value = []
         compiled = compile_dispatcher_graph()
         assert hasattr(compiled, "ainvoke") or hasattr(compiled, "invoke")
+
+
+@pytest.mark.asyncio
+async def test_dispatcher_agent_uses_token_tenant_for_model_registry():
+    from contextunity.router.cortex.dispatcher_agent.nodes.agent import agent_node
+
+    bound = SimpleNamespace(ainvoke=AsyncMock(return_value=AIMessage(content="done")))
+    llm = SimpleNamespace(bind_tools=MagicMock(return_value=bound))
+    state = {
+        "tenant_id": "spoofed_tenant",
+        "__token__": ContextToken(
+            token_id="dispatcher-test",
+            user_id="test-user",
+            allowed_tenants=("token_tenant",),
+            permissions=("tool:*",),
+        ),
+        "messages": [HumanMessage(content="hi")],
+        "iteration": 0,
+        "metadata": {"project_id": "test_project"},
+    }
+
+    with (
+        patch(
+            "contextunity.router.cortex.dispatcher_agent.nodes.agent.get_core_config",
+            return_value=SimpleNamespace(
+                models=SimpleNamespace(default_llm="openai/gpt-5-mini")
+            ),
+        ),
+        patch(
+            "contextunity.router.cortex.dispatcher_agent.nodes.agent.model_registry.create_llm",
+            return_value=llm,
+        ) as create_llm,
+        patch(
+            "contextunity.router.cortex.dispatcher_agent.tool_resolution.dispatcher_tools_for_state",
+            return_value=[SimpleNamespace(name="test_tool")],
+        ),
+    ):
+        await agent_node(state, {})
+
+    assert create_llm.call_args.kwargs["tenant_id"] == "token_tenant"
 
 
 class TestValidatedDispatcherStreamEvent:

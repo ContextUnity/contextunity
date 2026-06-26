@@ -1,10 +1,10 @@
 # Django Template Debugging & Rendering Rules
 
-This runbook documents common rendering issues in Django templates (particularly in ContextView) and details rules to ensure formatting does not break template interpolation.
+This runbook documents common rendering issues in Django templates for current Django hosts such as `extensions/commerce` and external ContextUnity projects. ContextForge is Starlette-based and does not use these Django template rules.
 
 ## Root Cause: Tailwind Browser CDN
 
-ContextView uses the **Tailwind CSS browser CDN** (`<script src="https://cdn.tailwindcss.com">`). This CDN scans the DOM client-side and **intercepts curly braces** `{{ }}` in class attributes and text content, preventing Django from rendering them correctly.
+Some Django hosts use the **Tailwind CSS browser CDN** (`<script src="https://cdn.tailwindcss.com">`). This CDN scans the DOM client-side and can intercept curly braces `{{ }}` in class attributes and text content, preventing Django from rendering them correctly.
 
 ---
 
@@ -12,7 +12,7 @@ ContextView uses the **Tailwind CSS browser CDN** (`<script src="https://cdn.tai
 
 ### Rule 1: Never split `{{ }}` or `{% %}` across lines
 
-Curly brace tags **MUST** be on a single line. Many code formatters (like Prettier or VS Code's default HTML formatter) try to wrap long lines by splitting these tags. In ContextView, this **WILL** break rendering because the Tailwind Browser CDN fails to parse split tags.
+Curly brace tags **MUST** be on a single line. Many code formatters (like Prettier or VS Code's default HTML formatter) try to wrap long lines by splitting these tags. In Django hosts using Tailwind Browser CDN, this **WILL** break rendering because the CDN fails to parse split tags.
 
 ```html
 <!-- ❌ BROKEN — tag split across lines -->
@@ -31,10 +31,10 @@ Curly brace tags **MUST** be on a single line. Many code formatters (like Pretti
 
 #### Detection Script:
 ```bash
-cd services/view
+cd extensions/commerce
 python3 -c "
 import re, glob
-for fpath in glob.glob('src/templates/dashboard/*.html'):
+for fpath in glob.glob('templates/**/*.html', recursive=True) + glob.glob('src/**/*.html', recursive=True):
     with open(fpath) as f:
         for i, line in enumerate(f, 1):
             stripped = line.rstrip()
@@ -47,7 +47,7 @@ for fpath in glob.glob('src/templates/dashboard/*.html'):
 ```bash
 python3 -c "
 import re, glob
-for fpath in glob.glob('src/templates/dashboard/*.html'):
+for fpath in glob.glob('templates/**/*.html', recursive=True) + glob.glob('src/**/*.html', recursive=True):
     with open(fpath) as f:
         content = f.read()
     original = content
@@ -81,7 +81,7 @@ Tailwind CDN scans `class` attributes for utility classes. If it finds `{{ varia
 
 ### Rule 3: ALWAYS use `|eq:` filter for comparisons (MANDATORY)
 
-**NEVER use `==` in Django templates.** Django 5.x template parser requires spaces around `==`, but formatters, linters, and editors routinely strip them — causing `TemplateSyntaxError`. This applies to **ALL projects** (ContextView, CONTEXTMED/ContextMed, etc.).
+**NEVER use `==` in Django templates.** Django 5.x template parser requires spaces around `==`, but formatters, linters, and editors routinely strip them — causing `TemplateSyntaxError`. This applies to all Django hosts.
 
 Use the custom `|eq:` filter which is immune to formatting changes.
 
@@ -101,14 +101,14 @@ Use the custom `|eq:` filter which is immune to formatting changes.
 
 #### Detection of broken `==`:
 ```bash
-grep -rn '==[a-zA-Z"\x27]' src/templates/ | grep -v '!=' | grep '{%'
+grep -rn '==[a-zA-Z"\x27]' templates/ src/ | grep -v '!=' | grep '{%'
 ```
 
 #### Automated Correction:
 ```bash
 python3 -c "
 import re, glob
-for fpath in glob.glob('src/templates/dashboard/*.html'):
+for fpath in glob.glob('templates/**/*.html', recursive=True) + glob.glob('src/**/*.html', recursive=True):
     with open(fpath) as f:
         content = f.read()
     # Replace common selection patterns: if x == y or if x==y
@@ -183,18 +183,14 @@ for fpath in glob.glob('src/templates/**/*.html', recursive=True):
 Execute this script after performing modifications on HTML template layouts to verify compiling health:
 
 ```bash
-# For ContextView:
-cd services/view && uv run python -c "
+# Example for a Django host:
+cd extensions/commerce && uv run python -c "
 import django, os
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'commerce_test_settings')
 django.setup()
 from django.template.loader import get_template
 templates = [
-    'base.html', 'dashboard/index.html', 'dashboard/traces.html',
-    'dashboard/trace_detail.html', 'dashboard/agents.html',
-    'dashboard/agent_detail.html', 'dashboard/events.html',
-    'dashboard/event_detail.html', 'dashboard/memory.html',
-    'dashboard/memory_events.html', 'dashboard/agent_hierarchy.html',
+    'base.html',
 ]
 ok = 0
 for t in templates:

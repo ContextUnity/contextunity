@@ -130,5 +130,5 @@ config:
       disk_gb: 5
       role: services
       services:
-        - view
-      description: "ContextView -- Admin Dashboard + Workshop (MCP)"
+        - forge
+      description: "ContextForge -- Dashboard + unified MCP"

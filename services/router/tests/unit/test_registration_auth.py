@@ -106,11 +106,10 @@ class TestBuildRegistrationVerifier:
 
     @pytest.mark.asyncio
     async def test_hmac_without_project_secret_fails_closed(self, monkeypatch):
-        """HMAC registration must not fall back to a global Router secret."""
-        monkeypatch.setattr(
-            "contextunity.core.discovery.get_project_key",
-            lambda project_id: {},
-        )
+        """HMAC registration must fail closed when CU_PROJECT_SECRET is unavailable."""
+        from contextunity.core.config import get_core_config
+
+        monkeypatch.setattr(get_core_config().security, "project_secret", "")
 
         with pytest.raises(SecurityError, match="project-scoped HMAC secret"):
             await build_registration_verifier(

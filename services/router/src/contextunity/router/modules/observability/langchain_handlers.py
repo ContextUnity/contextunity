@@ -346,7 +346,7 @@ class LangchainCallbackMixin:
         name_raw = serialized.get("name", "llm") if serialized else "llm"
         name = str(name_raw)
 
-        # Format full messages (including system) for contextunity.view observability
+        # Format full messages (including system) for ContextForge observability
         msgs_fmt: list[str] = []
         if messages:
             for msg_list in messages:

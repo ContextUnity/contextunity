@@ -3,11 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from contextunity.core.discovery import register_project
-from contextunity.core.discovery.store import (
-    InMemoryProjectStore,
-    set_project_store,
-)
 from contextunity.core.operator_auth import mint_local_operator_token
 from contextunity.core.signing import reset_signing_backend
 from starlette.testclient import TestClient
@@ -27,11 +22,6 @@ def test_dashboard_index_with_bootstrap_bearer(monkeypatch: pytest.MonkeyPatch) 
     )
     monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", bearer)
 
-    set_project_store(InMemoryProjectStore())
-    assert register_project(
-        "contextforge",
-        project_secret="test-hmac-secret-for-forge-local",
-    )
     reset_config()
     reset_signing_backend()
 

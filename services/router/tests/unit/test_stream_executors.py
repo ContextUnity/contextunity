@@ -7,7 +7,6 @@ Tests use real objects (no MagicMock for auth):
 """
 
 import asyncio
-import threading
 
 import pytest
 from contextunity.core import ContextUnit, contextunit_pb2
@@ -277,12 +276,6 @@ class _AsyncIterator:
 class TestToolExecutorStreamHandshake:
     def _build_mixin(self):
         mixin = StreamMixin.__new__(StreamMixin)
-        mixin._stream_secrets = {}
-        mixin._stream_secrets_lock = threading.Lock()
-        # Mirror DispatcherService's per-project tool map. Tests that
-        # exercise the ready.tools path must populate this; defaulting
-        # to the requested tool set keeps the legacy handshake tests
-        # passing without weakening the validation.
         mixin._project_tools = {"proj-1": ["tool_A"]}
         return mixin
 
@@ -309,10 +302,9 @@ class TestToolExecutorStreamHandshake:
         context.abort.side_effect = _abort
         return context
 
-    async def test_stream_reader_registers_project_on_valid_secret(self):
+    async def test_stream_reader_registers_project_on_valid_ready(self):
         manager = StreamExecutorManager()
         mixin = self._build_mixin()
-        mixin._stream_secrets["proj-1"] = "secret-1"
         send_queue = asyncio.Queue()
         request_iterator = _AsyncIterator(
             [
@@ -321,7 +313,6 @@ class TestToolExecutorStreamHandshake:
                         "action": "ready",
                         "project_id": "proj-1",
                         "tools": ["tool_A"],
-                        "stream_secret": "secret-1",
                     }
                 ).to_protobuf(contextunit_pb2)
             ]
@@ -338,13 +329,10 @@ class TestToolExecutorStreamHandshake:
         executor = manager.get_executor("proj-1")
         assert executor is not None
         assert executor.tool_names == ["tool_A"]
-        assert mixin._stream_secrets["proj-1"] == "secret-1"
         assert await send_queue.get() == {"action": "_registered", "project_id": "proj-1"}
         assert await send_queue.get() is None
 
-    async def test_stream_reader_registers_project_with_redis_secret_fallback(self):
-        from unittest.mock import patch
-
+    async def test_stream_reader_rejects_unregistered_tool(self):
         manager = StreamExecutorManager()
         mixin = self._build_mixin()
         send_queue = asyncio.Queue()
@@ -354,44 +342,7 @@ class TestToolExecutorStreamHandshake:
                     payload={
                         "action": "ready",
                         "project_id": "proj-1",
-                        "tools": ["tool_A"],
-                        "stream_secret": "secret-1",
-                    }
-                ).to_protobuf(contextunit_pb2)
-            ]
-        )
-
-        with patch(
-            "contextunity.router.service.mixins.stream.get_project_stream_secret",
-            return_value="secret-1",
-        ):
-            await mixin.stream_reader(
-                request_iterator,
-                manager,
-                send_queue,
-                self._context(),
-                self._auth_ctx(),
-            )
-
-        executor = manager.get_executor("proj-1")
-        assert executor is not None
-        assert mixin._stream_secrets["proj-1"] == "secret-1"
-        assert await send_queue.get() == {"action": "_registered", "project_id": "proj-1"}
-        assert await send_queue.get() is None
-
-    async def test_stream_reader_rejects_invalid_secret(self):
-        manager = StreamExecutorManager()
-        mixin = self._build_mixin()
-        mixin._stream_secrets["proj-1"] = "secret-1"
-        send_queue = asyncio.Queue()
-        request_iterator = _AsyncIterator(
-            [
-                ContextUnit(
-                    payload={
-                        "action": "ready",
-                        "project_id": "proj-1",
-                        "tools": ["tool_A"],
-                        "stream_secret": "wrong-secret",
+                        "tools": ["tool_B"],
                     }
                 ).to_protobuf(contextunit_pb2)
             ]
@@ -408,10 +359,8 @@ class TestToolExecutorStreamHandshake:
         assert manager.get_executor("proj-1") is None
         message = await send_queue.get()
         assert message["action"] == "error"
+        assert "tool_B" in message["error"]
         assert await send_queue.get() is None
-
-
-# ── validate_stream_result ────────────────────────────────────────────────
 
 
 class TestValidateStreamResult:

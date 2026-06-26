@@ -59,7 +59,7 @@ MY_PLANNER_KEY=sk-...
 
 Provider Mode requires a manifest. Create `contextunity.project.yaml` in your project root.
 
-> **Manifest schema version: `contextunity/v1alpha6`.**
+> **Manifest schema version: `contextunity/v1alpha7`.**
 
 `router.graph` is a **map** of `<graph_id>` → `RouterGraph` definition. Each graph must define **exactly one** source:
 - **inline** — explicit `nodes` + `edges`
@@ -67,13 +67,13 @@ Provider Mode requires a manifest. Create `contextunity.project.yaml` in your pr
 - **builtin** — platform-owned graph (e.g. `dispatcher`)
 
 ```yaml
-apiVersion: "contextunity/v1alpha6"
+apiVersion: "contextunity/v1alpha7"
 kind: "ContextUnityProject"
 
 project:
   id: "my-project"
   name: "My Project"
-  tenant: "my-project"
+  allowed_tenants: ["my-project"]
 
 services:
   router: { enabled: true }
@@ -313,13 +313,13 @@ CU_ROUTER_GRPC_URL=localhost:50050
 CU_SHIELD_GRPC_URL=localhost:50054
 CU_BRAIN_GRPC_URL=localhost:50051
 
-# ── LLM API Keys (resolved from env → Shield or inline) ─────────
+# ── LLM API Keys (resolved from env or Shield) ─────────
 # These env var names must match model_secret_ref in the manifest
 MY_PLANNER_KEY=sk-...
 ```
 
 ## Review Checklist for Success
-- [ ] Manifest uses `apiVersion: "contextunity/v1alpha6"` (NOT `v1alpha4`)
+- [ ] Manifest uses `apiVersion: "contextunity/v1alpha7"` (NOT legacy schemas)
 - [ ] `router.graph` is a **map** (e.g., `graph: { my-project: { ... } }`)
 - [ ] Each graph has exactly one source: inline `nodes`+`edges`, `template`, or `builtin`
 - [ ] `router.policy.models` is present with `llm.default` (NOT legacy `ai_model_policy`)

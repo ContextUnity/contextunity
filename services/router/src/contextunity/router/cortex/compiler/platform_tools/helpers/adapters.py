@@ -8,7 +8,7 @@ from contextunity.router.cortex.compiler.state_routing import read_state_input
 
 from ..no_results import no_results_response
 from ..sql_visualizer import make_visualizer_node
-from . import sql_executor, sql_planner, sql_verifier
+from . import sql_planner, sql_verifier
 from .bridges import EMPTY_RUNNABLE_CONFIG
 from .contracts import (
     PlatformResult,
@@ -40,13 +40,6 @@ async def sql_plan_adapter(state: PlatformState) -> PlatformResult:
     return dict(result) if result else {}
 
 
-async def sql_execute_adapter(state: PlatformState) -> PlatformResult:
-    """Platform wrapper for sql execute factory."""
-    node = sql_executor.make_execute_node(sql_tool=None, tool_names=[])
-    result = await node(state)
-    return dict(result) if result else {}
-
-
 async def sql_verify_adapter(state: PlatformState) -> PlatformResult:
     """Platform wrapper — delegates to verify_sql domain function."""
     result = await sql_verifier.verify_sql(state, EMPTY_RUNNABLE_CONFIG)
@@ -73,7 +66,6 @@ async def sql_visualize_adapter(state: PlatformState) -> PlatformResult:
 
 __all__ = [
     "no_results_adapter",
-    "sql_execute_adapter",
     "sql_plan_adapter",
     "sql_verify_adapter",
     "sql_visualize_adapter",

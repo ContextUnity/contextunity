@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import logging
-
 import pytest
 from contextunity.core.tokens import ContextToken
 from contextunity.core.types import is_object_dict
@@ -72,19 +70,28 @@ def test_dispatcher_checkpoint_thread_isolated_by_principal_and_project() -> Non
     )
 
 
-def test_persisted_registration_logs_skipped_malformed_tool(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    caplog.set_level(logging.WARNING)
+def test_persisted_registration_uses_graph_scoped_federated_tools() -> None:
     config = registered_project_config_from_persisted(
         {
             "project_id": "demo",
-            "tools": [{"name": "ok"}, "not-a-dict", {}],
+            "graph": {
+                "main": {
+                    "config": {
+                        "federated_tools": [
+                            {
+                                "name": "ok",
+                                "type": "bidi",
+                                "config": {"graph_key": "main"},
+                            }
+                        ]
+                    }
+                }
+            },
         },
-        {},
+        {"main": {"config": {"federated_tools": [{"name": "ok", "type": "bidi"}]}}},
     )
     assert len(config.get("tools", [])) == 1
-    assert any("skipped" in record.message.lower() for record in caplog.records)
+    assert config["tools"][0]["name"] == "ok"
 
 
 def test_llm_json_merge_preserves_non_dict_upstream() -> None:

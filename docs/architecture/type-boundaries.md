@@ -327,6 +327,7 @@ Compiled manifest artifacts → Pydantic models in `manifest/models.py`:
 ```python
 class RouterRegistrationBundle(ManifestModel):
     project_id: str = ""
+    allowed_tenants: list[str] = Field(default_factory=list)
     graph: dict[str, WireValue] = Field(default_factory=dict)  # not JsonValue!
     ...
 
@@ -334,6 +335,10 @@ class RouterRegistrationBundle(ManifestModel):
     def enabled(self) -> bool:
         return bool(self.project_id)
 ```
+
+Registration bundles are v1alpha7-only: `project_id` is identity, `allowed_tenants`
+is the security scope, and stale `tenant_id` payload fields are rejected before
+projection. Router registration state persists under `router:registrations:*`.
 
 ### Critical: `WireValue` in Pydantic fields, not `JsonValue`
 

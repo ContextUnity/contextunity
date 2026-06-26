@@ -14,6 +14,7 @@ ContextShield is the **AI Firewall and Security Layer** for the [ContextUnity](h
 - **AI Firewall** — prompt injection, jailbreak, PII detection (<1ms regex, optional Presidio ML)
 - **Policy Engine** — declarative ABAC with ContextToken integration
 - **Token Signing** — Ed25519 + Cloud KMS/HSM backends
+- **Secrets Vault** — tenant-scoped API keys and canonical Router prompts
 - **Delegation Chains** — cryptographic permission attenuation
 - **Admin PKI** — per-project keypairs with remote policy management
 - **Compliance** — SOC 2 / GDPR / HIPAA / PCI DSS posture validation
@@ -76,4 +77,4 @@ Production: `systemd-creds` for secret provisioning (checks `CREDENTIALS_DIRECTO
 
 ## License
 
-This project is licensed under a commercial license. See [LICENSE.md](LICENSE.md).
+This project is licensed under a commercial license.

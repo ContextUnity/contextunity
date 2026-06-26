@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import signal
 import subprocess
 import threading
 from typing import ClassVar, override
@@ -72,6 +73,7 @@ class SupervisorTUI(App[None]):
         self._svc: ServiceProcessManager = ServiceProcessManager(on_log=self._log_main)
         self._services: tuple[str, ...] = managed_services()
         self._stopping: bool = False
+        self._installed_signals: list[signal.Signals] = []
         self._known_projects: set[str] = set()
         self._watcher_task: asyncio.Task[None] | None = None
 
@@ -121,22 +123,53 @@ class SupervisorTUI(App[None]):
         for name, proc in self._svc.start_all(self._services).items():
             self._start_reader(name, proc)
         self._log_main("[green]All services started.[/green]")
+        self._install_signal_handlers()
         if self.dev_mode:
             self._start_watcher()
 
-    async def on_shutdown(self) -> None:
+    def _install_signal_handlers(self) -> None:
+        """Route terminal-close / kill signals into a clean Textual exit.
+
+        Textual handles SIGINT itself, but SIGHUP (terminal closed) and SIGTERM
+        would otherwise terminate the TUI without running on_unmount — orphaning
+        the managed subprocesses. Because forge is spawned with
+        start_new_session=True it is detached from the controlling terminal and
+        survives SIGHUP, so it would keep holding its port. Funnelling these
+        signals through self.exit() guarantees the graceful shutdown path runs.
+        """
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            try:
+                loop.add_signal_handler(sig, self._on_term_signal, sig)
+                self._installed_signals.append(sig)
+            except (NotImplementedError, ValueError, OSError):
+                pass
+
+    def _on_term_signal(self, sig: signal.Signals) -> None:
+        if self._stopping:
+            return
+        self._log_main(f"[yellow]Received {sig.name} — shutting down...[/yellow]")
+        self.exit()
+
+    async def on_unmount(self) -> None:
         self._stopping = True
+        loop = asyncio.get_running_loop()
+        for sig in self._installed_signals:
+            try:
+                loop.remove_signal_handler(sig)
+            except (NotImplementedError, ValueError, OSError):
+                pass
+        self._installed_signals.clear()
         if self._watcher_task and not self._watcher_task.done():
             _ = self._watcher_task.cancel()
             try:
                 _ = await self._watcher_task
             except asyncio.CancelledError:
                 pass
-        # Close pipes first — unblocks reader threads immediately.
-        # Then kill processes.  No blocking waits here; atexit handles
-        # any stragglers that survive SIGTERM.
+        # Close pipes first to unblock reader threads, then terminate/reap in a
+        # worker thread so Textual exit waits for ports to be released.
         self._svc.close_pipes()
-        self._svc.kill_all()
+        await asyncio.to_thread(self._svc.stop_all)
 
     # ── Actions ───────────────────────────────────────────────
 

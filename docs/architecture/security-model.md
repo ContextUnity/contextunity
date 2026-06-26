@@ -1,6 +1,6 @@
 # ContextUnity Security Model
 
-This document describes the design, architecture, and configuration of the ContextUnity security model, including per-project isolation, HMAC vs Shield signing, and prompt integrity.
+This document describes the design, architecture, and configuration of the ContextUnity security model, including per-project isolation, HMAC vs Shield signing, Shield secret access, and prompt integrity.
 
 ## Per-Project Signing (Always On)
 Security is **always enforced** across the ecosystem. There is no toggle to disable authentication or verification.
@@ -99,12 +99,12 @@ failure semantics:
   be reachable; missing Redis, missing `redis[async]`, timeouts, and transport
   errors all treat the token as revoked. The only exception is explicit
   `local_mode` without Redis, where revocation is skipped for local development.
-- **Key resolution allows an HMAC fallback only when no ProjectStore record
-  exists.** Registered projects use ProjectStore as the source of truth; if a
-  record exists but lacks `project_secret`, verification rejects the token
-  instead of falling back to `CU_PROJECT_SECRET`.
-- In production, configure Redis and register project key material explicitly so
-  revocation and key lookup do not depend on local-only fallback behavior.
+- **RegisterManifest and OSS prompt integrity use `CU_PROJECT_SECRET` directly for
+  open-source HMAC.**
+- **Enterprise/session tokens resolve Ed25519 public keys through Shield** on
+  verification/key-refresh paths.
+- In production, configure Redis/Shield revocation and key lookup explicitly so
+  token validation does not depend on local-only fallback behavior.
 
 ### Canonical Permissions Table
 | Permission | Who uses it | Grants |
@@ -118,15 +118,26 @@ failure semantics:
 
 ---
 
-## Prompt Integrity (Tamper-Proofing)
-LLM prompts are signed at bootstrap and verified at runtime. Content-addressable versioning provides zero-overhead prompt tracking.
+## Prompt Source & Integrity
+Prompt handling has two explicit modes. Both compute `prompt_version` from prompt text and record `prompt:{llm_name}:{version}` in execution traces.
 
-### Flow
-1. **SDK Bootstrap** (`_sign_prompt_integrity` in `sdk/bootstrap/manifest.py`): After `prompt_ref` resolution, each prompt text is hashed (SHA-256[:8] → `prompt_version`) and HMAC-signed (→ `prompt_signature`) using `CU_PROJECT_SECRET`.
-2. **ArtifactGenerator**: Fields pass through into the Router registration bundle.
-3. **SecureNode** (`secure_node.py`): Before LLM invocation, verifies `prompt_signature` against the actual prompt text. Mismatch → `TamperDetectedError` → `grpc.StatusCode.ABORTED`.
-4. **Provenance**: `prompt:{llm_name}:{version}` recorded in execution trace.
-5. **contextunity.view**: Renders `📝 v:a1b2c3d4` badge in trace step headers.
+### Open Source Mode
+
+1. **SDK Bootstrap** (`sign_prompt_integrity` in `sdk/bootstrap/manifest.py`): after `prompt_ref` resolution, each prompt text is hashed (`prompt_version`) and HMAC-signed (`prompt_signature`) with `CU_PROJECT_SECRET`.
+2. **RegisterManifest** sends resolved prompt text plus signature to Router.
+3. **SecureNode** verifies `prompt_signature` against the runtime prompt text before LLM invocation. Mismatch raises `TamperDetectedError` → `grpc.StatusCode.ABORTED`.
+
+### Shield Mode
+
+1. A project enables Shield explicitly with `services.shield.enabled: true` and `CU_SHIELD_GRPC_URL`.
+2. SDK bootstrap publishes canonical node prompts to Shield at `{project_id}/prompts/{node_name}` for every `allowed_tenants` entry, using only coarse `shield:secrets:write`.
+3. SDK strips resolved prompt text from the Router registration bundle and keeps `prompt_ref` + `prompt_version`.
+4. Router attenuates execution tokens per node to the effective tenant set, project-qualified `agent_id=node:{project_id}:{node_name}`, and coarse `shield:secrets:read`.
+5. Router fetches the prompt from Shield during execution using the active request tenant when present, otherwise the first resolved effective tenant. If the active tenant is outside effective scope, execution fails closed.
+6. Shield permits prompt reads only when tenant scope matches, verified token `project_id` owns the prompt path, and `agent_id` matches the owning node. No prompt-specific read permission is required.
+7. Router verifies the fetched prompt hash against `prompt_version` before invoking the LLM.
+
+API-key reads remain stricter than prompt reads: Shield requires `shield:secrets:read:{tenant}/api_keys/{suffix}` for API-key paths. Bootstrap writes remain coarse (`shield:secrets:write`) so Shield project policy does not need per-path write permissions.
 
 ---
 
@@ -136,6 +147,8 @@ LLM prompts are signed at bootstrap and verified at runtime. Content-addressable
 - `contextunity.core/permissions/`: has_tool_access, Permissions constants
 - `contextunity.core/token_utils/`: serialize_token, parse_token_string, verify_token_string
 - `contextunity.core/security/interceptors.py`: ServicePermissionInterceptor (per-project verification)
-- `contextunity.core/sdk/bootstrap/`: register_and_start, set_signing_backend, _sign_prompt_integrity
+- `contextunity.core/sdk/bootstrap/`: register_and_start, set_signing_backend, sign_prompt_integrity, Shield prompt publication
 - `contextunity.core/sdk/prompt_integrity.py`: compute_prompt_version, sign_prompt, verify_prompt
-- `contextunity.router/cortex/graphs/secure_node.py`: Runtime prompt verification + provenance injection
+- `contextunity.router/cortex/prompt_source.py`: Shield prompt fetch + `prompt_version` validation
+- `contextunity.router/cortex/secure_node.py`: capability stripping, OSS prompt verification, Shield prompt token attenuation
+- `contextunity.shield/service/handlers/secrets.py`: Shield secret namespace authorization

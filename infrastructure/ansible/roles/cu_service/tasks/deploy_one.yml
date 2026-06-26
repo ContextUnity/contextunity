@@ -8,8 +8,6 @@
   set_fact:
     svc_install_dir: "{{ cu_install_prefix }}{{ svc }}"
 
-
-
 # -- Database Restoration (Shield) --
 - name: "{{ svc }} - Ensure data directory exists"
   file:
@@ -39,17 +37,8 @@
   when: svc == "shield" and cu_rotate_shield_key | default(false) | bool
   tags: [rotate_keys]
 
-- name: "{{ svc }} - Rotate Redis Secret Key"
-  command: >
-    {{ svc_install_dir }}/.venv/bin/python -m contextunity.core.cli.mint rotate-redis-key
-  args:
-    chdir: "{{ svc_install_dir }}"
-  environment:
-    NEW_KEY: "{{ redis_secret_key | default('') }}"
-  become_user: contextunity
-  when: svc == "router" and cu_rotate_redis_key | default(false) | bool
-  tags: [rotate_keys]
-
+# NOTE: Project HMAC/session secrets are resolved from env (CU_PROJECT_SECRET)
+# or Shield; Router deploy no longer rotates Redis-backed project secrets.
 
 # -- Environment file (runtime-only: PYTHONPATH, PYTHONUNBUFFERED) --
 - name: "{{ svc }} - Deploy environment file"
@@ -120,23 +109,13 @@
   loop: "{{ svc_cfg.extra_units | default([]) }}"
   notify: "restart {{ svc }}"
 
-# -- Django management commands (view only) --
-- name: "{{ svc }} - Run Django migrations"
-  command: >
-    {{ svc_install_dir }}/.venv/bin/python manage.py migrate --noinput
-  args:
-    chdir: "{{ svc_install_dir }}"
-  become_user: contextunity
-  when: svc == "view"
-
-- name: "{{ svc }} - Collect static files"
-  command: >
-    {{ svc_install_dir }}/.venv/bin/python manage.py collectstatic --noinput
-  args:
-    chdir: "{{ svc_install_dir }}"
-  become_user: contextunity
-  when: svc == "view"
-  changed_when: false
+# NOTE: No Django management steps here. The only former Django service in
+# this role, `view`, is retired (ContextForge — a Starlette app with no
+# manage.py — replaces it; see group_vars/all/vars.yml). The old
+# `when: svc == "view"` migrate/collectstatic tasks were dead code that would
+# error against Forge if ever reached. Project Django apps (e.g. NSZU) deploy
+# from their own playbooks (projects/<name>/deploy/ansible) and run
+# migrate/collectstatic there.
 
 # -- Enable + start --
 - name: "{{ svc }} - Enable and start service"
@@ -162,8 +141,13 @@
   when: svc_cfg.config_template is defined
 
 # -- Health check --
-- name: "{{ svc }} - Wait for port {{ svc_cfg.port }}"
+- name: "{{ svc }} - Resolve health check host"
+  set_fact:
+    svc_wait_host: "{{ svc_cfg.wait_host | default(cu_service_wait_host | default(ansible_host | default(inventory_hostname))) }}"
+
+- name: "{{ svc }} - Wait for {{ svc_wait_host }}:{{ svc_cfg.port }}"
   wait_for:
+    host: "{{ svc_wait_host }}"
     port: "{{ svc_cfg.port }}"
     delay: 2
     timeout: 30
@@ -172,5 +156,5 @@
 
 - name: "{{ svc }} - Port check warning"
   debug:
-    msg: "WARNING: {{ svc }} not listening on port {{ svc_cfg.port }} -- check journalctl -u contextunity-{{ svc }}"
+    msg: "WARNING: {{ svc }} not listening on {{ svc_wait_host }}:{{ svc_cfg.port }} -- check journalctl -u contextunity-{{ svc }}"
   when: port_check is failed

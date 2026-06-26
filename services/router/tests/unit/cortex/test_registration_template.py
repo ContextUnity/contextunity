@@ -88,6 +88,22 @@ class TestRegistrationTemplateRouting:
         assert result == "project:test_project:my_rag"
 
     @patch("contextunity.router.core.registry.graph_registry")
+    def test_retrieval_augmented_sql_source_requires_sql_execute(self, mock_registry):
+        """retrieval_augmented only requires sql_execute when SQL data source is enabled."""
+        mixin = self._make_mixin()
+
+        gc = _FakeGraphConfig(
+            name="my_rag",
+            template="yaml:retrieval_augmented",
+            config={"data_sources": [{"type": "sql", "binding": "default_sql"}]},
+        )
+
+        with pytest.raises(ConfigurationError, match="sql_execute"):
+            mixin._register_graph("test_project", gc)
+
+        mock_registry.register.assert_not_called()
+
+    @patch("contextunity.router.core.registry.graph_registry")
     def test_yaml_nonexistent_template_raises_configuration_error(self, mock_registry):
         """Missing yaml template → ConfigurationError, registry untouched."""
         mixin = self._make_mixin()

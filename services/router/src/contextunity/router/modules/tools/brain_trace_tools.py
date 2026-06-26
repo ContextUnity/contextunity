@@ -2,12 +2,12 @@
 
 Provides **universal** execution trace logging backed by contextunity.brain via SDK.
 Any graph (dispatcher, sql_analytics, custom) can call ``log_execution_trace``
-in its final node to persist a rich trace visible in contextunity.view dashboard.
+in its final node to persist a rich trace visible in ContextForge.
 
 Key contract:
     * ``tool_calls`` — lightweight summary list (tool name + status).
     * ``steps`` — **detailed** step-by-step timeline with per-step timing,
-      request/result data, and token usage.  contextunity.view renders this as the
+      request/result data, and token usage.  ContextForge renders this as the
       "Graph Journey" section and the "Conversation Flow" tab.
     * The tool also records an **episodic memory** entry so the execution
       appears in the Memory Discovery section.
@@ -216,7 +216,7 @@ async def log_execution_trace(
     """Log a full execution trace to contextunity.brain for observability.
 
     Call this at the end of any graph execution to persist the trace.
-    The trace will be visible in contextunity.view dashboard with full
+    The trace will be visible in ContextForge with full
     Graph Journey, Conversation Flow, per-tool timing, and Memory Discovery.
 
     Args:
@@ -357,7 +357,7 @@ async def record_execution_episode(
     """Record an execution episode in Brain's episodic memory.
 
     Creates a rich episodic memory entry summarizing the agent's execution.
-    This feeds into contextunity.view dashboard and can be recalled later.
+    This feeds into ContextForge and can be recalled later.
 
     Note: ``log_execution_trace`` already records an episode automatically
     when ``record_episode=True`` (the default).  Use this tool only when

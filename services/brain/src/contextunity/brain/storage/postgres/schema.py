@@ -361,7 +361,7 @@ def _rls_policies() -> list[str]:
 
     Architecture:
         - ``brain_app`` role: used by gRPC handlers, RLS enforced
-        - ``brain_admin`` role: used by contextunity.view dashboard, bypasses RLS
+        - ``brain_admin`` role: used by Brain Admin / ContextForge dashboard access, bypasses RLS
         - Every query sets ``SET LOCAL app.current_tenant = '<tenant_id>'``
           before executing — this is done in the Brain gRPC interceptor.
 
@@ -394,7 +394,7 @@ def _rls_policies() -> list[str]:
         $$;
     """)
 
-    # 2. Create admin role (bypasses RLS for contextunity.view dashboard)
+    # 2. Create admin role (bypasses RLS for Brain Admin / ContextForge dashboard access)
     stmts.append("""
         DO $$
         BEGIN
