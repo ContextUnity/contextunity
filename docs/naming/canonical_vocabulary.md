@@ -86,7 +86,8 @@ Extensions consume platform services via contracts. They are not platform servic
 | **BrainSynapse** | `synapses` | Experience/learning trace: action, reasoning, outcome, fault class, reward, Q-values. Not a graph edge. |
 | **CellEdges** | `cell_edges` | Explicit semantic graph relations between BrainCells. Separate from BrainSynapse. |
 | **BrainEngram** | `engrams` | Canonical compiled memory artifact produced by Dream Cycle from BrainCells, CellEdges, and BrainSynapse evidence. Its human-readable Markdown surface is canonical. |
-| **Engram View** | `engram_view` | Derived agent-facing projection of a BrainEngram. It belongs to the BrainEngram lifecycle, is disposable/regeneratable, and must be discarded if source-hash, fidelity, tenant, or redaction checks fail. AAAK is one codec used inside Engram View. |
+| **Engram View** | `engram_view` | Derived agent-facing projection of a BrainEngram. It belongs to the BrainEngram lifecycle, is disposable/regeneratable, and must be discarded if source-hash, fidelity, tenant, or redaction checks fail. Its default indexed access surface is EngramIndex. |
+| **EngramIndex** | `engram_view.index` | Derived addressable index over a BrainEngram: lossless head, summary rows, BrainCell/CellEdges refs, `source_hash` checks, and focus/expand operations. Not canonical memory and not a compression-only codec. |
 | **user_facts** | `user_facts` | Raw fact input table. Acts as a physical input bridge to governed BrainCell lifecycle and confidence caps. Not a public durable memory owner. |
 | **episodic_events** | `episodic_events` | Raw episode input table. Acts as a physical input bridge. Used for extraction and synthesis. Not public durable knowledge. |
 
@@ -113,7 +114,7 @@ Extensions consume platform services via contracts. They are not platform servic
 | **Safe adapter** | Typed, reviewable execution surface between agents and real tools/databases/APIs. |
 | **LLM boundary** | Core safety rule: the LLM can reason, propose, summarize, and explain, but it is not the authority for direct tool access, database writes, secrets, memory promotion, or production state changes. |
 | **Deterministic agent execution** | ContextUnity posture for converting probabilistic agent intent into bounded actions through manifests, Router paths, Shield policy, Worker execution, typed adapters, tests, Event Journal evidence, and review gates. |
-| **ContextLang** | Context language layer in core: envelope conventions, codec registry/routing, AAAK, TOON, invariant injection, and structured context exchange. |
+| **ContextProjection** | Shared core representation policy for choosing JSON, Markdown, TOON, or EngramIndex at prompt/injection/serialization boundaries with safe fallback to canonical sources. Not a separate service, runtime, or language layer. |
 | **ContextNet** | Abstract network/discovery contract used by core services. |
 | **ContextSeed** | Portable knowledge pack for cross-instance exchange. Belongs in core domain; Hub transports it. |
 | **ContextHub** | Governed cross-instance exchange extension. |
@@ -125,7 +126,7 @@ Extensions consume platform services via contracts. They are not platform servic
 | **Event Journal** | Durable typed event history built from UniversalDebugBus ingestion, Task DAG lifecycle events, and service evidence. Raw audit evidence remains tenant-scoped here rather than being copied into `_audit`. |
 | **DLQ-0** | Pre-DebugBus dead-letter queue for typed events that cannot yet be persisted/classified/delivered. |
 | **TOON** | Token-Oriented Object Notation. |
-| **AAAK** | Asymmetric Agent/Knowledge codec used inside the derived Engram View for compact agent-facing BrainEngram representation. BrainEngram Markdown remains canonical. |
+| **ContextRank** | Derived Brain-owned quality/trust/freshness score over cells, edges, synapses, engrams, tools, seeds, and registry artifacts. Phase 9 computes it shadow-first; Phase 10 may consume it read-only for routing and ecosystem ranking. Not storage, not authority, and not a service. |
 | **Ecosystem Registry** | Governed index for signed ContextSeeds, procedure BrainEngrams/runbooks, extension manifests, compatibility reports, and optional LoRA adapter metadata. |
 | **LoRA Distillation** | Mandatory Phase 10 teacher-student workflow. Governed BrainSynapse/Event Journal evidence becomes tenant-scoped training signal; Worker trains adapters; Router serves in shadow/fallback mode; Shield signs/encrypts artifacts; WorkerAuditor records eligibility findings. |
 
