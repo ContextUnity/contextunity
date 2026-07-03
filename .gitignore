@@ -71,3 +71,7 @@ scratch.py
 .coverage.nano.*
 .aider*
 .agents/agent-run.md
+
+# TLS material — private keys must never be committed
+infrastructure/certs/
+*.key

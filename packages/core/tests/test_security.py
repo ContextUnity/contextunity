@@ -47,13 +47,15 @@ class TestCheckPermission:
         assert "missing permission" in result
 
     def test_inheritance_expansion_allowed(self):
-        """privacy:anonymize should imply privacy:deanonymize via inheritance."""
+        """privacy:anonymize implies check_pii but NOT deanonymize (re-identification
+        is strictly more privileged than masking)."""
         token = ContextToken(
             token_id="t3",
             permissions=(Permissions.PRIVACY_ANONYMIZE,),
         )
         assert check_permission(token, Permissions.PRIVACY_ANONYMIZE) is None
-        assert check_permission(token, Permissions.PRIVACY_DEANONYMIZE) is None
+        assert check_permission(token, Permissions.PRIVACY_CHECK_PII) is None
+        assert check_permission(token, Permissions.PRIVACY_DEANONYMIZE) is not None
 
     def test_tenant_allowed(self):
         token = ContextToken(
@@ -315,8 +317,9 @@ class TestServicePermissionInterceptor:
 
     @pytest.mark.asyncio
     async def test_inherited_permission_allowed(self):
-        """Token with privacy:anonymize → allowed for privacy:deanonymize via inheritance."""
-        privacy_rpc_map = {"Deanonymize": Permissions.PRIVACY_DEANONYMIZE}
+        """Token with privacy:anonymize → allowed for privacy:check_pii via inheritance
+        (deanonymize is deliberately NOT inherited from anonymize)."""
+        privacy_rpc_map = {"CheckPii": Permissions.PRIVACY_CHECK_PII}
         interceptor = ServicePermissionInterceptor(
             privacy_rpc_map,
             service_name="Test",
@@ -328,7 +331,7 @@ class TestServicePermissionInterceptor:
         async def _continuation(details):
             return "handler"
 
-        details = _make_handler_call_details("/test.Service/Deanonymize", metadata)
+        details = _make_handler_call_details("/test.Service/CheckPii", metadata)
         result = await interceptor.intercept_service(_continuation, details)
         assert result == "handler"
 

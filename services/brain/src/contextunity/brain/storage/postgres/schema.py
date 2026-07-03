@@ -406,6 +406,22 @@ def _rls_policies() -> list[str]:
         $$;
     """)
 
+    # 2b. Let the service DSN user assume brain_app (SET LOCAL ROLE in
+    # set_tenant_context) and let brain_app resolve objects in the schema.
+    # current_user/current_schema are evaluated at ensure_schema time,
+    # i.e. the provisioning DSN user and the active search_path schema.
+    stmts.append("""
+        DO $$
+        BEGIN
+            IF current_user <> 'brain_app' THEN
+                EXECUTE format('GRANT brain_app TO %I', current_user);
+            END IF;
+            EXECUTE format('GRANT USAGE ON SCHEMA %I TO brain_app', current_schema());
+            EXECUTE format('GRANT USAGE ON SCHEMA public TO brain_app');
+        END
+        $$;
+    """)
+
     # Tables that require user-level isolation (B2C) inside a tenant
     user_isolated_tables = {
         "knowledge_nodes": "user_id IS NULL OR user_id = current_setting('app.current_user', true)",
