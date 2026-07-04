@@ -176,7 +176,7 @@ class BrainAdminClient:
 
         Args:
             tenant_id: Required unless session token has ``admin:all``.
-            layer: Optional layer filter (``"episodes"`` or ``"knowledge_nodes"``).
+            layer: Optional layer filter (``"episodes"`` or ``"cells"``).
 
         Returns:
             ``{"layer_stats": {...}}``
@@ -194,7 +194,7 @@ class BrainAdminClient:
         *,
         tenant_id: str | None = None,
     ) -> JsonDict:
-        """Distinct filter values from agent_traces (for admin UI dropdowns).
+        """Distinct filter values from event_journal (for admin UI dropdowns).
 
         Args:
             tenant_id: Required unless session token has ``admin:all``.
@@ -275,14 +275,14 @@ class BrainAdminClient:
             payload["hours"] = hours
         return await self._call("AdminSearchEpisodes", payload)
 
-    async def get_knowledge_nodes(
+    async def get_cells(
         self,
         *,
         tenant_id: str | None = None,
         kind: str | None = None,
         limit: int = 50,
     ) -> list[JsonDict]:
-        """List knowledge_nodes with optional tenant/kind filter (cross-tenant).
+        """List cells with optional tenant/kind filter (cross-tenant).
 
         Args:
             tenant_id: Required unless session token has ``admin:all``.
@@ -290,14 +290,14 @@ class BrainAdminClient:
             limit: Max results (1–500, default 50).
 
         Returns:
-            List of node dicts.
+            List of cell dicts.
         """
         payload: ContextUnitPayload = {"limit": limit}
         if tenant_id is not None:
             payload["tenant_id"] = tenant_id
         if kind is not None:
             payload["kind"] = kind
-        result = await self._call("AdminGetKnowledgeNodes", payload)
+        result = await self._call("AdminGetCells", payload)
         return as_json_dict_list(result.get("nodes"))
 
     async def get_analytics_summary(

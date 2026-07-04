@@ -43,7 +43,7 @@ _SPEC_BUILDERS = [
     ),
     (build_events_spec, {"agent_events": [], "memory_events": [], "total_events": 0}),
     (build_event_detail_spec, {"event_id": "e1", "event": None}),
-    (build_memory_stats_spec, {"layer_stats": {}, "knowledge_nodes": [], "recent_events": []}),
+    (build_memory_stats_spec, {"layer_stats": {}, "cells": [], "recent_events": []}),
     (build_memory_events_spec, {"events": []}),
     (build_traces_spec, {"traces": [], "total_traces": 0, "agent_ids": []}),
     (build_trace_detail_spec, {"trace_id": "t1", "trace": None}),

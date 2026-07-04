@@ -16,8 +16,8 @@ from contextunity.brain.storage.postgres.models import (
     GraphEdge,
     GraphNode,
     GraphTraversalResult,
+    ScopePath,
     SearchResult,
-    TaxonomyPath,
 )
 
 
@@ -268,7 +268,7 @@ class KnowledgeStoreProtocol(Protocol):
         tenant_id: str,
         candidate_k: int = 50,
         limit: int = 8,
-        scope: TaxonomyPath | None = None,
+        scope: ScopePath | None = None,
         source_types: list[str] | None = None,
         user_id: str | None = None,
         fusion: str = "weighted",
@@ -489,7 +489,7 @@ class AdminQueryProtocol(Protocol):
         offset: int,
     ) -> tuple[list[JsonDict], int]: ...
 
-    async def get_knowledge_nodes(
+    async def get_cells(
         self, *, tenant_id: str | None, kind: str | None, limit: int
     ) -> list[JsonDict]: ...
 

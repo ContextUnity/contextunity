@@ -1,18 +1,21 @@
 """Shared parity tests for Brain storage backends.
 
 Runs against SQLite by default. Postgres parity gated by
-``BRAIN_TEST_DSN`` env var.
+``BRAIN_TEST_DSN`` env var — skipped entirely when unset.
 
 Run: ``uv run pytest services/brain/tests/unit/test_storage_parity.py -v``
+Run against Postgres too: ``BRAIN_TEST_DSN=postgresql://... uv run pytest ...``
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from pathlib import Path
 
 import pytest
+import pytest_asyncio
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.storage.sqlite import SqliteVecStorageBackend
@@ -37,6 +40,29 @@ def run(sqlite_store):
         return asyncio.run(coro)
 
     return _run
+
+
+BRAIN_TEST_DSN = os.environ.get("BRAIN_TEST_DSN")
+
+
+@pytest_asyncio.fixture
+async def postgres_store():
+    """Live Postgres backend — skipped unless BRAIN_TEST_DSN is set.
+
+    Must be an async fixture (not a sync one wrapping asyncio.run()): the
+    underlying AsyncConnectionPool binds its background worker tasks to
+    whatever event loop is running when the pool opens. A sync fixture
+    handed to a test that calls asyncio.run() once per operation would
+    create a new event loop on every call, orphaning the pool's workers
+    from the very first call onward and hanging forever on the second.
+    """
+    if not BRAIN_TEST_DSN:
+        pytest.skip("BRAIN_TEST_DSN not set — skipping Postgres parity test")
+    from contextunity.brain.storage.postgres import PostgresKnowledgeStore
+
+    store = PostgresKnowledgeStore(dsn=BRAIN_TEST_DSN)
+    yield store
+    await store.close()
 
 
 TENANT = "test-tenant"
@@ -134,6 +160,39 @@ class TestBlackboardParity:
         deleted = run(sqlite_store.prune_expired_blackboard(tenant_id=TENANT))
         assert deleted >= 1
 
+    def test_expired_ref_is_distinguished_from_never_existed(self, sqlite_store, run, caplog):
+        """The expired-ref count must reflect existing-but-expired ids only,
+        not ids that never existed — distinct metrics for observability."""
+        expired = run(
+            sqlite_store.write_blackboard(
+                tenant_id=TENANT,
+                scope_path="expiring",
+                content={},
+                ttl_seconds=1,
+            )
+        )
+        alive = run(
+            sqlite_store.write_blackboard(
+                tenant_id=TENANT,
+                scope_path="alive",
+                content={},
+            )
+        )
+        time.sleep(1.1)
+
+        import logging
+
+        with caplog.at_level(logging.DEBUG, logger="contextunity.brain.storage.sqlite.blackboard"):
+            records = run(
+                sqlite_store.read_blackboard(
+                    ids=[expired["id"], alive["id"], "00000000-0000-0000-0000-000000000000"],
+                    tenant_id=TENANT,
+                )
+            )
+        assert len(records) == 1
+        assert records[0]["id"] == alive["id"]
+        assert any("expired=1" in r.message for r in caplog.records)
+
     def test_read_empty_ids(self, sqlite_store, run):
         records = run(sqlite_store.read_blackboard(ids=[], tenant_id=TENANT))
         assert records == []
@@ -161,6 +220,103 @@ class TestBlackboardParity:
 
         records = run(sqlite_store.read_blackboard(ids=ids, tenant_id=TENANT))
         assert len(records) == 3
+
+
+class TestBlackboardPostgresParity:
+    """Postgres-specific regression: id/created_at come back from psycopg3 as
+    native UUID/datetime objects, not str. A prior bug used ``as_str()``
+    (which only accepts already-string values) on these fields, silently
+    returning "" for both on every real Postgres read — masked by every
+    other test in this class running against SQLite, where these columns
+    are stored as TEXT and never hit the same code path.
+    """
+
+    @pytest.mark.asyncio
+    async def test_read_returns_real_id_and_created_at(self, postgres_store):
+        written = await postgres_store.write_blackboard(
+            tenant_id=TENANT,
+            scope_path="pg.regression",
+            content={"k": "v"},
+        )
+        records = await postgres_store.read_blackboard(ids=[written["id"]], tenant_id=TENANT)
+        assert len(records) == 1
+        assert records[0]["id"] == written["id"]
+        assert records[0]["id"] != ""
+        assert records[0]["created_at"] != ""
+
+    @pytest.mark.asyncio
+    async def test_ttl_expiry_and_expired_count(self, postgres_store):
+        alive = await postgres_store.write_blackboard(
+            tenant_id=TENANT, scope_path="pg.alive", content={}
+        )
+        expiring = await postgres_store.write_blackboard(
+            tenant_id=TENANT, scope_path="pg.expiring", content={}, ttl_seconds=1
+        )
+        await asyncio.sleep(1.2)
+        records = await postgres_store.read_blackboard(
+            ids=[alive["id"], expiring["id"]], tenant_id=TENANT
+        )
+        assert len(records) == 1
+        assert records[0]["id"] == alive["id"]
+
+        deleted = await postgres_store.prune_expired_blackboard(tenant_id=TENANT)
+        assert deleted >= 1
+
+    @pytest.mark.asyncio
+    async def test_batch_read_ten_ids(self, postgres_store):
+        ids = []
+        for i in range(10):
+            written = await postgres_store.write_blackboard(
+                tenant_id=TENANT, scope_path=f"pg.batch{i}", content={"i": i}
+            )
+            ids.append(written["id"])
+        records = await postgres_store.read_blackboard(ids=ids, tenant_id=TENANT)
+        assert len(records) == 10
+
+
+@pytest.mark.skipif(
+    not BRAIN_TEST_DSN, reason="BRAIN_TEST_DSN not set — skipping Postgres RLS test"
+)
+class TestUserWildcardRlsPostgres:
+    """Live proof for the ``app.current_user = '*'`` wildcard in user-level
+    RLS policies (phase-01 §1.7: '*' must be an admin/maintenance affordance,
+    not blanket visibility). ``test_rls_policies.py`` only asserts the SQL
+    text contains the wildcard — this proves the actual Postgres behavior:
+    a normal user session cannot read another user's ``cells`` rows, while
+    the admin wildcard session (what ``PostgresAdminOps`` uses via
+    ``tenant_connection('*', user_id='*')``) sees both.
+    """
+
+    @pytest.mark.asyncio
+    async def test_user_isolation_enforced_and_wildcard_bypasses_it(self, postgres_store):
+        import uuid as _uuid
+
+        from contextunity.brain.storage.postgres.models import GraphNode
+
+        tenant = f"rls-user-{_uuid.uuid4().hex}"
+        await postgres_store.upsert_graph(
+            [GraphNode(id=f"{tenant}-a", content="user a cell", node_kind="concept")],
+            [],
+            tenant_id=tenant,
+            user_id="user-a",
+        )
+        await postgres_store.upsert_graph(
+            [GraphNode(id=f"{tenant}-b", content="user b cell", node_kind="concept")],
+            [],
+            tenant_id=tenant,
+            user_id="user-b",
+        )
+
+        async def _visible_ids(user_id: str) -> set[str]:
+            async with await postgres_store.tenant_connection(tenant, user_id=user_id) as conn:
+                cursor = await conn.execute("SELECT id FROM cells WHERE tenant_id = %s", (tenant,))
+                rows = await cursor.fetchall()
+            return {row[0] for row in rows}
+
+        assert await _visible_ids("user-a") == {f"{tenant}-a"}
+        assert await _visible_ids("user-b") == {f"{tenant}-b"}
+        # Admin/maintenance wildcard path — sees every user's rows.
+        assert await _visible_ids("*") == {f"{tenant}-a", f"{tenant}-b"}
 
 
 # ── Traces ────────────────────────────────────────────────────────
@@ -375,6 +531,127 @@ class TestGraphParity:
                     tenant_id="",
                 )
             )
+
+
+# ── Search (insert -> search through canonical `cells`) ────────────
+#
+# Milestone 07 (BrainCell canonical namespace proof): ``hybrid_search`` is the
+# storage method behind the ``Search`` RPC / SDK ``BrainClient.search()`` — the
+# primary way anything reads content back out of ``cells`` — yet had zero test
+# coverage anywhere in the suite before this. ``TestGraphParity`` above only
+# exercises structural graph traversal (``graph_search``), not content search.
+
+
+class TestSearchParity:
+    """Insert a cell via ``upsert_graph``, find it via ``hybrid_search``."""
+
+    def test_insert_then_text_search_finds_cell(self, sqlite_store, run):
+        from contextunity.brain.storage.postgres.models import GraphNode
+
+        run(
+            sqlite_store.upsert_graph(
+                [
+                    GraphNode(
+                        id="cell-1",
+                        content="The quick brown fox jumps over the lazy dog",
+                        node_kind="chunk",
+                    )
+                ],
+                [],
+                tenant_id=TENANT,
+            )
+        )
+
+        results = run(
+            sqlite_store.hybrid_search(
+                query_text="quick brown fox",
+                query_vec=[],
+                tenant_id=TENANT,
+            )
+        )
+
+        assert len(results) == 1
+        assert results[0].node.id == "cell-1"
+        assert "quick brown fox" in results[0].node.content
+
+    def test_search_excludes_other_tenant(self, sqlite_store, run):
+        from contextunity.brain.storage.postgres.models import GraphNode
+
+        run(
+            sqlite_store.upsert_graph(
+                [GraphNode(id="cell-secret", content="classified findings", node_kind="chunk")],
+                [],
+                tenant_id=TENANT,
+            )
+        )
+
+        results = run(
+            sqlite_store.hybrid_search(
+                query_text="classified findings",
+                query_vec=[],
+                tenant_id=OTHER_TENANT,
+            )
+        )
+        assert results == []
+
+    def test_search_ignores_non_chunk_nodes(self, sqlite_store, run):
+        """Only ``node_kind='chunk'`` cells are text-searchable — ``concept``
+        nodes (used for graph-structure-only entries, e.g. TestGraphParity's
+        fixtures) are excluded by design."""
+        from contextunity.brain.storage.postgres.models import GraphNode
+
+        run(
+            sqlite_store.upsert_graph(
+                [
+                    GraphNode(
+                        id="concept-1", content="unsearchable concept node", node_kind="concept"
+                    )
+                ],
+                [],
+                tenant_id=TENANT,
+            )
+        )
+
+        results = run(
+            sqlite_store.hybrid_search(
+                query_text="unsearchable concept",
+                query_vec=[],
+                tenant_id=TENANT,
+            )
+        )
+        assert results == []
+
+
+@pytest.mark.skipif(
+    not BRAIN_TEST_DSN, reason="BRAIN_TEST_DSN not set — skipping Postgres parity test"
+)
+class TestSearchPostgresParity:
+    """Same insert -> search proof against the live Postgres backend."""
+
+    @pytest.mark.asyncio
+    async def test_insert_then_text_search_finds_cell(self, postgres_store):
+        from contextunity.brain.storage.postgres.models import GraphNode
+
+        await postgres_store.upsert_graph(
+            [
+                GraphNode(
+                    id=f"pg-search-{time.time_ns()}",
+                    content="Postgres canonical cells search proof",
+                    node_kind="chunk",
+                )
+            ],
+            [],
+            tenant_id=TENANT,
+        )
+
+        results = await postgres_store.hybrid_search(
+            query_text="canonical cells search proof",
+            query_vec=[0.0] * 768,
+            tenant_id=TENANT,
+        )
+
+        assert len(results) >= 1
+        assert any("canonical cells search proof" in r.node.content for r in results)
 
 
 # ── Episodes ──────────────────────────────────────────────────────

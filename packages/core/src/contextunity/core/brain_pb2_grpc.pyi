@@ -228,8 +228,8 @@ class BrainServiceStub:
     Request payload: {tenant_id?, user_id?, session_id?, hours?, limit?, offset?}
     Response payload: {events: [...], total: int}
     """
-    AdminGetKnowledgeNodes: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
-    """List knowledge_nodes with optional tenant/kind filter (cross-tenant).
+    AdminGetCells: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    """List cells with optional tenant/kind filter (cross-tenant).
     Requires admin:read.
     tenant_id is optional only when token has admin:all; otherwise required.
     Request payload: {tenant_id?, kind?, limit?}
@@ -442,8 +442,8 @@ class BrainServiceAsyncStub(BrainServiceStub):
     Request payload: {tenant_id?, user_id?, session_id?, hours?, limit?, offset?}
     Response payload: {events: [...], total: int}
     """
-    AdminGetKnowledgeNodes: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
-    """List knowledge_nodes with optional tenant/kind filter (cross-tenant).
+    AdminGetCells: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    """List cells with optional tenant/kind filter (cross-tenant).
     Requires admin:read.
     tenant_id is optional only when token has admin:all; otherwise required.
     Request payload: {tenant_id?, kind?, limit?}
@@ -817,12 +817,12 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
         """
 
     @_abc_1.abstractmethod
-    def AdminGetKnowledgeNodes(
+    def AdminGetCells(
         self,
         request: _contextunit_pb2.ContextUnit,
         context: _ServicerContext,
     ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
-        """List knowledge_nodes with optional tenant/kind filter (cross-tenant).
+        """List cells with optional tenant/kind filter (cross-tenant).
         Requires admin:read.
         tenant_id is optional only when token has admin:all; otherwise required.
         Request payload: {tenant_id?, kind?, limit?}

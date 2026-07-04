@@ -397,8 +397,8 @@ class AdminSearchEpisodesPayload(StrictPayloadModel):
     offset: int = Field(default=0, ge=0)
 
 
-class AdminGetKnowledgeNodesPayload(StrictPayloadModel):
-    """Payload for AdminGetKnowledgeNodes admin RPC.
+class AdminGetCellsPayload(StrictPayloadModel):
+    """Payload for AdminGetCells admin RPC.
 
     tenant_id is optional only when token has admin:all; otherwise required.
     """

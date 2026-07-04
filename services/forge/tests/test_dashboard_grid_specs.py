@@ -46,7 +46,7 @@ def _assert_valid(spec: object, *, label: str) -> None:
         (build_event_detail_spec, {"event_id": "e1", "event": None}, "event_detail"),
         (
             build_memory_stats_spec,
-            {"layer_stats": {}, "knowledge_nodes": [], "recent_events": []},
+            {"layer_stats": {}, "cells": [], "recent_events": []},
             "memory",
         ),
         (build_memory_events_spec, {"events": []}, "memory_events"),

@@ -1,4 +1,4 @@
-"""Portable Archive v1 — Importer.
+"""Portable Archive v2 — Importer.
 
 Imports archive into a target ``KnowledgeStoreProtocol``-compatible store.
 Guarantees: no silent degradation, idempotent blackboard, embedding restore.
@@ -17,10 +17,10 @@ from contextunity.brain.storage.contracts import KnowledgeStoreProtocol
 
 from .models import (
     BlackboardRecord,
+    CellEdgeRecord,
+    CellRecord,
     EpisodeRecord,
     FactRecord,
-    KnowledgeEdgeRecord,
-    KnowledgeNodeRecord,
     TaxonomyRecord,
     TraceRecord,
 )
@@ -35,8 +35,8 @@ PortableRecord = (
     | TaxonomyRecord
     | EpisodeRecord
     | FactRecord
-    | KnowledgeNodeRecord
-    | KnowledgeEdgeRecord
+    | CellRecord
+    | CellEdgeRecord
 )
 
 
@@ -151,7 +151,7 @@ async def _import_record(
             confidence=rec.confidence,
             source_id=rec.source_id,
         )
-    elif isinstance(rec, KnowledgeNodeRecord):
+    elif isinstance(rec, CellRecord):
         from contextunity.brain.storage.postgres.models import GraphNode
 
         emb = emb_map.get(rec.embedding_ref) if rec.embedding_ref else None
@@ -165,7 +165,7 @@ async def _import_record(
                     source_id=rec.source_id,
                     title=rec.title,
                     keywords_text=rec.keywords_text,
-                    taxonomy_path=rec.taxonomy_path,
+                    scope_path=rec.scope_path,
                     metadata=rec.metadata,
                     user_id=rec.user_id,
                     embedding=emb,
@@ -174,7 +174,7 @@ async def _import_record(
             [],
             tenant_id=tid,
         )
-    elif isinstance(rec, KnowledgeEdgeRecord):
+    elif isinstance(rec, CellEdgeRecord):
         from contextunity.brain.storage.postgres.models import GraphEdge
 
         await store.upsert_graph(
@@ -203,7 +203,7 @@ async def _import_blackboard(
         with store.get_sqlite_connection() as db:
             _ = db.execute(
                 """
-                INSERT OR REPLACE INTO blackboard_records
+                INSERT OR REPLACE INTO blackboard
                     (id, tenant_id, scope_path, content, metadata,
                      ttl_until, created_by, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -237,7 +237,7 @@ async def _import_trace(store: KnowledgeStoreProtocol, rec: TraceRecord, tid: st
         with store.get_sqlite_connection() as db:
             _ = db.execute(
                 """
-                INSERT OR REPLACE INTO agent_traces
+                INSERT OR REPLACE INTO event_journal
                     (id, tenant_id, agent_id, session_id, user_id,
                      graph_name, tool_calls, token_usage, timing_ms,
                      security_flags, metadata, provenance, created_at)

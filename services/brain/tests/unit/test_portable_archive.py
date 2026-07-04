@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import uuid
 from pathlib import Path
 
 import pytest
+import pytest_asyncio
 from contextunity.core.exceptions import StorageError
 
 from contextunity.brain.core.exceptions import BrainValidationError
@@ -22,6 +25,8 @@ from contextunity.brain.storage.portable import (
     parse_record,
 )
 from contextunity.brain.storage.sqlite import SqliteVecStorageBackend
+
+BRAIN_TEST_DSN = os.environ.get("BRAIN_TEST_DSN")
 
 
 @pytest.fixture
@@ -362,3 +367,63 @@ class TestEmbeddingValidation:
         archive_dir = tmp_path / "emb"
         run(BrainPortableArchiveWriter(archive_dir, 8).export(store, [TENANT]))
         assert BrainPortableArchiveReader(archive_dir).validate() == []
+
+
+# ── SQLite-vec -> Postgres export path (phase-01 §1.6) ──────────────
+#
+# "Add export path test shape for SQLite-vec -> Postgres, even if full
+# export lands later." Everything above proves SQLite -> SQLite; this is
+# the one migration direction phase-01 explicitly calls out and that had
+# zero coverage before this milestone. import_portable_archive() takes any
+# KnowledgeStoreProtocol target, so no new import code was needed — only
+# the test proving Postgres actually works as that target.
+
+
+@pytest_asyncio.fixture
+async def postgres_target():
+    if not BRAIN_TEST_DSN:
+        pytest.skip("BRAIN_TEST_DSN not set — skipping SQLite-vec -> Postgres export test")
+    from contextunity.brain.storage.postgres import PostgresKnowledgeStore
+
+    store = PostgresKnowledgeStore(dsn=BRAIN_TEST_DSN)
+    await store.ensure_schema()
+    yield store
+    await store.close()
+
+
+class TestSqliteToPostgresExportShape:
+    @pytest.mark.asyncio
+    async def test_export_from_sqlite_imports_into_postgres(
+        self, store: SqliteVecStorageBackend, tmp_path: Path, postgres_target
+    ):
+        tenant = f"export-shape-{uuid.uuid4().hex}"
+        await store.write_blackboard(
+            tenant_id=tenant,
+            scope_path="export.shape.step1",
+            content={"migrated": "from-sqlite"},
+        )
+
+        archive_dir = tmp_path / "sqlite-to-postgres"
+        manifest = await BrainPortableArchiveWriter(archive_dir, vector_dim=8).export(
+            store, tenant_ids=[tenant]
+        )
+        assert manifest.record_counts.get("blackboard", 0) == 1
+
+        result = await import_portable_archive(postgres_target, archive_dir, dry_run=False)
+        assert result["ok"] is True
+        assert result["counts"].get("blackboard", 0) == 1
+
+        # _import_blackboard() calls write_blackboard() (not a raw INSERT) for
+        # any non-SQLite target, which mints a *new* UUID rather than
+        # preserving the archived one — so the imported row must be found by
+        # tenant/content, not by re-using the id from the SQLite-side export.
+        pool = await postgres_target._get_pool()
+        async with pool.connection() as conn:
+            await conn.set_autocommit(True)
+            cursor = await conn.execute(
+                "SELECT content FROM blackboard WHERE tenant_id = %s",
+                (tenant,),
+            )
+            rows = await cursor.fetchall()
+        assert len(rows) == 1
+        assert rows[0][0] == {"migrated": "from-sqlite"}

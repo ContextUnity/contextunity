@@ -42,7 +42,7 @@ class FakeBrainAdminClient:
         related_episodes: list[dict] | None = None,
         session_traces: list[dict] | None = None,
         episodes: dict | None = None,
-        knowledge_nodes: list[dict] | None = None,
+        cells: list[dict] | None = None,
         raise_on: str | None = None,
     ) -> None:
         self._analytics = analytics or {
@@ -63,7 +63,7 @@ class FakeBrainAdminClient:
         }
         self._memory = memory or {
             "episodes": {"count": 10},
-            "knowledge_nodes": {"count": 20},
+            "cells": {"count": 20},
         }
         self._traces = (
             traces
@@ -127,9 +127,9 @@ class FakeBrainAdminClient:
             ],
             "total": 2,
         }
-        self._knowledge_nodes = (
-            knowledge_nodes
-            if knowledge_nodes is not None
+        self._cells = (
+            cells
+            if cells is not None
             else [
                 {"id": "kn-001", "kind": "fact", "content": "some fact"},
             ]
@@ -180,9 +180,9 @@ class FakeBrainAdminClient:
         self._maybe_raise("search_episodes")
         return self._episodes
 
-    async def get_knowledge_nodes(self, **_: object) -> list[dict]:
-        self._maybe_raise("get_knowledge_nodes")
-        return self._knowledge_nodes
+    async def get_cells(self, **_: object) -> list[dict]:
+        self._maybe_raise("get_cells")
+        return self._cells
 
     async def close(self) -> None:
         pass
@@ -274,12 +274,12 @@ async def test_index_traces_per_hour_json(tmp_path: Path) -> None:
 
 async def test_index_memory_counts(tmp_path: Path) -> None:
     store = _make_store(tmp_path)
-    memory = {"episodes": {"count": 55}, "knowledge_nodes": {"count": 99}}
+    memory = {"episodes": {"count": 55}, "cells": {"count": 99}}
     fake = FakeBrainAdminClient(memory=memory)
     ctx = await index_context(client=fake, store=store)
 
     assert ctx["total_episodes"] == 55
-    assert ctx["total_knowledge_nodes"] == 99
+    assert ctx["total_cells"] == 99
 
     store.close()
 
@@ -509,7 +509,7 @@ async def test_event_detail_has_metadata_field() -> None:
 
 
 async def test_memory_stats_layer_stats_totals() -> None:
-    memory = {"episodes": {"count": 77}, "knowledge_nodes": {"count": 33}}
+    memory = {"episodes": {"count": 77}, "cells": {"count": 33}}
     fake = FakeBrainAdminClient(memory=memory)
     ctx = await memory_stats_context(client=fake)
 
@@ -517,13 +517,13 @@ async def test_memory_stats_layer_stats_totals() -> None:
     assert ctx["layer_stats"]["knowledge"]["total_items"] == 33
 
 
-async def test_memory_stats_knowledge_nodes() -> None:
+async def test_memory_stats_cells() -> None:
     nodes = [{"id": "kn-1", "kind": "fact"}, {"id": "kn-2", "kind": "rule"}]
-    fake = FakeBrainAdminClient(knowledge_nodes=nodes)
+    fake = FakeBrainAdminClient(cells=nodes)
     ctx = await memory_stats_context(client=fake)
 
-    assert len(ctx["knowledge_nodes"]) == 2
-    assert ctx["knowledge_nodes"][0]["id"] == "kn-1"
+    assert len(ctx["cells"]) == 2
+    assert ctx["cells"][0]["id"] == "kn-1"
 
 
 async def test_memory_stats_recent_events_populated() -> None:
@@ -603,7 +603,7 @@ async def test_fallback_on_search_episodes_error_memory_stats() -> None:
     ctx = await memory_stats_context(client=fake)
 
     assert ctx["layer_stats"] == {}
-    assert ctx["knowledge_nodes"] == []
+    assert ctx["cells"] == []
     assert ctx["recent_events"] == []
 
 

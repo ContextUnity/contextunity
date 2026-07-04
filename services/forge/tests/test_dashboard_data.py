@@ -56,7 +56,7 @@ class FakeBrainAdminClient:
         }
         self._memory = memory or {
             "episodes": {"count": 10},
-            "knowledge_nodes": {"count": 20},
+            "cells": {"count": 20},
         }
         self._traces = (
             traces
@@ -106,7 +106,7 @@ class FakeBrainAdminClient:
     async def search_episodes(self, **_: object) -> dict:
         return {"events": [], "total": 0}
 
-    async def get_knowledge_nodes(self, **_: object) -> list[dict]:
+    async def get_cells(self, **_: object) -> list[dict]:
         return []
 
     async def close(self) -> None:
@@ -150,7 +150,7 @@ async def test_index_maps_real_data(tmp_path: Path) -> None:
     assert ctx["total_tokens"] == 1500
     assert ctx["tokens_24h_total"] == 1500
     assert ctx["total_episodes"] == 10
-    assert ctx["total_knowledge_nodes"] == 20
+    assert ctx["total_cells"] == 20
     store.close()
 
 
@@ -196,7 +196,7 @@ async def test_trace_detail_none_when_not_found() -> None:
 
 
 async def test_memory_stats_maps_client() -> None:
-    memory = {"episodes": {"count": 55}, "knowledge_nodes": {"count": 99}}
+    memory = {"episodes": {"count": 55}, "cells": {"count": 99}}
     fake = FakeBrainAdminClient(memory=memory)
     ctx = await memory_stats_context(client=fake)
 

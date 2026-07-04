@@ -12,7 +12,13 @@ from psycopg import AsyncConnection, sql
 from psycopg_pool import AsyncConnectionPool
 
 from ..models import KnowledgeStoreInterface
-from ..schema import build_column_backfill_sql, build_extension_sql, build_rls_sql, build_schema_sql
+from ..schema import (
+    build_column_backfill_sql,
+    build_extension_sql,
+    build_preflight_rename_sql,
+    build_rls_sql,
+    build_schema_sql,
+)
 
 logger = get_contextunit_logger(__name__)
 
@@ -144,10 +150,11 @@ class PostgresStoreBase(KnowledgeStoreInterface, ABC):
             1. Create schema namespace
             2. Install extensions (vector, ltree)
             3. Set search_path
-            4. Run CREATE TABLE IF NOT EXISTS (no-op for existing tables)
-            5. Run column backfill (ALTER TABLE ADD COLUMN IF NOT EXISTS)
-            6. Run constraint upgrades
-            7. Apply RLS policies for tenant isolation
+            4. Run the CP-1 breaking preflight rename (legacy names -> canonical)
+            5. Run CREATE TABLE IF NOT EXISTS (no-op for existing tables)
+            6. Run column backfill (ALTER TABLE ADD COLUMN IF NOT EXISTS)
+            7. Run constraint upgrades
+            8. Apply RLS policies for tenant isolation
 
         Args:
             include_commerce: Create commerce/taxonomy tables
@@ -183,7 +190,14 @@ class PostgresStoreBase(KnowledgeStoreInterface, ABC):
                     sql.SQL("SET search_path TO {}, public").format(sql.Identifier(self._schema))
                 )
 
-                # 4. Run all DDL statements (all use IF NOT EXISTS)
+                # 4. CP-1 breaking preflight: rename legacy physical names to
+                # canonical names before any CREATE TABLE IF NOT EXISTS runs.
+                # Not wrapped in try/except — a failure here must fail startup
+                # (fail closed) rather than leave a half-migrated schema.
+                for stmt in build_preflight_rename_sql():
+                    _ = await conn.execute(stmt.encode())
+
+                # 5. Run all DDL statements (all use IF NOT EXISTS)
                 statements = build_schema_sql(
                     vector_dim=vector_dim,
                     include_commerce=include_commerce,
@@ -191,7 +205,7 @@ class PostgresStoreBase(KnowledgeStoreInterface, ABC):
                 for stmt in statements:
                     _ = await conn.execute(stmt.encode())
 
-                # 5. Column backfill + constraint upgrades
+                # 6. Column backfill + constraint upgrades
                 # Handles columns/constraints added in code but missing
                 # from tables that already existed on disk.
                 for stmt in build_column_backfill_sql():
@@ -200,7 +214,7 @@ class PostgresStoreBase(KnowledgeStoreInterface, ABC):
                     except Exception as backfill_err:
                         logger.warning("Column backfill skipped: %s", backfill_err)
 
-                # 6. Apply Row-Level Security policies (tenant isolation)
+                # 7. Apply Row-Level Security policies (tenant isolation)
                 # RLS is defence-in-depth — even if app-level checks are
                 # bypassed, PostgreSQL blocks cross-tenant data access.
                 for stmt in build_rls_sql():

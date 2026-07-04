@@ -83,7 +83,7 @@ class FakeClient:
     async def get_session_traces(self, session_id: str, **_: object) -> list[dict]:
         return []
 
-    async def get_knowledge_nodes(self, **_: object) -> list[dict]:
+    async def get_cells(self, **_: object) -> list[dict]:
         return []
 
     async def close(self) -> None:

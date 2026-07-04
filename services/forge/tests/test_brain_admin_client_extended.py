@@ -2,7 +2,7 @@
 
 Uses a fake _call stub (monkeypatched) — no live Brain required.
 Covers: get_filter_options, get_session_traces, get_related_episodes,
-search_episodes, get_knowledge_nodes, get_analytics_summary.
+search_episodes, get_cells, get_analytics_summary.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def test_new_methods_present_on_client():
         "get_session_traces",
         "get_related_episodes",
         "search_episodes",
-        "get_knowledge_nodes",
+        "get_cells",
         "get_analytics_summary",
     )
     for name in new_methods:
@@ -209,7 +209,7 @@ class TestGetKnowledgeNodes:
         }
         client = BrainAdminClient.__new__(BrainAdminClient)
         client._call = _make_async_call(canned)
-        result = await client.get_knowledge_nodes(tenant_id="nszu", kind="concept")
+        result = await client.get_cells(tenant_id="nszu", kind="concept")
         assert len(result) == 1
         assert result[0]["id"] == "n1"
 
@@ -219,7 +219,7 @@ class TestGetKnowledgeNodes:
 
         client = BrainAdminClient.__new__(BrainAdminClient)
         client._call = _make_async_call({})
-        result = await client.get_knowledge_nodes()
+        result = await client.get_cells()
         assert result == []
 
 

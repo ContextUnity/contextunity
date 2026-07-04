@@ -1,4 +1,4 @@
-"""Portable Archive v1 — public API.
+"""Portable Archive v2 — public API.
 
 Usage::
 
@@ -14,11 +14,11 @@ from .models import (
     ARCHIVE_FORMAT,
     RECORD_TYPES,
     BlackboardRecord,
+    CellEdgeRecord,
+    CellRecord,
     EmbeddingRecord,
     EpisodeRecord,
     FactRecord,
-    KnowledgeEdgeRecord,
-    KnowledgeNodeRecord,
     PortableManifest,
     TaxonomyRecord,
     TraceRecord,
@@ -32,12 +32,12 @@ __all__ = [
     "BlackboardRecord",
     "BrainPortableArchiveReader",
     "BrainPortableArchiveWriter",
+    "CellEdgeRecord",
+    "CellRecord",
     "EmbeddingRecord",
     "EpisodeRecord",
     "FactRecord",
     "ImportResult",
-    "KnowledgeEdgeRecord",
-    "KnowledgeNodeRecord",
     "PortableManifest",
     "RECORD_TYPES",
     "TaxonomyRecord",

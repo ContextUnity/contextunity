@@ -214,8 +214,8 @@ class BrainServiceStub(object):
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
         )
-        self.AdminGetKnowledgeNodes = channel.unary_unary(
-            "/contextunity.brain.BrainService/AdminGetKnowledgeNodes",
+        self.AdminGetCells = channel.unary_unary(
+            "/contextunity.brain.BrainService/AdminGetCells",
             request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
@@ -537,8 +537,8 @@ class BrainServiceServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
-    def AdminGetKnowledgeNodes(self, request, context):
-        """List knowledge_nodes with optional tenant/kind filter (cross-tenant).
+    def AdminGetCells(self, request, context):
+        """List cells with optional tenant/kind filter (cross-tenant).
         Requires admin:read.
         tenant_id is optional only when token has admin:all; otherwise required.
         Request payload: {tenant_id?, kind?, limit?}
@@ -697,8 +697,8 @@ def add_BrainServiceServicer_to_server(servicer, server):
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
-        "AdminGetKnowledgeNodes": grpc.unary_unary_rpc_method_handler(
-            servicer.AdminGetKnowledgeNodes,
+        "AdminGetCells": grpc.unary_unary_rpc_method_handler(
+            servicer.AdminGetCells,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
@@ -1545,7 +1545,7 @@ class BrainService(object):
         )
 
     @staticmethod
-    def AdminGetKnowledgeNodes(
+    def AdminGetCells(
         request,
         target,
         options=(),
@@ -1560,7 +1560,7 @@ class BrainService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            "/contextunity.brain.BrainService/AdminGetKnowledgeNodes",
+            "/contextunity.brain.BrainService/AdminGetCells",
             contextunit__pb2.ContextUnit.SerializeToString,
             contextunit__pb2.ContextUnit.FromString,
             options,

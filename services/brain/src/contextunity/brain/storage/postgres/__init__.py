@@ -1,6 +1,6 @@
 """PostgreSQL storage subpackage."""
 
-from .models import GraphEdge, GraphNode, KnowledgeStoreInterface, SearchResult, TaxonomyPath
+from .models import GraphEdge, GraphNode, KnowledgeStoreInterface, ScopePath, SearchResult
 from .store import PostgresKnowledgeStore
 
 __all__ = [
@@ -8,6 +8,6 @@ __all__ = [
     "GraphNode",
     "GraphEdge",
     "SearchResult",
-    "TaxonomyPath",
+    "ScopePath",
     "KnowledgeStoreInterface",
 ]

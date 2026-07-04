@@ -1,4 +1,4 @@
-"""Portable Archive v1 — Writer.
+"""Portable Archive v2 — Writer.
 
 Exports store data into a validated JSONL archive.
 """
@@ -26,11 +26,11 @@ from contextunity.brain.storage.contracts import KnowledgeStoreProtocol
 from ..sqlite.codecs import fetchone_row, sqlite_cell
 from .models import (
     BlackboardRecord,
+    CellEdgeRecord,
+    CellRecord,
     EmbeddingRecord,
     EpisodeRecord,
     FactRecord,
-    KnowledgeEdgeRecord,
-    KnowledgeNodeRecord,
     PortableManifest,
     TaxonomyRecord,
     TraceRecord,
@@ -121,7 +121,7 @@ class BrainPortableArchiveWriter:
 
         with store.get_sqlite_connection() as db:
             cursor = db.execute(
-                "SELECT * FROM blackboard_records WHERE tenant_id = ?",
+                "SELECT * FROM blackboard WHERE tenant_id = ?",
                 (tenant_id,),
             )
             bb_rows: list[sqlite3.Row] = list(cursor.fetchall())
@@ -283,18 +283,18 @@ class BrainPortableArchiveWriter:
 
         with store.get_sqlite_connection() as db:
             cursor = db.execute(
-                "SELECT * FROM knowledge_nodes WHERE tenant_id = ?",
+                "SELECT * FROM cells WHERE tenant_id = ?",
                 (tenant_id,),
             )
-            kn_rows: list[sqlite3.Row] = list(cursor.fetchall())
-            for row in kn_rows:
+            cell_rows: list[sqlite3.Row] = list(cursor.fetchall())
+            for row in cell_rows:
                 d = _row_dict(row)
                 node_id = as_str(d.get("id"))
                 emb_ref = f"emb:node:{node_id}"
                 has_emb = False
                 if store.has_sqlite_vec():
                     emb_cur = db.execute(
-                        "SELECT embedding FROM vec_knowledge_nodes WHERE node_id = ?",
+                        "SELECT embedding FROM vec_cells WHERE node_id = ?",
                         (node_id,),
                     )
                     emb_row = fetchone_row(emb_cur)
@@ -305,7 +305,7 @@ class BrainPortableArchiveWriter:
                             has_emb = True
                 self._write(
                     records_handle,
-                    KnowledgeNodeRecord(
+                    CellRecord(
                         tenant_id=tenant_id,
                         id=node_id,
                         content=as_str(d.get("content")),
@@ -314,7 +314,7 @@ class BrainPortableArchiveWriter:
                         source_id=as_str(d.get("source_id")) or None,
                         title=as_str(d.get("title")) or None,
                         keywords_text=as_str(d.get("keywords_text")) or None,
-                        taxonomy_path=as_str(d.get("taxonomy_path")) or None,
+                        scope_path=as_str(d.get("scope_path")) or None,
                         metadata=json_dict_field(d.get("struct_data")),
                         user_id=as_str(d.get("user_id")) or None,
                         embedding_ref=emb_ref if has_emb else None,
@@ -322,15 +322,15 @@ class BrainPortableArchiveWriter:
                 )
 
             cursor = db.execute(
-                "SELECT * FROM knowledge_edges WHERE tenant_id = ?",
+                "SELECT * FROM cell_edges WHERE tenant_id = ?",
                 (tenant_id,),
             )
-            ke_rows: list[sqlite3.Row] = list(cursor.fetchall())
-            for row in ke_rows:
+            cell_edge_rows: list[sqlite3.Row] = list(cursor.fetchall())
+            for row in cell_edge_rows:
                 d = _row_dict(row)
                 self._write(
                     records_handle,
-                    KnowledgeEdgeRecord(
+                    CellEdgeRecord(
                         tenant_id=tenant_id,
                         source_id=as_str(d.get("source_id")),
                         target_id=as_str(d.get("target_id")),

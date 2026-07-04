@@ -205,12 +205,12 @@ service BrainService {
     // Response payload: {events: [...], total: int}
     rpc AdminSearchEpisodes(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 
-    // List knowledge_nodes with optional tenant/kind filter (cross-tenant).
+    // List cells with optional tenant/kind filter (cross-tenant).
     // Requires admin:read.
     // tenant_id is optional only when token has admin:all; otherwise required.
     // Request payload: {tenant_id?, kind?, limit?}
     // Response payload: {nodes: [...]}
-    rpc AdminGetKnowledgeNodes(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc AdminGetCells(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 
     // Rich analytics summary with per-hour breakdown, token costs, tool usage.
     // Requires admin:read.

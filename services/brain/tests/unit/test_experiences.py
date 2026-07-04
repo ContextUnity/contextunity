@@ -1,4 +1,4 @@
-"""Tests for agent_experiences schema presence and reward constants.
+"""Tests for synapses schema presence and reward constants.
 
 Schema DDL column/index name assertions are deleted — the DDL is the source
 of truth; tests that echo it provide no behavioral coverage.
@@ -15,7 +15,7 @@ class TestExperiencesSchema:
 
         stmts = _experiences_schema(1536)
         all_sql = " ".join(stmts)
-        assert "agent_experiences" in all_sql
+        assert "synapses" in all_sql
 
     def test_table_has_embedding_column(self):
         from contextunity.brain.storage.postgres.schema import _experiences_schema
@@ -29,18 +29,18 @@ class TestExperiencesSchema:
 
         all_stmts = build_schema_sql(vector_dim=1536)
         all_sql = " ".join(all_stmts)
-        assert "agent_experiences" in all_sql
+        assert "synapses" in all_sql
 
 
 class TestExperiencesRLS:
-    """Test that agent_experiences is included in RLS policies."""
+    """Test that synapses is included in RLS policies."""
 
     def test_experiences_in_rls_tenant_tables(self):
         from contextunity.brain.storage.postgres.schema import build_rls_sql
 
         rls_stmts = build_rls_sql()
         rls_sql = " ".join(rls_stmts)
-        assert "agent_experiences" in rls_sql
+        assert "synapses" in rls_sql
 
 
 class TestRewardConstants:

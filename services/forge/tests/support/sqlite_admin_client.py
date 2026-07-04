@@ -101,14 +101,14 @@ class SqliteAdminStorageClient:
         )
         return {"events": events, "total": total}
 
-    async def get_knowledge_nodes(
+    async def get_cells(
         self,
         *,
         tenant_id: str | None = None,
         kind: str | None = None,
         limit: int = 50,
     ) -> list[JsonDict]:
-        return await self._ops.get_knowledge_nodes(
+        return await self._ops.get_cells(
             tenant_id=tenant_id,
             kind=kind,
             limit=limit,

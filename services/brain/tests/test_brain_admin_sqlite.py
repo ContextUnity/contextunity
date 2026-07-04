@@ -50,7 +50,7 @@ async def test_sqlite_admin_search_traces_and_analytics(
 
     layers = ops.get_memory_layer_stats(tenant_id=None)
     assert "episodes" in layers
-    assert "knowledge_nodes" in layers
+    assert "cells" in layers
 
     analytics = ops.get_analytics_summary(tenant_id=None, hours=None)
     assert analytics["total_traces"] == 1

@@ -12,6 +12,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from admin_parity_helpers import assert_admin_ops_over_seeded_trace
 
 from contextunity.brain.storage.admin_factory import create_admin_ops
 from contextunity.brain.storage.contracts import AdminQueryProtocol
@@ -19,8 +20,6 @@ from contextunity.brain.storage.postgres import PostgresKnowledgeStore
 from contextunity.brain.storage.postgres.store.admin import PostgresAdminOps
 from contextunity.brain.storage.sqlite import SqliteVecStorageBackend
 from contextunity.brain.storage.sqlite.admin_ops import AsyncSqliteAdminOps
-
-from .admin_parity_helpers import assert_admin_ops_over_seeded_trace
 
 BRAIN_TEST_DSN = (os.environ.get("BRAIN_TEST_DSN") or os.environ.get("POSTGRES_DSN") or "").strip()
 
@@ -75,7 +74,7 @@ async def test_create_admin_ops_rejects_unknown_storage() -> None:
         pass
 
     with pytest.raises(BrainStorageError, match="not supported"):
-        create_admin_ops(_UnknownStore())  # type: ignore[arg-type]
+        create_admin_ops(_UnknownStore())
 
 
 @pytest.mark.integration_live
