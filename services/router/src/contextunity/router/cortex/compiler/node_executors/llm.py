@@ -244,7 +244,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
         # ── Persona resolution: node > global > default ─────────────
         # Persona provides the base system prompt for every LLM call.
         # prompt_ref extends it (appended), not replaces.
-        from contextunity.router.cortex.privacy.persona import (
+        from contextunity.router.cortex.shadower.persona import (
             DEFAULT_PERSONA,
             PersonaEngine,
         )
