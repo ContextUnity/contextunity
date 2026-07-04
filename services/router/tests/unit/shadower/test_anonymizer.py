@@ -4,12 +4,12 @@ from __future__ import annotations
 
 
 class TestAnonymizer:
-    """Verify Anonymizer works from new cortex.privacy location."""
+    """Verify Anonymizer works from new cortex.shadower location."""
 
     def test_anonymize_text_with_pii(self) -> None:
-        from contextunity.router.cortex.privacy.anonymizer import AnonymizationResult, Anonymizer
-        from contextunity.router.cortex.privacy.masking import MappingStore, MaskingConfig
-        from contextunity.router.cortex.privacy.masking.config import EntityRule
+        from contextunity.router.cortex.shadower.anonymizer import AnonymizationResult, Anonymizer
+        from contextunity.router.cortex.shadower.masking import MappingStore, MaskingConfig
+        from contextunity.router.cortex.shadower.masking.config import EntityRule
 
         config = MaskingConfig(
             text_entity_rules=[
@@ -33,8 +33,8 @@ class TestAnonymizer:
         store.close()
 
     def test_anonymize_empty_text(self) -> None:
-        from contextunity.router.cortex.privacy.anonymizer import Anonymizer
-        from contextunity.router.cortex.privacy.masking import MappingStore, MaskingConfig
+        from contextunity.router.cortex.shadower.anonymizer import Anonymizer
+        from contextunity.router.cortex.shadower.masking import MappingStore, MaskingConfig
 
         store = MappingStore(session_id="test-empty", db_path=":memory:")
         anon = Anonymizer(store=store, config=MaskingConfig())
@@ -45,9 +45,9 @@ class TestAnonymizer:
         store.close()
 
     def test_deanonymize_restores_pii(self) -> None:
-        from contextunity.router.cortex.privacy.anonymizer import Anonymizer
-        from contextunity.router.cortex.privacy.masking import MappingStore, MaskingConfig
-        from contextunity.router.cortex.privacy.masking.config import EntityRule
+        from contextunity.router.cortex.shadower.anonymizer import Anonymizer
+        from contextunity.router.cortex.shadower.masking import MappingStore, MaskingConfig
+        from contextunity.router.cortex.shadower.masking.config import EntityRule
 
         config = MaskingConfig(
             text_entity_rules=[
@@ -64,9 +64,9 @@ class TestAnonymizer:
         store.close()
 
     def test_anonymize_dict(self) -> None:
-        from contextunity.router.cortex.privacy.anonymizer import Anonymizer
-        from contextunity.router.cortex.privacy.masking import MappingStore, MaskingConfig
-        from contextunity.router.cortex.privacy.masking.config import EntityRule
+        from contextunity.router.cortex.shadower.anonymizer import Anonymizer
+        from contextunity.router.cortex.shadower.masking import MappingStore, MaskingConfig
+        from contextunity.router.cortex.shadower.masking.config import EntityRule
 
         config = MaskingConfig(
             column_rules={"name": EntityRule(entity_type="person", prefix="PER")},
@@ -81,9 +81,9 @@ class TestAnonymizer:
         store.close()
 
     def test_stats_tracking(self) -> None:
-        from contextunity.router.cortex.privacy.anonymizer import Anonymizer
-        from contextunity.router.cortex.privacy.masking import MappingStore, MaskingConfig
-        from contextunity.router.cortex.privacy.masking.config import EntityRule
+        from contextunity.router.cortex.shadower.anonymizer import Anonymizer
+        from contextunity.router.cortex.shadower.masking import MappingStore, MaskingConfig
+        from contextunity.router.cortex.shadower.masking.config import EntityRule
 
         config = MaskingConfig(
             text_entity_rules=[
@@ -102,9 +102,9 @@ class TestAnonymizer:
         store.close()
 
     def test_reset_clears_mappings(self) -> None:
-        from contextunity.router.cortex.privacy.anonymizer import Anonymizer
-        from contextunity.router.cortex.privacy.masking import MappingStore, MaskingConfig
-        from contextunity.router.cortex.privacy.masking.config import EntityRule
+        from contextunity.router.cortex.shadower.anonymizer import Anonymizer
+        from contextunity.router.cortex.shadower.masking import MappingStore, MaskingConfig
+        from contextunity.router.cortex.shadower.masking.config import EntityRule
 
         config = MaskingConfig(
             text_entity_rules=[

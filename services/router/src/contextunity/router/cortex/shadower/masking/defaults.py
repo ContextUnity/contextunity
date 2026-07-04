@@ -1,11 +1,11 @@
-"""Default PII entity rules for contextunity.router.cortex.privacy.
+"""Default PII entity rules for contextunity.router.cortex.shadower.
 
 Business-agnostic patterns that cover common PII types.
 Projects can override these by passing a custom MaskingConfig
 to PiiSession or Anonymizer.
 
 Usage:
-    from contextunity.router.cortex.privacy.masking.defaults import DEFAULT_MASKING_CONFIG
+    from contextunity.router.cortex.shadower.masking.defaults import DEFAULT_MASKING_CONFIG
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.router.cortex.privacy.masking.config import EntityRule, MaskingConfig
+from contextunity.router.cortex.shadower.masking.config import EntityRule, MaskingConfig
 
 logger = get_contextunit_logger(__name__)
 

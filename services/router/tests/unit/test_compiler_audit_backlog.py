@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 from contextunity.core.tokens import ContextToken
 from contextunity.core.types import is_object_dict
 

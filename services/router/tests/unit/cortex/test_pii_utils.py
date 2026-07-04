@@ -199,7 +199,7 @@ class TestPiiEncryptionFailClosed:
             raise ImportError("no cryptography")
 
         monkeypatch.setattr(
-            "contextunity.router.cortex.privacy.masking.encryption.EphemeralAES256Backend",
+            "contextunity.router.cortex.shadower.masking.encryption.EphemeralAES256Backend",
             _raise_import,
         )
         monkeypatch.setattr(
@@ -218,7 +218,7 @@ class TestPiiEncryptionFailClosed:
             raise ImportError("no cryptography")
 
         monkeypatch.setattr(
-            "contextunity.router.cortex.privacy.masking.encryption.EphemeralAES256Backend",
+            "contextunity.router.cortex.shadower.masking.encryption.EphemeralAES256Backend",
             _raise_import,
         )
         monkeypatch.setattr(

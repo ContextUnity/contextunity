@@ -1,4 +1,4 @@
-"""contextunity.router.cortex.privacy Anonymizer — the core privacy proxy pipeline.
+"""contextunity.router.cortex.shadower Anonymizer — the core privacy proxy pipeline.
 Pipeline: request → mask PII → [LLM] → unmask PII → response
 This module orchestrates PIIMasker and PIIUnmasker to provide a
 transparent anonymization layer for outbound LLM calls.
@@ -11,7 +11,7 @@ from typing import final
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.router.cortex.privacy.masking import (
+from contextunity.router.cortex.shadower.masking import (
     MappingStore,
     MaskingConfig,
     PIIMasker,

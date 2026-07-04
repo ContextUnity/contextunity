@@ -16,7 +16,7 @@ from typing import final
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import SecurityError
 
-from contextunity.router.cortex.privacy.masking.contracts import (
+from contextunity.router.cortex.shadower.masking.contracts import (
     PresidioAnalyzerLike,
     as_pandas_frame,
     load_presidio_analyzer,

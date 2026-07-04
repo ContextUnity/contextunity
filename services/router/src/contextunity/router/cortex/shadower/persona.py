@@ -1,4 +1,4 @@
-"""contextunity.router.cortex.privacy Persona Engine — synthetic identity injection.
+"""contextunity.router.cortex.shadower Persona Engine — synthetic identity injection.
 Personas provide a layer of abstraction between the user and the LLM.
 They inject system prompts, behavioral guidelines, and synthetic identity
 attributes into the conversation context.

@@ -105,8 +105,8 @@ hf-transformers = [
 hf-embeddings = [
     "sentence-transformers>=3.0.0",
 ]
-# Privacy (absorbed into router — cortex/privacy)
-privacy = [
+# RouterShadower (absorbed into router — cortex/shadower)
+shadower = [
     "cryptography>=43.0.0",  # AES-256-GCM ephemeral encryption for PII
 ]
 # Security framework (cu.shield)
@@ -115,7 +115,7 @@ security = [
 ]
 # Everything (for development/testing)
 all = [
-    "contextunity-router[vertex,integrations,observability,privacy,security]"
+    "contextunity-router[vertex,integrations,observability,shadower,security]"
 ]
 
 # Experimental / optional bundle (may be unsatisfiable depending on resolver + platform)

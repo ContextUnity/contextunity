@@ -1,6 +1,6 @@
 """PII helpers — anonymize/deanonymize text around LLM calls.
 
-Infrastructure layer: calls cortex.privacy.Anonymizer directly (in-process).
+Infrastructure layer: calls cortex.shadower.Anonymizer directly (in-process).
 No LangChain tools, no gRPC — direct function calls.
 """
 
@@ -17,7 +17,7 @@ logger = get_contextunit_logger(__name__)
 __all__ = ["PiiSession", "should_apply_prompt_pii"]
 
 if TYPE_CHECKING:
-    from contextunity.router.cortex.privacy.anonymizer import Anonymizer
+    from contextunity.router.cortex.shadower.anonymizer import Anonymizer
     from contextunity.router.modules.models.types import ModelRequest
 
 _INFRA_KEYS: frozenset[str] = frozenset({"__token__", "metadata"})
@@ -71,7 +71,7 @@ def should_apply_prompt_pii() -> bool:
 class PiiSession:
     """Infrastructure-level PII anonymization session around LLM nodes.
 
-    Calls cortex.privacy.Anonymizer directly, bypassing LangChain tool overhead.
+    Calls cortex.shadower.Anonymizer directly, bypassing LangChain tool overhead.
     Instantiated per-node by secure_node.py when pii_masking is enabled in the configuration.
     PII operations are captured by BrainAutoTracer via callbacks.
     """
@@ -119,10 +119,10 @@ class PiiSession:
         Returns:
             An Anonymizer instance configured with a MappingStore and encryption backend.
         """
-        from contextunity.router.cortex.privacy.anonymizer import Anonymizer
-        from contextunity.router.cortex.privacy.masking import MappingStore
-        from contextunity.router.cortex.privacy.masking.defaults import DEFAULT_MASKING_CONFIG
-        from contextunity.router.cortex.privacy.masking.encryption import (
+        from contextunity.router.cortex.shadower.anonymizer import Anonymizer
+        from contextunity.router.cortex.shadower.masking import MappingStore
+        from contextunity.router.cortex.shadower.masking.defaults import DEFAULT_MASKING_CONFIG
+        from contextunity.router.cortex.shadower.masking.encryption import (
             EphemeralAES256Backend,
             PlaintextBackend,
         )
@@ -296,10 +296,10 @@ class PiiSession:
                         data={
                             "status": "ok",
                             "duration_ms": 0,
-                            "tool_kind": "privacy",
+                            "tool_kind": "shadower",
                             "tool_binding": tool_name,
                             "handler": tool_name,
-                            "source": "router_privacy",
+                            "source": "router_shadower",
                             "args": {"scope": "model_prompt"},
                             "result": result,
                             "error": None,

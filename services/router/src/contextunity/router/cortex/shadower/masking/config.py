@@ -1,7 +1,7 @@
 """Masking configuration — business-agnostic entity rules.
 
 The consumer project (e.g. medical_analyst, contextunity.commerce) provides
-the column_rules and text_patterns configuration. contextunity.router.cortex.privacy itself
+the column_rules and text_patterns configuration. contextunity.router.cortex.shadower itself
 does NOT know what a "doctor" or "patient" is — it only knows entity types
 and their token prefixes.
 """

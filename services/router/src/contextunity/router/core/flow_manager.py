@@ -41,7 +41,7 @@ class FlowConfig(BaseModel):
     logic_params: dict[str, WireValue] = Field(default_factory=dict)
 
     # Sink configuration
-    sink: str = ""  # e.g., "vertex", "postgres"
+    sink: str = ""  # e.g., "vertex", "brain"
     sink_params: dict[str, WireValue] = Field(default_factory=dict)
 
     # Execution controls

@@ -1,5 +1,17 @@
 """PostgresGraphService - Postgres-backed knowledge graph access.
-Uses PostgreSQL for graph storage instead of local pickle files.
+
+Read-only, config-gated (``RAG_KG_BACKEND=postgres``) fast path for graph fact
+lookup, as an alternative to the default local pickle-file ``GraphService``.
+
+Boundary note (CP-1, 2026-07-04): this reads ContextBrain's canonical `cells`
+/ `cell_edges` / `cell_aliases` tables directly over its own DSN, bypassing
+ContextBrain's gRPC API. That is a deliberate performance trade-off (avoids a
+round trip for hot-path prompt-context lookups), not general precedent —
+Router does not own this schema and must not evolve it independently of
+ContextBrain's canonical naming (`services/brain/storage/postgres/schema.py`).
+Tenant isolation here is application-level only (``tenant_id = %s``); it does
+not get ContextBrain's RLS defense-in-depth (`SET LOCAL ROLE brain_app`),
+because this connection does not go through ContextBrain's role/policy setup.
 """
 
 from __future__ import annotations
@@ -191,8 +203,8 @@ class PostgresGraphService(GraphService):
     ) -> list[str]:
         """Resolve lowercased concept keys to database node IDs.
 
-        First checks the ``knowledge_aliases`` table, then falls back to
-        direct content matching in ``knowledge_nodes``.
+        First checks the ``cell_aliases`` table, then falls back to
+        direct content matching in ``cells``.
 
         Args:
             conn: Active psycopg connection from the pool.
@@ -204,7 +216,7 @@ class PostgresGraphService(GraphService):
         rows = conn.execute(
             """
             SELECT node_id
-            FROM knowledge_aliases
+            FROM cell_aliases
             WHERE tenant_id = %s
               AND alias = ANY(%s::text[])
             """,
@@ -223,7 +235,7 @@ class PostgresGraphService(GraphService):
         rows = conn.execute(
             """
             SELECT id
-            FROM knowledge_nodes
+            FROM cells
             WHERE tenant_id = %s
               AND node_kind = 'concept'
               AND lower(content) = ANY(%s::text[])
@@ -264,14 +276,14 @@ class PostgresGraphService(GraphService):
             """
             WITH RECURSIVE walk AS (
                 SELECT source_id, target_id, relation, 1 AS depth
-                FROM knowledge_edges
+                FROM cell_edges
                 WHERE tenant_id = %s
                   AND source_id = ANY(%s::text[])
                   AND (%s::text[] IS NULL OR relation = ANY(%s::text[]))
                 UNION ALL
                 SELECT e.source_id, e.target_id, e.relation, w.depth + 1
                 FROM walk w
-                JOIN knowledge_edges e ON e.source_id = w.target_id
+                JOIN cell_edges e ON e.source_id = w.target_id
                 WHERE w.depth < %s
                   AND e.tenant_id = %s
                   AND (%s::text[] IS NULL OR e.relation = ANY(%s::text[]))
@@ -279,8 +291,8 @@ class PostgresGraphService(GraphService):
             SELECT w.source_id, w.target_id, w.relation,
                    ns.content AS source_content, nt.content AS target_content
             FROM walk w
-            JOIN knowledge_nodes ns ON ns.id = w.source_id
-            JOIN knowledge_nodes nt ON nt.id = w.target_id
+            JOIN cells ns ON ns.id = w.source_id
+            JOIN cells nt ON nt.id = w.target_id
             LIMIT %s
             """,
             [

@@ -14,17 +14,17 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.parsing import json_dumps
 
-from contextunity.router.cortex.privacy.masking.contracts import (
+from contextunity.router.cortex.shadower.masking.contracts import (
     MaskingAuditMetadata,
     MaskingEntityCounts,
     MaskingOperation,
 )
-from contextunity.router.cortex.privacy.masking.encryption import (
+from contextunity.router.cortex.shadower.masking.encryption import (
     EncryptionBackend,
     EphemeralAES256Backend,
     PlaintextBackend,
 )
-from contextunity.router.cortex.privacy.masking.tokens import TokenGenerator
+from contextunity.router.cortex.shadower.masking.tokens import TokenGenerator
 
 logger = get_contextunit_logger(__name__)
 

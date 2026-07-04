@@ -32,7 +32,7 @@ RESERVED_NODE_NAMES: frozenset[str] = frozenset(
         "root",
         "shield",
         "brain",
-        "privacy",
+        "shadower",
         "worker",
         "router",
         "dispatcher",

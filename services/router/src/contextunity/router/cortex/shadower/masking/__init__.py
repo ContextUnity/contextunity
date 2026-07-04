@@ -10,11 +10,11 @@ Core classes:
     DEFAULT_MASKING_CONFIG — sensible defaults for Ukrainian + international PII
 """
 
-from contextunity.router.cortex.privacy.masking.config import EntityRule, MaskingConfig
-from contextunity.router.cortex.privacy.masking.defaults import DEFAULT_MASKING_CONFIG
-from contextunity.router.cortex.privacy.masking.masker import PIIMasker
-from contextunity.router.cortex.privacy.masking.store import MappingStore
-from contextunity.router.cortex.privacy.masking.unmasker import PIIUnmasker
+from contextunity.router.cortex.shadower.masking.config import EntityRule, MaskingConfig
+from contextunity.router.cortex.shadower.masking.defaults import DEFAULT_MASKING_CONFIG
+from contextunity.router.cortex.shadower.masking.masker import PIIMasker
+from contextunity.router.cortex.shadower.masking.store import MappingStore
+from contextunity.router.cortex.shadower.masking.unmasker import PIIUnmasker
 
 __all__ = [
     "PIIMasker",

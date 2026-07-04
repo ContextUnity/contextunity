@@ -13,9 +13,9 @@ from typing import final
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.router.cortex.privacy.masking.config import EntityRule, MaskingConfig
-from contextunity.router.cortex.privacy.masking.contracts import PandasFrameLike, as_pandas_frame
-from contextunity.router.cortex.privacy.masking.store import MappingStore
+from contextunity.router.cortex.shadower.masking.config import EntityRule, MaskingConfig
+from contextunity.router.cortex.shadower.masking.contracts import PandasFrameLike, as_pandas_frame
+from contextunity.router.cortex.shadower.masking.store import MappingStore
 
 logger = get_contextunit_logger(__name__)
 

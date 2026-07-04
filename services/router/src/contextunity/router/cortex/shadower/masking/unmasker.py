@@ -12,7 +12,7 @@ from typing import final
 from contextunity.core import get_contextunit_logger
 from contextunity.core.types import is_object_dict, is_object_list
 
-from contextunity.router.cortex.privacy.masking.store import TOKEN_PATTERN, MappingStore
+from contextunity.router.cortex.shadower.masking.store import TOKEN_PATTERN, MappingStore
 
 logger = get_contextunit_logger(__name__)
 

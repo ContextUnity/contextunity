@@ -1,5 +1,5 @@
 """PII detection validator — detect PII in prompts before LLM processing.
-Unlike contextunity.router's cortex/privacy (which masks/replaces PII), this validator
+Unlike contextunity.router's cortex/shadower (which masks/replaces PII), this validator
 DETECTS PII and produces a block/allow decision. It answers the question:
 "Should this request be allowed to proceed?"
 Two strategies:
@@ -118,7 +118,7 @@ class PIIValidator:
     """Detect PII in user input.
 
     This is a firewall validator that blocks requests containing PII.
-    For PII masking (replacement), use contextunity.router.cortex.privacy.
+    For PII masking (replacement), use contextunity.router.cortex.shadower.
 
     Args:
         strategy: Detection strategy — "pattern" (fast) or "presidio" (ML).
