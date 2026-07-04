@@ -7,8 +7,8 @@ Package: `contextunity.router`
 Code path: `services/router`
 Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 
-Modules: `381`
-Public classes/functions/methods: `1016`
+Modules: `373`
+Public classes/functions/methods: `1003`
 
 ## `contextunity.router`
 
@@ -1568,743 +1568,35 @@ Path: `services/router/src/contextunity/router/cortex/graphs/self_healing.py`
 ainvoke(state: ContextUnitPayload) -> ContextUnitPayload
 ```
 
-## `contextunity.router.cortex.privacy`
+## `contextunity.router.cortex.prompt_source`
 
-Path: `services/router/src/contextunity/router/cortex/privacy/__init__.py`
+Path: `services/router/src/contextunity/router/cortex/prompt_source.py`
 
-contextunity.router Privacy — PII anonymization and persona engine.
+Runtime prompt resolution for Router node executors.
 
-## `contextunity.router.cortex.privacy.anonymizer`
+### Function `project_uses_shield_prompts`
 
-Path: `services/router/src/contextunity/router/cortex/privacy/anonymizer.py`
-
-contextunity.router.cortex.privacy Anonymizer — the core privacy proxy pipeline.
-
-### Class `AnonymizationResult`
-
-```python
-class AnonymizationResult
-```
-
-Result of an anonymization or deanonymization operation.
-
-### Class `Anonymizer`
-
-```python
-class Anonymizer
-```
-
-Privacy proxy that masks PII before LLM calls and restores it after.
-
-## `contextunity.router.cortex.privacy.anonymizer.Anonymizer`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/anonymizer.py`
-
-### Function `anonymize`
-
-```python
-anonymize(text: str) -> AnonymizationResult
-```
-
-Mask PII in text before sending to an external LLM.
-
-### Function `anonymize_dict`
-
-```python
-anonymize_dict(data: dict[str, object]) -> dict[str, object]
-```
-
-Mask PII in a dictionary (e.g. ContextUnit payload).
-
-### Function `deanonymize`
-
-```python
-deanonymize(text: str) -> str
-```
-
-Restore PII in LLM response text.
-
-### Function `get_stats`
-
-```python
-get_stats() -> dict[str, int]
-```
-
-Return cumulative anonymization statistics for this session.
-
-### Function `reset`
-
-```python
-reset() -> None
-```
-
-Clear all stored mappings and stats. Useful for testing.
-
-## `contextunity.router.cortex.privacy.masking`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/__init__.py`
-
-Router Privacy Masking — PII masking gateway (business-agnostic).
-
-## `contextunity.router.cortex.privacy.masking.config`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/config.py`
-
-Masking configuration — business-agnostic entity rules.
-
-### Class `EntityRule`
-
-```python
-class EntityRule
-```
-
-Rule for a single entity type.
-
-### Class `MaskingConfig`
-
-```python
-class MaskingConfig
-```
-
-Configuration for PII masking.
-
-## `contextunity.router.cortex.privacy.masking.config.EntityRule`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/config.py`
-
-### Function `compiled_pattern`
-
-```python
-compiled_pattern() -> [str] | None
-```
-
-Return compiled regex if pattern is set.
-
-## `contextunity.router.cortex.privacy.masking.config.MaskingConfig`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/config.py`
-
-### Function `from_yaml`
-
-```python
-from_yaml(cls, path: str | Path) -> MaskingConfig
-```
-
-Load configuration from a YAML file.
-
-## `contextunity.router.cortex.privacy.masking.contracts`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/contracts.py`
-
-Runtime-checked contracts for optional masking dependencies.
-
-### Class `PandasFrameLike`
-
-```python
-class PandasFrameLike
-```
-
-Minimal pandas DataFrame interface used by masking and scanning utilities.
-
-### Class `PandasSeriesLike`
-
-```python
-class PandasSeriesLike
-```
-
-Minimal pandas Series interface used by masking and scanning utilities.
-
-### Class `PresidioAnalyzerLike`
-
-```python
-class PresidioAnalyzerLike
-```
-
-Minimal Presidio AnalyzerEngine interface used by the PII scanner.
-
-### Class `PresidioResultLike`
-
-```python
-class PresidioResultLike
-```
-
-Minimal interface matching a Presidio AnalyzerEngine recognition result.
-
-### Function `as_pandas_frame`
-
-```python
-as_pandas_frame(df: object) -> PandasFrameLike
-```
-
-Validate that an object is a pandas DataFrame and cast it to our protocol.
-
-### Function `load_presidio_analyzer`
-
-```python
-load_presidio_analyzer() -> PresidioAnalyzerLike
-```
-
-Import ``presidio_analyzer`` at runtime and return a fresh ``AnalyzerEngine`` instance.
-
-## `contextunity.router.cortex.privacy.masking.contracts.PandasFrameLike`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/contracts.py`
-
-### Function `copy`
-
-```python
-copy() -> PandasFrameLike
-```
-
-Create a deep copy of this dataframe.
-
-### Function `drop`
-
-```python
-drop(*, columns: list[str]) -> PandasFrameLike
-```
-
-Return a new dataframe with the specified columns dropped.
-
-### Function `select_dtypes`
-
-```python
-select_dtypes(*, include: list[str]) -> PandasFrameLike
-```
-
-Select a subset of columns matching specified data types.
-
-## `contextunity.router.cortex.privacy.masking.contracts.PandasSeriesLike`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/contracts.py`
-
-### Function `apply`
-
-```python
-apply(func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'apply', 'name': 'object'}]}, object]) -> PandasSeriesLike
-```
-
-Apply a function element-wise to the series values.
-
-### Function `items`
-
-```python
-items() -> Iterable[tuple[object, object]]
-```
-
-Iterate over (index, value) tuples.
-
-## `contextunity.router.cortex.privacy.masking.contracts.PresidioAnalyzerLike`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/contracts.py`
-
-### Function `analyze`
-
-```python
-analyze(text: str, *, language: str) -> list[PresidioResultLike]
-```
-
-Analyze text to identify personally identifiable information (PII) entities.
-
-## `contextunity.router.cortex.privacy.masking.defaults`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/defaults.py`
-
-Default PII entity rules for contextunity.router.cortex.privacy.
-
-## `contextunity.router.cortex.privacy.masking.encryption`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/encryption.py`
-
-Encryption backends for real_value storage.
-
-### Class `EncryptionBackend`
-
-```python
-class EncryptionBackend
-```
-
-Protocol defining the encryption contract for PII value storage.
-
-### Class `EphemeralAES256Backend`
-
-```python
-class EphemeralAES256Backend
-```
-
-AES-256-GCM encryption with ephemeral keys stored ONLY in RAM.
-
-### Class `FernetBackend`
-
-```python
-class FernetBackend
-```
-
-Production encryption using cryptography.fernet.
-
-### Class `PlaintextBackend`
-
-```python
-class PlaintextBackend
-```
-
-Development/testing only — NO real encryption.
-
-## `contextunity.router.cortex.privacy.masking.encryption.EncryptionBackend`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/encryption.py`
-
-### Function `decrypt`
-
-```python
-decrypt(ciphertext: bytes) -> str
-```
-
-Decrypt a ciphertext blob back to the original plaintext value.
-
-### Function `encrypt`
-
-```python
-encrypt(plaintext: str) -> bytes
-```
-
-Encrypt a plaintext PII value into an opaque ciphertext blob.
-
-## `contextunity.router.cortex.privacy.masking.encryption.EphemeralAES256Backend`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/encryption.py`
-
-### Function `decrypt`
-
-```python
-decrypt(ciphertext: bytes) -> str
-```
-
-Decrypt ciphertext by extracting the key_id prefix and looking up the key.
-
-### Function `destroy_all_keys`
-
-```python
-destroy_all_keys() -> None
-```
-
-Wipe all keys from RAM. After this, NO decryption is possible.
-
-### Function `encrypt`
-
-```python
-encrypt(plaintext: str) -> bytes
-```
-
-Encrypt plaintext with AES-256-GCM.
-
-## `contextunity.router.cortex.privacy.masking.encryption.FernetBackend`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/encryption.py`
-
-### Function `decrypt`
-
-```python
-decrypt(ciphertext: bytes) -> str
-```
-
-Decrypt a Fernet token back to the original plaintext.
-
-### Function `encrypt`
-
-```python
-encrypt(plaintext: str) -> bytes
-```
-
-Encrypt plaintext using Fernet (AES-128-CBC + HMAC-SHA256).
-
-## `contextunity.router.cortex.privacy.masking.encryption.PlaintextBackend`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/encryption.py`
-
-### Function `decrypt`
-
-```python
-decrypt(ciphertext: bytes) -> str
-```
-
-Decode UTF-8 bytes back to string (no actual decryption).
-
-### Function `encrypt`
-
-```python
-encrypt(plaintext: str) -> bytes
-```
-
-Return plaintext as UTF-8 bytes (no actual encryption).
-
-## `contextunity.router.cortex.privacy.masking.masker`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/masker.py`
-
-PIIMasker — mask PII in text and DataFrames.
-
-### Class `PIIMasker`
-
-```python
-class PIIMasker
-```
-
-Mask PII values in text and DataFrames.
-
-## `contextunity.router.cortex.privacy.masking.masker.PIIMasker`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/masker.py`
-
-### Function `mask_dataframe`
-
-```python
-mask_dataframe(df: object) -> PandasFrameLike
-```
-
-Mask PII columns in a pandas DataFrame.
-
-### Function `mask_dict`
-
-```python
-mask_dict(data: dict[str, object], column_rules: dict[str, EntityRule] | None = None) -> dict[str, object]
-```
-
-Mask PII values in a dict using column_rules.
-
-### Function `mask_text`
-
-```python
-mask_text(text: str) -> str
-```
-
-Mask PII patterns in free text.
-
-### Function `mask_value`
-
-```python
-mask_value(value: str, entity_type: str, prefix: str) -> str
-```
-
-Mask a single known PII value.
-
-## `contextunity.router.cortex.privacy.masking.scanner`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/scanner.py`
-
-PostMaskScanner — validates no PII leaked through masking.
-
-### Class `PIILeak`
-
-```python
-class PIILeak
-```
-
-A detected PII leak in masked data.
-
-### Class `PIILeakageError`
-
-```python
-class PIILeakageError
-```
-
-Raised when PII is detected in masked data.
-
-### Class `PostMaskScanner`
-
-```python
-class PostMaskScanner
-```
-
-Scan masked data for residual PII.
-
-## `contextunity.router.cortex.privacy.masking.scanner.PostMaskScanner`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/scanner.py`
-
-### Function `scan_dataframe`
-
-```python
-scan_dataframe(df: object) -> list[PIILeak]
-```
-
-Scan all string columns of a masked DataFrame for residual PII.
-
-### Function `scan_text`
-
-```python
-scan_text(text: str, source: str = 'text') -> list[PIILeak]
-```
-
-Scan free text for residual PII using both detection strategies.
-
-## `contextunity.router.cortex.privacy.masking.store`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/store.py`
-
-MappingStore — encrypted storage for PII ↔ token mappings.
-
-### Class `MappingStore`
-
-```python
-class MappingStore
-```
-
-Encrypted storage for PII value ↔ token mappings.
-
-## `contextunity.router.cortex.privacy.masking.store.MappingStore`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/store.py`
-
-### Function `close`
-
-```python
-close() -> None
-```
-
-Close the database connection.
-
-### Function `destroy_session`
-
-```python
-destroy_session() -> None
-```
-
-Permanently delete all mappings for this session.
-
-### Function `get_all_real_values_hashed`
-
-```python
-get_all_real_values_hashed() -> set[str]
-```
-
-Return SHA-256 hashes of all real values in this session.
-
-### Function `get_or_create_token`
-
-```python
-get_or_create_token(real_value: str, entity_type: str, prefix: str) -> str
-```
-
-Return existing token or create a new one. Consistent within session.
-
-### Function `get_session_stats`
-
-```python
-get_session_stats() -> dict[str, int]
-```
-
-Return per-entity-type counts of masked values in this session.
-
-### Function `log_audit`
-
-```python
-log_audit(operation: MaskingOperation, entity_counts: MaskingEntityCounts | None = None, rows_processed: int = 0, leaks_detected: int = 0, metadata: MaskingAuditMetadata | None = None) -> None
-```
-
-Write an entry to the ``shield_masking_audit`` table.
-
-### Function `resolve_all_tokens`
-
-```python
-resolve_all_tokens(text: str) -> str
-```
-
-Find all masking tokens in text and replace them with real values.
-
-### Function `resolve_token`
-
-```python
-resolve_token(token: str) -> str | None
-```
-
-Decrypt and return the real PII value for a masking token.
-
-## `contextunity.router.cortex.privacy.masking.tokens`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/tokens.py`
-
-Token generation strategies.
-
-### Class `TokenGenerator`
-
-```python
-class TokenGenerator
-```
-
-Generate PII replacement tokens with configurable style.
-
-## `contextunity.router.cortex.privacy.masking.tokens.TokenGenerator`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/tokens.py`
-
-### Function `generate`
-
-```python
-generate(prefix: str) -> str
-```
-
-Generate a new token with the given prefix.
-
-## `contextunity.router.cortex.privacy.masking.unmasker`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/unmasker.py`
-
-PIIUnmasker — unmask PII tokens back to real values.
-
-### Class `PIIUnmasker`
-
-```python
-class PIIUnmasker
-```
-
-Unmask PII tokens in LLM responses.
-
-## `contextunity.router.cortex.privacy.masking.unmasker.PIIUnmasker`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/unmasker.py`
-
-### Function `has_tokens`
-
-```python
-has_tokens(text: str) -> bool
-```
-
-Check whether text contains any PII masking tokens.
-
-### Function `unmask_dict`
-
-```python
-unmask_dict(data: dict[str, object]) -> dict[str, object]
-```
-
-Recursively unmask PII tokens in a dict.
-
-### Function `unmask_list`
-
-```python
-unmask_list(data: list[object]) -> list[object]
-```
-
-Recursively unmask PII tokens in a list structure.
-
-### Function `unmask_text`
-
-```python
-unmask_text(text: str) -> str
-```
-
-Find and replace all PII tokens in text with real values.
-
-## `contextunity.router.cortex.privacy.persona`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/persona.py`
-
-contextunity.router.cortex.privacy Persona Engine — synthetic identity injection.
-
-### Class `Persona`
-
-```python
-class Persona
-```
-
-An active persona instance — a template bound to a session.
-
-### Class `PersonaEngine`
-
-```python
-class PersonaEngine
-```
-
-Manage persona templates and create active persona instances.
-
-### Class `PersonaTemplate`
-
-```python
-class PersonaTemplate
-```
-
-A reusable persona template.
-
-## `contextunity.router.cortex.privacy.persona.Persona`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/persona.py`
-
-### Function `get_trait`
-
-```python
-get_trait(key: str, default: str = '') -> str
-```
-
-Look up a trait value, preferring session overrides.
-
-### Function `inject_into_prompt`
-
-```python
-inject_into_prompt(user_prompt: str) -> str
-```
-
-Prepend the persona's system prompt to a user message.
-
-## `contextunity.router.cortex.privacy.persona.PersonaEngine`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/persona.py`
-
-### Function `create_persona`
-
-```python
-create_persona(template_name: str, session_id: str = '', custom_traits: dict[str, str] | None = None) -> Persona
-```
-
-Create an active persona from a template.
-
-### Function `deactivate_persona`
-
-```python
-deactivate_persona(session_id: str) -> None
-```
-
-Remove the active persona binding for a session.
-
-### Function `get_active_persona`
-
-```python
-get_active_persona(session_id: str) -> Persona | None
-```
-
-Retrieve the currently active persona for a session.
-
-### Function `get_template`
-
-```python
-get_template(name: str) -> PersonaTemplate | None
-```
-
-Retrieve a template by its unique name.
-
-### Function `list_templates`
-
 ```python
-list_templates() -> list[str]
+project_uses_shield_prompts(project_config: RegisteredProjectConfig) -> bool
 ```
 
-List all registered template names in sorted order.
+Return true only when the registered project manifest enables Shield.
 
-### Function `register_template`
+### Function `resolve_node_prompt`
 
 ```python
-register_template(template: PersonaTemplate) -> None
+resolve_node_prompt(state: GraphState, node_name: str, fallback_prompt: object = None) -> str | None
 ```
 
-Register a custom persona template, making it available for activation.
+Resolve a node prompt from Shield when enabled, otherwise from manifest config.
 
-### Function `switch_persona`
+### Function `shield_prompt_path`
 
 ```python
-switch_persona(session_id: str, new_template_name: str, custom_traits: dict[str, str] | None = None) -> Persona
+shield_prompt_path(project_id: str, node_name: str) -> str
 ```
 
-Switch the active persona for a session.
+Return the canonical Shield path for a node prompt.
 
 ## `contextunity.router.cortex.secure_node`
 
@@ -2703,6 +1995,744 @@ aput_writes(config: RunnableConfig, writes: Sequence[tuple[str, object]], task_i
 ```
 
 Append intermediate channel writes to a checkpoint's pending writes in Redis.
+
+## `contextunity.router.cortex.shadower`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/__init__.py`
+
+contextunity.router Privacy — PII anonymization and persona engine.
+
+## `contextunity.router.cortex.shadower.anonymizer`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/anonymizer.py`
+
+contextunity.router.cortex.shadower Anonymizer — the core privacy proxy pipeline.
+
+### Class `AnonymizationResult`
+
+```python
+class AnonymizationResult
+```
+
+Result of an anonymization or deanonymization operation.
+
+### Class `Anonymizer`
+
+```python
+class Anonymizer
+```
+
+Privacy proxy that masks PII before LLM calls and restores it after.
+
+## `contextunity.router.cortex.shadower.anonymizer.Anonymizer`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/anonymizer.py`
+
+### Function `anonymize`
+
+```python
+anonymize(text: str) -> AnonymizationResult
+```
+
+Mask PII in text before sending to an external LLM.
+
+### Function `anonymize_dict`
+
+```python
+anonymize_dict(data: dict[str, object]) -> dict[str, object]
+```
+
+Mask PII in a dictionary (e.g. ContextUnit payload).
+
+### Function `deanonymize`
+
+```python
+deanonymize(text: str) -> str
+```
+
+Restore PII in LLM response text.
+
+### Function `get_stats`
+
+```python
+get_stats() -> dict[str, int]
+```
+
+Return cumulative anonymization statistics for this session.
+
+### Function `reset`
+
+```python
+reset() -> None
+```
+
+Clear all stored mappings and stats. Useful for testing.
+
+## `contextunity.router.cortex.shadower.masking`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/__init__.py`
+
+Router Privacy Masking — PII masking gateway (business-agnostic).
+
+## `contextunity.router.cortex.shadower.masking.config`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/config.py`
+
+Masking configuration — business-agnostic entity rules.
+
+### Class `EntityRule`
+
+```python
+class EntityRule
+```
+
+Rule for a single entity type.
+
+### Class `MaskingConfig`
+
+```python
+class MaskingConfig
+```
+
+Configuration for PII masking.
+
+## `contextunity.router.cortex.shadower.masking.config.EntityRule`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/config.py`
+
+### Function `compiled_pattern`
+
+```python
+compiled_pattern() -> [str] | None
+```
+
+Return compiled regex if pattern is set.
+
+## `contextunity.router.cortex.shadower.masking.config.MaskingConfig`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/config.py`
+
+### Function `from_yaml`
+
+```python
+from_yaml(cls, path: str | Path) -> MaskingConfig
+```
+
+Load configuration from a YAML file.
+
+## `contextunity.router.cortex.shadower.masking.contracts`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/contracts.py`
+
+Runtime-checked contracts for optional masking dependencies.
+
+### Class `PandasFrameLike`
+
+```python
+class PandasFrameLike
+```
+
+Minimal pandas DataFrame interface used by masking and scanning utilities.
+
+### Class `PandasSeriesLike`
+
+```python
+class PandasSeriesLike
+```
+
+Minimal pandas Series interface used by masking and scanning utilities.
+
+### Class `PresidioAnalyzerLike`
+
+```python
+class PresidioAnalyzerLike
+```
+
+Minimal Presidio AnalyzerEngine interface used by the PII scanner.
+
+### Class `PresidioResultLike`
+
+```python
+class PresidioResultLike
+```
+
+Minimal interface matching a Presidio AnalyzerEngine recognition result.
+
+### Function `as_pandas_frame`
+
+```python
+as_pandas_frame(df: object) -> PandasFrameLike
+```
+
+Validate that an object is a pandas DataFrame and cast it to our protocol.
+
+### Function `load_presidio_analyzer`
+
+```python
+load_presidio_analyzer() -> PresidioAnalyzerLike
+```
+
+Import ``presidio_analyzer`` at runtime and return a fresh ``AnalyzerEngine`` instance.
+
+## `contextunity.router.cortex.shadower.masking.contracts.PandasFrameLike`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/contracts.py`
+
+### Function `copy`
+
+```python
+copy() -> PandasFrameLike
+```
+
+Create a deep copy of this dataframe.
+
+### Function `drop`
+
+```python
+drop(*, columns: list[str]) -> PandasFrameLike
+```
+
+Return a new dataframe with the specified columns dropped.
+
+### Function `select_dtypes`
+
+```python
+select_dtypes(*, include: list[str]) -> PandasFrameLike
+```
+
+Select a subset of columns matching specified data types.
+
+## `contextunity.router.cortex.shadower.masking.contracts.PandasSeriesLike`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/contracts.py`
+
+### Function `apply`
+
+```python
+apply(func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'apply', 'name': 'object'}]}, object]) -> PandasSeriesLike
+```
+
+Apply a function element-wise to the series values.
+
+### Function `items`
+
+```python
+items() -> Iterable[tuple[object, object]]
+```
+
+Iterate over (index, value) tuples.
+
+## `contextunity.router.cortex.shadower.masking.contracts.PresidioAnalyzerLike`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/contracts.py`
+
+### Function `analyze`
+
+```python
+analyze(text: str, *, language: str) -> list[PresidioResultLike]
+```
+
+Analyze text to identify personally identifiable information (PII) entities.
+
+## `contextunity.router.cortex.shadower.masking.defaults`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/defaults.py`
+
+Default PII entity rules for contextunity.router.cortex.shadower.
+
+## `contextunity.router.cortex.shadower.masking.encryption`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/encryption.py`
+
+Encryption backends for real_value storage.
+
+### Class `EncryptionBackend`
+
+```python
+class EncryptionBackend
+```
+
+Protocol defining the encryption contract for PII value storage.
+
+### Class `EphemeralAES256Backend`
+
+```python
+class EphemeralAES256Backend
+```
+
+AES-256-GCM encryption with ephemeral keys stored ONLY in RAM.
+
+### Class `FernetBackend`
+
+```python
+class FernetBackend
+```
+
+Production encryption using cryptography.fernet.
+
+### Class `PlaintextBackend`
+
+```python
+class PlaintextBackend
+```
+
+Development/testing only — NO real encryption.
+
+## `contextunity.router.cortex.shadower.masking.encryption.EncryptionBackend`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/encryption.py`
+
+### Function `decrypt`
+
+```python
+decrypt(ciphertext: bytes) -> str
+```
+
+Decrypt a ciphertext blob back to the original plaintext value.
+
+### Function `encrypt`
+
+```python
+encrypt(plaintext: str) -> bytes
+```
+
+Encrypt a plaintext PII value into an opaque ciphertext blob.
+
+## `contextunity.router.cortex.shadower.masking.encryption.EphemeralAES256Backend`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/encryption.py`
+
+### Function `decrypt`
+
+```python
+decrypt(ciphertext: bytes) -> str
+```
+
+Decrypt ciphertext by extracting the key_id prefix and looking up the key.
+
+### Function `destroy_all_keys`
+
+```python
+destroy_all_keys() -> None
+```
+
+Wipe all keys from RAM. After this, NO decryption is possible.
+
+### Function `encrypt`
+
+```python
+encrypt(plaintext: str) -> bytes
+```
+
+Encrypt plaintext with AES-256-GCM.
+
+## `contextunity.router.cortex.shadower.masking.encryption.FernetBackend`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/encryption.py`
+
+### Function `decrypt`
+
+```python
+decrypt(ciphertext: bytes) -> str
+```
+
+Decrypt a Fernet token back to the original plaintext.
+
+### Function `encrypt`
+
+```python
+encrypt(plaintext: str) -> bytes
+```
+
+Encrypt plaintext using Fernet (AES-128-CBC + HMAC-SHA256).
+
+## `contextunity.router.cortex.shadower.masking.encryption.PlaintextBackend`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/encryption.py`
+
+### Function `decrypt`
+
+```python
+decrypt(ciphertext: bytes) -> str
+```
+
+Decode UTF-8 bytes back to string (no actual decryption).
+
+### Function `encrypt`
+
+```python
+encrypt(plaintext: str) -> bytes
+```
+
+Return plaintext as UTF-8 bytes (no actual encryption).
+
+## `contextunity.router.cortex.shadower.masking.masker`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/masker.py`
+
+PIIMasker — mask PII in text and DataFrames.
+
+### Class `PIIMasker`
+
+```python
+class PIIMasker
+```
+
+Mask PII values in text and DataFrames.
+
+## `contextunity.router.cortex.shadower.masking.masker.PIIMasker`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/masker.py`
+
+### Function `mask_dataframe`
+
+```python
+mask_dataframe(df: object) -> PandasFrameLike
+```
+
+Mask PII columns in a pandas DataFrame.
+
+### Function `mask_dict`
+
+```python
+mask_dict(data: dict[str, object], column_rules: dict[str, EntityRule] | None = None) -> dict[str, object]
+```
+
+Mask PII values in a dict using column_rules.
+
+### Function `mask_text`
+
+```python
+mask_text(text: str) -> str
+```
+
+Mask PII patterns in free text.
+
+### Function `mask_value`
+
+```python
+mask_value(value: str, entity_type: str, prefix: str) -> str
+```
+
+Mask a single known PII value.
+
+## `contextunity.router.cortex.shadower.masking.scanner`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/scanner.py`
+
+PostMaskScanner — validates no PII leaked through masking.
+
+### Class `PIILeak`
+
+```python
+class PIILeak
+```
+
+A detected PII leak in masked data.
+
+### Class `PIILeakageError`
+
+```python
+class PIILeakageError
+```
+
+Raised when PII is detected in masked data.
+
+### Class `PostMaskScanner`
+
+```python
+class PostMaskScanner
+```
+
+Scan masked data for residual PII.
+
+## `contextunity.router.cortex.shadower.masking.scanner.PostMaskScanner`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/scanner.py`
+
+### Function `scan_dataframe`
+
+```python
+scan_dataframe(df: object) -> list[PIILeak]
+```
+
+Scan all string columns of a masked DataFrame for residual PII.
+
+### Function `scan_text`
+
+```python
+scan_text(text: str, source: str = 'text') -> list[PIILeak]
+```
+
+Scan free text for residual PII using both detection strategies.
+
+## `contextunity.router.cortex.shadower.masking.store`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/store.py`
+
+MappingStore — encrypted storage for PII ↔ token mappings.
+
+### Class `MappingStore`
+
+```python
+class MappingStore
+```
+
+Encrypted storage for PII value ↔ token mappings.
+
+## `contextunity.router.cortex.shadower.masking.store.MappingStore`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/store.py`
+
+### Function `close`
+
+```python
+close() -> None
+```
+
+Close the database connection.
+
+### Function `destroy_session`
+
+```python
+destroy_session() -> None
+```
+
+Permanently delete all mappings for this session.
+
+### Function `get_all_real_values_hashed`
+
+```python
+get_all_real_values_hashed() -> set[str]
+```
+
+Return SHA-256 hashes of all real values in this session.
+
+### Function `get_or_create_token`
+
+```python
+get_or_create_token(real_value: str, entity_type: str, prefix: str) -> str
+```
+
+Return existing token or create a new one. Consistent within session.
+
+### Function `get_session_stats`
+
+```python
+get_session_stats() -> dict[str, int]
+```
+
+Return per-entity-type counts of masked values in this session.
+
+### Function `log_audit`
+
+```python
+log_audit(operation: MaskingOperation, entity_counts: MaskingEntityCounts | None = None, rows_processed: int = 0, leaks_detected: int = 0, metadata: MaskingAuditMetadata | None = None) -> None
+```
+
+Write an entry to the ``shield_masking_audit`` table.
+
+### Function `resolve_all_tokens`
+
+```python
+resolve_all_tokens(text: str) -> str
+```
+
+Find all masking tokens in text and replace them with real values.
+
+### Function `resolve_token`
+
+```python
+resolve_token(token: str) -> str | None
+```
+
+Decrypt and return the real PII value for a masking token.
+
+## `contextunity.router.cortex.shadower.masking.tokens`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/tokens.py`
+
+Token generation strategies.
+
+### Class `TokenGenerator`
+
+```python
+class TokenGenerator
+```
+
+Generate PII replacement tokens with configurable style.
+
+## `contextunity.router.cortex.shadower.masking.tokens.TokenGenerator`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/tokens.py`
+
+### Function `generate`
+
+```python
+generate(prefix: str) -> str
+```
+
+Generate a new token with the given prefix.
+
+## `contextunity.router.cortex.shadower.masking.unmasker`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/unmasker.py`
+
+PIIUnmasker — unmask PII tokens back to real values.
+
+### Class `PIIUnmasker`
+
+```python
+class PIIUnmasker
+```
+
+Unmask PII tokens in LLM responses.
+
+## `contextunity.router.cortex.shadower.masking.unmasker.PIIUnmasker`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/unmasker.py`
+
+### Function `has_tokens`
+
+```python
+has_tokens(text: str) -> bool
+```
+
+Check whether text contains any PII masking tokens.
+
+### Function `unmask_dict`
+
+```python
+unmask_dict(data: dict[str, object]) -> dict[str, object]
+```
+
+Recursively unmask PII tokens in a dict.
+
+### Function `unmask_list`
+
+```python
+unmask_list(data: list[object]) -> list[object]
+```
+
+Recursively unmask PII tokens in a list structure.
+
+### Function `unmask_text`
+
+```python
+unmask_text(text: str) -> str
+```
+
+Find and replace all PII tokens in text with real values.
+
+## `contextunity.router.cortex.shadower.persona`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/persona.py`
+
+contextunity.router.cortex.shadower Persona Engine — synthetic identity injection.
+
+### Class `Persona`
+
+```python
+class Persona
+```
+
+An active persona instance — a template bound to a session.
+
+### Class `PersonaEngine`
+
+```python
+class PersonaEngine
+```
+
+Manage persona templates and create active persona instances.
+
+### Class `PersonaTemplate`
+
+```python
+class PersonaTemplate
+```
+
+A reusable persona template.
+
+## `contextunity.router.cortex.shadower.persona.Persona`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/persona.py`
+
+### Function `get_trait`
+
+```python
+get_trait(key: str, default: str = '') -> str
+```
+
+Look up a trait value, preferring session overrides.
+
+### Function `inject_into_prompt`
+
+```python
+inject_into_prompt(user_prompt: str) -> str
+```
+
+Prepend the persona's system prompt to a user message.
+
+## `contextunity.router.cortex.shadower.persona.PersonaEngine`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/persona.py`
+
+### Function `create_persona`
+
+```python
+create_persona(template_name: str, session_id: str = '', custom_traits: dict[str, str] | None = None) -> Persona
+```
+
+Create an active persona from a template.
+
+### Function `deactivate_persona`
+
+```python
+deactivate_persona(session_id: str) -> None
+```
+
+Remove the active persona binding for a session.
+
+### Function `get_active_persona`
+
+```python
+get_active_persona(session_id: str) -> Persona | None
+```
+
+Retrieve the currently active persona for a session.
+
+### Function `get_template`
+
+```python
+get_template(name: str) -> PersonaTemplate | None
+```
+
+Retrieve a template by its unique name.
+
+### Function `list_templates`
+
+```python
+list_templates() -> list[str]
+```
+
+List all registered template names in sorted order.
+
+### Function `register_template`
+
+```python
+register_template(template: PersonaTemplate) -> None
+```
+
+Register a custom persona template, making it available for activation.
+
+### Function `switch_persona`
+
+```python
+switch_persona(session_id: str, new_template_name: str, custom_traits: dict[str, str] | None = None) -> Persona
+```
+
+Switch the active persona for a session.
 
 ## `contextunity.router.cortex.subagents`
 
@@ -6629,182 +6659,6 @@ write(data: ContextUnit) -> None
 ```
 
 Write a blob to GCS.
-
-## `contextunity.router.modules.providers.storage.postgres`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/__init__.py`
-
-PostgreSQL storage -- async connection pool, knowledge graph queries, and conversation persistence.
-
-## `contextunity.router.modules.providers.storage.postgres.kg_queries`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/kg_queries.py`
-
-Knowledge graph queries -- ltree-based traversal, path queries, and entity resolution against PostgreSQL.
-
-### Function `fetch_kg_facts`
-
-```python
-fetch_kg_facts(*, conn: DictConnection, tenant_id: str, entrypoints: Iterable[str], allowed_relations: list[str] | None, max_depth: int, max_facts: int) -> list[tuple[str, str, str]]
-```
-
-Fetch kg facts.
-
-## `contextunity.router.modules.providers.storage.postgres.models`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/models.py`
-
-Postgres knowledge store models and interfaces.
-
-### Class `GraphEdge`
-
-```python
-class GraphEdge
-```
-
-Weighted, typed relationship between two ``GraphNode`` IDs.
-
-### Class `GraphNode`
-
-```python
-class GraphNode
-```
-
-A knowledge-graph node (concept or source chunk) with optional embedding.
-
-### Class `KnowledgeStoreInterface`
-
-```python
-class KnowledgeStoreInterface
-```
-
-Abstract backend for storing and querying a knowledge graph.
-
-### Class `SearchResult`
-
-```python
-class SearchResult
-```
-
-A ranked search hit: the matched node with its fused + per-channel scores.
-
-### Class `TaxonomyPath`
-
-```python
-class TaxonomyPath
-```
-
-A hierarchical taxonomy scope encoded as an ltree-compatible string.
-
-## `contextunity.router.modules.providers.storage.postgres.models.KnowledgeStoreInterface`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/models.py`
-
-### Function `hybrid_search`
-
-```python
-hybrid_search(*, query_text: str, query_vec: list[float], candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, graph_depth: int = 2, allowed_relations: list[str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, tenant_id: str, user_id: str | None = None) -> list[SearchResult]
-```
-
-Run hybrid vector + keyword search with optional graph-walk enrichment.
-
-### Function `upsert_graph`
-
-```python
-upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], *, tenant_id: str, user_id: str | None = None) -> None
-```
-
-Store nodes and edges transactionally (upsert semantics).
-
-## `contextunity.router.modules.providers.storage.postgres.provider`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/provider.py`
-
-Postgres provider (storage + retrieval).
-
-### Class `PostgresProvider`
-
-```python
-class PostgresProvider
-```
-
-ContextUnit facade over ``PostgresKnowledgeStore`` for hybrid search and ingestion.
-
-## `contextunity.router.modules.providers.storage.postgres.provider.PostgresProvider`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/provider.py`
-
-### Function `read`
-
-```python
-read(query: str, *, limit: int = 5, filters: JsonDict | None = None) -> list[ContextUnit]
-```
-
-Read.
-
-### Function `sink`
-
-```python
-sink(unit: ContextUnit) -> None
-```
-
-Sink.
-
-### Function `write`
-
-```python
-write(data: ContextUnit) -> None
-```
-
-Upsert a ``RetrievedDoc`` (from ``payload.content``) as a graph node.
-
-## `contextunity.router.modules.providers.storage.postgres.schema`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/schema.py`
-
-Postgres schema DDL for knowledge store (pgvector + ltree).
-
-### Function `build_schema_sql`
-
-```python
-build_schema_sql(*, vector_dim: int) -> Sequence[str]
-```
-
-Build schema sql.
-
-## `contextunity.router.modules.providers.storage.postgres.store`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/store.py`
-
-Postgres knowledge store implementation (pgvector + ltree).
-
-### Class `PostgresKnowledgeStore`
-
-```python
-class PostgresKnowledgeStore
-```
-
-pgvector + ltree knowledge store backed by an async connection pool.
-
-## `contextunity.router.modules.providers.storage.postgres.store.PostgresKnowledgeStore`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/store.py`
-
-### Function `hybrid_search`
-
-```python
-hybrid_search(*, query_text: str, query_vec: list[float], candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, graph_depth: int = 2, allowed_relations: list[str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, tenant_id: str, user_id: str | None = None) -> list[SearchResult]
-```
-
-Run vector + full-text search, fuse scores, and return ranked nodes.
-
-### Function `upsert_graph`
-
-```python
-upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], *, tenant_id: str, user_id: str | None = None) -> None
-```
-
-Insert or update langgraph graph definitions.
 
 ## `contextunity.router.modules.providers.storage.vertex`
 

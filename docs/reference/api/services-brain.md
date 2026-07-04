@@ -7,8 +7,8 @@ Package: `contextunity.brain`
 Code path: `services/brain`
 Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 
-Modules: `216`
-Public classes/functions/methods: `578`
+Modules: `217`
+Public classes/functions/methods: `584`
 
 ## `contextunity.brain`
 
@@ -2396,7 +2396,7 @@ Export jsonl per type.
 
 Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/load_postgres_kg.py`
 
-Stage: Load KG nodes/edges/aliases into Postgres.
+Stage: Load cells/cell_edges/cell_aliases into Postgres.
 
 ### Function `load_postgres_kg`
 
@@ -2786,6 +2786,14 @@ class AdminGetAnalyticsSummaryPayload
 
 Payload for AdminGetAnalyticsSummary admin RPC.
 
+### Class `AdminGetCellsPayload`
+
+```python
+class AdminGetCellsPayload
+```
+
+Payload for AdminGetCells admin RPC.
+
 ### Class `AdminGetFilterOptionsPayload`
 
 ```python
@@ -2793,14 +2801,6 @@ class AdminGetFilterOptionsPayload
 ```
 
 Payload for AdminGetFilterOptions admin RPC.
-
-### Class `AdminGetKnowledgeNodesPayload`
-
-```python
-class AdminGetKnowledgeNodesPayload
-```
-
-Payload for AdminGetKnowledgeNodes admin RPC.
 
 ### Class `AdminGetMemoryLayerStatsPayload`
 
@@ -3208,21 +3208,21 @@ AdminGetAnalyticsSummary(request, context)
 
 Rich analytics summary with per-hour breakdown, token costs, tool usage.
 
+### Function `AdminGetCells`
+
+```python
+AdminGetCells(request, context)
+```
+
+List cells with optional tenant/kind filter (cross-tenant).
+
 ### Function `AdminGetFilterOptions`
 
 ```python
 AdminGetFilterOptions(request, context)
 ```
 
-Distinct filter values from agent_traces for admin UI dropdowns.
-
-### Function `AdminGetKnowledgeNodes`
-
-```python
-AdminGetKnowledgeNodes(request, context)
-```
-
-List knowledge_nodes with optional tenant/kind filter (cross-tenant).
+Distinct filter values from event_journal for admin UI dropdowns.
 
 ### Function `AdminGetMemoryLayerStats`
 
@@ -3630,13 +3630,43 @@ Path: `services/brain/src/contextunity/brain/service/local.py`
 
 Local factory for ContextBrain gracefully degraded execution.
 
+### Class `LocalBrainServer`
+
+```python
+class LocalBrainServer
+```
+
+gRPC server wrapper with local Blackboard maintenance lifecycle.
+
 ### Function `create_local_brain`
 
 ```python
-create_local_brain()
+create_local_brain() -> LocalBrainServer
 ```
 
 Create a gracefully degraded local Brain service.
+
+## `contextunity.brain.service.local.LocalBrainServer`
+
+Path: `services/brain/src/contextunity/brain/service/local.py`
+
+### Function `start`
+
+```python
+start() -> None
+```
+
+### Function `stop`
+
+```python
+stop(grace: float | None = None) -> None
+```
+
+### Function `wait_for_termination`
+
+```python
+wait_for_termination(timeout: float | None = None) -> bool
+```
 
 ## `contextunity.brain.service.nlp`
 
@@ -3826,16 +3856,16 @@ Path: `services/brain/src/contextunity/brain/storage/contracts.py`
 get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
 ```
 
+### Function `get_cells`
+
+```python
+get_cells(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
+```
+
 ### Function `get_filter_options`
 
 ```python
 get_filter_options(*, tenant_id: str | None) -> JsonDict
-```
-
-### Function `get_knowledge_nodes`
-
-```python
-get_knowledge_nodes(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
 ```
 
 ### Function `get_memory_layer_stats`
@@ -3979,7 +4009,7 @@ Perform a graph traversal query starting from specific root entity IDs.
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Execute a unified search combining vector similarity and keyword search.
@@ -4128,13 +4158,13 @@ Write.
 
 Path: `services/brain/src/contextunity/brain/storage/portable/__init__.py`
 
-Portable Archive v1 — public API.
+Portable Archive v2 — public API.
 
 ## `contextunity.brain.storage.portable.importer`
 
 Path: `services/brain/src/contextunity/brain/storage/portable/importer.py`
 
-Portable Archive v1 — Importer.
+Portable Archive v2 — Importer.
 
 ### Class `ImportReport`
 
@@ -4188,6 +4218,22 @@ class BlackboardRecord
 
 Represent and manage Blackboard Record logic within the system.
 
+### Class `CellEdgeRecord`
+
+```python
+class CellEdgeRecord
+```
+
+Represent and manage CellEdge Record logic within the system.
+
+### Class `CellRecord`
+
+```python
+class CellRecord
+```
+
+Represent and manage BrainCell Record logic within the system.
+
 ### Class `EmbeddingRecord`
 
 ```python
@@ -4211,22 +4257,6 @@ class FactRecord
 ```
 
 Represent and manage Fact Record logic within the system.
-
-### Class `KnowledgeEdgeRecord`
-
-```python
-class KnowledgeEdgeRecord
-```
-
-Represent and manage Knowledge Edge Record logic within the system.
-
-### Class `KnowledgeNodeRecord`
-
-```python
-class KnowledgeNodeRecord
-```
-
-Represent and manage Knowledge Node Record logic within the system.
 
 ### Class `PortableManifest`
 
@@ -4342,7 +4372,7 @@ has_sqlite_vec() -> bool
 
 Path: `services/brain/src/contextunity/brain/storage/portable/writer.py`
 
-Portable Archive v1 — Writer.
+Portable Archive v2 — Writer.
 
 ### Class `BrainPortableArchiveWriter`
 
@@ -4446,6 +4476,14 @@ class KnowledgeStoreInterface
 
 Abstract interface for knowledge storage.
 
+### Class `ScopePath`
+
+```python
+class ScopePath
+```
+
+Hierarchical memory scope using ltree-compatible path.
+
 ### Class `SearchResult`
 
 ```python
@@ -4454,14 +4492,6 @@ class SearchResult
 
 Result from hybrid search.
 
-### Class `TaxonomyPath`
-
-```python
-class TaxonomyPath
-```
-
-Hierarchical taxonomy scope using ltree-compatible path.
-
 ## `contextunity.brain.storage.postgres.models.KnowledgeStoreInterface`
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/models.py`
@@ -4469,7 +4499,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/models.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Perform hybrid (semantic + keyword) search over the vector storage.
@@ -4546,6 +4576,14 @@ build_extension_sql() -> Sequence[str]
 
 Return CREATE EXTENSION statements (require superuser).
 
+### Function `build_preflight_rename_sql`
+
+```python
+build_preflight_rename_sql() -> Sequence[str]
+```
+
+Return the CP-1 breaking preflight rename statements.
+
 ### Function `build_rls_sql`
 
 ```python
@@ -4600,16 +4638,16 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/admin.py`
 get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
 ```
 
+### Function `get_cells`
+
+```python
+get_cells(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
+```
+
 ### Function `get_filter_options`
 
 ```python
 get_filter_options(*, tenant_id: str | None) -> JsonDict
-```
-
-### Function `get_knowledge_nodes`
-
-```python
-get_knowledge_nodes(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
 ```
 
 ### Function `get_memory_layer_stats`
@@ -4886,7 +4924,7 @@ Execute query and fetch all rows as dicts.
 set_tenant_context(conn: PgConnection, tenant_id: str | None, user_id: str | None = None) -> None
 ```
 
-Set the RLS tenant context for the current transaction.
+Set the RLS execution role and tenant context for the current transaction.
 
 ### Function `vec`
 
@@ -4917,7 +4955,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
@@ -5028,16 +5066,16 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_ops.py`
 get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
 ```
 
+### Function `get_cells`
+
+```python
+get_cells(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
+```
+
 ### Function `get_filter_options`
 
 ```python
 get_filter_options(*, tenant_id: str | None) -> JsonDict
-```
-
-### Function `get_knowledge_nodes`
-
-```python
-get_knowledge_nodes(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
 ```
 
 ### Function `get_memory_layer_stats`
@@ -5104,16 +5142,16 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_ops.py`
 get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
 ```
 
+### Function `get_cells`
+
+```python
+get_cells(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
+```
+
 ### Function `get_filter_options`
 
 ```python
 get_filter_options(*, tenant_id: str | None) -> JsonDict
-```
-
-### Function `get_knowledge_nodes`
-
-```python
-get_knowledge_nodes(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
 ```
 
 ### Function `get_memory_layer_stats`
@@ -5448,6 +5486,14 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/schema.py`
 
 SQLite DDL schema management for local Brain backend.
 
+### Function `apply_preflight_renames`
+
+```python
+apply_preflight_renames(db) -> None
+```
+
+Rename legacy tables/columns to canonical names, in place.
+
 ### Function `build_core_ddl`
 
 ```python
@@ -5485,7 +5531,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.

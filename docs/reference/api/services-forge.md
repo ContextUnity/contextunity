@@ -860,16 +860,16 @@ Convert dashboard page context dicts into GridViewSpec table rows.
 agents_rows(agents: list[AgentRecord]) -> list[JsonObject]
 ```
 
+### Function `cell_rows`
+
+```python
+cell_rows(nodes: list[JsonDict]) -> list[JsonObject]
+```
+
 ### Function `events_rows`
 
 ```python
 events_rows(events: list[JsonDict]) -> list[JsonObject]
-```
-
-### Function `knowledge_rows`
-
-```python
-knowledge_rows(nodes: list[JsonDict]) -> list[JsonObject]
 ```
 
 ### Function `memory_events_rows`
@@ -1003,7 +1003,7 @@ Pure trace-detail transform functions (ported from Django view detail.py).
 ### Function `build_trace_detail_context`
 
 ```python
-build_trace_detail_context(trace: JsonDict | None, trace_id: str, *, related_episodes: list[JsonDict] | None = None, related_knowledge: list[JsonDict] | None = None, session_traces: list[JsonDict] | None = None, redis_state: JsonDict | None = None) -> TraceDetailContext
+build_trace_detail_context(trace: JsonDict | None, trace_id: str, *, related_episodes: list[JsonDict] | None = None, related_cells: list[JsonDict] | None = None, session_traces: list[JsonDict] | None = None, redis_state: JsonDict | None = None) -> TraceDetailContext
 ```
 
 Build the same context dict Django's trace_detail() produced.
@@ -1218,21 +1218,21 @@ get_analytics_summary(*, tenant_id: str | None = None, hours: int | None = None)
 
 Rich analytics summary with per-hour breakdown, token costs, tool usage.
 
+### Function `get_cells`
+
+```python
+get_cells(*, tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
+```
+
+List cells with optional tenant/kind filter (cross-tenant).
+
 ### Function `get_filter_options`
 
 ```python
 get_filter_options(*, tenant_id: str | None = None) -> JsonDict
 ```
 
-Distinct filter values from agent_traces (for admin UI dropdowns).
-
-### Function `get_knowledge_nodes`
-
-```python
-get_knowledge_nodes(*, tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
-```
-
-List knowledge_nodes with optional tenant/kind filter (cross-tenant).
+Distinct filter values from event_journal (for admin UI dropdowns).
 
 ### Function `get_related_episodes`
 
@@ -1708,6 +1708,14 @@ get_analytics_summary(tenant_id: str | None = None, hours: int | None = 24) -> J
 
 Rich analytics summary (AdminGetAnalyticsSummary).
 
+### Function `get_cells`
+
+```python
+get_cells(tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
+```
+
+List BrainCells (AdminGetCells).
+
 ### Function `get_filter_options`
 
 ```python
@@ -1715,14 +1723,6 @@ get_filter_options(tenant_id: str | None = None) -> JsonDict
 ```
 
 Distinct filter values for admin UI dropdowns (AdminGetFilterOptions).
-
-### Function `get_knowledge_nodes`
-
-```python
-get_knowledge_nodes(tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
-```
-
-List knowledge nodes (AdminGetKnowledgeNodes).
 
 ### Function `get_memory_layer_stats`
 

@@ -7,8 +7,8 @@ Package: `contextunity.core`
 Code path: `packages/core`
 Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 
-Modules: `159`
-Public classes/functions/methods: `542`
+Modules: `164`
+Public classes/functions/methods: `568`
 
 ## `contextunity.core`
 
@@ -689,6 +689,68 @@ serves_tenant(tenant_id: str) -> bool
 ```
 
 Check if this service instance serves the given tenant.
+
+## `contextunity.core.dlq`
+
+Path: `packages/core/src/contextunity/core/dlq.py`
+
+Minimal dead-letter queue primitives for replayable diagnostic events.
+
+### Class `DlqWriter`
+
+```python
+class DlqWriter
+```
+
+Minimal DLQ-0 interface: append an event, replay everything written.
+
+### Class `LocalFileDlqWriter`
+
+```python
+class LocalFileDlqWriter
+```
+
+Append-only JSONL DLQ writer; replay reads one event per line in order.
+
+## `contextunity.core.dlq.DlqWriter`
+
+Path: `packages/core/src/contextunity/core/dlq.py`
+
+### Function `replay`
+
+```python
+replay() -> AsyncIterator[JsonDict]
+```
+
+### Function `write`
+
+```python
+write(event: JsonDict) -> None
+```
+
+## `contextunity.core.dlq.LocalFileDlqWriter`
+
+Path: `packages/core/src/contextunity/core/dlq.py`
+
+### Function `clear`
+
+```python
+clear() -> None
+```
+
+Remove all replayed/acknowledged events — call after a successful replay.
+
+### Function `replay`
+
+```python
+replay() -> AsyncIterator[JsonDict]
+```
+
+### Function `write`
+
+```python
+write(event: JsonDict) -> None
+```
 
 ## `contextunity.core.ed25519`
 
@@ -2090,6 +2152,122 @@ yaml_load(stream: TextIO) -> WireValue
 
 Parse YAML stream into an untyped wire value tree.
 
+## `contextunity.core.passbyref`
+
+Path: `packages/core/src/contextunity/core/passbyref.py`
+
+PassByRef reference envelope helpers for large ContextUnit payloads.
+
+### Class `BlackboardRefClient`
+
+```python
+class BlackboardRefClient
+```
+
+Structural subset of ``BrainClient`` PassByRef actually needs.
+
+### Class `PassByRefEnvelope`
+
+```python
+class PassByRefEnvelope
+```
+
+### Class `PassByRefError`
+
+```python
+class PassByRefError
+```
+
+Base class for typed PassByRef resolution failures.
+
+### Class `ReferenceExpiredError`
+
+```python
+class ReferenceExpiredError
+```
+
+### Class `ReferenceHashMismatchError`
+
+```python
+class ReferenceHashMismatchError
+```
+
+### Class `ReferenceMissingError`
+
+```python
+class ReferenceMissingError
+```
+
+### Class `ReferenceTenantMismatchError`
+
+```python
+class ReferenceTenantMismatchError
+```
+
+### Function `is_pass_by_ref`
+
+```python
+is_pass_by_ref(payload: object) -> bool
+```
+
+True if ``payload`` is a PassByRef envelope rather than inline content.
+
+### Function `maybe_pass_by_ref`
+
+```python
+maybe_pass_by_ref(unit: ContextUnit, *, tenant_id: str, scope_path: str, brain_client: BlackboardRefClient, threshold_bytes: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_PASSBYREF_THRESHOLD_BYTES'}, ttl_seconds: int | None = None, created_by: str | None = None) -> ContextUnit
+```
+
+Convert ``unit.payload`` to a PassByRef envelope if it exceeds the threshold.
+
+### Function `payload_size_bytes`
+
+```python
+payload_size_bytes(payload: Mapping[str, object]) -> int
+```
+
+Serialized size of a payload — the threshold check operand.
+
+### Function `resolve_pass_by_ref`
+
+```python
+resolve_pass_by_ref(unit: ContextUnit, *, tenant_id: str, brain_client: BlackboardRefClient) -> ContextUnit
+```
+
+Resolve a single PassByRef envelope back to its original payload.
+
+### Function `resolve_pass_by_ref_batch`
+
+```python
+resolve_pass_by_ref_batch(units: list[ContextUnit], *, tenant_id: str, brain_client: BlackboardRefClient) -> list[ContextUnit]
+```
+
+Resolve many PassByRef envelopes with exactly one Brain read call.
+
+### Function `to_debugbus_event`
+
+```python
+to_debugbus_event(error: PassByRefError, *, service: str, component: str = 'passbyref', graph_run_id: str | None = None) -> JsonDict
+```
+
+Shape a :class:`PassByRefError` as the DebugBus-ready event from
+
+## `contextunity.core.passbyref.BlackboardRefClient`
+
+Path: `packages/core/src/contextunity/core/passbyref.py`
+
+### Function `read_blackboard`
+
+```python
+read_blackboard(*, ids: list[str], tenant_id: str) -> ContextUnitPayload
+```
+
+### Function `write_blackboard`
+
+```python
+write_blackboard(*, tenant_id: str, scope_path: str, content: ContextUnitPayload, metadata: JsonDict | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> ContextUnitPayload
+```
+
 ## `contextunity.core.permissions`
 
 Path: `packages/core/src/contextunity/core/permissions/__init__.py`
@@ -2323,7 +2501,7 @@ SDK bootstrap entry point — ``register_and_start()``.
 ### Function `register_and_start`
 
 ```python
-register_and_start(*, config: ProjectBootstrapConfig | None = None, prompt_map: PromptMap | None = None, tool_handler: ToolHandler | None = None, background: bool = True, graceful_fallback: bool = True, manifest_path: str = '', router_url: str = '', project_id: str = '') -> | None
+register_and_start(*, config: ProjectBootstrapConfig | None = None, prompt_map: PromptMap | None = None, tool_handler: ToolHandler | None = None, background: bool = True, start_executor: bool = True, graceful_fallback: bool = True, manifest_path: str = '', router_url: str = '', project_id: str = '') -> | None
 ```
 
 Register project manifest with Router and start BiDi stream executor.
@@ -2342,10 +2520,18 @@ do_register(router_url: str, project_id: str, payload: ToolPayload, backend: Aut
 
 Send RegisterManifest gRPC request to Router.
 
+### Function `put_prompts_to_shield`
+
+```python
+put_prompts_to_shield(project_id: str, prompts: dict[str, str], shield_url: str, backend: AuthBackend | None, *, allowed_tenants: tuple[str, ...]) -> list[str]
+```
+
+Publish canonical node prompts to Shield via ``PutSecret``.
+
 ### Function `put_secrets_to_shield`
 
 ```python
-put_secrets_to_shield(project_id: str, secrets: dict[str, str], shield_url: str, backend: AuthBackend | None) -> list[str]
+put_secrets_to_shield(project_id: str, secrets: dict[str, str], shield_url: str, backend: AuthBackend | None, *, allowed_tenants: tuple[str, ...]) -> list[str]
 ```
 
 Send API keys to Shield via PutSecret gRPC requests.
@@ -2367,7 +2553,7 @@ ContextUnity SDK — Bootstrap Convenience Wrappers.
 ### Function `bootstrap_django`
 
 ```python
-bootstrap_django(*, prompts: PromptMap | None = None, manifest_path: str = '') -> None
+bootstrap_django(*, prompts: PromptMap | None = None, manifest_path: str = '', start_executor: bool = True, background: bool = True) -> None
 ```
 
 Bootstrap ContextUnity from a Django ``AppConfig.ready()`` call.
@@ -2389,7 +2575,7 @@ Retry-resilient bootstrap orchestration loop.
 ### Function `bootstrap_loop`
 
 ```python
-bootstrap_loop(router_url: str, project_id: str, payload: ToolPayload, tool_names: list[str], tool_handler: ToolHandler | None, resolved_secrets: dict[str, str] | None = None, shield_enabled: bool = False, shield_url: str = '', backend: AuthBackend | None = None) -> None
+bootstrap_loop(router_url: str, project_id: str, payload: ToolPayload, tool_names: list[str], tool_handler: ToolHandler | None, resolved_secrets: dict[str, str] | None = None, shield_enabled: bool = False, shield_url: str = '', backend: AuthBackend | None = None, prompts: dict[str, str] | None = None, allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> None
 ```
 
 Main bootstrap loop: [Shield token] → [Shield sync] → register → stream loop.
@@ -2407,6 +2593,14 @@ auto_resolve_prompt_refs(manifest_dict: JsonDict, manifest_path: str) -> dict[st
 ```
 
 Auto-resolve prompt_ref values from Python modules or YAML files.
+
+### Function `extract_node_prompts`
+
+```python
+extract_node_prompts(manifest_dict: JsonDict) -> dict[str, str]
+```
+
+Return ``{node_name: prompt_text}`` for every prompted router graph node.
 
 ### Function `load_manifest`
 
@@ -2430,7 +2624,7 @@ Resolve prompt_ref and config refs in-place inside the manifest dict.
 sign_prompt_integrity(manifest_dict: JsonDict, project_id: str) -> None
 ```
 
-Sign resolved prompts and compute content-addressable versions.
+Sign resolved prompts or mark Shield-backed prompt versions.
 
 ## `contextunity.core.sdk.clients`
 
@@ -2536,6 +2730,14 @@ get_analytics_summary(*, tenant_id: str | None = None, hours: int | None = None)
 
 Rich analytics summary with per-hour breakdown and token costs.
 
+### Function `get_cells`
+
+```python
+get_cells(*, tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
+```
+
+List cells with optional tenant/kind filter.
+
 ### Function `get_filter_options`
 
 ```python
@@ -2543,14 +2745,6 @@ get_filter_options(*, tenant_id: str | None = None) -> JsonDict
 ```
 
 Distinct filter values from agent_traces.
-
-### Function `get_knowledge_nodes`
-
-```python
-get_knowledge_nodes(*, tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
-```
-
-List knowledge_nodes with optional tenant/kind filter.
 
 ### Function `get_related_episodes`
 
@@ -2740,6 +2934,14 @@ get_user_facts(*, tenant_id: str, user_id: str) -> dict[str, JsonValue]
 
 Get all known facts about a user.
 
+### Function `read_blackboard`
+
+```python
+read_blackboard(*, ids: list[str], tenant_id: str) -> ContextUnitPayload
+```
+
+Read Blackboard records by UUID — strictly batched, single round trip.
+
 ### Function `retention_cleanup`
 
 ```python
@@ -2755,6 +2957,14 @@ upsert_fact(*, tenant_id: str, user_id: str, key: str, value: object, confidence
 ```
 
 Upsert a persistent fact about a user.
+
+### Function `write_blackboard`
+
+```python
+write_blackboard(*, tenant_id: str, scope_path: str, content: ContextUnitPayload, metadata: JsonDict | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> ContextUnitPayload
+```
+
+Write a Blackboard record for pass-by-reference between graph nodes.
 
 ## `contextunity.core.sdk.clients.brain.traces`
 

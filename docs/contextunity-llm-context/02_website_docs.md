@@ -16,7 +16,7 @@ ContextUnity is a **uv workspace monorepo** of modular Python services communica
 ![architecture-ecosystem](../../assets/diagrams/architecture-ecosystem.svg)
 
 :::note[Decommissioned components]
-**ContextZero** (standalone privacy proxy) and **CommerceService** (standalone gRPC) were removed. PII masking lives in [Router `cortex.privacy`](/router/privacy/). Commerce product CRUD and PIM are the [ContextCommerce](/extensions/commerce/) Django extension; matching uses `BrainService.MatchDuckDB`.
+**ContextZero** (standalone privacy proxy) and **CommerceService** (standalone gRPC) were removed. PII masking lives in [Router `cortex.shadower`](/router/privacy/). Commerce product CRUD and PIM are the [ContextCommerce](/extensions/commerce/) Django extension; matching uses `BrainService.MatchDuckDB`.
 :::
 
 ## Communication Pattern
@@ -1209,7 +1209,7 @@ This means every call carries provenance, security scopes, and tracing metadata 
 | **AdminService** | `admin.proto` | Legacy health, agent, trace, and analytics contract — 18 RPCs |
 
 :::note[Decommissioned Services]
-`ZeroService` and `CommerceService` were decommissioned. PII anonymization is now built into Router's [`cortex.privacy`](/router/privacy/) module. Commerce matching operations are handled as mixins on `BrainService`.
+`ZeroService` and `CommerceService` were decommissioned. PII anonymization is now built into Router's [`cortex.shadower`](/router/privacy/) module. Commerce matching operations are handled as mixins on `BrainService`.
 :::
 
 For the complete RPC definitions, import patterns, and proto compilation instructions, see:
@@ -2590,12 +2590,14 @@ Even if an attacker bypasses the Application Layer or a developer writes a vulne
 When a gRPC handler connects to the PostgreSQL pool, it passes the verified `ContextToken`. The database connection wrapper performs the following before executing any application query:
 
 ```sql
+-- Drop superuser/owner privileges for the transaction so RLS is actually enforced
+SET LOCAL ROLE brain_app;
 -- Inject token values into the physical DB session
 SET LOCAL app.current_tenant = '{tenant_id}';
 SET LOCAL app.current_user = '{user_id}';
 ```
 
-All tables containing personal or project data (e.g., `knowledge_nodes`, `episodic_events`, `user_facts`) carry hardened RLS policies:
+All tables containing personal or project data (e.g., `cells`, `episodic_events`, `user_facts`) carry hardened RLS policies:
 
 1. **Tenant Isolation (B2B):**
    ```sql
@@ -6770,7 +6772,7 @@ title: Privacy & PII Masking
 description: In-process PII anonymization, persona engine, and ephemeral encryption built into ContextRouter.
 ---
 
-ContextRouter includes a **built-in privacy subsystem** (`cortex.privacy`) that runs entirely in-process — no external service, no gRPC hop. PII masking is applied transparently at the `SecureNode` level before any LLM call and reversed after.
+ContextRouter includes a **built-in privacy subsystem** (`cortex.shadower`) that runs entirely in-process — no external service, no gRPC hop. PII masking is applied transparently at the `SecureNode` level before any LLM call and reversed after.
 
 ## Architecture
 
@@ -6850,7 +6852,7 @@ If the `cryptography` package is not installed, falls back to `PlaintextBackend`
 The **PersonaEngine** injects synthetic identity and behavioral guidelines into LLM conversations:
 
 ```python
-from contextunity.router.cortex.privacy import PersonaEngine, PersonaTemplate
+from contextunity.router.cortex.shadower import PersonaEngine, PersonaTemplate
 
 engine = PersonaEngine()
 
@@ -6891,7 +6893,7 @@ privacy:
 ## Module Layout
 
 ```
-cortex/privacy/
+cortex/shadower/
 ├── __init__.py          # Public API exports
 ├── anonymizer.py        # Anonymizer — orchestrates mask/unmask
 ├── persona.py           # PersonaEngine, PersonaTemplate, Persona
@@ -8085,7 +8087,7 @@ Forge does not query Brain's database directly. Dashboard and MCP observability 
 
 Forge MCP registers:
 
-- **Observability tools**: `search_traces`, `get_trace_details`, `list_tenants`, `get_filter_options`, `get_analytics_summary`, `get_system_analytics`, `get_knowledge_nodes`, `get_memory_layer_stats`, `search_episodes`.
+- **Observability tools**: `search_traces`, `get_trace_details`, `list_tenants`, `get_filter_options`, `get_analytics_summary`, `get_system_analytics`, `get_cells`, `get_memory_layer_stats`, `search_episodes`.
 - **DevTools**: `run_ruff`, `run_tests`, `list_services`, `get_service_structure`, `get_service_fulldoc`.
 - **Docs tools**: `search_docs`, `get_doc`, `list_docs`, `doc_stats`.
 - **Ingestion tools**: `refresh_docs`, `check_staleness`, `cleanup_stale`.
@@ -8123,7 +8125,7 @@ The dashboard uses GridViewSpec page builders to present:
 | `search_traces` | Trace search across visible tenants |
 | `search_episodes` | Episodic event search |
 | `get_memory_layer_stats` | Memory layer totals and breakdowns |
-| `get_knowledge_nodes` | Knowledge graph node listing |
+| `get_cells` | BrainCell listing |
 
 ## Data Path
 
@@ -8247,7 +8249,7 @@ uv run --package contextunity-forge python -m contextunity.forge mcp --http
 | `get_filter_options` | `AdminGetFilterOptions` |
 | `get_analytics_summary` | `AdminGetAnalyticsSummary` |
 | `get_system_analytics` | `AdminGetSystemAnalytics` |
-| `get_knowledge_nodes` | `AdminGetKnowledgeNodes` |
+| `get_cells` | `AdminGetCells` |
 | `get_memory_layer_stats` | `AdminGetMemoryLayerStats` |
 | `search_episodes` | `AdminSearchEpisodes` |
 

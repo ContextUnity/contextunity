@@ -7,8 +7,8 @@ Package: `contextunity.cli`
 Code path: `packages/cli`
 Role: Unified local platform CLI, config commands, local supervisor, operational entrypoints.
 
-Modules: `34`
-Public classes/functions/methods: `102`
+Modules: `35`
+Public classes/functions/methods: `107`
 
 ## `contextunity.cli`
 
@@ -73,6 +73,14 @@ forge() -> None
 ```python
 resolve_brain_url() -> str
 ```
+
+### Function `resolve_token`
+
+```python
+resolve_token() -> ContextToken
+```
+
+Return the verified, decoded operator ``ContextToken``.
 
 ### Function `router`
 
@@ -558,6 +566,14 @@ class LocalSupervisor
 
 Manages the lifecycle of gracefully degraded local services.
 
+### Class `ManagedGrpcServer`
+
+```python
+class ManagedGrpcServer
+```
+
+Lifecycle subset used by LocalSupervisor.
+
 ## `contextunity.cli.local.supervisor.LocalSupervisor`
 
 Path: `packages/cli/src/contextunity/cli/local/supervisor.py`
@@ -602,6 +618,22 @@ start_grpc_servers(mode: str = 'embedded')
 
 Initialize and start the lightweight gRPC servers.
 
+## `contextunity.cli.local.supervisor.ManagedGrpcServer`
+
+Path: `packages/cli/src/contextunity/cli/local/supervisor.py`
+
+### Function `start`
+
+```python
+start() -> Awaitable[object]
+```
+
+### Function `stop`
+
+```python
+stop(grace: float | None) -> Awaitable[object]
+```
+
 ## `contextunity.cli.main`
 
 Path: `packages/cli/src/contextunity/cli/main.py`
@@ -623,6 +655,14 @@ contracts(json: Annotated[bool, {'arguments': ["'--json'", {'cls': 'ExprKeyword'
 ```
 
 Show typed command behavior contracts for implemented CLI commands.
+
+### Function `local_blackboard_smoke`
+
+```python
+local_blackboard_smoke(tenant: Annotated[str, {'arguments': ["'--tenant'", "'-t'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant to write/read the smoke record under.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'local-smoke', url: Annotated[str | None, {'arguments': ["'--url'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Brain gRPC endpoint (defaults to the configured local backend).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
+```
+
+Blackboard write/read smoke test — validation matrix #11 (phase-01 §1.6).
 
 ### Function `local_brain_export`
 
@@ -786,12 +826,6 @@ compose() -> ComposeResult
 on_mount() -> None
 ```
 
-### Function `on_shutdown`
-
-```python
-on_shutdown() -> None
-```
-
 ### Function `on_tabbed_content_tab_activated`
 
 ```python
@@ -799,6 +833,12 @@ on_tabbed_content_tab_activated(event) -> None
 ```
 
 Refresh projects whenever the Projects tab is activated.
+
+### Function `on_unmount`
+
+```python
+on_unmount() -> None
+```
 
 ## `contextunity.cli.tui.config`
 

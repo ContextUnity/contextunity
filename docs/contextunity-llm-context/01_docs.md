@@ -1366,16 +1366,19 @@ The following table categorizes verified legacy entities currently active in the
 
 | Current path / term | Classification | Canonical target before CP-1 |
 | --- | --- | --- |
-| `contextunity/services/zero/` / ContextZero | Existing implementation source (currently living as `router/cortex/privacy/`) | **RouterShadower** (`router/cortex/shadower/`) |
+| `contextunity/services/zero/` / ContextZero | **Done (2026-07-04)** — renamed `router/cortex/privacy/` → `router/cortex/shadower/`; internal imports, `pyproject.toml` `[privacy]` extra → `[shadower]`, Shield cross-references, and Griffe API docs updated | **RouterShadower** (`router/cortex/shadower/`) |
 | `contextunity/services/view/` / ContextView | **Removed** — merged into `services/forge` (Forge Mode) | **ContextForge Forge Mode** |
 | `contextunity/services/workshop/` / ContextWorkshop | **Removed** — merged into `services/forge` (Lab Mode) | **ContextForge Lab Mode + Forge shared** |
-| `knowledge_nodes` | Legacy Brain knowledge table | **BrainCell** / `cells` |
-| `taxonomy_path` | Legacy BrainCell scope column | **`scope_path`** |
-| `agent_experiences` | Legacy Q-value learning-trace table | **BrainSynapse** / `synapses` |
-| `blackboard_records` | Legacy Blackboard storage table | **Blackboard** / `blackboard` |
-| `knowledge_edges` | Legacy KG relation table | **CellEdges** / `cell_edges` |
-| `agent_traces` | Legacy trace/provenance table | **Event Journal** / `event_journal` |
+| `knowledge_nodes` | **Done (2026-07-04)** — CP-1a breaking preflight rename applied (Postgres + SQLite), verified against a live populated database | **BrainCell** / `cells` |
+| `taxonomy_path` | **Done (2026-07-04)** — column rename applied by the same preflight | **`scope_path`** |
+| `agent_experiences` | **Done (2026-07-04)** — CP-1a preflight rename applied | **BrainSynapse** / `synapses` |
+| `blackboard_records` | **Done (2026-07-04)** — CP-1a preflight rename applied | **Blackboard** / `blackboard` |
+| `knowledge_edges` | **Done (2026-07-04)** — CP-1a preflight rename applied | **CellEdges** / `cell_edges` |
+| `knowledge_aliases` | **Done (2026-07-04)** — CP-1a preflight rename applied (not previously listed here) | **CellAliases** / `cell_aliases` |
+| `agent_traces` | **Done (2026-07-04)** — CP-1a preflight rename applied; Event Journal v0 columns (`event_id`, `event_type`, `severity`, `status`, `payload`, `source_refs`) added in the same migration | **Event Journal** / `event_journal` |
 | `HmacBackend`, `SessionTokenBackend`, `ServicePermissionInterceptor`, `shield.secrets`, `shield.signing`, `shield.firewall` | Existing Shield/security primitives | **ShieldVault / ShieldCipher / ShieldSigner / ShieldSentry** (during Phase 6 preflight) |
+
+Done 2026-07-04: the `AdminGetKnowledgeNodes` gRPC/proto name was renamed to `AdminGetCells`; generated stubs and internal callers now use the canonical wire name.
 
 ---
 
@@ -1383,10 +1386,10 @@ The following table categorizes verified legacy entities currently active in the
 
 During the Phase 0 audit, the following critical code paths were identified as explicitly relying on the legacy nomenclature. These files will be the primary targets during Phase 1 refactoring and Alembic/Django database migrations.
 
-### Data Storage & Tables (`knowledge_nodes`, `taxonomy_path`, `agent_traces`)
-* `contextunity/extensions/commerce/src/contextunity/commerce/harvester/migrations/0006_init_brain_schema.py`
-* `contextunity/services/router/src/contextunity/router/modules/providers/storage/postgres/store.py`
-* `contextunity/services/router/src/contextunity/router/modules/providers/storage/postgres/models.py`
+### Data Storage & Tables (`knowledge_nodes`, `taxonomy_path`, `agent_traces`) — renamed 2026-07-04
+* `contextunity/extensions/commerce/src/contextunity/commerce/harvester/migrations/0006_init_brain_schema.py` — historical Django migration; legacy names are expected here and are not renamed (migrations are frozen history)
+* ~~`contextunity/services/router/src/contextunity/router/modules/providers/storage/postgres/store.py`~~ — **removed 2026-07-04**: this was a second, disconnected DDL schema duplicating Brain's canonical `cells` ownership, never reachable via `ComponentFactory` (no `sink: postgres` registration existed), zero test coverage
+* ~~`contextunity/services/router/src/contextunity/router/modules/providers/storage/postgres/models.py`~~ — removed with the rest of that package
 * ~~`services/view/.../brain_db/*`~~ — removed; Forge uses Brain Admin gRPC (`services/forge/data/brain_admin_client.py`)
 
 ### Services & Infrastructure (`ContextZero`, `ContextView`, `ContextWorkshop`)
@@ -1403,17 +1406,16 @@ During the Phase 0 audit, the following critical code paths were identified as e
 
 The findings listed above have direct implications for Phase 1 execution:
 
-1. **Database Migrations (The Storage Reset):**
-   * Phase 1 must contain specific SQL migrations (Alembic/Django) to rename `knowledge_nodes` to `cells`, `knowledge_edges` to `cell_edges`, and `agent_traces` to `event_journal`.
-   * Column renaming: `taxonomy_path` must become `scope_path`.
-   * Data preservation vs. Reset: Phase 1 documentation must state whether the data within these tables will be migrated safely or simply dropped and recreated (given that Phase 1 represents a "reset").
+1. **Database Migrations (The Storage Reset) — done 2026-07-04:**
+   * `services/brain/storage/postgres/schema.py` and `sqlite/schema.py` carry an idempotent preflight rename (`build_preflight_rename_sql()` / `apply_preflight_renames()`) that converts a pre-CP-1 database to canonical names on next startup; `services/brain/migrations/versions/0009_cp1_storage_reset.py` mirrors the same rename in the historical Alembic chain.
+   * Data preservation: verified against a live populated Postgres database — data survives the rename, RLS stays enforced, and a migrated database is index/constraint-identical to a freshly created canonical one. This is a rename in place, not a drop/recreate.
 
-2. **Codebase Structural Refactoring:**
+2. **Codebase Structural Refactoring — done 2026-07-04:**
    * `services/view/` and `services/workshop/` are **merged into `services/forge/`** (complete). Ansible, CLI, and docs reference ContextForge.
-   * `ContextZero` infrastructure remnants must be fully purged. The transitional `router/cortex/privacy/` module must be explicitly renamed to `router/cortex/shadower/` to align with the RouterShadower canonical role.
+   * The transitional `router/cortex/privacy/` module is renamed to `router/cortex/shadower/`, aligning with the RouterShadower canonical role. Internal imports, the `pyproject.toml` `[privacy]` → `[shadower]` extra, Shield's cross-service references, and the Griffe-generated API docs are all updated.
 
 3. **Continuous Integration:**
-   * Any change to `packages/core/protos/` to reflect these renames will require immediate regeneration of stubs via `uv run scripts/build_protos.py` to prevent cascading CI failures.
+   * The `AdminGetKnowledgeNodes` → `AdminGetCells` proto/RPC rename is complete; `packages/core/protos/brain.proto` and generated stubs were regenerated on 2026-07-04.
 
 
 # ==========================================================================
@@ -3912,6 +3914,138 @@ python .agents/skills/griffe-api-docs/scripts/generate_api_docs.py
 
 
 # ==========================================================================
+# FILE: docs/handoff/forgelibrarian_docs_seed.md
+# ==========================================================================
+
+# ForgeLibrarian Docs Seed — Phase 1 → Phase 8 Handoff
+
+Status: seed proven, ForgeLibrarian product behavior not started
+Target phase: Phase 8 (ContextForge / ForgeLibrarian / observability)
+Source: `planner/roadmap/phase-01/phase-01.md` §1.9, §12 "Documentation and ForgeLibrarian handoff"
+
+## What Phase 1 proves
+
+Documentation fragments can be stored and searched as BrainCells through the canonical `cells` path,
+using the exact same insert/search primitives (`upsert_graph`, `hybrid_search`) any other content in
+Brain uses — there is no separate "docs storage model."
+
+- **Fixture and tests**: `services/brain/tests/unit/test_docs_as_memory.py`. Inserts a real documentation
+  fragment (the PassByRef section of `planner/roadmap/phase-01/phase-01.md` §1.5, milestone 09) as a
+  `node_kind="chunk"`, `source_type="documentation"` cell, then retrieves it via `hybrid_search`. Proven
+  against both SQLite (default) and live Postgres (`BRAIN_TEST_DSN`-gated).
+- **Metadata convention**: documentation-specific fields (`doc_type`, `source_file`, `section`) live in
+  the existing `metadata` JSONB column — no dedicated `phase`/`doc_type` schema columns were added or are
+  needed. Any future ForgeLibrarian indexing metadata should follow the same pattern.
+- **`_doc` tenant**: reserved in Phase 0 (`planner/roadmap/00_OVERVIEW.md`, `phase-00.md` Decision #1) as
+  the canonical documentation tenant. It is an ordinary `tenant_id` string as far as storage/RLS is
+  concerned — nothing in `schema.py` or the RLS policies special-cases it. `TestDocTenantIsolation` in the
+  fixture above proves `_doc` gets exactly the same cross-tenant isolation as any project tenant, in both
+  directions (doc content invisible from other tenants, other tenants' content invisible from `_doc`).
+  **This means `_doc` is enabled**, not pending — the milestone 11 checklist's fallback condition ("use a
+  project tenant and mark `_doc` pending" if auth/RLS didn't prove safe) did not need to be exercised.
+- **Existing Forge docs surface**: `services/forge/src/contextunity/forge/lab/mcp/tools/docs.py` already
+  registers `search_docs`/`get_doc`/`list_docs`/`doc_stats` MCP tools, defaulting to the `_doc` tenant
+  (`services/forge/src/contextunity/forge/config.py`'s `brain_tenant` field) and calling
+  `BrainClient.search()` — which goes through the real `Search` RPC → `hybrid_search()` → `cells`, not a
+  separate docs index. `services/forge/src/contextunity/forge/lab/mcp/tools/ingestion.py`'s
+  `_discover_docs()` scans `AGENTS.md` files on disk and ingests them via the same `Upsert` RPC path
+  (`IngestionService.ingest_document()`). Both predate this milestone and were verified, not built, here.
+
+## What Phase 8 (ForgeLibrarian) still needs to add
+
+Phase 1 seeds the storage substrate only — it does not productize a docs UI/MCP workflow beyond the
+existing raw `search_docs`/`get_doc`/`list_docs`/`doc_stats` tools. ForgeLibrarian is expected to add:
+
+- Richer docs ingestion: auto-discovery beyond `AGENTS.md` (e.g. `docs/**/*.md`, `planner/**/*.md`),
+  incremental re-indexing on change, and structured chunking tuned for documentation (vs. the generic
+  chunking `IngestionService` already does for other content types).
+- A dedicated docs browsing/search UI inside ContextForge Forge Mode (today's MCP tools are agent-facing
+  only, no dashboard page).
+- Staleness/freshness tracking beyond the existing `check_staleness`/`cleanup_stale` MCP tool stubs
+  referenced in `docs/runbooks/view-operations.md`.
+- Any `_doc`-tenant-specific access policy beyond ordinary RLS, if Phase 8 decides docs need different
+  visibility rules than a normal project tenant (nothing in Phase 1 requires this — `_doc` today behaves
+  like any other tenant).
+
+## Do not reopen
+
+- The `_doc` tenant name and its "ordinary tenant, no special-casing" RLS posture — proven safe in Phase 1,
+  changing it later should be a deliberate Phase 8 decision, not an incidental one.
+- The `metadata` JSONB convention for documentation fields — do not add dedicated columns for `doc_type`/
+  `section`/etc. without an explicit reason (query performance at a scale Phase 1 doesn't need to plan for).
+- The insert/search primitives themselves (`upsert_graph`/`hybrid_search` via `cells`) — Phase 8 should
+  build richer ingestion/UI on top of these, not replace them with a parallel docs-specific storage path.
+
+
+# ==========================================================================
+# FILE: docs/handoff/phase1_ready_gate.md
+# ==========================================================================
+
+# Phase 1 Readiness Gate
+
+Status: ready for Phase 1 kickoff
+Owner issue: CU-253
+Target phase: Phase 1
+
+## Decision
+
+Phase 0 handoff conditions are complete. Phase 1 may start as implementation
+work, beginning with CP-1a storage and Blackboard parity.
+
+This does not mean Phase 1 is complete. It means Phase 0 has supplied the
+doctrine, naming bridge, local/agent boundary, and starter backlog required for
+Phase 1 to begin without reopening Phase 0 decisions.
+
+## Six Handoff Conditions
+
+| # | Blueprint condition | Status | Proof |
+| --- | --- | --- | --- |
+| 1 | Canonical vocabulary is accepted for the document set. | Complete | `contextunity/docs/naming/canonical_vocabulary.md`, `contextunity/docs/naming/rejected_terms.md`, CU-231, CU-233, CU-243. |
+| 2 | Current codebase bridge paths are listed. | Complete | `contextunity/docs/architecture/legacy_to_canonical_bridge.md`, CU-232, CU-235. |
+| 3 | Router compiler invariants are recognized as existing foundation. | Complete | `planner/roadmap/CURRENT_REALITY.md`, `planner/roadmap/phase-01/phase-01.md`, drift check. |
+| 4 | Flat Memory bridge names are mapped to canonical targets. | Complete | `contextunity/docs/phase1_storage_reset_handoff.md`, CU-241. |
+| 5 | Local development mode is treated as core developer/agent enablement path. | Complete | `contextunity/docs/architecture/cli-architecture.md`, `contextunity/docs/reference/operator-auth.md`, CU-244, CU-248. |
+| 6 | Agents have bounded CLI/MCP/test access rules. | Complete | `contextunity/docs/boundaries/agent_work_contract.md`, `contextunity/docs/boundaries/agent_boundaries.md`, CU-236, CU-249. |
+
+## Expanded Milestone Mapping
+
+| Linear milestone | Handoff role | Status |
+| --- | --- | --- |
+| 01 - Canonical vocabulary accepted | Conditions 1 and 4 vocabulary base | Complete |
+| 02 - Rejected and legacy terms mapped | Conditions 1 and 4 legacy boundary | Complete |
+| 03 - Legacy-to-canonical codebase bridge exists | Conditions 2 and 4 | Complete |
+| 04 - Actual plans checked | Source authority for all conditions | Complete |
+| 05 - Actual code checked | Conditions 2 and 3 | Complete |
+| 06 - Agent boundary defined | Condition 6 | Complete |
+| 07 - Testability contract defined | Phase gate discipline | Complete |
+| 08 - Tenant policy defined | Phase 1 RLS/security input | Complete |
+| 09 - Extension boundary defined | Scope protection for Phase 1 | Complete |
+| 10 - Docs-as-memory canonicalized | Phase 1/3/8 docs memory input | Complete |
+| 11 - Phase 1 kickoff package exists | Conditions 4 and 5, starter backlog | Complete |
+
+## Phase 1 Start Boundary
+
+Phase 1 must start with CP-1a:
+
+1. storage reset migration;
+2. Blackboard storage/SDK/Router parity;
+3. Router compiler invariant regression;
+4. tenant isolation proof;
+5. BrainCell canonical namespace proof.
+
+CP-1b local mode, CLI, PassByRef, DLQ-0, docs seed, and provenance may proceed
+in parallel but cannot close Phase 1 before CP-1a passes.
+
+## Current Caveats
+
+- `planner/roadmap/check_drift.py` passed on 2026-07-03 with 0 warnings after stale later-phase path references were corrected.
+
+## Required Next Action
+
+Create the first Phase 1 implementation issues from `contextunity/docs/phase1_kickoff_backlog.md`.
+
+
+# ==========================================================================
 # FILE: docs/naming/canonical_vocabulary.md
 # ==========================================================================
 
@@ -4003,7 +4137,8 @@ Extensions consume platform services via contracts. They are not platform servic
 | **BrainSynapse** | `synapses` | Experience/learning trace: action, reasoning, outcome, fault class, reward, Q-values. Not a graph edge. |
 | **CellEdges** | `cell_edges` | Explicit semantic graph relations between BrainCells. Separate from BrainSynapse. |
 | **BrainEngram** | `engrams` | Canonical compiled memory artifact produced by Dream Cycle from BrainCells, CellEdges, and BrainSynapse evidence. Its human-readable Markdown surface is canonical. |
-| **Engram View** | `engram_view` | Derived agent-facing projection of a BrainEngram. It belongs to the BrainEngram lifecycle, is disposable/regeneratable, and must be discarded if source-hash, fidelity, tenant, or redaction checks fail. AAAK is one codec used inside Engram View. |
+| **Engram View** | `engram_view` | Derived agent-facing projection of a BrainEngram. It belongs to the BrainEngram lifecycle, is disposable/regeneratable, and must be discarded if source-hash, fidelity, tenant, or redaction checks fail. Its default indexed access surface is EngramIndex. |
+| **EngramIndex** | `engram_view.index` | Derived addressable index over a BrainEngram: lossless head, summary rows, BrainCell/CellEdges refs, `source_hash` checks, and focus/expand operations. Not canonical memory and not a compression-only codec. |
 | **user_facts** | `user_facts` | Raw fact input table. Acts as a physical input bridge to governed BrainCell lifecycle and confidence caps. Not a public durable memory owner. |
 | **episodic_events** | `episodic_events` | Raw episode input table. Acts as a physical input bridge. Used for extraction and synthesis. Not public durable knowledge. |
 
@@ -4030,7 +4165,7 @@ Extensions consume platform services via contracts. They are not platform servic
 | **Safe adapter** | Typed, reviewable execution surface between agents and real tools/databases/APIs. |
 | **LLM boundary** | Core safety rule: the LLM can reason, propose, summarize, and explain, but it is not the authority for direct tool access, database writes, secrets, memory promotion, or production state changes. |
 | **Deterministic agent execution** | ContextUnity posture for converting probabilistic agent intent into bounded actions through manifests, Router paths, Shield policy, Worker execution, typed adapters, tests, Event Journal evidence, and review gates. |
-| **ContextLang** | Context language layer in core: envelope conventions, codec registry/routing, AAAK, TOON, invariant injection, and structured context exchange. |
+| **ContextProjection** | Shared core representation policy for choosing JSON, Markdown, TOON, or EngramIndex at prompt/injection/serialization boundaries with safe fallback to canonical sources. Not a separate service, runtime, or language layer. |
 | **ContextNet** | Abstract network/discovery contract used by core services. |
 | **ContextSeed** | Portable knowledge pack for cross-instance exchange. Belongs in core domain; Hub transports it. |
 | **ContextHub** | Governed cross-instance exchange extension. |
@@ -4042,7 +4177,7 @@ Extensions consume platform services via contracts. They are not platform servic
 | **Event Journal** | Durable typed event history built from UniversalDebugBus ingestion, Task DAG lifecycle events, and service evidence. Raw audit evidence remains tenant-scoped here rather than being copied into `_audit`. |
 | **DLQ-0** | Pre-DebugBus dead-letter queue for typed events that cannot yet be persisted/classified/delivered. |
 | **TOON** | Token-Oriented Object Notation. |
-| **AAAK** | Asymmetric Agent/Knowledge codec used inside the derived Engram View for compact agent-facing BrainEngram representation. BrainEngram Markdown remains canonical. |
+| **ContextRank** | Derived Brain-owned quality/trust/freshness score over cells, edges, synapses, engrams, tools, seeds, and registry artifacts. Phase 9 computes it shadow-first; Phase 10 may consume it read-only for routing and ecosystem ranking. Not storage, not authority, and not a service. |
 | **Ecosystem Registry** | Governed index for signed ContextSeeds, procedure BrainEngrams/runbooks, extension manifests, compatibility reports, and optional LoRA adapter metadata. |
 | **LoRA Distillation** | Mandatory Phase 10 teacher-student workflow. Governed BrainSynapse/Event Journal evidence becomes tenant-scoped training signal; Worker trains adapters; Router serves in shadow/fallback mode; Shield signs/encrypts artifacts; WorkerAuditor records eligibility findings. |
 
@@ -4108,6 +4243,144 @@ Legacy names are allowed ONLY when documenting verified current implementation p
 | `agent_traces` | `event_journal` |
 
 > Note: For detailed definitions of the canonical targets, see the [Canonical Vocabulary](./canonical_vocabulary.md).
+
+
+# ==========================================================================
+# FILE: docs/phase1_kickoff_backlog.md
+# ==========================================================================
+
+# Phase 1 Kickoff Backlog
+
+Status: Phase 0 handoff complete
+Owner issue: CU-242
+Target phase: Phase 1
+
+## Purpose
+
+This is the starter backlog for Phase 1. It packages the first implementation
+tasks without starting implementation from Phase 0.
+
+Phase 1 has two gates:
+
+- CP-1a: storage and Blackboard parity chain; this unblocks Phase 2.
+- CP-1b: local mode, CLI, and docs seed; this closes Phase 1.
+
+## Starter Linear Issues To Create For Phase 1
+
+| Suggested issue | Gate | Scope |
+| --- | --- | --- |
+| CP-1 storage reset migration | CP-1a | Apply canonical storage rename/drop policy and rollback proof. |
+| Brain Blackboard storage baseline | CP-1a | TTL, prune, batch read, invalid scope handling, metrics. |
+| Brain SDK Blackboard parity | CP-1a | Add `BrainClient.write_blackboard` and `BrainClient.read_blackboard`. |
+| Router Blackboard tool integration | CP-1a | Prove Router platform tools call real SDK/service behavior. |
+| Router compiler invariants regression | CP-1a | Preserve manifest-driven compile, secure wrapping, tool result telemetry. |
+| RLS tenant isolation proof | CP-1a | Prove cross-tenant read/write isolation for Blackboard/cells. |
+| BrainCell canonical namespace proof | CP-1a | Ensure `cells` and `scope_path` are canonical after preflight. |
+| Phase 2 BrainSynapse handoff | CP-1a | Document existing `synapses` schema/payload status and missing public RPCs. |
+| PassByRef baseline | CP-1b | Add reference convention, resolve path, and typed reference errors. |
+| DLQ-0 baseline | CP-1b | Persist DebugBus-unavailable reference/tool failures for replay. |
+| ContextUnit provenance baseline | CP-1b | Preserve trace IDs, parent unit IDs, and no-change/error provenance. |
+| Local bootstrap smoke | CP-1b | `contextunity local up` runs Brain/Router/Worker + lightweight Shield (HMAC seam) posture. |
+| Docs-as-memory fixture | CP-1b | Seed/search docs through BrainCell-compatible `cells` path. |
+| CLI/test bootstrap parity | CP-1b | Keep CLI commands contract-bound and validate via SDK/gRPC APIs. |
+
+## Dependencies
+
+1. CP-1a storage reset must happen before new public memory APIs teach canonical names.
+2. Brain SDK Blackboard parity must precede Router no-mock integration.
+3. RLS proof must run after canonical schema exists.
+4. Phase 2 may start only after CP-1a passes.
+5. CP-1b may proceed in parallel but cannot close before CP-1a passes.
+
+## Non-Goals
+
+- Do not implement Phase 1 in this handoff.
+- Do not create full BrainSynapse public RPCs in Phase 1 kickoff.
+- Do not claim ShieldSigner/Ed25519/AOT production hardening before Phase 6.
+- Do not productize full docs ingestion before later ForgeLibrarian phases.
+
+## Source Links
+
+- `contextunity/docs/phase1_storage_reset_handoff.md`
+- `planner/roadmap/phase-01/phase-01.md`
+- `planner/roadmap/phase-00/phase-00.md`
+
+
+# ==========================================================================
+# FILE: docs/phase1_storage_reset_handoff.md
+# ==========================================================================
+
+# Phase 1 Storage Reset Handoff
+
+Status: Phase 0 handoff complete
+Owner issue: CU-241
+Target phase: Phase 1 / CP-1a
+
+## Purpose
+
+Phase 1 starts from a recorded breaking storage reset. This document hands the
+storage naming decision to Phase 1 without implementing the migration in Phase 0.
+
+The policy is fixed: durable Brain memory is still pre-production, so Phase 1
+proves a breaking rename/drop reset instead of carrying long-lived compatibility
+views or dual public names.
+
+## Canonical Map
+
+| Legacy identifier | Canonical Phase 1 target | Phase 1 handling |
+| --- | --- | --- |
+| `blackboard_records` | `blackboard` | Rename/drop before new Blackboard work lands. |
+| `knowledge_nodes` | `cells` | Rename/drop before BrainCell public work lands. |
+| `taxonomy_path` | `scope_path` | Rename column after `knowledge_nodes -> cells`. |
+| `agent_experiences` | `synapses` | Rename/drop; public BrainSynapse RPCs remain Phase 2. |
+| `knowledge_edges` | `cell_edges` | Rename/drop; CellEdges retrieval remains later phase work. |
+| `agent_traces` | `event_journal` | Rename/drop; Event Journal v0 columns land in the same preflight (storage only — public Event Journal RPCs/SDK remain Phase 4). |
+
+Future terms `engrams` and `engram_view` are reserved canonical names. Phase 1
+must not implement full BrainEngram behavior unless explicitly scoped by a later
+phase gate.
+
+## Migration Assumptions
+
+- Phase 1 owns the actual Alembic/DDL migration.
+- The reset is allowed to be breaking before CP-1 acceptance.
+- Fresh local and service-backed databases must expose canonical names after the preflight.
+- Existing legacy names may appear only in migration, audit, or bridge documents.
+- New SDK methods, Router platform tools, manifests, public docs, examples, and tests must use canonical names after the preflight.
+
+## Compatibility Policy
+
+Long-lived compatibility views are rejected for public contracts.
+
+Short-lived local recovery aliases are allowed only when all of these are true:
+
+- They are quarantined in migration/recovery code.
+- They are not referenced by public SDK, Router tool, manifest, or docs examples.
+- They have a removal point before CP-1 acceptance.
+- They are covered by a code scan proving no new public dependency exists.
+
+## Rollback Boundary
+
+Before CP-1 acceptance, rollback may restore from a preflight backup and return
+to legacy physical names.
+
+After CP-1 acceptance, legacy names are not supported rollback targets. Failures
+must be fixed forward against canonical storage.
+
+## Phase 1 Proof Required
+
+Phase 1 must prove:
+
+- canonical schema names are live;
+- handlers, SDK, Router tools, tests, and docs use canonical names;
+- RLS/tenant policies exist for selected Brain memory and event surfaces;
+- legacy names are absent from public surfaces except explicit migration notes;
+- rollback instructions are recorded before data is promoted.
+
+## Source Links
+
+- `contextunity/docs/architecture/legacy_to_canonical_bridge.md`
+- `planner/roadmap/phase-01/phase-01.md` section `1.0 - Prove canonical Brain storage policy`
 
 
 # ==========================================================================
@@ -4303,12 +4576,12 @@ In Phase 1, Postgres RLS will be implemented on all operational tables.
 
 Generated from Python AST and docstrings with Griffe.
 
-Generated: `2026-06-25T17:17:33Z`
+Generated: `2026-07-04T09:49:26Z`
 
-- [ContextUnity Core](packages-core.md) - 159 modules, 542 public classes/functions/methods
-- [ContextUnity CLI](packages-cli.md) - 34 modules, 102 public classes/functions/methods
-- [ContextBrain](services-brain.md) - 216 modules, 578 public classes/functions/methods
-- [ContextRouter](services-router.md) - 381 modules, 1016 public classes/functions/methods
+- [ContextUnity Core](packages-core.md) - 164 modules, 568 public classes/functions/methods
+- [ContextUnity CLI](packages-cli.md) - 35 modules, 107 public classes/functions/methods
+- [ContextBrain](services-brain.md) - 217 modules, 584 public classes/functions/methods
+- [ContextRouter](services-router.md) - 373 modules, 1003 public classes/functions/methods
 - [ContextShield](services-shield.md) - 73 modules, 185 public classes/functions/methods
 - [ContextForge](services-forge.md) - 66 modules, 199 public classes/functions/methods
 - [ContextWorker](services-worker.md) - 34 modules, 70 public classes/functions/methods
@@ -4327,8 +4600,8 @@ Package: `contextunity.cli`
 Code path: `packages/cli`
 Role: Unified local platform CLI, config commands, local supervisor, operational entrypoints.
 
-Modules: `34`
-Public classes/functions/methods: `102`
+Modules: `35`
+Public classes/functions/methods: `107`
 
 ## `contextunity.cli`
 
@@ -4393,6 +4666,14 @@ forge() -> None
 ```python
 resolve_brain_url() -> str
 ```
+
+### Function `resolve_token`
+
+```python
+resolve_token() -> ContextToken
+```
+
+Return the verified, decoded operator ``ContextToken``.
 
 ### Function `router`
 
@@ -4878,6 +5159,14 @@ class LocalSupervisor
 
 Manages the lifecycle of gracefully degraded local services.
 
+### Class `ManagedGrpcServer`
+
+```python
+class ManagedGrpcServer
+```
+
+Lifecycle subset used by LocalSupervisor.
+
 ## `contextunity.cli.local.supervisor.LocalSupervisor`
 
 Path: `packages/cli/src/contextunity/cli/local/supervisor.py`
@@ -4922,6 +5211,22 @@ start_grpc_servers(mode: str = 'embedded')
 
 Initialize and start the lightweight gRPC servers.
 
+## `contextunity.cli.local.supervisor.ManagedGrpcServer`
+
+Path: `packages/cli/src/contextunity/cli/local/supervisor.py`
+
+### Function `start`
+
+```python
+start() -> Awaitable[object]
+```
+
+### Function `stop`
+
+```python
+stop(grace: float | None) -> Awaitable[object]
+```
+
 ## `contextunity.cli.main`
 
 Path: `packages/cli/src/contextunity/cli/main.py`
@@ -4943,6 +5248,14 @@ contracts(json: Annotated[bool, {'arguments': ["'--json'", {'cls': 'ExprKeyword'
 ```
 
 Show typed command behavior contracts for implemented CLI commands.
+
+### Function `local_blackboard_smoke`
+
+```python
+local_blackboard_smoke(tenant: Annotated[str, {'arguments': ["'--tenant'", "'-t'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant to write/read the smoke record under.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'local-smoke', url: Annotated[str | None, {'arguments': ["'--url'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Brain gRPC endpoint (defaults to the configured local backend).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
+```
+
+Blackboard write/read smoke test — validation matrix #11 (phase-01 §1.6).
 
 ### Function `local_brain_export`
 
@@ -5106,12 +5419,6 @@ compose() -> ComposeResult
 on_mount() -> None
 ```
 
-### Function `on_shutdown`
-
-```python
-on_shutdown() -> None
-```
-
 ### Function `on_tabbed_content_tab_activated`
 
 ```python
@@ -5119,6 +5426,12 @@ on_tabbed_content_tab_activated(event) -> None
 ```
 
 Refresh projects whenever the Projects tab is activated.
+
+### Function `on_unmount`
+
+```python
+on_unmount() -> None
+```
 
 ## `contextunity.cli.tui.config`
 
@@ -5322,8 +5635,8 @@ Package: `contextunity.core`
 Code path: `packages/core`
 Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 
-Modules: `159`
-Public classes/functions/methods: `542`
+Modules: `164`
+Public classes/functions/methods: `568`
 
 ## `contextunity.core`
 
@@ -6004,6 +6317,68 @@ serves_tenant(tenant_id: str) -> bool
 ```
 
 Check if this service instance serves the given tenant.
+
+## `contextunity.core.dlq`
+
+Path: `packages/core/src/contextunity/core/dlq.py`
+
+Minimal dead-letter queue primitives for replayable diagnostic events.
+
+### Class `DlqWriter`
+
+```python
+class DlqWriter
+```
+
+Minimal DLQ-0 interface: append an event, replay everything written.
+
+### Class `LocalFileDlqWriter`
+
+```python
+class LocalFileDlqWriter
+```
+
+Append-only JSONL DLQ writer; replay reads one event per line in order.
+
+## `contextunity.core.dlq.DlqWriter`
+
+Path: `packages/core/src/contextunity/core/dlq.py`
+
+### Function `replay`
+
+```python
+replay() -> AsyncIterator[JsonDict]
+```
+
+### Function `write`
+
+```python
+write(event: JsonDict) -> None
+```
+
+## `contextunity.core.dlq.LocalFileDlqWriter`
+
+Path: `packages/core/src/contextunity/core/dlq.py`
+
+### Function `clear`
+
+```python
+clear() -> None
+```
+
+Remove all replayed/acknowledged events — call after a successful replay.
+
+### Function `replay`
+
+```python
+replay() -> AsyncIterator[JsonDict]
+```
+
+### Function `write`
+
+```python
+write(event: JsonDict) -> None
+```
 
 ## `contextunity.core.ed25519`
 
@@ -7405,6 +7780,122 @@ yaml_load(stream: TextIO) -> WireValue
 
 Parse YAML stream into an untyped wire value tree.
 
+## `contextunity.core.passbyref`
+
+Path: `packages/core/src/contextunity/core/passbyref.py`
+
+PassByRef reference envelope helpers for large ContextUnit payloads.
+
+### Class `BlackboardRefClient`
+
+```python
+class BlackboardRefClient
+```
+
+Structural subset of ``BrainClient`` PassByRef actually needs.
+
+### Class `PassByRefEnvelope`
+
+```python
+class PassByRefEnvelope
+```
+
+### Class `PassByRefError`
+
+```python
+class PassByRefError
+```
+
+Base class for typed PassByRef resolution failures.
+
+### Class `ReferenceExpiredError`
+
+```python
+class ReferenceExpiredError
+```
+
+### Class `ReferenceHashMismatchError`
+
+```python
+class ReferenceHashMismatchError
+```
+
+### Class `ReferenceMissingError`
+
+```python
+class ReferenceMissingError
+```
+
+### Class `ReferenceTenantMismatchError`
+
+```python
+class ReferenceTenantMismatchError
+```
+
+### Function `is_pass_by_ref`
+
+```python
+is_pass_by_ref(payload: object) -> bool
+```
+
+True if ``payload`` is a PassByRef envelope rather than inline content.
+
+### Function `maybe_pass_by_ref`
+
+```python
+maybe_pass_by_ref(unit: ContextUnit, *, tenant_id: str, scope_path: str, brain_client: BlackboardRefClient, threshold_bytes: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_PASSBYREF_THRESHOLD_BYTES'}, ttl_seconds: int | None = None, created_by: str | None = None) -> ContextUnit
+```
+
+Convert ``unit.payload`` to a PassByRef envelope if it exceeds the threshold.
+
+### Function `payload_size_bytes`
+
+```python
+payload_size_bytes(payload: Mapping[str, object]) -> int
+```
+
+Serialized size of a payload — the threshold check operand.
+
+### Function `resolve_pass_by_ref`
+
+```python
+resolve_pass_by_ref(unit: ContextUnit, *, tenant_id: str, brain_client: BlackboardRefClient) -> ContextUnit
+```
+
+Resolve a single PassByRef envelope back to its original payload.
+
+### Function `resolve_pass_by_ref_batch`
+
+```python
+resolve_pass_by_ref_batch(units: list[ContextUnit], *, tenant_id: str, brain_client: BlackboardRefClient) -> list[ContextUnit]
+```
+
+Resolve many PassByRef envelopes with exactly one Brain read call.
+
+### Function `to_debugbus_event`
+
+```python
+to_debugbus_event(error: PassByRefError, *, service: str, component: str = 'passbyref', graph_run_id: str | None = None) -> JsonDict
+```
+
+Shape a :class:`PassByRefError` as the DebugBus-ready event from
+
+## `contextunity.core.passbyref.BlackboardRefClient`
+
+Path: `packages/core/src/contextunity/core/passbyref.py`
+
+### Function `read_blackboard`
+
+```python
+read_blackboard(*, ids: list[str], tenant_id: str) -> ContextUnitPayload
+```
+
+### Function `write_blackboard`
+
+```python
+write_blackboard(*, tenant_id: str, scope_path: str, content: ContextUnitPayload, metadata: JsonDict | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> ContextUnitPayload
+```
+
 ## `contextunity.core.permissions`
 
 Path: `packages/core/src/contextunity/core/permissions/__init__.py`
@@ -7638,7 +8129,7 @@ SDK bootstrap entry point — ``register_and_start()``.
 ### Function `register_and_start`
 
 ```python
-register_and_start(*, config: ProjectBootstrapConfig | None = None, prompt_map: PromptMap | None = None, tool_handler: ToolHandler | None = None, background: bool = True, graceful_fallback: bool = True, manifest_path: str = '', router_url: str = '', project_id: str = '') -> | None
+register_and_start(*, config: ProjectBootstrapConfig | None = None, prompt_map: PromptMap | None = None, tool_handler: ToolHandler | None = None, background: bool = True, start_executor: bool = True, graceful_fallback: bool = True, manifest_path: str = '', router_url: str = '', project_id: str = '') -> | None
 ```
 
 Register project manifest with Router and start BiDi stream executor.
@@ -7657,10 +8148,18 @@ do_register(router_url: str, project_id: str, payload: ToolPayload, backend: Aut
 
 Send RegisterManifest gRPC request to Router.
 
+### Function `put_prompts_to_shield`
+
+```python
+put_prompts_to_shield(project_id: str, prompts: dict[str, str], shield_url: str, backend: AuthBackend | None, *, allowed_tenants: tuple[str, ...]) -> list[str]
+```
+
+Publish canonical node prompts to Shield via ``PutSecret``.
+
 ### Function `put_secrets_to_shield`
 
 ```python
-put_secrets_to_shield(project_id: str, secrets: dict[str, str], shield_url: str, backend: AuthBackend | None) -> list[str]
+put_secrets_to_shield(project_id: str, secrets: dict[str, str], shield_url: str, backend: AuthBackend | None, *, allowed_tenants: tuple[str, ...]) -> list[str]
 ```
 
 Send API keys to Shield via PutSecret gRPC requests.
@@ -7682,7 +8181,7 @@ ContextUnity SDK — Bootstrap Convenience Wrappers.
 ### Function `bootstrap_django`
 
 ```python
-bootstrap_django(*, prompts: PromptMap | None = None, manifest_path: str = '') -> None
+bootstrap_django(*, prompts: PromptMap | None = None, manifest_path: str = '', start_executor: bool = True, background: bool = True) -> None
 ```
 
 Bootstrap ContextUnity from a Django ``AppConfig.ready()`` call.
@@ -7704,7 +8203,7 @@ Retry-resilient bootstrap orchestration loop.
 ### Function `bootstrap_loop`
 
 ```python
-bootstrap_loop(router_url: str, project_id: str, payload: ToolPayload, tool_names: list[str], tool_handler: ToolHandler | None, resolved_secrets: dict[str, str] | None = None, shield_enabled: bool = False, shield_url: str = '', backend: AuthBackend | None = None) -> None
+bootstrap_loop(router_url: str, project_id: str, payload: ToolPayload, tool_names: list[str], tool_handler: ToolHandler | None, resolved_secrets: dict[str, str] | None = None, shield_enabled: bool = False, shield_url: str = '', backend: AuthBackend | None = None, prompts: dict[str, str] | None = None, allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> None
 ```
 
 Main bootstrap loop: [Shield token] → [Shield sync] → register → stream loop.
@@ -7722,6 +8221,14 @@ auto_resolve_prompt_refs(manifest_dict: JsonDict, manifest_path: str) -> dict[st
 ```
 
 Auto-resolve prompt_ref values from Python modules or YAML files.
+
+### Function `extract_node_prompts`
+
+```python
+extract_node_prompts(manifest_dict: JsonDict) -> dict[str, str]
+```
+
+Return ``{node_name: prompt_text}`` for every prompted router graph node.
 
 ### Function `load_manifest`
 
@@ -7745,7 +8252,7 @@ Resolve prompt_ref and config refs in-place inside the manifest dict.
 sign_prompt_integrity(manifest_dict: JsonDict, project_id: str) -> None
 ```
 
-Sign resolved prompts and compute content-addressable versions.
+Sign resolved prompts or mark Shield-backed prompt versions.
 
 ## `contextunity.core.sdk.clients`
 
@@ -7851,6 +8358,14 @@ get_analytics_summary(*, tenant_id: str | None = None, hours: int | None = None)
 
 Rich analytics summary with per-hour breakdown and token costs.
 
+### Function `get_cells`
+
+```python
+get_cells(*, tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
+```
+
+List cells with optional tenant/kind filter.
+
 ### Function `get_filter_options`
 
 ```python
@@ -7858,14 +8373,6 @@ get_filter_options(*, tenant_id: str | None = None) -> JsonDict
 ```
 
 Distinct filter values from agent_traces.
-
-### Function `get_knowledge_nodes`
-
-```python
-get_knowledge_nodes(*, tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
-```
-
-List knowledge_nodes with optional tenant/kind filter.
 
 ### Function `get_related_episodes`
 
@@ -8055,6 +8562,14 @@ get_user_facts(*, tenant_id: str, user_id: str) -> dict[str, JsonValue]
 
 Get all known facts about a user.
 
+### Function `read_blackboard`
+
+```python
+read_blackboard(*, ids: list[str], tenant_id: str) -> ContextUnitPayload
+```
+
+Read Blackboard records by UUID — strictly batched, single round trip.
+
 ### Function `retention_cleanup`
 
 ```python
@@ -8070,6 +8585,14 @@ upsert_fact(*, tenant_id: str, user_id: str, key: str, value: object, confidence
 ```
 
 Upsert a persistent fact about a user.
+
+### Function `write_blackboard`
+
+```python
+write_blackboard(*, tenant_id: str, scope_path: str, content: ContextUnitPayload, metadata: JsonDict | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> ContextUnitPayload
+```
+
+Write a Blackboard record for pass-by-reference between graph nodes.
 
 ## `contextunity.core.sdk.clients.brain.traces`
 
@@ -10365,8 +10888,8 @@ Package: `contextunity.brain`
 Code path: `services/brain`
 Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 
-Modules: `216`
-Public classes/functions/methods: `578`
+Modules: `217`
+Public classes/functions/methods: `584`
 
 ## `contextunity.brain`
 
@@ -12754,7 +13277,7 @@ Export jsonl per type.
 
 Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/load_postgres_kg.py`
 
-Stage: Load KG nodes/edges/aliases into Postgres.
+Stage: Load cells/cell_edges/cell_aliases into Postgres.
 
 ### Function `load_postgres_kg`
 
@@ -13144,6 +13667,14 @@ class AdminGetAnalyticsSummaryPayload
 
 Payload for AdminGetAnalyticsSummary admin RPC.
 
+### Class `AdminGetCellsPayload`
+
+```python
+class AdminGetCellsPayload
+```
+
+Payload for AdminGetCells admin RPC.
+
 ### Class `AdminGetFilterOptionsPayload`
 
 ```python
@@ -13151,14 +13682,6 @@ class AdminGetFilterOptionsPayload
 ```
 
 Payload for AdminGetFilterOptions admin RPC.
-
-### Class `AdminGetKnowledgeNodesPayload`
-
-```python
-class AdminGetKnowledgeNodesPayload
-```
-
-Payload for AdminGetKnowledgeNodes admin RPC.
 
 ### Class `AdminGetMemoryLayerStatsPayload`
 
@@ -13566,21 +14089,21 @@ AdminGetAnalyticsSummary(request, context)
 
 Rich analytics summary with per-hour breakdown, token costs, tool usage.
 
+### Function `AdminGetCells`
+
+```python
+AdminGetCells(request, context)
+```
+
+List cells with optional tenant/kind filter (cross-tenant).
+
 ### Function `AdminGetFilterOptions`
 
 ```python
 AdminGetFilterOptions(request, context)
 ```
 
-Distinct filter values from agent_traces for admin UI dropdowns.
-
-### Function `AdminGetKnowledgeNodes`
-
-```python
-AdminGetKnowledgeNodes(request, context)
-```
-
-List knowledge_nodes with optional tenant/kind filter (cross-tenant).
+Distinct filter values from event_journal for admin UI dropdowns.
 
 ### Function `AdminGetMemoryLayerStats`
 
@@ -13988,13 +14511,43 @@ Path: `services/brain/src/contextunity/brain/service/local.py`
 
 Local factory for ContextBrain gracefully degraded execution.
 
+### Class `LocalBrainServer`
+
+```python
+class LocalBrainServer
+```
+
+gRPC server wrapper with local Blackboard maintenance lifecycle.
+
 ### Function `create_local_brain`
 
 ```python
-create_local_brain()
+create_local_brain() -> LocalBrainServer
 ```
 
 Create a gracefully degraded local Brain service.
+
+## `contextunity.brain.service.local.LocalBrainServer`
+
+Path: `services/brain/src/contextunity/brain/service/local.py`
+
+### Function `start`
+
+```python
+start() -> None
+```
+
+### Function `stop`
+
+```python
+stop(grace: float | None = None) -> None
+```
+
+### Function `wait_for_termination`
+
+```python
+wait_for_termination(timeout: float | None = None) -> bool
+```
 
 ## `contextunity.brain.service.nlp`
 
@@ -14184,16 +14737,16 @@ Path: `services/brain/src/contextunity/brain/storage/contracts.py`
 get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
 ```
 
+### Function `get_cells`
+
+```python
+get_cells(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
+```
+
 ### Function `get_filter_options`
 
 ```python
 get_filter_options(*, tenant_id: str | None) -> JsonDict
-```
-
-### Function `get_knowledge_nodes`
-
-```python
-get_knowledge_nodes(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
 ```
 
 ### Function `get_memory_layer_stats`
@@ -14337,7 +14890,7 @@ Perform a graph traversal query starting from specific root entity IDs.
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Execute a unified search combining vector similarity and keyword search.
@@ -14486,13 +15039,13 @@ Write.
 
 Path: `services/brain/src/contextunity/brain/storage/portable/__init__.py`
 
-Portable Archive v1 — public API.
+Portable Archive v2 — public API.
 
 ## `contextunity.brain.storage.portable.importer`
 
 Path: `services/brain/src/contextunity/brain/storage/portable/importer.py`
 
-Portable Archive v1 — Importer.
+Portable Archive v2 — Importer.
 
 ### Class `ImportReport`
 
@@ -14546,6 +15099,22 @@ class BlackboardRecord
 
 Represent and manage Blackboard Record logic within the system.
 
+### Class `CellEdgeRecord`
+
+```python
+class CellEdgeRecord
+```
+
+Represent and manage CellEdge Record logic within the system.
+
+### Class `CellRecord`
+
+```python
+class CellRecord
+```
+
+Represent and manage BrainCell Record logic within the system.
+
 ### Class `EmbeddingRecord`
 
 ```python
@@ -14569,22 +15138,6 @@ class FactRecord
 ```
 
 Represent and manage Fact Record logic within the system.
-
-### Class `KnowledgeEdgeRecord`
-
-```python
-class KnowledgeEdgeRecord
-```
-
-Represent and manage Knowledge Edge Record logic within the system.
-
-### Class `KnowledgeNodeRecord`
-
-```python
-class KnowledgeNodeRecord
-```
-
-Represent and manage Knowledge Node Record logic within the system.
 
 ### Class `PortableManifest`
 
@@ -14700,7 +15253,7 @@ has_sqlite_vec() -> bool
 
 Path: `services/brain/src/contextunity/brain/storage/portable/writer.py`
 
-Portable Archive v1 — Writer.
+Portable Archive v2 — Writer.
 
 ### Class `BrainPortableArchiveWriter`
 
@@ -14804,6 +15357,14 @@ class KnowledgeStoreInterface
 
 Abstract interface for knowledge storage.
 
+### Class `ScopePath`
+
+```python
+class ScopePath
+```
+
+Hierarchical memory scope using ltree-compatible path.
+
 ### Class `SearchResult`
 
 ```python
@@ -14812,14 +15373,6 @@ class SearchResult
 
 Result from hybrid search.
 
-### Class `TaxonomyPath`
-
-```python
-class TaxonomyPath
-```
-
-Hierarchical taxonomy scope using ltree-compatible path.
-
 ## `contextunity.brain.storage.postgres.models.KnowledgeStoreInterface`
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/models.py`
@@ -14827,7 +15380,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/models.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Perform hybrid (semantic + keyword) search over the vector storage.
@@ -14904,6 +15457,14 @@ build_extension_sql() -> Sequence[str]
 
 Return CREATE EXTENSION statements (require superuser).
 
+### Function `build_preflight_rename_sql`
+
+```python
+build_preflight_rename_sql() -> Sequence[str]
+```
+
+Return the CP-1 breaking preflight rename statements.
+
 ### Function `build_rls_sql`
 
 ```python
@@ -14958,16 +15519,16 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/admin.py`
 get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
 ```
 
+### Function `get_cells`
+
+```python
+get_cells(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
+```
+
 ### Function `get_filter_options`
 
 ```python
 get_filter_options(*, tenant_id: str | None) -> JsonDict
-```
-
-### Function `get_knowledge_nodes`
-
-```python
-get_knowledge_nodes(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
 ```
 
 ### Function `get_memory_layer_stats`
@@ -15244,7 +15805,7 @@ Execute query and fetch all rows as dicts.
 set_tenant_context(conn: PgConnection, tenant_id: str | None, user_id: str | None = None) -> None
 ```
 
-Set the RLS tenant context for the current transaction.
+Set the RLS execution role and tenant context for the current transaction.
 
 ### Function `vec`
 
@@ -15275,7 +15836,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
@@ -15386,16 +15947,16 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_ops.py`
 get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
 ```
 
+### Function `get_cells`
+
+```python
+get_cells(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
+```
+
 ### Function `get_filter_options`
 
 ```python
 get_filter_options(*, tenant_id: str | None) -> JsonDict
-```
-
-### Function `get_knowledge_nodes`
-
-```python
-get_knowledge_nodes(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
 ```
 
 ### Function `get_memory_layer_stats`
@@ -15462,16 +16023,16 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_ops.py`
 get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
 ```
 
+### Function `get_cells`
+
+```python
+get_cells(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
+```
+
 ### Function `get_filter_options`
 
 ```python
 get_filter_options(*, tenant_id: str | None) -> JsonDict
-```
-
-### Function `get_knowledge_nodes`
-
-```python
-get_knowledge_nodes(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
 ```
 
 ### Function `get_memory_layer_stats`
@@ -15806,6 +16367,14 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/schema.py`
 
 SQLite DDL schema management for local Brain backend.
 
+### Function `apply_preflight_renames`
+
+```python
+apply_preflight_renames(db) -> None
+```
+
+Rename legacy tables/columns to canonical names, in place.
+
 ### Function `build_core_ddl`
 
 ```python
@@ -15843,7 +16412,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
@@ -16823,16 +17392,16 @@ Convert dashboard page context dicts into GridViewSpec table rows.
 agents_rows(agents: list[AgentRecord]) -> list[JsonObject]
 ```
 
+### Function `cell_rows`
+
+```python
+cell_rows(nodes: list[JsonDict]) -> list[JsonObject]
+```
+
 ### Function `events_rows`
 
 ```python
 events_rows(events: list[JsonDict]) -> list[JsonObject]
-```
-
-### Function `knowledge_rows`
-
-```python
-knowledge_rows(nodes: list[JsonDict]) -> list[JsonObject]
 ```
 
 ### Function `memory_events_rows`
@@ -16966,7 +17535,7 @@ Pure trace-detail transform functions (ported from Django view detail.py).
 ### Function `build_trace_detail_context`
 
 ```python
-build_trace_detail_context(trace: JsonDict | None, trace_id: str, *, related_episodes: list[JsonDict] | None = None, related_knowledge: list[JsonDict] | None = None, session_traces: list[JsonDict] | None = None, redis_state: JsonDict | None = None) -> TraceDetailContext
+build_trace_detail_context(trace: JsonDict | None, trace_id: str, *, related_episodes: list[JsonDict] | None = None, related_cells: list[JsonDict] | None = None, session_traces: list[JsonDict] | None = None, redis_state: JsonDict | None = None) -> TraceDetailContext
 ```
 
 Build the same context dict Django's trace_detail() produced.
@@ -17181,21 +17750,21 @@ get_analytics_summary(*, tenant_id: str | None = None, hours: int | None = None)
 
 Rich analytics summary with per-hour breakdown, token costs, tool usage.
 
+### Function `get_cells`
+
+```python
+get_cells(*, tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
+```
+
+List cells with optional tenant/kind filter (cross-tenant).
+
 ### Function `get_filter_options`
 
 ```python
 get_filter_options(*, tenant_id: str | None = None) -> JsonDict
 ```
 
-Distinct filter values from agent_traces (for admin UI dropdowns).
-
-### Function `get_knowledge_nodes`
-
-```python
-get_knowledge_nodes(*, tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
-```
-
-List knowledge_nodes with optional tenant/kind filter (cross-tenant).
+Distinct filter values from event_journal (for admin UI dropdowns).
 
 ### Function `get_related_episodes`
 
@@ -17671,6 +18240,14 @@ get_analytics_summary(tenant_id: str | None = None, hours: int | None = 24) -> J
 
 Rich analytics summary (AdminGetAnalyticsSummary).
 
+### Function `get_cells`
+
+```python
+get_cells(tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
+```
+
+List BrainCells (AdminGetCells).
+
 ### Function `get_filter_options`
 
 ```python
@@ -17678,14 +18255,6 @@ get_filter_options(tenant_id: str | None = None) -> JsonDict
 ```
 
 Distinct filter values for admin UI dropdowns (AdminGetFilterOptions).
-
-### Function `get_knowledge_nodes`
-
-```python
-get_knowledge_nodes(tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
-```
-
-List knowledge nodes (AdminGetKnowledgeNodes).
 
 ### Function `get_memory_layer_stats`
 
@@ -17859,8 +18428,8 @@ Package: `contextunity.router`
 Code path: `services/router`
 Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 
-Modules: `381`
-Public classes/functions/methods: `1016`
+Modules: `373`
+Public classes/functions/methods: `1003`
 
 ## `contextunity.router`
 
@@ -19420,743 +19989,35 @@ Path: `services/router/src/contextunity/router/cortex/graphs/self_healing.py`
 ainvoke(state: ContextUnitPayload) -> ContextUnitPayload
 ```
 
-## `contextunity.router.cortex.privacy`
+## `contextunity.router.cortex.prompt_source`
 
-Path: `services/router/src/contextunity/router/cortex/privacy/__init__.py`
+Path: `services/router/src/contextunity/router/cortex/prompt_source.py`
 
-contextunity.router Privacy — PII anonymization and persona engine.
+Runtime prompt resolution for Router node executors.
 
-## `contextunity.router.cortex.privacy.anonymizer`
+### Function `project_uses_shield_prompts`
 
-Path: `services/router/src/contextunity/router/cortex/privacy/anonymizer.py`
-
-contextunity.router.cortex.privacy Anonymizer — the core privacy proxy pipeline.
-
-### Class `AnonymizationResult`
-
-```python
-class AnonymizationResult
-```
-
-Result of an anonymization or deanonymization operation.
-
-### Class `Anonymizer`
-
-```python
-class Anonymizer
-```
-
-Privacy proxy that masks PII before LLM calls and restores it after.
-
-## `contextunity.router.cortex.privacy.anonymizer.Anonymizer`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/anonymizer.py`
-
-### Function `anonymize`
-
-```python
-anonymize(text: str) -> AnonymizationResult
-```
-
-Mask PII in text before sending to an external LLM.
-
-### Function `anonymize_dict`
-
-```python
-anonymize_dict(data: dict[str, object]) -> dict[str, object]
-```
-
-Mask PII in a dictionary (e.g. ContextUnit payload).
-
-### Function `deanonymize`
-
-```python
-deanonymize(text: str) -> str
-```
-
-Restore PII in LLM response text.
-
-### Function `get_stats`
-
-```python
-get_stats() -> dict[str, int]
-```
-
-Return cumulative anonymization statistics for this session.
-
-### Function `reset`
-
-```python
-reset() -> None
-```
-
-Clear all stored mappings and stats. Useful for testing.
-
-## `contextunity.router.cortex.privacy.masking`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/__init__.py`
-
-Router Privacy Masking — PII masking gateway (business-agnostic).
-
-## `contextunity.router.cortex.privacy.masking.config`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/config.py`
-
-Masking configuration — business-agnostic entity rules.
-
-### Class `EntityRule`
-
-```python
-class EntityRule
-```
-
-Rule for a single entity type.
-
-### Class `MaskingConfig`
-
-```python
-class MaskingConfig
-```
-
-Configuration for PII masking.
-
-## `contextunity.router.cortex.privacy.masking.config.EntityRule`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/config.py`
-
-### Function `compiled_pattern`
-
-```python
-compiled_pattern() -> [str] | None
-```
-
-Return compiled regex if pattern is set.
-
-## `contextunity.router.cortex.privacy.masking.config.MaskingConfig`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/config.py`
-
-### Function `from_yaml`
-
-```python
-from_yaml(cls, path: str | Path) -> MaskingConfig
-```
-
-Load configuration from a YAML file.
-
-## `contextunity.router.cortex.privacy.masking.contracts`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/contracts.py`
-
-Runtime-checked contracts for optional masking dependencies.
-
-### Class `PandasFrameLike`
-
-```python
-class PandasFrameLike
-```
-
-Minimal pandas DataFrame interface used by masking and scanning utilities.
-
-### Class `PandasSeriesLike`
-
-```python
-class PandasSeriesLike
-```
-
-Minimal pandas Series interface used by masking and scanning utilities.
-
-### Class `PresidioAnalyzerLike`
-
-```python
-class PresidioAnalyzerLike
-```
-
-Minimal Presidio AnalyzerEngine interface used by the PII scanner.
-
-### Class `PresidioResultLike`
-
-```python
-class PresidioResultLike
-```
-
-Minimal interface matching a Presidio AnalyzerEngine recognition result.
-
-### Function `as_pandas_frame`
-
-```python
-as_pandas_frame(df: object) -> PandasFrameLike
-```
-
-Validate that an object is a pandas DataFrame and cast it to our protocol.
-
-### Function `load_presidio_analyzer`
-
-```python
-load_presidio_analyzer() -> PresidioAnalyzerLike
-```
-
-Import ``presidio_analyzer`` at runtime and return a fresh ``AnalyzerEngine`` instance.
-
-## `contextunity.router.cortex.privacy.masking.contracts.PandasFrameLike`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/contracts.py`
-
-### Function `copy`
-
-```python
-copy() -> PandasFrameLike
-```
-
-Create a deep copy of this dataframe.
-
-### Function `drop`
-
-```python
-drop(*, columns: list[str]) -> PandasFrameLike
-```
-
-Return a new dataframe with the specified columns dropped.
-
-### Function `select_dtypes`
-
-```python
-select_dtypes(*, include: list[str]) -> PandasFrameLike
-```
-
-Select a subset of columns matching specified data types.
-
-## `contextunity.router.cortex.privacy.masking.contracts.PandasSeriesLike`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/contracts.py`
-
-### Function `apply`
-
-```python
-apply(func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'apply', 'name': 'object'}]}, object]) -> PandasSeriesLike
-```
-
-Apply a function element-wise to the series values.
-
-### Function `items`
-
-```python
-items() -> Iterable[tuple[object, object]]
-```
-
-Iterate over (index, value) tuples.
-
-## `contextunity.router.cortex.privacy.masking.contracts.PresidioAnalyzerLike`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/contracts.py`
-
-### Function `analyze`
-
-```python
-analyze(text: str, *, language: str) -> list[PresidioResultLike]
-```
-
-Analyze text to identify personally identifiable information (PII) entities.
-
-## `contextunity.router.cortex.privacy.masking.defaults`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/defaults.py`
-
-Default PII entity rules for contextunity.router.cortex.privacy.
-
-## `contextunity.router.cortex.privacy.masking.encryption`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/encryption.py`
-
-Encryption backends for real_value storage.
-
-### Class `EncryptionBackend`
-
-```python
-class EncryptionBackend
-```
-
-Protocol defining the encryption contract for PII value storage.
-
-### Class `EphemeralAES256Backend`
-
-```python
-class EphemeralAES256Backend
-```
-
-AES-256-GCM encryption with ephemeral keys stored ONLY in RAM.
-
-### Class `FernetBackend`
-
-```python
-class FernetBackend
-```
-
-Production encryption using cryptography.fernet.
-
-### Class `PlaintextBackend`
-
-```python
-class PlaintextBackend
-```
-
-Development/testing only — NO real encryption.
-
-## `contextunity.router.cortex.privacy.masking.encryption.EncryptionBackend`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/encryption.py`
-
-### Function `decrypt`
-
-```python
-decrypt(ciphertext: bytes) -> str
-```
-
-Decrypt a ciphertext blob back to the original plaintext value.
-
-### Function `encrypt`
-
-```python
-encrypt(plaintext: str) -> bytes
-```
-
-Encrypt a plaintext PII value into an opaque ciphertext blob.
-
-## `contextunity.router.cortex.privacy.masking.encryption.EphemeralAES256Backend`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/encryption.py`
-
-### Function `decrypt`
-
-```python
-decrypt(ciphertext: bytes) -> str
-```
-
-Decrypt ciphertext by extracting the key_id prefix and looking up the key.
-
-### Function `destroy_all_keys`
-
-```python
-destroy_all_keys() -> None
-```
-
-Wipe all keys from RAM. After this, NO decryption is possible.
-
-### Function `encrypt`
-
-```python
-encrypt(plaintext: str) -> bytes
-```
-
-Encrypt plaintext with AES-256-GCM.
-
-## `contextunity.router.cortex.privacy.masking.encryption.FernetBackend`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/encryption.py`
-
-### Function `decrypt`
-
-```python
-decrypt(ciphertext: bytes) -> str
-```
-
-Decrypt a Fernet token back to the original plaintext.
-
-### Function `encrypt`
-
-```python
-encrypt(plaintext: str) -> bytes
-```
-
-Encrypt plaintext using Fernet (AES-128-CBC + HMAC-SHA256).
-
-## `contextunity.router.cortex.privacy.masking.encryption.PlaintextBackend`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/encryption.py`
-
-### Function `decrypt`
-
-```python
-decrypt(ciphertext: bytes) -> str
-```
-
-Decode UTF-8 bytes back to string (no actual decryption).
-
-### Function `encrypt`
-
-```python
-encrypt(plaintext: str) -> bytes
-```
-
-Return plaintext as UTF-8 bytes (no actual encryption).
-
-## `contextunity.router.cortex.privacy.masking.masker`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/masker.py`
-
-PIIMasker — mask PII in text and DataFrames.
-
-### Class `PIIMasker`
-
-```python
-class PIIMasker
-```
-
-Mask PII values in text and DataFrames.
-
-## `contextunity.router.cortex.privacy.masking.masker.PIIMasker`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/masker.py`
-
-### Function `mask_dataframe`
-
-```python
-mask_dataframe(df: object) -> PandasFrameLike
-```
-
-Mask PII columns in a pandas DataFrame.
-
-### Function `mask_dict`
-
-```python
-mask_dict(data: dict[str, object], column_rules: dict[str, EntityRule] | None = None) -> dict[str, object]
-```
-
-Mask PII values in a dict using column_rules.
-
-### Function `mask_text`
-
-```python
-mask_text(text: str) -> str
-```
-
-Mask PII patterns in free text.
-
-### Function `mask_value`
-
-```python
-mask_value(value: str, entity_type: str, prefix: str) -> str
-```
-
-Mask a single known PII value.
-
-## `contextunity.router.cortex.privacy.masking.scanner`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/scanner.py`
-
-PostMaskScanner — validates no PII leaked through masking.
-
-### Class `PIILeak`
-
-```python
-class PIILeak
-```
-
-A detected PII leak in masked data.
-
-### Class `PIILeakageError`
-
-```python
-class PIILeakageError
-```
-
-Raised when PII is detected in masked data.
-
-### Class `PostMaskScanner`
-
-```python
-class PostMaskScanner
-```
-
-Scan masked data for residual PII.
-
-## `contextunity.router.cortex.privacy.masking.scanner.PostMaskScanner`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/scanner.py`
-
-### Function `scan_dataframe`
-
-```python
-scan_dataframe(df: object) -> list[PIILeak]
-```
-
-Scan all string columns of a masked DataFrame for residual PII.
-
-### Function `scan_text`
-
-```python
-scan_text(text: str, source: str = 'text') -> list[PIILeak]
-```
-
-Scan free text for residual PII using both detection strategies.
-
-## `contextunity.router.cortex.privacy.masking.store`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/store.py`
-
-MappingStore — encrypted storage for PII ↔ token mappings.
-
-### Class `MappingStore`
-
-```python
-class MappingStore
-```
-
-Encrypted storage for PII value ↔ token mappings.
-
-## `contextunity.router.cortex.privacy.masking.store.MappingStore`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/store.py`
-
-### Function `close`
-
-```python
-close() -> None
-```
-
-Close the database connection.
-
-### Function `destroy_session`
-
-```python
-destroy_session() -> None
-```
-
-Permanently delete all mappings for this session.
-
-### Function `get_all_real_values_hashed`
-
-```python
-get_all_real_values_hashed() -> set[str]
-```
-
-Return SHA-256 hashes of all real values in this session.
-
-### Function `get_or_create_token`
-
-```python
-get_or_create_token(real_value: str, entity_type: str, prefix: str) -> str
-```
-
-Return existing token or create a new one. Consistent within session.
-
-### Function `get_session_stats`
-
-```python
-get_session_stats() -> dict[str, int]
-```
-
-Return per-entity-type counts of masked values in this session.
-
-### Function `log_audit`
-
-```python
-log_audit(operation: MaskingOperation, entity_counts: MaskingEntityCounts | None = None, rows_processed: int = 0, leaks_detected: int = 0, metadata: MaskingAuditMetadata | None = None) -> None
-```
-
-Write an entry to the ``shield_masking_audit`` table.
-
-### Function `resolve_all_tokens`
-
-```python
-resolve_all_tokens(text: str) -> str
-```
-
-Find all masking tokens in text and replace them with real values.
-
-### Function `resolve_token`
-
-```python
-resolve_token(token: str) -> str | None
-```
-
-Decrypt and return the real PII value for a masking token.
-
-## `contextunity.router.cortex.privacy.masking.tokens`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/tokens.py`
-
-Token generation strategies.
-
-### Class `TokenGenerator`
-
-```python
-class TokenGenerator
-```
-
-Generate PII replacement tokens with configurable style.
-
-## `contextunity.router.cortex.privacy.masking.tokens.TokenGenerator`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/tokens.py`
-
-### Function `generate`
-
-```python
-generate(prefix: str) -> str
-```
-
-Generate a new token with the given prefix.
-
-## `contextunity.router.cortex.privacy.masking.unmasker`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/unmasker.py`
-
-PIIUnmasker — unmask PII tokens back to real values.
-
-### Class `PIIUnmasker`
-
-```python
-class PIIUnmasker
-```
-
-Unmask PII tokens in LLM responses.
-
-## `contextunity.router.cortex.privacy.masking.unmasker.PIIUnmasker`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/masking/unmasker.py`
-
-### Function `has_tokens`
-
-```python
-has_tokens(text: str) -> bool
-```
-
-Check whether text contains any PII masking tokens.
-
-### Function `unmask_dict`
-
-```python
-unmask_dict(data: dict[str, object]) -> dict[str, object]
-```
-
-Recursively unmask PII tokens in a dict.
-
-### Function `unmask_list`
-
-```python
-unmask_list(data: list[object]) -> list[object]
-```
-
-Recursively unmask PII tokens in a list structure.
-
-### Function `unmask_text`
-
-```python
-unmask_text(text: str) -> str
-```
-
-Find and replace all PII tokens in text with real values.
-
-## `contextunity.router.cortex.privacy.persona`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/persona.py`
-
-contextunity.router.cortex.privacy Persona Engine — synthetic identity injection.
-
-### Class `Persona`
-
-```python
-class Persona
-```
-
-An active persona instance — a template bound to a session.
-
-### Class `PersonaEngine`
-
-```python
-class PersonaEngine
-```
-
-Manage persona templates and create active persona instances.
-
-### Class `PersonaTemplate`
-
-```python
-class PersonaTemplate
-```
-
-A reusable persona template.
-
-## `contextunity.router.cortex.privacy.persona.Persona`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/persona.py`
-
-### Function `get_trait`
-
-```python
-get_trait(key: str, default: str = '') -> str
-```
-
-Look up a trait value, preferring session overrides.
-
-### Function `inject_into_prompt`
-
-```python
-inject_into_prompt(user_prompt: str) -> str
-```
-
-Prepend the persona's system prompt to a user message.
-
-## `contextunity.router.cortex.privacy.persona.PersonaEngine`
-
-Path: `services/router/src/contextunity/router/cortex/privacy/persona.py`
-
-### Function `create_persona`
-
-```python
-create_persona(template_name: str, session_id: str = '', custom_traits: dict[str, str] | None = None) -> Persona
-```
-
-Create an active persona from a template.
-
-### Function `deactivate_persona`
-
-```python
-deactivate_persona(session_id: str) -> None
-```
-
-Remove the active persona binding for a session.
-
-### Function `get_active_persona`
-
-```python
-get_active_persona(session_id: str) -> Persona | None
-```
-
-Retrieve the currently active persona for a session.
-
-### Function `get_template`
-
-```python
-get_template(name: str) -> PersonaTemplate | None
-```
-
-Retrieve a template by its unique name.
-
-### Function `list_templates`
-
 ```python
-list_templates() -> list[str]
+project_uses_shield_prompts(project_config: RegisteredProjectConfig) -> bool
 ```
 
-List all registered template names in sorted order.
+Return true only when the registered project manifest enables Shield.
 
-### Function `register_template`
+### Function `resolve_node_prompt`
 
 ```python
-register_template(template: PersonaTemplate) -> None
+resolve_node_prompt(state: GraphState, node_name: str, fallback_prompt: object = None) -> str | None
 ```
 
-Register a custom persona template, making it available for activation.
+Resolve a node prompt from Shield when enabled, otherwise from manifest config.
 
-### Function `switch_persona`
+### Function `shield_prompt_path`
 
 ```python
-switch_persona(session_id: str, new_template_name: str, custom_traits: dict[str, str] | None = None) -> Persona
+shield_prompt_path(project_id: str, node_name: str) -> str
 ```
 
-Switch the active persona for a session.
+Return the canonical Shield path for a node prompt.
 
 ## `contextunity.router.cortex.secure_node`
 
@@ -20555,6 +20416,744 @@ aput_writes(config: RunnableConfig, writes: Sequence[tuple[str, object]], task_i
 ```
 
 Append intermediate channel writes to a checkpoint's pending writes in Redis.
+
+## `contextunity.router.cortex.shadower`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/__init__.py`
+
+contextunity.router Privacy — PII anonymization and persona engine.
+
+## `contextunity.router.cortex.shadower.anonymizer`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/anonymizer.py`
+
+contextunity.router.cortex.shadower Anonymizer — the core privacy proxy pipeline.
+
+### Class `AnonymizationResult`
+
+```python
+class AnonymizationResult
+```
+
+Result of an anonymization or deanonymization operation.
+
+### Class `Anonymizer`
+
+```python
+class Anonymizer
+```
+
+Privacy proxy that masks PII before LLM calls and restores it after.
+
+## `contextunity.router.cortex.shadower.anonymizer.Anonymizer`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/anonymizer.py`
+
+### Function `anonymize`
+
+```python
+anonymize(text: str) -> AnonymizationResult
+```
+
+Mask PII in text before sending to an external LLM.
+
+### Function `anonymize_dict`
+
+```python
+anonymize_dict(data: dict[str, object]) -> dict[str, object]
+```
+
+Mask PII in a dictionary (e.g. ContextUnit payload).
+
+### Function `deanonymize`
+
+```python
+deanonymize(text: str) -> str
+```
+
+Restore PII in LLM response text.
+
+### Function `get_stats`
+
+```python
+get_stats() -> dict[str, int]
+```
+
+Return cumulative anonymization statistics for this session.
+
+### Function `reset`
+
+```python
+reset() -> None
+```
+
+Clear all stored mappings and stats. Useful for testing.
+
+## `contextunity.router.cortex.shadower.masking`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/__init__.py`
+
+Router Privacy Masking — PII masking gateway (business-agnostic).
+
+## `contextunity.router.cortex.shadower.masking.config`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/config.py`
+
+Masking configuration — business-agnostic entity rules.
+
+### Class `EntityRule`
+
+```python
+class EntityRule
+```
+
+Rule for a single entity type.
+
+### Class `MaskingConfig`
+
+```python
+class MaskingConfig
+```
+
+Configuration for PII masking.
+
+## `contextunity.router.cortex.shadower.masking.config.EntityRule`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/config.py`
+
+### Function `compiled_pattern`
+
+```python
+compiled_pattern() -> [str] | None
+```
+
+Return compiled regex if pattern is set.
+
+## `contextunity.router.cortex.shadower.masking.config.MaskingConfig`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/config.py`
+
+### Function `from_yaml`
+
+```python
+from_yaml(cls, path: str | Path) -> MaskingConfig
+```
+
+Load configuration from a YAML file.
+
+## `contextunity.router.cortex.shadower.masking.contracts`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/contracts.py`
+
+Runtime-checked contracts for optional masking dependencies.
+
+### Class `PandasFrameLike`
+
+```python
+class PandasFrameLike
+```
+
+Minimal pandas DataFrame interface used by masking and scanning utilities.
+
+### Class `PandasSeriesLike`
+
+```python
+class PandasSeriesLike
+```
+
+Minimal pandas Series interface used by masking and scanning utilities.
+
+### Class `PresidioAnalyzerLike`
+
+```python
+class PresidioAnalyzerLike
+```
+
+Minimal Presidio AnalyzerEngine interface used by the PII scanner.
+
+### Class `PresidioResultLike`
+
+```python
+class PresidioResultLike
+```
+
+Minimal interface matching a Presidio AnalyzerEngine recognition result.
+
+### Function `as_pandas_frame`
+
+```python
+as_pandas_frame(df: object) -> PandasFrameLike
+```
+
+Validate that an object is a pandas DataFrame and cast it to our protocol.
+
+### Function `load_presidio_analyzer`
+
+```python
+load_presidio_analyzer() -> PresidioAnalyzerLike
+```
+
+Import ``presidio_analyzer`` at runtime and return a fresh ``AnalyzerEngine`` instance.
+
+## `contextunity.router.cortex.shadower.masking.contracts.PandasFrameLike`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/contracts.py`
+
+### Function `copy`
+
+```python
+copy() -> PandasFrameLike
+```
+
+Create a deep copy of this dataframe.
+
+### Function `drop`
+
+```python
+drop(*, columns: list[str]) -> PandasFrameLike
+```
+
+Return a new dataframe with the specified columns dropped.
+
+### Function `select_dtypes`
+
+```python
+select_dtypes(*, include: list[str]) -> PandasFrameLike
+```
+
+Select a subset of columns matching specified data types.
+
+## `contextunity.router.cortex.shadower.masking.contracts.PandasSeriesLike`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/contracts.py`
+
+### Function `apply`
+
+```python
+apply(func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'apply', 'name': 'object'}]}, object]) -> PandasSeriesLike
+```
+
+Apply a function element-wise to the series values.
+
+### Function `items`
+
+```python
+items() -> Iterable[tuple[object, object]]
+```
+
+Iterate over (index, value) tuples.
+
+## `contextunity.router.cortex.shadower.masking.contracts.PresidioAnalyzerLike`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/contracts.py`
+
+### Function `analyze`
+
+```python
+analyze(text: str, *, language: str) -> list[PresidioResultLike]
+```
+
+Analyze text to identify personally identifiable information (PII) entities.
+
+## `contextunity.router.cortex.shadower.masking.defaults`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/defaults.py`
+
+Default PII entity rules for contextunity.router.cortex.shadower.
+
+## `contextunity.router.cortex.shadower.masking.encryption`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/encryption.py`
+
+Encryption backends for real_value storage.
+
+### Class `EncryptionBackend`
+
+```python
+class EncryptionBackend
+```
+
+Protocol defining the encryption contract for PII value storage.
+
+### Class `EphemeralAES256Backend`
+
+```python
+class EphemeralAES256Backend
+```
+
+AES-256-GCM encryption with ephemeral keys stored ONLY in RAM.
+
+### Class `FernetBackend`
+
+```python
+class FernetBackend
+```
+
+Production encryption using cryptography.fernet.
+
+### Class `PlaintextBackend`
+
+```python
+class PlaintextBackend
+```
+
+Development/testing only — NO real encryption.
+
+## `contextunity.router.cortex.shadower.masking.encryption.EncryptionBackend`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/encryption.py`
+
+### Function `decrypt`
+
+```python
+decrypt(ciphertext: bytes) -> str
+```
+
+Decrypt a ciphertext blob back to the original plaintext value.
+
+### Function `encrypt`
+
+```python
+encrypt(plaintext: str) -> bytes
+```
+
+Encrypt a plaintext PII value into an opaque ciphertext blob.
+
+## `contextunity.router.cortex.shadower.masking.encryption.EphemeralAES256Backend`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/encryption.py`
+
+### Function `decrypt`
+
+```python
+decrypt(ciphertext: bytes) -> str
+```
+
+Decrypt ciphertext by extracting the key_id prefix and looking up the key.
+
+### Function `destroy_all_keys`
+
+```python
+destroy_all_keys() -> None
+```
+
+Wipe all keys from RAM. After this, NO decryption is possible.
+
+### Function `encrypt`
+
+```python
+encrypt(plaintext: str) -> bytes
+```
+
+Encrypt plaintext with AES-256-GCM.
+
+## `contextunity.router.cortex.shadower.masking.encryption.FernetBackend`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/encryption.py`
+
+### Function `decrypt`
+
+```python
+decrypt(ciphertext: bytes) -> str
+```
+
+Decrypt a Fernet token back to the original plaintext.
+
+### Function `encrypt`
+
+```python
+encrypt(plaintext: str) -> bytes
+```
+
+Encrypt plaintext using Fernet (AES-128-CBC + HMAC-SHA256).
+
+## `contextunity.router.cortex.shadower.masking.encryption.PlaintextBackend`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/encryption.py`
+
+### Function `decrypt`
+
+```python
+decrypt(ciphertext: bytes) -> str
+```
+
+Decode UTF-8 bytes back to string (no actual decryption).
+
+### Function `encrypt`
+
+```python
+encrypt(plaintext: str) -> bytes
+```
+
+Return plaintext as UTF-8 bytes (no actual encryption).
+
+## `contextunity.router.cortex.shadower.masking.masker`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/masker.py`
+
+PIIMasker — mask PII in text and DataFrames.
+
+### Class `PIIMasker`
+
+```python
+class PIIMasker
+```
+
+Mask PII values in text and DataFrames.
+
+## `contextunity.router.cortex.shadower.masking.masker.PIIMasker`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/masker.py`
+
+### Function `mask_dataframe`
+
+```python
+mask_dataframe(df: object) -> PandasFrameLike
+```
+
+Mask PII columns in a pandas DataFrame.
+
+### Function `mask_dict`
+
+```python
+mask_dict(data: dict[str, object], column_rules: dict[str, EntityRule] | None = None) -> dict[str, object]
+```
+
+Mask PII values in a dict using column_rules.
+
+### Function `mask_text`
+
+```python
+mask_text(text: str) -> str
+```
+
+Mask PII patterns in free text.
+
+### Function `mask_value`
+
+```python
+mask_value(value: str, entity_type: str, prefix: str) -> str
+```
+
+Mask a single known PII value.
+
+## `contextunity.router.cortex.shadower.masking.scanner`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/scanner.py`
+
+PostMaskScanner — validates no PII leaked through masking.
+
+### Class `PIILeak`
+
+```python
+class PIILeak
+```
+
+A detected PII leak in masked data.
+
+### Class `PIILeakageError`
+
+```python
+class PIILeakageError
+```
+
+Raised when PII is detected in masked data.
+
+### Class `PostMaskScanner`
+
+```python
+class PostMaskScanner
+```
+
+Scan masked data for residual PII.
+
+## `contextunity.router.cortex.shadower.masking.scanner.PostMaskScanner`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/scanner.py`
+
+### Function `scan_dataframe`
+
+```python
+scan_dataframe(df: object) -> list[PIILeak]
+```
+
+Scan all string columns of a masked DataFrame for residual PII.
+
+### Function `scan_text`
+
+```python
+scan_text(text: str, source: str = 'text') -> list[PIILeak]
+```
+
+Scan free text for residual PII using both detection strategies.
+
+## `contextunity.router.cortex.shadower.masking.store`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/store.py`
+
+MappingStore — encrypted storage for PII ↔ token mappings.
+
+### Class `MappingStore`
+
+```python
+class MappingStore
+```
+
+Encrypted storage for PII value ↔ token mappings.
+
+## `contextunity.router.cortex.shadower.masking.store.MappingStore`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/store.py`
+
+### Function `close`
+
+```python
+close() -> None
+```
+
+Close the database connection.
+
+### Function `destroy_session`
+
+```python
+destroy_session() -> None
+```
+
+Permanently delete all mappings for this session.
+
+### Function `get_all_real_values_hashed`
+
+```python
+get_all_real_values_hashed() -> set[str]
+```
+
+Return SHA-256 hashes of all real values in this session.
+
+### Function `get_or_create_token`
+
+```python
+get_or_create_token(real_value: str, entity_type: str, prefix: str) -> str
+```
+
+Return existing token or create a new one. Consistent within session.
+
+### Function `get_session_stats`
+
+```python
+get_session_stats() -> dict[str, int]
+```
+
+Return per-entity-type counts of masked values in this session.
+
+### Function `log_audit`
+
+```python
+log_audit(operation: MaskingOperation, entity_counts: MaskingEntityCounts | None = None, rows_processed: int = 0, leaks_detected: int = 0, metadata: MaskingAuditMetadata | None = None) -> None
+```
+
+Write an entry to the ``shield_masking_audit`` table.
+
+### Function `resolve_all_tokens`
+
+```python
+resolve_all_tokens(text: str) -> str
+```
+
+Find all masking tokens in text and replace them with real values.
+
+### Function `resolve_token`
+
+```python
+resolve_token(token: str) -> str | None
+```
+
+Decrypt and return the real PII value for a masking token.
+
+## `contextunity.router.cortex.shadower.masking.tokens`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/tokens.py`
+
+Token generation strategies.
+
+### Class `TokenGenerator`
+
+```python
+class TokenGenerator
+```
+
+Generate PII replacement tokens with configurable style.
+
+## `contextunity.router.cortex.shadower.masking.tokens.TokenGenerator`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/tokens.py`
+
+### Function `generate`
+
+```python
+generate(prefix: str) -> str
+```
+
+Generate a new token with the given prefix.
+
+## `contextunity.router.cortex.shadower.masking.unmasker`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/unmasker.py`
+
+PIIUnmasker — unmask PII tokens back to real values.
+
+### Class `PIIUnmasker`
+
+```python
+class PIIUnmasker
+```
+
+Unmask PII tokens in LLM responses.
+
+## `contextunity.router.cortex.shadower.masking.unmasker.PIIUnmasker`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/masking/unmasker.py`
+
+### Function `has_tokens`
+
+```python
+has_tokens(text: str) -> bool
+```
+
+Check whether text contains any PII masking tokens.
+
+### Function `unmask_dict`
+
+```python
+unmask_dict(data: dict[str, object]) -> dict[str, object]
+```
+
+Recursively unmask PII tokens in a dict.
+
+### Function `unmask_list`
+
+```python
+unmask_list(data: list[object]) -> list[object]
+```
+
+Recursively unmask PII tokens in a list structure.
+
+### Function `unmask_text`
+
+```python
+unmask_text(text: str) -> str
+```
+
+Find and replace all PII tokens in text with real values.
+
+## `contextunity.router.cortex.shadower.persona`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/persona.py`
+
+contextunity.router.cortex.shadower Persona Engine — synthetic identity injection.
+
+### Class `Persona`
+
+```python
+class Persona
+```
+
+An active persona instance — a template bound to a session.
+
+### Class `PersonaEngine`
+
+```python
+class PersonaEngine
+```
+
+Manage persona templates and create active persona instances.
+
+### Class `PersonaTemplate`
+
+```python
+class PersonaTemplate
+```
+
+A reusable persona template.
+
+## `contextunity.router.cortex.shadower.persona.Persona`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/persona.py`
+
+### Function `get_trait`
+
+```python
+get_trait(key: str, default: str = '') -> str
+```
+
+Look up a trait value, preferring session overrides.
+
+### Function `inject_into_prompt`
+
+```python
+inject_into_prompt(user_prompt: str) -> str
+```
+
+Prepend the persona's system prompt to a user message.
+
+## `contextunity.router.cortex.shadower.persona.PersonaEngine`
+
+Path: `services/router/src/contextunity/router/cortex/shadower/persona.py`
+
+### Function `create_persona`
+
+```python
+create_persona(template_name: str, session_id: str = '', custom_traits: dict[str, str] | None = None) -> Persona
+```
+
+Create an active persona from a template.
+
+### Function `deactivate_persona`
+
+```python
+deactivate_persona(session_id: str) -> None
+```
+
+Remove the active persona binding for a session.
+
+### Function `get_active_persona`
+
+```python
+get_active_persona(session_id: str) -> Persona | None
+```
+
+Retrieve the currently active persona for a session.
+
+### Function `get_template`
+
+```python
+get_template(name: str) -> PersonaTemplate | None
+```
+
+Retrieve a template by its unique name.
+
+### Function `list_templates`
+
+```python
+list_templates() -> list[str]
+```
+
+List all registered template names in sorted order.
+
+### Function `register_template`
+
+```python
+register_template(template: PersonaTemplate) -> None
+```
+
+Register a custom persona template, making it available for activation.
+
+### Function `switch_persona`
+
+```python
+switch_persona(session_id: str, new_template_name: str, custom_traits: dict[str, str] | None = None) -> Persona
+```
+
+Switch the active persona for a session.
 
 ## `contextunity.router.cortex.subagents`
 
@@ -24481,182 +25080,6 @@ write(data: ContextUnit) -> None
 ```
 
 Write a blob to GCS.
-
-## `contextunity.router.modules.providers.storage.postgres`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/__init__.py`
-
-PostgreSQL storage -- async connection pool, knowledge graph queries, and conversation persistence.
-
-## `contextunity.router.modules.providers.storage.postgres.kg_queries`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/kg_queries.py`
-
-Knowledge graph queries -- ltree-based traversal, path queries, and entity resolution against PostgreSQL.
-
-### Function `fetch_kg_facts`
-
-```python
-fetch_kg_facts(*, conn: DictConnection, tenant_id: str, entrypoints: Iterable[str], allowed_relations: list[str] | None, max_depth: int, max_facts: int) -> list[tuple[str, str, str]]
-```
-
-Fetch kg facts.
-
-## `contextunity.router.modules.providers.storage.postgres.models`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/models.py`
-
-Postgres knowledge store models and interfaces.
-
-### Class `GraphEdge`
-
-```python
-class GraphEdge
-```
-
-Weighted, typed relationship between two ``GraphNode`` IDs.
-
-### Class `GraphNode`
-
-```python
-class GraphNode
-```
-
-A knowledge-graph node (concept or source chunk) with optional embedding.
-
-### Class `KnowledgeStoreInterface`
-
-```python
-class KnowledgeStoreInterface
-```
-
-Abstract backend for storing and querying a knowledge graph.
-
-### Class `SearchResult`
-
-```python
-class SearchResult
-```
-
-A ranked search hit: the matched node with its fused + per-channel scores.
-
-### Class `TaxonomyPath`
-
-```python
-class TaxonomyPath
-```
-
-A hierarchical taxonomy scope encoded as an ltree-compatible string.
-
-## `contextunity.router.modules.providers.storage.postgres.models.KnowledgeStoreInterface`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/models.py`
-
-### Function `hybrid_search`
-
-```python
-hybrid_search(*, query_text: str, query_vec: list[float], candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, graph_depth: int = 2, allowed_relations: list[str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, tenant_id: str, user_id: str | None = None) -> list[SearchResult]
-```
-
-Run hybrid vector + keyword search with optional graph-walk enrichment.
-
-### Function `upsert_graph`
-
-```python
-upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], *, tenant_id: str, user_id: str | None = None) -> None
-```
-
-Store nodes and edges transactionally (upsert semantics).
-
-## `contextunity.router.modules.providers.storage.postgres.provider`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/provider.py`
-
-Postgres provider (storage + retrieval).
-
-### Class `PostgresProvider`
-
-```python
-class PostgresProvider
-```
-
-ContextUnit facade over ``PostgresKnowledgeStore`` for hybrid search and ingestion.
-
-## `contextunity.router.modules.providers.storage.postgres.provider.PostgresProvider`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/provider.py`
-
-### Function `read`
-
-```python
-read(query: str, *, limit: int = 5, filters: JsonDict | None = None) -> list[ContextUnit]
-```
-
-Read.
-
-### Function `sink`
-
-```python
-sink(unit: ContextUnit) -> None
-```
-
-Sink.
-
-### Function `write`
-
-```python
-write(data: ContextUnit) -> None
-```
-
-Upsert a ``RetrievedDoc`` (from ``payload.content``) as a graph node.
-
-## `contextunity.router.modules.providers.storage.postgres.schema`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/schema.py`
-
-Postgres schema DDL for knowledge store (pgvector + ltree).
-
-### Function `build_schema_sql`
-
-```python
-build_schema_sql(*, vector_dim: int) -> Sequence[str]
-```
-
-Build schema sql.
-
-## `contextunity.router.modules.providers.storage.postgres.store`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/store.py`
-
-Postgres knowledge store implementation (pgvector + ltree).
-
-### Class `PostgresKnowledgeStore`
-
-```python
-class PostgresKnowledgeStore
-```
-
-pgvector + ltree knowledge store backed by an async connection pool.
-
-## `contextunity.router.modules.providers.storage.postgres.store.PostgresKnowledgeStore`
-
-Path: `services/router/src/contextunity/router/modules/providers/storage/postgres/store.py`
-
-### Function `hybrid_search`
-
-```python
-hybrid_search(*, query_text: str, query_vec: list[float], candidate_k: int = 50, limit: int = 8, scope: TaxonomyPath | None = None, source_types: list[str] | None = None, graph_depth: int = 2, allowed_relations: list[str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, tenant_id: str, user_id: str | None = None) -> list[SearchResult]
-```
-
-Run vector + full-text search, fuse scores, and return ranked nodes.
-
-### Function `upsert_graph`
-
-```python
-upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], *, tenant_id: str, user_id: str | None = None) -> None
-```
-
-Insert or update langgraph graph definitions.
 
 ## `contextunity.router.modules.providers.storage.vertex`
 
@@ -30870,17 +31293,17 @@ Connect to the ContextBrain PostgreSQL database (`BRAIN_DATABASE_URL`) to inspec
 
 ### 1. Check Knowledge Store Size and Distribution
 ```sql
--- Total number of nodes in the vector/knowledge store
-SELECT count(*) FROM knowledge_nodes;
+-- Total number of cells in the vector/knowledge store
+SELECT count(*) FROM cells;
 
 -- Group by data source type (e.g. documentation, web crawl, manual upload)
-SELECT source_type, count(*) FROM knowledge_nodes GROUP BY source_type;
+SELECT source_type, count(*) FROM cells GROUP BY source_type;
 ```
 
 ### 2. Inspect Graph Connections & Relationships
 ```sql
 -- Count relationships grouped by connection type
-SELECT relation_type, count(*) FROM knowledge_edges GROUP BY relation_type;
+SELECT relation, count(*) FROM cell_edges GROUP BY relation;
 ```
 
 ### 3. Check pgvector Index Health and Status
@@ -31587,7 +32010,7 @@ Forge does not host a separate AdminService gRPC server and does not query Brain
 
 | Category | Available Tools |
 |----------|-----------------|
-| **Observability** | `search_traces`, `get_trace_details`, `list_tenants`, `get_filter_options`, `get_analytics_summary`, `get_system_analytics`, `get_knowledge_nodes`, `get_memory_layer_stats`, `search_episodes` |
+| **Observability** | `search_traces`, `get_trace_details`, `list_tenants`, `get_filter_options`, `get_analytics_summary`, `get_system_analytics`, `get_cells`, `get_memory_layer_stats`, `search_episodes` |
 | **DevTools** | `run_ruff`, `run_tests`, `list_services`, `get_service_structure`, `get_service_fulldoc` |
 | **Docs** | `search_docs`, `get_doc`, `list_docs`, `doc_stats` |
 | **Ingestion** | `refresh_docs`, `check_staleness`, `cleanup_stale` |

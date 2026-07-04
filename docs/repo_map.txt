@@ -1,7 +1,7 @@
 # ContextUnity Repo Map
 
 Generated for agent orientation. Use as an index, not as architectural proof.
-Generated: 2026-06-25T17:17:33Z
+Generated: 2026-07-04T09:49:26Z
 Engine: griffe + curated component anchors
 Canonical detailed API docs: docs/reference/api/index.md
 Canonical API JSON: ../planner/.context-planner/index/api.json
@@ -19,8 +19,8 @@ Excluded: extensions, migrations, egg-info, generated protobuf stubs, static/ven
 - Package: `contextunity.core`
 - Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 - API: `docs/reference/api/packages-core.md`
-- Modules indexed: 159
-- Public symbols indexed: 542
+- Modules indexed: 164
+- Public symbols indexed: 568
 
 Key anchors:
 - `packages/core/README.md`
@@ -56,8 +56,8 @@ Symbol-dense modules:
 - Package: `contextunity.cli`
 - Role: Unified local platform CLI, config commands, local supervisor, operational entrypoints.
 - API: `docs/reference/api/packages-cli.md`
-- Modules indexed: 34
-- Public symbols indexed: 102
+- Modules indexed: 35
+- Public symbols indexed: 107
 
 Key anchors:
 - `packages/cli/README.md`
@@ -71,14 +71,14 @@ Key anchors:
 
 Test anchors:
 - `packages/cli/tests/test_auth.py`
+- `packages/cli/tests/test_blackboard_smoke_command.py`
 - `packages/cli/tests/test_cli_config.py`
 - `packages/cli/tests/test_introspection_client.py`
 - `packages/cli/tests/test_local_credentials_gate.py`
 - `packages/cli/tests/test_local_supervisor_shutdown.py`
-- `packages/cli/tests/test_tui_projects.py`
 
 Symbol-dense modules:
-- `contextunity.cli.main` (12 symbols)
+- `contextunity.cli.main` (13 symbols)
 - `contextunity.cli.config` (9 symbols)
 - `contextunity.cli.local.env` (8 symbols)
 - `contextunity.cli.commands.local_auth` (5 symbols)
@@ -91,8 +91,8 @@ Symbol-dense modules:
 - Package: `contextunity.brain`
 - Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 - API: `docs/reference/api/services-brain.md`
-- Modules indexed: 216
-- Public symbols indexed: 578
+- Modules indexed: 217
+- Public symbols indexed: 584
 
 Key anchors:
 - `services/brain/README.md`
@@ -128,8 +128,8 @@ Symbol-dense modules:
 - Package: `contextunity.router`
 - Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 - API: `docs/reference/api/services-router.md`
-- Modules indexed: 381
-- Public symbols indexed: 1016
+- Modules indexed: 373
+- Public symbols indexed: 1003
 
 Key anchors:
 - `services/router/README.md`
@@ -141,7 +141,7 @@ Key anchors:
 - `services/router/tests/unit/test_dispatcher_service.py`
 - `services/router/tests/unit/test_service_contracts.py`
 - `services/router/src/contextunity/router/service/server.py`
-- `services/router/src/contextunity/router/modules/providers/storage/postgres/schema.py`
+- `services/router/src/contextunity/router/cli/models.py`
 
 Test anchors:
 - `services/router/tests/conftest.py`
@@ -219,7 +219,7 @@ Test anchors:
 - `services/forge/tests/test_agents_facets.py`
 - `services/forge/tests/test_brain_admin_client_extended.py`
 - `services/forge/tests/test_config_strictness.py`
-- `services/forge/tests/test_dashboard_canonical_admin_storage.py`
+- `services/forge/tests/test_dashboard_admin_search_traces_parity.py`
 
 Symbol-dense modules:
 - `contextunity.forge.dashboard.context_types` (13 symbols)
