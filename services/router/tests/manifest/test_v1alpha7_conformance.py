@@ -62,10 +62,14 @@ def _mock_unit(payload: dict[str, object] | None = None) -> MagicMock:
 
 
 @contextmanager
-def _introspect_auth(token: ContextToken, payload: dict[str, object] | None = None) -> Iterator[None]:
+def _introspect_auth(
+    token: ContextToken, payload: dict[str, object] | None = None
+) -> Iterator[None]:
     unit = _mock_unit(payload)
 
-    def _validate(_unit: object, _context: object, *, project_id: str | None = None) -> ContextToken:
+    def _validate(
+        _unit: object, _context: object, *, project_id: str | None = None
+    ) -> ContextToken:
         from contextunity.core.permissions.access import has_introspection_access
 
         if project_id is not None and not has_introspection_access(token.permissions, project_id):
@@ -102,7 +106,10 @@ async def test_discovery_json_never_leaks_tenant_or_secret_fields() -> None:
     """Introspection JSON must expose only the sanitized contract keys."""
     service = _DiscoveryService()
     service._project_tools["nszu"] = ["medical_sql"]
-    service._project_graphs["nszu"] = {"default": "project:nszu:analytics", "analytics": "project:nszu:analytics"}
+    service._project_graphs["nszu"] = {
+        "default": "project:nszu:analytics",
+        "analytics": "project:nszu:analytics",
+    }
     # In-memory config deliberately carries ownership + credential fields that
     # MUST be stripped from the wire.
     service._project_configs["nszu"] = {

@@ -189,9 +189,7 @@ def bootstrap_loop(
                     backend,
                     allowed_tenants=allowed_tenants,
                 )
-                logger.info(
-                    "Published %d prompt(s) to Shield: %s", len(stored), ", ".join(stored)
-                )
+                logger.info("Published %d prompt(s) to Shield: %s", len(stored), ", ".join(stored))
                 break
             except Exception as e:
                 _log_retry(

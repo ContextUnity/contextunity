@@ -388,7 +388,9 @@ async def test_llm_node_prompt_ref_uses_shield_prompt_when_enabled(monkeypatch):
                 "project_id": "nszu",
                 "allowed_tenants": ["tenant-a", "tenant-b"],
                 "services": {"shield": {"enabled": True}},
-                "nodes": [{"name": "planner", "prompt_version": compute_prompt_version(shield_prompt)}],
+                "nodes": [
+                    {"name": "planner", "prompt_version": compute_prompt_version(shield_prompt)}
+                ],
                 "graph": {"default": {"config": {}, "nodes": []}},
             },
         },

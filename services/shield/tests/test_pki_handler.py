@@ -188,4 +188,261 @@ async def test_session_token_clamps_future_exp_to_policy_ttl(db, handler):
     verified_token = verify_token_string(resp.payload["session_token"], verifier)
     assert verified_token is not None
     assert verified_token.exp_unix is not None
-    assert verified_token.exp_unix <= time.time() + 86400 + 5  # default policy max_ttl + slack
+    assert verified_token.exp_unix <= time.time() + 3600 + 5  # default policy max_ttl (1h) + slack
+
+
+# ── Token Revocation Model (Increments 1, 2, 4) ─────────────────────
+
+
+@pytest.mark.asyncio
+async def test_issue_session_token_includes_distinct_revocation_id(db, handler):
+    """Session tokens must carry a revocation_id distinct from token_id so a
+    single token can be denylisted individually (Increment 1)."""
+    project_id, bootstrap_auth = _bootstrap_project(db, "revoke-inc1-proj")
+
+    resp = await handler.issue_session_token(
+        make_request({"project_id": project_id}),
+        FakeContext([("authorization", bootstrap_auth)]),
+    )
+
+    revocation_id = resp.payload["revocation_id"]
+    assert revocation_id.startswith(f"session:{project_id}:")
+
+    pub_b64, _, kid = db.get_public_key(project_id)
+    verifier = Ed25519Backend(public_key_b64=pub_b64, kid=kid)
+    verified_token = verify_token_string(resp.payload["session_token"], verifier)
+    assert verified_token is not None
+    assert verified_token.revocation_id == revocation_id
+    assert verified_token.revocation_id != verified_token.token_id
+
+
+@pytest.mark.asyncio
+async def test_issue_session_token_includes_precise_iat(db, handler):
+    """Session tokens must carry a precise (float) iat distinct from the
+    coarser int(now) embedded in token_id — fixes a race where a token issued
+    within the same second as a revoke_all bump could be wrongly rejected."""
+    import time
+
+    project_id, bootstrap_auth = _bootstrap_project(db, "revoke-inc1b-proj")
+
+    before = time.time()
+    resp = await handler.issue_session_token(
+        make_request({"project_id": project_id}),
+        FakeContext([("authorization", bootstrap_auth)]),
+    )
+    after = time.time()
+
+    pub_b64, _, kid = db.get_public_key(project_id)
+    verifier = Ed25519Backend(public_key_b64=pub_b64, kid=kid)
+    verified_token = verify_token_string(resp.payload["session_token"], verifier)
+    assert verified_token is not None
+    assert verified_token.iat is not None
+    assert before <= verified_token.iat <= after
+
+
+class _InMemoryRedis:
+    """Minimal async Redis double — enough for RevocationStore.revoke/bump_project_epoch."""
+
+    def __init__(self):
+        self.data: dict[str, str] = {}
+
+    async def set(self, key, value, *, ex=None):
+        self.data[key] = value
+        return True
+
+    async def get(self, key):
+        return self.data.get(key)
+
+    async def exists(self, key):
+        return int(key in self.data)
+
+    async def aclose(self):
+        return None
+
+
+def _wire_fake_revocation_store(handler: PKIHandler) -> _InMemoryRedis:
+    """Inject an in-memory Redis double so revoke_token/revoke_all don't need real Redis."""
+    from contextunity.shield.revocation import RevocationStore
+
+    fake_redis = _InMemoryRedis()
+    store = RevocationStore()
+    store._redis = fake_redis
+    handler._revocation_store = store
+    return fake_redis
+
+
+@pytest.mark.asyncio
+async def test_revoke_token_action_denylists_the_token(db, handler):
+    """Increment 2: an admin can denylist a single session token by its revocation_id."""
+    project_id = "revoke-inc2-proj"
+    record = db.create_project(project_id, hmac_secret="bootstrap-123")
+    fake_redis = _wire_fake_revocation_store(handler)
+    revocation_id = f"session:{project_id}:abc123"
+
+    res = await handler.sync_project_policy(
+        make_request({"project_id": project_id, "action": "revoke_token", "revocation_id": revocation_id}),
+        FakeContext([("authorization", f"Bearer {record.admin_token}")]),
+    )
+
+    assert res.payload["status"] == "ok"
+    assert res.payload["revoked"] == revocation_id
+    assert f"contextunity:revoked:{revocation_id}" in fake_redis.data
+
+
+@pytest.mark.asyncio
+async def test_revoke_token_rejects_missing_revocation_id(db, handler):
+    project_id = "revoke-inc2b-proj"
+    record = db.create_project(project_id, hmac_secret="bootstrap-123")
+
+    res = await handler.sync_project_policy(
+        make_request({"project_id": project_id, "action": "revoke_token"}),
+        FakeContext([("authorization", f"Bearer {record.admin_token}")]),
+    )
+
+    assert res.payload["error"] == "validation"
+
+
+@pytest.mark.asyncio
+async def test_revoke_token_rejects_cross_project_revocation_id(db, handler):
+    """An admin token for project A must not be able to revoke a (guessed or
+    known) revocation_id that belongs to a different project."""
+    project_id = "revoke-inc2c-proj"
+    record = db.create_project(project_id, hmac_secret="bootstrap-123")
+    _wire_fake_revocation_store(handler)
+
+    res = await handler.sync_project_policy(
+        make_request(
+            {
+                "project_id": project_id,
+                "action": "revoke_token",
+                "revocation_id": "session:someone-elses-project:xyz",
+            }
+        ),
+        FakeContext([("authorization", f"Bearer {record.admin_token}")]),
+    )
+
+    assert res.payload["error"] == "forbidden"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_ttl", [0, -1, -3600])
+async def test_revoke_token_rejects_non_positive_ttl(db, handler, bad_ttl):
+    """A zero/negative ttl_seconds must be rejected with a validation error,
+    not passed through to Redis SET EX (which errors and turns revoke into a
+    failed incident action)."""
+    project_id = "revoke-inc2d-proj"
+    record = db.create_project(project_id, hmac_secret="bootstrap-123")
+    fake_redis = _wire_fake_revocation_store(handler)
+    revocation_id = f"session:{project_id}:abc123"
+
+    res = await handler.sync_project_policy(
+        make_request(
+            {
+                "project_id": project_id,
+                "action": "revoke_token",
+                "revocation_id": revocation_id,
+                "ttl_seconds": bad_ttl,
+            }
+        ),
+        FakeContext([("authorization", f"Bearer {record.admin_token}")]),
+    )
+
+    assert res.payload["error"] == "validation"
+    assert f"contextunity:revoked:{revocation_id}" not in fake_redis.data
+
+
+@pytest.mark.asyncio
+async def test_revoke_all_action_bumps_project_epoch(db, handler):
+    """Increment 4: revoke_all is an O(1) epoch bump, not per-token enumeration."""
+    project_id = "revoke-inc4-proj"
+    record = db.create_project(project_id, hmac_secret="bootstrap-123")
+    fake_redis = _wire_fake_revocation_store(handler)
+
+    res = await handler.sync_project_policy(
+        make_request({"project_id": project_id, "action": "revoke_all"}),
+        FakeContext([("authorization", f"Bearer {record.admin_token}")]),
+    )
+
+    assert res.payload["status"] == "ok"
+    assert "epoch" in res.payload
+    assert f"contextunity:epoch:{project_id}" in fake_redis.data
+
+
+# ── reset_hmac (remote parity with revoke_token/revoke_all) ─────────
+
+
+@pytest.mark.asyncio
+async def test_reset_hmac_action_accepts_explicit_secret(db, handler):
+    """reset_hmac over SyncProjectPolicy (remote/admin-token path) must honor
+    an explicit hmac_secret, matching the local CLI's --hmac-secret option."""
+    project_id = "reset-hmac-proj"
+    record = db.create_project(project_id, hmac_secret="bootstrap-123")
+
+    res = await handler.sync_project_policy(
+        make_request({"project_id": project_id, "action": "reset_hmac", "hmac_secret": "my-explicit-secret"}),
+        FakeContext([("authorization", f"Bearer {record.admin_token}")]),
+    )
+
+    assert res.payload["status"] == "ok"
+    assert res.payload["new_hmac_secret"] == "my-explicit-secret"
+
+
+@pytest.mark.asyncio
+async def test_reset_hmac_action_generates_secret_when_not_specified(db, handler):
+    project_id = "reset-hmac-proj2"
+    record = db.create_project(project_id, hmac_secret="bootstrap-123")
+
+    res = await handler.sync_project_policy(
+        make_request({"project_id": project_id, "action": "reset_hmac"}),
+        FakeContext([("authorization", f"Bearer {record.admin_token}")]),
+    )
+
+    assert res.payload["status"] == "ok"
+    assert res.payload["new_hmac_secret"]
+    assert res.payload["new_hmac_secret"] != "bootstrap-123"
+
+
+@pytest.mark.asyncio
+async def test_old_bootstrap_hmac_cannot_mint_after_remote_reset(db, handler):
+    """Contract test: after a remote reset_hmac, the OLD HMAC secret must no
+    longer authenticate IssueSessionToken. This is the "revoke the minter"
+    half of incident response — revoking a token alone is not enough if the
+    attacker still holds the bootstrap secret."""
+    project_id = "reset-hmac-mint-proj"
+    record = db.create_project(
+        project_id,
+        hmac_secret="old-bootstrap-secret",
+        permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE],
+    )
+    old_bootstrap_backend = HmacBackend(project_id, record.hmac_secret)
+    old_bootstrap_auth = dict(old_bootstrap_backend.get_auth_metadata())["authorization"]
+
+    # Sanity check: the old secret works BEFORE reset.
+    resp_before = await handler.issue_session_token(
+        make_request({"project_id": project_id}),
+        FakeContext([("authorization", old_bootstrap_auth)]),
+    )
+    assert "session_token" in resp_before.payload
+
+    reset_res = await handler.sync_project_policy(
+        make_request({"project_id": project_id, "action": "reset_hmac"}),
+        FakeContext([("authorization", f"Bearer {record.admin_token}")]),
+    )
+    assert reset_res.payload["status"] == "ok"
+
+    # The OLD bootstrap secret must now be rejected.
+    resp_after = await handler.issue_session_token(
+        make_request({"project_id": project_id}),
+        FakeContext([("authorization", old_bootstrap_auth)]),
+    )
+    assert resp_after.payload.get("error") == "unauthenticated"
+
+    # The NEW secret must work.
+    new_secret = reset_res.payload["new_hmac_secret"]
+    new_bootstrap_backend = HmacBackend(project_id, new_secret)
+    new_bootstrap_auth = dict(new_bootstrap_backend.get_auth_metadata())["authorization"]
+    resp_new = await handler.issue_session_token(
+        make_request({"project_id": project_id}),
+        FakeContext([("authorization", new_bootstrap_auth)]),
+    )
+    assert "session_token" in resp_new.payload

@@ -2455,168 +2455,6 @@ For the full bootstrap pipeline, manifest discovery, and prompt map formats, see
 
 
 # ==========================================================================
-# FILE: website/src/content/docs/core/security-scope.md
-# ==========================================================================
-
----
-title: ContextUnity Security Scope
-description: Symmetric vs. Asymmetric approaches to token signing, TLS transport security, and application secrets management.
----
-
-ContextUnity uses stateless cryptographic tokens (`ContextToken`) to handle multi-tenancy and authentication without the need for central database lookups. The ecosystem supports two distinct signing approaches, balancing simplicity for internal networks against strict zero-trust security for enterprise deployments.
-
-## 1. Open Source — Per-Project HMAC Signing
-
-When all services belong to one organization and projects connect to a shared Router, the simplest approach is per-project HMAC signing.
-
-This model is built-in to the open-source `contextunity.core` package and requires **no third-party dependencies** (stdlib only).
-
-### How It Works
-
-1. **Project Secret**: Each project generates its own `CU_PROJECT_SECRET` using the built-in CLI: `python -m contextunity.core.cli.mint hmac`.
-2. **Bootstrap**: On startup, `contextunity.core.sdk.bootstrap.bootstrap_django()` (or `bootstrap_standalone()`) auto-detects `CU_PROJECT_SECRET` in the environment and creates an `HmacBackend`. It then calls `set_signing_backend(backend)` to cache it as a singleton.
-3. **Registration**: The project sends a `RegisterManifest` gRPC to the Router **without** embedding `project_secret` in the bundle. Project signing material is resolved from secure runtime configuration (`CU_PROJECT_SECRET`).
-4. **Signing**: For all subsequent calls, the project creates a `ContextToken` with a composite `kid` (e.g., `myproject:hmac-v1`) and signs it with its own HMAC secret.
-5. **Verification**: The Router's `ServicePermissionInterceptor` parses the composite `kid`, builds an `HmacBackend` from `CU_PROJECT_SECRET`, and verifies the signature. It does not read mirrored HMAC secrets from Redis.
-
-### Per-Project Isolation
-
-Each project has its **own unique secret**. A compromised project cannot forge tokens for other projects — the Router verifies each token against the project's individually stored secret.
-
----
-
-## 2. Enterprise — contextunity.shield (Asymmetric Ed25519 + Session Tokens)
-
-For enterprise scenarios where multiple distinct organizations, third parties, or isolated microservices connect to one unified Brain & Router, the per-project HMAC model can be upgraded to asymmetric signing via **contextunity.shield**.
-
-contextunity.shield provides a centralized security authority that guarantees a compromised project can never forge tokens for other tenants.
-
-### How It Works
-
-1. **Shield as Authority**: contextunity.shield maintains a per-project Ed25519 key pair database. Projects authenticate to Shield using their `CU_PROJECT_SECRET` (project identity verification).
-2. **Session Tokens**: On bootstrap, when `CU_SHIELD_GRPC_URL` is set, the SDK creates a `SessionTokenBackend` instead of `HmacBackend`. This backend requests a session token from Shield, which is Ed25519-signed by Shield's private key.
-3. **Registration**: The project sends `RegisterManifest` to the Router **without** a `project_secret` in the bundle. Instead, the Router fetches the project's Ed25519 public key from Shield via `GetProjectPublicKey()`.
-4. **Verification**: The Router verifies tokens using the project's public key fetched from Shield. Key rotation is handled automatically — when a kid mismatch is detected, the Router re-fetches from Shield.
-
-### The Trust Model (Zero-Trust)
-
-Because the project never possesses the signing key (Shield signs on its behalf), even a total compromise of the project process won't leak the signing key. The Router can additionally enforce Shield policies (rate limits, permission boundaries) per project.
-
----
-
-## 3. Transport Security (gRPC TLS)
-
-Cryptographic token signing guarantees authenticity, but the data itself must be protected while traveling over the network. ContextUnity services communicate primarily via high-performance gRPC, which mandates encryption.
-
-### Standard TLS
-
-By default, when `GRPC_TLS_ENABLED=true`, ContextUnity services enforce TLS server verification.
-- The server initializes using `GRPC_TLS_SERVER_CERT` and `GRPC_TLS_SERVER_KEY`.
-- The client connects using `GRPC_TLS_CA_CERT` to verify it's talking to the legitimate Router/Brain.
-- The client does *not* prove its identity at the TCP level; its identity is proven strictly via the `ContextToken` interceptors.
-
-This standard model protects against Man-in-the-Middle (MitM) attacks.
-
-### Mutual TLS (mTLS) — Zero-Trust (contextunity.shield)
-
-For strict Zero-Trust deployments (like HIPAA compliance), **contextunity.shield** provides helpers for Mutual TLS (mTLS). In this mode, the client is additionally required to present a physical X.509 certificate to establish the TCP connection.
-
-mTLS is enabled automatically when the client presents:
-- `GRPC_TLS_CLIENT_CERT`
-- `GRPC_TLS_CLIENT_KEY`
-
-When both sides require mTLS, the Router refuses connection handshakes from any worker or client that lacks a valid certificate signed by the internal CA. Even if an attacker steals a perfectly valid, correctly signed `ContextToken`, their network request is dropped before it reaches the application layer, adding a powerful layer of defense-in-depth networking.
-
----
-
-## 4. Application Secrets & Vault (contextunity.shield)
-
-Beyond tokens and network encryption, applications (like Python agents in contextunity.router) frequently need API keys, database credentials, or third-party service tokens to perform their tasks.
-
-Rather than injecting sensitive plaintext passwords directly into agents, **contextunity.shield** provides a dedicated gRPC Secrets API acting as a central Vault.
-
-### Access Control
-
-To interact with the Secrets API, a service must present a `ContextToken` carrying specific permissions:
-- `shield:secrets:read` — required to read (`GetSecret`, `ListSecrets`, `Decrypt`)
-- `shield:secrets:write` — required to modify (`PutSecret`, `RotateSecret`)
-
-Because tokens are securely signed (via KmsBackend or HmacBackend) and strictly scoped to a `tenant_id`, the Secrets API guarantees that **Tenant A can never read Tenant B's API keys**.
-
-### Manifest vs. runtime access
-
-Bootstrap may **resolve** env vars listed under `manifest.secrets`, under `router.policy.langfuse` (`public_key_ref`, `secret_key_ref`, `host_ref`), and under LLM nodes (`model_secret_ref`) — and **sync** those values into Shield when enabled. **Storing a value in Shield is not authorization to use it.**
-
-Runtime reads are protected by namespace:
-- API keys use exact path attenuation: `shield:secrets:read:<tenant>/api_keys/<suffix>` derived from the registered manifest.
-- Shield-backed prompts use Router node attenuation instead of prompt-specific scopes: `shield:secrets:read`, effective tenant scope, verified project ownership, and `agent_id=node:{project_id}:{node_name}`.
-
-Declare Langfuse only as nested `router.policy.langfuse` in the manifest — there is no separate legacy `langfuse_tracing_enabled` field on `policy`.
-
-### Router gRPC authentication modes
-
-Router accepts `authorization: Bearer <ContextToken>`.
-
-- **OpenSource mode**: the project sends an HMAC-signed `ContextToken` directly to Router.
-- **Enterprise Shield mode**: the project uses HMAC only to bootstrap/exchange with Shield; Shield issues an Ed25519-signed `ContextToken` carrying the required claims and permissions, and the project sends that token to Router.
-
-### How Shield Manages Secrets
-
-contextunity.shield abstracts the physical storage of secrets through different backends:
-1. **EnvSecretStore** (Open-Source Default): Secrets are loaded securely into memory from environmental variables (e.g., `SHIELD_SECRET_OPENAI_KEY`). Good for basic setups.
-2. **PgSecretStore** / **VaultSecretStore** (Enterprise): Real-time, encrypted-at-rest vault solutions leveraging PostgreSQL or HashiCorp Vault.
-
-### Agent Workflow (Example)
-
-When a contextunity.router Agent needs to call OpenAI:
-1. The Agent does *not* contain `sk-proj-...` in its code.
-2. Instead, the Agent makes a gRPC call to `contextunity.shield` asking for `openai_api_key`.
-3. Shield verifies the agent's `ContextToken`, checks its `tenant_id`, and authenticates the read permission.
-4. Shield retrieves the secret from its active backend (e.g., HashiCorp Vault) and returns it over the **mTLS encrypted channel**.
-5. The Agent uses the key securely in memory and discards it after the execution cycle.
-
-This ensures credentials remain centrally rotated, audited, and tightly segregated per project tenant.
-
----
-
-## 5. Database-Level Isolation (PostgreSQL RLS)
-
-Even if an attacker bypasses the Application Layer or a developer writes a vulnerable SQL tool (SQL Injection / Prompt Injection), ContextUnity enforces a final "Fail-Closed" layer of defense inside the database kernel.
-
-**contextunity.brain** and **contextunity.commerce** utilize PostgreSQL **Row-Level Security (RLS)** to enforce strict Role-Based Access Control (RBAC) across two dimensions.
-
-### Dual-Dimensional RLS Policies
-
-When a gRPC handler connects to the PostgreSQL pool, it passes the verified `ContextToken`. The database connection wrapper performs the following before executing any application query:
-
-```sql
--- Drop superuser/owner privileges for the transaction so RLS is actually enforced
-SET LOCAL ROLE brain_app;
--- Inject token values into the physical DB session
-SET LOCAL app.current_tenant = '{tenant_id}';
-SET LOCAL app.current_user = '{user_id}';
-```
-
-All tables containing personal or project data (e.g., `cells`, `episodic_events`, `user_facts`) carry hardened RLS policies:
-
-1. **Tenant Isolation (B2B):**
-   ```sql
-   USING (tenant_id = current_setting('app.current_tenant', true))
-   ```
-   *Guarantees that Project A can never SELECT or UPDATE rows belonging to Project B.*
-
-2. **User Isolation (B2C):**
-   ```sql
-   USING (... AND (user_id IS NULL OR user_id = current_setting('app.current_user', true)))
-   ```
-   *Guarantees that inside the same Tenant, User A can never see User B's episodic memory or personal RAG vectors.*
-
-### Role Enforcement
-
-The application itself connects using the `brain_app` PostgreSQL role. This role does **not** have the `BYPASSRLS` privilege, meaning the PostgreSQL kernel rigidly enforces these policies on every query. The `brain_admin` role (used exclusively by the backend dashboard) is the only role capable of viewing cross-tenant metrics.
-
-
-# ==========================================================================
 # FILE: website/src/content/docs/core/security.md
 # ==========================================================================
 
@@ -2794,6 +2632,168 @@ from contextunity.core.grpc_utils import create_channel_sync, create_channel
 # TLS is automatically enabled if GRPC_TLS_ENABLED=true or the URL starts with grpcs://
 channel = create_channel_sync("brain.local:50051")
 ```
+
+
+# ==========================================================================
+# FILE: website/src/content/docs/core/security-scope.md
+# ==========================================================================
+
+---
+title: ContextUnity Security Scope
+description: Symmetric vs. Asymmetric approaches to token signing, TLS transport security, and application secrets management.
+---
+
+ContextUnity uses stateless cryptographic tokens (`ContextToken`) to handle multi-tenancy and authentication without the need for central database lookups. The ecosystem supports two distinct signing approaches, balancing simplicity for internal networks against strict zero-trust security for enterprise deployments.
+
+## 1. Open Source — Per-Project HMAC Signing
+
+When all services belong to one organization and projects connect to a shared Router, the simplest approach is per-project HMAC signing.
+
+This model is built-in to the open-source `contextunity.core` package and requires **no third-party dependencies** (stdlib only).
+
+### How It Works
+
+1. **Project Secret**: Each project generates its own `CU_PROJECT_SECRET` using the built-in CLI: `python -m contextunity.core.cli.mint hmac`.
+2. **Bootstrap**: On startup, `contextunity.core.sdk.bootstrap.bootstrap_django()` (or `bootstrap_standalone()`) auto-detects `CU_PROJECT_SECRET` in the environment and creates an `HmacBackend`. It then calls `set_signing_backend(backend)` to cache it as a singleton.
+3. **Registration**: The project sends a `RegisterManifest` gRPC to the Router **without** embedding `project_secret` in the bundle. Project signing material is resolved from secure runtime configuration (`CU_PROJECT_SECRET`).
+4. **Signing**: For all subsequent calls, the project creates a `ContextToken` with a composite `kid` (e.g., `myproject:hmac-v1`) and signs it with its own HMAC secret.
+5. **Verification**: The Router's `ServicePermissionInterceptor` parses the composite `kid`, builds an `HmacBackend` from `CU_PROJECT_SECRET`, and verifies the signature. It does not read mirrored HMAC secrets from Redis.
+
+### Per-Project Isolation
+
+Each project has its **own unique secret**. A compromised project cannot forge tokens for other projects — the Router verifies each token against the project's individually stored secret.
+
+---
+
+## 2. Enterprise — contextunity.shield (Asymmetric Ed25519 + Session Tokens)
+
+For enterprise scenarios where multiple distinct organizations, third parties, or isolated microservices connect to one unified Brain & Router, the per-project HMAC model can be upgraded to asymmetric signing via **contextunity.shield**.
+
+contextunity.shield provides a centralized security authority that guarantees a compromised project can never forge tokens for other tenants.
+
+### How It Works
+
+1. **Shield as Authority**: contextunity.shield maintains a per-project Ed25519 key pair database. Projects authenticate to Shield using their `CU_PROJECT_SECRET` (project identity verification).
+2. **Session Tokens**: On bootstrap, when `CU_SHIELD_GRPC_URL` is set, the SDK creates a `SessionTokenBackend` instead of `HmacBackend`. This backend requests a session token from Shield, which is Ed25519-signed by Shield's private key.
+3. **Registration**: The project sends `RegisterManifest` to the Router **without** a `project_secret` in the bundle. Instead, the Router fetches the project's Ed25519 public key from Shield via `GetProjectPublicKey()`.
+4. **Verification**: The Router verifies tokens using the project's public key fetched from Shield. Key rotation is handled automatically — when a kid mismatch is detected, the Router re-fetches from Shield.
+
+### The Trust Model (Zero-Trust)
+
+Because the project never possesses the signing key (Shield signs on its behalf), even a total compromise of the project process won't leak the signing key. The Router can additionally enforce Shield policies (rate limits, permission boundaries) per project.
+
+---
+
+## 3. Transport Security (gRPC TLS)
+
+Cryptographic token signing guarantees authenticity, but the data itself must be protected while traveling over the network. ContextUnity services communicate primarily via high-performance gRPC, which mandates encryption.
+
+### Standard TLS
+
+By default, when `GRPC_TLS_ENABLED=true`, ContextUnity services enforce TLS server verification.
+- The server initializes using `GRPC_TLS_SERVER_CERT` and `GRPC_TLS_SERVER_KEY`.
+- The client connects using `GRPC_TLS_CA_CERT` to verify it's talking to the legitimate Router/Brain.
+- The client does *not* prove its identity at the TCP level; its identity is proven strictly via the `ContextToken` interceptors.
+
+This standard model protects against Man-in-the-Middle (MitM) attacks.
+
+### Mutual TLS (mTLS) — Zero-Trust (contextunity.shield)
+
+For strict Zero-Trust deployments (like HIPAA compliance), **contextunity.shield** provides helpers for Mutual TLS (mTLS). In this mode, the client is additionally required to present a physical X.509 certificate to establish the TCP connection.
+
+mTLS is enabled automatically when the client presents:
+- `GRPC_TLS_CLIENT_CERT`
+- `GRPC_TLS_CLIENT_KEY`
+
+When both sides require mTLS, the Router refuses connection handshakes from any worker or client that lacks a valid certificate signed by the internal CA. Even if an attacker steals a perfectly valid, correctly signed `ContextToken`, their network request is dropped before it reaches the application layer, adding a powerful layer of defense-in-depth networking.
+
+---
+
+## 4. Application Secrets & Vault (contextunity.shield)
+
+Beyond tokens and network encryption, applications (like Python agents in contextunity.router) frequently need API keys, database credentials, or third-party service tokens to perform their tasks.
+
+Rather than injecting sensitive plaintext passwords directly into agents, **contextunity.shield** provides a dedicated gRPC Secrets API acting as a central Vault.
+
+### Access Control
+
+To interact with the Secrets API, a service must present a `ContextToken` carrying specific permissions:
+- `shield:secrets:read` — required to read (`GetSecret`, `ListSecrets`, `Decrypt`)
+- `shield:secrets:write` — required to modify (`PutSecret`, `RotateSecret`)
+
+Because tokens are securely signed (via KmsBackend or HmacBackend) and strictly scoped to a `tenant_id`, the Secrets API guarantees that **Tenant A can never read Tenant B's API keys**.
+
+### Manifest vs. runtime access
+
+Bootstrap may **resolve** env vars listed under `manifest.secrets`, under `router.policy.langfuse` (`public_key_ref`, `secret_key_ref`, `host_ref`), and under LLM nodes (`model_secret_ref`) — and **sync** those values into Shield when enabled. **Storing a value in Shield is not authorization to use it.**
+
+Runtime reads are protected by namespace:
+- API keys use exact path attenuation: `shield:secrets:read:<tenant>/api_keys/<suffix>` derived from the registered manifest.
+- Shield-backed prompts use Router node attenuation instead of prompt-specific scopes: `shield:secrets:read`, effective tenant scope, verified project ownership, and `agent_id=node:{project_id}:{node_name}`.
+
+Declare Langfuse only as nested `router.policy.langfuse` in the manifest — there is no separate legacy `langfuse_tracing_enabled` field on `policy`.
+
+### Router gRPC authentication modes
+
+Router accepts `authorization: Bearer <ContextToken>`.
+
+- **OpenSource mode**: the project sends an HMAC-signed `ContextToken` directly to Router.
+- **Enterprise Shield mode**: the project uses HMAC only to bootstrap/exchange with Shield; Shield issues an Ed25519-signed `ContextToken` carrying the required claims and permissions, and the project sends that token to Router.
+
+### How Shield Manages Secrets
+
+contextunity.shield abstracts the physical storage of secrets through different backends:
+1. **EnvSecretStore** (Open-Source Default): Secrets are loaded securely into memory from environmental variables (e.g., `SHIELD_SECRET_OPENAI_KEY`). Good for basic setups.
+2. **PgSecretStore** / **VaultSecretStore** (Enterprise): Real-time, encrypted-at-rest vault solutions leveraging PostgreSQL or HashiCorp Vault.
+
+### Agent Workflow (Example)
+
+When a contextunity.router Agent needs to call OpenAI:
+1. The Agent does *not* contain `sk-proj-...` in its code.
+2. Instead, the Agent makes a gRPC call to `contextunity.shield` asking for `openai_api_key`.
+3. Shield verifies the agent's `ContextToken`, checks its `tenant_id`, and authenticates the read permission.
+4. Shield retrieves the secret from its active backend (e.g., HashiCorp Vault) and returns it over the **mTLS encrypted channel**.
+5. The Agent uses the key securely in memory and discards it after the execution cycle.
+
+This ensures credentials remain centrally rotated, audited, and tightly segregated per project tenant.
+
+---
+
+## 5. Database-Level Isolation (PostgreSQL RLS)
+
+Even if an attacker bypasses the Application Layer or a developer writes a vulnerable SQL tool (SQL Injection / Prompt Injection), ContextUnity enforces a final "Fail-Closed" layer of defense inside the database kernel.
+
+**contextunity.brain** and **contextunity.commerce** utilize PostgreSQL **Row-Level Security (RLS)** to enforce strict Role-Based Access Control (RBAC) across two dimensions.
+
+### Dual-Dimensional RLS Policies
+
+When a gRPC handler connects to the PostgreSQL pool, it passes the verified `ContextToken`. The database connection wrapper performs the following before executing any application query:
+
+```sql
+-- Drop superuser/owner privileges for the transaction so RLS is actually enforced
+SET LOCAL ROLE brain_app;
+-- Inject token values into the physical DB session
+SET LOCAL app.current_tenant = '{tenant_id}';
+SET LOCAL app.current_user = '{user_id}';
+```
+
+All tables containing personal or project data (e.g., `cells`, `episodic_events`, `user_facts`) carry hardened RLS policies:
+
+1. **Tenant Isolation (B2B):**
+   ```sql
+   USING (tenant_id = current_setting('app.current_tenant', true))
+   ```
+   *Guarantees that Project A can never SELECT or UPDATE rows belonging to Project B.*
+
+2. **User Isolation (B2C):**
+   ```sql
+   USING (... AND (user_id IS NULL OR user_id = current_setting('app.current_user', true)))
+   ```
+   *Guarantees that inside the same Tenant, User A can never see User B's episodic memory or personal RAG vectors.*
+
+### Role Enforcement
+
+The application itself connects using the `brain_app` PostgreSQL role. This role does **not** have the `BYPASSRLS` privilege, meaning the PostgreSQL kernel rigidly enforces these policies on every query. The `brain_admin` role (used exclusively by the backend dashboard) is the only role capable of viewing cross-tenant metrics.
 
 
 # ==========================================================================
@@ -5264,10 +5264,15 @@ contextshield project-rotate my-project
 #### `contextshield project-reset-hmac`
 Resets/regenerates the HMAC secret for a project.
 ```bash
+# Local DB mode
 contextshield project-reset-hmac my-project
+
+# Remote admin-token mode
+contextshield project-reset-hmac my-project --admin-token "shield-admin:my-project:Abc123..."
 ```
 *Options:*
 - `--hmac-secret`: Set a specific HMAC secret instead of generating a random one.
+- `--admin-token`: Reset remotely through Shield's `SyncProjectPolicy` RPC.
 
 #### `contextshield project-delete`
 Deletes a project record, its policy, and keys from the database.
@@ -5326,7 +5331,6 @@ Starts the Shield gRPC service daemon.
 ```bash
 contextshield serve --port 50054
 ```
-
 
 
 # ==========================================================================
@@ -7442,219 +7446,6 @@ def test_my_plugin():
 
 
 # ==========================================================================
-# FILE: website/src/content/docs/shield.mdx
-# ==========================================================================
-
----
-title: ContextShield
-description: AI Firewall — prompt injection detection, policy engine, compliance, token management, and admin PKI.
----
-
-import { Card, CardGrid } from '@astrojs/starlight/components';
-
-:::caution[Enterprise Service]
-ContextShield is a commercial service requiring a license. It builds upon the open-source ContextUnity foundation.
-:::
-
-ContextShield is the **security perimeter** of ContextUnity. It provides declarative security through prompt injection detection, policy-based authorization, compliance auditing, cryptographic token management, per-project admin PKI, and tenant-scoped secret/prompt storage.
-
-<CardGrid>
-  <Card title="AI Firewall" icon="warning">
-    Prompt injection, jailbreak, and PII leak detection with configurable YAML rule sets.
-  </Card>
-  <Card title="Policy Engine" icon="approve-check">
-    Declarative ABAC policies with ContextToken integration for fine-grained access control.
-  </Card>
-  <Card title="Admin Tokens" icon="setting">
-    Per-project admin tokens for remote policy management — no master key needed.
-  </Card>
-  <Card title="Delegation Chains" icon="random">
-    Cryptographic permission attenuation for multi-hop agent architectures.
-  </Card>
-  <Card title="Secrets Vault" icon="document">
-    Tenant-scoped API keys and Shield-backed canonical prompts with protected namespace rules.
-  </Card>
-</CardGrid>
-
-## Architecture
-
-![shield](../../assets/diagrams/shield.svg)
-
-## Key Components
-
-### AI Firewall (`firewall/`)
-The `Shield` orchestrates multiple validators:
-- **InjectionValidator** — detects prompt injection attempts
-- **JailbreakValidator** — detects jailbreak patterns
-- **PIIValidator** — detects PII (names, phones, IDs) via regex + Presidio ML
-- **RAGContextValidator** — validates retrieval context integrity
-
-PII detection rules are loaded from `firewall/rules/pii.yaml` — no redeployment needed to add new rules.
-
-### Policy Engine (`policy.py`)
-Declarative attribute-based access control:
-
-```python
-from contextunity.shield import PolicyEngine, Policy
-
-engine = PolicyEngine()
-engine.add_policy(Policy(
-    name="brain_read",
-    conditions={"permission": "brain:read", "tenant": "my_project"},
-    effect="allow",
-))
-
-result = engine.evaluate(token, resource="brain", action="read")
-```
-
-### Delegation Chains (`delegation.py`)
-Cryptographic permission attenuation for multi-hop calls:
-
-```python
-from contextunity.shield.delegation import DelegationChain
-
-# Parent delegates subset of permissions to child
-chain = DelegationChain(parent_token)
-child_token = chain.attenuate(
-    permissions=("brain:read",),  # Subset of parent's permissions
-    ttl_seconds=3600,
-)
-```
-
-## PKI & Admin Token Management
-
-Shield manages per-project Ed25519 keypairs and HMAC secrets. Admin tokens provide a **third trust tier** that decouples project deployment from the Shield master key.
-
-### Trust Tiers
-
-| Tier | Credential | Scope | Holder |
-|------|-----------|-------|--------|
-| **Master** | `SHIELD_MASTER_KEY` | Create/delete projects, rotate master key | Shield daemon (systemd-cred) |
-| **Admin** | `admin_token` (per-project) | Set permissions, rotate HMAC, view policy | Project deploy pipeline (Ansible vault) |
-| **Runtime** | `CU_PROJECT_SECRET` | Runtime authentication, session tokens | Project service (.env) |
-
-### Creating a Project
-
-```bash
-# Generates Ed25519 keypair + admin token
-contextshield project-create my-project \
-  --services "brain,router"
-
-# Output:
-#   project_id:   my-project
-#   admin_token:  shield-admin:my-project:Abc123...  ← SAVE THIS
-#   public_key:   ...
-#   hmac_secret:  ...
-```
-
-Project IDs must match `[a-z0-9][a-z0-9_-]{0,62}` — lowercase, digits, hyphens, underscores only.
-
-### Remote Policy Management
-
-With an admin token, operators manage their project remotely via gRPC — no SSH to the Shield host, no `SHIELD_MASTER_KEY`:
-
-```bash
-# Update permissions (remote)
-contextshield project-policy my-project \
-  --admin-token "shield-admin:my-project:Abc123..." \
-  --set "brain:read,brain:write,router:execute"
-
-# View policy (remote)
-contextshield project-policy my-project \
-  --admin-token "shield-admin:my-project:Abc123..."
-
-# Reset HMAC secret (local)
-contextshield project-reset-hmac my-project
-```
-
-### Rotating Admin Tokens
-
-```bash
-# Generate new admin token (invalidates the old one)
-contextshield admin-create my-project
-
-# Revoke token entirely
-contextshield admin-delete my-project
-```
-
-## gRPC Service (15 RPCs)
-
-| RPC | Description |
-|-----|-------------|
-| `Scan` | AI firewall scan (injection/PII detection) |
-| `EvaluatePolicy` | Policy engine evaluation |
-| `CheckCompliance` | Compliance posture check |
-| `RecordAudit` | Record audit event |
-| `MintToken` | Create signed ContextToken |
-| `VerifyToken` | Verify token signature and validity |
-| `RevokeToken` | Add to revocation list |
-| `GetStats` | Security metrics and statistics |
-| `SyncProjectPolicy` | Admin-authenticated policy management |
-| `GetSecret` | Retrieve a secret |
-| `PutSecret` | Store a secret |
-| `ListSecrets` | List stored secrets |
-| `RotateSecret` | Rotate a secret |
-| `Encrypt` | Encrypt data |
-| `Decrypt` | Decrypt data |
-
-## Configuration
-
-### Environment Variables
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `SHIELD_MASTER_KEY` | — | Fernet key — encrypts private keys at rest |
-| `SHIELD_DB_PATH` | `data/shield.db` | SQLite PKI database path |
-| `SHIELD_ENCRYPTION_KEY` | — | Fernet key for PII mapping store |
-| `CU_SHIELD_GRPC_URL` | `localhost:50054` | Shield gRPC endpoint |
-
-### Systemd Credentials (Production)
-
-Critical secrets can be provisioned via `systemd-creds` for production hardening. The config loader checks `CREDENTIALS_DIRECTORY` first, then falls back to `.env`. See [Systemd Deployment](/infra/systemd/) for details.
-
-## Router Integration
-
-Shield integrates with contextunity.router in two ways:
-
-### As LangChain Tools (Dispatcher Agent)
-Tools are auto-registered when `contextunity.shield` is installed:
-- `shield_scan` — Scan for injection / jailbreak / PII
-- `check_policy` — Authorization against policy engine
-- `check_compliance` — Posture audit
-- `audit_event` — Log security events
-
-Dual-mode: local package OR gRPC (set `CU_SHIELD_GRPC_URL`).
-
-### As Inline Firewall (gRPC)
-Router invokes Shield natively via `Scan` RPC before any LangGraph agent executes. The end-user's `ContextToken` is propagated directly to Shield (SPOT pattern). `router:execute` inherits `shield:check` via permission inheritance in `contextunity.core`.
-
-## CLI Reference
-
-```bash
-# Project management
-contextshield project-create <id> [--services <svc,svc,...>]
-contextshield project-list
-contextshield project-rotate <id>
-contextshield project-reset-hmac <id>
-contextshield project-delete <id>
-
-# Admin tokens
-contextshield admin-create <id>
-contextshield admin-delete <id>
-
-# Policy management
-contextshield project-policy <id> --set <perms>              # local
-contextshield project-policy <id> --admin-token <token>      # remote (view/set)
-
-# Predefined admin setup
-contextshield create-view
-
-# Master key rotation
-contextshield rotate-master-key
-```
-
-
-# ==========================================================================
 # FILE: website/src/content/docs/shield/firewall.md
 # ==========================================================================
 
@@ -7792,6 +7583,225 @@ When `contextunity.shield` is installed, tools are auto-registered:
 ## Configuration
 
 PII rules and validator thresholds are configured via YAML, not code. See [ContextShield Overview](/shield/) for full configuration reference.
+
+
+# ==========================================================================
+# FILE: website/src/content/docs/shield.mdx
+# ==========================================================================
+
+---
+title: ContextShield
+description: AI Firewall — prompt injection detection, policy engine, compliance, token management, and admin PKI.
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+:::caution[Enterprise Service]
+ContextShield is a commercial service requiring a license. It builds upon the open-source ContextUnity foundation.
+:::
+
+ContextShield is the **security perimeter** of ContextUnity. It provides declarative security through prompt injection detection, policy-based authorization, compliance auditing, cryptographic token management, per-project admin PKI, and tenant-scoped secret/prompt storage.
+
+<CardGrid>
+  <Card title="AI Firewall" icon="warning">
+    Prompt injection, jailbreak, and PII leak detection with configurable YAML rule sets.
+  </Card>
+  <Card title="Policy Engine" icon="approve-check">
+    Declarative ABAC policies with ContextToken integration for fine-grained access control.
+  </Card>
+  <Card title="Admin Tokens" icon="setting">
+    Per-project admin tokens for remote policy management — no master key needed.
+  </Card>
+  <Card title="Delegation Chains" icon="random">
+    Cryptographic permission attenuation for multi-hop agent architectures.
+  </Card>
+  <Card title="Secrets Vault" icon="document">
+    Tenant-scoped API keys and Shield-backed canonical prompts with protected namespace rules.
+  </Card>
+</CardGrid>
+
+## Architecture
+
+![shield](../../assets/diagrams/shield.svg)
+
+## Key Components
+
+### AI Firewall (`firewall/`)
+The `Shield` orchestrates multiple validators:
+- **InjectionValidator** — detects prompt injection attempts
+- **JailbreakValidator** — detects jailbreak patterns
+- **PIIValidator** — detects PII (names, phones, IDs) via regex + Presidio ML
+- **RAGContextValidator** — validates retrieval context integrity
+
+PII detection rules are loaded from `firewall/rules/pii.yaml` — no redeployment needed to add new rules.
+
+### Policy Engine (`policy.py`)
+Declarative attribute-based access control:
+
+```python
+from contextunity.shield import PolicyEngine, Policy
+
+engine = PolicyEngine()
+engine.add_policy(Policy(
+    name="brain_read",
+    conditions={"permission": "brain:read", "tenant": "my_project"},
+    effect="allow",
+))
+
+result = engine.evaluate(token, resource="brain", action="read")
+```
+
+### Delegation Chains (`delegation.py`)
+Cryptographic permission attenuation for multi-hop calls:
+
+```python
+from contextunity.shield.delegation import DelegationChain
+
+# Parent delegates subset of permissions to child
+chain = DelegationChain(parent_token)
+child_token = chain.attenuate(
+    permissions=("brain:read",),  # Subset of parent's permissions
+    ttl_seconds=3600,
+)
+```
+
+## PKI & Admin Token Management
+
+Shield manages per-project Ed25519 keypairs and HMAC secrets. Admin tokens provide a **third trust tier** that decouples project deployment from the Shield master key.
+
+### Trust Tiers
+
+| Tier | Credential | Scope | Holder |
+|------|-----------|-------|--------|
+| **Master** | `SHIELD_MASTER_KEY` | Create/delete projects, rotate master key | Shield daemon (systemd-cred) |
+| **Admin** | `admin_token` (per-project) | Set permissions, rotate HMAC, view policy | Project deploy pipeline (Ansible vault) |
+| **Runtime** | `CU_PROJECT_SECRET` | Runtime authentication, session tokens | Project service (.env) |
+
+### Creating a Project
+
+```bash
+# Generates Ed25519 keypair + admin token
+contextshield project-create my-project \
+  --services "brain,router"
+
+# Output:
+#   project_id:   my-project
+#   admin_token:  shield-admin:my-project:Abc123...  ← SAVE THIS
+#   public_key:   ...
+#   hmac_secret:  ...
+```
+
+Project IDs must match `[a-z0-9][a-z0-9_-]{0,62}` — lowercase, digits, hyphens, underscores only.
+
+### Remote Policy Management
+
+With an admin token, operators manage their project remotely via gRPC — no SSH to the Shield host, no `SHIELD_MASTER_KEY`:
+
+```bash
+# Update permissions (remote)
+contextshield project-policy my-project \
+  --admin-token "shield-admin:my-project:Abc123..." \
+  --set "brain:read,brain:write,router:execute"
+
+# View policy (remote)
+contextshield project-policy my-project \
+  --admin-token "shield-admin:my-project:Abc123..."
+
+# Reset HMAC secret (local)
+contextshield project-reset-hmac my-project
+
+# Reset HMAC secret (remote, incident response)
+contextshield project-reset-hmac my-project \
+  --admin-token "shield-admin:my-project:Abc123..."
+```
+
+### Rotating Admin Tokens
+
+```bash
+# Generate new admin token (invalidates the old one)
+contextshield admin-create my-project
+
+# Revoke token entirely
+contextshield admin-delete my-project
+```
+
+## gRPC Service
+
+| RPC | Description |
+|-----|-------------|
+| `Scan` | AI firewall heuristic pre-filter (injection/PII detection) |
+| `GetStats` | Security metrics and statistics |
+| `SyncProjectPolicy` | Admin-authenticated policy management |
+| `GetSecret` | Retrieve a secret |
+| `PutSecret` | Store a secret |
+| `ListSecrets` | List stored secrets |
+| `RotateSecret` | Rotate a secret |
+| `IssueSessionToken` | Project bootstrap auth -> Shield-signed session token |
+| `GetProjectPublicKey` | Fetch project Ed25519 public key |
+| `RotateProjectKey` | Rotate Ed25519 keypair |
+| `Encrypt` | Planned data encryption RPC - currently `UNIMPLEMENTED` |
+| `Decrypt` | Planned data decryption RPC - currently `UNIMPLEMENTED` |
+
+`EvaluatePolicy`, `CheckCompliance`, `RecordAudit`, `MintToken`, `VerifyToken`,
+and `RevokeToken` are proto-defined future RPCs and currently return
+`UNIMPLEMENTED`. Token revocation is available today through `revoke_token` and
+`revoke_all` actions on `SyncProjectPolicy`.
+
+## Configuration
+
+### Environment Variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SHIELD_MASTER_KEY` | — | Fernet key — encrypts private keys at rest |
+| `SHIELD_DB_PATH` | `data/shield.db` | SQLite PKI database path |
+| `SHIELD_ENCRYPTION_KEY` | — | Fernet key for PII mapping store |
+| `CU_SHIELD_GRPC_URL` | `localhost:50054` | Shield gRPC endpoint |
+
+### Systemd Credentials (Production)
+
+Critical secrets can be provisioned via `systemd-creds` for production hardening. The config loader checks `CREDENTIALS_DIRECTORY` first, then falls back to `.env`. See [Systemd Deployment](/infra/systemd/) for details.
+
+## Router Integration
+
+Shield integrates with contextunity.router in two ways:
+
+### As LangChain Tools (Dispatcher Agent)
+Tools are auto-registered when `contextunity.shield` is installed:
+- `shield_scan` — Scan for injection / jailbreak / PII
+- `check_policy` — Authorization against policy engine
+- `check_compliance` — Posture audit
+- `audit_event` — Log security events
+
+Dual-mode: local package OR gRPC (set `CU_SHIELD_GRPC_URL`).
+
+### As Inline Firewall (gRPC)
+Router invokes Shield natively via `Scan` RPC before any LangGraph agent executes. The end-user's `ContextToken` is propagated directly to Shield (SPOT pattern). `router:execute` inherits `shield:check` via permission inheritance in `contextunity.core`.
+
+## CLI Reference
+
+```bash
+# Project management
+contextshield project-create <id> [--services <svc,svc,...>]
+contextshield project-list
+contextshield project-rotate <id>
+contextshield project-reset-hmac <id>
+contextshield project-delete <id>
+
+# Admin tokens
+contextshield admin-create <id>
+contextshield admin-delete <id>
+
+# Policy management
+contextshield project-policy <id> --set <perms>              # local
+contextshield project-policy <id> --admin-token <token>      # remote (view/set)
+
+# Predefined admin setup
+contextshield create-view
+
+# Master key rotation
+contextshield rotate-master-key
+```
 
 
 # ==========================================================================
@@ -8018,84 +8028,6 @@ This keeps values out of Router registration bundles while preserving tenant-sco
 
 
 # ==========================================================================
-# FILE: website/src/content/docs/view.mdx
-# ==========================================================================
-
----
-title: ContextForge
-description: Starlette dashboard and FastMCP tools for ContextUnity observability, Brain Admin queries, and developer workflows.
----
-
-import { Card, CardGrid } from '@astrojs/starlight/components';
-
-ContextForge is the **observability and operator hub** for ContextUnity. It replaces the former ContextView and ContextWorkshop services with one Starlette dashboard process and one standalone FastMCP process.
-
-<CardGrid>
-  <Card title="Trace Observability" icon="eye">
-    Search execution traces, inspect graph steps, and review tool calls persisted through ContextBrain.
-  </Card>
-  <Card title="Brain Admin" icon="document">
-    Browse tenants, memory layers, episodes, knowledge nodes, analytics summaries, and filter metadata through Brain Admin gRPC.
-  </Card>
-  <Card title="Agent Store" icon="setting">
-    Manage dashboard-local agent records and hierarchy views backed by Forge's local AgentStore.
-  </Card>
-  <Card title="MCP Tools" icon="puzzle">
-    Use observability, docs, ingestion, and devtools from Cursor or other MCP clients.
-  </Card>
-</CardGrid>
-
-## Processes
-
-ContextForge runs as two separate processes:
-
-```bash
-# Starlette dashboard on 127.0.0.1:8300 by default
-uv run --package contextunity-forge python -m contextunity.forge
-
-# MCP stdio transport
-uv run --package contextunity-forge python -m contextunity.forge mcp
-
-# MCP HTTP/SSE transport on 127.0.0.1:8301 by default
-uv run --package contextunity-forge python -m contextunity.forge mcp --http
-```
-
-## Architecture
-
-![view](../../assets/diagrams/view.svg)
-
-Forge does not query Brain's database directly. Dashboard and MCP observability tools call Brain Admin RPCs through `BrainAdminClient`; dashboard-local agent records live in Forge's local SQLite AgentStore.
-
-## Dashboard Views
-
-| View | URL | Description |
-|------|-----|-------------|
-| **Overview** | `/` | KPIs, service status, trace and memory summaries |
-| **Traces** | `/traces/` | Searchable execution trace list |
-| **Trace Detail** | `/traces/{trace_id}/` | Step-by-step trace inspection |
-| **Agents** | `/agents/` | Dashboard-local agent record list |
-| **Agent Detail** | `/agents/{pk}/` | Agent metadata, activity, and related traces |
-| **Agent Hierarchy** | `/agents/hierarchy/` | Hierarchy view built from trace and agent relationships |
-| **Events** | `/events/` | Event search |
-| **Event Detail** | `/events/{event_id}/` | Single event view |
-| **Memory** | `/memory/` | Memory layer statistics |
-| **Memory Events** | `/memory/events/` | Episodic event search |
-| **Grid Preferences** | `/grid/preferences/` | GridViewSpec preference persistence API |
-| **Charts** | `/api/chart-data/` | Dashboard chart data API |
-
-## MCP Tool Surface
-
-Forge MCP registers:
-
-- **Observability tools**: `search_traces`, `get_trace_details`, `list_tenants`, `get_filter_options`, `get_analytics_summary`, `get_system_analytics`, `get_cells`, `get_memory_layer_stats`, `search_episodes`.
-- **DevTools**: `run_ruff`, `run_tests`, `list_services`, `get_service_structure`, `get_service_fulldoc`.
-- **Docs tools**: `search_docs`, `get_doc`, `list_docs`, `doc_stats`.
-- **Ingestion tools**: `refresh_docs`, `check_staleness`, `cleanup_stale`.
-
-HTTP/SSE MCP binds loopback by default and requires `CU_FORGE_MCP_BEARER` unless `FORGE_MCP_INSECURE=1` is explicitly set for a controlled environment.
-
-
-# ==========================================================================
 # FILE: website/src/content/docs/view/analytics.md
 # ==========================================================================
 
@@ -8277,6 +8209,84 @@ Forge MCP does not query Brain's PostgreSQL database directly.
 - **HTTP/SSE** binds to `127.0.0.1` by default and requires `CU_FORGE_MCP_BEARER` unless `FORGE_MCP_INSECURE=1` is explicitly set.
 - Read-oriented observability tools require admin read access.
 - Action tools such as test/lint execution must not receive Brain write tokens.
+
+
+# ==========================================================================
+# FILE: website/src/content/docs/view.mdx
+# ==========================================================================
+
+---
+title: ContextForge
+description: Starlette dashboard and FastMCP tools for ContextUnity observability, Brain Admin queries, and developer workflows.
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+ContextForge is the **observability and operator hub** for ContextUnity. It replaces the former ContextView and ContextWorkshop services with one Starlette dashboard process and one standalone FastMCP process.
+
+<CardGrid>
+  <Card title="Trace Observability" icon="eye">
+    Search execution traces, inspect graph steps, and review tool calls persisted through ContextBrain.
+  </Card>
+  <Card title="Brain Admin" icon="document">
+    Browse tenants, memory layers, episodes, knowledge nodes, analytics summaries, and filter metadata through Brain Admin gRPC.
+  </Card>
+  <Card title="Agent Store" icon="setting">
+    Manage dashboard-local agent records and hierarchy views backed by Forge's local AgentStore.
+  </Card>
+  <Card title="MCP Tools" icon="puzzle">
+    Use observability, docs, ingestion, and devtools from Cursor or other MCP clients.
+  </Card>
+</CardGrid>
+
+## Processes
+
+ContextForge runs as two separate processes:
+
+```bash
+# Starlette dashboard on 127.0.0.1:8300 by default
+uv run --package contextunity-forge python -m contextunity.forge
+
+# MCP stdio transport
+uv run --package contextunity-forge python -m contextunity.forge mcp
+
+# MCP HTTP/SSE transport on 127.0.0.1:8301 by default
+uv run --package contextunity-forge python -m contextunity.forge mcp --http
+```
+
+## Architecture
+
+![view](../../assets/diagrams/view.svg)
+
+Forge does not query Brain's database directly. Dashboard and MCP observability tools call Brain Admin RPCs through `BrainAdminClient`; dashboard-local agent records live in Forge's local SQLite AgentStore.
+
+## Dashboard Views
+
+| View | URL | Description |
+|------|-----|-------------|
+| **Overview** | `/` | KPIs, service status, trace and memory summaries |
+| **Traces** | `/traces/` | Searchable execution trace list |
+| **Trace Detail** | `/traces/{trace_id}/` | Step-by-step trace inspection |
+| **Agents** | `/agents/` | Dashboard-local agent record list |
+| **Agent Detail** | `/agents/{pk}/` | Agent metadata, activity, and related traces |
+| **Agent Hierarchy** | `/agents/hierarchy/` | Hierarchy view built from trace and agent relationships |
+| **Events** | `/events/` | Event search |
+| **Event Detail** | `/events/{event_id}/` | Single event view |
+| **Memory** | `/memory/` | Memory layer statistics |
+| **Memory Events** | `/memory/events/` | Episodic event search |
+| **Grid Preferences** | `/grid/preferences/` | GridViewSpec preference persistence API |
+| **Charts** | `/api/chart-data/` | Dashboard chart data API |
+
+## MCP Tool Surface
+
+Forge MCP registers:
+
+- **Observability tools**: `search_traces`, `get_trace_details`, `list_tenants`, `get_filter_options`, `get_analytics_summary`, `get_system_analytics`, `get_cells`, `get_memory_layer_stats`, `search_episodes`.
+- **DevTools**: `run_ruff`, `run_tests`, `list_services`, `get_service_structure`, `get_service_fulldoc`.
+- **Docs tools**: `search_docs`, `get_doc`, `list_docs`, `doc_stats`.
+- **Ingestion tools**: `refresh_docs`, `check_staleness`, `cleanup_stale`.
+
+HTTP/SSE MCP binds loopback by default and requires `CU_FORGE_MCP_BEARER` unless `FORGE_MCP_INSECURE=1` is explicitly set for a controlled environment.
 
 
 # ==========================================================================

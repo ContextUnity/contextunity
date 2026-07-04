@@ -87,6 +87,68 @@ The registration flow bridges the gap between an independent project application
 
 ---
 
+## Incident: Revoking a Compromised Session Token
+
+**A leaked session token is not fully contained by revoking the token alone.**
+The project's HMAC bootstrap secret can mint a *new* session token at any time —
+revoking only the leaked token leaves the minter in the attacker's hands. Always
+do **both** steps below.
+
+Both `--revoke-token` and `--revoke-all` are Redis-backed and therefore only
+available remotely (`--admin-token`), not against the local DB.
+
+### 1. Denylist the specific token (if you have its `revocation_id`)
+
+`IssueSessionToken` returns a `revocation_id` alongside the `session_token`
+(distinct from the token's `token_id`). If you captured it at issuance time:
+
+```bash
+uv run contextshield project-policy <project_id> \
+  --admin-token <admin_token> \
+  --revoke-token "session:<project_id>:<opaque-suffix>"
+```
+
+This adds the id to the Redis denylist; the interceptor rejects it fail-closed
+on the next request, self-expiring with the token's remaining TTL (override
+with `--revoke-token-ttl <seconds>` if it should outlive the server default).
+
+### 2. If you do NOT have the `revocation_id` (or must assume multiple leaked tokens)
+
+Bump the project's revoke-all epoch. This invalidates **every** outstanding
+session token for the project in O(1) — no enumeration, no key rotation:
+
+```bash
+uv run contextshield project-policy <project_id> \
+  --admin-token <admin_token> \
+  --revoke-all
+```
+
+Any session token whose issue time predates the bump is rejected on next use.
+New tokens issued after the bump are unaffected.
+
+### 3. Always also rotate the HMAC bootstrap secret
+
+Neither step above stops the attacker from minting a **new** session token if
+they still hold the project's bootstrap HMAC secret. Rotate it in the same
+incident — remotely, with the same admin token used above (no local
+`SHIELD_MASTER_KEY` access required):
+
+```bash
+uv run contextshield project-reset-hmac <project_id> --admin-token <admin_token>
+```
+
+(If you do have local DB access instead, omit `--admin-token` to reset against
+the local `shield.db` directly.)
+
+Any service instance relying on the old HMAC secret for bootstrap auth must be
+updated with the new one (it is returned in the response — treat it as a
+secret, do not log it).
+
+> **Rule of thumb:** revoke (token or all) **+** `reset_hmac`, together. Doing
+> only one leaves an active path back in for the attacker.
+
+---
+
 ## Troubleshooting Policies
 
 ### "Attenuation violation: requested permissions exceed parent scope"

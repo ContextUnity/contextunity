@@ -154,8 +154,31 @@ def project_rotate(project_id: str):
 def project_reset_hmac(
     project_id: str,
     hmac_secret: Annotated[str | None, typer.Option(help="Optional specific HMAC secret to set")] = None,
+    admin_token: Annotated[str | None, typer.Option(help="Use remote RPC authenticated with admin token")] = None,
 ):
-    """Reset (regenerate) the HMAC secret for a project"""
+    """Reset (regenerate) the HMAC secret for a project.
+
+    If `--admin-token` is provided, connects via gRPC to the Shield daemon and
+    resets remotely without requiring local `SHIELD_MASTER_KEY` — this is the
+    counterpart to `project-policy --revoke-token`/`--revoke-all` for the
+    "revoke the minter too" step of incident response (see
+    docs/runbooks/shield-policy-sync.md).
+    """
+    if admin_token:
+        from contextunity.shield.admin import AdminClient
+
+        try:
+            client = AdminClient(admin_token=admin_token)
+            result = client.manage_policy(project_id, action="reset_hmac", hmac_secret=hmac_secret)
+            print(f"✅ HMAC secret reset remotely for '{project_id}'.")
+            new_hmac = result.get("new_hmac_secret")
+            if new_hmac:
+                print(f"   New HMAC Secret: {new_hmac}  <-- ADD TO PROJECT .env AS CU_PROJECT_SECRET")
+        except Exception as e:
+            print(f"❌ Error interacting with remote Shield: {e}")
+            raise typer.Exit(1)
+        return
+
     db = _get_shield_db()
 
     try:
@@ -191,12 +214,64 @@ def project_policy(
     allow: Annotated[str | None, typer.Option(help="Permissions to add")] = None,
     deny: Annotated[str | None, typer.Option(help="Permissions to remove")] = None,
     admin_token: Annotated[str | None, typer.Option(help="Use remote RPC authenticated with admin token")] = None,
+    revoke_token: Annotated[
+        str | None,
+        typer.Option(
+            "--revoke-token", help="Denylist a single session token by its revocation_id (requires --admin-token)"
+        ),
+    ] = None,
+    revoke_token_ttl: Annotated[
+        int | None, typer.Option(help="TTL in seconds for the denylist entry (default: server-side default)")
+    ] = None,
+    revoke_all: Annotated[
+        bool,
+        typer.Option(
+            "--revoke-all",
+            help="Bump the project's revoke-all epoch: invalidates ALL outstanding session tokens (requires --admin-token)",
+        ),
+    ] = False,
 ):
     """Manage project's token policy.
 
     If `--admin-token` is provided, connects via gRPC to the Shield daemon and manages policy remotely without requiring local `SHIELD_MASTER_KEY`.
     Otherwise, runs directly against the local DB (auto-loads .env).
+
+    `--revoke-token`/`--revoke-all` require Redis (the revocation store) and are
+    therefore only available remotely via `--admin-token`. On revocation, also
+    consider `project-reset-hmac` — revoking tokens does not stop a leaked HMAC
+    bootstrap secret from minting new ones (see docs/runbooks/shield-policy-sync.md).
     """
+
+    if revoke_token or revoke_all:
+        if not admin_token:
+            print(
+                "❌ Error: --revoke-token/--revoke-all require --admin-token (revocation is Redis-backed, remote-only)."
+            )
+            raise typer.Exit(1)
+        if revoke_token and revoke_all:
+            print("❌ Error: pass either --revoke-token or --revoke-all, not both.")
+            raise typer.Exit(1)
+
+        from contextunity.shield.admin import AdminClient
+
+        try:
+            client = AdminClient(admin_token=admin_token)
+            if revoke_token:
+                result = client.manage_policy(
+                    project_id,
+                    action="revoke_token",
+                    revocation_id=revoke_token,
+                    ttl_seconds=revoke_token_ttl,
+                )
+                print(f"✅ Revoked token '{result.get('revoked')}' for '{project_id}'.")
+            else:
+                result = client.manage_policy(project_id, action="revoke_all")
+                print(f"✅ Revoke-all epoch bumped for '{project_id}': epoch={result.get('epoch')}.")
+                print("   All session tokens issued before this moment are now invalid.")
+        except Exception as e:
+            print(f"❌ Error interacting with remote Shield: {e}")
+            raise typer.Exit(1)
+        return
 
     kwargs: _PolicyUpdateKwargs = {}
     if ttl is not None:

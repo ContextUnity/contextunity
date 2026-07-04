@@ -15,8 +15,9 @@ services/shield/src/contextunity/shield/
 ├── config.py                # ShieldConfig (Pydantic)
 ├── schemas.py               # Request/response schemas
 │
-├── firewall/                # AI Firewall subsystem
+├── firewall/                # AI Firewall subsystem (heuristic pre-filter)
 │   ├── shield.py            # Shield orchestrator + ShieldResult
+│   ├── normalize.py         # Evasion-resistant input normalization
 │   ├── validators.py        # InjectionValidator, JailbreakValidator
 │   ├── pii.py               # PIIValidator (pattern + Presidio)
 │   └── rag.py               # RAGContextValidator (poisoning detection)
@@ -27,16 +28,19 @@ services/shield/src/contextunity/shield/
 │
 ├── secrets/                 # Secret management
 │   ├── backend.py           # SecretBackend protocol
-│   ├── env_store.py         # Environment-based secrets
-│   ├── factory.py           # Backend factory
+│   ├── env_store.py         # Environment-based secrets (dev — in-memory, plaintext)
+│   ├── sqlite_store.py      # SqliteSecretStore (persistent, Fernet-encrypted — MVP)
+│   ├── factory.py           # Backend factory (env | sqlite | postgres | vault)
 │   └── models.py            # Secret models
 │
 ├── db/                      # Shield database (SQLite)
 │   ├── core.py              # Connection + migrations
 │   ├── models.py            # ProjectKeyRecord, ProjectPolicy
 │   ├── pki.py               # PKI mixin (project create, admin tokens)
-│   ├── policy.py            # Policy mixin (get/update policy)
-│   └── revocation.py        # Token revocation store
+│   └── policy.py            # Policy mixin (get/update policy)
+│   # NOTE: no db/revocation.py — token revocation is enforced exclusively via
+│   # the Redis-backed RevocationStore below, not local SQLite. See the Token
+│   # Revocation Model plan.
 │
 ├── service/                 # gRPC service
 │   ├── server.py            # gRPC server setup
@@ -61,9 +65,18 @@ services/shield/src/contextunity/shield/
 
 ## gRPC Service RPCs
 
+> **On the AI Firewall.** `Scan` is a fast, deterministic **heuristic pre-filter**
+> (<2ms, no ML, no network): pattern-based injection/jailbreak/PII detection with
+> Unicode normalization (`normalize.py`) to resist zero-width, homoglyph, full-width,
+> and single-char-spacing evasions. It raises the cost of the cheapest attacks and
+> catches known patterns — it is **not** a complete injection defense and must not
+> be treated as a guarantee. Semantic / paraphrase / non-English coverage is the
+> ML-classifier track (`R-shield-firewall-ml-classifier.md`); high-assurance flows
+> should layer human review and least-privilege tool scoping on top.
+
 | RPC | Description |
 |-----|-------------|
-| `Scan` | Firewall check (injection/jailbreak/PII) |
+| `Scan` | Firewall heuristic pre-filter (injection/jailbreak/PII) |
 | `GetStats` | Service statistics |
 | `SyncProjectPolicy` | Admin-authenticated policy management |
 | `IssueSessionToken` | Project auth → Shield-signed session token |
@@ -73,10 +86,12 @@ services/shield/src/contextunity/shield/
 | `GetSecret` | Retrieve project secret |
 | `ListSecrets` | List stored secrets |
 | `RotateSecret` | Rotate a secret |
-| `Encrypt` | Encrypt data |
-| `Decrypt` | Decrypt data |
+| `Encrypt` | Planned data encryption RPC — currently `UNIMPLEMENTED` |
+| `Decrypt` | Planned data decryption RPC — currently `UNIMPLEMENTED` |
 
-> **Unimplemented RPCs**: `EvaluatePolicy`, `CheckCompliance`, `RecordAudit`, `MintToken`, `VerifyToken`, `RevokeToken` are defined in `shield.proto` but have **no implementation** — gRPC returns `UNIMPLEMENTED`. See `docs/plans/shield/low_future_enterprise_rpcs.md`.
+> **Unimplemented RPCs**: `Encrypt`, `Decrypt`, `EvaluatePolicy`, `CheckCompliance`, `RecordAudit`, `MintToken`, `VerifyToken`, `RevokeToken` are defined in `shield.proto` but have **no implementation** — gRPC returns `UNIMPLEMENTED`. See `docs/plans/shield/low_future_enterprise_rpcs.md`.
+>
+> **Token revocation IS implemented**, just not as the `RevokeToken` proto stub above: it is exposed as `revoke_token`/`revoke_all` actions on the existing `SyncProjectPolicy` RPC (admin-token gated), backed by `contextunity.shield.revocation.RevocationStore` (Redis). See `docs/runbooks/shield-policy-sync.md` § Incident: Revoking a Compromised Session Token.
 >
 > **Security note**: `_validate_tenant_access()` is **fail-closed** and MUST be awaited. Missing token → `UNAUTHENTICATED`; missing or unauthorized `tenant_id` → `PERMISSION_DENIED`.
 
@@ -110,7 +125,7 @@ ContextShield reads settings via `ShieldConfig` mapped to the following environm
 | `SHIELD_MASTER_KEY` | — | Fernet key — encrypts private keys at rest |
 | `SHIELD_DB_PATH` | `data/shield.db` | SQLite PKI database path |
 | `SHIELD_ENCRYPTION_KEY` | — | Fernet key for PII mapping store |
-| `SHIELD_SECRET_BACKEND` | `env` | Secret backend: `env`, `postgres`, `vault` |
+| `SHIELD_SECRET_BACKEND` | `env` | Secret backend: `env` (dev, in-memory), `sqlite` (persistent, Fernet-encrypted — MVP), `postgres`/`vault` (not yet implemented, see the Secrets Vault plan) |
 | `SHIELD_AUDIT_LOG_PATH` | — | JSON-lines audit log path |
 | `CU_SHIELD_GRPC_URL` | `localhost:50054` | gRPC service address |
 
@@ -166,8 +181,11 @@ contextshield admin-delete my-project
 # Key rotation (Ed25519 keypair)
 contextshield project-rotate my-project
 
-# HMAC-only rotation
+# HMAC-only rotation (local DB mode)
 contextshield project-reset-hmac my-project
+
+# HMAC-only rotation (remote admin-token mode, incident response)
+contextshield project-reset-hmac my-project --admin-token shield-admin:my-project:...
 
 # Delete project
 contextshield project-delete my-project

@@ -7,8 +7,8 @@ Package: `contextunity.shield`
 Code path: `services/shield`
 Role: Policy, firewall, secrets, signing, delegation, PKI/security boundaries.
 
-Modules: `73`
-Public classes/functions/methods: `185`
+Modules: `74`
+Public classes/functions/methods: `190`
 
 ## `contextunity.shield`
 
@@ -59,7 +59,7 @@ Path: `services/shield/src/contextunity/shield/admin.py`
 ### Function `manage_policy`
 
 ```python
-manage_policy(project_id: str, action: str, permissions: list[str] | None = None) -> dict[str, object]
+manage_policy(project_id: str, action: str, permissions: list[str] | None = None, *, revocation_id: str | None = None, ttl_seconds: int | None = None, hmac_secret: str | None = None) -> dict[str, object]
 ```
 
 Manage policy via SyncProjectPolicy RPC.
@@ -229,7 +229,7 @@ List all registered projects and their keys.
 ### Function `project_policy`
 
 ```python
-project_policy(project_id: str, ttl: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Set max TTL in seconds'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, set_permissions: Annotated[str | None, {'arguments': ["'--set'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Comma-separated list of allowed permissions'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, allow: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to add'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, deny: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to remove'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, admin_token: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Use remote RPC authenticated with admin token'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None)
+project_policy(project_id: str, ttl: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Set max TTL in seconds'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, set_permissions: Annotated[str | None, {'arguments': ["'--set'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Comma-separated list of allowed permissions'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, allow: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to add'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, deny: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to remove'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, admin_token: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Use remote RPC authenticated with admin token'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_token: Annotated[str | None, {'arguments': ["'--revoke-token'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Denylist a single session token by its revocation_id (requires --admin-token)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_token_ttl: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'TTL in seconds for the denylist entry (default: server-side default)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_all: Annotated[bool, {'arguments': ["'--revoke-all'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': '"Bump the project\'s revoke-all epoch: invalidates ALL outstanding session tokens (requires --admin-token)"'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False)
 ```
 
 Manage project's token policy.
@@ -237,10 +237,10 @@ Manage project's token policy.
 ### Function `project_reset_hmac`
 
 ```python
-project_reset_hmac(project_id: str, hmac_secret: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Optional specific HMAC secret to set'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None)
+project_reset_hmac(project_id: str, hmac_secret: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Optional specific HMAC secret to set'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, admin_token: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Use remote RPC authenticated with admin token'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None)
 ```
 
-Reset (regenerate) the HMAC secret for a project
+Reset (regenerate) the HMAC secret for a project.
 
 ### Function `project_rotate`
 
@@ -520,7 +520,7 @@ Revoke the admin token for a project.
 delete_project(project_id: str) -> bool
 ```
 
-Delete a project and all associated keys, policies, and revocations.
+Delete a project and all associated keys and policies.
 
 ### Function `get_private_key`
 
@@ -603,48 +603,6 @@ update_policy(project_id: str, *, max_ttl_seconds: int | None = None, only_permi
 ```
 
 Update policy for a project.
-
-## `contextunity.shield.db.revocation`
-
-Path: `services/shield/src/contextunity/shield/db/revocation.py`
-
-Module providing Module docstring is missing capabilities.
-
-### Class `ShieldDBRevocationMixin`
-
-```python
-class ShieldDBRevocationMixin
-```
-
-Token revocation management operations.
-
-## `contextunity.shield.db.revocation.ShieldDBRevocationMixin`
-
-Path: `services/shield/src/contextunity/shield/db/revocation.py`
-
-### Function `cleanup_old_keys`
-
-```python
-cleanup_old_keys(max_age_days: int = 90) -> int
-```
-
-Cleanup archived rotated keys older than max_age_days.
-
-### Function `is_revoked`
-
-```python
-is_revoked(revocation_id: str) -> bool
-```
-
-Check if a token's revocation_id is in the revoked list.
-
-### Function `revoke_project_tokens`
-
-```python
-revoke_project_tokens(project_id: str, reason: str = '') -> int
-```
-
-Revoke all tokens for a project. Returns count of revocation entries created.
 
 ## `contextunity.shield.db.sqlite_access`
 
@@ -911,6 +869,20 @@ Input validation failures (project_id format, key type, etc.).
 Path: `services/shield/src/contextunity/shield/firewall/__init__.py`
 
 contextunity.shield Firewall — prompt injection, jailbreak, and PII detection.
+
+## `contextunity.shield.firewall.normalize`
+
+Path: `services/shield/src/contextunity/shield/firewall/normalize.py`
+
+Input normalization for evasion-resistant firewall matching.
+
+### Function `normalize_for_scan`
+
+```python
+normalize_for_scan(text: str) -> str
+```
+
+Fold text to a canonical form for evasion-resistant pattern matching.
 
 ## `contextunity.shield.firewall.pii`
 
@@ -1452,6 +1424,14 @@ class RevocationStore
 
 Path: `services/shield/src/contextunity/shield/revocation.py`
 
+### Function `bump_project_epoch`
+
+```python
+bump_project_epoch(project_id: str, *, at: float | None = None) -> float
+```
+
+Bump a project's revoke-all epoch watermark.
+
 ### Function `close`
 
 ```python
@@ -1459,6 +1439,14 @@ close() -> None
 ```
 
 Close Redis connection.
+
+### Function `get_project_epoch`
+
+```python
+get_project_epoch(project_id: str) -> float | None
+```
+
+Get a project's current revoke-all epoch watermark, if any.
 
 ### Function `get_reason`
 
@@ -1637,7 +1625,7 @@ Secret backend factory.
 ### Function `create_secret_backend`
 
 ```python
-create_secret_backend(backend_type: SecretBackendType | str = {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'SecretBackendType'}, {'cls': 'ExprName', 'member': None, 'name': 'ENV'}]}) -> SecretBackend
+create_secret_backend(backend_type: SecretBackendType | str = {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'SecretBackendType'}, {'cls': 'ExprName', 'member': None, 'name': 'ENV'}]}, *, db_path: str = '', master_key: str = '', dev_mode: bool = False) -> SecretBackend
 ```
 
 Create a secret backend instance.
@@ -1671,6 +1659,64 @@ class SecretValue
 ```
 
 Full secret including decrypted value.
+
+## `contextunity.shield.secrets.sqlite_store`
+
+Path: `services/shield/src/contextunity/shield/secrets/sqlite_store.py`
+
+SqliteSecretStore — persistent, Fernet-encrypted secret backend.
+
+### Class `SqliteSecretStore`
+
+```python
+class SqliteSecretStore
+```
+
+SQLite-backed secret store with Fernet encryption at rest.
+
+## `contextunity.shield.secrets.sqlite_store.SqliteSecretStore`
+
+Path: `services/shield/src/contextunity/shield/secrets/sqlite_store.py`
+
+### Function `delete`
+
+```python
+delete(path: str, *, version: int = 0, tenant_id: str = '') -> bool
+```
+
+Soft-delete a secret (a specific version, or all versions when version=0).
+
+### Function `get`
+
+```python
+get(path: str, *, version: int = 0, tenant_id: str = '') -> SecretValue | None
+```
+
+Get the latest (or a specific) non-deleted secret version.
+
+### Function `list`
+
+```python
+list(prefix: str = '', *, tenant_id: str = '') -> list[SecretMeta]
+```
+
+List latest non-deleted secret versions (metadata only, no values).
+
+### Function `put`
+
+```python
+put(path: str, value: str, *, tenant_id: str = '', created_by: str = '', tags: dict[str, str] | None = None, ttl_seconds: int = 0) -> SecretMeta
+```
+
+Store a new version of a secret. Returns metadata for the new version.
+
+### Function `rotate`
+
+```python
+rotate(path: str, new_value: str, *, tenant_id: str = '', created_by: str = '', invalidate_previous: bool = False) -> tuple[int, int]
+```
+
+Rotate a secret: write a new version. Returns (old_version, new_version).
 
 ## `contextunity.shield.signing`
 

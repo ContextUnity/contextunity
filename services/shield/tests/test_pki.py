@@ -131,7 +131,7 @@ class TestShieldDB:
         policy = db.get_policy("policy-project")
         assert policy is not None
         assert policy.project_id == "policy-project"
-        assert policy.max_ttl_seconds == 86400
+        assert policy.max_ttl_seconds == 3600  # short-TTL-first default (1h)
         assert policy.allowed_permissions == ()  # default: empty (no permissions granted)
 
     def test_update_policy_ttl(self, db):
@@ -169,20 +169,6 @@ class TestShieldDB:
 
         with pytest.raises(SecurityError, match="reserved administrative"):
             db.update_policy("sec-project", only_permissions=["shield:project_key:rotate"])
-
-    def test_revoke_project_tokens(self, db):
-        """Test token revocation."""
-        db.create_project("revoke-project")
-
-        count = db.revoke_project_tokens("revoke-project", reason="compromised")
-        assert count == 1
-
-    def test_is_revoked(self, db):
-        """Test revocation check."""
-        db.revoke_project_tokens("test-proj")
-
-        # The revocation_id is generated internally — this tests the interface
-        assert not db.is_revoked("nonexistent-revocation-id")
 
 
 # ── Ed25519Backend Verify Mode Tests ────────────────────────────

@@ -98,7 +98,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
             VALUES (?, ?, ?, ?, ?)""",
             (
                 project_id,
-                86400,
+                3600,
                 json.dumps(permissions or []),
                 now,
                 now,
@@ -123,7 +123,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
         )
 
     def delete_project(self, project_id: str) -> bool:
-        """Delete a project and all associated keys, policies, and revocations.
+        """Delete a project and all associated keys and policies.
 
         Args:
             project_id (str): The identifier of the project.
@@ -138,7 +138,6 @@ class ShieldDBPKIMixin(ShieldDBCore):
 
         _ = conn.execute("DELETE FROM project_keys WHERE project_id = ?", (project_id,))
         _ = conn.execute("DELETE FROM project_policies WHERE project_id = ?", (project_id,))
-        _ = conn.execute("DELETE FROM revoked_tokens WHERE project_id = ?", (project_id,))
         conn.commit()
         conn.close()
 

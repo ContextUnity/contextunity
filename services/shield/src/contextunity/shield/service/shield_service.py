@@ -46,7 +46,11 @@ async def _resolve_tenant_id(context: ShieldServicerContext, payload_tenant_id: 
     allowed = tuple(getattr(token, "allowed_tenants", ()) or ())
 
     if payload_tenant_id:
-        if allowed and payload_tenant_id not in allowed:
+        # admin:all is a cross-tenant grant — it overrides the allowed_tenants
+        # membership check (consistent with ContextToken.can_access_tenant, which
+        # short-circuits on admin:all). The final can_access_tenant() below still
+        # gates non-admin tokens.
+        if allowed and payload_tenant_id not in allowed and not token.has_permission("admin:all"):
             await context.abort(
                 grpc.StatusCode.PERMISSION_DENIED,
                 f"Payload tenant_id '{payload_tenant_id}' not in token allowed_tenants={allowed} (SPOT violation)",
@@ -103,12 +107,6 @@ async def _validate_secret_path_access(context: ShieldServicerContext, requested
             f"Token scope restricts reading secret: {requested_path}",
         )
 
-    if narrowed_paths:
-        return
-
-    if "shield:secrets:read" in permissions:
-        return
-
 
 def make_response(payload: Mapping[str, object]) -> ContextUnit:
     """Helper to create a response ContextUnit."""
@@ -138,10 +136,6 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             jailbreak_enabled=True,
             fail_closed=True,
         )
-        secret_backend = create_secret_backend(
-            backend_type=config.shield_secret_backend,
-        )
-        self.secrets = SecretsHandler(backend=secret_backend)
 
         db_path = config.shield_db_path or "/opt/contextunity.shield/data/shield.db"
         master_key = config.shield_master_key
@@ -153,8 +147,18 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
                 "must be encrypted at rest. Set SHIELD_MASTER_KEY (Fernet key) or "
                 "DEV_MODE=1 for local development."
             )
+
+        # The sqlite secret backend reuses the same DB file + master key as PKI.
+        secret_backend = create_secret_backend(
+            backend_type=config.shield_secret_backend,
+            db_path=db_path,
+            master_key=master_key,
+            dev_mode=config.dev_mode,
+        )
+        self.secrets = SecretsHandler(backend=secret_backend)
+
         self._shield_db = ShieldDB(db_path, master_key=master_key, dev_mode=config.dev_mode)
-        self._pki = PKIHandler(self._shield_db, make_response)
+        self._pki = PKIHandler(self._shield_db, make_response, redis_url=config.redis.url)
 
         logger.info(
             "Shield Service initialized (secret_backend=%s, db=%s)",

@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from typing import cast
 
 import pytest
-from contextunity.shield.revocation import REVOCATION_KEY_PREFIX, RevocationStore
+from contextunity.shield.revocation import EPOCH_KEY_PREFIX, REVOCATION_KEY_PREFIX, RevocationStore
 from redis.asyncio import Redis
 
 
@@ -150,3 +150,44 @@ async def test_close_closes_redis_connection(
 
     assert redis_backend.closed is True
     assert store._redis is None
+
+
+# ── Project epoch (revoke-all) ──────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_bump_project_epoch_sets_watermark(
+    store: RevocationStore,
+    redis_backend: _InMemoryRedis,
+) -> None:
+    ts = await store.bump_project_epoch("proj-a", at=1_700_000_000.0)
+
+    assert ts == 1_700_000_000.0
+    key = f"{EPOCH_KEY_PREFIX}:proj-a"
+    assert redis_backend.data[key] == repr(1_700_000_000.0)
+    assert redis_backend.expirations[key] is None  # no TTL — persists
+
+
+@pytest.mark.asyncio
+async def test_get_project_epoch_round_trips(store: RevocationStore) -> None:
+    await store.bump_project_epoch("proj-b", at=1_700_000_500.0)
+
+    assert await store.get_project_epoch("proj-b") == 1_700_000_500.0
+
+
+@pytest.mark.asyncio
+async def test_get_project_epoch_returns_none_when_never_bumped(
+    store: RevocationStore,
+) -> None:
+    assert await store.get_project_epoch("never-bumped") is None
+
+
+@pytest.mark.asyncio
+async def test_bump_project_epoch_defaults_to_now(store: RevocationStore) -> None:
+    import time
+
+    before = time.time()
+    ts = await store.bump_project_epoch("proj-c")
+    after = time.time()
+
+    assert before <= ts <= after

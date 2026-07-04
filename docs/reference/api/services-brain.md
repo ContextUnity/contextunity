@@ -3819,7 +3819,7 @@ Factory for backend-specific admin query implementations.
 ### Function `create_admin_ops`
 
 ```python
-create_admin_ops(storage: KnowledgeStoreProtocol) -> AdminQueryProtocol
+create_admin_ops(storage: object) -> AdminQueryProtocol
 ```
 
 Return the admin query backend matching ``storage``.

@@ -104,8 +104,24 @@ class AdminClient:
         config = load_shield_config()
         self.grpc_url = config.shield_url or "localhost:50054"
 
-    def manage_policy(self, project_id: str, action: str, permissions: list[str] | None = None) -> dict[str, object]:
-        """Manage policy via SyncProjectPolicy RPC."""
+    def manage_policy(
+        self,
+        project_id: str,
+        action: str,
+        permissions: list[str] | None = None,
+        *,
+        revocation_id: str | None = None,
+        ttl_seconds: int | None = None,
+        hmac_secret: str | None = None,
+    ) -> dict[str, object]:
+        """Manage policy via SyncProjectPolicy RPC.
+
+        ``revocation_id``/``ttl_seconds`` are only used by the ``revoke_token``
+        action; ``revoke_all`` needs no extra fields; ``hmac_secret`` is only
+        used by ``reset_hmac`` to request a specific secret instead of a
+        randomly generated one (see the Token Revocation Model plan and
+        ``PKIHandler.sync_project_policy``).
+        """
         import grpc
         from contextunity.core import contextunit_pb2, shield_pb2_grpc
         from contextunity.core.grpc_utils import create_channel_sync
@@ -116,6 +132,12 @@ class AdminClient:
         payload: dict[str, object] = {"project_id": project_id, "action": action}
         if permissions is not None:
             payload["permissions"] = list(permissions)
+        if revocation_id is not None:
+            payload["revocation_id"] = revocation_id
+        if hmac_secret is not None:
+            payload["hmac_secret"] = hmac_secret
+        if ttl_seconds is not None:
+            payload["ttl_seconds"] = ttl_seconds
 
         payload_struct = Struct()
         _ = ParseDict(payload, payload_struct)

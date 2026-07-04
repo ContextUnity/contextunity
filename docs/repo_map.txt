@@ -1,7 +1,7 @@
 # ContextUnity Repo Map
 
 Generated for agent orientation. Use as an index, not as architectural proof.
-Generated: 2026-07-04T09:49:26Z
+Generated: 2026-07-04T21:26:23Z
 Engine: griffe + curated component anchors
 Canonical detailed API docs: docs/reference/api/index.md
 Canonical API JSON: ../planner/.context-planner/index/api.json
@@ -20,7 +20,7 @@ Excluded: extensions, migrations, egg-info, generated protobuf stubs, static/ven
 - Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 - API: `docs/reference/api/packages-core.md`
 - Modules indexed: 164
-- Public symbols indexed: 568
+- Public symbols indexed: 569
 
 Key anchors:
 - `packages/core/README.md`
@@ -108,11 +108,11 @@ Key anchors:
 
 Test anchors:
 - `services/brain/tests/admin_parity_helpers.py`
+- `services/brain/tests/conftest.py`
 - `services/brain/tests/models/__init__.py`
 - `services/brain/tests/test_brain_admin_parity.py`
 - `services/brain/tests/test_brain_admin_rpc.py`
 - `services/brain/tests/test_brain_admin_sqlite.py`
-- `services/brain/tests/test_config_env_contract.py`
 
 Symbol-dense modules:
 - `contextunity.brain.payloads` (34 symbols)
@@ -165,8 +165,8 @@ Symbol-dense modules:
 - Package: `contextunity.shield`
 - Role: Policy, firewall, secrets, signing, delegation, PKI/security boundaries.
 - API: `docs/reference/api/services-shield.md`
-- Modules indexed: 73
-- Public symbols indexed: 185
+- Modules indexed: 74
+- Public symbols indexed: 190
 
 Key anchors:
 - `services/shield/README.md`
@@ -183,10 +183,10 @@ Key anchors:
 Test anchors:
 - `services/shield/tests/conftest.py`
 - `services/shield/tests/firewall/__init__.py`
+- `services/shield/tests/firewall/test_firewall_evasion.py`
 - `services/shield/tests/firewall/test_pii.py`
 - `services/shield/tests/firewall/test_rag.py`
 - `services/shield/tests/firewall/test_shield.py`
-- `services/shield/tests/signing/test_ed25519.py`
 
 Symbol-dense modules:
 - `contextunity.shield.cli` (13 symbols)

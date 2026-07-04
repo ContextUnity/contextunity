@@ -179,8 +179,7 @@ class SharedConfig(BaseModel):
         default=900,
         ge=0,
         description=(
-            "TTL for Router-created PassByRef Blackboard records. Set 0 to "
-            "write non-expiring references explicitly."
+            "TTL for Router-created PassByRef Blackboard records. Set 0 to write non-expiring references explicitly."
         ),
     )
     passbyref_threshold_bytes: int = Field(
@@ -197,8 +196,7 @@ class SharedConfig(BaseModel):
         default=300.0,
         ge=0,
         description=(
-            "In-process Blackboard TTL prune interval for local/in-process "
-            "Brain. Set 0 to disable the local janitor."
+            "In-process Blackboard TTL prune interval for local/in-process Brain. Set 0 to disable the local janitor."
         ),
     )
 

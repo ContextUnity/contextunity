@@ -55,6 +55,13 @@ class ShieldDBCore:
 
     def _init_schema(self) -> None:
         """init schema."""
+        # NOTE: token revocation is enforced exclusively via the Redis-backed
+        # RevocationStore (contextunity.shield.revocation), which is what
+        # backend_resolver.is_token_revoked actually checks. There is
+        # deliberately no local SQLite revocation table here — an earlier
+        # version had one, but nothing in the enforcement path ever read it,
+        # which made "revoke" silently a no-op. See the Token Revocation
+        # Model plan for the full rationale.
         conn = self._conn()
         _ = conn.executescript("""
             CREATE TABLE IF NOT EXISTS project_keys (
@@ -64,14 +71,9 @@ class ShieldDBCore:
                 rotation_count INTEGER NOT NULL DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS project_policies (
-                project_id TEXT PRIMARY KEY, max_ttl_seconds INTEGER NOT NULL DEFAULT 86400,
+                project_id TEXT PRIMARY KEY, max_ttl_seconds INTEGER NOT NULL DEFAULT 3600,
                 allowed_permissions TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL
             );
-            CREATE TABLE IF NOT EXISTS revoked_tokens (
-                revocation_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, revoked_at REAL NOT NULL,
-                reason TEXT NOT NULL DEFAULT ''
-            );
-            CREATE INDEX IF NOT EXISTS idx_revoked_project ON revoked_tokens(project_id);
         """)
         from .sqlite_access import fetch_all
 
@@ -232,18 +234,22 @@ class ShieldDBCore:
         """
         if not encrypted:
             return encrypted
-        if self._fernet:
-            from cryptography.fernet import InvalidToken
+        # Policy columns may hold legacy plaintext alongside Fernet ciphertext.
+        # Only values carrying the Fernet magic prefix ("gAAAAA") are ciphertext;
+        # anything else is returned verbatim. Once a value IS identified as
+        # ciphertext, a decryption failure means a wrong/rotated master key or
+        # corruption — it must surface, never be silently returned as if it were
+        # plaintext (that would mask tampering and leak ciphertext downstream).
+        if not self._fernet or not encrypted.startswith("gAAAAA"):
+            return encrypted
 
-            try:
-                if encrypted.startswith("gAAAAA"):
-                    return self._fernet.decrypt(encrypted.encode()).decode()
-            except InvalidToken as exc:
-                from contextunity.core.exceptions import ShieldDecryptionError
+        from cryptography.fernet import InvalidToken
 
-                raise ShieldDecryptionError(
-                    "ShieldDB Decryption Failed: SHIELD_MASTER_KEY is invalid for this policy string."
-                ) from exc
-            except Exception:
-                pass
-        return encrypted
+        try:
+            return self._fernet.decrypt(encrypted.encode()).decode()
+        except (InvalidToken, ValueError, UnicodeDecodeError) as exc:
+            from contextunity.core.exceptions import ShieldDecryptionError
+
+            raise ShieldDecryptionError(
+                "ShieldDB Decryption Failed: SHIELD_MASTER_KEY is invalid for this policy string."
+            ) from exc

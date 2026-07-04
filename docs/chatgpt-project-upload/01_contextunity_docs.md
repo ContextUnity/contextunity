@@ -2396,16 +2396,35 @@ Registration and tenant scope: see `docs/architecture/project-tenant-registratio
 Redis-backed revocation and signing-key resolution intentionally have different
 failure semantics:
 
-- **Revocation checks fail closed.** If a token has a `revocation_id`, Redis must
-  be reachable; missing Redis, missing `redis[async]`, timeouts, and transport
-  errors all treat the token as revoked. The only exception is explicit
-  `local_mode` without Redis, where revocation is skipped for local development.
+- **Revocation checks fail closed.** Once either check below is needed, Redis
+  must be reachable; missing Redis, missing `redis[async]`, timeouts, and
+  transport errors all treat the token as revoked. The only exception is
+  explicit `local_mode` without Redis, where revocation is skipped for local
+  development.
+- **Two independent revocation checks share the same Redis round trip**
+  (`contextunity.core.security.backend_resolver.is_token_revoked`):
+  1. **Explicit per-token revocation** — if a token has a `revocation_id`, its
+     denylist entry (`contextunity:revoked:{revocation_id}`) is checked.
+  2. **Per-project epoch (revoke-all)** — Shield session tokens carry precise
+     `iat` issue time and a session-shaped `token_id`
+     (`session:{project_id}:{unix_ts}`) that identifies the project; a token is
+     revoked if `token.iat` is before that project's
+     `contextunity:epoch:{project_id}` watermark. This gives an O(1) "revoke all
+     outstanding session tokens for this project" without enumerating tokens or
+     rotating keys. Bumped via the `revoke_all` action on `SyncProjectPolicy`
+     (see `docs/runbooks/shield-policy-sync.md`).
+  Tokens with neither a `revocation_id` nor a session `token_id` + `iat` pair are
+  non-revocable by this mechanism and skip Redis entirely (no per-request cost).
 - **RegisterManifest and OSS prompt integrity use `CU_PROJECT_SECRET` directly for
-  open-source HMAC.**
+  open-source HMAC.** These tokens are typically not session tokens and are
+  non-revocable unless they also carry a `revocation_id`.
 - **Enterprise/session tokens resolve Ed25519 public keys through Shield** on
   verification/key-refresh paths.
 - In production, configure Redis/Shield revocation and key lookup explicitly so
   token validation does not depend on local-only fallback behavior.
+- Revoking a token or bumping a project's epoch does **not** stop a leaked HMAC
+  bootstrap secret from minting new session tokens — always pair revocation
+  with `reset_hmac` on the project during incident response.
 
 ### Canonical Permissions Table
 | Permission | Who uses it | Grants |
@@ -2476,8 +2495,9 @@ services/shield/src/contextunity/shield/
 ├── config.py                # ShieldConfig (Pydantic)
 ├── schemas.py               # Request/response schemas
 │
-├── firewall/                # AI Firewall subsystem
+├── firewall/                # AI Firewall subsystem (heuristic pre-filter)
 │   ├── shield.py            # Shield orchestrator + ShieldResult
+│   ├── normalize.py         # Evasion-resistant input normalization
 │   ├── validators.py        # InjectionValidator, JailbreakValidator
 │   ├── pii.py               # PIIValidator (pattern + Presidio)
 │   └── rag.py               # RAGContextValidator (poisoning detection)
@@ -2488,16 +2508,19 @@ services/shield/src/contextunity/shield/
 │
 ├── secrets/                 # Secret management
 │   ├── backend.py           # SecretBackend protocol
-│   ├── env_store.py         # Environment-based secrets
-│   ├── factory.py           # Backend factory
+│   ├── env_store.py         # Environment-based secrets (dev — in-memory, plaintext)
+│   ├── sqlite_store.py      # SqliteSecretStore (persistent, Fernet-encrypted — MVP)
+│   ├── factory.py           # Backend factory (env | sqlite | postgres | vault)
 │   └── models.py            # Secret models
 │
 ├── db/                      # Shield database (SQLite)
 │   ├── core.py              # Connection + migrations
 │   ├── models.py            # ProjectKeyRecord, ProjectPolicy
 │   ├── pki.py               # PKI mixin (project create, admin tokens)
-│   ├── policy.py            # Policy mixin (get/update policy)
-│   └── revocation.py        # Token revocation store
+│   └── policy.py            # Policy mixin (get/update policy)
+│   # NOTE: no db/revocation.py — token revocation is enforced exclusively via
+│   # the Redis-backed RevocationStore below, not local SQLite. See the Token
+│   # Revocation Model plan.
 │
 ├── service/                 # gRPC service
 │   ├── server.py            # gRPC server setup
@@ -2522,9 +2545,18 @@ services/shield/src/contextunity/shield/
 
 ## gRPC Service RPCs
 
+> **On the AI Firewall.** `Scan` is a fast, deterministic **heuristic pre-filter**
+> (<2ms, no ML, no network): pattern-based injection/jailbreak/PII detection with
+> Unicode normalization (`normalize.py`) to resist zero-width, homoglyph, full-width,
+> and single-char-spacing evasions. It raises the cost of the cheapest attacks and
+> catches known patterns — it is **not** a complete injection defense and must not
+> be treated as a guarantee. Semantic / paraphrase / non-English coverage is the
+> ML-classifier track (`R-shield-firewall-ml-classifier.md`); high-assurance flows
+> should layer human review and least-privilege tool scoping on top.
+
 | RPC | Description |
 |-----|-------------|
-| `Scan` | Firewall check (injection/jailbreak/PII) |
+| `Scan` | Firewall heuristic pre-filter (injection/jailbreak/PII) |
 | `GetStats` | Service statistics |
 | `SyncProjectPolicy` | Admin-authenticated policy management |
 | `IssueSessionToken` | Project auth → Shield-signed session token |
@@ -2534,10 +2566,12 @@ services/shield/src/contextunity/shield/
 | `GetSecret` | Retrieve project secret |
 | `ListSecrets` | List stored secrets |
 | `RotateSecret` | Rotate a secret |
-| `Encrypt` | Encrypt data |
-| `Decrypt` | Decrypt data |
+| `Encrypt` | Planned data encryption RPC — currently `UNIMPLEMENTED` |
+| `Decrypt` | Planned data decryption RPC — currently `UNIMPLEMENTED` |
 
-> **Unimplemented RPCs**: `EvaluatePolicy`, `CheckCompliance`, `RecordAudit`, `MintToken`, `VerifyToken`, `RevokeToken` are defined in `shield.proto` but have **no implementation** — gRPC returns `UNIMPLEMENTED`. See `docs/plans/shield/low_future_enterprise_rpcs.md`.
+> **Unimplemented RPCs**: `Encrypt`, `Decrypt`, `EvaluatePolicy`, `CheckCompliance`, `RecordAudit`, `MintToken`, `VerifyToken`, `RevokeToken` are defined in `shield.proto` but have **no implementation** — gRPC returns `UNIMPLEMENTED`. See `docs/plans/shield/low_future_enterprise_rpcs.md`.
+>
+> **Token revocation IS implemented**, just not as the `RevokeToken` proto stub above: it is exposed as `revoke_token`/`revoke_all` actions on the existing `SyncProjectPolicy` RPC (admin-token gated), backed by `contextunity.shield.revocation.RevocationStore` (Redis). See `docs/runbooks/shield-policy-sync.md` § Incident: Revoking a Compromised Session Token.
 >
 > **Security note**: `_validate_tenant_access()` is **fail-closed** and MUST be awaited. Missing token → `UNAUTHENTICATED`; missing or unauthorized `tenant_id` → `PERMISSION_DENIED`.
 
@@ -2571,7 +2605,7 @@ ContextShield reads settings via `ShieldConfig` mapped to the following environm
 | `SHIELD_MASTER_KEY` | — | Fernet key — encrypts private keys at rest |
 | `SHIELD_DB_PATH` | `data/shield.db` | SQLite PKI database path |
 | `SHIELD_ENCRYPTION_KEY` | — | Fernet key for PII mapping store |
-| `SHIELD_SECRET_BACKEND` | `env` | Secret backend: `env`, `postgres`, `vault` |
+| `SHIELD_SECRET_BACKEND` | `env` | Secret backend: `env` (dev, in-memory), `sqlite` (persistent, Fernet-encrypted — MVP), `postgres`/`vault` (not yet implemented, see the Secrets Vault plan) |
 | `SHIELD_AUDIT_LOG_PATH` | — | JSON-lines audit log path |
 | `CU_SHIELD_GRPC_URL` | `localhost:50054` | gRPC service address |
 
@@ -2627,8 +2661,11 @@ contextshield admin-delete my-project
 # Key rotation (Ed25519 keypair)
 contextshield project-rotate my-project
 
-# HMAC-only rotation
+# HMAC-only rotation (local DB mode)
 contextshield project-reset-hmac my-project
+
+# HMAC-only rotation (remote admin-token mode, incident response)
+contextshield project-reset-hmac my-project --admin-token shield-admin:my-project:...
 
 # Delete project
 contextshield project-delete my-project
@@ -4576,13 +4613,13 @@ In Phase 1, Postgres RLS will be implemented on all operational tables.
 
 Generated from Python AST and docstrings with Griffe.
 
-Generated: `2026-07-04T09:49:26Z`
+Generated: `2026-07-04T21:26:23Z`
 
-- [ContextUnity Core](packages-core.md) - 164 modules, 568 public classes/functions/methods
+- [ContextUnity Core](packages-core.md) - 164 modules, 569 public classes/functions/methods
 - [ContextUnity CLI](packages-cli.md) - 35 modules, 107 public classes/functions/methods
 - [ContextBrain](services-brain.md) - 217 modules, 584 public classes/functions/methods
 - [ContextRouter](services-router.md) - 373 modules, 1003 public classes/functions/methods
-- [ContextShield](services-shield.md) - 73 modules, 185 public classes/functions/methods
+- [ContextShield](services-shield.md) - 74 modules, 190 public classes/functions/methods
 - [ContextForge](services-forge.md) - 66 modules, 199 public classes/functions/methods
 - [ContextWorker](services-worker.md) - 34 modules, 70 public classes/functions/methods
 
@@ -5636,7 +5673,7 @@ Code path: `packages/core`
 Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 
 Modules: `164`
-Public classes/functions/methods: `568`
+Public classes/functions/methods: `569`
 
 ## `contextunity.core`
 
@@ -7832,6 +7869,12 @@ class ReferenceMissingError
 class ReferenceTenantMismatchError
 ```
 
+### Class `ReferenceUnsupportedKindError`
+
+```python
+class ReferenceUnsupportedKindError
+```
+
 ### Function `is_pass_by_ref`
 
 ```python
@@ -7875,7 +7918,7 @@ Resolve many PassByRef envelopes with exactly one Brain read call.
 ### Function `to_debugbus_event`
 
 ```python
-to_debugbus_event(error: PassByRefError, *, service: str, component: str = 'passbyref', graph_run_id: str | None = None) -> JsonDict
+to_debugbus_event(error: PassByRefError, *, service: str, component: str = 'passbyref', trace_id: str | None = None, graph_run_id: str | None = None) -> JsonDict
 ```
 
 Shape a :class:`PassByRefError` as the DebugBus-ready event from
@@ -14700,7 +14743,7 @@ Factory for backend-specific admin query implementations.
 ### Function `create_admin_ops`
 
 ```python
-create_admin_ops(storage: KnowledgeStoreProtocol) -> AdminQueryProtocol
+create_admin_ops(storage: object) -> AdminQueryProtocol
 ```
 
 Return the admin query backend matching ``storage``.
@@ -28233,8 +28276,8 @@ Package: `contextunity.shield`
 Code path: `services/shield`
 Role: Policy, firewall, secrets, signing, delegation, PKI/security boundaries.
 
-Modules: `73`
-Public classes/functions/methods: `185`
+Modules: `74`
+Public classes/functions/methods: `190`
 
 ## `contextunity.shield`
 
@@ -28285,7 +28328,7 @@ Path: `services/shield/src/contextunity/shield/admin.py`
 ### Function `manage_policy`
 
 ```python
-manage_policy(project_id: str, action: str, permissions: list[str] | None = None) -> dict[str, object]
+manage_policy(project_id: str, action: str, permissions: list[str] | None = None, *, revocation_id: str | None = None, ttl_seconds: int | None = None, hmac_secret: str | None = None) -> dict[str, object]
 ```
 
 Manage policy via SyncProjectPolicy RPC.
@@ -28455,7 +28498,7 @@ List all registered projects and their keys.
 ### Function `project_policy`
 
 ```python
-project_policy(project_id: str, ttl: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Set max TTL in seconds'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, set_permissions: Annotated[str | None, {'arguments': ["'--set'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Comma-separated list of allowed permissions'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, allow: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to add'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, deny: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to remove'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, admin_token: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Use remote RPC authenticated with admin token'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None)
+project_policy(project_id: str, ttl: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Set max TTL in seconds'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, set_permissions: Annotated[str | None, {'arguments': ["'--set'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Comma-separated list of allowed permissions'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, allow: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to add'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, deny: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to remove'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, admin_token: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Use remote RPC authenticated with admin token'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_token: Annotated[str | None, {'arguments': ["'--revoke-token'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Denylist a single session token by its revocation_id (requires --admin-token)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_token_ttl: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'TTL in seconds for the denylist entry (default: server-side default)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_all: Annotated[bool, {'arguments': ["'--revoke-all'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': '"Bump the project\'s revoke-all epoch: invalidates ALL outstanding session tokens (requires --admin-token)"'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False)
 ```
 
 Manage project's token policy.
@@ -28463,10 +28506,10 @@ Manage project's token policy.
 ### Function `project_reset_hmac`
 
 ```python
-project_reset_hmac(project_id: str, hmac_secret: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Optional specific HMAC secret to set'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None)
+project_reset_hmac(project_id: str, hmac_secret: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Optional specific HMAC secret to set'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, admin_token: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Use remote RPC authenticated with admin token'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None)
 ```
 
-Reset (regenerate) the HMAC secret for a project
+Reset (regenerate) the HMAC secret for a project.
 
 ### Function `project_rotate`
 
@@ -28746,7 +28789,7 @@ Revoke the admin token for a project.
 delete_project(project_id: str) -> bool
 ```
 
-Delete a project and all associated keys, policies, and revocations.
+Delete a project and all associated keys and policies.
 
 ### Function `get_private_key`
 
@@ -28829,48 +28872,6 @@ update_policy(project_id: str, *, max_ttl_seconds: int | None = None, only_permi
 ```
 
 Update policy for a project.
-
-## `contextunity.shield.db.revocation`
-
-Path: `services/shield/src/contextunity/shield/db/revocation.py`
-
-Module providing Module docstring is missing capabilities.
-
-### Class `ShieldDBRevocationMixin`
-
-```python
-class ShieldDBRevocationMixin
-```
-
-Token revocation management operations.
-
-## `contextunity.shield.db.revocation.ShieldDBRevocationMixin`
-
-Path: `services/shield/src/contextunity/shield/db/revocation.py`
-
-### Function `cleanup_old_keys`
-
-```python
-cleanup_old_keys(max_age_days: int = 90) -> int
-```
-
-Cleanup archived rotated keys older than max_age_days.
-
-### Function `is_revoked`
-
-```python
-is_revoked(revocation_id: str) -> bool
-```
-
-Check if a token's revocation_id is in the revoked list.
-
-### Function `revoke_project_tokens`
-
-```python
-revoke_project_tokens(project_id: str, reason: str = '') -> int
-```
-
-Revoke all tokens for a project. Returns count of revocation entries created.
 
 ## `contextunity.shield.db.sqlite_access`
 
@@ -29137,6 +29138,20 @@ Input validation failures (project_id format, key type, etc.).
 Path: `services/shield/src/contextunity/shield/firewall/__init__.py`
 
 contextunity.shield Firewall — prompt injection, jailbreak, and PII detection.
+
+## `contextunity.shield.firewall.normalize`
+
+Path: `services/shield/src/contextunity/shield/firewall/normalize.py`
+
+Input normalization for evasion-resistant firewall matching.
+
+### Function `normalize_for_scan`
+
+```python
+normalize_for_scan(text: str) -> str
+```
+
+Fold text to a canonical form for evasion-resistant pattern matching.
 
 ## `contextunity.shield.firewall.pii`
 
@@ -29678,6 +29693,14 @@ class RevocationStore
 
 Path: `services/shield/src/contextunity/shield/revocation.py`
 
+### Function `bump_project_epoch`
+
+```python
+bump_project_epoch(project_id: str, *, at: float | None = None) -> float
+```
+
+Bump a project's revoke-all epoch watermark.
+
 ### Function `close`
 
 ```python
@@ -29685,6 +29708,14 @@ close() -> None
 ```
 
 Close Redis connection.
+
+### Function `get_project_epoch`
+
+```python
+get_project_epoch(project_id: str) -> float | None
+```
+
+Get a project's current revoke-all epoch watermark, if any.
 
 ### Function `get_reason`
 
@@ -29863,7 +29894,7 @@ Secret backend factory.
 ### Function `create_secret_backend`
 
 ```python
-create_secret_backend(backend_type: SecretBackendType | str = {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'SecretBackendType'}, {'cls': 'ExprName', 'member': None, 'name': 'ENV'}]}) -> SecretBackend
+create_secret_backend(backend_type: SecretBackendType | str = {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'SecretBackendType'}, {'cls': 'ExprName', 'member': None, 'name': 'ENV'}]}, *, db_path: str = '', master_key: str = '', dev_mode: bool = False) -> SecretBackend
 ```
 
 Create a secret backend instance.
@@ -29897,6 +29928,64 @@ class SecretValue
 ```
 
 Full secret including decrypted value.
+
+## `contextunity.shield.secrets.sqlite_store`
+
+Path: `services/shield/src/contextunity/shield/secrets/sqlite_store.py`
+
+SqliteSecretStore — persistent, Fernet-encrypted secret backend.
+
+### Class `SqliteSecretStore`
+
+```python
+class SqliteSecretStore
+```
+
+SQLite-backed secret store with Fernet encryption at rest.
+
+## `contextunity.shield.secrets.sqlite_store.SqliteSecretStore`
+
+Path: `services/shield/src/contextunity/shield/secrets/sqlite_store.py`
+
+### Function `delete`
+
+```python
+delete(path: str, *, version: int = 0, tenant_id: str = '') -> bool
+```
+
+Soft-delete a secret (a specific version, or all versions when version=0).
+
+### Function `get`
+
+```python
+get(path: str, *, version: int = 0, tenant_id: str = '') -> SecretValue | None
+```
+
+Get the latest (or a specific) non-deleted secret version.
+
+### Function `list`
+
+```python
+list(prefix: str = '', *, tenant_id: str = '') -> list[SecretMeta]
+```
+
+List latest non-deleted secret versions (metadata only, no values).
+
+### Function `put`
+
+```python
+put(path: str, value: str, *, tenant_id: str = '', created_by: str = '', tags: dict[str, str] | None = None, ttl_seconds: int = 0) -> SecretMeta
+```
+
+Store a new version of a secret. Returns metadata for the new version.
+
+### Function `rotate`
+
+```python
+rotate(path: str, new_value: str, *, tenant_id: str = '', created_by: str = '', invalidate_previous: bool = False) -> tuple[int, int]
+```
+
+Rotate a secret: write a new version. Returns (old_version, new_version).
 
 ## `contextunity.shield.signing`
 
@@ -31939,6 +32028,68 @@ The registration flow bridges the gap between an independent project application
          │                               |<───────────────────────────────┤
          │                               │                                │
 ```
+
+---
+
+## Incident: Revoking a Compromised Session Token
+
+**A leaked session token is not fully contained by revoking the token alone.**
+The project's HMAC bootstrap secret can mint a *new* session token at any time —
+revoking only the leaked token leaves the minter in the attacker's hands. Always
+do **both** steps below.
+
+Both `--revoke-token` and `--revoke-all` are Redis-backed and therefore only
+available remotely (`--admin-token`), not against the local DB.
+
+### 1. Denylist the specific token (if you have its `revocation_id`)
+
+`IssueSessionToken` returns a `revocation_id` alongside the `session_token`
+(distinct from the token's `token_id`). If you captured it at issuance time:
+
+```bash
+uv run contextshield project-policy <project_id> \
+  --admin-token <admin_token> \
+  --revoke-token "session:<project_id>:<opaque-suffix>"
+```
+
+This adds the id to the Redis denylist; the interceptor rejects it fail-closed
+on the next request, self-expiring with the token's remaining TTL (override
+with `--revoke-token-ttl <seconds>` if it should outlive the server default).
+
+### 2. If you do NOT have the `revocation_id` (or must assume multiple leaked tokens)
+
+Bump the project's revoke-all epoch. This invalidates **every** outstanding
+session token for the project in O(1) — no enumeration, no key rotation:
+
+```bash
+uv run contextshield project-policy <project_id> \
+  --admin-token <admin_token> \
+  --revoke-all
+```
+
+Any session token whose issue time predates the bump is rejected on next use.
+New tokens issued after the bump are unaffected.
+
+### 3. Always also rotate the HMAC bootstrap secret
+
+Neither step above stops the attacker from minting a **new** session token if
+they still hold the project's bootstrap HMAC secret. Rotate it in the same
+incident — remotely, with the same admin token used above (no local
+`SHIELD_MASTER_KEY` access required):
+
+```bash
+uv run contextshield project-reset-hmac <project_id> --admin-token <admin_token>
+```
+
+(If you do have local DB access instead, omit `--admin-token` to reset against
+the local `shield.db` directly.)
+
+Any service instance relying on the old HMAC secret for bootstrap auth must be
+updated with the new one (it is returned in the response — treat it as a
+secret, do not log it).
+
+> **Rule of thumb:** revoke (token or all) **+** `reset_hmac`, together. Doing
+> only one leaves an active path back in for the attacker.
 
 ---
 

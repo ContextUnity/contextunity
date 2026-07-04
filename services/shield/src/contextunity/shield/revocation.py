@@ -11,6 +11,8 @@ Usage:
 
 from __future__ import annotations
 
+import time
+
 from contextunity.core import get_contextunit_logger
 from contextunity.shield.redis_access import RedisWireClient, redis_get_text, redis_key_exists
 from redis.asyncio import Redis
@@ -19,6 +21,11 @@ logger = get_contextunit_logger(__name__)
 
 # Redis key prefix for revocation entries
 REVOCATION_KEY_PREFIX = "contextunity:revoked"
+
+# Redis key prefix for per-project revoke-all epoch watermarks. Must match the
+# literal used in contextunity.core.security.backend_resolver.is_token_revoked
+# (core cannot import this package, so the prefix is duplicated there).
+EPOCH_KEY_PREFIX = "contextunity:epoch"
 
 
 class RevocationStore:
@@ -137,6 +144,55 @@ class RevocationStore:
         )
         return len(revocation_ids)
 
+    async def bump_project_epoch(self, project_id: str, *, at: float | None = None) -> float:
+        """Bump a project's revoke-all epoch watermark.
+
+        Any session token whose embedded issue time is before this timestamp
+        is treated as revoked by ``is_token_revoked`` (which reads the same
+        key) — an O(1) "revoke all outstanding session tokens for this
+        project" without enumerating individual tokens or rotating keys.
+
+        No TTL: the watermark must outlive every outstanding token it needs
+        to invalidate, and session tokens are always short-lived relative to
+        Redis retention. A single small key per project is negligible cost.
+
+        Args:
+            project_id: Project whose session tokens should be invalidated.
+            at: Epoch timestamp to set (defaults to ``time.time()``).
+
+        Returns:
+            The epoch timestamp that was set.
+        """
+        r = await self._get_redis()
+        ts = at if at is not None else time.time()
+        key = f"{EPOCH_KEY_PREFIX}:{project_id}"
+        await r.set(key, repr(ts))
+        logger.info(
+            "Project epoch bumped: %s (epoch=%.0f) — all session tokens issued before this are now revoked",
+            project_id,
+            ts,
+        )
+        return ts
+
+    async def get_project_epoch(self, project_id: str) -> float | None:
+        """Get a project's current revoke-all epoch watermark, if any.
+
+        Args:
+            project_id: Project identifier.
+
+        Returns:
+            The epoch timestamp, or ``None`` if no revoke-all has occurred.
+        """
+        r = await self._get_redis()
+        key = f"{EPOCH_KEY_PREFIX}:{project_id}"
+        raw = await redis_get_text(RedisWireClient(r), key)
+        if raw is None:
+            return None
+        try:
+            return float(raw)
+        except ValueError:
+            return None
+
     async def get_reason(self, revocation_id: str) -> str | None:
         """Get revocation reason (for audit).
 
@@ -157,4 +213,4 @@ class RevocationStore:
             self._redis = None
 
 
-__all__ = ["RevocationStore", "REVOCATION_KEY_PREFIX"]
+__all__ = ["RevocationStore", "REVOCATION_KEY_PREFIX", "EPOCH_KEY_PREFIX"]

@@ -212,9 +212,7 @@ class BlackboardStoreMixin(PostgresStoreBase, ABC):
                     (tenant_id,),
                 )
             else:
-                cursor = await conn.execute(
-                    "DELETE FROM blackboard WHERE ttl_until < now()"
-                )
+                cursor = await conn.execute("DELETE FROM blackboard WHERE ttl_until < now()")
             deleted = cursor.rowcount or 0
 
         if deleted > 0:

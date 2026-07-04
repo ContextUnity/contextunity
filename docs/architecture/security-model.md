@@ -95,16 +95,35 @@ Registration and tenant scope: see `docs/architecture/project-tenant-registratio
 Redis-backed revocation and signing-key resolution intentionally have different
 failure semantics:
 
-- **Revocation checks fail closed.** If a token has a `revocation_id`, Redis must
-  be reachable; missing Redis, missing `redis[async]`, timeouts, and transport
-  errors all treat the token as revoked. The only exception is explicit
-  `local_mode` without Redis, where revocation is skipped for local development.
+- **Revocation checks fail closed.** Once either check below is needed, Redis
+  must be reachable; missing Redis, missing `redis[async]`, timeouts, and
+  transport errors all treat the token as revoked. The only exception is
+  explicit `local_mode` without Redis, where revocation is skipped for local
+  development.
+- **Two independent revocation checks share the same Redis round trip**
+  (`contextunity.core.security.backend_resolver.is_token_revoked`):
+  1. **Explicit per-token revocation** — if a token has a `revocation_id`, its
+     denylist entry (`contextunity:revoked:{revocation_id}`) is checked.
+  2. **Per-project epoch (revoke-all)** — Shield session tokens carry precise
+     `iat` issue time and a session-shaped `token_id`
+     (`session:{project_id}:{unix_ts}`) that identifies the project; a token is
+     revoked if `token.iat` is before that project's
+     `contextunity:epoch:{project_id}` watermark. This gives an O(1) "revoke all
+     outstanding session tokens for this project" without enumerating tokens or
+     rotating keys. Bumped via the `revoke_all` action on `SyncProjectPolicy`
+     (see `docs/runbooks/shield-policy-sync.md`).
+  Tokens with neither a `revocation_id` nor a session `token_id` + `iat` pair are
+  non-revocable by this mechanism and skip Redis entirely (no per-request cost).
 - **RegisterManifest and OSS prompt integrity use `CU_PROJECT_SECRET` directly for
-  open-source HMAC.**
+  open-source HMAC.** These tokens are typically not session tokens and are
+  non-revocable unless they also carry a `revocation_id`.
 - **Enterprise/session tokens resolve Ed25519 public keys through Shield** on
   verification/key-refresh paths.
 - In production, configure Redis/Shield revocation and key lookup explicitly so
   token validation does not depend on local-only fallback behavior.
+- Revoking a token or bumping a project's epoch does **not** stop a leaked HMAC
+  bootstrap secret from minting new session tokens — always pair revocation
+  with `reset_hmac` on the project during incident response.
 
 ### Canonical Permissions Table
 | Permission | Who uses it | Grants |

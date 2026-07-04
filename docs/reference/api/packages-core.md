@@ -8,7 +8,7 @@ Code path: `packages/core`
 Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 
 Modules: `164`
-Public classes/functions/methods: `568`
+Public classes/functions/methods: `569`
 
 ## `contextunity.core`
 
@@ -2204,6 +2204,12 @@ class ReferenceMissingError
 class ReferenceTenantMismatchError
 ```
 
+### Class `ReferenceUnsupportedKindError`
+
+```python
+class ReferenceUnsupportedKindError
+```
+
 ### Function `is_pass_by_ref`
 
 ```python
@@ -2247,7 +2253,7 @@ Resolve many PassByRef envelopes with exactly one Brain read call.
 ### Function `to_debugbus_event`
 
 ```python
-to_debugbus_event(error: PassByRefError, *, service: str, component: str = 'passbyref', graph_run_id: str | None = None) -> JsonDict
+to_debugbus_event(error: PassByRefError, *, service: str, component: str = 'passbyref', trace_id: str | None = None, graph_run_id: str | None = None) -> JsonDict
 ```
 
 Shape a :class:`PassByRefError` as the DebugBus-ready event from

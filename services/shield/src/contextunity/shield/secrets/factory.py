@@ -13,11 +13,18 @@ logger = get_contextunit_logger(__name__)
 
 def create_secret_backend(
     backend_type: SecretBackendType | str = SecretBackendType.ENV,
+    *,
+    db_path: str = "",
+    master_key: str = "",
+    dev_mode: bool = False,
 ) -> SecretBackend:
     """Create a secret backend instance.
 
     Args:
-        backend_type: SecretBackendType or string ("env", "postgres", or "vault")
+        backend_type: SecretBackendType or string ("env", "sqlite", "postgres", "vault").
+        db_path: SQLite database path (required for the "sqlite" backend).
+        master_key: Fernet master key for encrypting secrets at rest ("sqlite" backend).
+        dev_mode: Allow plaintext storage for local dev only ("sqlite" backend).
 
     Returns:
         SecretBackend instance
@@ -32,16 +39,25 @@ def create_secret_backend(
     match backend_type:
         case SecretBackendType.ENV:
             return EnvSecretStore()
+        case SecretBackendType.SQLITE:
+            from contextunity.shield.secrets.sqlite_store import SqliteSecretStore
+
+            return SqliteSecretStore(
+                db_path or "data/shield.db",
+                master_key=master_key,
+                dev_mode=dev_mode,
+            )
         case SecretBackendType.POSTGRES:
             raise NotImplementedError(
-                "PgSecretStore not yet implemented. See plans/shield/high_secrets_vault_and_encryption.md Phase 1."
+                "PgSecretStore is deferred until Shield is multi-instance. Use the 'sqlite' "
+                "backend for a persistent, encrypted store. See the Secrets Vault plan (MVP Revision)."
             )
         case SecretBackendType.VAULT:
-            raise NotImplementedError(
-                "VaultSecretStore not yet implemented. See plans/shield/high_secrets_vault_and_encryption.md Phase 5."
-            )
+            raise NotImplementedError("VaultSecretStore not yet implemented. See the Secrets Vault plan (Phase 5).")
         case _:
-            raise ShieldSecretBackendError(f"Unknown secret backend: {backend_type}. Supported: env, postgres, vault")
+            raise ShieldSecretBackendError(
+                f"Unknown secret backend: {backend_type}. Supported: env, sqlite, postgres, vault"
+            )
 
 
 __all__ = ["create_secret_backend"]

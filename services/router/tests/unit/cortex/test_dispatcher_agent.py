@@ -189,9 +189,7 @@ async def test_dispatcher_agent_uses_token_tenant_for_model_registry():
     with (
         patch(
             "contextunity.router.cortex.dispatcher_agent.nodes.agent.get_core_config",
-            return_value=SimpleNamespace(
-                models=SimpleNamespace(default_llm="openai/gpt-5-mini")
-            ),
+            return_value=SimpleNamespace(models=SimpleNamespace(default_llm="openai/gpt-5-mini")),
         ),
         patch(
             "contextunity.router.cortex.dispatcher_agent.nodes.agent.model_registry.create_llm",

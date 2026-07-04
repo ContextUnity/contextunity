@@ -86,9 +86,7 @@ def _require_secret_access(path: str, tenant_id: str, *, operation: str) -> None
             raise SecurityError("Shield prompt access denied: caller project does not own prompt")
         expected_agent = f"node:{project_id}:{node_name}"
         if auth_ctx.token.agent_id != expected_agent:
-            raise SecurityError(
-                "Shield prompt access denied: caller is not the owning project node"
-            )
+            raise SecurityError("Shield prompt access denied: caller is not the owning project node")
         return
 
     if not _is_api_key_path(path):

@@ -17,6 +17,7 @@ class SecretBackendType(StrEnum):
     """Represent and manage Secret Backend Type logic within the system."""
 
     ENV = "env"
+    SQLITE = "sqlite"
     POSTGRES = "postgres"
     VAULT = "vault"
 

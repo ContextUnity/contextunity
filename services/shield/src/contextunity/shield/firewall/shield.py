@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import SecurityError
+from contextunity.shield.firewall.normalize import normalize_for_scan
 from contextunity.shield.firewall.validators import (
     InjectionValidator,
     JailbreakValidator,
@@ -106,13 +107,25 @@ class Shield:
         result = ShieldResult()
         full_text = f"{user_input}\n{context}" if context else user_input
 
+        # Scan the raw text AND an evasion-normalized variant. Some patterns (e.g.
+        # delimiter injection like <|im_start|>) only survive in the raw form, so
+        # we keep both rather than replacing raw with normalized. Flags are deduped
+        # per validator by reason so a hit in both variants counts once.
+        scan_texts = [full_text]
+        normalized = normalize_for_scan(full_text)
+        if normalized != full_text:
+            scan_texts.append(normalized)
+
         for validator in self._validators:
             try:
-                vr = validator.check(full_text)
-                if not vr.passed:
-                    result.flags.append(vr)
-                    if vr.severity.value > result.severity.value:
-                        result.severity = vr.severity
+                seen_reasons: set[str] = set()
+                for scan_text in scan_texts:
+                    vr = validator.check(scan_text)
+                    if not vr.passed and vr.reason not in seen_reasons:
+                        seen_reasons.add(vr.reason)
+                        result.flags.append(vr)
+                        if vr.severity.value > result.severity.value:
+                            result.severity = vr.severity
             except Exception as e:
                 logger.error("Validator %s failed: %s", validator.name, e)
                 if self._fail_closed:

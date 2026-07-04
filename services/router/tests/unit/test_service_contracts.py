@@ -330,7 +330,7 @@ class TestRouterGraphLocalContract:
             {
                 "apiVersion": "contextunity/v1alpha7",
                 "kind": "ContextUnityProject",
-            "project": {"id": "test", "name": "Test"},
+                "project": {"id": "test", "name": "Test"},
                 "services": {"router": {"enabled": True}},
                 "router": {
                     "graph": {

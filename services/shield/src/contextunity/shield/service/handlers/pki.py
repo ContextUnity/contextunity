@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import secrets
 import time
 from typing import TYPE_CHECKING
 
@@ -17,11 +18,17 @@ from contextunity.core.types import ContextUnitPayload, is_json_dict, is_object_
 from contextunity.shield.db.sqlite_access import fetch_one, sql_optional_text
 from contextunity.shield.helpers import (
     ShieldResponseFactory,
+    get_int,
     get_str,
     payload_str_list,
     request_payload,
 )
 from grpc.aio import ServicerContext
+
+# Default lifetime for a revoke_token denylist entry when the caller does not
+# specify ttl_seconds. Chosen to comfortably exceed the current default
+# session-token TTL (see ProjectPolicy.max_ttl_seconds) with margin.
+_DEFAULT_REVOKE_TTL_SECONDS = 86400
 
 logger = get_contextunit_logger(__name__)
 
@@ -30,6 +37,7 @@ ShieldServicerContext = ServicerContext[ContextUnit, ContextUnit]
 
 if TYPE_CHECKING:
     from contextunity.shield.db import ShieldDB
+    from contextunity.shield.revocation import RevocationStore
 
 
 def _project_id_from_payload(payload: ContextUnitPayload) -> str:
@@ -43,16 +51,36 @@ class PKIHandler:
 
     _db: ShieldDB
     _respond: ShieldResponseFactory
+    _redis_url: str
+    _revocation_store: RevocationStore | None
 
-    def __init__(self, db: ShieldDB, make_response: ShieldResponseFactory) -> None:
+    def __init__(
+        self,
+        db: ShieldDB,
+        make_response: ShieldResponseFactory,
+        *,
+        redis_url: str = "redis://localhost:6379/0",
+    ) -> None:
         """Initialize a new instance of PKIHandler.
 
         Args:
             db ('ShieldDB'): The database connection or session instance.
             make_response (Callable[[Mapping[str, object]], ContextUnit]): The make response parameter.
+            redis_url: Redis URL backing the revoke_token/revoke_all actions
+                (lazily connected on first use — see ``_get_revocation_store``).
         """
         self._db = db
         self._respond = make_response
+        self._redis_url = redis_url
+        self._revocation_store = None
+
+    def _get_revocation_store(self) -> RevocationStore:
+        """Lazily construct the Redis-backed RevocationStore."""
+        if self._revocation_store is None:
+            from contextunity.shield.revocation import RevocationStore
+
+            self._revocation_store = RevocationStore(redis_url=self._redis_url)
+        return self._revocation_store
 
     def _verify_project_bootstrap_token(
         self,
@@ -195,7 +223,7 @@ class PKIHandler:
         # Get policy for permission constraints.
         policy = self._db.get_policy(project_id)
         policy_permissions: set[str] = set(policy.allowed_permissions) if policy else set()
-        max_ttl = policy.max_ttl_seconds if policy else 86400
+        max_ttl = policy.max_ttl_seconds if policy else 3600
         missing_required = required_service_permissions - policy_permissions
         if missing_required:
             return self._respond(
@@ -266,13 +294,23 @@ class PKIHandler:
                 {"error": "permission_denied", "message": "Requested token tenant scope exceeds project"}
             )
 
-        # Build ContextToken-compatible payload and sign with project's Ed25519 key
+        # Build ContextToken-compatible payload and sign with project's Ed25519 key.
+        # revocation_id is a distinct random identifier (NOT the token_id timestamp)
+        # so a single token can be denylisted individually. iat is the precise
+        # (float) issue time, used exclusively by backend_resolver.is_token_revoked
+        # for the project-wide epoch (revoke-all) comparison — token_id's
+        # truncated int(now) is kept only for identification, never for the
+        # epoch comparison itself (that comparison needs sub-second precision
+        # to avoid rejecting tokens issued right after a revoke_all).
+        revocation_id = f"session:{project_id}:{secrets.token_urlsafe(12)}"
         token_payload = json.dumps(
             {
                 "token_id": f"session:{project_id}:{int(now)}",
                 "permissions": permissions,
                 "allowed_tenants": allowed_tenants,
                 "exp_unix": expires_at,
+                "iat": now,
+                "revocation_id": revocation_id,
                 "user_id": str(requested.get("user_id")) if requested.get("user_id") else None,
                 "agent_id": str(requested.get("agent_id")) if requested.get("agent_id") else f"project:{project_id}",
                 "user_namespace": str(requested.get("user_namespace"))
@@ -290,6 +328,7 @@ class PKIHandler:
                 "kid": kid,
                 "expires_at": expires_at,
                 "permissions": permissions,
+                "revocation_id": revocation_id,
             }
         )
 
@@ -381,8 +420,38 @@ class PKIHandler:
                 policy = self._db.update_policy(project_id, only_permissions=perms)
                 return self._respond({"status": "ok", "allowed_permissions": list(policy.allowed_permissions)})
             case "reset_hmac":
-                new_secret = self._db.reset_hmac(project_id)
+                requested_secret = get_str(payload, "hmac_secret") or None
+                new_secret = self._db.reset_hmac(project_id, hmac_secret=requested_secret)
                 return self._respond({"status": "ok", "new_hmac_secret": new_secret})
+            case "revoke_token":
+                revocation_id = get_str(payload, "revocation_id")
+                if not revocation_id:
+                    return self._respond({"error": "validation", "message": "Missing 'revocation_id'"})
+                # Scope check: an admin token must only be able to revoke tokens
+                # minted for its own project, even if it somehow knew or guessed
+                # another project's revocation_id.
+                if not revocation_id.startswith(f"session:{project_id}:"):
+                    return self._respond(
+                        {"error": "forbidden", "message": "revocation_id does not belong to this project"}
+                    )
+                ttl_seconds = get_int(payload, "ttl_seconds", _DEFAULT_REVOKE_TTL_SECONDS)
+                if ttl_seconds <= 0:
+                    # Redis SET EX rejects zero/negative expirations outright —
+                    # validate here so a bad ttl_seconds surfaces as a clear
+                    # validation error instead of a failed incident action.
+                    return self._respond({"error": "validation", "message": "ttl_seconds must be a positive integer"})
+                store = self._get_revocation_store()
+                await store.revoke(revocation_id, ttl=ttl_seconds, reason=f"admin revoke ({project_id})")
+                return self._respond({"status": "ok", "revoked": revocation_id})
+            case "revoke_all":
+                # O(1) revoke-all: bump the project's epoch watermark. Any
+                # session token whose precise issue time (token.iat) predates
+                # the new watermark is rejected on next use
+                # (backend_resolver checks the same Redis key) — no key
+                # rotation, no enumeration.
+                store = self._get_revocation_store()
+                epoch = await store.bump_project_epoch(project_id)
+                return self._respond({"status": "ok", "epoch": epoch})
             case "view_policy":
                 policy = self._db.get_policy(project_id)
                 if not policy:

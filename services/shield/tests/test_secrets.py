@@ -83,9 +83,7 @@ async def test_put_secret_rejects_non_string_tags(handler):
 @pytest.mark.asyncio
 async def test_get_secret_requires_exact_path_scope(handler, mock_backend):
     _set_token(permissions=("shield:secrets:read",))
-    request = ContextUnit(
-        payload={"path": "tenant-a/api_keys/planner/model_secret_ref", "tenant_id": "tenant-a"}
-    )
+    request = ContextUnit(payload={"path": "tenant-a/api_keys/planner/model_secret_ref", "tenant_id": "tenant-a"})
 
     with pytest.raises(ContextUnityError, match="missing permission"):
         await handler.get_secret(request)

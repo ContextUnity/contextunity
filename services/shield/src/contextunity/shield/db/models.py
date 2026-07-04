@@ -8,7 +8,10 @@ class ProjectPolicy:
     """Per-project policy record."""
 
     project_id: str
-    max_ttl_seconds: int = 86400  # 24h default
+    # 1h default — short-TTL-first (see the Token Revocation Model plan).
+    # SessionTokenBackend auto-refreshes at exp-300s, so this is transparent
+    # to callers; raise via update_policy(max_ttl_seconds=...) when needed.
+    max_ttl_seconds: int = 3600
     allowed_permissions: tuple[str, ...] = ()
     created_at: float = 0.0
     updated_at: float = 0.0

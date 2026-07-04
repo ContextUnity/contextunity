@@ -37,7 +37,7 @@ def _state(
                 "services": {"shield": {"enabled": shield_enabled}},
                 "nodes": [node],
                 "graph": {"default": {"config": {}, "nodes": []}},
-            }
+            },
         },
     }
 

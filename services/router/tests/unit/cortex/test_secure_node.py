@@ -655,7 +655,9 @@ async def test_prompt_integrity_shield_url_does_not_select_shield_mode(_set_toke
         "contextunity.core.config.get_core_config",
         lambda: SimpleNamespace(security=SimpleNamespace(project_secret="")),
     )
-    monkeypatch.setattr("contextunity.router.service.shield_client.get_shield_url", lambda: "shield:50054")
+    monkeypatch.setattr(
+        "contextunity.router.service.shield_client.get_shield_url", lambda: "shield:50054"
+    )
 
     secure = make_secure_node("planner", _sync_node, requires_llm=False)
     state = {

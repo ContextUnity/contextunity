@@ -142,9 +142,7 @@ def tools_from_graph_federated_tools(
 ) -> list[RegisteredToolEntry]:
     """Project graph-scoped federated tool metadata into registered tool entries."""
     result: list[RegisteredToolEntry] = []
-    for index, raw in enumerate(
-        registered_federated_tool_entries(bundle, project_id=project_id)
-    ):
+    for index, raw in enumerate(registered_federated_tool_entries(bundle, project_id=project_id)):
         if not is_json_dict(raw):
             raise ConfigurationError(message=f"Tool entry at index {index} must be JSON object")
         entry = _tool_dict_to_registered(raw)
