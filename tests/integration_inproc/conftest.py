@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -10,13 +11,24 @@ import grpc
 import pytest
 from contextunity.core import ContextToken, TokenBuilder
 
+BRAIN_TEST_DSN = os.environ.get("BRAIN_TEST_DSN")
+
 
 @pytest.fixture(autouse=True)
 def inproc_auth_env(monkeypatch: pytest.MonkeyPatch):
-    """HMAC signing + project identity (matches contract smoke setup)."""
+    """HMAC signing + project identity (matches contract smoke setup).
+
+    ``set_signing_backend``/``set_project_identity`` mutate process-global
+    singletons that ``monkeypatch`` does not know how to undo. Without an
+    explicit reset on teardown, any other test file that shares a pytest
+    session with this directory (e.g. a combined ``pytest packages/ services/
+    tests/`` run) can silently inherit this HMAC backend/project identity —
+    order-dependent failures elsewhere are a symptom of this leak, not of
+    the other tests themselves.
+    """
     from contextunity.core.config import get_core_config, reset_core_config
-    from contextunity.core.sdk.identity import set_project_identity
-    from contextunity.core.signing import HmacBackend, set_signing_backend
+    from contextunity.core.sdk.identity import reset_project_identity, set_project_identity
+    from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
 
     reset_core_config()
     monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret-1234")
@@ -35,6 +47,12 @@ def inproc_auth_env(monkeypatch: pytest.MonkeyPatch):
 
     set_project_identity(project_id="test-project", allowed_tenants=("test-project",))
     set_signing_backend(HmacBackend("test-project", "test-secret-1234"))
+    try:
+        yield
+    finally:
+        reset_signing_backend()
+        reset_project_identity()
+        reset_core_config()
 
 
 @pytest.fixture
@@ -151,6 +169,78 @@ async def shield_grpc_addr(tmp_path, monkeypatch: pytest.MonkeyPatch) -> AsyncIt
         yield f"127.0.0.1:{port}"
     finally:
         await server.stop(5.0)
+
+
+@pytest.fixture
+async def brain_grpc_addr(tmp_path) -> AsyncIterator[str]:
+    """BrainService + BrainPermissionInterceptor; isolated SQLite-vec storage."""
+    from contextunity.brain.service.brain_service import BrainService
+    from contextunity.brain.service.interceptors import BrainPermissionInterceptor
+    from contextunity.brain.storage.sqlite import SqliteVecStorageBackend
+    from contextunity.core import brain_pb2_grpc
+
+    storage = SqliteVecStorageBackend(db_path=str(tmp_path / "brain-inproc.sqlite3"), vector_dim=8)
+    servicer = BrainService(storage=storage)
+    server = grpc.aio.server(interceptors=[BrainPermissionInterceptor(shield_url="")])
+    brain_pb2_grpc.add_BrainServiceServicer_to_server(servicer, server)
+    port = server.add_insecure_port("127.0.0.1:0")
+    await server.start()
+    try:
+        yield f"127.0.0.1:{port}"
+    finally:
+        await server.stop(5.0)
+
+
+@pytest.fixture
+async def brain_grpc_addr_postgres() -> AsyncIterator[str]:
+    """BrainService + BrainPermissionInterceptor backed by real Postgres/RLS.
+
+    Skipped unless ``BRAIN_TEST_DSN`` is set — the host shell cannot reach the
+    Docker bridge network directly, so this fixture (and any test using it)
+    must be run inside a container joined to the Postgres network, mirroring
+    ``services/brain/tests/unit/test_storage_parity.py``'s ``postgres_store``
+    gating convention.
+    """
+    if not BRAIN_TEST_DSN:
+        pytest.skip("BRAIN_TEST_DSN not set — skipping live-Postgres RLS test")
+
+    from contextunity.brain.service.brain_service import BrainService
+    from contextunity.brain.service.interceptors import BrainPermissionInterceptor
+    from contextunity.brain.storage.postgres import PostgresKnowledgeStore
+    from contextunity.core import brain_pb2_grpc
+
+    storage = PostgresKnowledgeStore(dsn=BRAIN_TEST_DSN)
+    await storage.ensure_schema()
+    servicer = BrainService(storage=storage)
+    server = grpc.aio.server(interceptors=[BrainPermissionInterceptor(shield_url="")])
+    brain_pb2_grpc.add_BrainServiceServicer_to_server(servicer, server)
+    port = server.add_insecure_port("127.0.0.1:0")
+    await server.start()
+    try:
+        yield f"127.0.0.1:{port}"
+    finally:
+        await server.stop(5.0)
+        await storage.close()
+
+
+@pytest.fixture
+def memory_token(token_builder: TokenBuilder) -> ContextToken:
+    return token_builder.mint_root(
+        user_ctx={},
+        permissions=("memory:read", "memory:write"),
+        allowed_tenants=("tenant-a",),
+        ttl_s=3600.0,
+    )
+
+
+@pytest.fixture
+def memory_token_other_tenant(token_builder: TokenBuilder) -> ContextToken:
+    return token_builder.mint_root(
+        user_ctx={},
+        permissions=("memory:read", "memory:write"),
+        allowed_tenants=("tenant-b",),
+        ttl_s=3600.0,
+    )
 
 
 @pytest.fixture

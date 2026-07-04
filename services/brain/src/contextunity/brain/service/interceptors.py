@@ -56,7 +56,7 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "AdminGetSessionTraces": Permissions.ADMIN_READ,
     "AdminGetRelatedEpisodes": Permissions.ADMIN_READ,
     "AdminSearchEpisodes": Permissions.ADMIN_READ,
-    "AdminGetKnowledgeNodes": Permissions.ADMIN_READ,
+    "AdminGetCells": Permissions.ADMIN_READ,
     "AdminGetAnalyticsSummary": Permissions.ADMIN_READ,
 }
 

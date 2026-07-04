@@ -54,13 +54,18 @@ def register_brain_tools(registry: PlatformRegistry) -> None:
                 binding="brain_blackboard_write",
                 executor=brain_blackboard_write_executor,
                 config_schema=BrainBlackboardWriteConfig,
-                required_scopes=["brain:write"],
+                # Must match Brain's BrainPermissionInterceptor.RPC_PERMISSION_MAP
+                # for WriteBlackboard (memory:*, aligned 2026-07-03) — brain:write
+                # and memory:write are separate permission families with no
+                # inheritance link, so a memory:write-only token would otherwise
+                # be rejected here before ever reaching Brain.
+                required_scopes=["memory:write"],
             ),
             ToolRegistrationSpec(
                 binding="brain_blackboard_read",
                 executor=brain_blackboard_read_executor,
                 config_schema=BrainBlackboardReadConfig,
-                required_scopes=["brain:read"],
+                required_scopes=["memory:read"],
             ),
             ToolRegistrationSpec(
                 binding="brain_kg_query",

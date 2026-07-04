@@ -98,30 +98,34 @@ class BrainClientProtocol(Protocol):
         """
         ...
 
-
-@runtime_checkable
-class BrainBlackboardWriter(Protocol):
-    """Optional Brain client capability for blackboard writes."""
-
     async def write_blackboard(
         self,
         *,
         tenant_id: str,
         scope_path: str,
         content: ContextUnitPayload,
+        metadata: JsonDict | None = None,
         ttl_seconds: int | None = None,
         created_by: str | None = None,
-    ) -> JsonDict:
-        """Write content into the blackboard."""
+    ) -> ContextUnitPayload:
+        """Write a Blackboard record for pass-by-reference between graph nodes.
+
+        Returns:
+            Service response payload: ``{id, scope_path, created_at}``.
+        """
         ...
 
+    async def read_blackboard(
+        self,
+        *,
+        ids: list[str],
+        tenant_id: str,
+    ) -> ContextUnitPayload:
+        """Read Blackboard records by UUID — strictly batched.
 
-@runtime_checkable
-class BrainBlackboardReader(Protocol):
-    """Optional Brain client capability for blackboard reads."""
-
-    async def read_blackboard(self, *, ids: list[str], tenant_id: str) -> JsonDict:
-        """Read blackboard items by ID."""
+        Returns:
+            Service response payload: ``{records: [...]}``.
+        """
         ...
 
 

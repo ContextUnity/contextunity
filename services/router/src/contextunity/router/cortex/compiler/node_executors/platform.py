@@ -23,6 +23,7 @@ from contextunity.router.cortex.compiler.node_executors.telemetry import tool_te
 
 from ...compiler.types import CompilerNodeSpec, NodeMeta, ProjectManifest
 from ...types import GraphState, NodeFunc, StateUpdate
+from .passbyref_middleware import maybe_convert_result_to_ref
 
 logger = get_contextunit_logger(__name__)
 
@@ -188,9 +189,10 @@ def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> 
             direct_update["_last_node"] = node_name
             direct_update["intermediate_results"] = {node_name: result}
             return direct_update
+        wrapped_result = await maybe_convert_result_to_ref(result, state=state, node_name=node_name)
         return {
-            str(state_output_key): result,
-            "intermediate_results": {node_name: result},
+            str(state_output_key): wrapped_result,
+            "intermediate_results": {node_name: wrapped_result},
             "_last_node": node_name,
         }
 

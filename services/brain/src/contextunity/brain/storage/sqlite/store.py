@@ -15,7 +15,7 @@ from .connection import SqliteConnectionMixin
 from .episodes import EpisodesMixin
 from .facts import FactsMixin
 from .graph import GraphMixin
-from .schema import SCHEMA_VERSION, build_core_ddl, build_vector_ddl
+from .schema import SCHEMA_VERSION, apply_preflight_renames, build_core_ddl, build_vector_ddl
 from .search import SearchMixin
 from .taxonomy import TaxonomyMixin
 from .traces import TracesMixin
@@ -69,6 +69,8 @@ class SqliteVecStorageBackend(
             )
 
         with self._get_connection() as db:
+            apply_preflight_renames(db)
+
             for stmt in build_core_ddl():
                 _ = db.execute(stmt)
 

@@ -1,7 +1,5 @@
 """Executor functions for Brain platform tools."""
 
-from typing import Protocol, TypeGuard
-
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
 from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
 
@@ -23,59 +21,6 @@ from .schemas import (
 )
 
 _get_brain_client = get_brain_client
-
-
-class BrainBlackboardWriteFn(Protocol):
-    """Brain SDK blackboard write hook (optional client extension)."""
-
-    async def __call__(
-        self,
-        *,
-        tenant_id: str,
-        scope_path: str,
-        content: ContextUnitPayload,
-        ttl_seconds: int | None = None,
-        created_by: str | None = None,
-    ) -> object: ...
-
-
-class BrainBlackboardReadFn(Protocol):
-    """Brain SDK blackboard read hook (optional client extension)."""
-
-    async def __call__(
-        self,
-        *,
-        ids: list[str],
-        tenant_id: str,
-    ) -> object: ...
-
-
-def _is_blackboard_write_fn(method: object) -> TypeGuard[BrainBlackboardWriteFn]:
-    return callable(method)
-
-
-def _is_blackboard_read_fn(method: object) -> TypeGuard[BrainBlackboardReadFn]:
-    return callable(method)
-
-
-def _require_blackboard_write(method: object) -> BrainBlackboardWriteFn:
-    """Narrow optional blackboard write callables at the Brain client boundary."""
-    if not _is_blackboard_write_fn(method):
-        raise PlatformServiceError(
-            message="BrainClient does not yet support write_blackboard",
-            service_name="brain",
-        )
-    return method
-
-
-def _require_blackboard_read(method: object) -> BrainBlackboardReadFn:
-    """Narrow optional blackboard read callables at the Brain client boundary."""
-    if not _is_blackboard_read_fn(method):
-        raise PlatformServiceError(
-            message="BrainClient does not yet support read_blackboard",
-            service_name="brain",
-        )
-    return method
 
 
 async def brain_search_executor(state: GraphState, config: BrainSearchConfig) -> PlatformResult:
@@ -166,10 +111,7 @@ async def brain_memory_write_executor(
 async def brain_blackboard_write_executor(
     state: GraphState, config: BrainBlackboardWriteConfig
 ) -> PlatformResult:
-    """Write data to the blackboard (pass-by-reference).
-
-    NOTE: Requires BrainClient.write_blackboard() — planned SDK extension.
-    """
+    """Write data to the blackboard (pass-by-reference)."""
     tenant_id, access_token = resolve_tenant_and_token(state, binding="brain_blackboard_write")
 
     content: ContextUnitPayload = {}
@@ -194,41 +136,29 @@ async def brain_blackboard_write_executor(
             if not k.startswith("__") and k not in ("messages", "tenant_id")
         }
 
-    client_obj: object = _get_brain_client(tenant_id, access_token)
-    write_blackboard = _require_blackboard_write(getattr(client_obj, "write_blackboard", None))
-
-    payload_obj = await write_blackboard(
+    client = _get_brain_client(tenant_id, access_token)
+    payload = await client.write_blackboard(
         tenant_id=tenant_id,
         scope_path=config.scope_path,
         content=content,
         ttl_seconds=config.ttl_seconds,
         created_by=config.created_by,
     )
-
-    if is_json_dict(payload_obj):
-        return dict(payload_obj)
-    return {}
+    return dict(payload)
 
 
 async def brain_blackboard_read_executor(
     state: GraphState, config: BrainBlackboardReadConfig
 ) -> PlatformResult:
-    """Read blackboard records by UUID.
-
-    NOTE: Requires BrainClient.read_blackboard() — planned SDK extension.
-    """
+    """Read blackboard records by UUID."""
     tenant_id, access_token = resolve_tenant_and_token(state, binding="brain_blackboard_read")
 
-    client_obj: object = _get_brain_client(tenant_id, access_token)
-    read_blackboard = _require_blackboard_read(getattr(client_obj, "read_blackboard", None))
-
-    payload_obj = await read_blackboard(
+    client = _get_brain_client(tenant_id, access_token)
+    payload = await client.read_blackboard(
         ids=config.ids,
         tenant_id=tenant_id,
     )
-    if is_json_dict(payload_obj):
-        return dict(payload_obj)
-    return {}
+    return dict(payload)
 
 
 async def brain_kg_query_executor(state: GraphState, config: BrainKGQueryConfig) -> PlatformResult:
