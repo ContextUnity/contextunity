@@ -121,7 +121,7 @@ mcp = FastMCP(
         "- `get_filter_options` — Distinct filter values (AdminGetFilterOptions)\n"
         "- `get_analytics_summary` — Rich analytics summary (AdminGetAnalyticsSummary)\n"
         "- `get_system_analytics` — Cheap aggregates (AdminGetSystemAnalytics)\n"
-        "- `get_knowledge_nodes` — Knowledge node listing (AdminGetKnowledgeNodes)\n"
+        "- `get_cells` — BrainCell listing (AdminGetCells)\n"
         "- `get_memory_layer_stats` — Memory layer stats (AdminGetMemoryLayerStats)\n"
         "- `search_episodes` — Episodic event search (AdminSearchEpisodes)\n"
     ),

@@ -42,7 +42,7 @@ async def test_local_brain_passes_config_to_permission_interceptor(monkeypatch):
 
     server = await local.create_local_brain()
 
-    assert isinstance(server, FakeServer)
+    assert isinstance(server.grpc_server, FakeServer)
     assert seen["shield_url"] == "shield.local:50054"
     assert seen["config"] is cfg
     assert seen["endpoint"] == "[::]:55051"

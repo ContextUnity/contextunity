@@ -45,8 +45,8 @@ from contextunity.forge.dashboard.context_types import (
 )
 from contextunity.forge.dashboard.json_convert import json_object_row, to_json_object, to_json_value
 from contextunity.forge.dashboard.pages.rows import (
+    cell_rows,
     events_rows,
-    knowledge_rows,
     memory_events_rows,
     tool_usage_rows,
 )
@@ -171,7 +171,7 @@ def build_index_spec(ctx: IndexContext) -> GridViewSpec:
         GridViewCard(
             id="knowledge",
             title="Knowledge",
-            value=str(ctx.get("total_knowledge_nodes", 0)),
+            value=str(ctx.get("total_cells", 0)),
             icon="🧠",
             href="/memory/",
         ),
@@ -733,7 +733,7 @@ def build_memory_stats_spec(ctx: MemoryStatsContext) -> GridViewSpec:
             GridViewColumn(id="label", label="Label", field="label"),
             GridViewColumn(id="tenant_id", label="Tenant", field="tenant_id"),
         ),
-        rows=tuple(knowledge_rows(ctx["knowledge_nodes"])),
+        rows=tuple(cell_rows(ctx["cells"])),
         empty_message="No knowledge nodes.",
         striped=True,
     )

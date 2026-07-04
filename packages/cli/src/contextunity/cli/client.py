@@ -57,6 +57,16 @@ class CLIClient:
 
         return verify_stored_token(self._resolve_token_string())
 
+    def resolve_token(self) -> ContextToken:
+        """Return the verified, decoded operator ``ContextToken``.
+
+        Public counterpart to ``brain()`` for callers that need the token
+        itself — e.g. to ``TokenBuilder().attenuate()`` it down to a
+        narrower scope before making a Brain call, rather than using the
+        (often platform-admin) operator token directly.
+        """
+        return self._resolve_token()
+
     def resolve_brain_url(self) -> str:
         if self.url:
             raw = self.url.strip()

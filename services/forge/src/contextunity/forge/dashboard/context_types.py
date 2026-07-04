@@ -50,7 +50,7 @@ class IndexContext(TypedDict):
     traces_24h: int
     traces_1h: int
     total_episodes: int
-    total_knowledge_nodes: int
+    total_cells: int
     tokens_24h_total: int
     total_tokens: int
     avg_timing_ms: int
@@ -118,7 +118,7 @@ class TraceDetailContext(TypedDict):
     session_traces: list[JsonDict]
     journey_steps: list[JsonDict]
     related_episodes: list[JsonDict]
-    related_knowledge: list[JsonDict]
+    related_cells: list[JsonDict]
     redis_state: JsonDict
     langfuse_url: str
     graph_info_json: str
@@ -151,7 +151,7 @@ class MemoryStatsContext(TypedDict):
     layer: str
     time_range: str
     layer_stats: JsonDict
-    knowledge_nodes: list[JsonDict]
+    cells: list[JsonDict]
     knowledge_stats: JsonDict
     recent_events: list[JsonDict]
 

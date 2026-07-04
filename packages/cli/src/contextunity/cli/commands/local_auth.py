@@ -144,6 +144,7 @@ def local_auth_status(
 
     payload: dict[str, object] = {
         "profile": profile,
+        "posture": "local HMAC seam — not production security",
         "path": str(resolve_credentials_path()),
         "kind": entry["kind"],
         "target": entry.get("target", TARGET_LOCAL),
@@ -170,6 +171,7 @@ def local_auth_status(
         console.print(json.dumps(payload, indent=2))
         return
 
+    console.print(f"[dim]{payload['posture']}[/dim]")
     console.print(f"[bold]Profile:[/bold] {profile}")
     console.print(f"[bold]Kind:[/bold] {payload['kind']}")
     console.print(f"[bold]Target:[/bold] {payload['target']}")

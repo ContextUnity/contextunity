@@ -207,7 +207,7 @@ def build_trace_detail_context(
     trace_id: str,
     *,
     related_episodes: list[JsonDict] | None = None,
-    related_knowledge: list[JsonDict] | None = None,
+    related_cells: list[JsonDict] | None = None,
     session_traces: list[JsonDict] | None = None,
     redis_state: JsonDict | None = None,
 ) -> TraceDetailContext:
@@ -216,7 +216,7 @@ def build_trace_detail_context(
     Data dependencies that Django fetched remotely are supplied
     as keyword parameters (defaulting to empty list / empty dict).
 
-    # TODO(WS-3b): related_episodes, session_traces, related_knowledge stay
+    # TODO(WS-3b): related_episodes, session_traces, related_cells stay
     # empty until Brain RPCs for those resources exist.
     """
     langfuse_url = ""
@@ -224,7 +224,7 @@ def build_trace_detail_context(
     cost_usd = 0.0
     journey_steps: list[JsonDict] = []
     _related_episodes: list[JsonDict] = related_episodes if related_episodes is not None else []
-    _related_knowledge: list[JsonDict] = related_knowledge if related_knowledge is not None else []
+    _related_cells: list[JsonDict] = related_cells if related_cells is not None else []
     _redis_state: JsonDict = redis_state if redis_state is not None else {}
     messages_flow_json = "[]"
     graph_info_json = "{}"
@@ -472,7 +472,7 @@ def build_trace_detail_context(
         "session_traces": _session_traces,
         "journey_steps": journey_steps,
         "related_episodes": _related_episodes,
-        "related_knowledge": _related_knowledge,
+        "related_cells": _related_cells,
         "redis_state": _redis_state,
         "messages_flow_json": messages_flow_json if trace is not None else "[]",
         "graph_info_json": graph_info_json if trace is not None else "{}",

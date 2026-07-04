@@ -10,7 +10,9 @@ services:
   # ── Infrastructure ──────────────────────────────────────────
 
   postgres:
-    image: postgres:16-alpine
+    # Brain schema requires the vector extension (pgvector) in addition to
+    # ltree (already in postgres-contrib) — plain postgres:16-alpine lacks it.
+    image: pgvector/pgvector:pg16
     container_name: cu-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-contextunity}
@@ -29,13 +31,21 @@ services:
   redis:
     image: redis:7-alpine
     container_name: cu-redis
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-}
+    # No default password: empty --requirepass "" disables auth (local dev,
+    # loopback-bound). Set REDIS_PASSWORD in .env to enable auth — the quoted
+    # substitution keeps the argv valid either way (a bare unquoted empty
+    # ${REDIS_PASSWORD:-} would leave --requirepass without a value and crash
+    # redis-server on startup).
+    command: redis-server --appendonly yes --requirepass "${REDIS_PASSWORD:-}"
     ports:
       - "${BIND_HOST:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-}", "ping"]
+      # Authenticated ping when REDIS_PASSWORD is set; falls back to a plain
+      # ping when auth is disabled (redis-cli -a '' sends AUTH and fails
+      # against a passwordless server, so the fallback keeps the check green).
+      test: ["CMD-SHELL", "redis-cli -a '${REDIS_PASSWORD:-}' ping 2>/dev/null | grep -q PONG || redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 5

@@ -79,16 +79,16 @@ async def get_system_analytics(
         return await client.admin_get_system_analytics(tenant_id=tenant_id, hours=hours)
 
 
-async def get_knowledge_nodes(
+async def get_cells(
     tenant_id: str | None = None,
     kind: str | None = None,
     limit: int = 50,
 ) -> list[JsonDict]:
-    """List knowledge nodes (AdminGetKnowledgeNodes)."""
+    """List BrainCells (AdminGetCells)."""
     from contextunity.forge.data.brain_admin_client import BrainAdminClient
 
     async with BrainAdminClient() as client:
-        return await client.get_knowledge_nodes(tenant_id=tenant_id, kind=kind, limit=limit)
+        return await client.get_cells(tenant_id=tenant_id, kind=kind, limit=limit)
 
 
 async def get_memory_layer_stats(tenant_id: str | None = None) -> JsonDict:
@@ -139,9 +139,9 @@ def register(mcp: FastMCP) -> None:
         tags={"forge", "observability", "admin"},
     )(get_system_analytics)
     mcp.tool(
-        name="get_knowledge_nodes",
+        name="get_cells",
         tags={"forge", "observability", "admin"},
-    )(get_knowledge_nodes)
+    )(get_cells)
     mcp.tool(
         name="get_memory_layer_stats",
         tags={"forge", "observability", "admin"},
@@ -153,7 +153,7 @@ def register(mcp: FastMCP) -> None:
 __all__ = [
     "get_analytics_summary",
     "get_filter_options",
-    "get_knowledge_nodes",
+    "get_cells",
     "get_memory_layer_stats",
     "get_system_analytics",
     "get_trace_details",

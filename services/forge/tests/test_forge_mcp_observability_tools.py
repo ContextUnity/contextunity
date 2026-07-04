@@ -27,9 +27,9 @@ def _mock_client() -> MagicMock:
     )
     client.get_analytics_summary = AsyncMock(return_value=FAKE_ANALYTICS)
     client.admin_get_system_analytics = AsyncMock(return_value=FAKE_ANALYTICS)
-    client.get_knowledge_nodes = AsyncMock(return_value=[{"id": "kn-1"}])
+    client.get_cells = AsyncMock(return_value=[{"id": "kn-1"}])
     client.admin_get_memory_layer_stats = AsyncMock(
-        return_value={"episodes": {"count": 0}, "knowledge_nodes": {"count": 0}}
+        return_value={"episodes": {"count": 0}, "cells": {"count": 0}}
     )
     client.search_episodes = AsyncMock(return_value={"events": [], "total": 0})
     return client
@@ -50,7 +50,7 @@ def mock_brain_admin_client() -> MagicMock:
         (observability.get_filter_options, "get_filter_options", {"tenant_id": "demo"}),
         (observability.get_analytics_summary, "get_analytics_summary", {"tenant_id": "demo"}),
         (observability.get_system_analytics, "admin_get_system_analytics", {"tenant_id": "demo"}),
-        (observability.get_knowledge_nodes, "get_knowledge_nodes", {"tenant_id": "demo"}),
+        (observability.get_cells, "get_cells", {"tenant_id": "demo"}),
         (
             observability.get_memory_layer_stats,
             "admin_get_memory_layer_stats",
@@ -84,7 +84,7 @@ async def test_mcp_server_registers_nine_observability_tools() -> None:
         "get_filter_options",
         "get_analytics_summary",
         "get_system_analytics",
-        "get_knowledge_nodes",
+        "get_cells",
         "get_memory_layer_stats",
         "search_episodes",
     }

@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, cast
 
 import typer
 from contextunity.cli.command_contracts import list_command_contracts, render_contracts_markdown
@@ -259,6 +259,74 @@ def local_brain_validate(
         console.print(f"  Format: {reader.manifest.format}")
         console.print(f"  Tenants: {reader.manifest.tenants}")
         console.print(f"  Records: {reader.manifest.record_counts}")
+
+
+@local_app.command("blackboard-smoke")
+def local_blackboard_smoke(
+    tenant: Annotated[
+        str,
+        typer.Option("--tenant", "-t", help="Tenant to write/read the smoke record under."),
+    ] = "local-smoke",
+    url: Annotated[
+        str | None,
+        typer.Option("--url", help="Brain gRPC endpoint (defaults to the configured local backend)."),
+    ] = None,
+) -> None:
+    """Blackboard write/read smoke test — validation matrix #11 (phase-01 §1.6).
+
+    Proves the local posture end-to-end through the same SDK/gRPC contract
+    service mode uses: no direct storage access, no admin bypass. Requires
+    `contextunity local up` (or an equivalent Brain endpoint) to be reachable.
+
+    The stored operator token is normally a platform-admin token
+    (``admin:all``, empty ``allowed_tenants`` — universal tenant access is
+    intentionally an admin-RPC-only concept, not a Blackboard one). Rather
+    than use it directly, this command attenuates it down to exactly
+    ``memory:read``/``memory:write`` scoped to ``--tenant`` before making any
+    Brain call — least privilege for the one operation being smoke-tested,
+    and it also happens to be *required*: ``ReadBlackboard`` resolves its
+    tenant purely from ``token.allowed_tenants`` (token-first, no payload
+    tenant_id field by design) with no ``admin:all`` bypass, so a bare
+    platform-admin token cannot call it at all.
+    """
+    import asyncio
+
+    from contextunity.cli.client import CLIClient
+    from contextunity.core.permissions import Permissions
+    from contextunity.core.tokens import TokenBuilder
+
+    async def _run() -> None:
+        client = CLIClient(url=url)
+        operator_token = client.resolve_token()
+        scoped_token = TokenBuilder().attenuate(
+            operator_token,
+            permissions=(Permissions.MEMORY_READ, Permissions.MEMORY_WRITE),
+            allowed_tenants=(tenant,),
+        )
+
+        from contextunity.core.sdk import BrainClient
+
+        brain = BrainClient(host=client.resolve_brain_url(), token=scoped_token, tenant_id=tenant)
+        try:
+            written = await brain.write_blackboard(
+                tenant_id=tenant,
+                scope_path=f"{tenant.replace('-', '_')}.cli.smoke",
+                content={"smoke_test": True},
+            )
+            read = await brain.read_blackboard(ids=[str(written["id"])], tenant_id=tenant)
+            records = read.get("records")
+            record_count = len(cast("list[object]", records)) if isinstance(records, list) else 0
+            if record_count != 1:
+                console.print(f"[red]✗ Blackboard read did not return the written record: {read!r}[/red]")
+                raise typer.Exit(1)
+            console.print("[green]✓ Blackboard write/read round trip succeeded[/green]")
+            console.print(f"  Brain: {client.resolve_brain_url()}")
+            console.print(f"  Tenant: {tenant}")
+            console.print(f"  Record id: {written['id']}")
+        finally:
+            await brain.close()
+
+    asyncio.run(_run())
 
 
 @local_app.command("create-forge-admin")

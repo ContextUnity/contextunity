@@ -11,8 +11,8 @@ from contextunity.forge.store.agents import AgentRecord
 
 __all__ = [
     "agents_rows",
+    "cell_rows",
     "events_rows",
-    "knowledge_rows",
     "memory_events_rows",
     "tool_usage_rows",
     "traces_rows",
@@ -80,7 +80,7 @@ def memory_events_rows(events: list[JsonDict]) -> list[JsonObject]:
     return rows
 
 
-def knowledge_rows(nodes: list[JsonDict]) -> list[JsonObject]:
+def cell_rows(nodes: list[JsonDict]) -> list[JsonObject]:
     rows: list[JsonObject] = []
     for node in nodes:
         rows.append(

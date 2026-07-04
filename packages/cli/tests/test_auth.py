@@ -16,6 +16,7 @@ from contextunity.cli.auth import (
     verify_stored_token,
 )
 from contextunity.cli.client import CLIClient
+from contextunity.cli.commands.local_auth import DEFAULT_LOCAL_PROFILE
 from contextunity.cli.operator_policy import validate_profile_for_use
 from contextunity.core.config import reset_core_config
 from contextunity.core.exceptions import ConfigurationError
@@ -312,3 +313,31 @@ def test_cli_client_resolves_profile_from_env(
     client = CLIClient()
     assert client.profile == "tenant-demo"
     assert client._resolve_token_string() == bearer_remote
+
+
+def test_local_auth_status_shows_non_production_disclaimer(credentials_path: Path) -> None:
+    """phase-01 §1.11: 'Local posture is printed explicitly (auth status
+    shows "local HMAC seam — not production security")'."""
+    from contextunity.cli.main import app
+    from typer.testing import CliRunner
+
+    bearer, _token, exp = mint_local_admin_token(project_id=PROJECT_ID, project_secret=PROJECT_SECRET)
+    save_profile(
+        DEFAULT_LOCAL_PROFILE,
+        _local_profile_entry(bearer=bearer, kind=KIND_LOCAL_PLATFORM_ADMIN, exp=exp),
+    )
+
+    runner = CliRunner()
+    result = runner.invoke(app, ["local", "auth", "status"])
+    assert result.exit_code == 0, result.output
+    assert "local HMAC seam" in result.output
+    assert "not production security" in result.output
+
+    result_json = runner.invoke(app, ["local", "auth", "status", "--json"])
+    assert result_json.exit_code == 0, result_json.output
+    # Rich word-wraps long lines (e.g. the credentials path) when writing to
+    # a non-tty test runner, which can break strict JSON parsing — check the
+    # substring rather than round-tripping through json.loads().
+    assert '"posture"' in result_json.output
+    assert "local HMAC seam" in result_json.output
+    assert "not production security" in result_json.output

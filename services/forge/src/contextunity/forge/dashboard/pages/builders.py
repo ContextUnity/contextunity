@@ -188,7 +188,7 @@ async def index_context(
         "traces_24h": 0,
         "traces_1h": 0,
         "total_episodes": 0,
-        "total_knowledge_nodes": 0,
+        "total_cells": 0,
         "tokens_24h_total": 0,
         "total_tokens": 0,
         "avg_timing_ms": 0,
@@ -245,8 +245,8 @@ async def index_context(
 
             mem = await c.admin_get_memory_layer_stats()
             ctx["total_episodes"] = as_int(as_json_dict(mem.get("episodes")).get("count"))
-            ctx["total_knowledge_nodes"] = as_int(
-                as_json_dict(mem.get("knowledge_nodes")).get("count")
+            ctx["total_cells"] = as_int(
+                as_json_dict(mem.get("cells")).get("count")
             )
         finally:
             if owns:
@@ -481,7 +481,7 @@ async def trace_detail_context(
         "session_traces": [],
         "journey_steps": [],
         "related_episodes": [],
-        "related_knowledge": [],
+        "related_cells": [],
         "redis_state": {},
         "langfuse_url": "",
         "graph_info_json": "{}",
@@ -496,13 +496,13 @@ async def trace_detail_context(
             trace = await c.admin_get_trace_details(trace_id)
 
             related_episodes: list[JsonDict] = []
-            related_knowledge: list[JsonDict] = []
+            related_cells: list[JsonDict] = []
             session_traces: list[JsonDict] = []
 
             if trace is not None:
                 related_episodes = await c.get_related_episodes(trace_id)
                 tenant_id = as_str(trace.get("tenant_id")) or None
-                related_knowledge = await c.get_knowledge_nodes(limit=10, tenant_id=tenant_id)
+                related_cells = await c.get_cells(limit=10, tenant_id=tenant_id)
                 session_id = as_str(trace.get("session_id")) or None
                 if session_id:
                     session_traces = await c.get_session_traces(session_id, tenant_id=tenant_id)
@@ -516,7 +516,7 @@ async def trace_detail_context(
             trace,
             trace_id,
             related_episodes=related_episodes,
-            related_knowledge=related_knowledge,
+            related_cells=related_cells,
             session_traces=session_traces,
         )
         ctx = detail
@@ -655,7 +655,7 @@ async def memory_stats_context(
         "layer": "",
         "time_range": "24h",
         "layer_stats": {},
-        "knowledge_nodes": [],
+        "cells": [],
         "knowledge_stats": {"total": 0},
         "recent_events": [],
     }
@@ -666,16 +666,16 @@ async def memory_stats_context(
         c: BrainAdminClient = client or BrainAdminClient()
         try:
             mem = await c.admin_get_memory_layer_stats()
-            nodes = await c.get_knowledge_nodes(limit=50)
+            nodes = await c.get_cells(limit=50)
             eps = await c.search_episodes(limit=30)
 
             ctx["layer_stats"] = {
                 "episodic": {"total_items": as_int(as_json_dict(mem.get("episodes")).get("count"))},
                 "knowledge": {
-                    "total_items": as_int(as_json_dict(mem.get("knowledge_nodes")).get("count"))
+                    "total_items": as_int(as_json_dict(mem.get("cells")).get("count"))
                 },
             }
-            ctx["knowledge_nodes"] = nodes
+            ctx["cells"] = nodes
 
             raw_events: list[JsonDict] = as_json_dict_list(eps.get("events"))
             recent_events: list[JsonDict] = []

@@ -10,8 +10,8 @@ import subprocess
 import sys
 import time
 from datetime import datetime
+from typing import Awaitable, Protocol
 
-import grpc.aio
 from contextunity.cli.io_stdio import read_binary_line
 from contextunity.cli.local.env import (
     GRPC_SERVICE_SPECS,
@@ -31,6 +31,14 @@ from rich.console import Console
 console = Console()
 
 
+class ManagedGrpcServer(Protocol):
+    """Lifecycle subset used by LocalSupervisor."""
+
+    def start(self) -> Awaitable[object]: ...
+
+    def stop(self, grace: float | None) -> Awaitable[object]: ...
+
+
 class LocalSupervisor:
     """Manages the lifecycle of gracefully degraded local services.
 
@@ -44,7 +52,7 @@ class LocalSupervisor:
 
     def __init__(self, *, dev_mode: bool = False) -> None:
         self.dev_mode: bool = dev_mode
-        self.grpc_servers: list[grpc.aio.Server] = []
+        self.grpc_servers: list[ManagedGrpcServer] = []
         self.subprocesses: dict[str, subprocess.Popen[bytes]] = {}
         self._shutdown_event: asyncio.Event = asyncio.Event()
         self._watcher_task: asyncio.Task[None] | None = None

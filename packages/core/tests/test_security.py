@@ -24,6 +24,32 @@ from contextunity.core.token_utils import (
 )
 from contextunity.core.tokens import ContextToken
 
+
+@pytest.fixture(autouse=True)
+def _project_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Guarantee ``get_core_config().security.project_secret == "test_secret"``
+    for every test in this file — not just when ``get_core_config()``'s
+    process-wide singleton happens to still be uncached.
+
+    The module-level ``os.environ["CU_PROJECT_SECRET"] = "test_secret"``
+    above only works if it runs *before* the first ``get_core_config()``
+    call anywhere in the test session — env vars are read once, at
+    construction time, and cached indefinitely afterward. If any other test
+    file (e.g. one with a fixture that calls ``get_core_config()``, such as
+    ``tests/contracts/conftest.py``) constructs the singleton first — which
+    depends on collection/execution order and is not guaranteed — every test
+    here that signs with ``HmacBackend("test_proj", "test_secret")`` and
+    relies on verification resolving the *same* secret via
+    ``build_verifier_backend()``'s ``get_core_config().security.project_secret``
+    lookup fails with "HMAC signature verification failed", intermittently,
+    depending on pytest-randomly's collection order. Found during CP-1b
+    (2026-07-04) as a rare (~1-in-10 to 1-in-20 full-suite runs) flake.
+    """
+    from contextunity.core.config import get_core_config
+
+    monkeypatch.setattr(get_core_config().security, "project_secret", "test_secret")
+
+
 # ── check_permission ────────────────────────────────────────────
 
 
