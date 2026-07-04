@@ -21,16 +21,19 @@ The following table categorizes verified legacy entities currently active in the
 
 | Current path / term | Classification | Canonical target before CP-1 |
 | --- | --- | --- |
-| `contextunity/services/zero/` / ContextZero | Existing implementation source (currently living as `router/cortex/privacy/`) | **RouterShadower** (`router/cortex/shadower/`) |
+| `contextunity/services/zero/` / ContextZero | **Done (2026-07-04)** — renamed `router/cortex/privacy/` → `router/cortex/shadower/`; internal imports, `pyproject.toml` `[privacy]` extra → `[shadower]`, Shield cross-references, and Griffe API docs updated | **RouterShadower** (`router/cortex/shadower/`) |
 | `contextunity/services/view/` / ContextView | **Removed** — merged into `services/forge` (Forge Mode) | **ContextForge Forge Mode** |
 | `contextunity/services/workshop/` / ContextWorkshop | **Removed** — merged into `services/forge` (Lab Mode) | **ContextForge Lab Mode + Forge shared** |
-| `knowledge_nodes` | Legacy Brain knowledge table | **BrainCell** / `cells` |
-| `taxonomy_path` | Legacy BrainCell scope column | **`scope_path`** |
-| `agent_experiences` | Legacy Q-value learning-trace table | **BrainSynapse** / `synapses` |
-| `blackboard_records` | Legacy Blackboard storage table | **Blackboard** / `blackboard` |
-| `knowledge_edges` | Legacy KG relation table | **CellEdges** / `cell_edges` |
-| `agent_traces` | Legacy trace/provenance table | **Event Journal** / `event_journal` |
+| `knowledge_nodes` | **Done (2026-07-04)** — CP-1a breaking preflight rename applied (Postgres + SQLite), verified against a live populated database | **BrainCell** / `cells` |
+| `taxonomy_path` | **Done (2026-07-04)** — column rename applied by the same preflight | **`scope_path`** |
+| `agent_experiences` | **Done (2026-07-04)** — CP-1a preflight rename applied | **BrainSynapse** / `synapses` |
+| `blackboard_records` | **Done (2026-07-04)** — CP-1a preflight rename applied | **Blackboard** / `blackboard` |
+| `knowledge_edges` | **Done (2026-07-04)** — CP-1a preflight rename applied | **CellEdges** / `cell_edges` |
+| `knowledge_aliases` | **Done (2026-07-04)** — CP-1a preflight rename applied (not previously listed here) | **CellAliases** / `cell_aliases` |
+| `agent_traces` | **Done (2026-07-04)** — CP-1a preflight rename applied; Event Journal v0 columns (`event_id`, `event_type`, `severity`, `status`, `payload`, `source_refs`) added in the same migration | **Event Journal** / `event_journal` |
 | `HmacBackend`, `SessionTokenBackend`, `ServicePermissionInterceptor`, `shield.secrets`, `shield.signing`, `shield.firewall` | Existing Shield/security primitives | **ShieldVault / ShieldCipher / ShieldSigner / ShieldSentry** (during Phase 6 preflight) |
+
+Done 2026-07-04: the `AdminGetKnowledgeNodes` gRPC/proto name was renamed to `AdminGetCells`; generated stubs and internal callers now use the canonical wire name.
 
 ---
 
@@ -38,10 +41,10 @@ The following table categorizes verified legacy entities currently active in the
 
 During the Phase 0 audit, the following critical code paths were identified as explicitly relying on the legacy nomenclature. These files will be the primary targets during Phase 1 refactoring and Alembic/Django database migrations.
 
-### Data Storage & Tables (`knowledge_nodes`, `taxonomy_path`, `agent_traces`)
-* `contextunity/extensions/commerce/src/contextunity/commerce/harvester/migrations/0006_init_brain_schema.py`
-* `contextunity/services/router/src/contextunity/router/modules/providers/storage/postgres/store.py`
-* `contextunity/services/router/src/contextunity/router/modules/providers/storage/postgres/models.py`
+### Data Storage & Tables (`knowledge_nodes`, `taxonomy_path`, `agent_traces`) — renamed 2026-07-04
+* `contextunity/extensions/commerce/src/contextunity/commerce/harvester/migrations/0006_init_brain_schema.py` — historical Django migration; legacy names are expected here and are not renamed (migrations are frozen history)
+* ~~`contextunity/services/router/src/contextunity/router/modules/providers/storage/postgres/store.py`~~ — **removed 2026-07-04**: this was a second, disconnected DDL schema duplicating Brain's canonical `cells` ownership, never reachable via `ComponentFactory` (no `sink: postgres` registration existed), zero test coverage
+* ~~`contextunity/services/router/src/contextunity/router/modules/providers/storage/postgres/models.py`~~ — removed with the rest of that package
 * ~~`services/view/.../brain_db/*`~~ — removed; Forge uses Brain Admin gRPC (`services/forge/data/brain_admin_client.py`)
 
 ### Services & Infrastructure (`ContextZero`, `ContextView`, `ContextWorkshop`)
@@ -58,14 +61,13 @@ During the Phase 0 audit, the following critical code paths were identified as e
 
 The findings listed above have direct implications for Phase 1 execution:
 
-1. **Database Migrations (The Storage Reset):**
-   * Phase 1 must contain specific SQL migrations (Alembic/Django) to rename `knowledge_nodes` to `cells`, `knowledge_edges` to `cell_edges`, and `agent_traces` to `event_journal`.
-   * Column renaming: `taxonomy_path` must become `scope_path`.
-   * Data preservation vs. Reset: Phase 1 documentation must state whether the data within these tables will be migrated safely or simply dropped and recreated (given that Phase 1 represents a "reset").
+1. **Database Migrations (The Storage Reset) — done 2026-07-04:**
+   * `services/brain/storage/postgres/schema.py` and `sqlite/schema.py` carry an idempotent preflight rename (`build_preflight_rename_sql()` / `apply_preflight_renames()`) that converts a pre-CP-1 database to canonical names on next startup; `services/brain/migrations/versions/0009_cp1_storage_reset.py` mirrors the same rename in the historical Alembic chain.
+   * Data preservation: verified against a live populated Postgres database — data survives the rename, RLS stays enforced, and a migrated database is index/constraint-identical to a freshly created canonical one. This is a rename in place, not a drop/recreate.
 
-2. **Codebase Structural Refactoring:**
+2. **Codebase Structural Refactoring — done 2026-07-04:**
    * `services/view/` and `services/workshop/` are **merged into `services/forge/`** (complete). Ansible, CLI, and docs reference ContextForge.
-   * `ContextZero` infrastructure remnants must be fully purged. The transitional `router/cortex/privacy/` module must be explicitly renamed to `router/cortex/shadower/` to align with the RouterShadower canonical role.
+   * The transitional `router/cortex/privacy/` module is renamed to `router/cortex/shadower/`, aligning with the RouterShadower canonical role. Internal imports, the `pyproject.toml` `[privacy]` → `[shadower]` extra, Shield's cross-service references, and the Griffe-generated API docs are all updated.
 
 3. **Continuous Integration:**
-   * Any change to `packages/core/protos/` to reflect these renames will require immediate regeneration of stubs via `uv run scripts/build_protos.py` to prevent cascading CI failures.
+   * The `AdminGetKnowledgeNodes` → `AdminGetCells` proto/RPC rename is complete; `packages/core/protos/brain.proto` and generated stubs were regenerated on 2026-07-04.

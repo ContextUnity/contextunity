@@ -30,17 +30,17 @@ Connect to the ContextBrain PostgreSQL database (`BRAIN_DATABASE_URL`) to inspec
 
 ### 1. Check Knowledge Store Size and Distribution
 ```sql
--- Total number of nodes in the vector/knowledge store
-SELECT count(*) FROM knowledge_nodes;
+-- Total number of cells in the vector/knowledge store
+SELECT count(*) FROM cells;
 
 -- Group by data source type (e.g. documentation, web crawl, manual upload)
-SELECT source_type, count(*) FROM knowledge_nodes GROUP BY source_type;
+SELECT source_type, count(*) FROM cells GROUP BY source_type;
 ```
 
 ### 2. Inspect Graph Connections & Relationships
 ```sql
 -- Count relationships grouped by connection type
-SELECT relation_type, count(*) FROM knowledge_edges GROUP BY relation_type;
+SELECT relation, count(*) FROM cell_edges GROUP BY relation;
 ```
 
 ### 3. Check pgvector Index Health and Status

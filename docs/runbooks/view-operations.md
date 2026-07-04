@@ -40,7 +40,7 @@ Forge does not host a separate AdminService gRPC server and does not query Brain
 
 | Category | Available Tools |
 |----------|-----------------|
-| **Observability** | `search_traces`, `get_trace_details`, `list_tenants`, `get_filter_options`, `get_analytics_summary`, `get_system_analytics`, `get_knowledge_nodes`, `get_memory_layer_stats`, `search_episodes` |
+| **Observability** | `search_traces`, `get_trace_details`, `list_tenants`, `get_filter_options`, `get_analytics_summary`, `get_system_analytics`, `get_cells`, `get_memory_layer_stats`, `search_episodes` |
 | **DevTools** | `run_ruff`, `run_tests`, `list_services`, `get_service_structure`, `get_service_fulldoc` |
 | **Docs** | `search_docs`, `get_doc`, `list_docs`, `doc_stats` |
 | **Ingestion** | `refresh_docs`, `check_staleness`, `cleanup_stale` |
