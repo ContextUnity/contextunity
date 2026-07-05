@@ -24,6 +24,7 @@ from langchain_core.callbacks import dispatch_custom_event
 from langchain_core.runnables import RunnableConfig
 
 from contextunity.router.core.context import (
+    append_provenance,
     get_current_access_token,
     reset_current_access_token,
     set_current_access_token,
@@ -48,6 +49,30 @@ from contextunity.router.cortex.types import (
 logger = get_contextunit_logger(__name__)
 
 _VALID_TOOL_BINDING_MODES = frozenset({"read", "write", "execute", "admin"})
+
+
+def _record_tenant_attenuation(
+    *,
+    node_name: str,
+    parent_scope: tuple[str, ...],
+    child_scope: tuple[str, ...],
+    token_id: str,
+) -> None:
+    """Append a tenant-narrowing event to the request's provenance accumulator.
+
+    Reuses the same sink ``make_secure_node``/``SecureTool`` already write
+    node and tool provenance to, so it flows into the Brain execution trace
+    for free (see ``log_execution_trace`` in
+    ``router/service/mixins/execution/helpers.py``). No-op when the scope
+    doesn't actually narrow — nothing to audit.
+    """
+    if set(child_scope) == set(parent_scope):
+        return
+    parent_str = ",".join(sorted(parent_scope)) or "-"
+    child_str = ",".join(sorted(child_scope)) or "-"
+    append_provenance(
+        f"attenuation:{node_name}:parent={parent_str}:child={child_str}:token={token_id}"
+    )
 
 
 class _ResolvedSecurity(NamedTuple):
@@ -158,6 +183,13 @@ def make_secure_node(
             permissions=required_scopes,
             allowed_tenants=effective_tenants,
             agent_id=agent_id,
+        )
+
+        _record_tenant_attenuation(
+            node_name=node_name,
+            parent_scope=token.allowed_tenants,
+            child_scope=effective_tenants,
+            token_id=attenuated_token.token_id,
         )
 
         return set_current_access_token(attenuated_token), attenuated_token

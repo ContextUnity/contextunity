@@ -5,7 +5,7 @@ description: "Regenerate canonical ContextUnity API reference and compact agent 
 
 # Griffe API Docs Skill
 
-Use this skill when `contextunity/docs/reference/api/*`, `planner/.context-planner/index/api.json`, or `contextunity/docs/repo_map.txt` is stale after code/docstring changes.
+Use this skill when `contextunity/docs/reference/api/*`, `planner/.config/index/api.json`, or `contextunity/docs/repo_map.txt` is stale after code/docstring changes.
 
 ## Purpose
 
@@ -15,7 +15,7 @@ Outputs:
 
 - `contextunity/docs/reference/api/index.md`
 - `contextunity/docs/reference/api/{packages-core,packages-cli,services-brain,services-router,services-shield,services-forge,services-worker}.md`
-- `planner/.context-planner/index/api.json`
+- `planner/.config/index/api.json`
 - `contextunity/docs/repo_map.txt`
 
 ## Source Scope

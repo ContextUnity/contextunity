@@ -13,6 +13,10 @@ class ProjectPolicy:
     # to callers; raise via update_policy(max_ttl_seconds=...) when needed.
     max_ttl_seconds: int = 3600
     allowed_permissions: tuple[str, ...] = ()
+    # Admin-provisioned tenant grant scope beyond the project's own id (v1alpha7
+    # Phase E1 — see set_tenants). issue_session_token clamps requested
+    # session-token allowed_tenants to this set unioned with {project_id}.
+    allowed_tenants: tuple[str, ...] = ()
     created_at: float = 0.0
     updated_at: float = 0.0
 

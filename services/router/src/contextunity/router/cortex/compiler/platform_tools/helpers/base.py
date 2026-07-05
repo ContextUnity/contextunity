@@ -36,9 +36,20 @@ def resolve_tenant_from_state(state: GraphState, *, binding: str = "") -> str:
     signed ``ContextToken`` placed into ``state['__token__']`` by the
     graph compiler's platform node executor.
 
+    A single-tenant token (the default when a project declares no
+    ``allowed_tenants``, or once ``make_secure_node``/node/graph overrides
+    have narrowed scope to one tenant) resolves unambiguously. A token that
+    still carries more than one tenant at this point has no explicit
+    execution tenant to disambiguate it (v1alpha7 Phase E4 / OQ #2)
+    — fail closed rather than pick ``allowed_tenants[0]`` by list order,
+    which silently made Brain data-memory reads/writes order-dependent
+    for genuinely multi-tenant projects.
+
     Raises:
-        SecurityError: If no token is present or it carries no
-            ``allowed_tenants`` — fail-closed, no ``"default"`` fallback.
+        SecurityError: If no token is present, it carries no
+            ``allowed_tenants``, or it carries more than one tenant with
+            no explicit tenant to select among them — fail-closed, no
+            ``"default"`` fallback and no list-order guessing.
     """
     token = state.get("__token__")
     if token is None:
@@ -49,7 +60,7 @@ def resolve_tenant_from_state(state: GraphState, *, binding: str = "") -> str:
             ),
             tool_binding=binding,
         )
-    allowed = token.allowed_tenants
+    allowed = tuple(token.allowed_tenants)
     if not allowed:
         raise SecurityError(
             message=(
@@ -58,7 +69,19 @@ def resolve_tenant_from_state(state: GraphState, *, binding: str = "") -> str:
             ),
             tool_binding=binding,
         )
-    return allowed[0]
+    if len(allowed) > 1:
+        raise SecurityError(
+            message=(
+                f"Cannot resolve tenant for tool{f' {binding!r}' if binding else ''}: "
+                f"token has multiple allowed_tenants={sorted(allowed)} and no explicit "
+                "tenant was specified. Narrow the node/graph tenant scope in the "
+                "manifest, or bind the tool to a single tenant."
+            ),
+            tool_binding=binding,
+        )
+    for tenant_id in allowed:
+        return tenant_id
+    raise AssertionError("unreachable: single-tenant scope vanished after validation")
 
 
 def resolve_tenant_and_token(state: GraphState, *, binding: str = "") -> tuple[str, ContextToken]:

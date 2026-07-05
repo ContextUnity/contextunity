@@ -122,6 +122,93 @@ async def test_session_token_tenant_isolation(db, handler):
 
 
 @pytest.mark.asyncio
+async def test_session_token_rejects_tenant_scope_beyond_policy(db, handler):
+    """Requesting a tenant outside the project's own id must fail at the Shield
+    mint when no policy grant exists — no self-declared cross-tenant scope."""
+    project_id, bootstrap_auth = _bootstrap_project(db, "notenant-proj")
+
+    resp = await handler.issue_session_token(
+        make_request({"project_id": project_id, "requestedToken": {"allowed_tenants": ["notenant-proj-staging"]}}),
+        FakeContext([("authorization", bootstrap_auth)]),
+    )
+
+    assert resp.payload.get("error") == "permission_denied"
+    assert "set_tenants" in resp.payload.get("message", "")
+
+
+@pytest.mark.asyncio
+async def test_set_tenants_grants_cross_tenant_mint(db, handler):
+    """Admin-provisioned policy.allowed_tenants must let issue_session_token
+    mint a token covering the granted multi-tenant scope (v1alpha7 Phase E1)."""
+    project_id = "multitenant-proj"
+    record = db.create_project(
+        project_id,
+        hmac_secret="bootstrap-123",
+        permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE],
+    )
+
+    grant_res = await handler.sync_project_policy(
+        make_request(
+            {
+                "project_id": project_id,
+                "action": "set_tenants",
+                "allowed_tenants": [f"{project_id}-staging"],
+            }
+        ),
+        FakeContext([("authorization", f"Bearer {record.admin_token}")]),
+    )
+    assert grant_res.payload["status"] == "ok"
+    assert grant_res.payload["allowed_tenants"] == [f"{project_id}-staging"]
+
+    bootstrap_backend = HmacBackend(project_id, record.hmac_secret)
+    bootstrap_auth = dict(bootstrap_backend.get_auth_metadata())["authorization"]
+
+    resp = await handler.issue_session_token(
+        make_request(
+            {
+                "project_id": project_id,
+                "requestedToken": {"allowed_tenants": [project_id, f"{project_id}-staging"]},
+            }
+        ),
+        FakeContext([("authorization", bootstrap_auth)]),
+    )
+
+    pub_b64, _, kid = db.get_public_key(project_id)
+    verifier = Ed25519Backend(public_key_b64=pub_b64, kid=kid)
+    verified_token = verify_token_string(resp.payload["session_token"], verifier)
+    assert verified_token is not None
+    assert set(verified_token.allowed_tenants) == {project_id, f"{project_id}-staging"}
+
+
+@pytest.mark.asyncio
+async def test_set_tenants_grant_does_not_widen_beyond_granted_set(db, handler):
+    """A policy grant for tenant X must not let the caller mint tenant Y too."""
+    project_id = "multitenant-proj2"
+    record = db.create_project(
+        project_id,
+        hmac_secret="bootstrap-123",
+        permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE],
+    )
+
+    await handler.sync_project_policy(
+        make_request({"project_id": project_id, "action": "set_tenants", "allowed_tenants": [f"{project_id}-staging"]}),
+        FakeContext([("authorization", f"Bearer {record.admin_token}")]),
+    )
+
+    bootstrap_backend = HmacBackend(project_id, record.hmac_secret)
+    bootstrap_auth = dict(bootstrap_backend.get_auth_metadata())["authorization"]
+
+    resp = await handler.issue_session_token(
+        make_request(
+            {"project_id": project_id, "requestedToken": {"allowed_tenants": [project_id, "unrelated-tenant"]}}
+        ),
+        FakeContext([("authorization", bootstrap_auth)]),
+    )
+
+    assert resp.payload.get("error") == "permission_denied"
+
+
+@pytest.mark.asyncio
 async def test_required_services_do_not_mutate_project_policy(db, handler):
     """IssueSessionToken must not auto-provision policy from required_services."""
     project_id, bootstrap_auth = _bootstrap_project(db, "service-proj")

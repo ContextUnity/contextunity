@@ -136,5 +136,5 @@ HTTP MCP requires bearer auth and binds `127.0.0.1` unless `FORGE_MCP_INSECURE=1
 
 - [services/forge/AGENTS.md](../../services/forge/AGENTS.md)
 - [services/forge/README.md](../../services/forge/README.md)
-- [Consolidation plan (complete)](../../../planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
-- [Admin tooling plan (complete)](../../../planner/plans/complete/forge/H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md)
+- [Consolidation plan (complete)](../../../planner/plans/done/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
+- [Admin tooling plan (complete)](../../../planner/plans/done/forge/H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md)

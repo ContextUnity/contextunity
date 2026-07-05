@@ -281,18 +281,37 @@ class PKIHandler:
                 return self._respond({"error": "invalid_argument", "message": "exp_unix must be in the future"})
         expires_at = min(now + max_ttl, requested_exp) if requested_exp else now + max_ttl
 
-        # Session tokens issued from a project bootstrap proof must remain bound to that project.
-        # Cross-tenant scope must only be minted by a separate platform-admin workflow.
+        # Session tokens issued from a project bootstrap proof must remain bound
+        # to a grantable scope. Cross-tenant scope is never adopted from the
+        # manifest or self-declared by the caller — it must be admin-provisioned
+        # via the `set_tenants` policy action first (v1alpha7 Phase E1 / OQ #1).
+        # This is the "separate platform-admin workflow" this comment used to
+        # promise without implementing: the *granting* path is admin-only
+        # (sync_project_policy set_tenants); the *minting* path stays this one
+        # function — issue_session_token remains the sole minter of session tokens.
         requested_tenants_raw = requested.get("allowed_tenants", [])
-        allowed_tenants: list[str] = []
+        requested_tenants: list[str] = []
         if is_object_list(requested_tenants_raw):
-            allowed_tenants = [entry for entry in requested_tenants_raw if isinstance(entry, str) and entry]
-        if not allowed_tenants:
+            requested_tenants = [entry for entry in requested_tenants_raw if isinstance(entry, str) and entry]
+        if not requested_tenants:
             allowed_tenants = [project_id]
-        if any(t != project_id for t in allowed_tenants):
-            return self._respond(
-                {"error": "permission_denied", "message": "Requested token tenant scope exceeds project"}
-            )
+        else:
+            # Empty allowed_tenants on the policy grants nothing beyond the
+            # project's own id — mirrors DelegationChain's "empty means nothing"
+            # semantics; a project can never mint itself extra scope.
+            grantable = set(policy.allowed_tenants) | {project_id} if policy else {project_id}
+            denied_tenants = [t for t in requested_tenants if t not in grantable]
+            if denied_tenants:
+                return self._respond(
+                    {
+                        "error": "permission_denied",
+                        "message": (
+                            f"Requested token tenant scope exceeds project policy: {sorted(denied_tenants)}. "
+                            "Sync project policy (set_tenants) before issuing a session token."
+                        ),
+                    }
+                )
+            allowed_tenants = requested_tenants
 
         # Build ContextToken-compatible payload and sign with project's Ed25519 key.
         # revocation_id is a distinct random identifier (NOT the token_id timestamp)
@@ -419,6 +438,14 @@ class PKIHandler:
                     )
                 policy = self._db.update_policy(project_id, only_permissions=perms)
                 return self._respond({"status": "ok", "allowed_permissions": list(policy.allowed_permissions)})
+            case "set_tenants":
+                # Admin-only grant of the project's cross-tenant ceiling
+                # (v1alpha7 Phase E1 / OQ #1). issue_session_token clamps
+                # requested session-token allowed_tenants to this set unioned
+                # with {project_id} — the manifest never self-declares scope.
+                tenants = [entry.strip() for entry in payload_str_list(payload, "allowed_tenants") if entry.strip()]
+                policy = self._db.update_policy(project_id, only_tenants=tenants)
+                return self._respond({"status": "ok", "allowed_tenants": list(policy.allowed_tenants)})
             case "reset_hmac":
                 requested_secret = get_str(payload, "hmac_secret") or None
                 new_secret = self._db.reset_hmac(project_id, hmac_secret=requested_secret)
@@ -461,6 +488,7 @@ class PKIHandler:
                         "project_id": policy.project_id,
                         "max_ttl_seconds": policy.max_ttl_seconds,
                         "allowed_permissions": list(policy.allowed_permissions),
+                        "allowed_tenants": list(policy.allowed_tenants),
                         "created_at": policy.created_at,
                         "updated_at": policy.updated_at,
                     }

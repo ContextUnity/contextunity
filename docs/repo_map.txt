@@ -4,7 +4,7 @@ Generated for agent orientation. Use as an index, not as architectural proof.
 Generated: 2026-07-04T21:26:23Z
 Engine: griffe + curated component anchors
 Canonical detailed API docs: docs/reference/api/index.md
-Canonical API JSON: ../planner/.context-planner/index/api.json
+Canonical API JSON: ../planner/.config/index/api.json
 
 ## Scope
 

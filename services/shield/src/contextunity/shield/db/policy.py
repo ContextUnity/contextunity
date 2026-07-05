@@ -35,7 +35,7 @@ class ShieldDBPolicyMixin(ShieldDBCore):
             conn,
             (
                 "SELECT project_id, max_ttl_seconds, allowed_permissions, "
-                "created_at, updated_at FROM project_policies WHERE project_id = ?"
+                "created_at, updated_at, allowed_tenants FROM project_policies WHERE project_id = ?"
             ),
             (project_id,),
         )
@@ -46,11 +46,13 @@ class ShieldDBPolicyMixin(ShieldDBCore):
 
         raw_perms = sql_text(row, 2)
         perms = self._parse_allowed_permissions(project_id, raw_perms)
+        tenants = self._parse_allowed_tenants(project_id, sql_text(row, 5))
 
         return ProjectPolicy(
             project_id=sql_text(row, 0),
             max_ttl_seconds=sql_int(row, 1),
             allowed_permissions=perms,
+            allowed_tenants=tenants,
             created_at=sql_float(row, 3),
             updated_at=sql_float(row, 4),
         )
@@ -78,6 +80,21 @@ class ShieldDBPolicyMixin(ShieldDBCore):
                 result.append(entry)
         return tuple(result)
 
+    def _parse_allowed_tenants(self, project_id: str, raw_tenants: str) -> tuple[str, ...]:
+        """Parse allowed_tenants JSON (new column — always plaintext, no legacy form)."""
+        try:
+            loaded_obj: object = json_loads(raw_tenants) if raw_tenants else []
+        except ValueError:
+            raise ShieldPolicyError(f"Corrupted allowed_tenants array for '{project_id}'")
+
+        if not is_object_list(loaded_obj):
+            raise ShieldPolicyError(f"Corrupted allowed_tenants array for '{project_id}'")
+        result: list[str] = []
+        for entry in loaded_obj:
+            if isinstance(entry, str) and entry:
+                result.append(entry)
+        return tuple(result)
+
     def update_policy(
         self,
         project_id: str,
@@ -86,6 +103,7 @@ class ShieldDBPolicyMixin(ShieldDBCore):
         only_permissions: list[str] | None = None,
         add_allow: list[str] | None = None,
         remove_allow: list[str] | None = None,
+        only_tenants: list[str] | None = None,
     ) -> ProjectPolicy:
         """Update policy for a project.
 
@@ -99,15 +117,16 @@ class ShieldDBPolicyMixin(ShieldDBCore):
             SecurityError: If security credentials fail or permissions are insufficient.
             ValueError: If parameter values are invalid.
         """
+        full_overwrite_requested = only_permissions is not None or only_tenants is not None
         try:
             policy = self.get_policy(project_id)
         except ValueError as e:
-            if only_permissions is None:
+            if not full_overwrite_requested:
                 # If we are doing incremental updates, we must be able to read existing policy
                 raise ShieldPolicyError(f"Cannot update policy incrementally: {e}")
             policy = None
 
-        if not policy and only_permissions is None:
+        if not policy and not full_overwrite_requested:
             raise ShieldNotFoundError(f"No readable policy found for project '{project_id}'")
 
         now = time.time()
@@ -117,6 +136,18 @@ class ShieldDBPolicyMixin(ShieldDBCore):
             _ = conn.execute(
                 "UPDATE project_policies SET max_ttl_seconds = ?, updated_at = ? WHERE project_id = ?",
                 (max_ttl_seconds, now, project_id),
+            )
+
+        if only_tenants is not None:
+            # Admin-only grant of cross-tenant scope (v1alpha7 Phase E1). This is
+            # the "separate platform-admin workflow" that mints a project's
+            # allowed_tenants ceiling — issue_session_token clamps requested
+            # session-token tenants to this set unioned with {project_id}.
+            # No wildcards, no self-declaration from the manifest.
+            normalized_tenants = [str(t).strip() for t in only_tenants if str(t).strip()]
+            _ = conn.execute(
+                "UPDATE project_policies SET allowed_tenants = ?, updated_at = ? WHERE project_id = ?",
+                (json.dumps(normalized_tenants), now, project_id),
             )
 
         if only_permissions is not None:

@@ -426,7 +426,7 @@ def write_api_docs(contextunity_root: Path, generated_at: str, components: list[
 
 
 def write_indexes(planner_root: Path, source_root: Path, generated_at: str, components: list[dict[str, Any]]) -> None:
-    index_dir = planner_root / ".context-planner" / "index"
+    index_dir = planner_root / ".config" / "index"
     index_dir.mkdir(parents=True, exist_ok=True)
     symbols = [symbol for comp in components for symbol in comp["symbols"]]
     api_index = {
@@ -460,7 +460,7 @@ def write_repo_map(
         f"Generated: {generated_at}",
         "Engine: griffe + curated component anchors",
         "Canonical detailed API docs: docs/reference/api/index.md",
-        "Canonical API JSON: ../planner/.context-planner/index/api.json",
+        "Canonical API JSON: ../planner/.config/index/api.json",
         "",
         "## Scope",
         "",
@@ -567,7 +567,7 @@ def main() -> int:
 
     print(f"Generated API docs for {len(components)} components.")
     print(f"Updated {contextunity_root / 'docs' / 'reference' / 'api'}")
-    print(f"Updated {planner_root / '.context-planner' / 'index' / 'api.json'}")
+    print(f"Updated {planner_root / '.config' / 'index' / 'api.json'}")
     print(f"Updated {contextunity_root / 'docs' / 'repo_map.txt'}")
     return 0
 

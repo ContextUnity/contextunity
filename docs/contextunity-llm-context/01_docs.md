@@ -1289,8 +1289,8 @@ HTTP MCP requires bearer auth and binds `127.0.0.1` unless `FORGE_MCP_INSECURE=1
 
 - [services/forge/AGENTS.md](../../services/forge/AGENTS.md)
 - [services/forge/README.md](../../services/forge/README.md)
-- [Consolidation plan (complete)](../../../planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
-- [Admin tooling plan (complete)](../../../planner/plans/complete/forge/H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md)
+- [Consolidation plan (complete)](../../../planner/plans/done/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
+- [Admin tooling plan (complete)](../../../planner/plans/done/forge/H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md)
 
 
 # ==========================================================================
@@ -1755,9 +1755,9 @@ Before writing any code or modifying architecture, you MUST:
 4. **[ ] Re-read Original Documentation:** If touching a specific service (e.g., Router, Brain), read the relevant `.agents/skills/` or `docs/` reference.
 5. **[ ] Inspect the Code:** Run `mcp_lean-ctx_ctx_search` or `mcp_lean-ctx_ctx_read` on the actual target files to see their *current* state. Never assume the codebase perfectly matches the documentation without checking.
 
-## Updating `progression.md` (The Rescan Trace)
+## Updating `planner/roadmap/progression.md` (The Rescan Trace)
 
-You must leave a trace that you performed the rescan. Update the root `progression.md` (or the local phase tracker) with the following block before proceeding:
+You must leave a trace that you performed the rescan. Update the `planner/roadmap/progression.md` (or the local phase tracker) with the following block before proceeding:
 
 ```markdown
 ### Rescan Trace: [Task ID / Date]
@@ -31783,7 +31783,7 @@ uv run pytest services/shield/tests/test_cli_create_forge.py -q
 ## Related
 
 - [Operator auth](../reference/operator-auth.md) — canonical contract
-- [ContextForge consolidation plan (complete)](../../../planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
+- [ContextForge consolidation plan (complete)](../../../planner/plans/done/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
 - [Security model](../architecture/security-model.md)
 
 
@@ -32649,7 +32649,7 @@ This document specifies how changes to the Phase 0 doctrine (naming, authority, 
 Any modification to Phase 0 artifacts must include:
 - A documented reason for the shift.
 - A scan of impacted downstream artifacts (e.g., if renaming a concept, all related `phase-*.md` documents must be updated).
-- An update entry in `planner/progression.md`.
+- An update entry in `planner/roadmap/progression.md`.
 
 ## 2. Rollback Triggers
 Roll back a Phase 0 change if:
@@ -32660,7 +32660,7 @@ Roll back a Phase 0 change if:
 ## 3. Rollback Procedure
 1. Revert the markdown file to the previous stable commit.
 2. Search and revert any downstream updates that applied the flawed rule.
-3. Add a post-mortem note in `planner/progression.md`.
+3. Add a post-mortem note in `planner/roadmap/progression.md`.
 
 ## 4. Examples
 - **Terminology Rollback:** If `ContextUnit` was mistakenly renamed to `PromptTask`, revert the `canonical_vocabulary.md` and run `git revert` on the associated commits.

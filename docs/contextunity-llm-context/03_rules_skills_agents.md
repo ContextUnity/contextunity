@@ -711,7 +711,7 @@ description: "Regenerate canonical ContextUnity API reference and compact agent 
 
 # Griffe API Docs Skill
 
-Use this skill when `contextunity/docs/reference/api/*`, `planner/.context-planner/index/api.json`, or `contextunity/docs/repo_map.txt` is stale after code/docstring changes.
+Use this skill when `contextunity/docs/reference/api/*`, `planner/.config/index/api.json`, or `contextunity/docs/repo_map.txt` is stale after code/docstring changes.
 
 ## Purpose
 
@@ -721,7 +721,7 @@ Outputs:
 
 - `contextunity/docs/reference/api/index.md`
 - `contextunity/docs/reference/api/{packages-core,packages-cli,services-brain,services-router,services-shield,services-forge,services-worker}.md`
-- `planner/.context-planner/index/api.json`
+- `planner/.config/index/api.json`
 - `contextunity/docs/repo_map.txt`
 
 ## Source Scope
@@ -902,7 +902,7 @@ Generated companion artifacts:
 
 - `docs/reference/api/index.md`
 - `docs/reference/api/{packages-core,packages-cli,services-brain,services-router,services-shield,services-forge,services-worker}.md`
-- `../planner/.context-planner/index/api.json`
+- `../planner/.config/index/api.json`
 
 ## Regenerate
 
@@ -923,7 +923,7 @@ python contextunity/.agents/skills/griffe-api-docs/scripts/generate_api_docs.py
 - Keep `docs/repo_map.txt` short and component-oriented.
 - Do not use ad-hoc LLM-generated repo maps as canonical artifacts.
 - Keep generated API reference in `docs/reference/api`, because it documents this repository.
-- Keep `../planner/.context-planner/index/api.json` as machine-readable agent index state.
+- Keep `../planner/.config/index/api.json` as machine-readable agent index state.
 - Exclude generated protobuf stubs, migrations, egg-info, caches, static/vendor assets, and minified bundles.
 - After regeneration, sanity-check `docs/repo_map.txt` and `docs/reference/api/index.md`.
 
@@ -1414,8 +1414,8 @@ Starlette-based service with a unified FastMCP process.
 **Types & payloads:** [docs/architecture/type-boundaries.md](../../docs/architecture/type-boundaries.md)
 **Code quality:** [docs/architecture/code-quality.md](../../docs/architecture/code-quality.md)
 **Operator auth:** [docs/reference/operator-auth.md](../../docs/reference/operator-auth.md)
-**Consolidation plan (complete):** [H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../../planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
-**Admin tooling plan (complete):** [H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md](../../../planner/plans/complete/forge/H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md)
+**Consolidation plan (complete):** [H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../../planner/plans/done/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
+**Admin tooling plan (complete):** [H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md](../../../planner/plans/done/forge/H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md)
 
 ## Ports
 

@@ -94,14 +94,15 @@ class ShieldDBPKIMixin(ShieldDBCore):
         _ = conn.execute(
             """INSERT OR IGNORE INTO project_policies
             (project_id, max_ttl_seconds, allowed_permissions,
-             created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?)""",
+             created_at, updated_at, allowed_tenants)
+            VALUES (?, ?, ?, ?, ?, ?)""",
             (
                 project_id,
                 3600,
                 json.dumps(permissions or []),
                 now,
                 now,
+                json.dumps([]),
             ),
         )
         conn.commit()

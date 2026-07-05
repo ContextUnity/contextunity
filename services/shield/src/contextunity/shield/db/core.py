@@ -82,6 +82,16 @@ class ShieldDBCore:
             existing_cols.add(sql_text(pragma_row, 1))
         if "admin_token_hash" not in existing_cols:
             _ = conn.execute("ALTER TABLE project_keys ADD COLUMN admin_token_hash TEXT")
+
+        policy_cols: set[str] = set()
+        for pragma_row in fetch_all(conn, "PRAGMA table_info(project_policies)"):
+            policy_cols.add(sql_text(pragma_row, 1))
+        if "allowed_tenants" not in policy_cols:
+            # Admin-provisioned tenant grant scope (v1alpha7 Phase E1). Default
+            # '[]' means "no extra tenants granted" — issue_session_token still
+            # clamps to {project_id} unconditionally, so existing single-tenant
+            # projects are unaffected by this column appearing empty.
+            _ = conn.execute("ALTER TABLE project_policies ADD COLUMN allowed_tenants TEXT NOT NULL DEFAULT '[]'")
         conn.commit()
         conn.close()
 

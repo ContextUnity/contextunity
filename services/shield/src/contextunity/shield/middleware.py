@@ -23,6 +23,7 @@ from contextunity.shield.firewall.rag import RAGCheckResult
 from contextunity.shield.firewall.shield import Shield, ShieldResult
 
 if TYPE_CHECKING:
+    from contextunity.core.tokens import ContextToken
     from contextunity.shield.firewall.pii import PIIValidator
     from contextunity.shield.firewall.rag import RAGContextValidator
 
@@ -129,6 +130,7 @@ class ShieldMiddleware:
         rag_chunks: list[dict[str, object]] | None = None,
         request_id: str = "",
         tenant: str = "",
+        token: ContextToken | None = None,
     ) -> MiddlewareResult:
         """Run all Shield checks before LLM processing.
 
@@ -137,7 +139,14 @@ class ShieldMiddleware:
             context: System/conversation context.
             rag_chunks: Retrieved RAG chunks (optional).
             request_id: Request tracking ID.
-            tenant: Tenant identifier.
+            tenant: Tenant identifier the request is being processed for. If
+                omitted, resolved from ``token.allowed_tenants`` when it names
+                exactly one tenant.
+            token: Verified/attenuated caller token (v1alpha7 Phase E2). When
+                provided, the tenant guard (check 0) enforces the request's
+                tenant is within the token's scope — fail-closed, no token
+                means the guard is skipped for backward compatibility with
+                call sites that haven't been migrated to pass one yet.
 
         Returns:
             MiddlewareResult with allow/block decision.
@@ -150,6 +159,39 @@ class ShieldMiddleware:
             return result
 
         try:
+            # Check 0: tenant guard. Same fail-closed semantics as Shield's
+            # gRPC _resolve_tenant_id (Router Scan path): a request carrying
+            # tenant context must be within the token's allowed_tenants; a
+            # multi-tenant token with no resolvable tenant is rejected rather
+            # than silently defaulting. Runs before injection/PII/size checks
+            # since it's the cheapest and strictest gate.
+            if token is not None:
+                effective_tenant = tenant
+                if not effective_tenant:
+                    allowed = token.allowed_tenants
+                    if len(allowed) == 1:
+                        effective_tenant = allowed[0]
+                    else:
+                        # Empty or ambiguous (multiple) allowed_tenants with no
+                        # explicit tenant: unresolvable — fail closed rather than
+                        # guess. admin:all tokens are expected to already be
+                        # narrowed to a single tenant by attenuation before
+                        # reaching this guard (DelegationChain.attenuate).
+                        result.allowed = False
+                        result.reason = (
+                            "Cannot resolve tenant for pre-LLM guard: token has "
+                            f"{'no' if not allowed else 'multiple'} allowed_tenants "
+                            "and no tenant was specified."
+                        )
+                        result.processing_ms = (time.monotonic() - start) * 1000
+                        return result
+
+                if not token.can_access_tenant(effective_tenant):
+                    result.allowed = False
+                    result.reason = f"Tenant access denied: {effective_tenant}"
+                    result.processing_ms = (time.monotonic() - start) * 1000
+                    return result
+
             # Check 1: Request size limit
             if len(user_input) > self._config.request_size_limit:
                 result.allowed = False

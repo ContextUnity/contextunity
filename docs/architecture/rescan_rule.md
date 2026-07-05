@@ -12,9 +12,9 @@ Before writing any code or modifying architecture, you MUST:
 4. **[ ] Re-read Original Documentation:** If touching a specific service (e.g., Router, Brain), read the relevant `.agents/skills/` or `docs/` reference.
 5. **[ ] Inspect the Code:** Run `mcp_lean-ctx_ctx_search` or `mcp_lean-ctx_ctx_read` on the actual target files to see their *current* state. Never assume the codebase perfectly matches the documentation without checking.
 
-## Updating `progression.md` (The Rescan Trace)
+## Updating `planner/roadmap/progression.md` (The Rescan Trace)
 
-You must leave a trace that you performed the rescan. Update the root `progression.md` (or the local phase tracker) with the following block before proceeding:
+You must leave a trace that you performed the rescan. Update the `planner/roadmap/progression.md` (or the local phase tracker) with the following block before proceeding:
 
 ```markdown
 ### Rescan Trace: [Task ID / Date]

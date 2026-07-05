@@ -76,5 +76,5 @@ uv run pytest services/shield/tests/test_cli_create_forge.py -q
 ## Related
 
 - [Operator auth](../reference/operator-auth.md) — canonical contract
-- [ContextForge consolidation plan (complete)](../../../planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
+- [ContextForge consolidation plan (complete)](../../../planner/plans/done/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
 - [Security model](../architecture/security-model.md)

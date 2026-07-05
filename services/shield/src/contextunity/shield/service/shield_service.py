@@ -169,12 +169,29 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
     @grpc_error_handler
     async def Scan(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
         """Scan text for security threats."""
-        _ = context
         start = time.monotonic()
 
         payload = struct_to_payload(request.payload)
         text = get_str(payload, "text")
         rag_context = get_str(payload, "context")
+
+        # Tenant guard (v1alpha7 Phase E2): unlike secrets:read:{tenant}/...,
+        # Scan has no tenant-namespaced resource — a token with no tenant
+        # scope at all (e.g. a service-level scanner) may legitimately call
+        # Scan with no tenant claim. Only enforce membership when the caller
+        # actually asserts a tenant_id; a bare token check still applies so
+        # this handler fails closed if invoked without any verified token.
+        auth_ctx = get_auth_context()
+        token = auth_ctx.token if auth_ctx else None
+        if not token:
+            await context.abort(grpc.StatusCode.UNAUTHENTICATED, "Missing or invalid ContextToken.")
+
+        payload_tenant = get_str(payload, "tenant_id") or None
+        if payload_tenant and not token.can_access_tenant(payload_tenant):
+            await context.abort(
+                grpc.StatusCode.PERMISSION_DENIED,
+                f"Tenant access denied: {payload_tenant}",
+            )
 
         result = self.firewall.check(user_input=text, context=rag_context)
 

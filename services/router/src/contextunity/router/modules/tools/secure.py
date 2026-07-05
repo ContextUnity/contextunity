@@ -332,6 +332,15 @@ class SecureTool(BaseTool):
                         allowed_tenants=narrowed_tenants,
                         agent_id=agent_id,
                     )
+                    if set(narrowed_tenants) != set(token.allowed_tenants):
+                        # v1alpha7 Phase E3 audit trail — same provenance sink as
+                        # make_secure_node's node-level attenuation record; see
+                        # contextunity.router.cortex.secure_node._record_tenant_attenuation.
+                        parent_str = ",".join(sorted(token.allowed_tenants)) or "-"
+                        child_str = ",".join(sorted(narrowed_tenants)) or "-"
+                        append_provenance(
+                            f"attenuation:{self.name}:parent={parent_str}:child={child_str}:token={attenuated.token_id}"
+                        )
                 else:
                     attenuated = TokenBuilder().attenuate(
                         token,
