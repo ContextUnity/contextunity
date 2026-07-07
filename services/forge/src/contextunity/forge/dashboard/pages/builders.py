@@ -174,6 +174,7 @@ def _episode_event_type(ep: JsonDict) -> str:
 
 async def index_context(
     *,
+    tenant_id: str = "",
     client: "BrainAdminClient | None" = None,  # noqa: F821
     store: "AgentStore | None" = None,  # noqa: F821
 ) -> IndexContext:
@@ -182,6 +183,7 @@ async def index_context(
         "title": "Forge",
         "active_nav": "index",
         "is_local_mode": False,
+        "tenant_id": tenant_id,
         "total_agents": 0,
         "active_agents": 0,
         "total_traces": 0,
@@ -222,7 +224,7 @@ async def index_context(
         owns = client is None
         c: BrainAdminClient = client or BrainAdminClient()
         try:
-            analytics = await c.get_analytics_summary()
+            analytics = await c.get_analytics_summary(tenant_id=tenant_id or None)
             ctx["total_traces"] = as_int(analytics.get("total_traces"))
             ctx["traces_24h"] = as_int(analytics.get("traces_24h"))
             ctx["traces_1h"] = as_int(analytics.get("traces_1h"))
@@ -243,7 +245,7 @@ async def index_context(
                 analytics.get("traces_per_hour") or [], ensure_ascii=False
             )
 
-            mem = await c.admin_get_memory_layer_stats()
+            mem = await c.admin_get_memory_layer_stats(tenant_id=tenant_id or None)
             ctx["total_episodes"] = as_int(as_json_dict(mem.get("episodes")).get("count"))
             ctx["total_cells"] = as_int(as_json_dict(mem.get("cells")).get("count"))
         finally:

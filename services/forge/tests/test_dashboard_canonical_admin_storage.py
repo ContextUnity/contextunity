@@ -27,8 +27,7 @@ def test_dashboard_index_with_bootstrap_bearer(monkeypatch: pytest.MonkeyPatch) 
     # process-global singletons that monkeypatch cannot undo — without a
     # matching reset on exit, this test's contextforge-scoped signing state
     # leaks into whatever test runs next in the same process (the same bug
-    # class fixed in tests/integration_inproc/conftest.py's inproc_auth_env,
-    # see planner/roadmap/phase-01/tasks/brain-sdk-blackboard-parity.md).
+    # class fixed in tests/integration_inproc/conftest.py's inproc_auth_env).
     reset_config()
     reset_core_config()
     reset_signing_backend()

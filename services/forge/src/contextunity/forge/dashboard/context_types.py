@@ -44,6 +44,7 @@ class IndexContext(TypedDict):
     title: str
     active_nav: str
     is_local_mode: bool
+    tenant_id: str
     total_agents: int
     active_agents: int
     total_traces: int

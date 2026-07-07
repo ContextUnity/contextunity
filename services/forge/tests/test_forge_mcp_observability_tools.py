@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -61,7 +62,7 @@ def mock_brain_admin_client() -> MagicMock:
 )
 async def test_observability_tool_delegates_to_brain_admin_client(
     mock_brain_admin_client: MagicMock,
-    tool_fn: object,
+    tool_fn: Callable[..., Awaitable[object]],
     client_method: str,
     call_kwargs: dict[str, object],
 ) -> None:
@@ -69,7 +70,7 @@ async def test_observability_tool_delegates_to_brain_admin_client(
         "contextunity.forge.data.brain_admin_client.BrainAdminClient",
         return_value=mock_brain_admin_client,
     ):
-        result = await tool_fn(**call_kwargs)  # type: ignore[operator]
+        result = await tool_fn(**call_kwargs)
     assert result is not None
     getattr(mock_brain_admin_client, client_method).assert_awaited()
 

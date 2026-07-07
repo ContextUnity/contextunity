@@ -165,7 +165,7 @@ def run(transport: str = "stdio", *, port: int | None = None, host: str | None =
 
         # Refuse a non-loopback bind unless the operator explicitly opts in. The
         # MCP surface includes Brain-backed read tools and subprocess action
-        # tools, so it must not be network-exposed by default (§7.3).
+        # tools, so it must not be network-exposed by default.
         if effective_host not in ("127.0.0.1", "localhost", "::1") and not insecure:
             raise RuntimeError(
                 f"Refusing to bind Forge MCP HTTP to non-loopback host {effective_host!r} "

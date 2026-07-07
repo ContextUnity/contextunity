@@ -154,6 +154,52 @@ async def test_index_maps_real_data(tmp_path: Path) -> None:
     store.close()
 
 
+async def test_index_scopes_analytics_to_requested_tenant(tmp_path: Path) -> None:
+    """The index page's ?tenant_id= query param must reach both admin RPCs —
+    a sibling page (traces) already honors it; the index page must too."""
+    store = _make_store(tmp_path)
+
+    class _SpyBrainAdminClient(FakeBrainAdminClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.seen_tenant_ids: list[object] = []
+
+        async def get_analytics_summary(self, **kwargs: object) -> dict:
+            self.seen_tenant_ids.append(kwargs.get("tenant_id"))
+            return await super().get_analytics_summary(**kwargs)
+
+        async def admin_get_memory_layer_stats(self, **kwargs: object) -> dict:
+            self.seen_tenant_ids.append(kwargs.get("tenant_id"))
+            return await super().admin_get_memory_layer_stats(**kwargs)
+
+    spy = _SpyBrainAdminClient()
+    ctx = await index_context(tenant_id="acme", client=spy, store=store)
+
+    assert ctx["tenant_id"] == "acme"
+    assert spy.seen_tenant_ids == ["acme", "acme"]
+    store.close()
+
+
+async def test_index_omits_tenant_filter_when_none_requested(tmp_path: Path) -> None:
+    store = _make_store(tmp_path)
+
+    class _SpyBrainAdminClient(FakeBrainAdminClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.seen_tenant_ids: list[object] = []
+
+        async def get_analytics_summary(self, **kwargs: object) -> dict:
+            self.seen_tenant_ids.append(kwargs.get("tenant_id"))
+            return await super().get_analytics_summary(**kwargs)
+
+    spy = _SpyBrainAdminClient()
+    ctx = await index_context(client=spy, store=store)
+
+    assert ctx["tenant_id"] == ""
+    assert spy.seen_tenant_ids == [None]
+    store.close()
+
+
 async def test_agents_list_uses_store(tmp_path: Path) -> None:
     store = _make_store(tmp_path)
     store.upsert(AgentRecord(agent_id="b1", agent_name="B1", agent_type="w", tenant_id="t1"))

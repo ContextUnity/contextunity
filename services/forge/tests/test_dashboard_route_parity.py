@@ -1,4 +1,4 @@
-"""§4a route-parity — each dashboard route exposes expected GridViewSpec blocks."""
+"""Route-parity — each dashboard route exposes expected GridViewSpec blocks."""
 
 from __future__ import annotations
 

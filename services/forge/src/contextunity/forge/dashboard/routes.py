@@ -39,7 +39,7 @@ from contextunity.forge.dashboard.render import render_dashboard_page
 
 async def dashboard_index(request: Request) -> JSONResponse | object:
     """Dashboard index page — GET /"""
-    ctx = await index_context()
+    ctx = await index_context(tenant_id=request.query_params.get("tenant_id", ""))
     spec = build_index_spec(ctx)
     return await render_dashboard_page(
         request,
