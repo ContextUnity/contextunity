@@ -1,6 +1,6 @@
 """In-process Brain Blackboard: real SDK → real interceptor → real SQLite storage.
 
-Proves the full CP-1a contract-parity chain without mocks:
+Proves the full Blackboard contract-parity chain without mocks:
 brain.proto -> payload model -> handler -> storage -> BrainClient SDK -> real gRPC call.
 """
 

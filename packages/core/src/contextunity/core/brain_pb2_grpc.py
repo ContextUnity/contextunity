@@ -154,6 +154,24 @@ class BrainServiceStub(object):
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
         )
+        self.RecordSynapse = channel.unary_unary(
+            "/contextunity.brain.BrainService/RecordSynapse",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
+        self.QuerySynapses = channel.unary_stream(
+            "/contextunity.brain.BrainService/QuerySynapses",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
+        self.UpdateSynapseQ = channel.unary_unary(
+            "/contextunity.brain.BrainService/UpdateSynapseQ",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
         self.MatchDuckDB = channel.unary_unary(
             "/contextunity.brain.BrainService/MatchDuckDB",
             request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
@@ -420,6 +438,45 @@ class BrainServiceServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
+    def RecordSynapse(self, request, context):
+        """=========================================
+        BrainSynapse Operations (Flat Memory Phase B)
+        =========================================
+
+        Record a BrainSynapse learning trace.
+        Request payload: {tenant_id?, agent_id, action_type, action_data?, action_data_ref?,
+        thought_trace_ref?, content_hash?, graph_name?, graph_run_id?, node_id?, node_name?,
+        node_role?, scope_path?, context_summary?, client_id?, fault_class?, status?,
+        q_action?, q_hypothesis?, q_relevance?, metadata?}
+        Response payload: {id, agent_id, action_type, node_role, status, q_action,
+        q_hypothesis, q_relevance, q_composite, scope_path, metadata, created_at, updated_at}
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
+    def QuerySynapses(self, request, context):
+        """Query BrainSynapses, ranked by q_composite and bounded by limit.
+        Request payload: {tenant_id?, action_type?, agent_id?, node_role?, status?,
+        scope_path?, min_q?, limit?}
+        Response payload stream: one ContextUnit per Synapse row, same shape as RecordSynapse's
+        response plus {graph_name, graph_run_id, node_id, node_name, action_data,
+        action_data_ref, context_summary, thought_trace_ref, content_hash, fault_class}
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
+    def UpdateSynapseQ(self, request, context):
+        """Update Q-values/fault/status on one tenant-owned Synapse after an outcome/review.
+        Request payload: {synapse_id, q_action?, q_hypothesis?, q_relevance?, fault_class?,
+        status?, metadata_patch?}
+        Response payload: {id, q_action, q_hypothesis, q_relevance, q_composite, updated_at}
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
     def MatchDuckDB(self, request, context):
         """=========================================
         DuckDB Operations
@@ -644,6 +701,21 @@ def add_BrainServiceServicer_to_server(servicer, server):
         ),
         "ReadBlackboard": grpc.unary_unary_rpc_method_handler(
             servicer.ReadBlackboard,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
+        "RecordSynapse": grpc.unary_unary_rpc_method_handler(
+            servicer.RecordSynapse,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
+        "QuerySynapses": grpc.unary_stream_rpc_method_handler(
+            servicer.QuerySynapses,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
+        "UpdateSynapseQ": grpc.unary_unary_rpc_method_handler(
+            servicer.UpdateSynapseQ,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
@@ -1231,6 +1303,96 @@ class BrainService(object):
             request,
             target,
             "/contextunity.brain.BrainService/ReadBlackboard",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def RecordSynapse(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextunity.brain.BrainService/RecordSynapse",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def QuerySynapses(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            "/contextunity.brain.BrainService/QuerySynapses",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def UpdateSynapseQ(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextunity.brain.BrainService/UpdateSynapseQ",
             contextunit__pb2.ContextUnit.SerializeToString,
             contextunit__pb2.ContextUnit.FromString,
             options,

@@ -159,8 +159,7 @@ class TestPreflightRenameSql:
         ``knowledge_nodes_tenant_isolation`` and ``cells_tenant_isolation``
         on the same (now-canonical) table, breaking physical-name parity
         with a freshly created schema even though both enforce identical
-        RLS logic. Verified against a live legacy-upgraded database,
-        2026-07-04 (see planner/roadmap/phase-01/tasks/rls-tenant-isolation-proof.md).
+        RLS logic. Verified against a live legacy-upgraded database, 2026-07-04.
         """
         sql = "\n".join(build_preflight_rename_sql())
         for table, old_policy in (

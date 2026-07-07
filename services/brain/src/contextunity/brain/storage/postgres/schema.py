@@ -5,13 +5,13 @@ Modules:
 - commerce: Dealer products, taxonomy (for e-commerce)
 - news_engine: Raw news, facts, posts (for news pipeline)
 
-Canonical naming (CP-1 storage reset, `planner/roadmap/phase-01/phase-01.md` §1.0):
-tables and columns use the canonical Flat Memory nouns (``cells``, ``cell_edges``,
-``cell_aliases``, ``scope_path``, ``synapses``, ``event_journal``, ``blackboard``).
-Legacy physical names (``knowledge_nodes``, ``knowledge_edges``, ``knowledge_aliases``,
-``taxonomy_path``, ``agent_experiences``, ``agent_traces``, ``blackboard_records``)
-appear only in ``_preflight_rename_sql()`` below, which converts a pre-CP-1 database
-to canonical names in place before the canonical DDL below is applied.
+Canonical naming: tables and columns use the canonical Flat Memory nouns
+(``cells``, ``cell_edges``, ``cell_aliases``, ``scope_path``, ``synapses``,
+``event_journal``, ``blackboard``). Legacy physical names (``knowledge_nodes``,
+``knowledge_edges``, ``knowledge_aliases``, ``taxonomy_path``,
+``agent_experiences``, ``agent_traces``, ``blackboard_records``) appear only in
+``_preflight_rename_sql()`` below, which converts an older database to
+canonical names in place before the canonical DDL below is applied.
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ def _rename_column(table: str, old: str, new: str) -> str:
 
 
 def _drop_legacy_policy(table: str, old_policy: str) -> str:
-    """Drop an RLS policy created under a table's pre-CP-1 name.
+    """Drop an RLS policy created under a table's legacy (pre-rename) name.
 
     Policies stay attached to a table across ``RENAME TO`` (they're bound by
     OID, not name), so after step 1 renames e.g. ``knowledge_nodes`` to
@@ -110,7 +110,7 @@ def _drop_legacy_policy(table: str, old_policy: str) -> str:
 
 
 def _preflight_rename_sql() -> list[str]:
-    """CP-1 breaking preflight: rename legacy physical names to canonical names.
+    """Breaking preflight: rename legacy physical names to canonical names.
 
     Must run before ``build_schema_sql()``'s ``CREATE TABLE IF NOT EXISTS``
     statements — otherwise a legacy database would end up with both the old
@@ -182,7 +182,7 @@ def _preflight_rename_sql() -> list[str]:
         _rename_index("agent_traces_tenant_created_idx", "event_journal_tenant_created_idx")
     )
 
-    # 4. CHECK/FK constraints (verified against a live pre-CP-1 database, 2026-07-04).
+    # 4. CHECK/FK constraints (verified against a live legacy-upgraded database, 2026-07-04).
     stmts.append(
         _rename_constraint("cells", "knowledge_nodes_node_kind_check", "cells_node_kind_check")
     )
@@ -220,7 +220,7 @@ def _preflight_rename_sql() -> list[str]:
 
     # 5. RLS policies (verified against a live legacy-upgraded database,
     # 2026-07-04): renaming a table does not rename policies attached to
-    # it, so the pre-CP-1 policy names would otherwise linger forever.
+    # it, so the legacy policy names would otherwise linger forever.
     stmts.append(_drop_legacy_policy("cells", "knowledge_nodes_tenant_isolation"))
     stmts.append(_drop_legacy_policy("cell_edges", "knowledge_edges_tenant_isolation"))
     stmts.append(_drop_legacy_policy("cell_aliases", "knowledge_aliases_tenant_isolation"))
@@ -436,8 +436,8 @@ def _column_backfill() -> list[str]:
     return [
         # event_journal — provenance tracking (added after initial trace system)
         "ALTER TABLE event_journal ADD COLUMN IF NOT EXISTS provenance TEXT[] NULL;",
-        # event_journal — Event Journal v0 columns (CP-1 preflight); a table that
-        # was just renamed from agent_traces predates these and needs the backfill.
+        # event_journal — Event Journal v0 columns; a table that was just
+        # renamed from agent_traces predates these and needs the backfill.
         "ALTER TABLE event_journal ADD COLUMN IF NOT EXISTS event_id UUID DEFAULT gen_random_uuid();",
         "ALTER TABLE event_journal ADD COLUMN IF NOT EXISTS event_type TEXT NOT NULL DEFAULT 'trace.logged';",
         "ALTER TABLE event_journal ADD COLUMN IF NOT EXISTS severity TEXT NOT NULL DEFAULT 'info';",
@@ -447,6 +447,13 @@ def _column_backfill() -> list[str]:
         # user_facts — tenant isolation (changed PK from (user_id, fact_key)
         # to (tenant_id, user_id, fact_key); the column default handles existing rows)
         "ALTER TABLE user_facts ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';",
+        # synapses — canonical BrainSynapse contract fields
+        "ALTER TABLE synapses ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb;",
+        "ALTER TABLE synapses ADD COLUMN IF NOT EXISTS action_data_ref TEXT NULL;",
+        "ALTER TABLE synapses ADD COLUMN IF NOT EXISTS thought_trace_ref TEXT NULL;",
+        "ALTER TABLE synapses ADD COLUMN IF NOT EXISTS content_hash TEXT NULL;",
+        "ALTER TABLE synapses ADD COLUMN IF NOT EXISTS node_id TEXT NULL;",
+        "ALTER TABLE synapses ADD COLUMN IF NOT EXISTS node_name TEXT NULL;",
     ]
 
 
@@ -465,6 +472,12 @@ def _constraint_upgrades() -> list[str]:
         # event_journal.event_id must be unique for external references (Event Journal v0)
         "ALTER TABLE event_journal DROP CONSTRAINT IF EXISTS event_journal_event_id_key;",
         "ALTER TABLE event_journal ADD CONSTRAINT event_journal_event_id_key UNIQUE (event_id);",
+        # synapses — fault taxonomy adds 'policy_fault' and 'reference_fault'
+        # alongside the original 'agent_fault' / 'infra_fault' / 'upstream_fault' set.
+        "ALTER TABLE synapses DROP CONSTRAINT IF EXISTS synapses_fault_class_check;",
+        """ALTER TABLE synapses ADD CONSTRAINT synapses_fault_class_check
+           CHECK (fault_class IS NULL OR fault_class IN
+               ('agent_fault','infra_fault','upstream_fault','policy_fault','reference_fault'));""",
     ]
 
 
@@ -534,7 +547,8 @@ def _experiences_schema(vector_dim: int) -> list[str]:
             node_role       TEXT NOT NULL DEFAULT 'worker'
                             CHECK (node_role IN ('planner','worker','terminal','router')),
             fault_class     TEXT NULL
-                            CHECK (fault_class IN ('agent_fault','infra_fault','upstream_fault')),
+                            CHECK (fault_class IN ('agent_fault','infra_fault','upstream_fault',
+                                                   'policy_fault','reference_fault')),
 
             -- Lifecycle (OpenExp 8-state pattern)
             status          TEXT NOT NULL DEFAULT 'active'
@@ -560,6 +574,15 @@ def _experiences_schema(vector_dim: int) -> list[str]:
         """
         CREATE INDEX IF NOT EXISTS synapses_q_composite_idx
             ON synapses (q_composite DESC);
+        """,
+        # Ranked-lookup index: query_synapses always scopes by tenant and
+        # orders by q_composite DESC. Leading with tenant_id lets Postgres
+        # seek straight to the tenant's slice and walk it pre-sorted, instead
+        # of scanning the global q_composite index and filtering out every
+        # other tenant's rows (read amplification that grows with total rows).
+        """
+        CREATE INDEX IF NOT EXISTS synapses_tenant_q_composite_idx
+            ON synapses (tenant_id, q_composite DESC);
         """,
         """
         CREATE INDEX IF NOT EXISTS synapses_scope_gist
@@ -739,10 +762,10 @@ def build_extension_sql() -> Sequence[str]:
 
 
 def build_preflight_rename_sql() -> Sequence[str]:
-    """Return the CP-1 breaking preflight rename statements.
+    """Return the breaking preflight rename statements.
 
     Called as the first DDL step in ensure_schema, before ``build_schema_sql()``,
-    so a pre-CP-1 database is converted in place instead of growing empty
+    so a legacy database is converted in place instead of growing empty
     canonically-named tables alongside legacy ones.
     """
     return _preflight_rename_sql()

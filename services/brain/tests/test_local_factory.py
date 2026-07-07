@@ -32,7 +32,7 @@ async def test_local_brain_passes_config_to_permission_interceptor(monkeypatch):
     monkeypatch.setattr(
         local.grpc.aio, "server", lambda *, interceptors: FakeServer(interceptors=interceptors)
     )
-    monkeypatch.setattr(local, "SqliteVecStorageBackend", lambda: object())
+    monkeypatch.setattr(local, "SqliteBrainStore", lambda: object())
     monkeypatch.setattr(local, "DuckDBStore", lambda: object())
     monkeypatch.setattr(local, "get_embedder", lambda _cfg: object())
     monkeypatch.setattr(local, "BrainService", lambda **kwargs: object())

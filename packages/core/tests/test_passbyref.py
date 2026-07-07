@@ -1,4 +1,4 @@
-"""Tests for the PassByRef convention (phase-01 §1.5, §10 matrix #9).
+"""Tests for the PassByRef convention.
 
 Uses an in-memory fake satisfying the structural ``BlackboardRefClient``
 protocol — no real Brain/gRPC needed, since PassByRef itself is
@@ -239,9 +239,9 @@ def test_to_debugbus_event_shape():
 
 @pytest.mark.asyncio
 async def test_resolve_unsupported_ref_kind_raises_typed_error():
-    """phase-01 §1.5 required fault events include reference.unsupported_kind —
-    a reference-shaped payload we cannot resolve must fail closed, not be
-    silently treated as inline content (a dangling pointer downstream)."""
+    """A reference-shaped payload we cannot resolve must fail closed with a
+    typed reference.unsupported_kind fault, not be silently treated as
+    inline content (a dangling pointer downstream)."""
     client = FakeBlackboardClient()
     unit = ContextUnit(payload={"memory_ref": str(uuid.uuid4()), "ref_kind": "s3"})
 
@@ -298,8 +298,8 @@ async def test_resolve_naive_expires_at_is_treated_as_utc():
 @pytest.mark.asyncio
 async def test_resolve_carries_envelope_provenance_into_resolved_unit():
     """Router middleware stores provenance inside the envelope dict (graph
-    state holds plain dicts, not ContextUnits) — resolution must merge it back
-    into the resolved unit's provenance (phase-01 §1.5 'preserve provenance')."""
+    state holds plain dicts, not ContextUnits) — resolution must merge it
+    back into the resolved unit's provenance rather than dropping it."""
     client = FakeBlackboardClient()
     original = {"data": "x" * (DEFAULT_PASSBYREF_THRESHOLD_BYTES + 100)}
     ref_unit = await maybe_pass_by_ref(

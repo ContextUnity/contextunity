@@ -16,6 +16,7 @@ from contextunity.core.parsing import json_dumps
 from contextunity.core.parsing import json_loads as parse_wire_json
 from contextunity.core.types import JsonDict, is_json_dict
 from psycopg import sql
+from psycopg.rows import tuple_row
 
 from .base import PostgresStoreBase
 
@@ -122,7 +123,11 @@ class BlackboardStoreMixin(PostgresStoreBase, ABC):
         # strictly batched (one storage call) while still letting us log
         # an expired-ref count separately from "never existed".
         async with await self.tenant_connection(tenant_id) as conn:
-            cursor = await conn.execute(
+            # Explicit `tuple_row` so the declared type matches what this
+            # function actually consumes (positional `row[N]` indexing below)
+            # instead of relying on the connection's own default row shape.
+            cur = conn.cursor(row_factory=tuple_row)
+            cursor = await cur.execute(
                 sql.SQL(
                     (
                         "SELECT id, content, metadata, scope_path::text, created_at, created_by,"

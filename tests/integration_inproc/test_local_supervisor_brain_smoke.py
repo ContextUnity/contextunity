@@ -2,15 +2,14 @@
 ``contextunity local up`` (``packages/cli/src/contextunity/cli/local/
 supervisor.py::start_grpc_servers``) calls, not a hand-rolled equivalent.
 
-Milestone 10 (local/in-process development posture, CP-1b): phase-01 §1.6's
-existing `services/brain/tests/test_local_factory.py` only proves the wiring
-(every dependency mocked: fake interceptor, fake gRPC server, fake storage)
-— it never starts a real server or does a real Blackboard write/read. This
-proves the actual factory boots a working Brain: real
-``SqliteVecStorageBackend``, real ``BrainPermissionInterceptor``, real
+The existing `services/brain/tests/test_local_factory.py` only proves the
+wiring (every dependency mocked: fake interceptor, fake gRPC server, fake
+storage) — it never starts a real server or does a real Blackboard
+write/read. This proves the actual factory boots a working Brain: real
+``SqliteBrainStore``, real ``BrainPermissionInterceptor``, real
 ``DuckDBStore``, real embedder, real gRPC.
 
-Sandboxes ``HOME`` to a tmp dir first — ``SqliteVecStorageBackend()``'s
+Sandboxes ``HOME`` to a tmp dir first — ``SqliteBrainStore()``'s
 default ``db_path`` is ``~/.contextunity/brain_local.sqlite3`` (local mode
 means "persist on the developer's machine" by design), which would otherwise
 touch the real host filesystem from a test run.

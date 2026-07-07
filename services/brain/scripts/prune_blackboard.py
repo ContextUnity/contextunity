@@ -26,9 +26,9 @@ import sys
 
 async def prune_blackboard(dsn: str, *, tenant_id: str | None) -> int:
     """Delete expired Blackboard records; return the number deleted."""
-    from contextunity.brain.storage.postgres import PostgresKnowledgeStore
+    from contextunity.brain.storage.postgres import PostgresBrainStore
 
-    store = PostgresKnowledgeStore(dsn=dsn)
+    store = PostgresBrainStore(dsn=dsn)
     try:
         deleted = await store.prune_expired_blackboard(tenant_id=tenant_id)
         print(f"Blackboard prune: deleted={deleted} tenant={tenant_id or 'all'}")

@@ -8,7 +8,7 @@ from contextunity.core.config import get_core_config, get_env, resolve_operator_
 from contextunity.core.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
-    from contextunity.core.sdk import BrainClient
+    from contextunity.core.sdk import BrainClient, RouterClient
     from contextunity.core.tokens import ContextToken
 
 
@@ -82,8 +82,20 @@ class CLIClient:
 
         return BrainClient(host=self.resolve_brain_url(), token=self._resolve_token())
 
-    def router(self) -> None:
-        raise NotImplementedError("CLIClient.router() is not implemented yet.")
+    def resolve_router_url(self) -> str:
+        if self.url:
+            raw = self.url.strip()
+            if raw.startswith("remote:"):
+                return raw.removeprefix("remote:")
+            return raw
+        config = get_core_config()
+        return config.router_url or "localhost:50050"
+
+    def router(self) -> RouterClient:
+        """Return a RouterClient carrying the resolved operator token."""
+        from contextunity.core.sdk import RouterClient
+
+        return RouterClient(host=self.resolve_router_url(), token=self._resolve_token())
 
     def worker(self) -> None:
         raise NotImplementedError("CLIClient.worker() is not implemented yet.")

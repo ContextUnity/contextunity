@@ -1,13 +1,12 @@
 """Live Postgres RLS tenant isolation proof — real BrainService, real interceptor,
 real ``brain_app``-scoped RLS policies (no mocks, no application-level shortcuts).
 
-Milestone 06 (CP-1a): "RLS exists in SQL generation, but Phase 1 must prove
-isolation rather than assume it." ``tests/integration_inproc/test_brain_blackboard_
+RLS exists in the SQL generation, but that alone doesn't prove isolation
+actually holds — ``tests/integration_inproc/test_brain_blackboard_
 inproc_grpc.py`` already proves cross-tenant isolation over SQLite, but SQLite
 enforces it purely via an application-level ``WHERE tenant_id = ?`` filter — it
 never exercises ``SET LOCAL ROLE brain_app`` or an actual RLS policy. This file
-is the Postgres-backed equivalent, matching the validation matrix in
-``planner/roadmap/phase-01/phase-01.md`` §1.7:
+is the Postgres-backed equivalent, proving the following validation matrix:
 
 | Actor      | Record tenant | Session/token tenant | Expected            |
 |------------|---------------|-----------------------|----------------------|
@@ -16,15 +15,10 @@ is the Postgres-backed equivalent, matching the validation matrix in
 | Brain app  | contextmed    | missing token         | denied               |
 
 Requires ``BRAIN_TEST_DSN`` — skipped otherwise (see ``brain_grpc_addr_postgres``
-in conftest.py). The host shell cannot reach the Docker bridge network directly,
-so run this against the live ``cu-postgres`` container from inside a container
-joined to its network, e.g.:
+in conftest.py). Run directly against the live ``cu-postgres`` container:
 
-    docker run --rm --network contextunity_default \\
-      -v "$REPO:$REPO" -v "$HOME/.local/share/uv:$HOME/.local/share/uv" \\
-      -e BRAIN_TEST_DSN="postgresql://contextunity:contextunity_dev@cu-postgres:5432/contextunity" \\
-      -w "$REPO" python:3.13-slim "$REPO/.venv/bin/python3" -m pytest \\
-      tests/integration_inproc/test_brain_rls_tenant_isolation_live.py -v
+    BRAIN_TEST_DSN=postgresql://contextunity:contextunity_dev@localhost:5432/contextunity \\
+      uv run pytest tests/integration_inproc/test_brain_rls_tenant_isolation_live.py -v
 """
 
 from __future__ import annotations

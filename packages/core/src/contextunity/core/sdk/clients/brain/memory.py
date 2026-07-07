@@ -254,8 +254,8 @@ class MemoryMixin(_MixinBase):
             ids: UUID strings to resolve. The server excludes expired records.
             tenant_id: Tenant identifier. Not sent over the wire — the server
                 resolves the read tenant from the verified token
-                (``ReadBlackboardPayload`` has no ``tenant_id`` field by design,
-                a token-first contract recorded for CP-1a). Kept as an explicit
+                (``ReadBlackboardPayload`` has no ``tenant_id`` field by
+                design — a token-first contract). Kept as an explicit
                 parameter for call-site symmetry with ``write_blackboard`` and
                 for local ContextUnit provenance.
 

@@ -20,7 +20,7 @@ def _row_float(row: JsonDict, key: str) -> float:
 
 
 if TYPE_CHECKING:
-    from contextunity.brain.storage.postgres.store import PostgresKnowledgeStore
+    from contextunity.brain.storage.postgres.store import PostgresBrainStore
 
 
 def _trace_payload(row: JsonDict) -> JsonDict:
@@ -79,7 +79,7 @@ def _empty_analytics_summary() -> JsonDict:
 class PostgresAdminOps:
     """Admin observability queries against the PostgreSQL Brain backend."""
 
-    def __init__(self, storage: PostgresKnowledgeStore) -> None:
+    def __init__(self, storage: PostgresBrainStore) -> None:
         self._storage = storage
 
     async def list_tenants(self) -> list[JsonDict]:

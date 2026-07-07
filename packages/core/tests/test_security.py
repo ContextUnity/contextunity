@@ -42,8 +42,8 @@ def _project_secret(monkeypatch: pytest.MonkeyPatch) -> None:
     relies on verification resolving the *same* secret via
     ``build_verifier_backend()``'s ``get_core_config().security.project_secret``
     lookup fails with "HMAC signature verification failed", intermittently,
-    depending on pytest-randomly's collection order. Found during CP-1b
-    (2026-07-04) as a rare (~1-in-10 to 1-in-20 full-suite runs) flake.
+    depending on pytest-randomly's collection order. Found as a rare
+    (~1-in-10 to 1-in-20 full-suite runs) flake.
     """
     from contextunity.core.config import get_core_config
 

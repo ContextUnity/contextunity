@@ -4,10 +4,9 @@ Revision ID: 0009_cp1_storage_reset
 Revises: 0008_agent_traces
 Create Date: 2026-07-04
 
-Implements the recorded breaking preflight rename/drop policy
-(`planner/roadmap/00_OVERVIEW.md`, 2026-06-12; `planner/roadmap/phase-01/phase-01.md`
-work package 1.0). Legacy physical names are renamed in place — no compatibility
-views, no dual public names. This is idempotent (every statement is guarded so
+Implements the breaking preflight rename/drop policy: legacy physical names
+are renamed in place — no compatibility views, no dual public names.
+This is idempotent (every statement is guarded so
 it is a no-op on a fresh database or one that already ran this migration) and
 was verified against a populated pre-CP-1 database on 2026-07-04: data survives
 and RLS policies remain enforced throughout. Step 6 drops the pre-CP-1 RLS
@@ -183,8 +182,8 @@ def upgrade() -> None:
         _rename_constraint("synapses", "agent_experiences_status_check", "synapses_status_check")
     )
 
-    # 5. Event Journal v0 — trace-compatible append-only event storage (storage
-    # only; public Event Journal proto/SDK APIs remain Phase 4 per phase-01 §5).
+    # 5. Event Journal v0 — trace-compatible append-only event storage
+    # (storage columns only; no public Event Journal proto/SDK API yet).
     # IF EXISTS on the table keeps the "every statement is guarded" invariant:
     # within the alembic chain 0008 guarantees the table, but this revision must
     # also be a no-op when run standalone against a database without it.

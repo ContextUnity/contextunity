@@ -132,7 +132,7 @@ Forge dashboard auth: CLI passes operator bearer to Forge on `local up`. Run `co
 ```
 brain-export
   ├── Opens SQLite database at --db-path
-  ├── Creates SqliteVecStorageBackend (no Postgres required)
+  ├── Creates SqliteBrainStore (no Postgres required)
   ├── BrainPortableArchiveWriter.export(store, tenant_ids)
   │   ├── Exports: blackboard, taxonomy, traces, episodes, facts, graph
   │   ├── Exports embeddings (episode + node vectors)

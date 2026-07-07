@@ -1,5 +1,5 @@
-"""Tests for DLQ-0 (phase-01 §1.5, §10 matrix #10): DebugBus-unavailable
-events must be replayable, not silently discarded."""
+"""Tests for DLQ-0: DebugBus-unavailable events must be replayable, not
+silently discarded."""
 
 from __future__ import annotations
 
@@ -54,9 +54,9 @@ async def test_clear_removes_events(tmp_path: Path):
 
 @pytest.mark.asyncio
 async def test_passbyref_error_is_replayable_end_to_end(tmp_path: Path):
-    """The exact 'DebugBus-unavailable failure produces a replayable DLQ-0
-    record' error-path test from phase-01 §10 matrix #10 — using a real
-    PassByRefError, not a hand-built dict, to prove the two modules compose."""
+    """A DebugBus-unavailable failure must produce a replayable DLQ-0
+    record — using a real PassByRefError, not a hand-built dict, to prove
+    the two modules compose."""
     writer = LocalFileDlqWriter(tmp_path / "dlq0.jsonl")
     error = ReferenceMissingError("ref not found", ref_kind="blackboard", memory_ref="abc-123", tenant_id="contextmed")
 

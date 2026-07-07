@@ -26,16 +26,21 @@ def inproc_auth_env(monkeypatch: pytest.MonkeyPatch):
     order-dependent failures elsewhere are a symptom of this leak, not of
     the other tests themselves.
     """
+    from contextunity.brain.core.config import get_core_config as get_brain_config
+    from contextunity.brain.core.config import reset_core_config as reset_brain_config
     from contextunity.core.config import get_core_config, reset_core_config
     from contextunity.core.sdk.identity import reset_project_identity, set_project_identity
     from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
 
     reset_core_config()
+    reset_brain_config()
     monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret-1234")
 
     config = get_core_config()
     monkeypatch.setattr(config.security, "project_secret", "test-secret-1234")
     monkeypatch.setattr(config, "shield_url", "")
+    brain_config = get_brain_config()
+    monkeypatch.setattr(brain_config.synapses, "enabled", True)
 
     # In-process tests don't have Redis — disable revocation checks
     from unittest.mock import AsyncMock as _AsyncMock
@@ -53,6 +58,7 @@ def inproc_auth_env(monkeypatch: pytest.MonkeyPatch):
         reset_signing_backend()
         reset_project_identity()
         reset_core_config()
+        reset_brain_config()
 
 
 @pytest.fixture
@@ -176,10 +182,10 @@ async def brain_grpc_addr(tmp_path) -> AsyncIterator[str]:
     """BrainService + BrainPermissionInterceptor; isolated SQLite-vec storage."""
     from contextunity.brain.service.brain_service import BrainService
     from contextunity.brain.service.interceptors import BrainPermissionInterceptor
-    from contextunity.brain.storage.sqlite import SqliteVecStorageBackend
+    from contextunity.brain.storage.sqlite import SqliteBrainStore
     from contextunity.core import brain_pb2_grpc
 
-    storage = SqliteVecStorageBackend(db_path=str(tmp_path / "brain-inproc.sqlite3"), vector_dim=8)
+    storage = SqliteBrainStore(db_path=str(tmp_path / "brain-inproc.sqlite3"), vector_dim=8)
     servicer = BrainService(storage=storage)
     server = grpc.aio.server(interceptors=[BrainPermissionInterceptor(shield_url="")])
     brain_pb2_grpc.add_BrainServiceServicer_to_server(servicer, server)
@@ -195,9 +201,7 @@ async def brain_grpc_addr(tmp_path) -> AsyncIterator[str]:
 async def brain_grpc_addr_postgres() -> AsyncIterator[str]:
     """BrainService + BrainPermissionInterceptor backed by real Postgres/RLS.
 
-    Skipped unless ``BRAIN_TEST_DSN`` is set — the host shell cannot reach the
-    Docker bridge network directly, so this fixture (and any test using it)
-    must be run inside a container joined to the Postgres network, mirroring
+    Skipped unless ``BRAIN_TEST_DSN`` is set, mirroring
     ``services/brain/tests/unit/test_storage_parity.py``'s ``postgres_store``
     gating convention.
     """
@@ -206,10 +210,10 @@ async def brain_grpc_addr_postgres() -> AsyncIterator[str]:
 
     from contextunity.brain.service.brain_service import BrainService
     from contextunity.brain.service.interceptors import BrainPermissionInterceptor
-    from contextunity.brain.storage.postgres import PostgresKnowledgeStore
+    from contextunity.brain.storage.postgres import PostgresBrainStore
     from contextunity.core import brain_pb2_grpc
 
-    storage = PostgresKnowledgeStore(dsn=BRAIN_TEST_DSN)
+    storage = PostgresBrainStore(dsn=BRAIN_TEST_DSN)
     await storage.ensure_schema()
     servicer = BrainService(storage=storage)
     server = grpc.aio.server(interceptors=[BrainPermissionInterceptor(shield_url="")])

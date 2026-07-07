@@ -14,8 +14,8 @@ from contextunity.brain.storage.sqlite.schema import apply_preflight_renames, bu
 class TestEventJournalV0Parity:
     """Event Journal v0 columns (event_id, event_type, severity, status,
     payload, source_refs) must exist on SQLite the same way they exist on
-    Postgres — otherwise local dev silently diverges from the documented
-    "Event Journal v0 exists as storage" CP-1a claim."""
+    Postgres — otherwise local dev silently diverges from the production
+    schema."""
 
     _V0_COLUMNS = {"event_id", "event_type", "severity", "status", "payload", "source_refs"}
 

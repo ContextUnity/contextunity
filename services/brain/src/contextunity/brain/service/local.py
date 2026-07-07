@@ -9,7 +9,7 @@ import grpc
 from contextunity.core import brain_pb2_grpc, get_contextunit_logger
 
 from ..storage.duckdb_store import DuckDBStore
-from ..storage.sqlite import SqliteVecStorageBackend
+from ..storage.sqlite import SqliteBrainStore
 from .brain_service import BrainService
 from .embedders import get_embedder
 
@@ -23,7 +23,7 @@ class LocalBrainServer:
         self,
         *,
         grpc_server: grpc.aio.Server,
-        storage: SqliteVecStorageBackend,
+        storage: SqliteBrainStore,
         prune_interval_seconds: float,
     ) -> None:
         self.grpc_server = grpc_server
@@ -64,13 +64,13 @@ class LocalBrainServer:
 
 async def create_local_brain() -> LocalBrainServer:
     """Create a gracefully degraded local Brain service."""
-    logger.info("Initializing Local Brain Service (SqliteVecStorageBackend)")
+    logger.info("Initializing Local Brain Service (SqliteBrainStore)")
 
     from contextunity.brain.core.config import get_core_config as get_brain_config
 
     brain_config = get_brain_config()
 
-    storage = SqliteVecStorageBackend()
+    storage = SqliteBrainStore()
     brain = BrainService(
         storage=storage,
         duckdb=DuckDBStore(),

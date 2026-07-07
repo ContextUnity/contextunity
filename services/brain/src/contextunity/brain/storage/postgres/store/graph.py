@@ -36,16 +36,18 @@ class GraphMixin(PostgresStoreBase, ABC):
                         """
                         INSERT INTO cells (
                             id, tenant_id, user_id, node_kind, source_type, source_id,
-                            title, content, struct_data, keywords_text, scope_path, embedding
+                            title, content, struct_data, keywords_text, scope_path, embedding,
+                            content_hash
                         ) VALUES (
                             %(id)s, %(tenant_id)s, %(user_id)s, %(node_kind)s, %(source_type)s,
                             %(source_id)s, %(title)s, %(content)s, %(struct_data)s,
-                            %(keywords_text)s, %(scope_path)s, %(embedding)s
+                            %(keywords_text)s, %(scope_path)s, %(embedding)s, %(content_hash)s
                         )
                         ON CONFLICT (id) DO UPDATE SET
                             title = EXCLUDED.title, content = EXCLUDED.content,
                             struct_data = EXCLUDED.struct_data, keywords_text = EXCLUDED.keywords_text,
-                            scope_path = EXCLUDED.scope_path, embedding = EXCLUDED.embedding
+                            scope_path = EXCLUDED.scope_path, embedding = EXCLUDED.embedding,
+                            content_hash = EXCLUDED.content_hash
                     """,
                         {
                             "id": node.id,
@@ -60,6 +62,7 @@ class GraphMixin(PostgresStoreBase, ABC):
                             "keywords_text": node.keywords_text,
                             "scope_path": node.scope_path,
                             "embedding": vec(node.embedding) if node.embedding else None,
+                            "content_hash": node.content_hash,
                         },
                     )
 

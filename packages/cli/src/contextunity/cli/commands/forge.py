@@ -61,7 +61,7 @@ async def _forge_status_impl(
         await brain.close()
 
     if as_json:
-        console.print(json.dumps({"tenants": tenants, "analytics": analytics}, indent=2, default=str))
+        console.print(json.dumps({"tenants": tenants, "analytics": analytics}, indent=2, default=str), soft_wrap=True)
         return
 
     table = Table(title="Forge Status (umbrella CLI)")
@@ -110,7 +110,7 @@ async def _forge_traces_impl(
         await brain.close()
 
     if as_json:
-        console.print(json.dumps(payload, indent=2, default=str))
+        console.print(json.dumps(payload, indent=2, default=str), soft_wrap=True)
         return
 
     traces = as_json_dict_list(payload.get("traces"))
@@ -144,9 +144,9 @@ async def _forge_memory_impl(
         await brain.close()
 
     if as_json:
-        console.print(json.dumps({"layer_stats": stats}, indent=2, default=str))
+        console.print(json.dumps({"layer_stats": stats}, indent=2, default=str), soft_wrap=True)
         return
-    console.print(json.dumps(stats, indent=2, default=str))
+    console.print(json.dumps(stats, indent=2, default=str), soft_wrap=True)
 
 
 @forge_app.command("events")
@@ -187,7 +187,7 @@ async def _forge_events_impl(
         await brain.close()
 
     if as_json:
-        console.print(json.dumps(dict(result), indent=2, default=str))
+        console.print(json.dumps(dict(result), indent=2, default=str), soft_wrap=True)
         return
     events = as_json_dict_list(result.get("events"))
     console.print(f"Events: {len(events)}")

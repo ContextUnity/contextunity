@@ -5,13 +5,12 @@ from __future__ import annotations
 import logging
 from abc import ABC
 from contextlib import AbstractAsyncContextManager
-from typing import Any
 
 from contextunity.core import get_contextunit_logger
 from psycopg import AsyncConnection, sql
 from psycopg_pool import AsyncConnectionPool
 
-from ..models import KnowledgeStoreInterface
+from ..models import BrainStorageInterface
 from ..schema import (
     build_column_backfill_sql,
     build_extension_sql,
@@ -27,7 +26,7 @@ logger = get_contextunit_logger(__name__)
 get_contextunit_logger("psycopg.pool").setLevel(logging.ERROR)
 
 
-class PostgresStoreBase(KnowledgeStoreInterface, ABC):
+class PostgresStoreBase(BrainStorageInterface, ABC):
     """Base PostgreSQL store with connection pool and schema isolation.
 
     Supports schema isolation for unified database deployments where
@@ -83,7 +82,7 @@ class PostgresStoreBase(KnowledgeStoreInterface, ABC):
         """Configure each connection from the pool.
 
         Args:
-            conn (Any): The conn parameter.
+            conn: The pool connection to configure.
         """
         await conn.set_autocommit(True)
         _ = await conn.execute(
@@ -94,7 +93,7 @@ class PostgresStoreBase(KnowledgeStoreInterface, ABC):
 
     async def tenant_connection(
         self, tenant_id: str, user_id: str | None = None
-    ) -> AbstractAsyncContextManager[AsyncConnection[Any]]:
+    ) -> AbstractAsyncContextManager[AsyncConnection[object]]:
         """Async context manager: pool connection with RLS tenant context.
 
         Usage::

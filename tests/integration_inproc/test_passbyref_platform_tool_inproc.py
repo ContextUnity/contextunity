@@ -2,11 +2,10 @@
 ``make_platform_node``) -> real BrainClient -> real in-process ContextBrain
 gRPC, with the ``CU_ENABLE_PASSBYREF`` feature flag turned on. No mocks.
 
-Milestone 09 (PassByRef, DLQ-0, and provenance baselines, CP-1b): proves the
-validation-matrix rows from phase-01 §10 #9 through the actual dispatch layer
-platform tools use in production — not just the ``passbyref`` module in
-isolation (that's covered by ``packages/core/tests/test_passbyref.py``) and
-not just the middleware's no-op branches (covered by
+Proves PassByRef end-to-end through the actual dispatch layer platform tools
+use in production — not just the ``passbyref`` module in isolation (that's
+covered by ``packages/core/tests/test_passbyref.py``) and not just the
+middleware's no-op branches (covered by
 ``services/router/tests/unit/cortex/test_passbyref_middleware.py``).
 """
 

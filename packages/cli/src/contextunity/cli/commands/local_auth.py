@@ -120,7 +120,7 @@ def local_auth_profiles(
     names = list_profiles()
     cred_path = resolve_credentials_path()
     if as_json:
-        console.print(json.dumps({"path": str(cred_path), "profiles": list(names)}, indent=2))
+        console.print(json.dumps({"path": str(cred_path), "profiles": list(names)}, indent=2), soft_wrap=True)
         return
     console.print(f"[bold]Credentials file:[/bold] {cred_path}")
     if not names:
@@ -168,7 +168,7 @@ def local_auth_status(
         payload["verify"] = "failed — configure CU_PROJECT_SECRET"
 
     if as_json:
-        console.print(json.dumps(payload, indent=2))
+        console.print(json.dumps(payload, indent=2), soft_wrap=True)
         return
 
     console.print(f"[dim]{payload['posture']}[/dim]")

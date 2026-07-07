@@ -1,13 +1,9 @@
 """`contextunity local blackboard-smoke` — real end-to-end proof.
 
-Milestone 12 (CLI bootstrap and local supervisor, CP-1b): phase-01 §1.10's
-Done criteria explicitly names a Blackboard write/read smoke command as part
-of the CLI bootstrap surface — none existed anywhere in the CLI package
-before this milestone (confirmed by grep). This proves the new
-`local blackboard-smoke` command through the real SDK/gRPC path: a real
-in-process Brain server (permission interceptor included), a real signed
-local operator token, real `CliRunner` invocation of the actual Typer command
-— no mocks.
+This proves the `local blackboard-smoke` command through the real SDK/gRPC
+path: a real in-process Brain server (permission interceptor included), a
+real signed local operator token, real `CliRunner` invocation of the actual
+Typer command — no mocks.
 """
 
 from __future__ import annotations
@@ -50,14 +46,14 @@ def brain_grpc_addr(tmp_path) -> Iterator[str]:
         import grpc
         from contextunity.brain.service.brain_service import BrainService
         from contextunity.brain.service.interceptors import BrainPermissionInterceptor
-        from contextunity.brain.storage.sqlite import SqliteVecStorageBackend
+        from contextunity.brain.storage.sqlite import SqliteBrainStore
         from contextunity.core import brain_pb2_grpc
 
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
 
         async def _serve() -> None:
-            storage = SqliteVecStorageBackend(db_path=str(tmp_path / "cli-smoke.sqlite3"), vector_dim=8)
+            storage = SqliteBrainStore(db_path=str(tmp_path / "cli-smoke.sqlite3"), vector_dim=8)
             servicer = BrainService(storage=storage)
             server = grpc.aio.server(interceptors=[BrainPermissionInterceptor(shield_url="")])
             brain_pb2_grpc.add_BrainServiceServicer_to_server(servicer, server)

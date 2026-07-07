@@ -118,7 +118,7 @@ def auth_status(
         payload["verify"] = "failed — configure Shield URL or project secret"
 
     if as_json:
-        console.print(json.dumps(payload, indent=2))
+        console.print(json.dumps(payload, indent=2), soft_wrap=True)
         return
 
     console.print(f"[bold]Profile:[/bold] {profile}")

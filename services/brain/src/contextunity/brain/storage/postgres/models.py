@@ -28,6 +28,7 @@ class GraphNode(BaseModel):
     metadata: JsonDict = Field(default_factory=dict)
     title: str | None = None
     keywords_text: str | None = None
+    content_hash: str | None = None
     tenant_id: str | None = None
     user_id: str | None = None
 
@@ -82,7 +83,7 @@ class GraphTraversalResult(TypedDict):
     edges: list[GraphTraversalEdge]
 
 
-class KnowledgeStoreInterface(ABC):
+class BrainStorageInterface(ABC):
     """Abstract interface for knowledge storage."""
 
     @abstractmethod
@@ -133,5 +134,5 @@ __all__ = [
     "GraphTraversalNode",
     "GraphTraversalResult",
     "SearchResult",
-    "KnowledgeStoreInterface",
+    "BrainStorageInterface",
 ]

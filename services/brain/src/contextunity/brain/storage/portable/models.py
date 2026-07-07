@@ -143,6 +143,38 @@ class FactRecord(BaseModel):
     source_id: str | None = None
 
 
+class SynapseRecord(BaseModel):
+    """Represent and manage BrainSynapse archive records."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+    type: Literal["synapse"] = "synapse"
+    tenant_id: str
+    id: str
+    agent_id: str
+    action_type: str
+    action_data: JsonDict = Field(default_factory=dict)
+    action_data_ref: str | None = None
+    thought_trace_ref: str | None = None
+    content_hash: str | None = None
+    graph_name: str | None = None
+    graph_run_id: str | None = None
+    node_id: str | None = None
+    node_name: str | None = None
+    node_role: str = "worker"
+    scope_path: str | None = None
+    context_summary: str | None = None
+    client_id: str | None = None
+    fault_class: str | None = None
+    status: str = "active"
+    q_action: float = 0.5
+    q_hypothesis: float = 0.5
+    q_relevance: float = 0.5
+    q_composite: float = 0.5
+    metadata: JsonDict = Field(default_factory=dict)
+    created_at: str
+    updated_at: str
+
+
 class EmbeddingRecord(BaseModel):
     """Represent and manage Embedding Record logic within the system."""
 
@@ -160,6 +192,7 @@ RECORD_TYPES: dict[str, type[BaseModel]] = {
     "cell_edge": CellEdgeRecord,
     "episode": EpisodeRecord,
     "fact": FactRecord,
+    "synapse": SynapseRecord,
 }
 
 
@@ -194,6 +227,7 @@ __all__ = [
     "CellEdgeRecord",
     "EpisodeRecord",
     "FactRecord",
+    "SynapseRecord",
     "EmbeddingRecord",
     "RECORD_TYPES",
     "parse_record",

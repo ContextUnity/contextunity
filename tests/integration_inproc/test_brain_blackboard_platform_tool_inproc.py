@@ -1,15 +1,10 @@
 """In-process Router platform tool: real PlatformToolRegistry dispatch ->
 real BrainClient -> real in-process ContextBrain gRPC. No mocks.
 
-This is the layer milestone-05 targets specifically: milestone 04's
-in-process test called ``BrainClient`` directly, bypassing the Router
-platform-tool dispatch (scope check + config validation + tool_telemetry)
-entirely. This test goes through ``make_platform_node()`` — the exact
-factory the graph compiler uses — so a scope-family mismatch between the
-Router's tool registration and Brain's own permission map (as found and
-fixed here: ``brain_blackboard_write``/``read`` required ``brain:write``/
-``brain:read`` while Brain's handler requires ``memory:write``/``memory:read``)
-is caught instead of silently passing because the client was called directly.
+Goes through ``make_platform_node()`` — the exact factory the graph compiler
+uses — rather than calling ``BrainClient`` directly, so a scope-family
+mismatch between the Router's tool registration and Brain's own permission
+map is caught instead of silently passing.
 """
 
 from __future__ import annotations
@@ -86,11 +81,7 @@ async def test_platform_tool_rejects_wrong_scope_family(
     brain_grpc_addr: str, token_builder, monkeypatch: pytest.MonkeyPatch
 ):
     """A brain:write/brain:read-only token must NOT satisfy the Blackboard
-    tools — they require memory:write/memory:read. This is the exact
-    scope-family bug found during milestone 05: the Router registration
-    previously required brain:write/brain:read, which would have made this
-    assertion fail (i.e. wrongly authorized) before the fix.
-    """
+    tools — they require memory:write/memory:read."""
     from contextunity.core.config import get_core_config
     from contextunity.core.exceptions import SecurityError
     from contextunity.router.cortex.compiler.node_executors.platform import make_platform_node

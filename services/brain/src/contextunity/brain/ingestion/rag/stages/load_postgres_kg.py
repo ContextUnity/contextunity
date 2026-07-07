@@ -13,7 +13,7 @@ from contextunity.core.types import JsonDict, is_json_dict
 from psycopg_pool import AsyncConnectionPool
 
 from contextunity.brain.core import get_core_config
-from contextunity.brain.storage.postgres import GraphEdge, GraphNode, PostgresKnowledgeStore
+from contextunity.brain.storage.postgres import GraphEdge, GraphNode, PostgresBrainStore
 
 from ..config import get_assets_paths
 from ..settings import RagIngestionConfig
@@ -54,7 +54,7 @@ async def _load_async(*, config: RagIngestionConfig) -> dict[str, str]:
     nodes = _load_nodes(nodes_path)
     edges = _load_edges(edges_path)
 
-    store = PostgresKnowledgeStore(
+    store = PostgresBrainStore(
         dsn=dsn,
         pool_min_size=config.upload.postgres.pool_min_size,
         pool_max_size=config.upload.postgres.pool_max_size,

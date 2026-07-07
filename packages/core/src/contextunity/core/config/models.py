@@ -187,8 +187,8 @@ class SharedConfig(BaseModel):
         ge=1,
         description=(
             "Serialized-payload size above which a wrapped-mode platform tool "
-            "result is converted to a PassByRef envelope (phase-01 §1.5: local "
-            "default 1024, configurable). Mirrors "
+            "result is converted to a PassByRef envelope (default 1024, "
+            "configurable). Mirrors "
             "contextunity.core.passbyref.DEFAULT_PASSBYREF_THRESHOLD_BYTES."
         ),
     )

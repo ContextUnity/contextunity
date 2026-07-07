@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from contextunity.brain.storage.admin_factory import create_admin_ops
-from contextunity.brain.storage.sqlite import SqliteVecStorageBackend
+from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.core.types import ContextUnitPayload, JsonDict
 
 
 class SqliteAdminStorageClient:
     """Minimal BrainAdminClient-shaped adapter for dashboard integration tests."""
 
-    def __init__(self, storage: SqliteVecStorageBackend) -> None:
+    def __init__(self, storage: SqliteBrainStore) -> None:
         self._ops = create_admin_ops(storage)
 
     async def list_tenants(self) -> list[JsonDict]:

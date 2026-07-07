@@ -1,20 +1,16 @@
-"""Code-scan guard: pre-CP-1 physical table names must not reappear outside
-the recorded preflight-rename / migration / quarantine locations.
-
-Milestone 07 (BrainCell canonical namespace proof, `planner/roadmap/phase-01/
-phase-01.md` §1.8): "public docs, SDK additions, storage code, migrations, and
-new tests use BrainCell / cells directly. Legacy names may appear only inside
-the one canonical migration and its reverse-local recovery note."
+"""Code-scan guard: legacy physical table names must not reappear outside the
+recorded preflight-rename / migration / quarantine locations. Public docs, SDK
+additions, storage code, migrations, and new tests must use the canonical
+BrainCell / cells naming — legacy names may appear only inside the one
+canonical migration and its reverse-local recovery note.
 
 This scans ``services/*/src`` and ``packages/*/src`` for the five *unambiguous*
 legacy table names — ones with no legitimate unrelated meaning, unlike
 ``agent_traces`` (collides with the still-current "Trace" RPC family, e.g.
 ``AdminSearchTraces``) or ``taxonomy_path`` (collides with an unrelated
-Router/RAG filesystem-path parameter for loading ``taxonomy.json``). Those two
-were manually triaged during milestone 07 (2026-07-04): every existing hit was
-a false positive unrelated to the renamed DB column/table, so they are
-intentionally excluded from the automated regex here rather than producing
-permanent noise.
+Router/RAG filesystem-path parameter for loading ``taxonomy.json``). Those two are excluded from the automated regex: every
+hit under either name is unrelated to the renamed DB column/table, so
+including them would only produce permanent noise.
 """
 
 from __future__ import annotations
@@ -34,6 +30,18 @@ LEGACY_TABLE_NAMES = (
     "agent_experiences",
 )
 
+# Python storage contract/facade names retired by the backend rename:
+# `BrainStorageProtocol` / `BrainStorageInterface` / `PostgresBrainStore` /
+# `SqliteBrainStore` replace them with zero remaining references anywhere in
+# the tree — unlike the SQL table names above, no preflight function needs
+# to literally spell these out, so there is no allowlist for this scan.
+LEGACY_PYTHON_CONTRACT_NAMES = (
+    "KnowledgeStoreProtocol",
+    "KnowledgeStoreInterface",
+    "PostgresKnowledgeStore",
+    "SqliteVecStorageBackend",
+)
+
 # Relative-to-repo-root paths where legacy names are expected and allowed:
 # the preflight rename functions themselves (which must literally spell out
 # the old names to rename them), the frozen historical Alembic migration, and
@@ -47,11 +55,8 @@ ALLOWED_PATH_PREFIXES = ("services/brain/migrations/versions/",)
 # Documentation files/dirs whose entire purpose is recording the legacy <->
 # canonical mapping (naming history, not live examples) — the documented
 # exception, not debt. Everything else under docs/ and website/src/content/
-# docs/ is expected to be 100% clean: this is exactly the gap a prior review
-# found (website/src/content/docs/{view/analytics,view/mcp,core/security-scope}.md
-# and docs/runbooks/{brain-diagnostics,view-operations}.md still had legacy
-# names — the original version of this test only scanned services/*/src and
-# packages/*/src, never docs/ or website/, 2026-07-04).
+# docs/ must be 100% clean, so both trees are scanned alongside
+# services/*/src and packages/*/src, not just the source trees.
 ALLOWED_DOC_RELATIVE_PATHS = (
     "docs/architecture/source_authority.md",
     "docs/architecture/legacy_to_canonical_bridge.md",
@@ -85,14 +90,16 @@ def _is_doc_allowed(rel_path: str) -> bool:
     return any(rel_path.startswith(prefix) for prefix in ALLOWED_DOC_PATH_PREFIXES)
 
 
-def _find_violations(files: list[Path], root: Path, allowed: object) -> list[str]:
+def _find_violations(
+    files: list[Path], root: Path, allowed: object, names: tuple[str, ...] = LEGACY_TABLE_NAMES
+) -> list[str]:
     violations: list[str] = []
     for file_path in files:
         rel_path = str(file_path.relative_to(root))
         if allowed(rel_path):
             continue
         text = file_path.read_text(encoding="utf-8")
-        for legacy in LEGACY_TABLE_NAMES:
+        for legacy in names:
             if legacy in text:
                 for lineno, line in enumerate(text.splitlines(), start=1):
                     if legacy in line:
@@ -118,21 +125,56 @@ def _scan_docs_tree() -> list[str]:
     return _find_violations(files, root, _is_doc_allowed)
 
 
+PYTHON_CONTRACT_SCAN_SELF_PATH = "services/brain/tests/unit/test_legacy_naming_scan.py"
+
+
+def _scan_python_contract_names() -> list[str]:
+    """Scan src *and* tests for the retired storage contract names.
+
+    No allowlist except this scan file itself (which must literally spell out
+    the retired names to check for them): every other reference was
+    mechanically renamed in one pass, so any other hit here is a real
+    regression, not expected debt.
+    """
+    root = _repo_root()
+    files = [
+        py_file
+        for base in ("services", "packages", "tests")
+        for py_file in (root / base).glob("**/*.py")
+    ]
+    return _find_violations(
+        files,
+        root,
+        lambda rel_path: rel_path == PYTHON_CONTRACT_SCAN_SELF_PATH,
+        LEGACY_PYTHON_CONTRACT_NAMES,
+    )
+
+
 class TestLegacyNamingScan:
     def test_no_legacy_table_names_outside_preflight_and_migrations(self):
         violations = _scan_source_tree()
         assert not violations, (
             "Found legacy physical table name(s) outside the preflight rename "
-            "functions and the frozen migration (planner/roadmap/phase-01/"
-            "phase-01.md §1.8 — legacy names may appear only there):\n" + "\n".join(violations)
+            "functions and the frozen migration — legacy names may appear only "
+            "there:\n" + "\n".join(violations)
+        )
+
+    def test_no_legacy_python_contract_names_anywhere(self):
+        violations = _scan_python_contract_names()
+        assert not violations, (
+            "Found retired storage contract name(s) — "
+            "`KnowledgeStoreProtocol`/`KnowledgeStoreInterface`/`PostgresKnowledgeStore`/"
+            "`SqliteVecStorageBackend` were fully replaced by `BrainStorageProtocol`/"
+            "`BrainStorageInterface`/`PostgresBrainStore`/`SqliteBrainStore` with no "
+            "allowlist:\n" + "\n".join(violations)
         )
 
     def test_no_legacy_table_names_in_docs_or_website(self):
         violations = _scan_docs_tree()
         assert not violations, (
             "Found legacy physical table name(s) in docs/ or website/src/content/"
-            "docs/ outside the recorded naming-history documents (phase-01 §1.8 — "
-            "public docs must use canonical names):\n" + "\n".join(violations)
+            "docs/ outside the recorded naming-history documents — public docs "
+            "must use canonical names:\n" + "\n".join(violations)
         )
 
     def test_scan_actually_covers_files(self):

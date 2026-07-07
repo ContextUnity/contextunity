@@ -24,6 +24,19 @@ class TestExperiencesSchema:
         create_stmt = stmts[0]
         assert "VECTOR(768)" in create_stmt
 
+    def test_fresh_schema_fault_class_constraint_matches_core_taxonomy(self):
+        from contextunity.brain.storage.postgres.schema import _experiences_schema
+
+        create_stmt = _experiences_schema(1536)[0]
+        for fault_class in (
+            "agent_fault",
+            "infra_fault",
+            "upstream_fault",
+            "policy_fault",
+            "reference_fault",
+        ):
+            assert fault_class in create_stmt
+
     def test_included_in_build_schema_sql(self):
         from contextunity.brain.storage.postgres.schema import build_schema_sql
 
@@ -41,6 +54,38 @@ class TestExperiencesRLS:
         rls_stmts = build_rls_sql()
         rls_sql = " ".join(rls_stmts)
         assert "synapses" in rls_sql
+
+
+class TestSynapsePhase2ColumnBackfill:
+    """Phase 2 additive `synapses` columns and fault_class constraint upgrade."""
+
+    def test_backfill_adds_phase2_columns(self):
+        from contextunity.brain.storage.postgres.schema import build_column_backfill_sql
+
+        backfill_sql = " ".join(build_column_backfill_sql())
+        for column in (
+            "metadata",
+            "action_data_ref",
+            "thought_trace_ref",
+            "content_hash",
+            "node_id",
+            "node_name",
+        ):
+            assert f"synapses ADD COLUMN IF NOT EXISTS {column}" in backfill_sql
+
+    def test_fault_class_constraint_upgraded_with_new_classes(self):
+        from contextunity.brain.storage.postgres.schema import build_column_backfill_sql
+
+        backfill_sql = " ".join(build_column_backfill_sql())
+        assert "synapses_fault_class_check" in backfill_sql
+        for fault_class in (
+            "agent_fault",
+            "infra_fault",
+            "upstream_fault",
+            "policy_fault",
+            "reference_fault",
+        ):
+            assert fault_class in backfill_sql
 
 
 class TestRewardConstants:

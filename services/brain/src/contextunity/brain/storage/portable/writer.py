@@ -21,7 +21,7 @@ from contextunity.core.narrowing import (
 )
 from pydantic import BaseModel
 
-from contextunity.brain.storage.contracts import KnowledgeStoreProtocol
+from contextunity.brain.storage.contracts import BrainStorageProtocol
 
 from ..sqlite.codecs import fetchone_row, sqlite_cell
 from .models import (
@@ -32,6 +32,7 @@ from .models import (
     EpisodeRecord,
     FactRecord,
     PortableManifest,
+    SynapseRecord,
     TaxonomyRecord,
     TraceRecord,
 )
@@ -59,7 +60,7 @@ class BrainPortableArchiveWriter:
 
     async def export(
         self,
-        store: KnowledgeStoreProtocol,
+        store: BrainStorageProtocol,
         tenant_ids: list[str],
     ) -> PortableManifest:
         """Export selected tenants from store to archive directory."""
@@ -79,6 +80,7 @@ class BrainPortableArchiveWriter:
                 await self._export_episodes(store, tenant_id, rf, ef)
                 await self._export_facts(store, tenant_id, rf)
                 await self._export_graph(store, tenant_id, rf, ef)
+                await self._export_synapses(store, tenant_id, rf)
 
         manifest = PortableManifest(
             vector_dim=self.vector_dim,
@@ -111,7 +113,7 @@ class BrainPortableArchiveWriter:
 
     async def _export_blackboard(
         self,
-        store: KnowledgeStoreProtocol,
+        store: BrainStorageProtocol,
         tenant_id: str,
         handle: TextIO,
     ) -> None:
@@ -143,7 +145,7 @@ class BrainPortableArchiveWriter:
 
     async def _export_taxonomy(
         self,
-        store: KnowledgeStoreProtocol,
+        store: BrainStorageProtocol,
         tenant_id: str,
         handle: TextIO,
     ) -> None:
@@ -163,7 +165,7 @@ class BrainPortableArchiveWriter:
 
     async def _export_traces(
         self,
-        store: KnowledgeStoreProtocol,
+        store: BrainStorageProtocol,
         tenant_id: str,
         handle: TextIO,
     ) -> None:
@@ -190,7 +192,7 @@ class BrainPortableArchiveWriter:
 
     async def _export_episodes(
         self,
-        store: KnowledgeStoreProtocol,
+        store: BrainStorageProtocol,
         tenant_id: str,
         handle: TextIO,
         emb_handle: TextIO,
@@ -241,7 +243,7 @@ class BrainPortableArchiveWriter:
 
     async def _export_facts(
         self,
-        store: KnowledgeStoreProtocol,
+        store: BrainStorageProtocol,
         tenant_id: str,
         handle: TextIO,
     ) -> None:
@@ -272,7 +274,7 @@ class BrainPortableArchiveWriter:
 
     async def _export_graph(
         self,
-        store: KnowledgeStoreProtocol,
+        store: BrainStorageProtocol,
         tenant_id: str,
         records_handle: TextIO,
         emb_handle: TextIO,
@@ -337,6 +339,55 @@ class BrainPortableArchiveWriter:
                         relation=as_str(d.get("relation")),
                         weight=as_float(d.get("weight"), default=1.0),
                         metadata=json_dict_field(d.get("metadata")),
+                    ),
+                )
+
+    async def _export_synapses(
+        self,
+        store: BrainStorageProtocol,
+        tenant_id: str,
+        handle: TextIO,
+    ) -> None:
+        if not is_sqlite_export_store(store):
+            return
+        from ..sqlite.codecs import json_dict_field
+
+        with store.get_sqlite_connection() as db:
+            cursor = db.execute(
+                "SELECT * FROM synapses WHERE tenant_id = ? ORDER BY created_at, id",
+                (tenant_id,),
+            )
+            rows: list[sqlite3.Row] = list(cursor.fetchall())
+            for row in rows:
+                d = _row_dict(row)
+                self._write(
+                    handle,
+                    SynapseRecord(
+                        tenant_id=tenant_id,
+                        id=as_str(d.get("id")),
+                        agent_id=as_str(d.get("agent_id")),
+                        action_type=as_str(d.get("action_type")),
+                        action_data=json_dict_field(d.get("action_data")),
+                        action_data_ref=as_str(d.get("action_data_ref")) or None,
+                        thought_trace_ref=as_str(d.get("thought_trace_ref")) or None,
+                        content_hash=as_str(d.get("content_hash")) or None,
+                        graph_name=as_str(d.get("graph_name")) or None,
+                        graph_run_id=as_str(d.get("graph_run_id")) or None,
+                        node_id=as_str(d.get("node_id")) or None,
+                        node_name=as_str(d.get("node_name")) or None,
+                        node_role=as_str(d.get("node_role"), default="worker"),
+                        scope_path=as_str(d.get("scope_path")) or None,
+                        context_summary=as_str(d.get("context_summary")) or None,
+                        client_id=as_str(d.get("client_id")) or None,
+                        fault_class=as_str(d.get("fault_class")) or None,
+                        status=as_str(d.get("status"), default="active"),
+                        q_action=as_float(d.get("q_action"), default=0.5),
+                        q_hypothesis=as_float(d.get("q_hypothesis"), default=0.5),
+                        q_relevance=as_float(d.get("q_relevance"), default=0.5),
+                        q_composite=as_float(d.get("q_composite"), default=0.5),
+                        metadata=json_dict_field(d.get("metadata")),
+                        created_at=as_str(d.get("created_at")),
+                        updated_at=as_str(d.get("updated_at")),
                     ),
                 )
 

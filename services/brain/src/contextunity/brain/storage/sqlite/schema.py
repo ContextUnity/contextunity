@@ -9,7 +9,7 @@ from contextunity.core import get_contextunit_logger
 logger = get_contextunit_logger(__name__)
 
 # Current schema version — bump when adding tables/columns.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # CP-1 breaking preflight rename map (legacy -> canonical), mirrors the
 # Postgres preflight in `postgres/schema.py`. A developer's persistent
@@ -29,10 +29,10 @@ _TABLE_RENAMES: tuple[tuple[str, str], ...] = (
 )
 _COLUMN_RENAMES: tuple[tuple[str, str, str], ...] = (("cells", "taxonomy_path", "scope_path"),)
 
-# Event Journal v0 columns (storage only — no public Event Journal RPCs yet,
-# see phase-01 §1.0), added to Postgres by the CP-1 preflight migration.
-# Backfilled here the same way for an existing local SQLite DB that predates
-# them; the CREATE TABLE below already includes them for a fresh DB.
+# Event Journal v0 columns (storage only — no public Event Journal RPCs yet),
+# added to Postgres by its preflight migration. Backfilled here the same way
+# for an existing local SQLite DB that predates them; the CREATE TABLE below
+# already includes them for a fresh DB.
 # ``event_id`` has no UNIQUE constraint in SQLite: ``ALTER TABLE ADD COLUMN``
 # does not support adding a UNIQUE constraint after table creation (a SQLite
 # limitation, not an oversight), and nothing writes/reads this column yet.
@@ -75,6 +75,11 @@ def apply_preflight_renames(db: sqlite3.Connection) -> None:
             if column not in ej_columns:
                 db.execute(f"ALTER TABLE event_journal ADD COLUMN {column} {ddl}")
 
+    if "cells" in existing:
+        cells_columns = {row[1] for row in db.execute("PRAGMA table_info(cells)").fetchall()}
+        if "content_hash" not in cells_columns:
+            db.execute("ALTER TABLE cells ADD COLUMN content_hash TEXT")
+
 
 def build_core_ddl() -> list[str]:
     """Core table DDL statements (idempotent)."""
@@ -115,6 +120,7 @@ def build_core_ddl() -> list[str]:
             struct_data     TEXT,
             keywords_text   TEXT,
             scope_path      TEXT,
+            content_hash    TEXT,
             created_at      TEXT DEFAULT (datetime('now')),
             updated_at      TEXT DEFAULT (datetime('now'))
         )
@@ -197,6 +203,48 @@ def build_core_ddl() -> list[str]:
             PRIMARY KEY (tenant_id, user_id, fact_key)
         )
         """,
+        # BrainSynapse (Flat Memory Phase B) — mirrors the canonical Postgres
+        # `synapses` table (postgres/schema.py `_experiences_schema`). SQLite
+        # has no generated-column support in this SQLite build path, so
+        # `q_composite` is stored (not generated) and kept in sync by the
+        # storage mixin at write/update time using the same formula.
+        """
+        CREATE TABLE IF NOT EXISTS synapses (
+            id                  TEXT PRIMARY KEY,
+            tenant_id           TEXT NOT NULL,
+            agent_id            TEXT NOT NULL,
+            graph_name          TEXT,
+            graph_run_id        TEXT,
+            node_id             TEXT,
+            node_name           TEXT,
+            action_type         TEXT NOT NULL,
+            action_data         TEXT NOT NULL,
+            action_data_ref     TEXT,
+            context_summary     TEXT,
+            thought_trace_ref   TEXT,
+            content_hash        TEXT,
+            client_id           TEXT,
+            node_role           TEXT NOT NULL DEFAULT 'worker',
+            fault_class         TEXT,
+            status              TEXT NOT NULL DEFAULT 'active',
+            q_action            REAL NOT NULL DEFAULT 0.5,
+            q_hypothesis        REAL NOT NULL DEFAULT 0.5,
+            q_relevance         REAL NOT NULL DEFAULT 0.5,
+            q_composite         REAL NOT NULL DEFAULT 0.5,
+            scope_path          TEXT,
+            metadata            TEXT NOT NULL DEFAULT '{}',
+            created_at          TEXT DEFAULT (datetime('now')),
+            updated_at          TEXT DEFAULT (datetime('now'))
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_synapses_tenant ON synapses (tenant_id)",
+        "CREATE INDEX IF NOT EXISTS idx_synapses_agent ON synapses (tenant_id, agent_id)",
+        "CREATE INDEX IF NOT EXISTS idx_synapses_run ON synapses (graph_run_id)",
+        "CREATE INDEX IF NOT EXISTS idx_synapses_q_composite ON synapses (q_composite DESC)",
+        # Ranked-lookup index: query_synapses scopes by tenant then orders by
+        # q_composite DESC — tenant-leading composite avoids scanning other
+        # tenants' rows (parity with Postgres synapses_tenant_q_composite_idx).
+        "CREATE INDEX IF NOT EXISTS idx_synapses_tenant_q_composite ON synapses (tenant_id, q_composite DESC)",
     ]
 
 

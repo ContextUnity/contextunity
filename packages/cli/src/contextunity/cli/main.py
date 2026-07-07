@@ -10,16 +10,20 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, cast
+from typing import Annotated
 
 import typer
 from contextunity.cli.command_contracts import list_command_contracts, render_contracts_markdown
+from contextunity.cli.commands.agent import agent_app
 from contextunity.cli.commands.auth import auth_app
 from contextunity.cli.commands.config import config_app
 from contextunity.cli.commands.forge import forge_app
 from contextunity.cli.commands.local_auth import local_auth_app
+from contextunity.cli.commands.memory import memory_app
+from contextunity.cli.commands.tenant import tenant_app
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.narrowing import as_json_dict_list
 from rich.console import Console
 
 app = typer.Typer(
@@ -215,14 +219,14 @@ def local_brain_export(
     from contextunity.brain.storage.portable import (
         BrainPortableArchiveWriter,
     )
-    from contextunity.brain.storage.sqlite import SqliteVecStorageBackend
+    from contextunity.brain.storage.sqlite import SqliteBrainStore
 
     db = Path(db_path).expanduser()
     if not db.exists():
         console.print(f"[red]Database not found: {db}[/red]")
         raise typer.Exit(1)
 
-    store = SqliteVecStorageBackend(db_path=str(db))
+    store = SqliteBrainStore(db_path=str(db))
     writer = BrainPortableArchiveWriter(Path(output))
 
     tenant_ids = tenant if tenant else ["default"]
@@ -272,7 +276,7 @@ def local_blackboard_smoke(
         typer.Option("--url", help="Brain gRPC endpoint (defaults to the configured local backend)."),
     ] = None,
 ) -> None:
-    """Blackboard write/read smoke test — validation matrix #11 (phase-01 §1.6).
+    """Blackboard write/read smoke test.
 
     Proves the local posture end-to-end through the same SDK/gRPC contract
     service mode uses: no direct storage access, no admin bypass. Requires
@@ -314,8 +318,7 @@ def local_blackboard_smoke(
                 content={"smoke_test": True},
             )
             read = await brain.read_blackboard(ids=[str(written["id"])], tenant_id=tenant)
-            records = read.get("records")
-            record_count = len(cast("list[object]", records)) if isinstance(records, list) else 0
+            record_count = len(as_json_dict_list(read.get("records")))
             if record_count != 1:
                 console.print(f"[red]✗ Blackboard read did not return the written record: {read!r}[/red]")
                 raise typer.Exit(1)
@@ -429,6 +432,11 @@ app.add_typer(config_app, name="config")
 # --- Auth + Forge (operator surface) ---
 app.add_typer(auth_app, name="auth")
 app.add_typer(forge_app, name="forge")
+
+# --- Platform surface: tenant/agent/memory admin commands ---
+app.add_typer(tenant_app, name="tenant")
+app.add_typer(agent_app, name="agent")
+app.add_typer(memory_app, name="memory")
 
 if __name__ == "__main__":
     app()

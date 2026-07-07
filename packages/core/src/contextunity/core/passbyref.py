@@ -27,12 +27,13 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from typing import Protocol, TypedDict, cast
+from typing import Protocol, TypedDict
 
 from .exceptions import ContextUnityError
+from .faults import REFERENCE_FAULT
 from .parsing import json_dumps
 from .sdk.contextunit import ContextUnit
-from .types import ContextUnitPayload, JsonDict, is_json_dict
+from .types import ContextUnitPayload, JsonDict, is_json_dict, is_object_dict, is_object_list
 
 DEFAULT_PASSBYREF_THRESHOLD_BYTES = 1024
 
@@ -66,7 +67,7 @@ class PassByRefError(ContextUnityError):
     """Base class for typed PassByRef resolution failures."""
 
     code: str = "REFERENCE_ERROR"
-    fault_class: str = "reference_fault"
+    fault_class: str = REFERENCE_FAULT
     event_type: str = "reference.error"
     severity: str = "warning"
     retryable: bool = False
@@ -104,17 +105,19 @@ def _opt_str(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _content_hash(content: Mapping[str, object]) -> str:
+def content_hash_of(content: Mapping[str, object]) -> str:
+    """Stable content hash shared by every PassByRef envelope builder and
+    any caller that needs to convert a large inline field to a reference
+    (e.g. RecordSynapse's ``action_data``) using the same hash convention."""
     digest = hashlib.sha256(json_dumps(content, sort_keys=True).encode("utf-8")).hexdigest()
     return f"sha256:{digest}"
 
 
 def is_pass_by_ref(payload: object) -> bool:
     """True if ``payload`` is a PassByRef envelope rather than inline content."""
-    if not isinstance(payload, dict):
+    if not is_object_dict(payload):
         return False
-    typed_payload = cast("dict[str, object]", payload)
-    return isinstance(typed_payload.get("memory_ref"), str) and typed_payload.get("ref_kind") == "blackboard"
+    return isinstance(payload.get("memory_ref"), str) and payload.get("ref_kind") == "blackboard"
 
 
 def _unsupported_ref_kind(payload: object) -> str | None:
@@ -124,13 +127,12 @@ def _unsupported_ref_kind(payload: object) -> str | None:
     ``"blackboard"`` is clearly *meant* as a reference — treating it as inline
     content would silently hand a dangling pointer downstream. Resolution must
     fail closed with the typed ``reference.unsupported_kind`` fault instead
-    (phase-01 §1.5 required fault events).
+    of resolving it as inline content.
     """
-    if not isinstance(payload, dict):
+    if not is_object_dict(payload):
         return None
-    typed_payload = cast("dict[str, object]", payload)
-    ref_kind = typed_payload.get("ref_kind")
-    if isinstance(typed_payload.get("memory_ref"), str) and isinstance(ref_kind, str) and ref_kind != "blackboard":
+    ref_kind = payload.get("ref_kind")
+    if isinstance(payload.get("memory_ref"), str) and isinstance(ref_kind, str) and ref_kind != "blackboard":
         return ref_kind
     return None
 
@@ -140,7 +142,7 @@ def _check_supported_kind(payload: ContextUnitPayload, *, tenant_id: str) -> Non
     if unsupported is not None:
         memory_ref = payload.get("memory_ref")
         raise ReferenceUnsupportedKindError(
-            f"Reference kind {unsupported!r} is not resolvable — only 'blackboard' references are supported in Phase 1",
+            f"Reference kind {unsupported!r} is not resolvable — only 'blackboard' references are currently supported",
             ref_kind=unsupported,
             memory_ref=memory_ref if isinstance(memory_ref, str) else None,
             tenant_id=tenant_id,
@@ -152,9 +154,9 @@ def _envelope_provenance(payload: ContextUnitPayload) -> list[str]:
     attaches them there because graph state holds plain dicts, not
     ContextUnits — see ``passbyref_middleware.maybe_convert_result_to_ref``)."""
     raw = payload.get("provenance")
-    if not isinstance(raw, list):
+    if not is_object_list(raw):
         return []
-    return [item for item in cast("list[object]", raw) if isinstance(item, str)]
+    return [item for item in raw if isinstance(item, str)]
 
 
 def payload_size_bytes(payload: Mapping[str, object]) -> int:
@@ -223,7 +225,7 @@ def _check_record(envelope: PassByRefEnvelope, record: JsonDict | None, *, tenan
     content = record.get("content")
     content = content if is_json_dict(content) else {}
     expected_hash = envelope["content_hash"]
-    if expected_hash and _content_hash(content) != expected_hash:
+    if expected_hash and content_hash_of(content) != expected_hash:
         raise ReferenceHashMismatchError(
             f"Reference {envelope['memory_ref']!r} content hash mismatch — expected {expected_hash!r}",
             ref_kind="blackboard",
@@ -254,7 +256,7 @@ async def maybe_pass_by_ref(
     if is_pass_by_ref(unit.payload) or payload_size_bytes(unit.payload) <= threshold_bytes:
         return unit
 
-    content_hash = _content_hash(unit.payload)
+    content_hash = content_hash_of(unit.payload)
     written = await brain_client.write_blackboard(
         tenant_id=tenant_id,
         scope_path=scope_path,
@@ -306,10 +308,8 @@ async def resolve_pass_by_ref(
     result = await brain_client.read_blackboard(ids=[envelope["memory_ref"]], tenant_id=tenant_id)
     records = result.get("records")
     record: JsonDict | None = None
-    if isinstance(records, list):
-        typed_records = cast("list[object]", records)
-        if typed_records and is_json_dict(typed_records[0]):
-            record = typed_records[0]
+    if is_object_list(records) and records and is_json_dict(records[0]):
+        record = records[0]
     content = _check_record(envelope, record, tenant_id=tenant_id)
 
     return unit.model_copy(
@@ -353,8 +353,8 @@ async def resolve_pass_by_ref_batch(
     result = await brain_client.read_blackboard(ids=ids, tenant_id=tenant_id)
     records = result.get("records")
     by_id: dict[str, JsonDict] = {}
-    if isinstance(records, list):
-        for candidate in cast("list[object]", records):
+    if is_object_list(records):
+        for candidate in records:
             if not is_json_dict(candidate):
                 continue
             record_id = candidate.get("id")
@@ -386,11 +386,10 @@ def to_debugbus_event(
     trace_id: str | None = None,
     graph_run_id: str | None = None,
 ) -> JsonDict:
-    """Shape a :class:`PassByRefError` as the DebugBus-ready event from
-    phase-01 §1.5 — used as the DLQ-0 record body when DebugBus is
-    unavailable (it does not exist until Phase 4, so this is always true
-    in Phase 1). Pass ``trace_id``/``graph_run_id`` whenever the caller has
-    them — §1.5 requires trace/run ids on events when available."""
+    """Shape a :class:`PassByRefError` as a DebugBus-ready event, used as
+    the DLQ-0 record body when DebugBus storage itself is unavailable.
+    Pass ``trace_id``/``graph_run_id`` whenever the caller has them, so
+    the event can be correlated back to the run that produced it."""
     event: JsonDict = {
         "event_type": error.event_type,
         "fault_class": error.fault_class,
@@ -419,6 +418,7 @@ __all__ = [
     "ReferenceTenantMismatchError",
     "ReferenceHashMismatchError",
     "ReferenceUnsupportedKindError",
+    "content_hash_of",
     "is_pass_by_ref",
     "payload_size_bytes",
     "maybe_pass_by_ref",

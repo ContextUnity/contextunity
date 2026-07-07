@@ -1,4 +1,4 @@
-"""SQLite implementations for Brain Admin RPCs (local ``SqliteVecStorageBackend``)."""
+"""SQLite implementations for Brain Admin RPCs (local ``SqliteBrainStore``)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from contextunity.core.narrowing import as_int, as_json_dict_list, as_str, as_st
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict, is_object_list
 
 from .codecs import json_loads
-from .store import SqliteVecStorageBackend
+from .store import SqliteBrainStore
 from .traces import sqlite_row_to_json_dict
 
 
@@ -53,7 +53,7 @@ def _trace_payload(row: JsonDict) -> JsonDict:
 class SqliteAdminOps:
     """Admin observability queries against the local SQLite Brain backend."""
 
-    def __init__(self, storage: SqliteVecStorageBackend) -> None:
+    def __init__(self, storage: SqliteBrainStore) -> None:
         self._storage = storage
 
     def list_tenants(self) -> list[JsonDict]:
@@ -563,7 +563,7 @@ class SqliteAdminOps:
 class AsyncSqliteAdminOps:
     """Async ``AdminQueryProtocol`` wrapper over sync ``SqliteAdminOps``."""
 
-    def __init__(self, storage: SqliteVecStorageBackend) -> None:
+    def __init__(self, storage: SqliteBrainStore) -> None:
         self._ops = SqliteAdminOps(storage)
 
     async def list_tenants(self) -> list[JsonDict]:

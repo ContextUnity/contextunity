@@ -4,12 +4,12 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
-from contextunity.brain.storage.postgres import PostgresKnowledgeStore, ScopePath
+from contextunity.brain.storage.postgres import PostgresBrainStore, ScopePath
 from contextunity.brain.storage.postgres.store.helpers import _json_safe_row
 
 
-def _store() -> PostgresKnowledgeStore:
-    return PostgresKnowledgeStore(dsn="postgresql://user:pass@localhost/db")
+def _store() -> PostgresBrainStore:
+    return PostgresBrainStore(dsn="postgresql://user:pass@localhost/db")
 
 
 def test_build_scope_filters_basic():

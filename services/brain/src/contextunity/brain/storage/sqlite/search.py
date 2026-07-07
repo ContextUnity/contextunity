@@ -92,8 +92,8 @@ class SearchMixin(SqliteConnectionMixin):
                         filter_q += f" AND source_type IN ({st_ph})"
                         filter_params.extend(source_types)
                     if scope:
-                        filter_q += " AND scope_path LIKE ?"
-                        filter_params.append(f"{scope.path}%")
+                        filter_q += " AND (scope_path = ? OR substr(scope_path, 1, length(?) + 1) = ? || '.')"
+                        filter_params.extend([scope.path, scope.path, scope.path])
 
                     cursor = db.execute(filter_q, filter_params)
                     filter_rows: list[sqlite3.Row] = list(cursor.fetchall())
@@ -113,6 +113,11 @@ class SearchMixin(SqliteConnectionMixin):
                 if user_id:
                     text_q += " AND (user_id = ? OR user_id IS NULL)"
                     text_params.append(user_id)
+                if scope:
+                    text_q += (
+                        " AND (scope_path = ? OR substr(scope_path, 1, length(?) + 1) = ? || '.')"
+                    )
+                    text_params.extend([scope.path, scope.path, scope.path])
 
                 text_q += " LIMIT ?"
                 text_params.append(candidate_k)

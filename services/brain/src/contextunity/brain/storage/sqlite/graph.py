@@ -49,14 +49,15 @@ class GraphMixin(SqliteConnectionMixin):
                     INSERT INTO cells (
                         id, tenant_id, user_id, node_kind, source_type, source_id,
                         title, content, struct_data, keywords_text, scope_path,
-                        updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+                        content_hash, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
                     ON CONFLICT (id) DO UPDATE SET
                         title = excluded.title,
                         content = excluded.content,
                         struct_data = excluded.struct_data,
                         keywords_text = excluded.keywords_text,
                         scope_path = excluded.scope_path,
+                        content_hash = excluded.content_hash,
                         updated_at = datetime('now')
                     """,
                     (
@@ -71,6 +72,7 @@ class GraphMixin(SqliteConnectionMixin):
                         json_dumps(node.metadata),
                         node.keywords_text,
                         node.scope_path,
+                        node.content_hash,
                     ),
                 )
 

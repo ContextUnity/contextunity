@@ -316,8 +316,8 @@ def test_cli_client_resolves_profile_from_env(
 
 
 def test_local_auth_status_shows_non_production_disclaimer(credentials_path: Path) -> None:
-    """phase-01 §1.11: 'Local posture is printed explicitly (auth status
-    shows "local HMAC seam — not production security")'."""
+    """Local posture must be printed explicitly: auth status shows
+    "local HMAC seam — not production security"."""
     from contextunity.cli.main import app
     from typer.testing import CliRunner
 
