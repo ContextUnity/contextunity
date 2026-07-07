@@ -5,8 +5,8 @@ manifests or templates) into executable LangGraph `StateGraph` instances. It int
 resolution, dependency checking, memory injection, and strict security validation gates.
 
 Security by Construction Invariants:
-    1. Pre-Compilation Validation: The configuration is validated via `validate_manifest_security()`
-       before any node is built or added to the graph.
+    1. Two-phase validation: user manifest nodes are validated before generated-node injection,
+       then the full generated topology is validated before any node is built or added.
     2. Sandbox wrapping: Every node execution callback is unconditionally wrapped with `make_secure_node()`.
     3. Loop/Cycle Detection: Graph node count is limited to prevent graph exhaustion or execution loops.
     4. Access Control Boundaries: Platform tools are validated against tenant-level and service-level
@@ -46,6 +46,12 @@ type CompilerGraph = StateGraph[GraphState, None, GraphState, GraphState]
 _validate_manifest_security = validate_manifest_security
 
 
+def _synapse_lookup_enabled() -> bool:
+    from contextunity.router.core.config import get_core_config
+
+    return get_core_config().memory.synapse_lookup_enabled
+
+
 def build_local_graph(
     nodes: list[CompilerNodeSpec],
     edges: list[CompilerEdgeSpec],
@@ -77,7 +83,7 @@ def build_local_graph(
     # Auto-complete entry/exit edges for local manifests when omitted.
     edges = auto_complete_entry_exit_edges(nodes, edges)
 
-    # ── Pre-compilation security validation ──
+    # ── Pre-compilation manifest validation ──
     _validate_manifest_security(nodes, edges, config, max_nodes=max_nodes)
 
     # ── Resolve Router defaults ──
@@ -90,10 +96,37 @@ def build_local_graph(
 
     # ── Brain Phase C: Memory injection ──
     from contextunity.router.cortex.compiler.memory_injection import (
+        graph_requires_synapse_lookup,
         inject_memory_nodes,
+        inject_synapse_query_nodes,
     )
 
-    nodes, edges = inject_memory_nodes(nodes, edges, config)
+    synapse_lookup_enabled = _synapse_lookup_enabled()
+    if graph_requires_synapse_lookup(nodes, config) and not synapse_lookup_enabled:
+        raise RouterGraphBuilderError(
+            message=(
+                "BrainSynapse memory lookup is disabled "
+                "(router.yml: memory.synapse_lookup_enabled=false)"
+            )
+        )
+    nodes, edges = inject_memory_nodes(
+        nodes,
+        edges,
+        config,
+        synapse_lookup_enabled=synapse_lookup_enabled,
+    )
+    nodes, edges = inject_synapse_query_nodes(
+        nodes,
+        edges,
+        config,
+        synapse_lookup_enabled=synapse_lookup_enabled,
+    )
+
+    # Generated nodes must still satisfy max_nodes, edge integrity, service dependencies,
+    # and cycle constraints; only their reserved names are allowed in this second pass.
+    _validate_manifest_security(
+        nodes, edges, config, max_nodes=max_nodes, allow_generated_nodes=True
+    )
 
     # ── Phase 4: Trace injection (observability) ──
     # Note: _trace node injection is deprecated. Traces are now logged

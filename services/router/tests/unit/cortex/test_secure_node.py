@@ -18,6 +18,7 @@ import pytest
 from contextunity.core.exceptions import SecurityError, TamperDetectedError
 from contextunity.core.tokens import ContextToken, TokenBuilder
 
+from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
 from contextunity.router.core.context import (
     get_accumulated_provenance,
     get_current_access_token,
@@ -26,6 +27,7 @@ from contextunity.router.core.context import (
     reset_provenance_accumulator,
     set_current_access_token,
 )
+from contextunity.router.cortex.node_observation import NodeExecutionObservation
 from contextunity.router.cortex.secure_node import make_secure_node
 
 # ── Fixtures ──────────────────────────────────────────────────────────────
@@ -69,6 +71,16 @@ def _tenant_scope_default(monkeypatch):
         "contextunity.router.cortex.secure_node.resolve_node_effective_tenants",
         lambda *args, **kwargs: ("default",),
     )
+
+
+@pytest.fixture
+def _enable_post_node_recording(tmp_path):
+    config = RouterConfig()
+    config.memory.synapse_post_node_recording_enabled = True
+    config.memory.dlq0_path = str(tmp_path / "router-dlq0.jsonl")
+    set_core_config(config)
+    yield
+    reset_core_config()
 
 
 def _sync_node(state: dict, config: dict) -> dict:
@@ -359,6 +371,113 @@ async def test_token_restored_even_on_error(_set_token, root_token):
     current = get_current_access_token()
     assert current is not None
     assert current.token_id == root_token.token_id
+
+
+@pytest.mark.asyncio
+async def test_post_node_recording_captures_success(
+    _set_token,
+    _enable_post_node_recording,
+    monkeypatch,
+):
+    recorded: list[tuple[NodeExecutionObservation, ContextToken]] = []
+
+    async def _capture(
+        observation: NodeExecutionObservation,
+        *,
+        access_token: ContextToken,
+    ) -> None:
+        recorded.append((observation, access_token))
+
+    monkeypatch.setattr(
+        "contextunity.router.cortex.secure_node.record_node_execution_observation",
+        _capture,
+    )
+    secure = make_secure_node(
+        "worker_node",
+        _sync_node,
+        {"config": {"node_role": "worker"}},
+        requires_llm=False,
+    )
+
+    result = await secure(
+        {
+            "tenant_id": "default",
+            "trace_id": "run-1",
+            "metadata": {"agent_id": "agent-1", "graph_name": "support_graph"},
+        },
+        {},
+    )
+
+    assert result["result"] == "ok"
+    observation, token = recorded[0]
+    assert token.allowed_tenants == ("default",)
+    assert observation["tenant_id"] == "default"
+    assert observation["agent_id"] == "agent-1"
+    assert observation["graph_name"] == "support_graph"
+    assert observation["graph_run_id"] == "run-1"
+    assert observation["node_name"] == "worker_node"
+    assert observation["node_role"] == "worker"
+    assert observation["action_type"] == "node_execution"
+    assert observation["action_data"]["success"] is True
+    assert observation["fault_class"] is None
+    assert observation["metadata"]["source"] == "router.secure_node"
+
+
+@pytest.mark.asyncio
+async def test_post_node_recording_captures_failure_without_masking_exception(
+    _set_token,
+    _enable_post_node_recording,
+    monkeypatch,
+):
+    recorded: list[NodeExecutionObservation] = []
+
+    def _failing_node(state: dict, config: dict) -> dict:
+        raise ValueError("bad tool output")
+
+    async def _capture(
+        observation: NodeExecutionObservation,
+        *,
+        access_token: ContextToken,
+    ) -> None:
+        recorded.append(observation)
+
+    monkeypatch.setattr(
+        "contextunity.router.cortex.secure_node.record_node_execution_observation",
+        _capture,
+    )
+    secure = make_secure_node("worker_node", _failing_node, requires_llm=False)
+
+    with pytest.raises(ValueError, match="bad tool output"):
+        await secure({"tenant_id": "default", "metadata": {}}, {})
+
+    observation = recorded[0]
+    assert observation["action_data"]["success"] is False
+    assert observation["action_data"]["error_type"] == "ValueError"
+    assert observation["fault_class"] == "agent_fault"
+
+
+@pytest.mark.asyncio
+async def test_post_node_recording_failure_does_not_mask_node_result(
+    _set_token,
+    _enable_post_node_recording,
+    monkeypatch,
+):
+    async def _broken_recorder(
+        observation: NodeExecutionObservation,
+        *,
+        access_token: ContextToken,
+    ) -> None:
+        raise RuntimeError("brain unavailable")
+
+    monkeypatch.setattr(
+        "contextunity.router.cortex.secure_node.record_node_execution_observation",
+        _broken_recorder,
+    )
+    secure = make_secure_node("worker_node", _sync_node, requires_llm=False)
+
+    result = await secure({"tenant_id": "default", "metadata": {}}, {})
+
+    assert result["result"] == "ok"
 
 
 # ── 11. Default Parameter Mutation Killers ────────────────────────────────

@@ -15,11 +15,9 @@ def auth_env(monkeypatch):
     ``set_project_identity``/``set_signing_backend`` mutate process-global
     singletons that ``monkeypatch`` cannot undo. Without an explicit reset on
     teardown, this "test-project"/"test-secret-1234" state leaks into
-    whatever test runs next in the same process — the same bug class fixed
-    in ``tests/integration_inproc/conftest.py``'s ``inproc_auth_env`` (see
-    ``planner/roadmap/phase-01/tasks/brain-sdk-blackboard-parity.md``), found
-    a second time here during CP-1b (2026-07-04): this fixture had zero
-    teardown at all, not even a partial one.
+    whatever test runs next in the same process — mirrors the teardown
+    ``tests/integration_inproc/conftest.py``'s ``inproc_auth_env`` fixture
+    already does for the same reason.
     """
     from contextunity.core.config import get_core_config, reset_core_config
     from contextunity.core.sdk.identity import reset_project_identity, set_project_identity

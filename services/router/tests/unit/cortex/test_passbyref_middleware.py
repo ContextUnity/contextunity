@@ -1,4 +1,4 @@
-"""Unit tests for the feature-flagged PassByRef Router middleware (phase-01 §1.5).
+"""Unit tests for the feature-flagged PassByRef Router middleware.
 
 Covers the no-op paths directly (flag off, non-dict result, no token/tenant)
 without needing live Brain — those never call ``get_brain_client`` at all.
@@ -23,7 +23,7 @@ from contextunity.router.cortex.compiler.node_executors.passbyref_middleware imp
     maybe_convert_result_to_ref,
     passbyref_enabled,
 )
-from contextunity.router.cortex.types import GraphState
+from contextunity.router.cortex.types import GraphState, is_graph_state
 
 
 def _state(**overrides: object) -> GraphState:
@@ -42,7 +42,9 @@ def _state(**overrides: object) -> GraphState:
         "final_output": {},
     }
     base.update(overrides)
-    return base  # type: ignore[return-value]
+    if not is_graph_state(base):
+        raise AssertionError("invalid test graph state")
+    return base
 
 
 def test_flag_off_by_default(monkeypatch: pytest.MonkeyPatch):
@@ -80,6 +82,34 @@ async def test_noop_when_no_token_in_state(monkeypatch: pytest.MonkeyPatch):
     result = {"data": "x" * 5000}
 
     output = await maybe_convert_result_to_ref(result, state=_state(), node_name="n1")
+
+    assert output is result
+
+
+@pytest.mark.asyncio
+async def test_noop_when_token_tenant_is_ambiguous(monkeypatch: pytest.MonkeyPatch):
+    config = get_core_config()
+    monkeypatch.setattr(config, "enable_passbyref", True)
+    monkeypatch.setattr(config, "passbyref_threshold_bytes", 1)
+    token = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=("memory:write",),
+        allowed_tenants=("contextmed", "other"),
+        ttl_s=3600.0,
+    )
+    result = {"data": "x" * 5000}
+
+    def _fail_get_brain_client(tenant_id: object, token: object) -> object:
+        raise AssertionError("ambiguous tenant must not write a PassByRef record")
+
+    monkeypatch.setattr(
+        "contextunity.router.cortex.compiler.node_executors.passbyref_middleware.get_brain_client",
+        _fail_get_brain_client,
+    )
+
+    output = await maybe_convert_result_to_ref(
+        result, state=_state(__token__=token, tenant_id="contextmed"), node_name="n1"
+    )
 
     assert output is result
 
@@ -134,8 +164,8 @@ async def test_conversion_uses_configured_passbyref_ttl(monkeypatch: pytest.Monk
     assert isinstance(output, dict)
     assert output["memory_ref"] == "ref-1"
     assert output["expires_at"] == "2026-07-04T00:01:00+00:00"
-    # phase-01 §1.5 "preserve provenance": graph state holds plain dicts, so
-    # the router:auto_passbyref tag rides inside the envelope, and the
+    # Preserve provenance: graph state holds plain dicts, so the
+    # router:auto_passbyref tag rides inside the envelope, and the
     # Blackboard record itself is attributed to the converting node.
     assert output["provenance"] == ["router:auto_passbyref"]
     assert seen["created_by"] == "router:auto_passbyref:tool-node"
@@ -143,7 +173,7 @@ async def test_conversion_uses_configured_passbyref_ttl(monkeypatch: pytest.Monk
 
 @pytest.mark.asyncio
 async def test_conversion_threshold_is_configurable(monkeypatch: pytest.MonkeyPatch):
-    """phase-01 §1.5: threshold defaults to 1024 but must be configurable
+    """Threshold defaults to 1024 but must be configurable
     (CU_PASSBYREF_THRESHOLD_BYTES -> SharedConfig.passbyref_threshold_bytes)."""
     config = get_core_config()
     monkeypatch.setattr(config, "enable_passbyref", True)

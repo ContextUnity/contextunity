@@ -41,6 +41,17 @@ def test_router_brain_grpc_url_is_canonical(monkeypatch):
     reset_shared_config()
 
 
+def test_router_synapse_lookup_rollout_flag_defaults_off_and_env_enables(monkeypatch):
+    reset_core_config()
+    assert get_core_config().memory.synapse_lookup_enabled is False
+
+    reset_core_config()
+    monkeypatch.setenv("CU_ROUTER_MEMORY_SYNAPSE_LOOKUP_ENABLED", "true")
+
+    assert get_core_config().memory.synapse_lookup_enabled is True
+    reset_core_config()
+
+
 def test_router_config_rejects_unknown_security_field() -> None:
     with pytest.raises(ValidationError, match="tls_require_client_authx"):
         RouterConfig.model_validate({"tls_require_client_authx": False})

@@ -49,6 +49,10 @@ router: {}
   # tenants: []
 
 # -- Observability ------------------------------------------------------------
+# Router-side BrainSynapse memory lookup rollout gate. Defaults to false in code.
+# memory:
+#   synapse_lookup_enabled: false
+
 # otel_enabled: false
 # otel_endpoint: http://localhost:4317
 # langfuse_enabled: false

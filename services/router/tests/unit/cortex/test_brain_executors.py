@@ -13,11 +13,11 @@ from contextunity.core.sdk.models import SearchResult
 from contextunity.core.tokens import ContextToken
 
 from contextunity.router.cortex.compiler.platform_tools.brain.executors import (
-    _brain_kg_query_executor,
-    _brain_memory_read_executor,
-    _brain_memory_write_executor,
-    _brain_search_executor,
-    _brain_upsert_executor,
+    brain_kg_query_executor,
+    brain_memory_read_executor,
+    brain_memory_write_executor,
+    brain_search_executor,
+    brain_upsert_executor,
 )
 from contextunity.router.cortex.compiler.platform_tools.brain.schemas import (
     BrainKGQueryConfig,
@@ -165,7 +165,7 @@ class TestBrainSearchExecutor:
     async def test_extracts_query_from_dynamic_bucket(self, fake_brain):
         state = _state_with_token()
         state["dynamic"] = {"query": "find stuff"}
-        result = await _brain_search_executor(state, BrainSearchConfig())
+        result = await brain_search_executor(state, BrainSearchConfig())
         assert fake_brain.search_calls[0]["query_text"] == "find stuff"
         assert result["query"] == "find stuff"
 
@@ -174,31 +174,31 @@ class TestBrainSearchExecutor:
         state = _state_with_token(
             messages=[{"role": "user", "content": "hello brain"}],
         )
-        await _brain_search_executor(state, BrainSearchConfig())
+        await brain_search_executor(state, BrainSearchConfig())
         assert fake_brain.search_calls[0]["query_text"] == "hello brain"
 
     @pytest.mark.asyncio
     async def test_empty_state_uses_empty_query(self, fake_brain):
         state = _state_with_token()
-        await _brain_search_executor(state, BrainSearchConfig())
+        await brain_search_executor(state, BrainSearchConfig())
         assert fake_brain.search_calls[0]["query_text"] == ""
 
     @pytest.mark.asyncio
     async def test_top_k_propagated(self, fake_brain):
         state = _state_with_token()
-        await _brain_search_executor(state, BrainSearchConfig(top_k=3))
+        await brain_search_executor(state, BrainSearchConfig(top_k=3))
         assert fake_brain.search_calls[0]["limit"] == 3
 
     @pytest.mark.asyncio
     async def test_collection_filter(self, fake_brain):
         state = _state_with_token()
-        await _brain_search_executor(state, BrainSearchConfig(collection="docs"))
+        await brain_search_executor(state, BrainSearchConfig(collection="docs"))
         assert fake_brain.search_calls[0]["source_types"] == ["docs"]
 
     @pytest.mark.asyncio
     async def test_tenant_id_from_state(self, fake_brain):
         state = _state_with_token(tenant_id="proj-x")
-        await _brain_search_executor(state, BrainSearchConfig())
+        await brain_search_executor(state, BrainSearchConfig())
         assert fake_brain.search_calls[0]["tenant_id"] == "proj-x"
 
 
@@ -212,7 +212,7 @@ class TestBrainMemoryReadExecutor:
         fake_brain._episodes = [{"id": "ep1", "content": "hello"}]
         fake_brain._facts = {"name": "Alice"}
         state = _state_with_token()
-        result = await _brain_memory_read_executor(state, BrainMemoryReadConfig())
+        result = await brain_memory_read_executor(state, BrainMemoryReadConfig())
         assert result["episodes"] == [{"id": "ep1", "content": "hello"}]
         assert result["facts"] == {"name": "Alice"}
         assert result["user_id"] == "user-1"
@@ -221,18 +221,18 @@ class TestBrainMemoryReadExecutor:
     async def test_rejects_token_without_user_id(self, fake_brain):
         state = _state_with_token(user_id=None)
         with pytest.raises(SecurityError, match="user-bound"):
-            await _brain_memory_read_executor(state, BrainMemoryReadConfig())
+            await brain_memory_read_executor(state, BrainMemoryReadConfig())
 
     @pytest.mark.asyncio
     async def test_rejects_cross_user_config_override(self, fake_brain):
         state = _state_with_token(user_id="user-1")
         with pytest.raises(SecurityError, match="must match"):
-            await _brain_memory_read_executor(state, BrainMemoryReadConfig(user_id="user-2"))
+            await brain_memory_read_executor(state, BrainMemoryReadConfig(user_id="user-2"))
 
     @pytest.mark.asyncio
     async def test_limit_propagated(self, fake_brain):
         state = _state_with_token()
-        await _brain_memory_read_executor(state, BrainMemoryReadConfig(last_n=3))
+        await brain_memory_read_executor(state, BrainMemoryReadConfig(last_n=3))
         assert fake_brain.get_recent_episodes_calls[0]["limit"] == 3
 
 
@@ -244,7 +244,7 @@ class TestBrainMemoryWriteExecutor:
     @pytest.mark.asyncio
     async def test_writes_episode_from_final_output(self, fake_brain):
         state = _state_with_token(final_output="important discovery")
-        result = await _brain_memory_write_executor(state, BrainMemoryWriteConfig())
+        result = await brain_memory_write_executor(state, BrainMemoryWriteConfig())
         assert result["success"] is True
         assert result["episode_id"] == "ep-001"
         assert fake_brain.add_episode_calls[0]["content"] == "important discovery"
@@ -254,25 +254,25 @@ class TestBrainMemoryWriteExecutor:
         state = _state_with_token(
             messages=[{"role": "assistant", "content": "response text"}],
         )
-        await _brain_memory_write_executor(state, BrainMemoryWriteConfig())
+        await brain_memory_write_executor(state, BrainMemoryWriteConfig())
         assert "response text" in fake_brain.add_episode_calls[0]["content"]
 
     @pytest.mark.asyncio
     async def test_rejects_token_without_user_id(self, fake_brain):
         state = _state_with_token(user_id=None)
         with pytest.raises(SecurityError, match="user-bound"):
-            await _brain_memory_write_executor(state, BrainMemoryWriteConfig())
+            await brain_memory_write_executor(state, BrainMemoryWriteConfig())
 
     @pytest.mark.asyncio
     async def test_rejects_cross_user_config_override(self, fake_brain):
         state = _state_with_token(user_id="user-1")
         with pytest.raises(SecurityError, match="must match"):
-            await _brain_memory_write_executor(state, BrainMemoryWriteConfig(user_id="user-2"))
+            await brain_memory_write_executor(state, BrainMemoryWriteConfig(user_id="user-2"))
 
     @pytest.mark.asyncio
     async def test_session_id_propagated(self, fake_brain):
         state = _state_with_token(session_id="sess-42")
-        await _brain_memory_write_executor(state, BrainMemoryWriteConfig())
+        await brain_memory_write_executor(state, BrainMemoryWriteConfig())
         assert fake_brain.add_episode_calls[0]["session_id"] == "sess-42"
 
 
@@ -284,20 +284,20 @@ class TestBrainUpsertExecutor:
     @pytest.mark.asyncio
     async def test_upserts_string_content(self, fake_brain):
         state = _state_with_token(final_output="new document text")
-        result = await _brain_upsert_executor(state, BrainUpsertConfig())
+        result = await brain_upsert_executor(state, BrainUpsertConfig())
         assert result["success"] is True
         assert fake_brain.upsert_calls[0]["content"] == "new document text"
 
     @pytest.mark.asyncio
     async def test_upserts_dict_content_as_string(self, fake_brain):
         state = _state_with_token(final_output={"key": "value"})
-        await _brain_upsert_executor(state, BrainUpsertConfig())
+        await brain_upsert_executor(state, BrainUpsertConfig())
         assert "key" in fake_brain.upsert_calls[0]["content"]
 
     @pytest.mark.asyncio
     async def test_collection_propagated(self, fake_brain):
         state = _state_with_token(final_output="doc")
-        await _brain_upsert_executor(state, BrainUpsertConfig(collection="my_collection"))
+        await brain_upsert_executor(state, BrainUpsertConfig(collection="my_collection"))
         assert fake_brain.upsert_calls[0]["source_type"] == "my_collection"
 
 
@@ -313,7 +313,7 @@ class TestBrainKGQueryExecutor:
 
         state = _state_with_token()
         with pytest.raises(PlatformServiceError, match="query_kg"):
-            await _brain_kg_query_executor(state, BrainKGQueryConfig())
+            await brain_kg_query_executor(state, BrainKGQueryConfig())
 
     @pytest.mark.asyncio
     async def test_calls_query_kg_when_available(self, fake_brain):
@@ -326,7 +326,7 @@ class TestBrainKGQueryExecutor:
 
         state = _state_with_token()
         state["dynamic"] = {"entity": "Alice"}
-        result = await _brain_kg_query_executor(
+        result = await brain_kg_query_executor(
             state,
             BrainKGQueryConfig(direction="outbound", depth=2),
         )

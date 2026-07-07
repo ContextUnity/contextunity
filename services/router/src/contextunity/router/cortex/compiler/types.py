@@ -54,7 +54,6 @@ class ToolBindingConfig(TypedDict, total=False):
     episodes_limit: int
     experiences_limit: int
     multi_query_expansion: bool
-    full_history_scan: bool
     pii_scan: bool
 
     # ── Content Processing ──
@@ -318,6 +317,11 @@ class ProjectManifest(CompilerManifestConfig, total=False):
         services: Service dependency declarations (brain, shield, worker).
         max_retries: Maximum retries for cyclic graphs.
         timeout: Graph execution timeout in seconds.
+        admin_graph: Explicit opt-in required for any agent node in this
+            graph to bind admin-scoped tools (``required_permission`` prefixed
+            ``admin:``, e.g. Brain admin observability tools). Defaults to
+            False — most graphs must never gain cross-tenant admin access
+            just because a manifest happens to list an admin tool's name.
     """
 
     nodes: list[CompilerNodeSpec]
@@ -325,6 +329,7 @@ class ProjectManifest(CompilerManifestConfig, total=False):
     services: dict[str, ServiceDependencyConfig]
     max_retries: int
     timeout: int
+    admin_graph: bool
 
 
 def resolve_manifest_max_retries(config: ProjectManifest) -> int | None:

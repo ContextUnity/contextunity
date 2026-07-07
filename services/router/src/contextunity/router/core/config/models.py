@@ -61,6 +61,16 @@ class PrivacyConfig(BaseModel):
     allow_plaintext_pii: bool = Field(default=False)
 
 
+class MemoryConfig(BaseModel):
+    """Router-side memory rollout gates."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+
+    synapse_lookup_enabled: bool = False
+    synapse_post_node_recording_enabled: bool = False
+    dlq0_path: str = ".contextunity/router-dlq0.jsonl"
+
+
 class RouterSection(BaseModel):
     """Router service instance configuration (tenants, feature flags, graph)."""
 

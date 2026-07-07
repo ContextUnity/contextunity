@@ -1,7 +1,8 @@
-"""CP-1 regression: Phase 1 memory work must not weaken the compiler contract.
+"""Regression: memory-system work (Blackboard, PassByRef, etc.) must never
+weaken the graph compiler's core security/telemetry contract.
 
-Covers `planner/roadmap/phase-01/phase-01.md` work package 1.1 in one place so a
-Blackboard-focused change trips a single, obviously-named test file:
+Covers the following invariants in one place so a Blackboard-focused change
+trips a single, obviously-named test file:
 
 1. Every compiled node — including the Blackboard platform tool nodes — is
    wrapped by `make_secure_node()`.
@@ -25,7 +26,7 @@ from contextunity.router.cortex.compiler.node_executors.platform import make_pla
 
 
 def _blackboard_nodes_and_edges() -> tuple[list[dict], list[dict]]:
-    """Two `type: tool` nodes bound to the CP-1a Blackboard platform tools."""
+    """Two `type: tool` nodes bound to the Blackboard platform tools."""
     return (
         [
             {

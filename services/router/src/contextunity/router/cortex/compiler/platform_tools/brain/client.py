@@ -4,7 +4,7 @@ from typing import Protocol, runtime_checkable
 
 from contextunity.core import ContextToken
 from contextunity.core.sdk.models import SearchResult
-from contextunity.core.sdk.responses import EpisodeRecord
+from contextunity.core.sdk.responses import EpisodeRecord, SynapseRecord
 from contextunity.core.types import ContextUnitPayload, JsonDict
 
 
@@ -125,6 +125,84 @@ class BrainClientProtocol(Protocol):
 
         Returns:
             Service response payload: ``{records: [...]}``.
+        """
+        ...
+
+    # SynapseMixin
+    async def record_synapse(
+        self,
+        *,
+        tenant_id: str | None = None,
+        agent_id: str,
+        action_type: str,
+        action_data: JsonDict | None = None,
+        action_data_ref: str | None = None,
+        thought_trace_ref: str | None = None,
+        content_hash: str | None = None,
+        graph_name: str | None = None,
+        graph_run_id: str | None = None,
+        node_id: str | None = None,
+        node_name: str | None = None,
+        node_role: str = "worker",
+        scope_path: str | None = None,
+        context_summary: str | None = None,
+        client_id: str | None = None,
+        fault_class: str | None = None,
+        status: str = "active",
+        q_action: float = 0.5,
+        q_hypothesis: float = 0.5,
+        q_relevance: float = 0.5,
+        metadata: JsonDict | None = None,
+    ) -> ContextUnitPayload:
+        """Record one BrainSynapse learning trace.
+
+        Returns:
+            The service response payload unchanged (id, Q-values, status, etc.).
+        """
+        ...
+
+    async def query_synapses(
+        self,
+        *,
+        tenant_id: str | None = None,
+        action_type: str | None = None,
+        agent_id: str | None = None,
+        node_role: str | None = None,
+        status: str | None = None,
+        scope_path: str | None = None,
+        min_q: float = 0.6,
+        limit: int = 5,
+    ) -> list[SynapseRecord]:
+        """Query BrainSynapses, ranked by q_composite and bounded by limit.
+
+        Returns:
+            Rows ordered by q_composite descending.
+        """
+        ...
+
+    async def update_synapse_q(
+        self,
+        *,
+        synapse_id: str,
+        q_action: float | None = None,
+        q_hypothesis: float | None = None,
+        q_relevance: float | None = None,
+        fault_class: str | None = None,
+        status: str | None = None,
+        metadata: JsonDict | None = None,
+        review_id: str | None = None,
+        event_id: str | None = None,
+        reward_source: str | None = None,
+        node_role: str | None = None,
+        success: bool | None = None,
+        current_q_action: float | None = None,
+        current_q_hypothesis: float | None = None,
+        current_q_relevance: float | None = None,
+    ) -> ContextUnitPayload:
+        """Update Q-values/fault/status on one tenant-owned Synapse.
+
+        Returns:
+            The service response payload unchanged (id, Q-values, updated_at).
         """
         ...
 

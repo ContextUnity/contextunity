@@ -1,7 +1,8 @@
 """Brain Platform Tools — executors for compiled graph nodes.
 
 Registers brain_search, brain_memory_read/write, brain_blackboard_read/write,
-brain_kg_query, brain_upsert into PlatformToolRegistry.
+brain_kg_query, brain_upsert, brain_synapse_query/record/update_q into
+PlatformToolRegistry.
 
 Each tool wraps BrainClient SDK calls with proper tenant isolation.
 """
@@ -14,6 +15,9 @@ from .executors import (
     brain_memory_read_executor,
     brain_memory_write_executor,
     brain_search_executor,
+    brain_synapse_query_executor,
+    brain_synapse_record_executor,
+    brain_synapse_update_q_executor,
     brain_upsert_executor,
 )
 from .schemas import (
@@ -23,6 +27,9 @@ from .schemas import (
     BrainMemoryReadConfig,
     BrainMemoryWriteConfig,
     BrainSearchConfig,
+    BrainSynapseQueryConfig,
+    BrainSynapseRecordConfig,
+    BrainSynapseUpdateQConfig,
     BrainUpsertConfig,
 )
 
@@ -79,6 +86,28 @@ def register_brain_tools(registry: PlatformRegistry) -> None:
                 config_schema=BrainUpsertConfig,
                 required_scopes=["brain:write"],
             ),
+            ToolRegistrationSpec(
+                binding="brain_synapse_query",
+                executor=brain_synapse_query_executor,
+                config_schema=BrainSynapseQueryConfig,
+                # Must match Brain's BrainPermissionInterceptor.RPC_PERMISSION_MAP
+                # for QuerySynapses (memory:read).
+                required_scopes=["memory:read"],
+            ),
+            ToolRegistrationSpec(
+                binding="brain_synapse_record",
+                executor=brain_synapse_record_executor,
+                config_schema=BrainSynapseRecordConfig,
+                # Must match RecordSynapse (memory:write).
+                required_scopes=["memory:write"],
+            ),
+            ToolRegistrationSpec(
+                binding="brain_synapse_update_q",
+                executor=brain_synapse_update_q_executor,
+                config_schema=BrainSynapseUpdateQConfig,
+                # Must match UpdateSynapseQ (memory:write).
+                required_scopes=["memory:write"],
+            ),
         ],
     )
 
@@ -91,5 +120,8 @@ __all__ = [
     "BrainBlackboardWriteConfig",
     "BrainBlackboardReadConfig",
     "BrainKGQueryConfig",
+    "BrainSynapseQueryConfig",
+    "BrainSynapseRecordConfig",
+    "BrainSynapseUpdateQConfig",
     "BrainUpsertConfig",
 ]

@@ -313,6 +313,75 @@ async def test_agent_node_executor_binds_allowed_tools():
 
 
 @pytest.mark.asyncio
+async def test_agent_node_rejects_admin_tool_binding_without_admin_graph_flag():
+    """A graph manifest that doesn't declare admin_graph=True cannot bind
+    Brain admin observability tools, even if it lists one by name."""
+    from contextunity.router.modules.tools.brain_admin_tools import query_traces
+    from contextunity.router.modules.tools.secure import SecureTool
+
+    admin_tool = SecureTool.wrap(query_traces, permission="admin:read")
+    node_spec = {
+        "name": "agent",
+        "type": "agent",
+        "model": "openai/gpt-5-mini",
+        "tools": ["query_traces"],
+        "config": {"state_output_key": "answer"},
+    }
+
+    with patch(
+        "contextunity.router.modules.tools.discover_all_tools",
+        return_value=[admin_tool],
+    ):
+        executor = make_agent_node(node_spec, {})
+        with pytest.raises(SecurityError, match="admin_graph"):
+            await executor(_make_state(messages=[{"role": "user", "content": "hi"}]), {})
+
+
+@pytest.mark.asyncio
+async def test_agent_node_allows_admin_tool_binding_with_admin_graph_flag():
+    """A manifest explicitly opting into admin_graph=True may bind admin tools."""
+    from contextunity.router.modules.tools.brain_admin_tools import query_traces
+    from contextunity.router.modules.tools.secure import SecureTool
+
+    admin_tool = SecureTool.wrap(query_traces, permission="admin:read")
+    node_spec = {
+        "name": "agent",
+        "type": "agent",
+        "model": "openai/gpt-5-mini",
+        "tools": ["query_traces"],
+        "config": {"state_output_key": "answer", "tool_choice": "auto"},
+    }
+
+    mock_response = MagicMock()
+    mock_response.content = "done"
+    mock_response.tool_calls = []
+
+    mock_bound = AsyncMock()
+    mock_bound.ainvoke.return_value = mock_response
+
+    from langchain_core.language_models.chat_models import BaseChatModel
+
+    mock_model = MagicMock(spec=BaseChatModel)
+    mock_model.bind_tools.return_value = mock_bound
+
+    with (
+        patch(
+            "contextunity.router.modules.models.model_registry.create_llm",
+            return_value=mock_model,
+        ),
+        patch(
+            "contextunity.router.modules.tools.discover_all_tools",
+            return_value=[admin_tool],
+        ),
+    ):
+        executor = make_agent_node(node_spec, {"admin_graph": True})
+        result = await executor(_make_state(messages=[{"role": "user", "content": "hi"}]), {})
+
+    assert result["answer"] == "done"
+    mock_model.bind_tools.assert_called_once_with([admin_tool], tool_choice="auto")
+
+
+@pytest.mark.asyncio
 async def test_llm_node_executor():
     """Test LLM Node execution and output key routing."""
     node_spec = {
@@ -347,6 +416,107 @@ async def test_llm_node_executor():
         assert result["classification"] == "result_content"
         mock_get_registry.return_value.create_llm.assert_called_once()
         mock_model.generate.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_llm_node_includes_injected_memory_facts_and_episodes_in_prompt():
+    """state["memory"] (from the auto-injected _memory_load node) reaches
+    the LLM's system prompt as a bounded, labeled summary."""
+    node_spec = {"name": "planner", "type": "llm", "config": {"model": "gpt-4o"}}
+
+    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
+
+    with patch(
+        "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
+    ) as mock_get_registry:
+        mock_model = AsyncMock()
+        mock_model.generate.return_value = ModelResponse(
+            text="ok",
+            raw_provider=ProviderInfo(
+                provider="openai", model_name="gpt-4o", model_key="openai/gpt-4o"
+            ),
+        )
+        mock_get_registry.return_value.create_llm.return_value = mock_model
+
+        state = _make_state(
+            messages=[{"role": "user", "content": "hi"}],
+            memory={
+                "facts": {"favorite_color": "blue"},
+                "episodes": [{"content": "asked about refunds yesterday"}],
+            },
+        )
+        executor = make_llm_node(node_spec, {})
+        await executor(state, {})
+
+    request = mock_model.generate.call_args.args[0]
+    assert "favorite_color" in request.system
+    assert "asked about refunds yesterday" in request.system
+
+
+@pytest.mark.asyncio
+async def test_llm_node_includes_injected_synapses_in_prompt():
+    """state["memory_synapses"] (from the depth-tier _memory_synapse_query
+    node) reaches the LLM's system prompt, separately from facts/episodes."""
+    node_spec = {"name": "planner", "type": "llm", "config": {"model": "gpt-4o"}}
+
+    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
+
+    with patch(
+        "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
+    ) as mock_get_registry:
+        mock_model = AsyncMock()
+        mock_model.generate.return_value = ModelResponse(
+            text="ok",
+            raw_provider=ProviderInfo(
+                provider="openai", model_name="gpt-4o", model_key="openai/gpt-4o"
+            ),
+        )
+        mock_get_registry.return_value.create_llm.return_value = mock_model
+
+        state = _make_state(
+            messages=[{"role": "user", "content": "hi"}],
+            memory_synapses={
+                "synapses": [
+                    {"context_summary": "resolved a similar refund case", "q_composite": 0.91}
+                ]
+            },
+        )
+        executor = make_llm_node(node_spec, {})
+        await executor(state, {})
+
+    request = mock_model.generate.call_args.args[0]
+    assert "resolved a similar refund case" in request.system
+    assert "0.91" in request.system
+
+
+@pytest.mark.asyncio
+async def test_llm_node_without_injected_memory_has_no_memory_section():
+    """No memory/memory_synapses/synapses in state → system prompt unchanged
+    (no stray empty section appended)."""
+    node_spec = {"name": "planner", "type": "llm", "config": {"model": "gpt-4o"}}
+
+    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
+
+    with patch(
+        "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
+    ) as mock_get_registry:
+        mock_model = AsyncMock()
+        mock_model.generate.return_value = ModelResponse(
+            text="ok",
+            raw_provider=ProviderInfo(
+                provider="openai", model_name="gpt-4o", model_key="openai/gpt-4o"
+            ),
+        )
+        mock_get_registry.return_value.create_llm.return_value = mock_model
+
+        executor = make_llm_node(node_spec, {})
+        await executor(_make_state(messages=[{"role": "user", "content": "hi"}]), {})
+
+    request = mock_model.generate.call_args.args[0]
+    assert request.system is not None
+    assert "Known facts" not in request.system
+    assert "Relevant past experience" not in request.system
+    assert "Recent conversation episodes" not in request.system
 
 
 @pytest.mark.asyncio

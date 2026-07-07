@@ -14,6 +14,7 @@ from __future__ import annotations
 import functools
 import inspect
 from contextvars import Token
+from time import perf_counter
 from typing import NamedTuple
 
 from contextunity.core import ContextToken, get_contextunit_logger
@@ -38,6 +39,8 @@ from contextunity.router.cortex.config_resolution import (
     metadata_project_config,
 )
 from contextunity.router.cortex.events import BrainEvent
+from contextunity.router.cortex.node_observation import build_node_execution_observation
+from contextunity.router.cortex.synapse_recorder import record_node_execution_observation
 from contextunity.router.cortex.tenant_scope import resolve_node_effective_tenants
 from contextunity.router.cortex.types import (
     ExecutionMetadata,
@@ -480,7 +483,15 @@ def make_secure_node(
 
         return token_ref, effective_state, actual_pii_masking
 
-    def _finalize_execution(token_ref: Token[ContextToken | None]) -> None:
+    async def _finalize_execution(
+        token_ref: Token[ContextToken | None],
+        *,
+        effective_state: GraphState,
+        recording_token: ContextToken | None,
+        started_at: float,
+        result: StateUpdate | None,
+        error: BaseException | None,
+    ) -> None:
         """Perform post-execution cleanup, telemetry dispatch, and context restoration.
 
         Dispatches a telemetry completion event for the node and restores the previous
@@ -496,6 +507,60 @@ def make_secure_node(
         except RuntimeError:
             pass
         reset_current_access_token(token_ref)
+        if recording_token is None:
+            return
+        from contextunity.router.core.config.main import get_core_config
+
+        if not get_core_config().memory.synapse_post_node_recording_enabled:
+            return
+        try:
+            observation = build_node_execution_observation(
+                node_name=node_name,
+                node_spec=spec,
+                state=effective_state,
+                token=recording_token,
+                started_at=started_at,
+                result=result,
+                error=error,
+            )
+        except Exception as exc:
+            # A failed record already writes DLQ-0 inside the recorder; a
+            # failed *build* must leave the same replayable trace, with
+            # whatever attribution is known at this point.
+            from contextunity.core.faults import fault_event
+
+            from contextunity.router.cortex.compiler.dlq0 import write_router_dlq_event
+
+            event = fault_event(
+                exc,
+                event_type="router.node.observation_build_failed",
+                error_code="synapse.observation_build_failed",
+                node_id=node_name,
+                retryable=False,
+                provenance=["router.secure_node"],
+                service="ContextRouter",
+                component="secure_node",
+                phase=2,
+                metadata={"source": "router.secure_node", "node_name": node_name},
+            )
+            await write_router_dlq_event(event)
+            logger.warning(
+                "Post-node observation build failed without masking node result: node=%s error=%s",
+                node_name,
+                exc.__class__.__name__,
+            )
+            return
+        try:
+            await record_node_execution_observation(observation, access_token=recording_token)
+        except Exception as exc:
+            # The recorder handles its own failures (including DLQ-0 fallback);
+            # reaching here means the DLQ path itself broke — log and move on,
+            # the node result must never be masked by observation plumbing.
+            logger.warning(
+                "Post-node observation failed without masking node result: node=%s error=%s",
+                node_name,
+                exc.__class__.__name__,
+            )
 
     @functools.wraps(node_func)
     async def secure_wrapper(
@@ -511,14 +576,16 @@ def make_secure_node(
         Returns:
             The update dictionary or object returned by the wrapped node function.
         """
+        recording_token = get_current_access_token()
+        started_at = perf_counter()
         token_ref, effective_state, actual_pii = _prepare_execution(state)
+        result: StateUpdate | None = None
+        error: BaseException | None = None
 
         try:
             # ── Execute inner node ────────────────────────────────────
             raw_result = node_func(effective_state, config)
-            result: StateUpdate = (
-                await raw_result if inspect.isawaitable(raw_result) else raw_result
-            )
+            result = await raw_result if inspect.isawaitable(raw_result) else raw_result
 
             # ── PII bypass enforcement ────────────────────────────────
             if actual_pii:
@@ -547,8 +614,18 @@ def make_secure_node(
                     )
 
             return result
+        except BaseException as exc:
+            error = exc
+            raise
         finally:
-            _finalize_execution(token_ref)
+            await _finalize_execution(
+                token_ref,
+                effective_state=effective_state,
+                recording_token=recording_token,
+                started_at=started_at,
+                result=result,
+                error=error,
+            )
 
     return secure_wrapper
 

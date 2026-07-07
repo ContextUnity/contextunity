@@ -93,6 +93,20 @@ class TestReservedNames:
         with pytest.raises(SecurityError, match="reserved"):
             validate_manifest_security([_node("System")], [], _manifest())
 
+    def test_memory_synapse_generated_name_rejected_in_manifest(self):
+        with pytest.raises(SecurityError, match="reserved"):
+            validate_manifest_security([_node("_memory_synapse_query")], [], _manifest())
+
+    def test_per_node_synapse_generated_name_rejected_in_manifest(self):
+        with pytest.raises(SecurityError, match="reserved"):
+            validate_manifest_security([_node("_planner_synapse_query")], [], _manifest())
+
+    def test_generated_synapse_name_allowed_only_in_post_injection_pass(self):
+        node = _tool_node("_planner_synapse_query", "brain_synapse_query")
+        manifest = _manifest(services={"brain": {"enabled": True}})
+
+        validate_manifest_security([node], [], manifest, allow_generated_nodes=True)
+
     def test_non_reserved_passes(self):
         validate_manifest_security([_node("my_agent")], [], _manifest())
 

@@ -42,6 +42,7 @@ RESERVED_NODE_NAMES: frozenset[str] = frozenset(
         # Platform-injected nodes (memory_injection.py)
         "_memory_load",
         "_memory_save",
+        "_memory_synapse_query",
         # Observability (Phase 4 — auto-injected trace node)
         "_trace",
     }
@@ -52,6 +53,10 @@ MAX_NODES_DEFAULT: int = 50
 
 # Node name format: lowercase alphanumeric + underscores only.
 _NODE_NAME_RE = re.compile(r"^[_a-z][a-z0-9_]{0,63}$")
+_GENERATED_SYNAPSE_QUERY_NODE_RE = re.compile(r"^_[a-z][a-z0-9_]*_synapse_query$")
+_GENERATED_NODE_NAMES: frozenset[str] = frozenset(
+    {"_memory_load", "_memory_save", "_memory_synapse_query", "_trace"}
+)
 
 # Service prefix → required service key in config.services
 _SERVICE_PREFIX_MAP: dict[str, str] = {
@@ -71,6 +76,7 @@ def validate_manifest_security(
     config: ProjectManifest,
     *,
     max_nodes: int = MAX_NODES_DEFAULT,
+    allow_generated_nodes: bool = False,
 ) -> None:
     """Validate manifest security invariants before compilation."""
     # Node count limit — prevents graph bombs
@@ -89,7 +95,12 @@ def validate_manifest_security(
             raise RouterGraphBuilderError(message="Node is missing required 'name' field.")
 
         # Reserved name check — prevents provenance forgery
-        if name.lower() in RESERVED_NODE_NAMES:
+        lower_name = name.lower()
+        is_reserved = (
+            lower_name in RESERVED_NODE_NAMES
+            or _GENERATED_SYNAPSE_QUERY_NODE_RE.match(lower_name) is not None
+        )
+        if is_reserved and not (allow_generated_nodes and _is_generated_node_name(lower_name)):
             raise SecurityError(
                 message=(
                     f"Node name '{name}' is reserved and cannot be used in manifests. "
@@ -184,6 +195,10 @@ def validate_manifest_security(
 
     # Cycle detection — back-edges require config.max_retries
     _validate_no_unguarded_cycles(edges, seen_names, config)
+
+
+def _is_generated_node_name(name: str) -> bool:
+    return name in _GENERATED_NODE_NAMES or _GENERATED_SYNAPSE_QUERY_NODE_RE.match(name) is not None
 
 
 def _validate_service_dependency(

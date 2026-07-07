@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Protocol, TypeGuard
 
 from contextunity.core import ContextToken, get_contextunit_logger
-from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_ref
 from contextunity.core.types import is_json_dict, is_object_dict, is_object_list
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
@@ -225,6 +225,8 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
 
         Raises:
             ConfigurationError: If referenced tools are unavailable.
+            SecurityError: If an admin-scoped tool is bound without the
+                manifest declaring ``admin_graph: true``.
             RouterLLMError: If the LLM cannot be created or is not a
                 ``BaseChatModel``.
         """
@@ -236,6 +238,36 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
         tenant_id = ""
         if isinstance(ctx_token, ContextToken) and ctx_token.allowed_tenants:
             tenant_id = ctx_token.allowed_tenants[0]
+
+        available = {
+            tool.name: tool for tool in discover_tools_for_project(metadata_project_id(state))
+        }
+        selected_tools = [available[name] for name in allowed_tool_names if name in available]
+        missing = sorted(set(allowed_tool_names) - {tool.name for tool in selected_tools})
+        if missing:
+            raise ConfigurationError(
+                message=f"Agent node '{node_name}' references unavailable tools: {missing}",
+                node_name=node_name,
+            )
+
+        if not manifest_config.get("admin_graph", False):
+            from contextunity.router.modules.tools.secure import SecureTool
+
+            admin_bound = sorted(
+                tool.name
+                for tool in selected_tools
+                if isinstance(tool, SecureTool) and tool.required_permission.startswith("admin:")
+            )
+            if admin_bound:
+                raise SecurityError(
+                    message=(
+                        f"Agent node '{node_name}' binds admin-scoped tool(s) {admin_bound}, "
+                        "but this graph's manifest is not marked admin_graph. Cross-tenant "
+                        "admin observability tools may only be bound by graphs explicitly "
+                        "designated as admin."
+                    ),
+                    node_name=node_name,
+                )
 
         try:
             llm = model_registry.create_llm(
@@ -249,17 +281,6 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
                 node_name=node_name,
                 model=model_name,
             ) from exc
-
-        available = {
-            tool.name: tool for tool in discover_tools_for_project(metadata_project_id(state))
-        }
-        selected_tools = [available[name] for name in allowed_tool_names if name in available]
-        missing = sorted(set(allowed_tool_names) - {tool.name for tool in selected_tools})
-        if missing:
-            raise ConfigurationError(
-                message=f"Agent node '{node_name}' references unavailable tools: {missing}",
-                node_name=node_name,
-            )
 
         messages = _messages_from_state(state, input_key)
 

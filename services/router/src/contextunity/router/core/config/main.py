@@ -6,7 +6,7 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.config import ServiceConfig, SharedSecurityConfig, set_env_default
 from pydantic import ConfigDict, Field
 
-from .models import LLMConfig, ModelsConfig, PrivacyConfig, RouterSection
+from .models import LLMConfig, MemoryConfig, ModelsConfig, PrivacyConfig, RouterSection
 from .providers import (
     AnthropicConfig,
     GoogleCSEConfig,
@@ -43,6 +43,7 @@ class RouterConfig(ServiceConfig):
     llm: LLMConfig = Field(default_factory=LLMConfig)
     router: RouterSection = Field(default_factory=RouterSection)
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
+    memory: MemoryConfig = Field(default_factory=MemoryConfig)
 
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
     security: SharedSecurityConfig = Field(default_factory=SecurityConfig)
@@ -120,6 +121,11 @@ def load_config(config_path: str | None = None) -> RouterConfig:
         "CU_ROUTER_DEBUG": "debug",
         "CU_ROUTER_PII_ENCRYPTION_TTL_SEC": "privacy.pii_encryption_ttl_seconds",
         "CU_ROUTER_ALLOW_PLAINTEXT_PII": "privacy.allow_plaintext_pii",
+        "CU_ROUTER_MEMORY_SYNAPSE_LOOKUP_ENABLED": "memory.synapse_lookup_enabled",
+        "CU_ROUTER_MEMORY_SYNAPSE_POST_NODE_RECORDING_ENABLED": (
+            "memory.synapse_post_node_recording_enabled"
+        ),
+        "CU_ROUTER_DLQ0_PATH": "memory.dlq0_path",
         # Model configuration
         "CU_ROUTER_DEFAULT_LLM": "models.default_llm",
         "CU_ROUTER_ALLOW_GLOBAL_FALLBACK": "models.allow_global_fallback",

@@ -279,6 +279,22 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
             if ref_text:
                 system_prompt = f"{system_prompt}\n\n{ref_text}" if system_prompt else ref_text
 
+        # Injected memory context (pipeline.memory / experience_lookup) —
+        # bounded summaries only, appended last so persona/prompt_ref intent
+        # is never diluted by however much memory happened to be injected.
+        from contextunity.router.cortex.compiler.memory_injection import (
+            format_memory_context_for_prompt,
+        )
+
+        memory_context = format_memory_context_for_prompt(state)
+        if memory_context:
+            system_prompt = (
+                f"{system_prompt}\n\n{memory_context}" if system_prompt else memory_context
+            )
+            from contextunity.router.core.context import append_provenance
+
+            append_provenance(f"memory_injection:{node_name}")
+
         # Read input from state (resolves dynamic → top-level → default)
         input_data_obj: object = read_state_input(state, state_input_key, default=[])
 

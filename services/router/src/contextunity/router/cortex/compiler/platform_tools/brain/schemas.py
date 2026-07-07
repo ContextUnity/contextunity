@@ -28,6 +28,8 @@ class BrainMemoryReadConfig(BaseModel, frozen=True):
     last_n: int = Field(default=5, ge=1, le=50)
     memory_scope: str = "default"
     user_id: str | None = None
+    include_facts: bool = True
+    include_episodes: bool = True
 
 
 class BrainMemoryWriteConfig(BaseModel, frozen=True):
@@ -75,3 +77,56 @@ class BrainUpsertConfig(BaseModel, frozen=True):
 
     collection: str = "default"
     metadata_schema: JsonMetadata | None = None
+
+
+class BrainSynapseQueryConfig(BaseModel, frozen=True):
+    """Config for brain_synapse_query tool."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    action_type: str | None = None
+    agent_id: str | None = None
+    node_role: str | None = None
+    status: str | None = None
+    scope_path: str | None = None
+    min_q: float = Field(default=0.7, ge=0.0, le=1.0)
+    limit: int = Field(default=3, ge=1, le=50)
+
+
+class BrainSynapseRecordConfig(BaseModel, frozen=True):
+    """Config for brain_synapse_record tool.
+
+    ``state_input_key`` names the state/dynamic key holding the action data
+    to record; when omitted the executor falls back to ``tool_result`` /
+    ``final_output``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    action_type: str
+    node_role: str = "worker"
+    scope_path: str | None = None
+    state_input_key: str | None = None
+    fault_class: str | None = None
+    status: str = "active"
+    q_action: float = Field(default=0.5, ge=0.0, le=1.0)
+    q_hypothesis: float = Field(default=0.5, ge=0.0, le=1.0)
+    q_relevance: float = Field(default=0.5, ge=0.0, le=1.0)
+
+
+class BrainSynapseUpdateQConfig(BaseModel, frozen=True):
+    """Config for brain_synapse_update_q tool.
+
+    ``state_input_key`` names the state/dynamic key holding the target
+    Synapse's ID (produced by an earlier ``brain_synapse_record`` or
+    ``brain_synapse_query`` node in the same run).
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    state_input_key: str = "synapse_id"
+    q_action: float | None = Field(default=None, ge=0.0, le=1.0)
+    q_hypothesis: float | None = Field(default=None, ge=0.0, le=1.0)
+    q_relevance: float | None = Field(default=None, ge=0.0, le=1.0)
+    fault_class: str | None = None
+    status: str | None = None

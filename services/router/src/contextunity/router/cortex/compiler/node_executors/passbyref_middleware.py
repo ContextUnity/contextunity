@@ -11,14 +11,12 @@ Scoped to "wrapped" output mode only. "direct" mode's dict *is* the state
 update (specific required keys like ``_last_node``) — replacing it with a
 reference envelope would corrupt graph execution, not just shrink a payload.
 
-Phase boundary (CP-1b): this middleware covers the *create* side only.
-Runtime consumers that resolve envelopes back to content are Phase 2+ scope
-(BrainSynapse memory injection and experience writes consume refs — see
-``planner/roadmap/phase-02/phase-02.md`` "PassByRef" invariants); until then
-refs are resolved explicitly via ``contextunity.core.passbyref.
-resolve_pass_by_ref[_batch]`` or a downstream ``platform:brain_blackboard_read``
-node. Do not enable the flag on graphs whose downstream nodes read the wrapped
-payload inline without one of those resolve paths.
+This middleware covers the *create* side only — it never resolves envelopes
+back to content itself. Refs are resolved explicitly via
+``contextunity.core.passbyref.resolve_pass_by_ref[_batch]`` or a downstream
+``platform:brain_blackboard_read`` node. Do not enable the flag on graphs
+whose downstream nodes read the wrapped payload inline without one of those
+resolve paths.
 """
 
 from __future__ import annotations
@@ -26,16 +24,17 @@ from __future__ import annotations
 import re
 
 from contextunity.core.config import get_core_config
+from contextunity.core.exceptions import SecurityError
 from contextunity.core.passbyref import (
     is_pass_by_ref,
     maybe_pass_by_ref,
     payload_size_bytes,
 )
 from contextunity.core.sdk.contextunit import ContextUnit
-from contextunity.core.tokens import ContextToken
 from contextunity.core.types import is_json_dict
 
 from ...compiler.platform_tools.brain.client import get_brain_client
+from ...compiler.platform_tools.helpers.base import resolve_tenant_and_token
 from ...types import GraphState
 
 
@@ -71,9 +70,9 @@ async def maybe_convert_result_to_ref(
     if is_pass_by_ref(result) or payload_size_bytes(result) <= config.passbyref_threshold_bytes:
         return result
 
-    token = state.get("__token__")
-    tenant_id = state.get("tenant_id")
-    if not isinstance(token, ContextToken) or not tenant_id:
+    try:
+        tenant_id, token = resolve_tenant_and_token(state, binding="auto_passbyref")
+    except SecurityError:
         return result
 
     brain_client = get_brain_client(tenant_id, token)
@@ -89,9 +88,8 @@ async def maybe_convert_result_to_ref(
     )
     # Graph state carries plain dicts, not ContextUnits, so the provenance
     # appended by maybe_pass_by_ref would be lost with the throwaway unit —
-    # carry it inside the envelope instead (phase-01 §1.5 "preserve
-    # provenance"); resolve_pass_by_ref[_batch] merges it back into the
-    # resolved unit's provenance.
+    # carry it inside the envelope instead; resolve_pass_by_ref[_batch] merges
+    # it back into the resolved unit's provenance.
     envelope = dict(converted.payload)
     envelope["provenance"] = list(converted.provenance)
     return envelope
