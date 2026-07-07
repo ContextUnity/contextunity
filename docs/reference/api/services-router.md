@@ -7,8 +7,8 @@ Package: `contextunity.router`
 Code path: `services/router`
 Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 
-Modules: `373`
-Public classes/functions/methods: `1003`
+Modules: `375`
+Public classes/functions/methods: `1008`
 
 ## `contextunity.router`
 
@@ -189,6 +189,14 @@ class LLMConfig
 ```
 
 Provider-agnostic LLM request controls.
+
+### Class `MemoryConfig`
+
+```python
+class MemoryConfig
+```
+
+Router-side memory rollout gates.
 
 ### Class `ModelSelector`
 
@@ -1568,6 +1576,34 @@ Path: `services/router/src/contextunity/router/cortex/graphs/self_healing.py`
 ainvoke(state: ContextUnitPayload) -> ContextUnitPayload
 ```
 
+## `contextunity.router.cortex.node_observation`
+
+Path: `services/router/src/contextunity/router/cortex/node_observation.py`
+
+Typed post-node execution observations for BrainSynapse evidence.
+
+### Class `NodeExecutionObservation`
+
+```python
+class NodeExecutionObservation
+```
+
+Canonical Router node-completion evidence recorded as a BrainSynapse.
+
+### Function `build_node_execution_observation`
+
+```python
+build_node_execution_observation(*, node_name: str, node_spec: CompilerNodeSpec, state: GraphState, token: ContextToken, started_at: float, result: StateUpdate | None, error: BaseException | None) -> NodeExecutionObservation
+```
+
+Build sanitized, bounded evidence for a completed secure-node execution.
+
+### Function `is_node_role`
+
+```python
+is_node_role(value: object) -> TypeGuard[NodeRole]
+```
+
 ## `contextunity.router.cortex.prompt_source`
 
 Path: `services/router/src/contextunity/router/cortex/prompt_source.py`
@@ -2891,6 +2927,20 @@ to_dict() -> dict[str, str | None]
 ```
 
 Serialize the isolation context to a plain dictionary.
+
+## `contextunity.router.cortex.synapse_recorder`
+
+Path: `services/router/src/contextunity/router/cortex/synapse_recorder.py`
+
+BrainSynapse recording side effects owned by the secure-node boundary.
+
+### Function `record_node_execution_observation`
+
+```python
+record_node_execution_observation(observation: NodeExecutionObservation, *, access_token: ContextToken) -> None
+```
+
+Record post-node evidence, falling back to DLQ-0 when Brain is unavailable.
 
 ## `contextunity.router.cortex.tenant_scope`
 

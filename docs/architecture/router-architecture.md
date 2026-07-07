@@ -434,11 +434,14 @@ Identity variables (`user_id`, `tenant_id`) are **never** present in request pay
 
 ### SecureNode Wrapping
 Every compiled graph node is wrapped by `make_secure_node()` which executes the following steps:
-1. Extract the `ContextToken` from the current graph state.
-2. Verify token scopes against the node's `required_scopes` metadata.
-3. Attenuate (scope-down) token scopes to prevent escalation.
+1. Resolve the active `ContextToken` from the Router context.
+2. Resolve node scopes, tenant scope, prompt-integrity policy, and PII policy.
+3. Attenuate the node token to the minimum required permissions and tenant set.
 4. Execute node logic using the attenuated token.
-5. Wrap any exceptions in a typed `PlatformServiceError` boundary.
+5. Dispatch node start/end telemetry and restore the caller token even on failure.
+6. When `router.yml: memory.synapse_post_node_recording_enabled=true`, record bounded BrainSynapse execution evidence after node completion: `success`, `fault_class`, duration, content hash, graph/node identifiers, and idempotency metadata. This evidence is neutral by default; final outcome/Q reward replay belongs to the Event Journal phase.
+
+Post-node recording is a Router side effect owned by the secure-node boundary, not a synthetic graph node. If the Brain write fails, Router writes `router.node.execution_synapse_write_failed` to DLQ-0 and preserves the original node result or exception.
 
 ### Worker Callbacks (ExecuteNode)
 Temporal workers executing remote jobs can offload single node executions back to the Router over gRPC using `ExecuteNode`. To ensure security:

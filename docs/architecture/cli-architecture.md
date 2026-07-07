@@ -78,7 +78,7 @@ User runs: contextunity local brain-export -t my-tenant
   ↓
 local_brain_export(output, tenant, db_path)
   ↓
-SqliteVecStorageBackend(db_path) → opens SQLite file
+SqliteBrainStore(db_path) → opens SQLite file
   ↓
 BrainPortableArchiveWriter(output_dir).export(store, tenant_ids)
   ↓
@@ -121,7 +121,7 @@ from contextunity.brain.storage.portable import BrainPortableArchiveWriter  # at
 | `contextunity.core.exceptions` | `ConfigurationError` |
 | `contextunity.core.discovery` | `discover_services()` for `status` |
 | `contextunity.brain.storage.portable` | Archive writer/reader for `brain-export`/`brain-validate` |
-| `contextunity.brain.storage.sqlite` | `SqliteVecStorageBackend` for local DB |
+| `contextunity.brain.storage.sqlite` | `SqliteBrainStore` for local DB |
 | `contextunity.brain.service.local` | `create_local_brain()` factory |
 | `contextunity.router.service.local` | `create_local_router()` factory |
 | `contextunity.worker.local` | `create_local_worker()` factory |
@@ -132,7 +132,7 @@ from contextunity.brain.storage.portable import BrainPortableArchiveWriter  # at
 
 1. **No Business Logic in CLI**: CLI commands must act only as thin orchestration wrappers. Do not embed domain business logic here.
 2. **Lazy Import Pattern**: As documented above, keep the CLI boot path fast and lightweight.
-3. **No Direct Database Queries**: Never execute raw SQL queries from the CLI. Always delegate to the appropriate storage abstractions (`SqliteVecStorageBackend` or `BrainPortableArchiveWriter`).
+3. **No Direct Database Queries**: Never execute raw SQL queries from the CLI. Always delegate to the appropriate storage abstractions (`SqliteBrainStore` or `BrainPortableArchiveWriter`).
 4. **Configuration Safety**: All settings and paths must go through `contextunity.core.config`. No bare `os.getenv()`.
 5. **CLI Size Constraints**: Command definition modules (e.g. `main.py`) must remain under 400 lines. If a command handler grows, delegate to CLI subcommands in `commands/`.
 6. **Fail-Closed Target Resolution**: Unresolved targets (such as unregistered `stack:*` patterns) must crash explicitly. Never silently fall back to defaults.

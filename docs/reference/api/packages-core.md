@@ -7,8 +7,8 @@ Package: `contextunity.core`
 Code path: `packages/core`
 Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 
-Modules: `164`
-Public classes/functions/methods: `569`
+Modules: `167`
+Public classes/functions/methods: `580`
 
 ## `contextunity.core`
 
@@ -963,6 +963,52 @@ register(cls, code: str, error_class: type[ContextUnityError]) -> None
 ```
 
 Register an error code mapping to an exception class.
+
+## `contextunity.core.faults`
+
+Path: `packages/core/src/contextunity/core/faults.py`
+
+Shared fault taxonomy.
+
+### Class `FaultEvent`
+
+```python
+class FaultEvent
+```
+
+DebugBus-ready typed event envelope — the DLQ-0 record body used
+
+### Function `classify_exception`
+
+```python
+classify_exception(exc: BaseException) -> FaultClass
+```
+
+Best-effort classification of a raised exception into a fault class.
+
+### Function `fault_event`
+
+```python
+fault_event(exc: BaseException, *, event_type: str, error_code: str, tenant_id: str | None = None, graph_run_id: str | None = None, node_id: str | None = None, synapse_id: str | None = None, ref_kind: str | None = None, ref_id: str | None = None, content_hash: str | None = None, retryable: bool = False, provenance: list[str] | None = None, fault_class: FaultClass | None = None, service: str | None = None, component: str | None = None, phase: int | None = None, metadata: JsonDict | None = None) -> JsonDict
+```
+
+Shape any exception as a DebugBus-ready event envelope.
+
+### Function `is_fault_class`
+
+```python
+is_fault_class(value: object) -> TypeGuard[FaultClass]
+```
+
+Narrow an arbitrary value to ``FaultClass`` if it's one of the five.
+
+### Function `penalizes_agent_q`
+
+```python
+penalizes_agent_q(fault_class: FaultClass | None) -> bool
+```
+
+Whether this fault class is allowed to automatically degrade Q-values.
 
 ## `contextunity.core.grpc_client_errors`
 
@@ -2210,6 +2256,14 @@ class ReferenceTenantMismatchError
 class ReferenceUnsupportedKindError
 ```
 
+### Function `content_hash_of`
+
+```python
+content_hash_of(content: Mapping[str, object]) -> str
+```
+
+Stable content hash shared by every PassByRef envelope builder and
+
 ### Function `is_pass_by_ref`
 
 ```python
@@ -2256,7 +2310,7 @@ Resolve many PassByRef envelopes with exactly one Brain read call.
 to_debugbus_event(error: PassByRefError, *, service: str, component: str = 'passbyref', trace_id: str | None = None, graph_run_id: str | None = None) -> JsonDict
 ```
 
-Shape a :class:`PassByRefError` as the DebugBus-ready event from
+Shape a :class:`PassByRefError` as a DebugBus-ready event, used as
 
 ## `contextunity.core.passbyref.BlackboardRefClient`
 
@@ -2971,6 +3025,48 @@ write_blackboard(*, tenant_id: str, scope_path: str, content: ContextUnitPayload
 ```
 
 Write a Blackboard record for pass-by-reference between graph nodes.
+
+## `contextunity.core.sdk.clients.brain.synapses`
+
+Path: `packages/core/src/contextunity/core/sdk/clients/brain/synapses.py`
+
+BrainSynapse methods — Flat Memory Phase B.
+
+### Class `SynapseMixin`
+
+```python
+class SynapseMixin
+```
+
+Mixin with BrainSynapse record/query/update-Q operations via gRPC.
+
+## `contextunity.core.sdk.clients.brain.synapses.SynapseMixin`
+
+Path: `packages/core/src/contextunity/core/sdk/clients/brain/synapses.py`
+
+### Function `query_synapses`
+
+```python
+query_synapses(*, tenant_id: str | None = None, action_type: str | None = None, agent_id: str | None = None, node_role: str | None = None, status: str | None = None, scope_path: str | None = None, min_q: float = 0.6, limit: int = 5) -> list[SynapseRecord]
+```
+
+Query BrainSynapses, ranked by q_composite and bounded by limit.
+
+### Function `record_synapse`
+
+```python
+record_synapse(*, tenant_id: str | None = None, agent_id: str, action_type: str, action_data: JsonDict | None = None, action_data_ref: str | None = None, thought_trace_ref: str | None = None, content_hash: str | None = None, graph_name: str | None = None, graph_run_id: str | None = None, node_id: str | None = None, node_name: str | None = None, node_role: str = 'worker', scope_path: str | None = None, context_summary: str | None = None, client_id: str | None = None, fault_class: str | None = None, status: str = 'active', q_action: float = 0.5, q_hypothesis: float = 0.5, q_relevance: float = 0.5, metadata: JsonDict | None = None) -> ContextUnitPayload
+```
+
+Record one BrainSynapse learning trace.
+
+### Function `update_synapse_q`
+
+```python
+update_synapse_q(*, synapse_id: str, q_action: float | None = None, q_hypothesis: float | None = None, q_relevance: float | None = None, fault_class: str | None = None, status: str | None = None, metadata: JsonDict | None = None, review_id: str | None = None, event_id: str | None = None, reward_source: str | None = None, node_role: str | None = None, success: bool | None = None, current_q_action: float | None = None, current_q_hypothesis: float | None = None, current_q_relevance: float | None = None) -> ContextUnitPayload
+```
+
+Update Q-values/fault/status on one tenant-owned Synapse.
 
 ## `contextunity.core.sdk.clients.brain.traces`
 
@@ -3915,6 +4011,14 @@ class StartWorkflowWireFields
 ```
 
 Common ``WorkerClient.start_workflow()`` wire keys.
+
+### Class `SynapseRecord`
+
+```python
+class SynapseRecord
+```
+
+Single BrainSynapse learning-trace record from Brain (query_synapses).
 
 ### Class `TraceRecord`
 

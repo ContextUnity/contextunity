@@ -775,7 +775,7 @@ Events search page context.
 ### Function `index_context`
 
 ```python
-index_context(*, client: 'BrainAdminClient | None' = None, store: 'AgentStore | None' = None) -> IndexContext
+index_context(*, tenant_id: str = '', client: 'BrainAdminClient | None' = None, store: 'AgentStore | None' = None) -> IndexContext
 ```
 
 Dashboard index page context.

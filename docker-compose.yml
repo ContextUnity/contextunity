@@ -5,6 +5,24 @@
 #   docker compose down           # Stop all
 #   docker compose up -d brain     # Start specific service
 #   ./scripts/cu-docker.sh start  # With management script
+#
+# Troubleshooting: containers healthy but unreachable (connection
+# hangs/times out on published ports, e.g. localhost:5432), on a machine
+# running Tailscale
+# ------------------------------------------------------------------------
+# Tailscale's iptables/nftables integration can end up blocking traffic to
+# Docker's bridge networks (containers ping/connect fine from inside the
+# host's own docker network, but nothing reaches them from outside it — ARP
+# for the container IP never resolves). Fix: enable LAN access from Tailscale
+# exit-node mode:
+#
+#   tailscale set --exit-node-allow-lan-access=true
+#
+# If containers were started before applying the fix, recreate them so they
+# get a fresh bridge attachment: `docker compose down && docker compose up -d`.
+# `docker restart <container>` alone is not sufficient — it does not
+# reattach the bridge networking, only the fresh `down`+`up` (or a Docker
+# daemon restart) does.
 
 services:
   # ── Infrastructure ──────────────────────────────────────────

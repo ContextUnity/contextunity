@@ -599,7 +599,7 @@ Get policy for a project.
 ### Function `update_policy`
 
 ```python
-update_policy(project_id: str, *, max_ttl_seconds: int | None = None, only_permissions: list[str] | None = None, add_allow: list[str] | None = None, remove_allow: list[str] | None = None) -> ProjectPolicy
+update_policy(project_id: str, *, max_ttl_seconds: int | None = None, only_permissions: list[str] | None = None, add_allow: list[str] | None = None, remove_allow: list[str] | None = None, only_tenants: list[str] | None = None) -> ProjectPolicy
 ```
 
 Update policy for a project.
@@ -1169,7 +1169,7 @@ Path: `services/shield/src/contextunity/shield/middleware.py`
 ### Function `pre_llm_guard`
 
 ```python
-pre_llm_guard(user_input: str, *, context: str = '', rag_chunks: list[dict[str, object]] | None = None, request_id: str = '', tenant: str = '') -> MiddlewareResult
+pre_llm_guard(user_input: str, *, context: str = '', rag_chunks: list[dict[str, object]] | None = None, request_id: str = '', tenant: str = '', token: ContextToken | None = None) -> MiddlewareResult
 ```
 
 Run all Shield checks before LLM processing.

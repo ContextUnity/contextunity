@@ -37,6 +37,7 @@ jobs:
       contextshield: ${{ steps.filter.outputs.contextshield }}
       contextforge: ${{ steps.filter.outputs.contextforge }}
       cli: ${{ steps.filter.outputs.cli }}
+      integration_tests: ${{ steps.filter.outputs.integration_tests }}
       commerce: ${{ steps.filter.outputs.commerce }}
       rag: ${{ steps.filter.outputs.rag }}
       spatial: ${{ steps.filter.outputs.spatial }}
@@ -105,6 +106,11 @@ jobs:
             cli:
               - 'packages/cli/**'
               - 'packages/core/**'
+            integration_tests:
+              - 'tests/**'
+              - 'packages/core/**'
+              - 'services/brain/**'
+              - 'services/router/**'
             commerce:
               - 'extensions/commerce/**'
               - 'types/django/**'
@@ -143,6 +149,7 @@ jobs:
                 "${{ steps.filter.outputs.contextshield }}" == "true" || \
                 "${{ steps.filter.outputs.contextforge }}" == "true" || \
                 "${{ steps.filter.outputs.cli }}" == "true" || \
+                "${{ steps.filter.outputs.integration_tests }}" == "true" || \
                 "${{ steps.filter.outputs.commerce }}" == "true" || \
                 "${{ steps.filter.outputs.rag }}" == "true" || \
                 "${{ steps.filter.outputs.spatial }}" == "true" || \
@@ -257,9 +264,58 @@ jobs:
       - name: Prepare standalone pyproject.toml
         run: sed -i '/\[tool\.uv\.sources\]/,$d' services/brain/pyproject.toml
       - run: uv build --package contextunity-brain
-      - run: uv run pytest services/brain/tests/ -v --tb=short
+      - name: Initialize Brain Postgres schema
+        working-directory: services/brain
+        run: uv run python -m scripts.init_brain
         env:
           BRAIN_DATABASE_URL: postgresql://test:test@localhost:5432/test_brain
+      - run: uv run pytest services/brain/tests/ -v --tb=short
+        env:
+          # BRAIN_DATABASE_URL is for migration scripts (services/brain/scripts/,
+          # migrations/env.py) only — the pytest suite's live-Postgres fixtures
+          # gate on BRAIN_TEST_DSN specifically. Without this, every
+          # BRAIN_TEST_DSN-gated parity test in this suite silently skips.
+          BRAIN_DATABASE_URL: postgresql://test:test@localhost:5432/test_brain
+          BRAIN_TEST_DSN: postgresql://test:test@localhost:5432/test_brain
+
+  build-integration-tests:
+    name: build (integration tests)
+    needs: [changes, lint]
+    if: >-
+      needs.changes.outputs.contextcore == 'true' ||
+      needs.changes.outputs.contextbrain == 'true' ||
+      needs.changes.outputs.contextrouter == 'true' ||
+      needs.changes.outputs.integration_tests == 'true' ||
+      needs.changes.outputs.is_release == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: ankane/pgvector:latest
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test_brain
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - name: Initialize Brain Postgres schema
+        working-directory: services/brain
+        run: uv run python -m scripts.init_brain
+        env:
+          BRAIN_DATABASE_URL: postgresql://test:test@localhost:5432/test_brain
+      # Root-level tests/ span core+brain+router together (in-proc gRPC,
+      # live-Postgres RLS, fixture generators) — kept on the full workspace
+      # install (no per-package pyproject.toml detach) since they import
+      # across all three packages, unlike the standalone per-service jobs above.
+      - run: uv run pytest tests/ -v --tb=short
+        env:
+          BRAIN_TEST_DSN: postgresql://test:test@localhost:5432/test_brain
 
   build-contextrouter:
     name: build (contextrouter)
