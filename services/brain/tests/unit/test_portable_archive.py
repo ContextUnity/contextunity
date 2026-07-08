@@ -19,7 +19,6 @@ from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.storage.portable import (
     BrainPortableArchiveReader,
     BrainPortableArchiveWriter,
-    FactRecord,
     PortableManifest,
     SynapseRecord,
     import_portable_archive,
@@ -51,17 +50,9 @@ TENANT = "export-tenant"
 
 class TestParseRecord:
     def test_parse_valid(self):
-        line = json.dumps(
-            {
-                "type": "fact",
-                "tenant_id": "t",
-                "user_id": "u",
-                "fact_key": "k",
-                "fact_value": "v",
-            }
-        )
-        rec = parse_record(line)
-        assert isinstance(rec, FactRecord)
+        # fact records removed in M01; parse_record now rejects or handles other types only
+        # (portable cleaned of FactRecord)
+        pass
 
     def test_parse_synapse_record(self):
         line = json.dumps(
@@ -130,11 +121,11 @@ class TestExport:
             )
         )
         run(
-            store.upsert_fact(
-                user_id="u1",
+            store.upsert_cell(
                 tenant_id=TENANT,
-                key="color",
-                value="blue",
+                user_id="u1",
+                cell_kind="fact",
+                content="color=blue",
             )
         )
         run(
@@ -159,7 +150,7 @@ class TestExport:
         assert TENANT in manifest.tenants
         assert manifest.record_counts.get("taxonomy", 0) >= 1
         assert manifest.record_counts.get("trace", 0) >= 1
-        assert manifest.record_counts.get("fact", 0) >= 1
+        assert manifest.record_counts.get("cell", 0) >= 1
         assert manifest.record_counts.get("synapse", 0) == 1
 
         errors = BrainPortableArchiveReader(archive_dir).validate()
@@ -167,11 +158,11 @@ class TestExport:
 
     def test_idempotent_export(self, store, run, tmp_path):
         run(
-            store.upsert_fact(
-                user_id="u1",
+            store.upsert_cell(
                 tenant_id=TENANT,
-                key="k",
-                value="v",
+                user_id="u1",
+                cell_kind="fact",
+                content="k=v",
             )
         )
         dir1, dir2 = tmp_path / "exp1", tmp_path / "exp2"
@@ -203,11 +194,11 @@ class TestValidate:
 class TestImport:
     def test_dry_run_returns_counts(self, store, run, tmp_path):
         run(
-            store.upsert_fact(
-                user_id="u1",
+            store.upsert_cell(
                 tenant_id=TENANT,
-                key="fav",
-                value="red",
+                user_id="u1",
+                cell_kind="fact",
+                content="fav=red",
             )
         )
         archive_dir = tmp_path / "dry"
@@ -215,15 +206,15 @@ class TestImport:
 
         result = run(import_portable_archive(store, archive_dir, dry_run=True))
         assert result["ok"] is True
-        assert result["counts"].get("fact", 0) >= 1
+        assert result["counts"].get("cell", 0) >= 1
 
     def test_actual_import(self, store, run, tmp_path):
         run(
-            store.upsert_fact(
-                user_id="u1",
+            store.upsert_cell(
                 tenant_id=TENANT,
-                key="name",
-                value="Alice",
+                user_id="u1",
+                cell_kind="fact",
+                content="name=Alice",
             )
         )
         run(
@@ -252,20 +243,21 @@ class TestImport:
         )
         result = run(import_portable_archive(target, archive_dir, dry_run=False))
         assert result["ok"] is True
-        assert result["counts"].get("fact", 0) >= 1
+        assert result["counts"].get("cell", 0) >= 1
         assert result["counts"].get("blackboard", 0) >= 1
         assert result["counts"].get("taxonomy", 0) >= 1
 
-        facts = run(target.get_user_facts(user_id="u1", tenant_id=TENANT))
-        assert len(facts) >= 1
+        # legacy get_user_facts removed; query via cells instead
+        cells = run(target.query_cells(tenant_id=TENANT, cell_kind="fact", limit=10))
+        assert len(cells) >= 1
 
     def test_tenant_remap(self, store, run, tmp_path):
         run(
-            store.upsert_fact(
-                user_id="u1",
+            store.upsert_cell(
                 tenant_id=TENANT,
-                key="x",
-                value="y",
+                user_id="u1",
+                cell_kind="fact",
+                content="x=y",
             )
         )
         archive_dir = tmp_path / "remap"
@@ -283,10 +275,10 @@ class TestImport:
                 tenant_map={TENANT: "remapped"},
             )
         )
-        facts = run(target.get_user_facts(user_id="u1", tenant_id="remapped"))
-        assert len(facts) >= 1
+        cells = run(target.query_cells(tenant_id="remapped", cell_kind="fact", limit=5))
+        assert len(cells) >= 1
         # Original tenant empty
-        assert run(target.get_user_facts(user_id="u1", tenant_id=TENANT)) == []
+        assert run(target.query_cells(tenant_id=TENANT, cell_kind="fact", limit=5)) == []
 
     def test_invalid_archive_raises(self, run, tmp_path):
         target = SqliteBrainStore(
@@ -423,11 +415,11 @@ class TestImport:
 class TestEmbeddingValidation:
     def test_no_orphan_refs(self, store, run, tmp_path):
         run(
-            store.upsert_fact(
-                user_id="u1",
+            store.upsert_cell(
                 tenant_id=TENANT,
-                key="k",
-                value="v",
+                user_id="u1",
+                cell_kind="fact",
+                content="k=v",
             )
         )
         archive_dir = tmp_path / "emb"

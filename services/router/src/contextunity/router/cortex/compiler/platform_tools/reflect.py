@@ -2,8 +2,10 @@
 
 Runs at the end of the graph flow to:
 1. Record the conversation episode in episodic memory
-2. Extract and persist user facts (entity memory)
-3. Log an execution trace for observability
+2. Log an execution trace for observability
+
+Fact extraction is owned by Phase 3 auto-extract (``memory.auto_extract``),
+not this node.
 """
 
 from __future__ import annotations
@@ -122,7 +124,7 @@ def _estimate_token_usage(state: GraphState) -> JsonDict:
 
 
 async def reflect_interaction(state: GraphState) -> StateUpdate:
-    """Analyze finished interaction: persist episode, extract facts, log trace.
+    """Analyze finished interaction: persist episode and log trace.
 
     This is the END node of the graph — it produces no new messages.
     """
@@ -166,26 +168,7 @@ async def reflect_interaction(state: GraphState) -> StateUpdate:
         except Exception as e:  # graceful-degrade: tool failure returns empty result
             logger.error("Failed to record episode: %s", e)
 
-    # ── 2. Extract Facts (heuristic) ───────────────────────────────
-    if last_user_msg:
-        lower = last_user_msg.lower()
-        # Language detection heuristic
-        if any(c in lower for c in ["люблю", "подобається", "хочу"]):
-            for color in ["синій", "червоний", "чорний", "білий", "зелений"]:
-                if color in lower:
-                    try:
-                        await manager.upsert_user_fact(
-                            user_id=user_id,
-                            key="preferred_color",
-                            value=color,
-                            confidence=0.8,
-                            tenant_id=tenant_id,
-                        )
-                        logger.info("Memory: Extracted preference for %s", color)
-                    except Exception as e:  # graceful-degrade: tool failure returns empty result
-                        logger.error("Failed to upsert fact: %s", e)
-
-    # ── 3. Log Execution Trace ─────────────────────────────────────
+    # ── 2. Log Execution Trace ─────────────────────────────────────
     timing_ms = int((time.monotonic() - start_ts) * 1000)
     tool_calls = _extract_tool_calls(state)
     token_usage = _estimate_token_usage(state)

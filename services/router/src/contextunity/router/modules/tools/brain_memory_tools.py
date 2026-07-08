@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from contextunity.core.sdk import BrainClient
 
-from contextunity.core import get_contextunit_logger
+from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.types import JsonDict, is_json_dict, is_json_value, is_object_dict
 
 from contextunity.router.langchain_boundaries import tool
@@ -44,6 +44,13 @@ def _episode_json_rows(episodes: Sequence[object]) -> list[JsonDict]:
 
 # Per-tenant BrainClient cache — each tenant gets a properly scoped client
 _brain_clients: dict[str, BrainClient] = {}
+_brain_client_token_ids: dict[str, str] = {}
+
+
+def _auth_token_id(token: ContextToken | None) -> str:
+    if token is None:
+        return ""
+    return token.token_id
 
 
 def _get_brain_client(tenant_id: str) -> BrainClient:
@@ -55,15 +62,21 @@ def _get_brain_client(tenant_id: str) -> BrainClient:
     Memory operations require ``memory:write``, which is granted to
     the primary client token.
     """
-    if tenant_id not in _brain_clients:
-        from contextunity.core.sdk import BrainClient
+    from contextunity.router.modules.tools.auth_context import resolve_tool_context_token
 
-        from contextunity.router.modules.tools.auth_context import resolve_tool_context_token
+    auth_token = resolve_tool_context_token()
+    token_key = _auth_token_id(auth_token)
+    cached_key = _brain_client_token_ids.get(tenant_id)
+    if tenant_id in _brain_clients and cached_key == token_key:
+        return _brain_clients[tenant_id]
 
-        _brain_clients[tenant_id] = BrainClient(
-            tenant_id=tenant_id,
-            token=resolve_tool_context_token(),
-        )
+    from contextunity.core.sdk import BrainClient
+
+    _brain_clients[tenant_id] = BrainClient(
+        tenant_id=tenant_id,
+        token=auth_token,
+    )
+    _brain_client_token_ids[tenant_id] = token_key
     return _brain_clients[tenant_id]
 
 
@@ -158,12 +171,12 @@ async def recall_episodes(
 
 
 # ============================================================================
-# Entity Memory (User Facts) Tools
+# BrainCell fact tools
 # ============================================================================
 
 
 @tool
-async def learn_user_fact(
+async def learn_fact(
     user_id: str,
     key: str,
     value: str,
@@ -194,14 +207,15 @@ async def learn_user_fact(
     """
     try:
         brain = _get_brain_client(tenant_id)
-        await brain.upsert_fact(
+        await brain.upsert_cell(
             tenant_id=tenant_id,
             user_id=user_id,
-            key=key,
-            value=value,
-            confidence=confidence,
+            cell_kind="fact",
+            content=str(value),
+            metadata={"fact_key": key, "fact_value": value, "confidence": confidence},
+            source_type="tool",
         )
-        logger.info("Stored fact %s=%s for user %s", key, value, user_id)
+        logger.info("Stored fact cell %s=%s for user %s", key, value, user_id)
         return MemoryRecallResult(
             success=True,
             key=key,
@@ -209,12 +223,12 @@ async def learn_user_fact(
             user_id=user_id,
         )
     except Exception as e:
-        logger.error("Failed to store fact: %s", e)
+        logger.error("Failed to store fact cell: %s", e)
         return MemoryRecallResult(success=False, error=str(e))
 
 
 @tool
-async def recall_user_facts(
+async def recall_facts(
     user_id: str,
     tenant_id: str = "default",
 ) -> MemoryRecallResult:
@@ -233,25 +247,44 @@ async def recall_user_facts(
     """
     try:
         brain = _get_brain_client(tenant_id)
-        facts = await brain.get_user_facts(
+        cells = await brain.query_cells(
             tenant_id=tenant_id,
             user_id=user_id,
+            limit=50,
         )
-        logger.info("Retrieved %d facts for user %s", len(facts), user_id)
+        _memory_fact_kinds = frozenset({"fact", "preference", "entity"})
+        facts: dict[str, str] = {}
+        for c in cells:
+            kind = c.get("cell_kind")
+            if isinstance(kind, str) and kind not in _memory_fact_kinds:
+                continue
+            meta = c.get("metadata")
+            if is_json_dict(meta):
+                k = meta.get("fact_key")
+                v = meta.get("fact_value")
+                if k is not None:
+                    facts[str(k)] = str(v) if v is not None else ""
+                    continue
+            content = c.get("content")
+            if isinstance(content, str) and content.strip():
+                cell_id = c.get("id")
+                key = str(cell_id) if cell_id is not None else content.strip()[:32]
+                facts[key] = content.strip()
+        logger.info("Retrieved %d fact cells for user %s", len(facts), user_id)
         return MemoryRecallResult(
             success=True,
-            facts={str(k): str(v) for k, v in facts.items()},
+            facts=facts,
             count=len(facts),
             user_id=user_id,
         )
     except Exception as e:
-        logger.error("Failed to recall facts: %s", e)
+        logger.error("Failed to recall fact cells: %s", e)
         return MemoryRecallResult(success=False, error=str(e), facts={})
 
 
 __all__ = [
     "remember_episode",
     "recall_episodes",
-    "learn_user_fact",
-    "recall_user_facts",
+    "learn_fact",
+    "recall_facts",
 ]

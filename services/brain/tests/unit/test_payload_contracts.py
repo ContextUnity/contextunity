@@ -14,7 +14,6 @@ from contextunity.brain.payloads import (
     GraphSearchPayload,
     MatchDuckDBPayload,
     SearchPayload,
-    UpsertFactPayload,
 )
 
 # ═══════════════════════════════════════════════════════════════════
@@ -64,14 +63,6 @@ class TestDefaults:
         assert p.limit == 10
         assert p.min_score == 0.0
         assert p.source_types == []
-
-    def test_upsert_fact_fields(self):
-        p = UpsertFactPayload.model_validate(
-            {"tenant_id": "t", "user_id": "u", "key": "name", "value": "Alice"}
-        )
-        assert p.key == "name"
-        assert p.value == "Alice"
-        assert p.confidence == 1.0
 
 
 class TestMatchDuckDBPayload:

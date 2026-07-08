@@ -156,29 +156,55 @@ def resolve_tenant_id(
 ) -> str:
     """Derive the canonical tenant_id for this RPC.
 
-    Fail-closed: when neither the token's ``allowed_tenants`` nor the
-    payload provides a tenant, the request is rejected — there is no
-    shared fallback tenant.
+    Fail-closed per contract-boundaries:
+    - If explicit payload_tenant_id is given, use it (must be allowed by token if token has scope).
+    - Else if token has exactly one allowed_tenant, use it.
+    - 0 tenants or >1 tenants without explicit payload_tenant_id -> raise SecurityError.
+    Never silently pick allowed_tenants[0] (order-dependent, multi-tenant unsafe).
+
+    Token is SPOT for tenant identity. Matches router resolve_tenant_from_state pattern.
 
     Args:
         token (ContextToken | None): The security token for authentication.
-        payload_tenant_id (str | None): The payload tenant id parameter.
+        payload_tenant_id (str | None): The payload tenant id parameter (explicit).
 
     Returns:
-        str: The resulting string value.
+        str: The resolved tenant_id.
 
     Raises:
-        SecurityError: If no tenant can be derived from token or payload.
+        SecurityError: If cannot unambiguously resolve (0 or >1 without explicit).
     """
-    if token is not None and getattr(token, "allowed_tenants", None):
-        allowed = token.allowed_tenants
-        if payload_tenant_id and payload_tenant_id in allowed:
-            return payload_tenant_id
-        return allowed[0]
+    allowed: tuple[str, ...] = ()
+    if token is not None:
+        allowed = tuple(getattr(token, "allowed_tenants", None) or ())
+
     if payload_tenant_id:
+        if allowed and payload_tenant_id not in allowed:
+            raise SecurityError(
+                message=(
+                    f"Payload tenant_id {payload_tenant_id!r} not in "
+                    f"token.allowed_tenants={allowed}"
+                ),
+            )
         return payload_tenant_id
+
+    if len(allowed) == 1:
+        return allowed[0]
+
+    if len(allowed) == 0:
+        raise SecurityError(
+            message=(
+                "Cannot resolve tenant: token has no allowed_tenants "
+                "and no explicit tenant_id in payload."
+            ),
+        )
+
+    # len(allowed) > 1 and no explicit payload_tenant_id
     raise SecurityError(
-        message="Cannot resolve tenant: token has no allowed_tenants and payload has no tenant_id.",
+        message=(
+            f"Cannot resolve tenant: multiple allowed_tenants={sorted(allowed)} "
+            "and no explicit tenant_id. Provide tenant_id or narrow scope."
+        ),
     )
 
 
@@ -211,7 +237,9 @@ def validate_user_access(
 
     if user_id is None:
         raise SecurityError(
-            message="Tenant-wide access denied for user-bound token. Must specify matching user_id.",
+            message=(
+                "Tenant-wide access denied for user-bound token. Must specify matching user_id."
+            ),
         )
     if token.user_id != user_id:
         raise SecurityError(

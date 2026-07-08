@@ -2,6 +2,8 @@
 
 import asyncio
 
+from tests.fixtures.phase3 import load_phase3_fixtures
+
 from contextunity.router.modules.models.base import BaseLLM
 from contextunity.router.modules.models.types import (
     FinalTextEvent,
@@ -126,6 +128,12 @@ class TestModelRequest:
     def test_request_validation(self):
         """Test request validation."""
         # Test with system message
+
+    def test_shared_fixtures_provide_model_catalog_for_selection_logic(self):
+        """Model selection logic can load the minimal test models.yml from fixtures."""
+        fixtures = load_phase3_fixtures()
+        assert "models_yml" in fixtures
+        assert "cheap-fast" in fixtures["models_yml"]
         request = ModelRequest(parts=[TextPart(text="Hello")], system="You are a helpful assistant")
         assert request.system == "You are a helpful assistant"
 

@@ -142,17 +142,17 @@ async def _distill_episodes(
 
         for fact_key, fact_value in facts.items():
             try:
-                await brain.upsert_fact(
+                await brain.upsert_cell(
                     tenant_id=tenant_id,
                     user_id=user_id,
-                    key=fact_key,
-                    value=fact_value,
-                    confidence=0.8,
-                    source_id=f"retention:{datetime.now().strftime('%Y%m%d')}",
+                    cell_kind="fact",
+                    content=str(fact_value),
+                    metadata={"fact_key": fact_key, "fact_value": fact_value, "source": "retention_distill"},
+                    source_type="retention",
                 )
                 fact_count += 1
-            except Exception as exc:  # graceful-degrade: continue other facts
-                logger.warning("Failed to upsert fact %s for %s: %s", fact_key, user_id, exc)
+            except Exception as exc:  # graceful-degrade
+                logger.warning("Failed to upsert fact cell %s for %s: %s", fact_key, user_id, exc)
 
     return fact_count
 

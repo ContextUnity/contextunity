@@ -4,8 +4,17 @@ import pytest
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.tokens import ContextToken
 from langchain_core.tools import BaseTool, tool
+from tests.fixtures.phase3 import load_phase3_fixtures
 
 from contextunity.router.modules.tools.secure import SecureTool
+
+
+def test_shared_fixtures_provide_braincell_data_for_injection_tests():
+    """Secure tool and injection tests can use shared braincell and embedding fixtures."""
+    fixtures = load_phase3_fixtures()
+    assert "braincells" in fixtures
+    assert "embedding_enrichment" in fixtures
+
 
 # ─── Fixtures ───
 

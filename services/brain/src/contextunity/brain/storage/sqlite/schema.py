@@ -79,6 +79,12 @@ def apply_preflight_renames(db: sqlite3.Connection) -> None:
         cells_columns = {row[1] for row in db.execute("PRAGMA table_info(cells)").fetchall()}
         if "content_hash" not in cells_columns:
             db.execute("ALTER TABLE cells ADD COLUMN content_hash TEXT")
+        if "source_ref" not in cells_columns:
+            db.execute("ALTER TABLE cells ADD COLUMN source_ref TEXT")
+        if "confidence" not in cells_columns:
+            db.execute("ALTER TABLE cells ADD COLUMN confidence REAL NOT NULL DEFAULT 0.5")
+        if "visibility" not in cells_columns:
+            db.execute("ALTER TABLE cells ADD COLUMN visibility TEXT NOT NULL DEFAULT 'tenant'")
 
 
 def build_core_ddl() -> list[str]:
@@ -115,12 +121,15 @@ def build_core_ddl() -> list[str]:
             node_kind       TEXT DEFAULT 'concept',
             source_type     TEXT,
             source_id       TEXT,
+            source_ref      TEXT,
             title           TEXT,
             content         TEXT NOT NULL,
             struct_data     TEXT,
             keywords_text   TEXT,
             scope_path      TEXT,
             content_hash    TEXT,
+            confidence      REAL NOT NULL DEFAULT 0.5,
+            visibility      TEXT NOT NULL DEFAULT 'tenant',
             created_at      TEXT DEFAULT (datetime('now')),
             updated_at      TEXT DEFAULT (datetime('now'))
         )
@@ -190,19 +199,6 @@ def build_core_ddl() -> list[str]:
         )
         """,
         "CREATE INDEX IF NOT EXISTS idx_ep_tenant_user ON episodic_events (tenant_id, user_id)",
-        # User facts
-        """
-        CREATE TABLE IF NOT EXISTS user_facts (
-            tenant_id   TEXT NOT NULL,
-            user_id     TEXT NOT NULL,
-            fact_key    TEXT NOT NULL,
-            fact_value  TEXT,
-            confidence  REAL DEFAULT 1.0,
-            source_id   TEXT,
-            updated_at  TEXT DEFAULT (datetime('now')),
-            PRIMARY KEY (tenant_id, user_id, fact_key)
-        )
-        """,
         # BrainSynapse (Flat Memory Phase B) — mirrors the canonical Postgres
         # `synapses` table (postgres/schema.py `_experiences_schema`). SQLite
         # has no generated-column support in this SQLite build path, so

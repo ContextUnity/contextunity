@@ -46,9 +46,19 @@ class TestBuildSchemaSql:
         assert "catalog_taxonomy" in sql
 
     def test_source_type_check_constraint(self):
-        """Source type enum must include all known types."""
+        """Source type enum must include legacy and Phase 3 canonical types."""
         sql = "\n".join(build_schema_sql(vector_dim=768))
-        for stype in ("video", "book", "qa", "web", "knowledge", "documentation"):
+        for stype in (
+            "video",
+            "book",
+            "qa",
+            "web",
+            "knowledge",
+            "documentation",
+            "manual",
+            "auto_extract",
+            "synthesis",
+        ):
             assert f"'{stype}'" in sql
 
 
@@ -67,7 +77,6 @@ class TestRlsPolicies:
             "cell_edges",
             "cell_aliases",
             "episodic_events",
-            "user_facts",
             "event_journal",
             "catalog_taxonomy",
             "blackboard",
@@ -82,7 +91,7 @@ class TestRlsPolicies:
         assert "FORCE ROW LEVEL SECURITY" in sql
 
     def test_rls_user_isolation_for_sensitive_tables(self):
-        """Episodic, user_facts, traces must isolate by user_id."""
+        """Episodic and traces must isolate by user_id."""
         sql = "\n".join(build_rls_sql())
         assert "app.current_user" in sql
 

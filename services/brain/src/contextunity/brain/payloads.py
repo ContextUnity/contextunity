@@ -15,7 +15,7 @@ Example usage in service:
 from contextunity.core.faults import AGENT_FAULT, FAULT_CLASSES
 from contextunity.core.passbyref import DEFAULT_PASSBYREF_THRESHOLD_BYTES, payload_size_bytes
 from contextunity.core.sdk.types import StrictPayloadModel
-from contextunity.core.types import JsonDict, JsonValue, is_object_dict
+from contextunity.core.types import JsonDict, is_object_dict
 from pydantic import Field, model_validator
 
 from .core.exceptions import SynapseTenantMismatchError
@@ -96,17 +96,6 @@ class AddEpisodePayload(StrictPayloadModel):
     metadata: JsonDict = Field(default_factory=dict)
 
 
-class UpsertFactPayload(StrictPayloadModel):
-    """Payload for UpsertFact RPC."""
-
-    user_id: str
-    tenant_id: str
-    key: str
-    value: JsonValue
-    confidence: float = 1.0
-    source_id: str | None = None
-
-
 class GetRecentEpisodesPayload(StrictPayloadModel):
     """Payload for GetRecentEpisodes RPC."""
 
@@ -115,11 +104,12 @@ class GetRecentEpisodesPayload(StrictPayloadModel):
     limit: int = 5
 
 
-class GetUserFactsPayload(StrictPayloadModel):
-    """Payload for GetUserFacts RPC."""
+class GetOldEpisodesPayload(StrictPayloadModel):
+    """Payload for GetOldEpisodes RPC."""
 
     tenant_id: str
-    user_id: str
+    older_than_days: int = 30
+    limit: int = 100
 
 
 class RetentionCleanupPayload(StrictPayloadModel):
@@ -601,3 +591,47 @@ class AdminGetAnalyticsSummaryPayload(StrictPayloadModel):
 
     tenant_id: str | None = None
     hours: int | None = None
+
+
+# =====================================================
+# Phase 3: Canonical BrainCell payloads (M01)
+# Per planner/roadmap/phase-03/tasks/braincell-canonical-api.md
+# =====================================================
+
+
+class UpsertCellPayload(StrictPayloadModel):
+    """Payload for UpsertCell RPC (canonical over cells table)."""
+
+    tenant_id: str | None = None
+    cell_id: str | None = None
+    user_id: str | None = None
+    cell_kind: str
+    content: str
+    metadata: JsonDict = Field(default_factory=dict)
+    scope_path: str | None = None
+    content_hash: str | None = None
+    source_type: str = "manual"
+    source_ref: str | None = None
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    visibility: str = "tenant"
+
+
+class QueryCellsPayload(StrictPayloadModel):
+    """Payload for QueryCells RPC."""
+
+    tenant_id: str | None = None
+    user_id: str | None = None
+    query_text: str | None = None
+    cell_kind: str | None = None
+    source_type: str | None = None
+    scope_path: str | None = None
+    metadata_filter: JsonDict = Field(default_factory=dict)
+    limit: int = Field(default=10, ge=1, le=100)
+
+
+class GetCellPayload(StrictPayloadModel):
+    """Payload for GetCell RPC."""
+
+    tenant_id: str | None = None
+    user_id: str | None = None
+    cell_id: str

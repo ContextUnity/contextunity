@@ -24,7 +24,7 @@ async def test_deep_depth_memory_and_synapse_nodes_populate_state(
 
     user_token = token_builder.mint_root(
         user_ctx={},
-        permissions=("memory:read", "memory:write"),
+        permissions=("brain:read", "memory:read", "memory:write"),
         allowed_tenants=("tenant-a",),
         user_id="user-1",
         ttl_s=3600.0,

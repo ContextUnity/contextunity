@@ -46,12 +46,6 @@ type CompilerGraph = StateGraph[GraphState, None, GraphState, GraphState]
 _validate_manifest_security = validate_manifest_security
 
 
-def _synapse_lookup_enabled() -> bool:
-    from contextunity.router.core.config import get_core_config
-
-    return get_core_config().memory.synapse_lookup_enabled
-
-
 def build_local_graph(
     nodes: list[CompilerNodeSpec],
     edges: list[CompilerEdgeSpec],
@@ -99,14 +93,15 @@ def build_local_graph(
         graph_requires_synapse_lookup,
         inject_memory_nodes,
         inject_synapse_query_nodes,
+        resolve_synapse_lookup_enabled,
     )
 
-    synapse_lookup_enabled = _synapse_lookup_enabled()
+    synapse_lookup_enabled = resolve_synapse_lookup_enabled(config)
     if graph_requires_synapse_lookup(nodes, config) and not synapse_lookup_enabled:
         raise RouterGraphBuilderError(
             message=(
                 "BrainSynapse memory lookup is disabled "
-                "(router.yml: memory.synapse_lookup_enabled=false)"
+                "(set router.yml memory.synapse_lookup.enabled or pipeline.synapse_lookup.enabled)"
             )
         )
     nodes, edges = inject_memory_nodes(

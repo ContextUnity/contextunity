@@ -85,17 +85,48 @@ class BrainClientProtocol(Protocol):
         """
         ...
 
-    async def get_user_facts(
+    async def upsert_cell(
         self,
         *,
-        tenant_id: str,
-        user_id: str,
-    ) -> JsonDict:
-        """Retrieve entity facts about a user from the knowledge graph.
+        cell_kind: str,
+        content: str,
+        tenant_id: str | None = None,
+        cell_id: str | None = None,
+        user_id: str | None = None,
+        metadata: JsonDict | None = None,
+        scope_path: str | None = None,
+        content_hash: str | None = None,
+        source_type: str = "manual",
+        source_ref: str | None = None,
+        confidence: float = 0.5,
+        visibility: str = "tenant",
+    ) -> ContextUnitPayload:
+        """Upsert a canonical BrainCell."""
+        ...
 
-        Returns:
-            Dict of fact key-value pairs.
-        """
+    async def query_cells(
+        self,
+        *,
+        tenant_id: str | None = None,
+        query_text: str | None = None,
+        cell_kind: str | None = None,
+        source_type: str | None = None,
+        scope_path: str | None = None,
+        metadata_filter: JsonDict | None = None,
+        limit: int = 10,
+        user_id: str | None = None,
+    ) -> list[ContextUnitPayload]:
+        """Query canonical BrainCells."""
+        ...
+
+    async def get_cell(
+        self,
+        *,
+        cell_id: str,
+        tenant_id: str | None = None,
+        user_id: str | None = None,
+    ) -> ContextUnitPayload | None:
+        """Retrieve one BrainCell by id."""
         ...
 
     async def write_blackboard(

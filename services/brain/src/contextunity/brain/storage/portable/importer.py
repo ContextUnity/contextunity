@@ -20,7 +20,6 @@ from .models import (
     CellEdgeRecord,
     CellRecord,
     EpisodeRecord,
-    FactRecord,
     SynapseRecord,
     TaxonomyRecord,
     TraceRecord,
@@ -35,7 +34,6 @@ PortableRecord = (
     | TraceRecord
     | TaxonomyRecord
     | EpisodeRecord
-    | FactRecord
     | CellRecord
     | CellEdgeRecord
     | SynapseRecord
@@ -115,7 +113,7 @@ async def import_portable_archive(
 
 
 def _get_record_id(rec: BaseModel) -> str:
-    for attr in ("id", "trace_id", "episode_id", "fact_key", "path", "source_id"):
+    for attr in ("id", "trace_id", "episode_id", "path", "source_id"):
         val: object = getattr(rec, attr, None)
         if val:
             return str(val)
@@ -144,15 +142,6 @@ async def _import_record(
     elif isinstance(rec, EpisodeRecord):
         emb = emb_map.get(rec.embedding_ref) if rec.embedding_ref else None
         await _import_episode(store, rec, tid, emb)
-    elif isinstance(rec, FactRecord):
-        await store.upsert_fact(
-            user_id=rec.user_id,
-            tenant_id=tid,
-            key=rec.fact_key,
-            value=rec.fact_value,
-            confidence=rec.confidence,
-            source_id=rec.source_id,
-        )
     elif isinstance(rec, CellRecord):
         from contextunity.brain.storage.postgres.models import GraphNode
 

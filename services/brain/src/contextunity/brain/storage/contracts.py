@@ -11,7 +11,7 @@ import sqlite3
 from contextlib import AbstractAsyncContextManager
 from typing import Protocol, runtime_checkable
 
-from contextunity.core.types import JsonDict, JsonValue
+from contextunity.core.types import JsonDict
 from psycopg import AsyncConnection
 
 from contextunity.brain.storage.postgres.models import (
@@ -310,6 +310,49 @@ class BrainStorageProtocol(Protocol):
         """
         ...
 
+    # ── BrainCell (canonical Phase 3) ─────────────────────────────
+    # Handler: KnowledgeHandlersMixin
+
+    async def upsert_cell(
+        self,
+        *,
+        tenant_id: str,
+        cell_kind: str,
+        content: str,
+        metadata: JsonDict | None = None,
+        cell_id: str | None = None,
+        user_id: str | None = None,
+        scope_path: str | None = None,
+        content_hash: str | None = None,
+        source_type: str = "manual",
+        source_ref: str | None = None,
+        confidence: float = 0.5,
+        visibility: str = "tenant",
+    ) -> JsonDict:
+        """Upsert a canonical BrainCell (idempotent on content_hash when supplied)."""
+        ...
+
+    async def query_cells(
+        self,
+        *,
+        tenant_id: str,
+        query_text: str | None = None,
+        cell_kind: str | None = None,
+        source_type: str | None = None,
+        scope_path: str | None = None,
+        metadata_filter: JsonDict | None = None,
+        limit: int = 10,
+        user_id: str | None = None,
+    ) -> list[JsonDict]:
+        """Query BrainCells with optional filters."""
+        ...
+
+    async def get_cell(
+        self, *, tenant_id: str, cell_id: str, user_id: str | None = None
+    ) -> JsonDict | None:
+        """Retrieve single BrainCell by ID. Pass user_id for user-level RLS."""
+        ...
+
     # ── Episodic Memory ───────────────────────────────────────────
     # Handler: MemoryHandlersMixin
 
@@ -400,45 +443,6 @@ class BrainStorageProtocol(Protocol):
 
         Returns:
             The number of episodes deleted.
-        """
-        ...
-
-    # ── User Facts ────────────────────────────────────────────────
-    # Handler: MemoryHandlersMixin
-
-    async def upsert_fact(
-        self,
-        *,
-        user_id: str,
-        tenant_id: str,
-        key: str,
-        value: JsonValue,
-        confidence: float = 1.0,
-        source_id: str | None = None,
-    ) -> None:
-        """Add or update a distilled fact about a user's preferences or traits.
-
-        Used to persist long-term user personalization parameters.
-
-        Args:
-            user_id: The target user.
-            tenant_id: Tenant partition ID.
-            key: Fact category/name key (e.g., "favorite_sport").
-            value: The fact content.
-            confidence: Reliability score (0.0 to 1.0). Defaults to 1.0.
-            source_id: Optional trace/episode ID from which the fact was extracted.
-        """
-        ...
-
-    async def get_user_facts(self, *, user_id: str, tenant_id: str) -> list[JsonDict]:
-        """Retrieve all long-term personalization facts stored for a user.
-
-        Args:
-            user_id: Target user identifier.
-            tenant_id: Tenant partition ID.
-
-        Returns:
-            A list of user fact dictionaries.
         """
         ...
 
@@ -645,6 +649,40 @@ class AdminQueryProtocol(Protocol):
     async def get_cells(
         self, *, tenant_id: str | None, kind: str | None, limit: int
     ) -> list[JsonDict]: ...
+
+    # Phase 3 canonical BrainCell operations
+    async def upsert_cell(
+        self,
+        *,
+        tenant_id: str,
+        cell_kind: str,
+        content: str,
+        metadata: JsonDict | None = None,
+        cell_id: str | None = None,
+        user_id: str | None = None,
+        scope_path: str | None = None,
+        content_hash: str | None = None,
+        source_type: str = "manual",
+        source_ref: str | None = None,
+        confidence: float = 0.5,
+        visibility: str = "tenant",
+    ) -> JsonDict: ...
+
+    async def query_cells(
+        self,
+        *,
+        tenant_id: str,
+        query_text: str | None = None,
+        cell_kind: str | None = None,
+        source_type: str | None = None,
+        scope_path: str | None = None,
+        metadata_filter: JsonDict | None = None,
+        limit: int = 10,
+    ) -> list[JsonDict]: ...
+
+    async def get_cell(
+        self, *, tenant_id: str, cell_id: str, user_id: str | None = None
+    ) -> JsonDict | None: ...
 
     async def get_memory_layer_stats(self, *, tenant_id: str | None) -> JsonDict: ...
 

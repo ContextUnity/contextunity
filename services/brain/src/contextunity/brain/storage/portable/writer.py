@@ -30,7 +30,6 @@ from .models import (
     CellRecord,
     EmbeddingRecord,
     EpisodeRecord,
-    FactRecord,
     PortableManifest,
     SynapseRecord,
     TaxonomyRecord,
@@ -78,7 +77,6 @@ class BrainPortableArchiveWriter:
                 await self._export_taxonomy(store, tenant_id, rf)
                 await self._export_traces(store, tenant_id, rf)
                 await self._export_episodes(store, tenant_id, rf, ef)
-                await self._export_facts(store, tenant_id, rf)
                 await self._export_graph(store, tenant_id, rf, ef)
                 await self._export_synapses(store, tenant_id, rf)
 
@@ -238,37 +236,6 @@ class BrainPortableArchiveWriter:
                         metadata=json_dict_field(d.get("metadata")),
                         created_at=as_str(d.get("created_at")),
                         embedding_ref=emb_ref if has_emb else None,
-                    ),
-                )
-
-    async def _export_facts(
-        self,
-        store: BrainStorageProtocol,
-        tenant_id: str,
-        handle: TextIO,
-    ) -> None:
-        if not is_sqlite_export_store(store):
-            return
-        with store.get_sqlite_connection() as db:
-            cursor = db.execute(
-                "SELECT DISTINCT user_id FROM user_facts WHERE tenant_id = ?",
-                (tenant_id,),
-            )
-            uid_rows: list[sqlite3.Row] = list(cursor.fetchall())
-            user_ids = [as_str(sqlite_cell(row, "user_id")) for row in uid_rows]
-
-        for uid in user_ids:
-            facts = await store.get_user_facts(user_id=uid, tenant_id=tenant_id)
-            for fact in facts:
-                self._write(
-                    handle,
-                    FactRecord(
-                        tenant_id=tenant_id,
-                        user_id=uid,
-                        fact_key=as_str(fact.get("fact_key")),
-                        fact_value=as_str(fact.get("fact_value")),
-                        confidence=as_float(fact.get("confidence"), default=1.0),
-                        source_id=as_str(fact.get("source_id")) or None,
                     ),
                 )
 

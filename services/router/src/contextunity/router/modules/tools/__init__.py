@@ -325,9 +325,9 @@ def discover_all_tools() -> list[BaseTool]:
     # Discover Brain memory tools (persistent episodic + entity memory)
     try:
         from contextunity.router.modules.tools.brain_memory_tools import (
-            learn_user_fact,
+            learn_fact,
             recall_episodes,
-            recall_user_facts,
+            recall_facts,
             remember_episode,
         )
 
@@ -335,8 +335,8 @@ def discover_all_tools() -> list[BaseTool]:
             [
                 remember_episode,
                 recall_episodes,
-                learn_user_fact,
-                recall_user_facts,
+                learn_fact,
+                recall_facts,
             ]
         )
     except ImportError as e:
@@ -449,7 +449,7 @@ def get_tool_for_project(project_id: str, name: str) -> SecureTool | None:
     distinct implementations of the same tool name without ``get_tool()``
     returning the wrong one. Falls back to the global registry when the
     per-project slot is empty — this preserves the built-in tool
-    discovery flow for shared tools (e.g. ``learn_user_fact``) that
+    discovery flow for shared tools (e.g. ``learn_fact``) that
     are not project-namespaced.
     """
     slot = _tool_registry_by_project.get((project_id, name))

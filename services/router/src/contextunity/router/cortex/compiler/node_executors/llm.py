@@ -464,11 +464,17 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
                     list(parsed.keys()),
                     state_output_key,
                 )
-                return {
+                parsed_result: StateUpdate = {
                     state_output_key: merged,
                     "intermediate_results": {node_name: parsed},
                     "_last_node": node_name,
                 }
+                from contextunity.router.cortex.memory.auto_extract import (
+                    maybe_schedule_auto_extract_on_user_turn,
+                )
+
+                maybe_schedule_auto_extract_on_user_turn(state=state)
+                return parsed_result
             # JSON parse failed — preserve upstream data, pass raw text alongside.
             logger.info(
                 "LLM Node '%s': JSON parse failed, passing raw text (%d chars)",
@@ -477,17 +483,29 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
             )
             if is_object_dict(input_data_obj):
                 fallback = {**input_data_obj, "_raw_output": content}
-                return {
+                fallback_result: StateUpdate = {
                     state_output_key: fallback,
                     "intermediate_results": {node_name: content},
                     "_last_node": node_name,
                 }
+                from contextunity.router.cortex.memory.auto_extract import (
+                    maybe_schedule_auto_extract_on_user_turn,
+                )
 
-        return {
+                maybe_schedule_auto_extract_on_user_turn(state=state)
+                return fallback_result
+
+        text_result: StateUpdate = {
             state_output_key: content,
             "intermediate_results": {node_name: content},
             "_last_node": node_name,
         }
+        from contextunity.router.cortex.memory.auto_extract import (
+            maybe_schedule_auto_extract_on_user_turn,
+        )
+
+        maybe_schedule_auto_extract_on_user_turn(state=state)
+        return text_result
 
     return llm_executor
 

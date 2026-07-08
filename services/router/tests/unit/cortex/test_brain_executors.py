@@ -38,10 +38,10 @@ class FakeBrainClient:
         self.upsert_calls: list[dict] = []
         self.add_episode_calls: list[dict] = []
         self.get_recent_episodes_calls: list[dict] = []
-        self.get_user_facts_calls: list[dict] = []
+        self.query_cells_calls: list[dict] = []
         self._docs: list[SearchResult] = []
         self._episodes: list[dict] = []
-        self._facts: dict = {}
+        self._fact_cells: list[dict] = []
 
     async def search(
         self,
@@ -113,19 +113,27 @@ class FakeBrainClient:
         )
         return self._episodes[:limit]
 
-    async def get_user_facts(
+    async def query_cells(
         self,
         *,
-        tenant_id: str,
-        user_id: str,
-    ) -> dict:
-        self.get_user_facts_calls.append(
+        tenant_id: str | None = None,
+        query_text: str | None = None,
+        cell_kind: str | None = None,
+        source_type: str | None = None,
+        scope_path: str | None = None,
+        metadata_filter: dict | None = None,
+        limit: int = 10,
+        user_id: str | None = None,
+    ) -> list[dict]:
+        self.query_cells_calls.append(
             {
                 "tenant_id": tenant_id,
                 "user_id": user_id,
+                "cell_kind": cell_kind,
+                "limit": limit,
             }
         )
-        return self._facts
+        return self._fact_cells
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────
@@ -210,12 +218,40 @@ class TestBrainMemoryReadExecutor:
     @pytest.mark.asyncio
     async def test_reads_episodes_and_facts(self, fake_brain):
         fake_brain._episodes = [{"id": "ep1", "content": "hello"}]
-        fake_brain._facts = {"name": "Alice"}
+        fake_brain._fact_cells = [
+            {
+                "metadata": {"fact_key": "name", "fact_value": "Alice"},
+            }
+        ]
         state = _state_with_token()
         result = await brain_memory_read_executor(state, BrainMemoryReadConfig())
         assert result["episodes"] == [{"id": "ep1", "content": "hello"}]
         assert result["facts"] == {"name": "Alice"}
         assert result["user_id"] == "user-1"
+
+    @pytest.mark.asyncio
+    async def test_reads_auto_extract_fact_cells(self, fake_brain):
+        fake_brain._fact_cells = [
+            {
+                "id": "cell-1",
+                "cell_kind": "fact",
+                "content": "User prefers concise answers",
+                "metadata": {
+                    "fact_key": "sha256:abc",
+                    "fact_value": "User prefers concise answers",
+                },
+            }
+        ]
+        state = _state_with_token()
+        result = await brain_memory_read_executor(state, BrainMemoryReadConfig())
+        assert result["facts"]["sha256:abc"] == "User prefers concise answers"
+
+    @pytest.mark.asyncio
+    async def test_facts_limit_propagated(self, fake_brain):
+        state = _state_with_token()
+        await brain_memory_read_executor(state, BrainMemoryReadConfig(facts_limit=12))
+        assert fake_brain.query_cells_calls[0]["limit"] == 12
+        assert fake_brain.query_cells_calls[0]["cell_kind"] is None
 
     @pytest.mark.asyncio
     async def test_rejects_token_without_user_id(self, fake_brain):
@@ -274,6 +310,39 @@ class TestBrainMemoryWriteExecutor:
         state = _state_with_token(session_id="sess-42")
         await brain_memory_write_executor(state, BrainMemoryWriteConfig())
         assert fake_brain.add_episode_calls[0]["session_id"] == "sess-42"
+
+    @pytest.mark.asyncio
+    async def test_schedules_auto_extract_when_enabled(
+        self, fake_brain, monkeypatch: pytest.MonkeyPatch
+    ):
+        from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
+
+        scheduled: list[str] = []
+
+        def _capture_schedule(*, state, episode_id: str) -> None:
+            scheduled.append(episode_id)
+
+        config = RouterConfig()
+        config.memory.auto_extract.enabled = True
+        set_core_config(config)
+        monkeypatch.setattr(
+            "contextunity.router.cortex.memory.auto_extract.maybe_schedule_auto_extract",
+            _capture_schedule,
+        )
+        try:
+            state = _state_with_token(
+                session_id="sess-42",
+                messages=[
+                    {"role": "user", "content": "one"},
+                    {"role": "assistant", "content": "two"},
+                    {"role": "user", "content": "three"},
+                ],
+            )
+            result = await brain_memory_write_executor(state, BrainMemoryWriteConfig())
+            assert result["episode_id"] == "ep-001"
+            assert scheduled == ["ep-001"]
+        finally:
+            reset_core_config()
 
 
 # ── Tests: brain_upsert ─────────────────────────────────────────────────

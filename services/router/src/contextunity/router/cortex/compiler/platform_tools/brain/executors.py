@@ -33,6 +33,43 @@ from .schemas import (
 
 _get_brain_client = get_brain_client
 
+_MEMORY_FACT_CELL_KINDS = frozenset({"fact", "preference", "entity"})
+
+
+def _memory_fact_cell_kind(cell: ContextUnitPayload) -> str | None:
+    kind = cell.get("cell_kind")
+    if isinstance(kind, str) and kind:
+        return kind
+    meta = cell.get("metadata")
+    if is_json_dict(meta):
+        nested = meta.get("cell_kind")
+        if isinstance(nested, str) and nested:
+            return nested
+    return None
+
+
+def _cells_to_fact_map(cells: list[ContextUnitPayload]) -> JsonDict:
+    """Map BrainCell facts to the key/value dict consumed by memory injection."""
+    facts: JsonDict = {}
+    for index, cell in enumerate(cells):
+        kind = _memory_fact_cell_kind(cell)
+        if kind is not None and kind not in _MEMORY_FACT_CELL_KINDS:
+            continue
+        meta = cell.get("metadata")
+        if is_json_dict(meta):
+            key = meta.get("fact_key")
+            value = meta.get("fact_value")
+            if key is not None:
+                facts[str(key)] = str(value) if value is not None else ""
+                continue
+        content = cell.get("content")
+        if not isinstance(content, str) or not content.strip():
+            continue
+        cell_id = cell.get("id")
+        fallback_key = str(cell_id) if cell_id is not None else f"{kind or 'fact'}:{index}"
+        facts[fallback_key] = content.strip()
+    return facts
+
 
 def _synapse_q_update_requested(config: BrainSynapseUpdateQConfig) -> bool:
     return (
@@ -114,10 +151,12 @@ async def brain_memory_read_executor(
                 limit=config.last_n,
             )
         if config.include_facts:
-            facts = await client.get_user_facts(
+            cells = await client.query_cells(
                 tenant_id=tenant_id,
                 user_id=user_id,
+                limit=config.facts_limit,
             )
+            facts = _cells_to_fact_map(cells)
     except Exception as exc:
         await _emit_memory_injection_failed(exc, tenant_id=tenant_id, component="brain_memory_read")
         raise
@@ -152,6 +191,10 @@ async def brain_memory_write_executor(
         content=content,
         session_id=session_id,
     )
+
+    from contextunity.router.cortex.memory.auto_extract import maybe_schedule_auto_extract
+
+    maybe_schedule_auto_extract(state=state, episode_id=episode_id)
 
     return {
         "success": True,

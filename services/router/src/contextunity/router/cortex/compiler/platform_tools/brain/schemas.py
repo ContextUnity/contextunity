@@ -26,6 +26,7 @@ class BrainMemoryReadConfig(BaseModel, frozen=True):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     last_n: int = Field(default=5, ge=1, le=50)
+    facts_limit: int = Field(default=20, ge=1, le=100)
     memory_scope: str = "default"
     user_id: str | None = None
     include_facts: bool = True

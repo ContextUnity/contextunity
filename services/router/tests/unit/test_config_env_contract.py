@@ -43,12 +43,12 @@ def test_router_brain_grpc_url_is_canonical(monkeypatch):
 
 def test_router_synapse_lookup_rollout_flag_defaults_off_and_env_enables(monkeypatch):
     reset_core_config()
-    assert get_core_config().memory.synapse_lookup_enabled is False
+    assert get_core_config().memory.synapse_lookup.enabled is False
 
     reset_core_config()
     monkeypatch.setenv("CU_ROUTER_MEMORY_SYNAPSE_LOOKUP_ENABLED", "true")
 
-    assert get_core_config().memory.synapse_lookup_enabled is True
+    assert get_core_config().memory.synapse_lookup.enabled is True
     reset_core_config()
 
 

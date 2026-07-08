@@ -21,7 +21,7 @@ from typing import ClassVar, Literal
 
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.types import is_object_dict, is_object_list
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from contextunity.router.cortex.compiler.node_config import NodeConfig
 from contextunity.router.cortex.compiler.state_routing import read_state_input
@@ -38,6 +38,84 @@ from contextunity.router.cortex.types import GraphState
 DepthTier = Literal["shallow", "standard", "deep", "research"]
 type RetrievalParamValue = bool | int
 type RetrievalParams = dict[str, RetrievalParamValue]
+
+
+class AutoExtractGraphCompletionPipelineConfig(BaseModel, frozen=True):
+    """Per-graph overrides for the graph-completion extract path."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    enabled: bool | None = None
+    hash_dedup: bool | None = None
+
+
+class AutoExtractUserMessagePipelineConfig(BaseModel, frozen=True):
+    """Per-graph overrides for the user-turn extract path."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    enabled: bool | None = None
+    cooldown_seconds: int | None = Field(default=None, ge=0)
+
+
+class AutoExtractPipelineConfig(BaseModel, frozen=True):
+    """Per-graph ``pipeline.auto_extract`` block in the project manifest.
+
+    Only fields set here override ``router.yml`` ``memory.auto_extract`` defaults
+    for that graph. Tenant scope is declared separately via graph ``allowed_tenants``;
+    use distinct graph entries when tenants need different extract policy.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    enabled: bool | None = None
+    graph_completion: AutoExtractGraphCompletionPipelineConfig | None = None
+    user_message: AutoExtractUserMessagePipelineConfig | None = None
+    min_messages: int | None = Field(default=None, ge=1)
+    max_facts_per_extraction: int | None = Field(default=None, ge=1, le=50)
+    max_cost_usd: float | None = Field(default=None, gt=0)
+    confidence_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    extraction_model: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_flat_fields(cls, data: object) -> object:
+        if not is_object_dict(data):
+            return data
+        legacy_strategy = data.pop("strategy", None)
+        legacy_hash_dedup = data.pop("hash_dedup", None)
+        legacy_cooldown = data.pop("cooldown_seconds", None)
+        if legacy_strategy is None and legacy_hash_dedup is None and legacy_cooldown is None:
+            return data
+
+        graph_raw = data.get("graph_completion", {})
+        user_raw = data.get("user_message", {})
+        graph: dict[str, object] = dict(graph_raw) if is_object_dict(graph_raw) else {}
+        user: dict[str, object] = dict(user_raw) if is_object_dict(user_raw) else {}
+
+        if legacy_strategy in ("graph_completion", "both"):
+            graph.setdefault("enabled", True)
+        elif legacy_strategy == "user_message":
+            graph.setdefault("enabled", False)
+        if legacy_strategy in ("user_message", "both"):
+            user.setdefault("enabled", True)
+
+        if legacy_hash_dedup is not None and "hash_dedup" not in graph:
+            graph["hash_dedup"] = legacy_hash_dedup
+        if legacy_cooldown is not None and "cooldown_seconds" not in user:
+            user["cooldown_seconds"] = legacy_cooldown
+
+        data["graph_completion"] = graph
+        data["user_message"] = user
+        return data
+
+
+class SynapseLookupPipelineConfig(BaseModel, frozen=True):
+    """Per-graph override for BrainSynapse lookup rollout."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    enabled: bool | None = None
 
 
 class ExperienceLookupConfig(BaseModel, frozen=True):
@@ -67,6 +145,19 @@ class GraphPipelineConfig(BaseModel):
     memory_synapse_node_role: str | None = None
     memory_synapse_action_type: str | None = None
     memory_synapse_scope_path: str | None = None
+    synapse_lookup: SynapseLookupPipelineConfig | None = None
+    auto_extract: AutoExtractPipelineConfig | None = None
+    reflection: bool = False
+    verification: bool = False
+    visualization: bool = False
+    suggestions: bool = False
+
+    @field_validator("synapse_lookup", mode="before")
+    @classmethod
+    def _coerce_synapse_lookup(cls, value: object) -> object:
+        if isinstance(value, bool):
+            return {"enabled": value}
+        return value
 
 
 # ── Retrieval Depth Tiers ─────────────────────────────────────────
@@ -166,12 +257,10 @@ def build_experience_lookup_config(config: dict[str, object]) -> dict[str, objec
 def _make_memory_load_node(graph_config: ProjectManifest) -> CompilerNodeSpec:
     """Build a ``_memory_load`` platform node spec bound to ``brain_memory_read``.
 
-    Only passes fields ``BrainMemoryReadConfig`` actually declares
-    (``include_facts``/``include_episodes``/``last_n``) — the tier's
-    ``experiences_limit`` is handled entirely by the separate
-    ``_memory_synapse_query`` node instead (BrainSynapse reads stay off
-    this tool), and there is no bound parameter on Brain's
-    ``get_user_facts()`` RPC to honor a ``facts_limit`` today.
+    Passes ``include_facts`` / ``include_episodes`` / ``last_n`` /
+    ``facts_limit`` from the depth tier. The tier's ``experiences_limit``
+    is handled by the separate ``_memory_synapse_query`` node (BrainSynapse
+    reads stay off this tool).
     """
     pipeline = graph_config.get("pipeline", {})
     depth = pipeline.get("memory_depth")
@@ -180,10 +269,12 @@ def _make_memory_load_node(graph_config: ProjectManifest) -> CompilerNodeSpec:
     include_facts = retrieval_params.get("include_facts", True)
     include_episodes = retrieval_params.get("include_episodes", True)
     episodes_limit = retrieval_params.get("episodes_limit", 5)
+    facts_limit = retrieval_params.get("facts_limit", 20)
     tool_cfg: dict[str, object] = {
         "include_facts": include_facts if isinstance(include_facts, bool) else True,
         "include_episodes": include_episodes if isinstance(include_episodes, bool) else True,
         "last_n": episodes_limit if type(episodes_limit) is int else 5,
+        "facts_limit": facts_limit if type(facts_limit) is int else 20,
     }
 
     mem_cfg = NodeConfig(
@@ -197,6 +288,16 @@ def _make_memory_load_node(graph_config: ProjectManifest) -> CompilerNodeSpec:
         "tool_binding": "brain_memory_read",
         "config": mem_cfg.as_manifest_dict(),
     }
+
+
+def resolve_synapse_lookup_enabled(graph_config: ProjectManifest) -> bool:
+    """Merge router rollout gate with per-graph ``pipeline.synapse_lookup``."""
+    from contextunity.router.core.config import get_core_config
+
+    pipeline = _resolve_pipeline_config(graph_config)
+    if pipeline.synapse_lookup is not None and pipeline.synapse_lookup.enabled is not None:
+        return pipeline.synapse_lookup.enabled
+    return get_core_config().memory.synapse_lookup.enabled
 
 
 def _resolve_pipeline_config(graph_config: ProjectManifest) -> GraphPipelineConfig:
@@ -552,12 +653,17 @@ def format_memory_context_for_prompt(state: GraphState) -> str | None:
 
 
 __all__ = [
+    "resolve_synapse_lookup_enabled",
     "inject_memory_nodes",
     "inject_synapse_query_nodes",
     "graph_requires_synapse_lookup",
     "format_memory_context_for_prompt",
     "get_retrieval_params",
     "build_experience_lookup_config",
+    "AutoExtractGraphCompletionPipelineConfig",
+    "AutoExtractPipelineConfig",
+    "AutoExtractUserMessagePipelineConfig",
+    "SynapseLookupPipelineConfig",
     "ExperienceLookupConfig",
     "GraphPipelineConfig",
     "DepthTier",

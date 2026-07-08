@@ -302,6 +302,8 @@ class CompilerPipelineConfig(TypedDict, total=False):
     verification: bool
     visualization: bool
     suggestions: bool
+    synapse_lookup: bool
+    auto_extract: dict[str, object]
 
 
 class ProjectManifest(CompilerManifestConfig, total=False):

@@ -1,7 +1,7 @@
 """Postgres schema DDL for knowledge store (pgvector + ltree).
 
 Modules:
-- core: BrainCells, CellEdges, cell aliases, episodes, user_facts (always included)
+- core: BrainCells, CellEdges, cell aliases, episodes (always included)
 - commerce: Dealer products, taxonomy (for e-commerce)
 - news_engine: Raw news, facts, posts (for news pipeline)
 
@@ -240,9 +240,16 @@ def _core_schema(vector_dim: int) -> list[str]:
             id              TEXT PRIMARY KEY,
             tenant_id       TEXT NOT NULL,
             user_id         TEXT NULL,
-            node_kind       TEXT NOT NULL CHECK (node_kind IN ('chunk', 'concept')),
+            node_kind       TEXT NOT NULL CHECK (node_kind IN (
+                'chunk','concept','fact','preference','config','document',
+                'documentation','entity','summary'
+            )),
 
-            source_type     TEXT NULL CHECK (source_type IN ('video','book','qa','web','knowledge','documentation','product','dealer_product')),
+            source_type     TEXT NULL CHECK (source_type IN (
+                'video','book','qa','web','knowledge','documentation','product','dealer_product',
+                'auto_extract','manual','synthesis','test','config','runbook',
+                'memory','tool','retention'
+            )),
             source_id       TEXT NULL,
             title           TEXT NULL,
             content         TEXT NOT NULL,
@@ -340,21 +347,6 @@ def _core_schema(vector_dim: int) -> list[str]:
         CREATE INDEX IF NOT EXISTS episodic_events_embedding_hnsw
           ON episodic_events USING hnsw (embedding vector_cosine_ops);
         """,
-        # Entity Memory (User Facts / Profile)
-        """
-        CREATE TABLE IF NOT EXISTS user_facts (
-            tenant_id   TEXT NOT NULL DEFAULT 'default',
-            user_id     TEXT NOT NULL,
-            fact_key    TEXT NOT NULL,
-            fact_value  JSONB NOT NULL,
-            confidence  DOUBLE PRECISION NOT NULL DEFAULT 1.0,
-            source_id   UUID NULL REFERENCES episodic_events(id) ON DELETE SET NULL,
-            updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-            PRIMARY KEY (tenant_id, user_id, fact_key)
-        );
-        """,
-        "CREATE INDEX IF NOT EXISTS user_facts_user_idx ON user_facts (user_id);",
-        "CREATE INDEX IF NOT EXISTS user_facts_tenant_idx ON user_facts (tenant_id);",
         # Event Journal (Observability) — v0: trace-compatible append-only event storage.
         """
         CREATE TABLE IF NOT EXISTS event_journal (
@@ -444,9 +436,11 @@ def _column_backfill() -> list[str]:
         "ALTER TABLE event_journal ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'recorded';",
         "ALTER TABLE event_journal ADD COLUMN IF NOT EXISTS payload JSONB NOT NULL DEFAULT '{}'::jsonb;",
         "ALTER TABLE event_journal ADD COLUMN IF NOT EXISTS source_refs JSONB NOT NULL DEFAULT '[]'::jsonb;",
-        # user_facts — tenant isolation (changed PK from (user_id, fact_key)
-        # to (tenant_id, user_id, fact_key); the column default handles existing rows)
-        "ALTER TABLE user_facts ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';",
+        # cells — Phase 3 BrainCell metadata columns
+        "ALTER TABLE cells ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();",
+        "ALTER TABLE cells ADD COLUMN IF NOT EXISTS confidence DOUBLE PRECISION NOT NULL DEFAULT 0.5;",
+        "ALTER TABLE cells ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'tenant';",
+        "ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_ref TEXT NULL;",
         # synapses — canonical BrainSynapse contract fields
         "ALTER TABLE synapses ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb;",
         "ALTER TABLE synapses ADD COLUMN IF NOT EXISTS action_data_ref TEXT NULL;",
@@ -464,11 +458,20 @@ def _constraint_upgrades() -> list[str]:
     Each statement is wrapped to be safe on re-run.
     """
     return [
-        # cells — added 'documentation' to source_type enum
-        # DROP + re-ADD is idempotent:  IF EXISTS prevents error on first run
+        # cells — Phase 3 source_type and cell_kind values
         "ALTER TABLE cells DROP CONSTRAINT IF EXISTS cells_source_type_check;",
         """ALTER TABLE cells ADD CONSTRAINT cells_source_type_check
-           CHECK (source_type IN ('video','book','qa','web','knowledge','documentation','product','dealer_product'));""",
+           CHECK (source_type IS NULL OR source_type IN (
+               'video','book','qa','web','knowledge','documentation','product','dealer_product',
+               'auto_extract','manual','synthesis','test','config','runbook',
+               'memory','tool','retention'
+           ));""",
+        "ALTER TABLE cells DROP CONSTRAINT IF EXISTS cells_node_kind_check;",
+        """ALTER TABLE cells ADD CONSTRAINT cells_node_kind_check
+           CHECK (node_kind IN (
+               'chunk','concept','fact','preference','config','document',
+               'documentation','entity','summary'
+           ));""",
         # event_journal.event_id must be unique for external references (Event Journal v0)
         "ALTER TABLE event_journal DROP CONSTRAINT IF EXISTS event_journal_event_id_key;",
         "ALTER TABLE event_journal ADD CONSTRAINT event_journal_event_id_key UNIQUE (event_id);",
@@ -618,7 +621,6 @@ def _rls_policies() -> list[str]:
         "cell_edges",
         "cell_aliases",
         "episodic_events",
-        "user_facts",
         "event_journal",
         "catalog_taxonomy",
         "blackboard",
@@ -674,10 +676,6 @@ def _rls_policies() -> list[str]:
             "OR current_setting('app.current_user', true) = '*'"
         ),
         "episodic_events": (
-            "user_id = current_setting('app.current_user', true) "
-            "OR current_setting('app.current_user', true) = '*'"
-        ),
-        "user_facts": (
             "user_id = current_setting('app.current_user', true) "
             "OR current_setting('app.current_user', true) = '*'"
         ),

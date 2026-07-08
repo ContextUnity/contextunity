@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import ClassVar, Literal
 
 from contextunity.core.parsing import json_loads as parse_wire_json
-from contextunity.core.types import JsonDict, JsonValue, is_json_dict
+from contextunity.core.types import JsonDict, is_json_dict
 from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.brain.core.exceptions import BrainValidationError
@@ -130,19 +130,6 @@ class EpisodeRecord(BaseModel):
     embedding_ref: str | None = None
 
 
-class FactRecord(BaseModel):
-    """Represent and manage Fact Record logic within the system."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-    type: Literal["fact"] = "fact"
-    tenant_id: str
-    user_id: str
-    fact_key: str
-    fact_value: JsonValue
-    confidence: float = 1.0
-    source_id: str | None = None
-
-
 class SynapseRecord(BaseModel):
     """Represent and manage BrainSynapse archive records."""
 
@@ -191,7 +178,6 @@ RECORD_TYPES: dict[str, type[BaseModel]] = {
     "cell": CellRecord,
     "cell_edge": CellEdgeRecord,
     "episode": EpisodeRecord,
-    "fact": FactRecord,
     "synapse": SynapseRecord,
 }
 
@@ -226,7 +212,6 @@ __all__ = [
     "CellRecord",
     "CellEdgeRecord",
     "EpisodeRecord",
-    "FactRecord",
     "SynapseRecord",
     "EmbeddingRecord",
     "RECORD_TYPES",

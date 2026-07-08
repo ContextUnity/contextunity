@@ -51,9 +51,49 @@ router: {}
 # -- Observability ------------------------------------------------------------
 # Router-side BrainSynapse memory lookup rollout gate. Defaults to false in code.
 # memory:
-#   synapse_lookup_enabled: false
+#   synapse_lookup:
+#     enabled: false
 
 # otel_enabled: false
 # otel_endpoint: http://localhost:4317
 # langfuse_enabled: false
 # langfuse_host: https://cloud.langfuse.com
+#
+# Phase 3 M02 — auto-extract (default off in code).
+# memory:
+#   auto_extract:
+#     enabled: false
+#     graph_completion:
+#       enabled: true
+#       hash_dedup: true
+#     user_message:
+#       enabled: false
+#       cooldown_seconds: 0
+#     min_messages: 4
+#     max_facts_per_extraction: 5
+#     max_cost_usd: 0.001
+#     confidence_threshold: 0.65
+#     extraction_model: cheap-fast
+#     models_catalog_path: null
+#
+# Per-graph policy lives in the project manifest (not router.yml):
+#   graph:
+#     chat-acme:
+#       allowed_tenants: [acme_backend]
+#       pipeline:
+#         memory: true
+#         synapse_lookup:
+#           enabled: true
+#         auto_extract:
+#           enabled: true
+#           graph_completion:
+#             enabled: true
+#             hash_dedup: true
+#           user_message:
+#             enabled: true
+#             cooldown_seconds: 300
+#     chat-commerce:
+#       allowed_tenants: [commerce-pim]
+#       pipeline:
+#         auto_extract:
+#           enabled: false

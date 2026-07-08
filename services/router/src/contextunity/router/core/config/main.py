@@ -121,11 +121,34 @@ def load_config(config_path: str | None = None) -> RouterConfig:
         "CU_ROUTER_DEBUG": "debug",
         "CU_ROUTER_PII_ENCRYPTION_TTL_SEC": "privacy.pii_encryption_ttl_seconds",
         "CU_ROUTER_ALLOW_PLAINTEXT_PII": "privacy.allow_plaintext_pii",
-        "CU_ROUTER_MEMORY_SYNAPSE_LOOKUP_ENABLED": "memory.synapse_lookup_enabled",
+        "CU_ROUTER_MEMORY_SYNAPSE_LOOKUP_ENABLED": "memory.synapse_lookup.enabled",
         "CU_ROUTER_MEMORY_SYNAPSE_POST_NODE_RECORDING_ENABLED": (
             "memory.synapse_post_node_recording_enabled"
         ),
         "CU_ROUTER_DLQ0_PATH": "memory.dlq0_path",
+        "CU_ROUTER_MEMORY_AUTO_EXTRACT_ENABLED": "memory.auto_extract.enabled",
+        "CU_ROUTER_MEMORY_AUTO_EXTRACT_GRAPH_COMPLETION_ENABLED": (
+            "memory.auto_extract.graph_completion.enabled"
+        ),
+        "CU_ROUTER_MEMORY_AUTO_EXTRACT_GRAPH_COMPLETION_HASH_DEDUP": (
+            "memory.auto_extract.graph_completion.hash_dedup"
+        ),
+        "CU_ROUTER_MEMORY_AUTO_EXTRACT_USER_MESSAGE_ENABLED": (
+            "memory.auto_extract.user_message.enabled"
+        ),
+        "CU_ROUTER_MEMORY_AUTO_EXTRACT_USER_MESSAGE_COOLDOWN_SECONDS": (
+            "memory.auto_extract.user_message.cooldown_seconds"
+        ),
+        "CU_ROUTER_MEMORY_AUTO_EXTRACT_MIN_MESSAGES": "memory.auto_extract.min_messages",
+        "CU_ROUTER_MEMORY_AUTO_EXTRACT_MAX_FACTS": "memory.auto_extract.max_facts_per_extraction",
+        "CU_ROUTER_MEMORY_AUTO_EXTRACT_MAX_COST_USD": "memory.auto_extract.max_cost_usd",
+        "CU_ROUTER_MEMORY_AUTO_EXTRACT_CONFIDENCE_THRESHOLD": (
+            "memory.auto_extract.confidence_threshold"
+        ),
+        "CU_ROUTER_MEMORY_AUTO_EXTRACT_MODEL": "memory.auto_extract.extraction_model",
+        "CU_ROUTER_MEMORY_AUTO_EXTRACT_MODELS_CATALOG_PATH": (
+            "memory.auto_extract.models_catalog_path"
+        ),
         # Model configuration
         "CU_ROUTER_DEFAULT_LLM": "models.default_llm",
         "CU_ROUTER_ALLOW_GLOBAL_FALLBACK": "models.allow_global_fallback",

@@ -90,17 +90,7 @@ class MemoryManager:
         except Exception as e:
             logger.error("Failed to fetch episodic memory: %s", e)
 
-        # 3. Entity Memory (User Facts)
-        try:
-            facts = await self.brain.get_user_facts(
-                tenant_id=tenant_id,
-                user_id=user_id,
-            )
-            if facts:
-                fact_lines = [f"- {k}: {v}" for k, v in facts.items()]
-                context_parts.append("### User Facts\n" + "\n".join(fact_lines))
-        except Exception as e:
-            logger.error("Failed to fetch entity memory: %s", e)
+        # Entity facts live in canonical BrainCells (UpsertCell/QueryCells).
 
         return "\n\n".join(context_parts) if context_parts else ""
 
@@ -138,7 +128,7 @@ class MemoryManager:
             logger.error("Failed to record episode: %s", e)
             return ""
 
-    async def upsert_user_fact(
+    async def upsert_fact(
         self,
         user_id: str,
         key: str,
@@ -146,23 +136,21 @@ class MemoryManager:
         confidence: float = 1.0,
         tenant_id: str = "default",
     ) -> None:
-        """Store a persistent fact about the user.
-
-        Args:
-            user_id: User identifier.
-            key: Fact key (e.g., "language", "specialty").
-            value: Fact value.
-            confidence: Confidence score (0-1).
-            tenant_id: Tenant scope.
-        """
+        """Store a persistent fact as canonical BrainCell (cell_kind='fact')."""
         try:
-            await self.brain.upsert_fact(
+            fact_metadata: JsonDict = {
+                "fact_key": key,
+                "fact_value": str(value),
+                "confidence": confidence,
+            }
+            await self.brain.upsert_cell(
                 tenant_id=tenant_id,
                 user_id=user_id,
-                key=key,
-                value=value,
-                confidence=confidence,
+                cell_kind="fact",
+                content=str(value),
+                metadata=fact_metadata,
+                source_type="memory",
             )
-            logger.info("Upserted fact %s=%s for user %s", key, value, user_id)
+            logger.info("Upserted fact cell %s=%s for user %s", key, value, user_id)
         except Exception as e:
-            logger.error("Failed to upsert fact: %s", e)
+            logger.error("Failed to upsert fact cell: %s", e)

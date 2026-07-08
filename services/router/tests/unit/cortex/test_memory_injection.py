@@ -200,6 +200,7 @@ class TestMemoryAutoInjection:
         load_node = next(n for n in new_nodes if n["name"] == "_memory_load")
         assert load_node["config"]["tool_config"]["include_episodes"] is False
         assert load_node["config"]["tool_config"]["include_facts"] is True
+        assert load_node["config"]["tool_config"]["facts_limit"] == 10
 
     def test_memory_load_config_validates_against_real_schema(self):
         """The node's tool_config must actually validate against
@@ -589,7 +590,7 @@ class TestSynapseQueryCompilerIntegration:
 
         with (
             patch(
-                "contextunity.router.cortex.compiler.builder._synapse_lookup_enabled",
+                "contextunity.router.cortex.compiler.memory_injection.resolve_synapse_lookup_enabled",
                 return_value=True,
             ),
             patch("contextunity.router.cortex.secure_node.make_secure_node") as mock_secure,
@@ -613,7 +614,7 @@ class TestSynapseQueryCompilerIntegration:
 
         with (
             patch(
-                "contextunity.router.cortex.compiler.builder._synapse_lookup_enabled",
+                "contextunity.router.cortex.compiler.memory_injection.resolve_synapse_lookup_enabled",
                 return_value=True,
             ),
             patch("contextunity.router.cortex.secure_node.make_secure_node") as mock_secure,
@@ -654,10 +655,10 @@ class TestSynapseQueryCompilerIntegration:
         nodes, edges = self._node_and_edges({"experience_lookup": True})
         with (
             patch(
-                "contextunity.router.cortex.compiler.builder._synapse_lookup_enabled",
+                "contextunity.router.cortex.compiler.memory_injection.resolve_synapse_lookup_enabled",
                 return_value=False,
             ),
-            pytest.raises(RouterGraphBuilderError, match="memory.synapse_lookup_enabled=false"),
+            pytest.raises(RouterGraphBuilderError, match="synapse_lookup"),
         ):
             build_local_graph(nodes, edges, self._manifest_config())
 
@@ -670,7 +671,7 @@ class TestSynapseQueryCompilerIntegration:
         nodes, edges = self._node_and_edges({"experience_lookup": True})
         with (
             patch(
-                "contextunity.router.cortex.compiler.builder._synapse_lookup_enabled",
+                "contextunity.router.cortex.compiler.memory_injection.resolve_synapse_lookup_enabled",
                 return_value=True,
             ),
             pytest.raises(RouterGraphBuilderError, match="max_nodes"),
@@ -937,3 +938,22 @@ class TestFormatMemoryContextForPrompt:
 
         state = self._state(memory={"facts": {}, "episodes": []})
         assert format_memory_context_for_prompt(state) is None
+
+
+class TestSynapseLookupPipelineConfig:
+    def test_pipeline_synapse_lookup_overrides_router_default(self, monkeypatch):
+        from contextunity.router.core.config import get_core_config, reset_core_config
+        from contextunity.router.cortex.compiler.memory_injection import (
+            resolve_synapse_lookup_enabled,
+        )
+
+        reset_core_config()
+        get_core_config().memory.synapse_lookup.enabled = False
+        assert (
+            resolve_synapse_lookup_enabled({"pipeline": {"synapse_lookup": {"enabled": True}}})
+            is True
+        )
+        assert resolve_synapse_lookup_enabled({"pipeline": {"synapse_lookup": True}}) is True
+        assert resolve_synapse_lookup_enabled({"pipeline": {"synapse_lookup": False}}) is False
+        assert resolve_synapse_lookup_enabled({}) is False
+        reset_core_config()

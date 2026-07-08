@@ -82,6 +82,24 @@ class BrainServiceStub(object):
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
         )
+        self.UpsertCell = channel.unary_unary(
+            "/contextunity.brain.BrainService/UpsertCell",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
+        self.QueryCells = channel.unary_stream(
+            "/contextunity.brain.BrainService/QueryCells",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
+        self.GetCell = channel.unary_unary(
+            "/contextunity.brain.BrainService/GetCell",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
         self.AddEpisode = channel.unary_unary(
             "/contextunity.brain.BrainService/AddEpisode",
             request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
@@ -94,14 +112,8 @@ class BrainServiceStub(object):
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
         )
-        self.UpsertFact = channel.unary_unary(
-            "/contextunity.brain.BrainService/UpsertFact",
-            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
-            response_deserializer=contextunit__pb2.ContextUnit.FromString,
-            _registered_method=True,
-        )
-        self.GetUserFacts = channel.unary_stream(
-            "/contextunity.brain.BrainService/GetUserFacts",
+        self.GetOldEpisodes = channel.unary_stream(
+            "/contextunity.brain.BrainService/GetOldEpisodes",
             request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
@@ -311,6 +323,36 @@ class BrainServiceServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
+    def UpsertCell(self, request, context):
+        """Phase 3: Canonical BrainCell API
+        Upsert a canonical BrainCell over current knowledge storage.
+        Request payload: {tenant_id?, cell_id?, cell_kind, content, metadata?, scope_path?,
+        content_hash?, source_type?, source_ref?, confidence?, visibility?, user_id?}
+        Response payload: {id, tenant_id, cell_kind, content_hash, created_at, updated_at}
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
+    def QueryCells(self, request, context):
+        """Query canonical BrainCells by text/scope/source/metadata.
+        Request payload: {tenant_id?, query_text?, cell_kind?, source_type?, scope_path?,
+        metadata_filter?, limit?, user_id?}
+        Response payload stream: {id, cell_kind, content, metadata, score?, source_ref, content_hash}
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
+    def GetCell(self, request, context):
+        """Get one BrainCell by id.
+        Request payload: {tenant_id?, cell_id}
+        Response payload: {id, cell_kind, content, metadata, source_ref, content_hash, created_at, updated_at}
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
     def AddEpisode(self, request, context):
         """=========================================
         NewsEngine Operations
@@ -336,18 +378,10 @@ class BrainServiceServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
-    def UpsertFact(self, request, context):
-        """Upsert user fact
-        Request payload: {user_id, tenant_id, key, value, confidence?, source_id?}
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details("Method not implemented!")
-        raise NotImplementedError("Method not implemented!")
-
-    def GetUserFacts(self, request, context):
-        """Get all facts for a user
-        Request payload: {tenant_id, user_id}
-        Response payload: {fact_key, fact_value, confidence, updated_at}
+    def GetOldEpisodes(self, request, context):
+        """Get episodes older than N days (retention / synthesis)
+        Request payload: {tenant_id, older_than_days?, limit?}
+        Response payload: {id, user_id, content, metadata, created_at}
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")
@@ -644,6 +678,21 @@ def add_BrainServiceServicer_to_server(servicer, server):
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
+        "UpsertCell": grpc.unary_unary_rpc_method_handler(
+            servicer.UpsertCell,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
+        "QueryCells": grpc.unary_stream_rpc_method_handler(
+            servicer.QueryCells,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
+        "GetCell": grpc.unary_unary_rpc_method_handler(
+            servicer.GetCell,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
         "AddEpisode": grpc.unary_unary_rpc_method_handler(
             servicer.AddEpisode,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
@@ -654,13 +703,8 @@ def add_BrainServiceServicer_to_server(servicer, server):
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
-        "UpsertFact": grpc.unary_unary_rpc_method_handler(
-            servicer.UpsertFact,
-            request_deserializer=contextunit__pb2.ContextUnit.FromString,
-            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
-        ),
-        "GetUserFacts": grpc.unary_stream_rpc_method_handler(
-            servicer.GetUserFacts,
+        "GetOldEpisodes": grpc.unary_stream_rpc_method_handler(
+            servicer.GetOldEpisodes,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
@@ -957,6 +1001,96 @@ class BrainService(object):
         )
 
     @staticmethod
+    def UpsertCell(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextunity.brain.BrainService/UpsertCell",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def QueryCells(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            "/contextunity.brain.BrainService/QueryCells",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def GetCell(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextunity.brain.BrainService/GetCell",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
     def AddEpisode(
         request,
         target,
@@ -1017,37 +1151,7 @@ class BrainService(object):
         )
 
     @staticmethod
-    def UpsertFact(
-        request,
-        target,
-        options=(),
-        channel_credentials=None,
-        call_credentials=None,
-        insecure=False,
-        compression=None,
-        wait_for_ready=None,
-        timeout=None,
-        metadata=None,
-    ):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            "/contextunity.brain.BrainService/UpsertFact",
-            contextunit__pb2.ContextUnit.SerializeToString,
-            contextunit__pb2.ContextUnit.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True,
-        )
-
-    @staticmethod
-    def GetUserFacts(
+    def GetOldEpisodes(
         request,
         target,
         options=(),
@@ -1062,7 +1166,7 @@ class BrainService(object):
         return grpc.experimental.unary_stream(
             request,
             target,
-            "/contextunity.brain.BrainService/GetUserFacts",
+            "/contextunity.brain.BrainService/GetOldEpisodes",
             contextunit__pb2.ContextUnit.SerializeToString,
             contextunit__pb2.ContextUnit.FromString,
             options,
