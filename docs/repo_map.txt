@@ -1,7 +1,7 @@
 # ContextUnity Repo Map
 
 Generated for agent orientation. Use as an index, not as architectural proof.
-Generated: 2026-07-06T17:08:51Z
+Generated: 2026-07-08T10:34:25Z
 Engine: griffe + curated component anchors
 Canonical detailed API docs: docs/reference/api/index.md
 Canonical API JSON: ../planner/.config/index/api.json
@@ -20,7 +20,7 @@ Excluded: extensions, migrations, egg-info, generated protobuf stubs, static/ven
 - Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 - API: `docs/reference/api/packages-core.md`
 - Modules indexed: 167
-- Public symbols indexed: 580
+- Public symbols indexed: 581
 
 Key anchors:
 - `packages/core/README.md`
@@ -91,8 +91,8 @@ Symbol-dense modules:
 - Package: `contextunity.brain`
 - Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 - API: `docs/reference/api/services-brain.md`
-- Modules indexed: 225
-- Public symbols indexed: 621
+- Modules indexed: 226
+- Public symbols indexed: 648
 
 Key anchors:
 - `services/brain/README.md`
@@ -109,18 +109,18 @@ Key anchors:
 Test anchors:
 - `services/brain/tests/admin_parity_helpers.py`
 - `services/brain/tests/conftest.py`
+- `services/brain/tests/integration/test_braincell_api.py`
 - `services/brain/tests/models/__init__.py`
 - `services/brain/tests/test_brain_admin_parity.py`
 - `services/brain/tests/test_brain_admin_rpc.py`
-- `services/brain/tests/test_brain_admin_sqlite.py`
 
 Symbol-dense modules:
-- `contextunity.brain.payloads` (34 symbols)
+- `contextunity.brain.payloads` (35 symbols)
 - `contextunity.brain.ingestion.rag.settings` (21 symbols)
 - `contextunity.brain.ingestion.rag.protocols` (20 symbols)
 - `contextunity.brain.ingestion.rag.core.utils` (14 symbols)
 - `contextunity.brain.core.registry` (13 symbols)
-- `contextunity.brain.core.exceptions` (11 symbols)
+- `contextunity.brain.core.exceptions` (12 symbols)
 
 ### ContextRouter
 
@@ -128,8 +128,8 @@ Symbol-dense modules:
 - Package: `contextunity.router`
 - Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 - API: `docs/reference/api/services-router.md`
-- Modules indexed: 375
-- Public symbols indexed: 1008
+- Modules indexed: 379
+- Public symbols indexed: 1028
 
 Key anchors:
 - `services/router/README.md`

@@ -8,7 +8,7 @@ Code path: `packages/core`
 Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 
 Modules: `167`
-Public classes/functions/methods: `580`
+Public classes/functions/methods: `581`
 
 ## `contextunity.core`
 
@@ -2912,6 +2912,14 @@ create_kg_relation(tenant_id: str, source_type: str, source_id: str, relation: s
 
 Create a Knowledge Graph relation.
 
+### Function `get_cell`
+
+```python
+get_cell(*, cell_id: str, tenant_id: str | None = None, user_id: str | None = None) -> ContextUnitPayload | None
+```
+
+Retrieve a single canonical BrainCell by ID.
+
 ### Function `graph_search`
 
 ```python
@@ -2919,6 +2927,14 @@ graph_search(tenant_id: str, entrypoint_ids: list[str], max_hops: int = 2, allow
 ```
 
 Structural graph traversal.
+
+### Function `query_cells`
+
+```python
+query_cells(*, tenant_id: str | None = None, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[ContextUnitPayload]
+```
+
+Query canonical BrainCells with optional filters.
 
 ### Function `search`
 
@@ -2935,6 +2951,14 @@ upsert(tenant_id: str, content: str, source_type: str, metadata: JsonDict | None
 ```
 
 Upsert content to Brain.
+
+### Function `upsert_cell`
+
+```python
+upsert_cell(*, cell_kind: str, content: str, tenant_id: str | None = None, cell_id: str | None = None, user_id: str | None = None, metadata: JsonDict | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> ContextUnitPayload
+```
+
+Upsert a canonical BrainCell using content hash for idempotency and source metadata.
 
 ## `contextunity.core.sdk.clients.brain.memory`
 
@@ -2986,14 +3010,6 @@ get_recent_episodes(*, tenant_id: str, user_id: str, limit: int = 5) -> list[Epi
 
 Get recent episodes for a user from Brain's episodic memory.
 
-### Function `get_user_facts`
-
-```python
-get_user_facts(*, tenant_id: str, user_id: str) -> dict[str, JsonValue]
-```
-
-Get all known facts about a user.
-
 ### Function `read_blackboard`
 
 ```python
@@ -3009,14 +3025,6 @@ retention_cleanup(*, tenant_id: str = 'default', older_than_days: int = 30, epis
 ```
 
 Delete old episodic events (retention policy).
-
-### Function `upsert_fact`
-
-```python
-upsert_fact(*, tenant_id: str, user_id: str, key: str, value: object, confidence: float = 1.0, source_id: str | None = None) -> None
-```
-
-Upsert a persistent fact about a user.
 
 ### Function `write_blackboard`
 

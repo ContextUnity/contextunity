@@ -7,8 +7,8 @@ Package: `contextunity.router`
 Code path: `services/router`
 Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 
-Modules: `375`
-Public classes/functions/methods: `1008`
+Modules: `379`
+Public classes/functions/methods: `1028`
 
 ## `contextunity.router`
 
@@ -181,6 +181,14 @@ Load router config through the unified config loader.
 Path: `services/router/src/contextunity/router/core/config/models.py`
 
 Model and LLM configuration — Pydantic schemas for provider selection, fallback chains, and response formats.
+
+### Class `AutoExtractSettings`
+
+```python
+class AutoExtractSettings
+```
+
+Fire-and-forget conversation extraction rollout gate (Phase 3 M02).
 
 ### Class `LLMConfig`
 
@@ -734,7 +742,7 @@ Persist a new interaction to episodic memory via Brain.
 upsert_user_fact(user_id: str, key: str, value: WireValue, confidence: float = 1.0, tenant_id: str = 'default') -> None
 ```
 
-Store a persistent fact about the user.
+Store a persistent fact about the user as canonical BrainCell (cell_kind='user_fact').
 
 ## `contextunity.router.core.plugins`
 
@@ -1575,6 +1583,168 @@ Path: `services/router/src/contextunity/router/cortex/graphs/self_healing.py`
 ```python
 ainvoke(state: ContextUnitPayload) -> ContextUnitPayload
 ```
+
+## `contextunity.router.cortex.memory`
+
+Path: `services/router/src/contextunity/router/cortex/memory/__init__.py`
+
+Router-side memory workflows (Phase 3 auto-extract).
+
+## `contextunity.router.cortex.memory.auto_extract`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract.py`
+
+Fire-and-forget auto-extract of BrainCells from conversations (Phase 3 M02).
+
+### Class `AutoExtractJob`
+
+```python
+class AutoExtractJob
+```
+
+### Class `CandidateExtractor`
+
+```python
+class CandidateExtractor
+```
+
+### Class `ConversationMessage`
+
+```python
+class ConversationMessage
+```
+
+### Class `ExtractedCellCandidate`
+
+```python
+class ExtractedCellCandidate
+```
+
+### Function `compute_content_hash`
+
+```python
+compute_content_hash(*, tenant_id: str, user_id: str, content: str) -> str
+```
+
+Per-candidate idempotency hash.
+
+### Function `compute_conversation_hash`
+
+```python
+compute_conversation_hash(messages: list[ConversationMessage]) -> str
+```
+
+Stable hash for cooldown and idempotency keys.
+
+### Function `drain_auto_extract_background_tasks`
+
+```python
+drain_auto_extract_background_tasks() -> None
+```
+
+Await in-flight auto-extract background tasks (tests only).
+
+### Function `enqueue_embedding_enrichment`
+
+```python
+enqueue_embedding_enrichment(*, cell_id: str, tenant_id: str) -> None
+```
+
+Queue async embedding enrichment without blocking the extract write path.
+
+### Function `extract_candidates`
+
+```python
+extract_candidates(messages: list[ConversationMessage], *, model_id: str, tenant_id: str, user_id: str, episode_id: str, extractor: CandidateExtractor | None = None) -> list[ExtractedCellCandidate]
+```
+
+Extract candidate BrainCells from a conversation transcript.
+
+### Function `maybe_schedule_auto_extract`
+
+```python
+maybe_schedule_auto_extract(*, state: GraphState, episode_id: str) -> None
+```
+
+Schedule fire-and-forget extraction after a successful memory save.
+
+### Function `reset_auto_extract_cooldowns`
+
+```python
+reset_auto_extract_cooldowns() -> None
+```
+
+Clear in-process cooldown state (tests only).
+
+### Function `run_auto_extract`
+
+```python
+run_auto_extract(job: AutoExtractJob, *, access_token: ContextToken, brain_client: BrainClientProtocol | None = None, extractor: CandidateExtractor | None = None) -> dict[str, object]
+```
+
+Execute one auto-extract job and persist accepted BrainCells.
+
+## `contextunity.router.cortex.memory.model_catalog`
+
+Path: `services/router/src/contextunity/router/cortex/memory/model_catalog.py`
+
+Minimal model catalog loader for Phase 3 M02 extraction (M05 expands this).
+
+### Class `ModelCatalogEntry`
+
+```python
+class ModelCatalogEntry
+```
+
+### Function `estimate_cost_usd`
+
+```python
+estimate_cost_usd(entry: ModelCatalogEntry, *, input_tokens: int = 500, output_tokens: int = 200) -> float
+```
+
+### Function `load_model_catalog`
+
+```python
+load_model_catalog(path: str | Path) -> list[ModelCatalogEntry]
+```
+
+Load a versioned ``models.yml`` catalog for deterministic tests.
+
+### Function `select_cheapest_extract_model`
+
+```python
+select_cheapest_extract_model(catalog: list[ModelCatalogEntry], *, max_cost_usd: float, pinned_model: str | None = None) -> ModelCatalogEntry | None
+```
+
+Pick the cheapest catalog row that supports extraction within budget.
+
+## `contextunity.router.cortex.memory.policy`
+
+Path: `services/router/src/contextunity/router/cortex/memory/policy.py`
+
+PII and policy gates for auto-extracted BrainCell candidates.
+
+### Class `PolicyVerdict`
+
+```python
+class PolicyVerdict
+```
+
+### Function `contains_pii`
+
+```python
+contains_pii(text: str) -> bool
+```
+
+Return True when obvious PII patterns are present in candidate content.
+
+### Function `policy_filter_candidate`
+
+```python
+policy_filter_candidate(*, content: str, tenant_id: str, source_tenant_id: str | None = None) -> PolicyVerdict
+```
+
+Apply durable-write policy before upserting an auto-extracted BrainCell.
 
 ## `contextunity.router.cortex.node_observation`
 

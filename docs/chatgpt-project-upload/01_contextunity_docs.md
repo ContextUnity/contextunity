@@ -622,7 +622,7 @@ User runs: contextunity local brain-export -t my-tenant
   ↓
 local_brain_export(output, tenant, db_path)
   ↓
-SqliteVecStorageBackend(db_path) → opens SQLite file
+SqliteBrainStore(db_path) → opens SQLite file
   ↓
 BrainPortableArchiveWriter(output_dir).export(store, tenant_ids)
   ↓
@@ -665,7 +665,7 @@ from contextunity.brain.storage.portable import BrainPortableArchiveWriter  # at
 | `contextunity.core.exceptions` | `ConfigurationError` |
 | `contextunity.core.discovery` | `discover_services()` for `status` |
 | `contextunity.brain.storage.portable` | Archive writer/reader for `brain-export`/`brain-validate` |
-| `contextunity.brain.storage.sqlite` | `SqliteVecStorageBackend` for local DB |
+| `contextunity.brain.storage.sqlite` | `SqliteBrainStore` for local DB |
 | `contextunity.brain.service.local` | `create_local_brain()` factory |
 | `contextunity.router.service.local` | `create_local_router()` factory |
 | `contextunity.worker.local` | `create_local_worker()` factory |
@@ -676,7 +676,7 @@ from contextunity.brain.storage.portable import BrainPortableArchiveWriter  # at
 
 1. **No Business Logic in CLI**: CLI commands must act only as thin orchestration wrappers. Do not embed domain business logic here.
 2. **Lazy Import Pattern**: As documented above, keep the CLI boot path fast and lightweight.
-3. **No Direct Database Queries**: Never execute raw SQL queries from the CLI. Always delegate to the appropriate storage abstractions (`SqliteVecStorageBackend` or `BrainPortableArchiveWriter`).
+3. **No Direct Database Queries**: Never execute raw SQL queries from the CLI. Always delegate to the appropriate storage abstractions (`SqliteBrainStore` or `BrainPortableArchiveWriter`).
 4. **Configuration Safety**: All settings and paths must go through `contextunity.core.config`. No bare `os.getenv()`.
 5. **CLI Size Constraints**: Command definition modules (e.g. `main.py`) must remain under 400 lines. If a command handler grows, delegate to CLI subcommands in `commands/`.
 6. **Fail-Closed Target Resolution**: Unresolved targets (such as unregistered `stack:*` patterns) must crash explicitly. Never silently fall back to defaults.
@@ -1134,7 +1134,8 @@ All future implementation phases must preserve this debug observability baseline
 1. **UniversalDebugBus:**
    - The centralized pub/sub system for routing structured traces, logs, and diagnostic events across the ecosystem.
 2. **DLQ-0 (Dead Letter Queue Zero):**
-   - The final resting place for completely un-routable, un-parsable, or critically failed events. Must never drop messages.
+   - Append-only replay storage for typed diagnostic events that cannot yet be delivered to UniversalDebugBus/Event Journal. Must never mask the original caller error.
+   - Phase 2 Router writes memory-injection failures and post-node BrainSynapse write failures to DLQ-0 with ids, hashes, tenant/run/node metadata, and fault class only.
 3. **Typed Error Metadata:**
    - All errors must inherit from `ContextUnityError` and attach strict, typed metadata (e.g., `tenant_id`, `request_id`, `resource_id`).
 4. **Event Journal:**
@@ -1144,7 +1145,7 @@ All future implementation phases must preserve this debug observability baseline
 6. **Recovery States:**
    - Logs must emit distinct events when falling back to a secondary path or recovering from a transient failure.
 7. **Fault Attribution:**
-   - Every exception must clearly attribute fault to either the *Client* (e.g., 400 Bad Request) or the *Platform* (e.g., 500 Internal Error), avoiding ambiguous failure states.
+   - Every exception must clearly attribute fault through the shared taxonomy: `agent_fault`, `infra_fault`, `upstream_fault`, `policy_fault`, or `reference_fault`. Only `agent_fault` may automatically degrade learned Q-values.
 
 
 # ==========================================================================
@@ -2209,11 +2210,14 @@ Identity variables (`user_id`, `tenant_id`) are **never** present in request pay
 
 ### SecureNode Wrapping
 Every compiled graph node is wrapped by `make_secure_node()` which executes the following steps:
-1. Extract the `ContextToken` from the current graph state.
-2. Verify token scopes against the node's `required_scopes` metadata.
-3. Attenuate (scope-down) token scopes to prevent escalation.
+1. Resolve the active `ContextToken` from the Router context.
+2. Resolve node scopes, tenant scope, prompt-integrity policy, and PII policy.
+3. Attenuate the node token to the minimum required permissions and tenant set.
 4. Execute node logic using the attenuated token.
-5. Wrap any exceptions in a typed `PlatformServiceError` boundary.
+5. Dispatch node start/end telemetry and restore the caller token even on failure.
+6. When `router.yml: memory.synapse_post_node_recording_enabled=true`, record bounded BrainSynapse execution evidence after node completion: `success`, `fault_class`, duration, content hash, graph/node identifiers, and idempotency metadata. This evidence is neutral by default; final outcome/Q reward replay belongs to the Event Journal phase.
+
+Post-node recording is a Router side effect owned by the secure-node boundary, not a synthetic graph node. If the Brain write fails, Router writes `router.node.execution_synapse_write_failed` to DLQ-0 and preserves the original node result or exception.
 
 ### Worker Callbacks (ExecuteNode)
 Temporal workers executing remote jobs can offload single node executions back to the Router over gRPC using `ExecuteNode`. To ensure security:
@@ -4613,12 +4617,12 @@ In Phase 1, Postgres RLS will be implemented on all operational tables.
 
 Generated from Python AST and docstrings with Griffe.
 
-Generated: `2026-07-04T21:26:23Z`
+Generated: `2026-07-08T01:36:36Z`
 
-- [ContextUnity Core](packages-core.md) - 164 modules, 569 public classes/functions/methods
-- [ContextUnity CLI](packages-cli.md) - 35 modules, 107 public classes/functions/methods
-- [ContextBrain](services-brain.md) - 217 modules, 584 public classes/functions/methods
-- [ContextRouter](services-router.md) - 373 modules, 1003 public classes/functions/methods
+- [ContextUnity Core](packages-core.md) - 167 modules, 581 public classes/functions/methods
+- [ContextUnity CLI](packages-cli.md) - 38 modules, 115 public classes/functions/methods
+- [ContextBrain](services-brain.md) - 226 modules, 640 public classes/functions/methods
+- [ContextRouter](services-router.md) - 375 modules, 1008 public classes/functions/methods
 - [ContextShield](services-shield.md) - 74 modules, 190 public classes/functions/methods
 - [ContextForge](services-forge.md) - 66 modules, 199 public classes/functions/methods
 - [ContextWorker](services-worker.md) - 34 modules, 70 public classes/functions/methods
@@ -4637,8 +4641,8 @@ Package: `contextunity.cli`
 Code path: `packages/cli`
 Role: Unified local platform CLI, config commands, local supervisor, operational entrypoints.
 
-Modules: `35`
-Public classes/functions/methods: `107`
+Modules: `38`
+Public classes/functions/methods: `115`
 
 ## `contextunity.cli`
 
@@ -4704,6 +4708,12 @@ forge() -> None
 resolve_brain_url() -> str
 ```
 
+### Function `resolve_router_url`
+
+```python
+resolve_router_url() -> str
+```
+
 ### Function `resolve_token`
 
 ```python
@@ -4715,8 +4725,10 @@ Return the verified, decoded operator ``ContextToken``.
 ### Function `router`
 
 ```python
-router() -> None
+router() -> RouterClient
 ```
+
+Return a RouterClient carrying the resolved operator token.
 
 ### Function `shield`
 
@@ -4773,6 +4785,28 @@ Render command contracts as a markdown table.
 Path: `packages/cli/src/contextunity/cli/commands/__init__.py`
 
 CLI commands module.
+
+## `contextunity.cli.commands.agent`
+
+Path: `packages/cli/src/contextunity/cli/commands/agent.py`
+
+contextunity agent — run and inspect agent executions.
+
+### Function `agent_run`
+
+```python
+agent_run(graph: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_run', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}, 'name': 'help', 'value': '"Registered graph/agent name, e.g. \'coder\'."'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_run', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}}], tenant: Annotated[str | None, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_run', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, input_text: Annotated[str | None, {'arguments': ["'--input'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_run', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_run', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_run', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_run', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_run', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Execute a registered agent graph through ContextRouter.
+
+### Function `agent_traces`
+
+```python
+agent_traces(profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', tenant: Annotated[str | None, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, agent_id: Annotated[str | None, {'arguments': ["'--agent-id'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, hours: Annotated[int, {'arguments': ["'--hours'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 24, limit: Annotated[int, {'arguments': ["'--limit'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 50, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_traces', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Search agent execution traces through ContextBrain admin observability.
 
 ## `contextunity.cli.commands.auth`
 
@@ -4909,6 +4943,58 @@ run_local_auth_login(*, tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'element
 ```
 
 Mint and persist a local operator credential profile.
+
+## `contextunity.cli.commands.memory`
+
+Path: `packages/cli/src/contextunity/cli/commands/memory.py`
+
+contextunity memory synapses — canonical BrainSynapse record/query/update-q commands.
+
+### Function `synapses_query`
+
+```python
+synapses_query(profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_query', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', tenant: Annotated[str | None, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_query', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, action_type: Annotated[str | None, {'arguments': ["'--action-type'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_query', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, agent_id: Annotated[str | None, {'arguments': ["'--agent-id'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_query', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, node_role: Annotated[str | None, {'arguments': ["'--node-role'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_query', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, status: Annotated[str | None, {'arguments': ["'--status'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_query', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, scope_path: Annotated[str | None, {'arguments': ["'--scope-path'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_query', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, min_q: Annotated[float, {'arguments': ["'--min-q'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_query', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 0.6, limit: Annotated[int, {'arguments': ["'--limit'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_query', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 5, url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_query', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_query', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_query', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Query BrainSynapses ranked by q_composite.
+
+### Function `synapses_record`
+
+```python
+synapses_record(agent_id: Annotated[str, {'arguments': ['...', "'--agent-id'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_record', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Agent/actor/node owner.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_record', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], action_type: Annotated[str, {'arguments': ['...', "'--action-type'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_record', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': '"e.g. \'plan\', \'tool_call\', \'route\'."'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_record', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_record', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', tenant: Annotated[str | None, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_record', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, action_data: Annotated[str | None, {'arguments': ["'--action-data'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_record', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'JSON object string.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_record', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, node_role: Annotated[str, {'arguments': ["'--node-role'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_record', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'worker', status: Annotated[str, {'arguments': ["'--status'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_record', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'active', url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_record', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_record', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_record', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Record one BrainSynapse learning trace.
+
+### Function `synapses_update_q`
+
+```python
+synapses_update_q(synapse_id: Annotated[str, {'arguments': ['...', "'--synapse-id'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_update_q', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Target Synapse ID.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_update_q', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_update_q', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', q_action: Annotated[float | None, {'arguments': ["'--q-action'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_update_q', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, q_hypothesis: Annotated[float | None, {'arguments': ["'--q-hypothesis'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_update_q', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, q_relevance: Annotated[float | None, {'arguments': ["'--q-relevance'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_update_q', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, fault_class: Annotated[str | None, {'arguments': ["'--fault-class'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_update_q', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, review_id: Annotated[str | None, {'arguments': ["'--review-id'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_update_q', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, event_id: Annotated[str | None, {'arguments': ["'--event-id'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_update_q', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_update_q', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_update_q', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'synapses_update_q', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Update Q-values/fault/status on one tenant-owned BrainSynapse.
+
+## `contextunity.cli.commands.tenant`
+
+Path: `packages/cli/src/contextunity/cli/commands/tenant.py`
+
+contextunity tenant — read-only tenant admin commands via SDK BrainAdminMixin.
+
+### Function `tenant_list`
+
+```python
+tenant_list(profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tenant_list', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tenant_list', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tenant_list', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tenant_list', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+List tenants the caller may administer.
+
+### Function `tenant_stats`
+
+```python
+tenant_stats(tenant: Annotated[str, {'arguments': ['...', "'--tenant'", "'-t'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tenant_stats', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant to report stats for.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tenant_stats', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tenant_stats', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tenant_stats', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tenant_stats', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, hours: Annotated[int, {'arguments': ["'--hours'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tenant_stats', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 24, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tenant_stats', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Analytics and memory-layer stats for one tenant.
 
 ## `contextunity.cli.config`
 
@@ -5292,7 +5378,7 @@ Show typed command behavior contracts for implemented CLI commands.
 local_blackboard_smoke(tenant: Annotated[str, {'arguments': ["'--tenant'", "'-t'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant to write/read the smoke record under.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'local-smoke', url: Annotated[str | None, {'arguments': ["'--url'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Brain gRPC endpoint (defaults to the configured local backend).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
 ```
 
-Blackboard write/read smoke test — validation matrix #11 (phase-01 §1.6).
+Blackboard write/read smoke test.
 
 ### Function `local_brain_export`
 
@@ -5672,8 +5758,8 @@ Package: `contextunity.core`
 Code path: `packages/core`
 Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 
-Modules: `164`
-Public classes/functions/methods: `569`
+Modules: `167`
+Public classes/functions/methods: `581`
 
 ## `contextunity.core`
 
@@ -6628,6 +6714,52 @@ register(cls, code: str, error_class: type[ContextUnityError]) -> None
 ```
 
 Register an error code mapping to an exception class.
+
+## `contextunity.core.faults`
+
+Path: `packages/core/src/contextunity/core/faults.py`
+
+Shared fault taxonomy.
+
+### Class `FaultEvent`
+
+```python
+class FaultEvent
+```
+
+DebugBus-ready typed event envelope — the DLQ-0 record body used
+
+### Function `classify_exception`
+
+```python
+classify_exception(exc: BaseException) -> FaultClass
+```
+
+Best-effort classification of a raised exception into a fault class.
+
+### Function `fault_event`
+
+```python
+fault_event(exc: BaseException, *, event_type: str, error_code: str, tenant_id: str | None = None, graph_run_id: str | None = None, node_id: str | None = None, synapse_id: str | None = None, ref_kind: str | None = None, ref_id: str | None = None, content_hash: str | None = None, retryable: bool = False, provenance: list[str] | None = None, fault_class: FaultClass | None = None, service: str | None = None, component: str | None = None, phase: int | None = None, metadata: JsonDict | None = None) -> JsonDict
+```
+
+Shape any exception as a DebugBus-ready event envelope.
+
+### Function `is_fault_class`
+
+```python
+is_fault_class(value: object) -> TypeGuard[FaultClass]
+```
+
+Narrow an arbitrary value to ``FaultClass`` if it's one of the five.
+
+### Function `penalizes_agent_q`
+
+```python
+penalizes_agent_q(fault_class: FaultClass | None) -> bool
+```
+
+Whether this fault class is allowed to automatically degrade Q-values.
 
 ## `contextunity.core.grpc_client_errors`
 
@@ -7875,6 +8007,14 @@ class ReferenceTenantMismatchError
 class ReferenceUnsupportedKindError
 ```
 
+### Function `content_hash_of`
+
+```python
+content_hash_of(content: Mapping[str, object]) -> str
+```
+
+Stable content hash shared by every PassByRef envelope builder and
+
 ### Function `is_pass_by_ref`
 
 ```python
@@ -7921,7 +8061,7 @@ Resolve many PassByRef envelopes with exactly one Brain read call.
 to_debugbus_event(error: PassByRefError, *, service: str, component: str = 'passbyref', trace_id: str | None = None, graph_run_id: str | None = None) -> JsonDict
 ```
 
-Shape a :class:`PassByRefError` as the DebugBus-ready event from
+Shape a :class:`PassByRefError` as a DebugBus-ready event, used as
 
 ## `contextunity.core.passbyref.BlackboardRefClient`
 
@@ -8523,6 +8663,14 @@ create_kg_relation(tenant_id: str, source_type: str, source_id: str, relation: s
 
 Create a Knowledge Graph relation.
 
+### Function `get_cell`
+
+```python
+get_cell(*, cell_id: str, tenant_id: str | None = None, user_id: str | None = None) -> ContextUnitPayload | None
+```
+
+Retrieve a single canonical BrainCell by ID.
+
 ### Function `graph_search`
 
 ```python
@@ -8530,6 +8678,14 @@ graph_search(tenant_id: str, entrypoint_ids: list[str], max_hops: int = 2, allow
 ```
 
 Structural graph traversal.
+
+### Function `query_cells`
+
+```python
+query_cells(*, tenant_id: str | None = None, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[ContextUnitPayload]
+```
+
+Query canonical BrainCells with optional filters.
 
 ### Function `search`
 
@@ -8546,6 +8702,14 @@ upsert(tenant_id: str, content: str, source_type: str, metadata: JsonDict | None
 ```
 
 Upsert content to Brain.
+
+### Function `upsert_cell`
+
+```python
+upsert_cell(*, cell_kind: str, content: str, tenant_id: str | None = None, cell_id: str | None = None, user_id: str | None = None, metadata: JsonDict | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> ContextUnitPayload
+```
+
+Upsert a canonical BrainCell using content hash for idempotency and source metadata.
 
 ## `contextunity.core.sdk.clients.brain.memory`
 
@@ -8597,14 +8761,6 @@ get_recent_episodes(*, tenant_id: str, user_id: str, limit: int = 5) -> list[Epi
 
 Get recent episodes for a user from Brain's episodic memory.
 
-### Function `get_user_facts`
-
-```python
-get_user_facts(*, tenant_id: str, user_id: str) -> dict[str, JsonValue]
-```
-
-Get all known facts about a user.
-
 ### Function `read_blackboard`
 
 ```python
@@ -8621,14 +8777,6 @@ retention_cleanup(*, tenant_id: str = 'default', older_than_days: int = 30, epis
 
 Delete old episodic events (retention policy).
 
-### Function `upsert_fact`
-
-```python
-upsert_fact(*, tenant_id: str, user_id: str, key: str, value: object, confidence: float = 1.0, source_id: str | None = None) -> None
-```
-
-Upsert a persistent fact about a user.
-
 ### Function `write_blackboard`
 
 ```python
@@ -8636,6 +8784,48 @@ write_blackboard(*, tenant_id: str, scope_path: str, content: ContextUnitPayload
 ```
 
 Write a Blackboard record for pass-by-reference between graph nodes.
+
+## `contextunity.core.sdk.clients.brain.synapses`
+
+Path: `packages/core/src/contextunity/core/sdk/clients/brain/synapses.py`
+
+BrainSynapse methods — Flat Memory Phase B.
+
+### Class `SynapseMixin`
+
+```python
+class SynapseMixin
+```
+
+Mixin with BrainSynapse record/query/update-Q operations via gRPC.
+
+## `contextunity.core.sdk.clients.brain.synapses.SynapseMixin`
+
+Path: `packages/core/src/contextunity/core/sdk/clients/brain/synapses.py`
+
+### Function `query_synapses`
+
+```python
+query_synapses(*, tenant_id: str | None = None, action_type: str | None = None, agent_id: str | None = None, node_role: str | None = None, status: str | None = None, scope_path: str | None = None, min_q: float = 0.6, limit: int = 5) -> list[SynapseRecord]
+```
+
+Query BrainSynapses, ranked by q_composite and bounded by limit.
+
+### Function `record_synapse`
+
+```python
+record_synapse(*, tenant_id: str | None = None, agent_id: str, action_type: str, action_data: JsonDict | None = None, action_data_ref: str | None = None, thought_trace_ref: str | None = None, content_hash: str | None = None, graph_name: str | None = None, graph_run_id: str | None = None, node_id: str | None = None, node_name: str | None = None, node_role: str = 'worker', scope_path: str | None = None, context_summary: str | None = None, client_id: str | None = None, fault_class: str | None = None, status: str = 'active', q_action: float = 0.5, q_hypothesis: float = 0.5, q_relevance: float = 0.5, metadata: JsonDict | None = None) -> ContextUnitPayload
+```
+
+Record one BrainSynapse learning trace.
+
+### Function `update_synapse_q`
+
+```python
+update_synapse_q(*, synapse_id: str, q_action: float | None = None, q_hypothesis: float | None = None, q_relevance: float | None = None, fault_class: str | None = None, status: str | None = None, metadata: JsonDict | None = None, review_id: str | None = None, event_id: str | None = None, reward_source: str | None = None, node_role: str | None = None, success: bool | None = None, current_q_action: float | None = None, current_q_hypothesis: float | None = None, current_q_relevance: float | None = None) -> ContextUnitPayload
+```
+
+Update Q-values/fault/status on one tenant-owned Synapse.
 
 ## `contextunity.core.sdk.clients.brain.traces`
 
@@ -9580,6 +9770,14 @@ class StartWorkflowWireFields
 ```
 
 Common ``WorkerClient.start_workflow()`` wire keys.
+
+### Class `SynapseRecord`
+
+```python
+class SynapseRecord
+```
+
+Single BrainSynapse learning-trace record from Brain (query_synapses).
 
 ### Class `TraceRecord`
 
@@ -10931,8 +11129,8 @@ Package: `contextunity.brain`
 Code path: `services/brain`
 Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 
-Modules: `217`
-Public classes/functions/methods: `584`
+Modules: `226`
+Public classes/functions/methods: `640`
 
 ## `contextunity.brain`
 
@@ -10953,6 +11151,20 @@ main()
 ```
 
 CLI entry point.
+
+## `contextunity.brain.cell_confidence`
+
+Path: `services/brain/src/contextunity/brain/cell_confidence.py`
+
+Source-type confidence caps for canonical BrainCells (Phase 3 M01).
+
+### Function `cap_confidence`
+
+```python
+cap_confidence(source_type: str, confidence: float) -> float
+```
+
+Clamp confidence to the cap for ``source_type`` (anti-theater rule).
 
 ## `contextunity.brain.cli`
 
@@ -11015,6 +11227,14 @@ class BrainConfig
 ```
 
 Main configuration class for contextunity.brain.
+
+### Class `SynapsesConfig`
+
+```python
+class SynapsesConfig
+```
+
+BrainSynapse rollout flags.
 
 ### Function `load_config`
 
@@ -11112,6 +11332,14 @@ Path: `services/brain/src/contextunity/brain/core/exceptions.py`
 
 Exception hierarchy for contextunity.brain.
 
+### Class `BrainCellNotFoundError`
+
+```python
+class BrainCellNotFoundError
+```
+
+Requested BrainCell id does not exist for the resolved tenant scope.
+
 ### Class `BrainGraphError`
 
 ```python
@@ -11175,6 +11403,30 @@ class EmbeddingError
 ```
 
 Failed to generate embeddings.
+
+### Class `SynapseDecayDisabledError`
+
+```python
+class SynapseDecayDisabledError
+```
+
+``decay_synapses`` was called while ``brain.yml: synapses.decay_enabled`` is off.
+
+### Class `SynapseFeatureDisabledError`
+
+```python
+class SynapseFeatureDisabledError
+```
+
+BrainSynapse RPCs were called while ``brain.yml: synapses.enabled`` is off.
+
+### Class `SynapseTenantMismatchError`
+
+```python
+class SynapseTenantMismatchError
+```
+
+A Synapse payload's ``tenant_id`` contradicts the caller's token scope.
 
 ## `contextunity.brain.core.interfaces`
 
@@ -11495,6 +11747,28 @@ Extract the text of the last HumanMessage from a list of messages.
 Path: `services/brain/src/contextunity/brain/core/types.py`
 
 Core type definitions and utilities for contextunity.brain.
+
+## `contextunity.brain.docs_ingest`
+
+Path: `services/brain/src/contextunity/brain/docs_ingest.py`
+
+Documentation-as-memory ingestion under the canonical ``_doc`` tenant.
+
+### Function `content_hash_of`
+
+```python
+content_hash_of(content: str) -> str
+```
+
+Stable content hash used both as the stored ``source_hash`` and for
+
+### Function `ingest_documentation_cell`
+
+```python
+ingest_documentation_cell(storage: BrainStorageProtocol, *, content: str, source_path: str, doc_type: str, phase: int, visibility: str = 'internal') -> str
+```
+
+Upsert one documentation BrainCell under the ``_doc`` tenant.
 
 ## `contextunity.brain.evaluators`
 
@@ -13790,6 +14064,14 @@ class CreateKGRelationPayload
 
 Payload for CreateKGRelation RPC.
 
+### Class `GetCellPayload`
+
+```python
+class GetCellPayload
+```
+
+Payload for GetCell RPC.
+
 ### Class `GetEpisodeStatsPayload`
 
 ```python
@@ -13830,14 +14112,6 @@ class GetTracesPayload
 
 Payload for GetTraces RPC.
 
-### Class `GetUserFactsPayload`
-
-```python
-class GetUserFactsPayload
-```
-
-Payload for GetUserFacts RPC.
-
 ### Class `GraphSearchPayload`
 
 ```python
@@ -13870,13 +14144,13 @@ class MatchDuckDBPayload
 
 Payload for MatchDuckDB RPC (presigned Parquet URLs).
 
-### Class `QueryExperiencesPayload`
+### Class `QueryCellsPayload`
 
 ```python
-class QueryExperiencesPayload
+class QueryCellsPayload
 ```
 
-Payload for QueryExperiences RPC.
+Payload for QueryCells RPC.
 
 ### Class `QueryMemoryPayload`
 
@@ -13886,6 +14160,14 @@ class QueryMemoryPayload
 
 Payload for QueryMemory RPC.
 
+### Class `QuerySynapsesPayload`
+
+```python
+class QuerySynapsesPayload
+```
+
+Payload for QuerySynapses RPC — canonical BrainSynapse query contract.
+
 ### Class `ReadBlackboardPayload`
 
 ```python
@@ -13894,13 +14176,13 @@ class ReadBlackboardPayload
 
 Payload for ReadBlackboard RPC.
 
-### Class `RecordExperiencePayload`
+### Class `RecordSynapsePayload`
 
 ```python
-class RecordExperiencePayload
+class RecordSynapsePayload
 ```
 
-Payload for RecordExperience RPC.
+Payload for RecordSynapse RPC — canonical BrainSynapse write contract.
 
 ### Class `RetentionCleanupPayload`
 
@@ -13926,15 +14208,7 @@ class SubmitVerificationPayload
 
 Payload for SubmitVerification RPC.
 
-### Class `UpdateExperienceQPayload`
-
-```python
-class UpdateExperienceQPayload
-```
-
-Payload for UpdateExperienceQ RPC.
-
-_Module has 4 more public symbols; see JSON index for the complete list._
+_Module has 5 more public symbols; see JSON index for the complete list._
 
 ## `contextunity.brain.reward_constants`
 
@@ -13957,6 +14231,108 @@ clamp_q(value: float) -> float
 ```
 
 Clamp Q-value to valid [0.0, 1.0] range.
+
+### Function `q_composite`
+
+```python
+q_composite(q_action: float, q_hypothesis: float, q_relevance: float) -> float
+```
+
+Canonical BrainSynapse composite-Q formula.
+
+## `contextunity.brain.reward_policy`
+
+Path: `services/brain/src/contextunity/brain/reward_policy.py`
+
+Reward-signal application policy for BrainSynapse Q-values.
+
+### Function `apply_node_execution_reward`
+
+```python
+apply_node_execution_reward(*, node_role: str, current_q: dict[str, float], success: bool, include_terminal_relevance: bool = False) -> dict[str, float]
+```
+
+Compute the new absolute Q-value(s) for a ``node_execution`` reward.
+
+### Function `apply_pipeline_outcome_reward`
+
+```python
+apply_pipeline_outcome_reward(*, current_q: dict[str, float], success: bool, include_relevance: bool = False) -> dict[str, float]
+```
+
+Compute the new absolute Q-value(s) for a ``pipeline_outcome`` reward.
+
+### Function `apply_session_outcome_reward`
+
+```python
+apply_session_outcome_reward(*, node_role: str, current_q: dict[str, float], success: bool, distance_from_terminal: int = 0, include_terminal_relevance: bool = False) -> dict[str, float]
+```
+
+Compute the new absolute Q-value(s) for a ``session_outcome`` reward.
+
+### Function `explicit_review_absolute_q`
+
+```python
+explicit_review_absolute_q(verdict: Literal['verified', 'rejected']) -> float
+```
+
+Reward source 3: explicit human/admin review.
+
+### Function `is_already_processed`
+
+```python
+is_already_processed(metadata: JsonDict, idempotency_key: str | None) -> bool
+```
+
+Whether this review_id/event_id was already applied to this Synapse.
+
+### Function `is_trainable_tenant`
+
+```python
+is_trainable_tenant(tenant_id: str) -> bool
+```
+
+Whether Synapses under this tenant may feed automatic reward updates.
+
+### Function `mark_processed`
+
+```python
+mark_processed(metadata: JsonDict, idempotency_key: str | None) -> JsonDict
+```
+
+Return a copy of ``metadata`` with ``idempotency_key`` recorded as applied.
+
+### Function `node_execution_delta`
+
+```python
+node_execution_delta(*, success: bool) -> float
+```
+
+Reward source 1: per-node execution outcome.
+
+### Function `pipeline_outcome_delta`
+
+```python
+pipeline_outcome_delta(*, success: bool) -> float
+```
+
+Reward source 4: full-trajectory outcome (terminal node only).
+
+### Function `q_targets_for_role`
+
+```python
+q_targets_for_role(node_role: str, *, include_terminal_relevance: bool = False) -> tuple[str, ...]
+```
+
+Which Q dimension(s) an automatic reward update may touch for this role.
+
+### Function `session_outcome_delta`
+
+```python
+session_outcome_delta(*, node_role: str, success: bool, distance_from_terminal: int = 0) -> float
+```
+
+Reward source 2: session-level outcome, positionally discounted.
 
 ## `contextunity.brain.service`
 
@@ -14314,6 +14690,14 @@ CreateKGRelation(request, context)
 
 Create Knowledge Graph relation.
 
+### Function `GetCell`
+
+```python
+GetCell(request, context)
+```
+
+Get single BrainCell by ID.
+
 ### Function `GraphSearch`
 
 ```python
@@ -14321,6 +14705,14 @@ GraphSearch(request, context)
 ```
 
 Graph traversal search.
+
+### Function `QueryCells`
+
+```python
+QueryCells(request, context) -> AsyncIterator
+```
+
+Query canonical BrainCells.
 
 ### Function `QueryMemory`
 
@@ -14345,6 +14737,14 @@ Upsert(request, context)
 ```
 
 Generic content upsert.
+
+### Function `UpsertCell`
+
+```python
+UpsertCell(request, context)
+```
+
+Upsert canonical BrainCell using cells storage with content_hash idempotency.
 
 ## `contextunity.brain.service.handlers.memory`
 
@@ -14388,14 +14788,6 @@ GetRecentEpisodes(request, context) -> AsyncIterator
 
 Get recent episodes for a user.
 
-### Function `GetUserFacts`
-
-```python
-GetUserFacts(request, context) -> AsyncIterator
-```
-
-Get all known facts about a user.
-
 ### Function `RetentionCleanup`
 
 ```python
@@ -14404,13 +14796,47 @@ RetentionCleanup(request, context)
 
 Delete old episodic events (for retention policy).
 
-### Function `UpsertFact`
+## `contextunity.brain.service.handlers.synapses`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/synapses.py`
+
+BrainSynapse handlers — Flat Memory Phase B.
+
+### Class `SynapseHandlersMixin`
 
 ```python
-UpsertFact(request, context)
+class SynapseHandlersMixin
 ```
 
-Update Entity memory with persistent user facts.
+Mixin for BrainSynapse RPC handlers.
+
+## `contextunity.brain.service.handlers.synapses.SynapseHandlersMixin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/synapses.py`
+
+### Function `QuerySynapses`
+
+```python
+QuerySynapses(request, context) -> AsyncIterator
+```
+
+Query BrainSynapses, ranked by q_composite and bounded by limit.
+
+### Function `RecordSynapse`
+
+```python
+RecordSynapse(request, context)
+```
+
+Record one BrainSynapse learning trace.
+
+### Function `UpdateSynapseQ`
+
+```python
+UpdateSynapseQ(request, context)
+```
+
+Update Q-values/fault/status on one tenant-owned Synapse.
 
 ## `contextunity.brain.service.handlers.taxonomy`
 
@@ -14762,10 +15188,10 @@ class AdminQueryProtocol
 
 Cross-tenant admin observability queries (Brain Admin RPC backing store).
 
-### Class `KnowledgeStoreProtocol`
+### Class `BrainStorageProtocol`
 
 ```python
-class KnowledgeStoreProtocol
+class BrainStorageProtocol
 ```
 
 Minimum storage interface consumed by Brain gRPC handlers.
@@ -14778,6 +15204,12 @@ Path: `services/brain/src/contextunity/brain/storage/contracts.py`
 
 ```python
 get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
+```
+
+### Function `get_cell`
+
+```python
+get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
 ```
 
 ### Function `get_cells`
@@ -14834,6 +15266,12 @@ get_trace_tenant(trace_id: str) -> str | None
 list_tenants() -> list[JsonDict]
 ```
 
+### Function `query_cells`
+
+```python
+query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10) -> list[JsonDict]
+```
+
 ### Function `search_episodes`
 
 ```python
@@ -14846,7 +15284,13 @@ search_episodes(*, tenant_id: str | None, user_id: str | None, session_id: str |
 search_traces(*, tenant_id: str | None, agent_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
 ```
 
-## `contextunity.brain.storage.contracts.KnowledgeStoreProtocol`
+### Function `upsert_cell`
+
+```python
+upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
+```
+
+## `contextunity.brain.storage.contracts.BrainStorageProtocol`
 
 Path: `services/brain/src/contextunity/brain/storage/contracts.py`
 
@@ -14865,6 +15309,14 @@ count_episodes(*, tenant_id: str) -> JsonDict
 ```
 
 Count the total number of stored episodes within a tenant.
+
+### Function `decay_synapses`
+
+```python
+decay_synapses(*, tenant_id: str, factor: float = 0.99) -> int
+```
+
+Phase 3/5-ready Q-decay hook — not implemented before Dream Cycle lands.
 
 ### Function `delete_old_episodes`
 
@@ -14890,6 +15342,14 @@ get_all_taxonomy(*, tenant_id: str, domain: str | None = None) -> list[JsonDict]
 
 List all registered taxonomy categories.
 
+### Function `get_cell`
+
+```python
+get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
+```
+
+Retrieve single BrainCell by ID. Pass user_id for user-level RLS.
+
 ### Function `get_old_episodes`
 
 ```python
@@ -14913,14 +15373,6 @@ get_traces(*, tenant_id: str, user_id: str | None = None, agent_id: str | None =
 ```
 
 Retrieve historical execution traces matching the specified filters.
-
-### Function `get_user_facts`
-
-```python
-get_user_facts(*, user_id: str, tenant_id: str) -> list[JsonDict]
-```
-
-Retrieve all long-term personalization facts stored for a user.
 
 ### Function `graph_search`
 
@@ -14954,6 +15406,22 @@ prune_expired_blackboard(*, tenant_id: str | None = None) -> int
 
 Remove blackboard entries whose TTL has passed.
 
+### Function `query_cells`
+
+```python
+query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[JsonDict]
+```
+
+Query BrainCells with optional filters.
+
+### Function `query_synapses`
+
+```python
+query_synapses(*, tenant_id: str, action_type: str | None = None, agent_id: str | None = None, node_role: str | None = None, status: str | None = None, scope_path: str | None = None, min_q: float = 0.6, limit: int = 5) -> list[JsonDict]
+```
+
+Query BrainSynapses, ranked by ``q_composite`` and bounded by ``limit``.
+
 ### Function `read_blackboard`
 
 ```python
@@ -14962,21 +15430,37 @@ read_blackboard(*, ids: list[str], tenant_id: str) -> list[JsonDict]
 
 Retrieve blackboard records by their unique identifiers.
 
+### Function `record_synapse`
+
+```python
+record_synapse(*, tenant_id: str, agent_id: str, action_type: str, action_data: JsonDict | None = None, action_data_ref: str | None = None, thought_trace_ref: str | None = None, content_hash: str | None = None, graph_name: str | None = None, graph_run_id: str | None = None, node_id: str | None = None, node_name: str | None = None, node_role: str = 'worker', scope_path: str | None = None, context_summary: str | None = None, client_id: str | None = None, fault_class: str | None = None, status: str = 'active', q_action: float = 0.5, q_hypothesis: float = 0.5, q_relevance: float = 0.5, metadata: JsonDict | None = None) -> JsonDict
+```
+
+Record one BrainSynapse learning trace.
+
 ### Function `tenant_connection`
 
 ```python
-tenant_connection(tenant_id: str, user_id: str | None = None) -> AbstractAsyncContextManager[Any]
+tenant_connection(tenant_id: str, user_id: str | None = None) -> AbstractAsyncContextManager[TenantConnection]
 ```
 
 Return an async context manager yielding a pool connection with RLS tenant context.
 
-### Function `upsert_fact`
+### Function `update_synapse_q`
 
 ```python
-upsert_fact(*, user_id: str, tenant_id: str, key: str, value: JsonValue, confidence: float = 1.0, source_id: str | None = None) -> None
+update_synapse_q(*, tenant_id: str, synapse_id: str, q_action: float | None = None, q_hypothesis: float | None = None, q_relevance: float | None = None, fault_class: str | None = None, status: str | None = None, metadata_patch: JsonDict | None = None, idempotency_key: str | None = None) -> JsonDict | None
 ```
 
-Add or update a distilled fact about a user's preferences or traits.
+Update Q-values/fault/status on one tenant-owned Synapse.
+
+### Function `upsert_cell`
+
+```python
+upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
+```
+
+Upsert a canonical BrainCell (idempotent on content_hash when supplied).
 
 ### Function `upsert_graph`
 
@@ -15107,7 +15591,7 @@ Accumulates import results and errors.
 ### Function `import_portable_archive`
 
 ```python
-import_portable_archive(store: KnowledgeStoreProtocol, archive_path: Path, *, tenant_map: dict[str, str] | None = None, dry_run: bool = True) -> ImportReport
+import_portable_archive(store: BrainStorageProtocol, archive_path: Path, *, tenant_map: dict[str, str] | None = None, dry_run: bool = True) -> ImportReport
 ```
 
 Import a portable archive into a target store.
@@ -15174,14 +15658,6 @@ class EpisodeRecord
 
 Represent and manage Episode Record logic within the system.
 
-### Class `FactRecord`
-
-```python
-class FactRecord
-```
-
-Represent and manage Fact Record logic within the system.
-
 ### Class `PortableManifest`
 
 ```python
@@ -15189,6 +15665,14 @@ class PortableManifest
 ```
 
 Archive manifest — validated before any import.
+
+### Class `SynapseRecord`
+
+```python
+class SynapseRecord
+```
+
+Represent and manage BrainSynapse archive records.
 
 ### Class `TaxonomyRecord`
 
@@ -15273,7 +15757,7 @@ SQLite store surface used for direct table export/import.
 ### Function `is_sqlite_export_store`
 
 ```python
-is_sqlite_export_store(store: KnowledgeStoreProtocol) -> TypeGuard[SqlitePortableExport]
+is_sqlite_export_store(store: BrainStorageProtocol) -> TypeGuard[SqlitePortableExport]
 ```
 
 ## `contextunity.brain.storage.portable.sqlite_export.SqlitePortableExport`
@@ -15313,7 +15797,7 @@ Path: `services/brain/src/contextunity/brain/storage/portable/writer.py`
 ### Function `export`
 
 ```python
-export(store: KnowledgeStoreProtocol, tenant_ids: list[str]) -> PortableManifest
+export(store: BrainStorageProtocol, tenant_ids: list[str]) -> PortableManifest
 ```
 
 Export selected tenants from store to archive directory.
@@ -15351,6 +15835,14 @@ Structural graph traversal returning nodes and edges.
 Path: `services/brain/src/contextunity/brain/storage/postgres/models.py`
 
 PostgreSQL storage models using Pydantic.
+
+### Class `BrainStorageInterface`
+
+```python
+class BrainStorageInterface
+```
+
+Abstract interface for knowledge storage.
 
 ### Class `GraphEdge`
 
@@ -15392,14 +15884,6 @@ class GraphTraversalResult
 
 Result of ``graph_search`` — nodes and traversed edges.
 
-### Class `KnowledgeStoreInterface`
-
-```python
-class KnowledgeStoreInterface
-```
-
-Abstract interface for knowledge storage.
-
 ### Class `ScopePath`
 
 ```python
@@ -15416,7 +15900,7 @@ class SearchResult
 
 Result from hybrid search.
 
-## `contextunity.brain.storage.postgres.models.KnowledgeStoreInterface`
+## `contextunity.brain.storage.postgres.models.BrainStorageInterface`
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/models.py`
 
@@ -15506,7 +15990,7 @@ Return CREATE EXTENSION statements (require superuser).
 build_preflight_rename_sql() -> Sequence[str]
 ```
 
-Return the CP-1 breaking preflight rename statements.
+Return the breaking preflight rename statements.
 
 ### Function `build_rls_sql`
 
@@ -15530,10 +16014,10 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/__init__.py`
 
 PostgreSQL Knowledge Store module.
 
-### Class `PostgresKnowledgeStore`
+### Class `PostgresBrainStore`
 
 ```python
-class PostgresKnowledgeStore
+class PostgresBrainStore
 ```
 
 PostgreSQL knowledge store with pgvector and ltree support.
@@ -15560,6 +16044,12 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/admin.py`
 
 ```python
 get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
+```
+
+### Function `get_cell`
+
+```python
+get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
 ```
 
 ### Function `get_cells`
@@ -15616,6 +16106,12 @@ get_trace_tenant(trace_id: str) -> str | None
 list_tenants() -> list[JsonDict]
 ```
 
+### Function `query_cells`
+
+```python
+query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[JsonDict]
+```
+
 ### Function `search_episodes`
 
 ```python
@@ -15626,6 +16122,12 @@ search_episodes(*, tenant_id: str | None, user_id: str | None, session_id: str |
 
 ```python
 search_traces(*, tenant_id: str | None, agent_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
+```
+
+### Function `upsert_cell`
+
+```python
+upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
 ```
 
 ## `contextunity.brain.storage.postgres.store.base`
@@ -15662,13 +16164,35 @@ ensure_schema(*, include_commerce: bool = False, vector_dim: int = 768) -> None
 
 Ensure database schema and tables exist.
 
+### Function `get_cell`
+
+```python
+get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
+```
+
+### Function `query_cells`
+
+```python
+query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[JsonDict]
+```
+
+Query cells with filters (pg). Supports query_text via tsvector, metadata @> .
+
 ### Function `tenant_connection`
 
 ```python
-tenant_connection(tenant_id: str, user_id: str | None = None) -> AbstractAsyncContextManager[AsyncConnection[Any]]
+tenant_connection(tenant_id: str, user_id: str | None = None) -> AbstractAsyncContextManager[AsyncConnection[object]]
 ```
 
 Async context manager: pool connection with RLS tenant context.
+
+### Function `upsert_cell`
+
+```python
+upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
+```
+
+Upsert BrainCell with content_hash idempotency (pg).
 
 ## `contextunity.brain.storage.postgres.store.blackboard`
 
@@ -15770,22 +16294,6 @@ get_recent_episodes(*, user_id: str, tenant_id: str, limit: int = 5) -> list[Jso
 
 Get recent episodes for a user.
 
-### Function `get_user_facts`
-
-```python
-get_user_facts(*, user_id: str, tenant_id: str = 'default') -> list[JsonDict]
-```
-
-Get all facts for a user.
-
-### Function `upsert_fact`
-
-```python
-upsert_fact(*, user_id: str, tenant_id: str = 'default', key: str, value: JsonValue, confidence: float = 1.0, source_id: str | None = None) -> None
-```
-
-Upsert a user fact.
-
 ## `contextunity.brain.storage.postgres.store.graph`
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/store/graph.py`
@@ -15884,6 +16392,56 @@ hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], t
 
 Hybrid vector + text search with configurable fusion.
 
+## `contextunity.brain.storage.postgres.store.synapses`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/synapses.py`
+
+BrainSynapse storage operations — Flat Memory learning-trace store (Postgres).
+
+### Class `SynapsesMixin`
+
+```python
+class SynapsesMixin
+```
+
+Mixin that adds BrainSynapse CRUD operations to the PostgresStore.
+
+## `contextunity.brain.storage.postgres.store.synapses.SynapsesMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/synapses.py`
+
+### Function `decay_synapses`
+
+```python
+decay_synapses(*, tenant_id: str, factor: float = 0.99) -> int
+```
+
+Phase 3/5-ready Q-decay hook — raises while disabled (default).
+
+### Function `query_synapses`
+
+```python
+query_synapses(*, tenant_id: str, action_type: str | None = None, agent_id: str | None = None, node_role: str | None = None, status: str | None = None, scope_path: str | None = None, min_q: float = 0.6, limit: int = 5) -> list[JsonDict]
+```
+
+Query Synapses ranked by ``q_composite DESC``, bounded by ``limit``.
+
+### Function `record_synapse`
+
+```python
+record_synapse(*, tenant_id: str, agent_id: str, action_type: str, action_data: JsonDict | None = None, action_data_ref: str | None = None, thought_trace_ref: str | None = None, content_hash: str | None = None, graph_name: str | None = None, graph_run_id: str | None = None, node_id: str | None = None, node_name: str | None = None, node_role: str = 'worker', scope_path: str | None = None, context_summary: str | None = None, client_id: str | None = None, fault_class: str | None = None, status: str = 'active', q_action: float = 0.5, q_hypothesis: float = 0.5, q_relevance: float = 0.5, metadata: JsonDict | None = None) -> JsonDict
+```
+
+Insert one BrainSynapse row; returns the generated id/Q-values/timestamp.
+
+### Function `update_synapse_q`
+
+```python
+update_synapse_q(*, tenant_id: str, synapse_id: str, q_action: float | None = None, q_hypothesis: float | None = None, q_relevance: float | None = None, fault_class: str | None = None, status: str | None = None, metadata_patch: JsonDict | None = None, idempotency_key: str | None = None) -> JsonDict | None
+```
+
+Update Q-values/fault/status on one tenant-owned Synapse.
+
 ## `contextunity.brain.storage.postgres.store.taxonomy`
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/store/taxonomy.py`
@@ -15962,7 +16520,7 @@ Modular SQLite-Vec storage backend for local Brain.
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_ops.py`
 
-SQLite implementations for Brain Admin RPCs (local ``SqliteVecStorageBackend``).
+SQLite implementations for Brain Admin RPCs (local ``SqliteBrainStore``).
 
 ### Class `AsyncSqliteAdminOps`
 
@@ -15990,6 +16548,12 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_ops.py`
 get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
 ```
 
+### Function `get_cell`
+
+```python
+get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
+```
+
 ### Function `get_cells`
 
 ```python
@@ -16044,6 +16608,12 @@ get_trace_tenant(trace_id: str) -> str | None
 list_tenants() -> list[JsonDict]
 ```
 
+### Function `query_cells`
+
+```python
+query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[JsonDict]
+```
+
 ### Function `search_episodes`
 
 ```python
@@ -16054,6 +16624,12 @@ search_episodes(*, tenant_id: str | None, user_id: str | None, session_id: str |
 
 ```python
 search_traces(*, tenant_id: str | None, agent_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
+```
+
+### Function `upsert_cell`
+
+```python
+upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
 ```
 
 ## `contextunity.brain.storage.sqlite.admin_ops.SqliteAdminOps`
@@ -16066,6 +16642,12 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_ops.py`
 get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
 ```
 
+### Function `get_cell`
+
+```python
+get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
+```
+
 ### Function `get_cells`
 
 ```python
@@ -16120,6 +16702,12 @@ get_trace_tenant(trace_id: str) -> str | None
 list_tenants() -> list[JsonDict]
 ```
 
+### Function `query_cells`
+
+```python
+query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[JsonDict]
+```
+
 ### Function `search_episodes`
 
 ```python
@@ -16130,6 +16718,12 @@ search_episodes(*, tenant_id: str | None, user_id: str | None, session_id: str |
 
 ```python
 search_traces(*, tenant_id: str | None, agent_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
+```
+
+### Function `upsert_cell`
+
+```python
+upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
 ```
 
 ## `contextunity.brain.storage.sqlite.blackboard`
@@ -16340,35 +16934,7 @@ Get recent episodes for a user.
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/facts.py`
 
-User facts storage (SQLite implementation).
-
-### Class `FactsMixin`
-
-```python
-class FactsMixin
-```
-
-SQLite user facts operations matching Postgres contract.
-
-## `contextunity.brain.storage.sqlite.facts.FactsMixin`
-
-Path: `services/brain/src/contextunity/brain/storage/sqlite/facts.py`
-
-### Function `get_user_facts`
-
-```python
-get_user_facts(*, user_id: str, tenant_id: str = 'default') -> list[JsonDict]
-```
-
-Get all facts for a user.
-
-### Function `upsert_fact`
-
-```python
-upsert_fact(*, user_id: str, tenant_id: str = 'default', key: str, value: JsonValue, confidence: float = 1.0, source_id: str | None = None) -> None
-```
-
-Upsert a user fact.
+Legacy user_facts removed in Phase 3 M01.
 
 ## `contextunity.brain.storage.sqlite.graph`
 
@@ -16466,15 +17032,15 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/store.py`
 
 Composed SQLite-Vec storage backend for local Brain.
 
-### Class `SqliteVecStorageBackend`
+### Class `SqliteBrainStore`
 
 ```python
-class SqliteVecStorageBackend
+class SqliteBrainStore
 ```
 
 Local SQLite backend for Brain Service.
 
-## `contextunity.brain.storage.sqlite.store.SqliteVecStorageBackend`
+## `contextunity.brain.storage.sqlite.store.SqliteBrainStore`
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/store.py`
 
@@ -16493,6 +17059,76 @@ ensure_schema(*, include_commerce: bool = False, vector_dim: int = 1536) -> None
 ```
 
 Schema is ensured on ``__init__``.
+
+### Function `get_cell`
+
+```python
+get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
+```
+
+### Function `query_cells`
+
+```python
+query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[JsonDict]
+```
+
+### Function `upsert_cell`
+
+```python
+upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
+```
+
+Upsert BrainCell. Idempotent on content_hash if provided.
+
+## `contextunity.brain.storage.sqlite.synapses`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/synapses.py`
+
+BrainSynapse storage operations — Flat Memory Phase B (SQLite implementation).
+
+### Class `SynapsesMixin`
+
+```python
+class SynapsesMixin
+```
+
+SQLite BrainSynapse operations matching the Postgres contract.
+
+## `contextunity.brain.storage.sqlite.synapses.SynapsesMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/synapses.py`
+
+### Function `decay_synapses`
+
+```python
+decay_synapses(*, tenant_id: str, factor: float = 0.99) -> int
+```
+
+Phase 3/5-ready Q-decay hook — raises while disabled (default).
+
+### Function `query_synapses`
+
+```python
+query_synapses(*, tenant_id: str, action_type: str | None = None, agent_id: str | None = None, node_role: str | None = None, status: str | None = None, scope_path: str | None = None, min_q: float = 0.6, limit: int = 5) -> list[JsonDict]
+```
+
+Query Synapses ranked by ``q_composite DESC``, bounded by ``limit``.
+
+### Function `record_synapse`
+
+```python
+record_synapse(*, tenant_id: str, agent_id: str, action_type: str, action_data: JsonDict | None = None, action_data_ref: str | None = None, thought_trace_ref: str | None = None, content_hash: str | None = None, graph_name: str | None = None, graph_run_id: str | None = None, node_id: str | None = None, node_name: str | None = None, node_role: str = 'worker', scope_path: str | None = None, context_summary: str | None = None, client_id: str | None = None, fault_class: str | None = None, status: str = 'active', q_action: float = 0.5, q_hypothesis: float = 0.5, q_relevance: float = 0.5, metadata: JsonDict | None = None) -> JsonDict
+```
+
+Insert one BrainSynapse row; returns the generated id/Q-values/timestamp.
+
+### Function `update_synapse_q`
+
+```python
+update_synapse_q(*, tenant_id: str, synapse_id: str, q_action: float | None = None, q_hypothesis: float | None = None, q_relevance: float | None = None, fault_class: str | None = None, status: str | None = None, metadata_patch: JsonDict | None = None, idempotency_key: str | None = None) -> JsonDict | None
+```
+
+Update Q-values/fault/status on one tenant-owned Synapse.
 
 ## `contextunity.brain.storage.sqlite.taxonomy`
 
@@ -16567,6 +17203,28 @@ log_trace(*, tenant_id: str, agent_id: str, session_id: str | None = None, user_
 ```
 
 Log an agent execution trace. Returns generated trace UUID.
+
+## `contextunity.brain.storage.user_facts_guard`
+
+Path: `services/brain/src/contextunity/brain/storage/user_facts_guard.py`
+
+Phase 3 M01: fail-closed guard before removing legacy ``user_facts``.
+
+### Function `guard_and_drop_postgres_user_facts`
+
+```python
+guard_and_drop_postgres_user_facts(conn: AsyncConnection) -> None
+```
+
+Drop empty legacy ``user_facts`` or fail closed if rows remain.
+
+### Function `guard_and_drop_sqlite_user_facts`
+
+```python
+guard_and_drop_sqlite_user_facts(db) -> None
+```
+
+Drop empty legacy ``user_facts`` or fail closed if rows remain.
 
 
 # ==========================================================================
@@ -17350,7 +18008,7 @@ Events search page context.
 ### Function `index_context`
 
 ```python
-index_context(*, client: 'BrainAdminClient | None' = None, store: 'AgentStore | None' = None) -> IndexContext
+index_context(*, tenant_id: str = '', client: 'BrainAdminClient | None' = None, store: 'AgentStore | None' = None) -> IndexContext
 ```
 
 Dashboard index page context.
@@ -18471,8 +19129,8 @@ Package: `contextunity.router`
 Code path: `services/router`
 Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 
-Modules: `373`
-Public classes/functions/methods: `1003`
+Modules: `375`
+Public classes/functions/methods: `1008`
 
 ## `contextunity.router`
 
@@ -18653,6 +19311,14 @@ class LLMConfig
 ```
 
 Provider-agnostic LLM request controls.
+
+### Class `MemoryConfig`
+
+```python
+class MemoryConfig
+```
+
+Router-side memory rollout gates.
 
 ### Class `ModelSelector`
 
@@ -19190,7 +19856,7 @@ Persist a new interaction to episodic memory via Brain.
 upsert_user_fact(user_id: str, key: str, value: WireValue, confidence: float = 1.0, tenant_id: str = 'default') -> None
 ```
 
-Store a persistent fact about the user.
+Store a persistent fact about the user as canonical BrainCell (cell_kind='user_fact').
 
 ## `contextunity.router.core.plugins`
 
@@ -20030,6 +20696,34 @@ Path: `services/router/src/contextunity/router/cortex/graphs/self_healing.py`
 
 ```python
 ainvoke(state: ContextUnitPayload) -> ContextUnitPayload
+```
+
+## `contextunity.router.cortex.node_observation`
+
+Path: `services/router/src/contextunity/router/cortex/node_observation.py`
+
+Typed post-node execution observations for BrainSynapse evidence.
+
+### Class `NodeExecutionObservation`
+
+```python
+class NodeExecutionObservation
+```
+
+Canonical Router node-completion evidence recorded as a BrainSynapse.
+
+### Function `build_node_execution_observation`
+
+```python
+build_node_execution_observation(*, node_name: str, node_spec: CompilerNodeSpec, state: GraphState, token: ContextToken, started_at: float, result: StateUpdate | None, error: BaseException | None) -> NodeExecutionObservation
+```
+
+Build sanitized, bounded evidence for a completed secure-node execution.
+
+### Function `is_node_role`
+
+```python
+is_node_role(value: object) -> TypeGuard[NodeRole]
 ```
 
 ## `contextunity.router.cortex.prompt_source`
@@ -21355,6 +22049,20 @@ to_dict() -> dict[str, str | None]
 ```
 
 Serialize the isolation context to a plain dictionary.
+
+## `contextunity.router.cortex.synapse_recorder`
+
+Path: `services/router/src/contextunity/router/cortex/synapse_recorder.py`
+
+BrainSynapse recording side effects owned by the secure-node boundary.
+
+### Function `record_node_execution_observation`
+
+```python
+record_node_execution_observation(observation: NodeExecutionObservation, *, access_token: ContextToken) -> None
+```
+
+Record post-node evidence, falling back to DLQ-0 when Brain is unavailable.
 
 ## `contextunity.router.cortex.tenant_scope`
 
@@ -28868,7 +29576,7 @@ Get policy for a project.
 ### Function `update_policy`
 
 ```python
-update_policy(project_id: str, *, max_ttl_seconds: int | None = None, only_permissions: list[str] | None = None, add_allow: list[str] | None = None, remove_allow: list[str] | None = None) -> ProjectPolicy
+update_policy(project_id: str, *, max_ttl_seconds: int | None = None, only_permissions: list[str] | None = None, add_allow: list[str] | None = None, remove_allow: list[str] | None = None, only_tenants: list[str] | None = None) -> ProjectPolicy
 ```
 
 Update policy for a project.
@@ -29438,7 +30146,7 @@ Path: `services/shield/src/contextunity/shield/middleware.py`
 ### Function `pre_llm_guard`
 
 ```python
-pre_llm_guard(user_input: str, *, context: str = '', rag_chunks: list[dict[str, object]] | None = None, request_id: str = '', tenant: str = '') -> MiddlewareResult
+pre_llm_guard(user_input: str, *, context: str = '', rag_chunks: list[dict[str, object]] | None = None, request_id: str = '', tenant: str = '', token: ContextToken | None = None) -> MiddlewareResult
 ```
 
 Run all Shield checks before LLM processing.

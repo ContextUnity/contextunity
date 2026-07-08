@@ -902,7 +902,7 @@ Generated companion artifacts:
 
 - `docs/reference/api/index.md`
 - `docs/reference/api/{packages-core,packages-cli,services-brain,services-router,services-shield,services-forge,services-worker}.md`
-- `../planner/.config/index/api.json`
+- `../planner/.context-planner/index/api.json`
 
 ## Regenerate
 
@@ -923,7 +923,7 @@ python contextunity/.agents/skills/griffe-api-docs/scripts/generate_api_docs.py
 - Keep `docs/repo_map.txt` short and component-oriented.
 - Do not use ad-hoc LLM-generated repo maps as canonical artifacts.
 - Keep generated API reference in `docs/reference/api`, because it documents this repository.
-- Keep `../planner/.config/index/api.json` as machine-readable agent index state.
+- Keep `../planner/.context-planner/index/api.json` as machine-readable agent index state.
 - Exclude generated protobuf stubs, migrations, egg-info, caches, static/vendor assets, and minified bundles.
 - After regeneration, sanity-check `docs/repo_map.txt` and `docs/reference/api/index.md`.
 
@@ -1249,7 +1249,7 @@ Unified developer command-line interface for local service lifecycle orchestrati
 
 1. **No Business Logic**: CLI commands must act only as thin orchestration wrappers. Do not embed domain business logic here.
 2. **Lazy Import Pattern**: Heavy dependencies (`brain`, `router`, `worker`, `forge`) must be imported lazily inside specific command handlers. Top-level imports are restricted to lightweight utilities like `typer` or `rich`.
-3. **No Direct Database Queries**: Never execute raw SQL queries from the CLI. Always delegate to the appropriate storage abstractions (`SqliteVecStorageBackend` or `BrainPortableArchiveWriter`).
+3. **No Direct Database Queries**: Never execute raw SQL queries from the CLI. Always delegate to the appropriate storage abstractions (`SqliteBrainStore` or `BrainPortableArchiveWriter`).
 4. **Configuration Safety**: All settings and paths must go through `contextunity.core.config`. No bare `os.getenv()`.
 5. **CLI Size Constraints**: Command definition modules (e.g. `main.py`) must remain under 400 lines. If a command handler grows, delegate to CLI subcommands in `commands/`.
 6. **Fail-Closed Target Resolution**: Unresolved targets (such as unregistered `stack:*` patterns) must crash explicitly. Never silently fall back to defaults.
@@ -1414,8 +1414,8 @@ Starlette-based service with a unified FastMCP process.
 **Types & payloads:** [docs/architecture/type-boundaries.md](../../docs/architecture/type-boundaries.md)
 **Code quality:** [docs/architecture/code-quality.md](../../docs/architecture/code-quality.md)
 **Operator auth:** [docs/reference/operator-auth.md](../../docs/reference/operator-auth.md)
-**Consolidation plan (complete):** [H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../../planner/plans/done/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
-**Admin tooling plan (complete):** [H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md](../../../planner/plans/done/forge/H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md)
+**Consolidation plan (complete):** [H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../../planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
+**Admin tooling plan (complete):** [H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md](../../../planner/plans/complete/forge/H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md)
 
 ## Ports
 

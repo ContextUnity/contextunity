@@ -6,15 +6,15 @@ Source: `planner/roadmap/phase-01/phase-01.md` §1.9, §12 "Documentation and Fo
 
 ## What Phase 1 proves
 
-Documentation fragments can be stored and searched as BrainCells through the canonical `cells` path,
-using the exact same insert/search primitives (`upsert_graph`, `hybrid_search`) any other content in
-Brain uses — there is no separate "docs storage model."
+Documentation fragments can be stored and queried as BrainCells through the canonical `cells` path,
+using the Phase 3 BrainCell/documentation ingestion API — there is no separate "docs storage model."
 
 - **Fixture and tests**: `services/brain/tests/unit/test_docs_as_memory.py`. Inserts a real documentation
-  fragment (the PassByRef section of `planner/roadmap/phase-01/phase-01.md` §1.5, milestone 09) as a
-  `node_kind="chunk"`, `source_type="documentation"` cell, then retrieves it via `hybrid_search`. Proven
-  against both SQLite (default) and live Postgres (`BRAIN_TEST_DSN`-gated).
-- **Metadata convention**: documentation-specific fields (`doc_type`, `source_file`, `section`) live in
+  fragment (the PassByRef section of `planner/roadmap/phase-01/phase-01.md` §1.5, milestone 09) through
+  `contextunity.brain.docs_ingest.ingest_documentation_cell()`, which writes a canonical documentation
+  BrainCell via `upsert_cell`, then retrieves it via `query_cells`. Proven against both SQLite (default)
+  and live Postgres (`BRAIN_TEST_DSN`-gated).
+- **Metadata convention**: documentation-specific fields (`doc_type`, `source_path`, `source_hash`, `symbol`, `section`) live in
   the existing `metadata` JSONB column — no dedicated `phase`/`doc_type` schema columns were added or are
   needed. Any future ForgeLibrarian indexing metadata should follow the same pattern.
 - **`_doc` tenant**: reserved in Phase 0 (`planner/roadmap/00_OVERVIEW.md`, `phase-00.md` Decision #1) as
@@ -54,5 +54,6 @@ existing raw `search_docs`/`get_doc`/`list_docs`/`doc_stats` tools. ForgeLibrari
   changing it later should be a deliberate Phase 8 decision, not an incidental one.
 - The `metadata` JSONB convention for documentation fields — do not add dedicated columns for `doc_type`/
   `section`/etc. without an explicit reason (query performance at a scale Phase 1 doesn't need to plan for).
-- The insert/search primitives themselves (`upsert_graph`/`hybrid_search` via `cells`) — Phase 8 should
-  build richer ingestion/UI on top of these, not replace them with a parallel docs-specific storage path.
+- The canonical docs ingestion/query primitives (`ingest_documentation_cell` / `upsert_cell` / `query_cells`
+  via `cells`) — Phase 8 should build richer ingestion/UI on top of these, not replace them with a parallel
+  docs-specific storage path or write documentation BrainCells through `upsert_graph`.

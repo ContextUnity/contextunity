@@ -6,11 +6,9 @@
 ## Orientation
 - **Repo index**: `docs/repo_map.txt` (generated; verify in source). API signatures: `docs/reference/api/`.
 - **Tier-specific rules**: read the `AGENTS.md` in the package or service you are editing (`packages/core/`, `services/*`, `extensions/*`).
-
-## Session Lifecycle
-- **Start**: read `.agents/agent-run.md`; initialize if `idle`, resume if `active`.
-- **During**: update `step` and `changes`.
-- **End**: run the **`handoff`** skill (schema and reset steps live there).
+- **Planner**: `../planner/` is the separate roadmap repo. Start from the roadmap and current reality docs, then phase `milestone.md`, then `plans/active/` when scoping work; use planner drift/term/index scripts before claiming a state change.
+- **Skills**: use the matching skill from `.agents/skills/` when a task fits. Keep task notes in the current plan or in the conversation.
+- **Docs Sync**: when code changes affect behavior, APIs, types, or workflow, update the relevant documentation in the same task instead of leaving stale docs behind.
 
 ## Repo-Wide Invariants
 
@@ -20,6 +18,7 @@
 4. **Retrieval**: Query MemPalace first for architecture/design questions.
 5. **Type & Contract Boundaries**: Before any typing, payload, JSON/gRPC seam, or `dict[str, object]` cleanup — read [docs/architecture/type-boundaries.md](docs/architecture/type-boundaries.md) and follow the **`contract-boundaries`** skill. Services import types from `contextunity.core.types` / `contextunity.core.sdk.types`; never redefine `JsonValue`, `ContextUnitPayload`, or parallel trees locally. For bare `object` narrowing use `contextunity.core.narrowing`; for L3 payload keys use `contextunity.core.sdk.payload` (§4.5). After typing/security refactors, run **runtime guards** in [type-boundaries.md §8.1](docs/architecture/type-boundaries.md) (`test_security`, `test_contract_boundaries`, `test_engine_imports`) — `basedpyright` alone misses metadata/tuple, `TYPE_CHECKING` `NameError`, and cross-module Pydantic `JsonValue` failures.
 6. **Shield Prompt Contract**: In Shield mode, prompts are stored in Shield and read by Router through attenuated node tokens. Do not add per-prompt Shield scopes; use coarse `shield:secrets:write` for bootstrap writes and coarse `shield:secrets:read` plus Shield-side project/node/tenant checks for prompt reads.
+7. **LLM Context Export**: Run `./scripts/collect-llm-context.sh` only near the end of the task, after code/docs changes are settled and before handoff or upload.
 
 ## Skill Routing Table
 

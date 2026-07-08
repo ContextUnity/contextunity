@@ -214,10 +214,11 @@ src/contextunity/brain/
 | `Upsert` | Store knowledge with embeddings |
 | `GraphSearch` | Search the Knowledge Graph |
 | `CreateKGRelation` | Create Knowledge Graph relations |
+| `UpsertCell` | Store or update canonical BrainCells in `cells` |
+| `QueryCells` | Query canonical BrainCells by text, source, scope, metadata, or user |
+| `GetCell` | Retrieve one canonical BrainCell by id |
 | `AddEpisode` | Add conversation turn to episodic memory |
 | `GetRecentEpisodes` | Retrieve recent episodes for a session |
-| `UpsertFact` | Store entity facts (user preferences, etc.) |
-| `GetUserFacts` | Retrieve user entity facts |
 | `UpsertTaxonomy` | Sync taxonomy entries |
 | `GetTaxonomy` | Export taxonomy for a domain |
 | `LogTrace` | Record an execution trace |
@@ -285,7 +286,7 @@ ContextBrain's knowledge store uses PostgreSQL with pgvector for dense vector em
 Instead of creating massive, monolithic classes to handle all Postgres operations, ContextBrain utilizes a **mixin pattern**. This allows developers to easily extend the database capabilities (e.g., adding a new `AnalyticsMixin`) without modifying the core connection pool logic.
 
 ```python
-class PostgresKnowledgeStore(
+class PostgresBrainStore(
     BaseStore,         # Connection pool management
     SearchMixin,       # Vector + full-text search
     GraphMixin,        # Knowledge graph CRUD
@@ -408,22 +409,23 @@ stub.AddEpisode(unit.to_protobuf(contextunit_pb2))
 
 Episodic memory is scoped by `session_id` and `tenant_id`, enabling agents to recall previous conversation context.
 
-### Entity Memory
-Persistent facts about entities (users, organizations, preferences):
+### BrainCells
+Persistent facts, preferences, summaries, and entity memory are stored as canonical BrainCells in `cells`:
 
 ```python
 # Store a user preference
 unit = ContextUnit(payload={
     "tenant_id": "my_project",
-    "entity_id": "user_123",
-    "fact_type": "preference",
-    "key": "language",
-    "value": "Ukrainian",
+    "user_id": "user_123",
+    "cell_kind": "user_fact",
+    "content": "language=Ukrainian",
+    "metadata": {"key": "language", "value": "Ukrainian"},
+    "source_type": "manual",
 })
-stub.UpsertFact(unit.to_protobuf(contextunit_pb2))
+stub.UpsertCell(unit.to_protobuf(contextunit_pb2))
 ```
 
-Entity facts persist across sessions and are automatically injected into agent context when relevant.
+BrainCells persist across sessions and are queried through `QueryCells` when relevant.
 
 ## Memory in the Agent Loop
 
@@ -640,13 +642,14 @@ RPC_PERMISSION_MAP = {
     # Knowledge
     "Search": Permissions.BRAIN_READ,
     "Upsert": Permissions.BRAIN_WRITE,
+    "UpsertCell": Permissions.BRAIN_WRITE,
+    "QueryCells": Permissions.BRAIN_READ,
+    "GetCell": Permissions.BRAIN_READ,
     "GraphSearch": Permissions.BRAIN_READ,
     "CreateKGRelation": Permissions.BRAIN_WRITE,
     # Memory
     "AddEpisode": Permissions.MEMORY_WRITE,
     "GetRecentEpisodes": Permissions.MEMORY_READ,
-    "UpsertFact": Permissions.MEMORY_WRITE,
-    "GetUserFacts": Permissions.MEMORY_READ,
     # Traces
     "LogTrace": Permissions.TRACE_WRITE,
     "GetTraces": Permissions.TRACE_READ,
@@ -1501,19 +1504,21 @@ episodes = await client.get_recent_episodes(
     limit=20,
 )
 
-# Upsert entity fact
-await client.upsert_fact(
+# Upsert user preference as a BrainCell
+await client.upsert_cell(
     tenant_id="my_project",
-    entity_id="user_123",
-    fact_type="preference",
-    key="language",
-    value="Ukrainian",
+    user_id="user_123",
+    cell_kind="user_fact",
+    content="language=Ukrainian",
+    metadata={"key": "language", "value": "Ukrainian"},
+    source_type="manual",
 )
 
-# Get user facts
-facts = await client.get_user_facts(
+# Query user facts
+facts = await client.query_cells(
     tenant_id="my_project",
-    entity_id="user_123",
+    user_id="user_123",
+    cell_kind="user_fact",
 )
 ```
 
@@ -1928,13 +1933,14 @@ service BrainService {
     rpc GraphSearch(ContextUnit) returns (ContextUnit);
     rpc CreateKGRelation(ContextUnit) returns (ContextUnit);
     rpc Upsert(ContextUnit) returns (ContextUnit);
+    rpc UpsertCell(ContextUnit) returns (ContextUnit);
+    rpc QueryCells(ContextUnit) returns (stream ContextUnit);
+    rpc GetCell(ContextUnit) returns (ContextUnit);
 
     // Memory
     rpc QueryMemory(ContextUnit) returns (stream ContextUnit);
     rpc AddEpisode(ContextUnit) returns (ContextUnit);
     rpc GetRecentEpisodes(ContextUnit) returns (stream ContextUnit);
-    rpc UpsertFact(ContextUnit) returns (ContextUnit);
-    rpc GetUserFacts(ContextUnit) returns (stream ContextUnit);
     rpc GetEpisodeStats(ContextUnit) returns (ContextUnit);
     rpc RetentionCleanup(ContextUnit) returns (ContextUnit);
 
@@ -2777,7 +2783,7 @@ SET LOCAL app.current_tenant = '{tenant_id}';
 SET LOCAL app.current_user = '{user_id}';
 ```
 
-All tables containing personal or project data (e.g., `cells`, `episodic_events`, `user_facts`) carry hardened RLS policies:
+All tables containing personal or project data (e.g., `cells`, `episodic_events`, `BrainCells (user_fact kind; legacy removed)`) carry hardened RLS policies:
 
 1. **Tenant Isolation (B2B):**
    ```sql

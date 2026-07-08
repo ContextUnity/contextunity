@@ -20,10 +20,16 @@ import uuid
 from pathlib import Path
 from typing import TypedDict
 
+from contextunity.brain.docs_ingest import (
+    DEFAULT_LIFECYCLE,
+    DEFAULT_VISIBILITY,
+    DOCUMENTATION_CELL_KIND,
+    content_hash_of,
+)
 from contextunity.core import BrainClient
 from contextunity.core.logging import get_contextunit_logger
 from contextunity.core.narrowing import as_str
-from contextunity.core.types import JsonDict
+from contextunity.core.types import JsonDict, is_json_dict
 from fastmcp import FastMCP
 
 from contextunity.forge.config import get_config
@@ -261,27 +267,36 @@ async def refresh_docs(
             chunks = _chunk_markdown(content)
             chunk_count = len(chunks)
 
-            # Upsert all chunks with deterministic IDs
+            # Upsert documentation BrainCells with deterministic IDs
             for i, chunk in enumerate(chunks):
-                # Deterministic UUID: same source_path + chunk_index
-                # always produces same ID → ON CONFLICT (id) overwrites
                 chunk_id = _deterministic_chunk_id(rel_path, i)
+                chunk_hash = content_hash_of(chunk["content"])
+                symbol = chunk["section"]
                 metadata: JsonDict = {
-                    "_doc_id": chunk_id,
-                    "service": svc,
                     "doc_type": "agents_md",
-                    "section": chunk["section"],
                     "source_path": rel_path,
+                    "source_hash": chunk_hash,
+                    "symbol": symbol,
+                    "phase": 3,
+                    "visibility": DEFAULT_VISIBILITY,
+                    "lifecycle": DEFAULT_LIFECYCLE,
+                    "lifecycle_state": DEFAULT_LIFECYCLE,
+                    "service": svc,
                     "file_hash": file_hash,
                     "chunk_index": i,
                     "total_chunks": chunk_count,
                 }
-                _ = await brain.upsert(
+                _ = await brain.upsert_cell(
                     tenant_id=_tenant(),
+                    cell_id=chunk_id,
+                    cell_kind=DOCUMENTATION_CELL_KIND,
                     content=chunk["content"],
                     source_type=SOURCE_TYPE,
+                    source_ref=f"{rel_path}#{symbol}",
+                    content_hash=chunk_hash,
+                    confidence=1.0,
+                    visibility=DEFAULT_VISIBILITY,
                     metadata=metadata,
-                    doc_id=chunk_id,
                 )
 
             stats["updated"] += 1
@@ -413,21 +428,23 @@ async def _get_indexed_hash(
 ) -> str | None:
     """Get the file_hash of an already-indexed doc.
 
-    Searches for any chunk of the given source_path and returns
-    its stored file_hash, or None if not found.
+    Queries documentation BrainCells for ``source_path`` and returns
+    the stored ``file_hash``, or None if not found.
     """
     try:
-        results = await brain.search(
+        cells = await brain.query_cells(
             tenant_id=_tenant(),
-            query_text=source_path,
-            limit=3,
-            source_types=[SOURCE_TYPE],
+            source_type=SOURCE_TYPE,
+            metadata_filter={"source_path": source_path},
+            limit=1,
         )
-        for r in results:
-            meta = r.metadata
-            if as_str(meta.get("source_path")) == source_path:
-                stored = as_str(meta.get("file_hash"))
-                return stored or None
+        if not cells:
+            return None
+        meta = cells[0].get("metadata")
+        if not is_json_dict(meta):
+            return None
+        stored = as_str(meta.get("file_hash"))
+        return stored or None
     except Exception as e:
         logger.debug("Hash lookup failed for %s: %s", source_path, e)
     return None
@@ -441,15 +458,16 @@ async def _get_all_indexed(
     Returns dict {source_path: file_hash}.
     """
     try:
-        results = await brain.search(
+        cells = await brain.query_cells(
             tenant_id=_tenant(),
-            query_text="documentation",
+            source_type=SOURCE_TYPE,
             limit=500,
-            source_types=[SOURCE_TYPE],
         )
         indexed: dict[str, str] = {}
-        for r in results:
-            meta = r.metadata
+        for cell in cells:
+            meta = cell.get("metadata")
+            if not is_json_dict(meta):
+                continue
             sp = as_str(meta.get("source_path"))
             fh = as_str(meta.get("file_hash"))
             if sp and fh:

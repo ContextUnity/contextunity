@@ -35,10 +35,16 @@ async def test_doc_write_without_doc_tenant_access_is_rejected(
     client = BrainClient(host=brain_grpc_addr, token=project_token, tenant_id="_doc")
 
     with pytest.raises(PlatformServiceError) as exc_info:
-        await client.upsert(tenant_id="_doc", content="unauthorized doc write", source_type="documentation")
+        await client.upsert_cell(
+            tenant_id="_doc",
+            cell_kind="documentation",
+            content="unauthorized doc write",
+            source_type="documentation",
+        )
 
     cause = exc_info.value.__cause__
     assert isinstance(cause, grpc.RpcError)
     assert cause.code() == grpc.StatusCode.PERMISSION_DENIED
-    assert "Tenant access denied" in str(cause.details())
+    details = str(cause.details())
+    assert "Tenant access denied" in details or "not in token.allowed_tenants" in details
     await client.channel.close()
