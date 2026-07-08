@@ -1,0 +1,3210 @@
+{
+  "_test": [
+    {
+      "cell_kind": "fact",
+      "confidence": 0.5,
+      "content": "Deterministic fact 0 for _test",
+      "content_hash": "sha256:e2249b84dab3452ad4c336050307ee914285e9e14a129214576aa2e5a4256c11",
+      "id": "2848e455-1045-55ce-b015-1956f100ff1c",
+      "metadata": {
+        "index": 0,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.6,
+      "content": "Deterministic preference 1 for _test",
+      "content_hash": "sha256:c8bf6795d6ddc988b9f4e22d10121a833f0977a631c195ae736e71184f856db8",
+      "id": "7f9aeb98-99fe-59b6-b9f8-935d0a8820c8",
+      "metadata": {
+        "index": 1,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.7,
+      "content": "Deterministic entity 2 for _test",
+      "content_hash": "sha256:f32569968da57492156326ce8fd59452ca300c5cc6cc6ee771c34c2ddef1bb12",
+      "id": "b528bb05-cf46-597d-8b57-1bfd9d725dcf",
+      "metadata": {
+        "index": 2,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.8,
+      "content": "Deterministic summary 3 for _test",
+      "content_hash": "sha256:9a0884a06c40d3fdd5c082e3e23718fd40b25b6319fa9ffe9b11882123b32ce3",
+      "id": "105d7139-5e8c-5666-9ab8-966877f09422",
+      "metadata": {
+        "index": 3,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.9,
+      "content": "Deterministic fact 4 for _test",
+      "content_hash": "sha256:1a8a2703fc79f1b9a8f875a9194239bfa3988c6219421fc98610c321ccce55a0",
+      "id": "5f95f918-4f8d-5cc9-9b6b-821fd60e6ca1",
+      "metadata": {
+        "index": 4,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.5,
+      "content": "Deterministic preference 5 for _test",
+      "content_hash": "sha256:f1ffa472c692ad6e1b648d3b3f6498c624b0b50bfbdbb979b4947d613a418ec6",
+      "id": "60e3e977-966c-5fa7-a5ef-360dfd11215a",
+      "metadata": {
+        "index": 5,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.6,
+      "content": "Deterministic entity 6 for _test",
+      "content_hash": "sha256:a503f1751fc2df1fe4634ac3fee352ce4d2eaf5400f2fe144683d32091b15fa6",
+      "id": "c7e7656e-678a-5089-9847-8de5a5ef70f6",
+      "metadata": {
+        "index": 6,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.7,
+      "content": "Deterministic summary 7 for _test",
+      "content_hash": "sha256:54380f80bc30ee4f1c5474b488386b3bc179be8bf325db45a93db03e17402a6f",
+      "id": "f4bf2ac6-a4e5-5d5d-8b01-1cd7fab13242",
+      "metadata": {
+        "index": 7,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.8,
+      "content": "Deterministic fact 8 for _test",
+      "content_hash": "sha256:8721450a11e160fd6afc5d1551ee227c3c9e76db4328898d6b2c41bdea65ed9f",
+      "id": "f40a940c-bfbb-556a-9609-65bf27c8b27a",
+      "metadata": {
+        "index": 8,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.9,
+      "content": "Deterministic preference 9 for _test",
+      "content_hash": "sha256:687355e77a118331b2d05ee69578e48a63becc1b8c4aa25831828d2dd707fa83",
+      "id": "cb1ca4a0-6a8c-5a9c-87c4-a0ef0121495f",
+      "metadata": {
+        "index": 9,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.5,
+      "content": "Deterministic entity 10 for _test",
+      "content_hash": "sha256:07ba7cbbfa65037753d37635b4bdc4a9f0b89a446985cb2b630d3673e04b1afe",
+      "id": "57974fec-54fb-5b3e-a9d9-e1f013f2b602",
+      "metadata": {
+        "index": 10,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.6,
+      "content": "Deterministic summary 11 for _test",
+      "content_hash": "sha256:b213638a0befc349c2f24c3cf4d22bdb85bd42fb0ba367b9916f1be127938c2a",
+      "id": "c94755a4-1dd5-5cbf-950c-75d742648858",
+      "metadata": {
+        "index": 11,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.7,
+      "content": "Deterministic fact 12 for _test",
+      "content_hash": "sha256:edc31ee628052c252112e439a02a324d574c73b16abd97bf2e73e3ee8f3e0892",
+      "id": "15293224-469c-5d83-8f3b-3c72387b433a",
+      "metadata": {
+        "index": 12,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.8,
+      "content": "Deterministic preference 13 for _test",
+      "content_hash": "sha256:30f2552a0fea40ed8f8344a7d7be7f6c6510e5fd78bb44ce9c67c2a765d5fef9",
+      "id": "9709daaf-e37a-5815-bae5-a669d5c99962",
+      "metadata": {
+        "index": 13,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.9,
+      "content": "Deterministic entity 14 for _test",
+      "content_hash": "sha256:e4bb4ad83845f48437ce88c7c0347ceb30785bd61eb2a71455034554843d4321",
+      "id": "ef2ecebc-c183-5e22-96d9-c5f8f985902c",
+      "metadata": {
+        "index": 14,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.5,
+      "content": "Deterministic summary 15 for _test",
+      "content_hash": "sha256:d34bdfc30648f9c588a9c9043d682dab1ea30fe2efb135648fecb7c39bb34f53",
+      "id": "f54386c0-66cc-50b8-b3f1-b2665dafd3dd",
+      "metadata": {
+        "index": 15,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.6,
+      "content": "Deterministic fact 16 for _test",
+      "content_hash": "sha256:ec715e3db199067557e257318092846a170b47284861ed4bf08a9fcf6b60c3e7",
+      "id": "4d039f3d-4a8c-56ef-931d-0a0637627e23",
+      "metadata": {
+        "index": 16,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.7,
+      "content": "Deterministic preference 17 for _test",
+      "content_hash": "sha256:49efda7e74dbc42204cd824167ed5547db1cfbe9aceda99667fec94307e0faa7",
+      "id": "f86ecc37-b29f-5de2-9100-bc3a6be0711e",
+      "metadata": {
+        "index": 17,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.8,
+      "content": "Deterministic entity 18 for _test",
+      "content_hash": "sha256:463aaf471dfdd1047c385d31ccd3c6e96eda51e0621a1a78455d4aeba23db279",
+      "id": "8e32790c-8ce3-5a2f-a817-660a23caad45",
+      "metadata": {
+        "index": 18,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.9,
+      "content": "Deterministic summary 19 for _test",
+      "content_hash": "sha256:197f942c7102b930875548c3f421f6fac57edc87398f6feb4b799e73b270b00b",
+      "id": "83180847-2e71-5cc9-b38b-969f7b26dda0",
+      "metadata": {
+        "index": 19,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.5,
+      "content": "Deterministic fact 20 for _test",
+      "content_hash": "sha256:ad5312ca198cb1cdc263e1fc42840f89690145907c4fcfafe74999f66d6936d5",
+      "id": "d07a168c-4cec-5d7b-8c49-d27cc7ed60f4",
+      "metadata": {
+        "index": 20,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.6,
+      "content": "Deterministic preference 21 for _test",
+      "content_hash": "sha256:601c5b3a1126f4d94c4e70924fb0961986c0519c46729e90ff7dda715e0bdd56",
+      "id": "d0d5610b-86f4-5fd8-8c6c-241fdc24455f",
+      "metadata": {
+        "index": 21,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.7,
+      "content": "Deterministic entity 22 for _test",
+      "content_hash": "sha256:e4e3fde614007048b17021b648fdecce3292a4f391e2739d7ee1ade41c7622d3",
+      "id": "b4ad47fc-6463-5cef-9386-3ae586e6086b",
+      "metadata": {
+        "index": 22,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.8,
+      "content": "Deterministic summary 23 for _test",
+      "content_hash": "sha256:d086b07f23d8333d7d504b2d2f9aafac028dab0d1786bc303e880ba7f8984c01",
+      "id": "76c49d06-91aa-5711-8e5e-a71cb137255b",
+      "metadata": {
+        "index": 23,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.9,
+      "content": "Deterministic fact 24 for _test",
+      "content_hash": "sha256:6be4f44b7c040783419b02c5218b5a4f42dbb2388e42cc909d01e214a1f6baf3",
+      "id": "7a316377-b642-5ab8-a560-26ac77f2e41d",
+      "metadata": {
+        "index": 24,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.5,
+      "content": "Deterministic preference 25 for _test",
+      "content_hash": "sha256:90098b47310a701e259ff2147d82802b9b42746da4f8b045f653d19048cd5e7a",
+      "id": "f13f84f9-17b9-501c-a418-00594faf12e6",
+      "metadata": {
+        "index": 25,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.6,
+      "content": "Deterministic entity 26 for _test",
+      "content_hash": "sha256:45b0726b0e23a0201161915ff8d6ade6d62bc6133d3559423b61587d8219af15",
+      "id": "304c96eb-ea1c-51a2-8b56-4cf2015e5fe0",
+      "metadata": {
+        "index": 26,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.7,
+      "content": "Deterministic summary 27 for _test",
+      "content_hash": "sha256:1fbe26e48288cb6a3cd902d824e7f9b7461fce18e87d85cc3d5ce8eabcf29e63",
+      "id": "12c74c7e-0d99-559f-aecc-009a7963534e",
+      "metadata": {
+        "index": 27,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.8,
+      "content": "Deterministic fact 28 for _test",
+      "content_hash": "sha256:7c1f196b49c5d8fed81a60032e4c91c834250a34ef9d5b7ee5c9ff9241df02b0",
+      "id": "4cd60150-affa-5cfc-8434-132007dc3300",
+      "metadata": {
+        "index": 28,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.9,
+      "content": "Deterministic preference 29 for _test",
+      "content_hash": "sha256:70bba61a21f28ee9a232addf6239f0d42dbb0f7aa75d1c268e16013acda99f6f",
+      "id": "ccdc4b3a-a374-58d8-ac1e-9da0c1540a3f",
+      "metadata": {
+        "index": 29,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.5,
+      "content": "Deterministic entity 30 for _test",
+      "content_hash": "sha256:48d6f610abcbe7e1b8903b15e3708770618d26f05f9b40449a54ab4883605011",
+      "id": "adbce419-cd89-54db-9b5d-4167c0f044fd",
+      "metadata": {
+        "index": 30,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.6,
+      "content": "Deterministic summary 31 for _test",
+      "content_hash": "sha256:9ba41ae76df3b26e4b343a79d944d521b11f33be8d72eec021898145471b85c2",
+      "id": "8ec7f7cf-20bd-583f-b232-a53ecfd522db",
+      "metadata": {
+        "index": 31,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.7,
+      "content": "Deterministic fact 32 for _test",
+      "content_hash": "sha256:adf94d5883fa0022e950f0c6feaeeb632ea757a35e4e2e90bc4f1dd6800e8115",
+      "id": "4fd025d6-6ff8-56ac-8067-f3c86f5e4269",
+      "metadata": {
+        "index": 32,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.8,
+      "content": "Deterministic preference 33 for _test",
+      "content_hash": "sha256:7797e50416988a3cc3d77026efe870afd8be648e901e4e04a048dbaae5d8c95b",
+      "id": "ca02b6e0-3370-5565-9f7b-912143177da0",
+      "metadata": {
+        "index": 33,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.9,
+      "content": "Deterministic entity 34 for _test",
+      "content_hash": "sha256:89dcec56f733126c90b11ceaa3632e101485cab11ea1c037835767430726fb12",
+      "id": "323d6d20-6d7c-5471-8f05-1149b1c0f731",
+      "metadata": {
+        "index": 34,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.5,
+      "content": "Deterministic summary 35 for _test",
+      "content_hash": "sha256:5ace66d08c8c1493b0753a3e947b0e566222304c4bc13a6cb36aa61354b1d1ed",
+      "id": "2928bc84-3a28-5a0e-9918-8d78f57a03c8",
+      "metadata": {
+        "index": 35,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.6,
+      "content": "Deterministic fact 36 for _test",
+      "content_hash": "sha256:0affea0868f5a6d0115695952030d2efd440895e464e37abfc8830e1e3cd2c45",
+      "id": "10f8ffa8-93a6-596e-8ed9-6c7828283c77",
+      "metadata": {
+        "index": 36,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.7,
+      "content": "Deterministic preference 37 for _test",
+      "content_hash": "sha256:8ea4b24773f44a014dc25efe616ed44571ffdeee783b418c6a14c7aefa1b0dfa",
+      "id": "38227255-6b1c-5f51-b506-352561f51246",
+      "metadata": {
+        "index": 37,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.8,
+      "content": "Deterministic entity 38 for _test",
+      "content_hash": "sha256:24915602d1506148d1d01a17255443f910579e9e8523be7bad61b23740246105",
+      "id": "19d6f8cd-5bde-5150-a034-7a71c90e57e7",
+      "metadata": {
+        "index": 38,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.9,
+      "content": "Deterministic summary 39 for _test",
+      "content_hash": "sha256:9839d56fe880a83a553099fb3d0953cf310cbde9d1b77b4a9ab3e95f0da17288",
+      "id": "5e38c66d-fccd-56b8-b8ae-71aabdfb14a9",
+      "metadata": {
+        "index": 39,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.5,
+      "content": "Deterministic fact 40 for _test",
+      "content_hash": "sha256:7c356747a0ecbae86c2d4ecb506fa40f3f1b6497e79c4cd6913e0edbe20c2d34",
+      "id": "a7614a8b-87b5-59e0-9efb-600c7528f9d9",
+      "metadata": {
+        "index": 40,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.6,
+      "content": "Deterministic preference 41 for _test",
+      "content_hash": "sha256:19c6a427ad9302f94779658e5e86e6249edbf9906b03f0588cb3f30568a45c04",
+      "id": "a84c8972-f814-5fd1-bae5-e52e3785b6d9",
+      "metadata": {
+        "index": 41,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.7,
+      "content": "Deterministic entity 42 for _test",
+      "content_hash": "sha256:9cd0b7ecbd4e7fb6bc27c0b336f32ce40de29d8880919d8a98ab2a5c93a9cb19",
+      "id": "959b2083-2260-5297-b928-5d7cbc7a65a1",
+      "metadata": {
+        "index": 42,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.8,
+      "content": "Deterministic summary 43 for _test",
+      "content_hash": "sha256:ccff0904d7f8586c72f7f6b4cd748614d385e6c4ccddddbb0b5395f02809b4fa",
+      "id": "0b56e586-5823-51f4-b413-4998ea044867",
+      "metadata": {
+        "index": 43,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.9,
+      "content": "Deterministic fact 44 for _test",
+      "content_hash": "sha256:816bb54bfeaee9c314bf510266e8a42f2ca8911e49262a594aebd69c025e43e3",
+      "id": "b95823cf-211d-5fd7-a593-f08a0d3ed1f6",
+      "metadata": {
+        "index": 44,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.5,
+      "content": "Deterministic preference 45 for _test",
+      "content_hash": "sha256:487c1f59685dc7179a7cefdd41410fcac30819edbb0875050a05b508ffc8d67f",
+      "id": "9b87b183-30de-5c04-935d-5b81bc6b5cf2",
+      "metadata": {
+        "index": 45,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.6,
+      "content": "Deterministic entity 46 for _test",
+      "content_hash": "sha256:990feb8ddf7e62ec22fb475ba5ef8e99ac5faefcc7fbb50827f4c5e4fc1ee9fb",
+      "id": "d7bddbaf-6e5e-5892-82c9-30d489f07522",
+      "metadata": {
+        "index": 46,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.7,
+      "content": "Deterministic summary 47 for _test",
+      "content_hash": "sha256:9ba531ef6fd4fad1757fd8f89c27c60796983a4c0aa4ee43f6ece67a2c352496",
+      "id": "4d73ca2b-9dec-58f5-82b7-ded64ca4a836",
+      "metadata": {
+        "index": 47,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "documentation",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.8,
+      "content": "Deterministic fact 48 for _test",
+      "content_hash": "sha256:48a1218b4ba9e6dc11757f03d455d25d8389aa82b1707a39ea963c30d84f750e",
+      "id": "6ff578c5-80d7-52e7-9b70-e2664d5a2268",
+      "metadata": {
+        "index": 48,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.9,
+      "content": "Deterministic preference 49 for _test",
+      "content_hash": "sha256:ff4d7226dca32cf99485145cdeba3a7345cffe7d6fe8f14abbafc59be3b497a4",
+      "id": "059e0645-593a-5e2d-9a16-c41ee091b550",
+      "metadata": {
+        "index": 49,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "_test.phase3",
+      "source_type": "manual",
+      "tenant_id": "_test",
+      "visibility": "tenant"
+    }
+  ],
+  "acme_backend": [
+    {
+      "cell_kind": "fact",
+      "confidence": 0.5,
+      "content": "Deterministic fact 0 for acme_backend",
+      "content_hash": "sha256:faf92875c93a455bf2d391ec2846ca0137e7f068b6444864b0e6e8be0451aa02",
+      "id": "e20dc93a-165c-5573-9cfe-bba3b8039ee8",
+      "metadata": {
+        "index": 0,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.6,
+      "content": "Deterministic preference 1 for acme_backend",
+      "content_hash": "sha256:c7e009d27dfd6c2246cf6ea015866c0dd9e22cb1761331cfc63d63c5be735359",
+      "id": "a012e854-8bc6-519e-ae0c-71f77bbc2c54",
+      "metadata": {
+        "index": 1,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.7,
+      "content": "Deterministic entity 2 for acme_backend",
+      "content_hash": "sha256:4df88527b4e77b7510dda978863ef3fa07a11cd757d972f9ead0be994a525d34",
+      "id": "5df6a0a6-f876-5e2c-8c32-1cd7ab8c91a2",
+      "metadata": {
+        "index": 2,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.8,
+      "content": "Deterministic summary 3 for acme_backend",
+      "content_hash": "sha256:e77d490ffc94abe580d66e5c8308661a6914e45b1288bad7e2e4a0e0b6b88017",
+      "id": "9a81e4d8-24e0-51e6-b45a-604580ab487e",
+      "metadata": {
+        "index": 3,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.9,
+      "content": "Deterministic fact 4 for acme_backend",
+      "content_hash": "sha256:c0c2369d7473bad19da8c637076df5bc8c2bbd61da0ff297af319051795bc557",
+      "id": "cd9d1198-1fff-5e22-9260-9ab4638d0293",
+      "metadata": {
+        "index": 4,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.5,
+      "content": "Deterministic preference 5 for acme_backend",
+      "content_hash": "sha256:c5e00ff4ad32ba3802410b455e72591603864f7fa7471e075c320352827603d9",
+      "id": "14a0d1c3-f9f4-5671-8318-5de8ba603a8e",
+      "metadata": {
+        "index": 5,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.6,
+      "content": "Deterministic entity 6 for acme_backend",
+      "content_hash": "sha256:5b08504903118b246479910682b5c31e57abd8104536a8701cbd652b42ac90fd",
+      "id": "ac74af15-f1fb-5798-9c44-87782c44dd76",
+      "metadata": {
+        "index": 6,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.7,
+      "content": "Deterministic summary 7 for acme_backend",
+      "content_hash": "sha256:7b04988e5c3239022b5b8aa881e9bd0128ada543b332a35884cd08d12952758b",
+      "id": "c40e8a57-e89a-5598-aca1-1a10cdc25598",
+      "metadata": {
+        "index": 7,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.8,
+      "content": "Deterministic fact 8 for acme_backend",
+      "content_hash": "sha256:17c4f9c63a5be5f72dbc5c95951198d30bb6e8b3b088c6a25db75c71872d878c",
+      "id": "18190541-d4ef-590e-8aca-b959bff8354b",
+      "metadata": {
+        "index": 8,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.9,
+      "content": "Deterministic preference 9 for acme_backend",
+      "content_hash": "sha256:916b3f5875e8363073cb077c7d0760d85483c942e6e2ee7371c95baf077538b7",
+      "id": "cb49e00c-144a-53d5-9fe5-3b9d27ce41f7",
+      "metadata": {
+        "index": 9,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.5,
+      "content": "Deterministic entity 10 for acme_backend",
+      "content_hash": "sha256:bc8c629ceb40aea501dc9a2981329978d39aa510e3e97dbb3d8b3213b7032a58",
+      "id": "2861fb60-4169-54e7-888b-aefc23e5cf07",
+      "metadata": {
+        "index": 10,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.6,
+      "content": "Deterministic summary 11 for acme_backend",
+      "content_hash": "sha256:cbcb1ceb655b93f60bb2f33d7905b8ef0378df4ab210e98bc1c27cc3f3b5e30b",
+      "id": "6ca938d1-765d-5ffa-9ccc-37efa7b5007f",
+      "metadata": {
+        "index": 11,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.7,
+      "content": "Deterministic fact 12 for acme_backend",
+      "content_hash": "sha256:1d61e60ffa42434fc5d873ce522c8c9e389fb508d6243c3d8824d9f863ac853b",
+      "id": "e66e4ab1-0a2d-5597-adb9-c6af436d67f7",
+      "metadata": {
+        "index": 12,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.8,
+      "content": "Deterministic preference 13 for acme_backend",
+      "content_hash": "sha256:2585e5c780a4d80c725dc4d62e80d4e16c1c8fb0c871db2d304ca7712db72b67",
+      "id": "f05b211a-b635-57d8-a0e9-8f71ed98d5b6",
+      "metadata": {
+        "index": 13,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.9,
+      "content": "Deterministic entity 14 for acme_backend",
+      "content_hash": "sha256:30d76e728c3275a7cf3d81c01e950b9337d0d5a7fbb8f5b2c30701062ead3804",
+      "id": "ed1a3906-3d3a-5446-865c-8d4fbe01a0a6",
+      "metadata": {
+        "index": 14,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.5,
+      "content": "Deterministic summary 15 for acme_backend",
+      "content_hash": "sha256:41609d6eb55ee14acb79726ed3d9b71d8925951a62d927572a0fb5de9411d0b6",
+      "id": "2b3ea826-11f7-5581-8240-04986822a819",
+      "metadata": {
+        "index": 15,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.6,
+      "content": "Deterministic fact 16 for acme_backend",
+      "content_hash": "sha256:f7302406d90187392b0c536315ca2bba7f5fcd887f32a60093c71662fea26f39",
+      "id": "ab4dc7b0-c03e-52df-b956-ffd6e2807acc",
+      "metadata": {
+        "index": 16,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.7,
+      "content": "Deterministic preference 17 for acme_backend",
+      "content_hash": "sha256:e7a6e3a3cdfcfb7df9a0caf92d626e5225d8c6e457c5cd2f2c4c6ed939eefce1",
+      "id": "e49300ab-1e69-54ab-a18d-5de6b2a99e4d",
+      "metadata": {
+        "index": 17,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.8,
+      "content": "Deterministic entity 18 for acme_backend",
+      "content_hash": "sha256:af108c68e4c13a9c57008fe57bd775dee6cef1cdefa35627538a7b153b43661f",
+      "id": "67bc1fd4-3e9b-5b52-a642-6a896f9182e0",
+      "metadata": {
+        "index": 18,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.9,
+      "content": "Deterministic summary 19 for acme_backend",
+      "content_hash": "sha256:1e780cb3d76060d34d281a2b91ebf8a8b03ac980176281f5e2a5056d96c954e3",
+      "id": "1faf0a59-4433-5a83-aa8c-fd4dff31ffe8",
+      "metadata": {
+        "index": 19,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.5,
+      "content": "Deterministic fact 20 for acme_backend",
+      "content_hash": "sha256:5a8a2a155f1eba0d3ebb7ab557cb980fb6b3fdc2bd06a4b1651cb8a4bd9ec45d",
+      "id": "46372424-cd11-5885-9463-70c80fb2acdf",
+      "metadata": {
+        "index": 20,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.6,
+      "content": "Deterministic preference 21 for acme_backend",
+      "content_hash": "sha256:413e3ef87ebd4de0f9c91c9759d828d9f19d815c568535886668f6d3686f240d",
+      "id": "4f325591-ed48-5923-a028-cd87d3ed93a1",
+      "metadata": {
+        "index": 21,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.7,
+      "content": "Deterministic entity 22 for acme_backend",
+      "content_hash": "sha256:88bf3500ec463ab1ffdbed1960c830cec5b01883cb29511c4cb7eecc583bc268",
+      "id": "64805d38-d2a1-5ba3-b594-17e431957ef5",
+      "metadata": {
+        "index": 22,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.8,
+      "content": "Deterministic summary 23 for acme_backend",
+      "content_hash": "sha256:5c9e5f3520b948202304e1425b5167b39fec0a230d20c449cd5ff3a0391ff170",
+      "id": "dbd7236a-c279-5224-a496-328ad567099d",
+      "metadata": {
+        "index": 23,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.9,
+      "content": "Deterministic fact 24 for acme_backend",
+      "content_hash": "sha256:62dacbde8b699b7fe478c0ad920d87a8011f2493074ed7126633cb34aea3cf24",
+      "id": "31c142b2-525c-5294-bf0b-6d5c2cdc3587",
+      "metadata": {
+        "index": 24,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.5,
+      "content": "Deterministic preference 25 for acme_backend",
+      "content_hash": "sha256:b84a75ef671e0435bc43dc39991ab023c3bb7ff37c43f4422b6391a14277059f",
+      "id": "ce7ef63a-9461-5948-b600-4d8f8a1c0888",
+      "metadata": {
+        "index": 25,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.6,
+      "content": "Deterministic entity 26 for acme_backend",
+      "content_hash": "sha256:f06251f6673b58202ed94ae790f522a502a68f1bd4fefb149ee3cdfa5868be80",
+      "id": "448f7269-e5a4-5100-aec8-aa4f9d34eb8b",
+      "metadata": {
+        "index": 26,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.7,
+      "content": "Deterministic summary 27 for acme_backend",
+      "content_hash": "sha256:01d5362595de6717d5572adf71f10e015ff711f8eda5253075fa8d01c002b325",
+      "id": "75d3b242-16a5-5e76-8c66-6b3c3599a2ce",
+      "metadata": {
+        "index": 27,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.8,
+      "content": "Deterministic fact 28 for acme_backend",
+      "content_hash": "sha256:461c3da6f5e1986bd0ebab70b7a006bde5a9bd4fffbd8341927b4f34b05ac760",
+      "id": "2a4fd969-7a19-5fbf-971f-b454a54aaff0",
+      "metadata": {
+        "index": 28,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.9,
+      "content": "Deterministic preference 29 for acme_backend",
+      "content_hash": "sha256:e2ff755f4501bc445d5ecf5b16e6f7e85b90ca28b4907c834050c16052d8fcc3",
+      "id": "705f4c30-b36c-50d6-a07c-50c706b0a3e7",
+      "metadata": {
+        "index": 29,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.5,
+      "content": "Deterministic entity 30 for acme_backend",
+      "content_hash": "sha256:ff022a13f1e1fca4bc23646da0eddb9e65cbe3a931d795e81faea5d5784a4fe1",
+      "id": "3bb6567d-2ed7-57cb-a5d6-377a4452ccfb",
+      "metadata": {
+        "index": 30,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.6,
+      "content": "Deterministic summary 31 for acme_backend",
+      "content_hash": "sha256:6dcf6a9938d5eb36f04216a2a96a787d99b665a3138991a9eea88a7689b7eb70",
+      "id": "05e0ead9-10e6-5141-8069-7a77c14dbcb3",
+      "metadata": {
+        "index": 31,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.7,
+      "content": "Deterministic fact 32 for acme_backend",
+      "content_hash": "sha256:d9b9742dce38f0005104574973ea0ff21f731062f01464a5c217632a550fe0d0",
+      "id": "8e75d9a0-0e31-5094-ab42-aa2eb750210d",
+      "metadata": {
+        "index": 32,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.8,
+      "content": "Deterministic preference 33 for acme_backend",
+      "content_hash": "sha256:f863b1457edeb9d97d9e0c0dfe036bb6e2fdf307c9e245f81cebe728144e1625",
+      "id": "654b49a7-53a3-53c1-9c7d-6360f064d9ed",
+      "metadata": {
+        "index": 33,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.9,
+      "content": "Deterministic entity 34 for acme_backend",
+      "content_hash": "sha256:fc3b6eaa225d2b17396bebafd560b675a65ee30b39bcf1896e6ad04d5b32e1ef",
+      "id": "caaba09a-af32-50c5-872c-3cdf3c76ce56",
+      "metadata": {
+        "index": 34,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.5,
+      "content": "Deterministic summary 35 for acme_backend",
+      "content_hash": "sha256:cb95f81ff6c1f29b5a10531cbdfb53978fec22888084bdf2cb09e29f7a5cff2a",
+      "id": "7c906054-184f-5958-8299-8962b0347b4e",
+      "metadata": {
+        "index": 35,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.6,
+      "content": "Deterministic fact 36 for acme_backend",
+      "content_hash": "sha256:25e886de86052f8d26c59f057504539ddd885212e54c75cdcf2f400750f089cb",
+      "id": "dc50afd6-36f5-5122-b303-1cf464a39bfb",
+      "metadata": {
+        "index": 36,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.7,
+      "content": "Deterministic preference 37 for acme_backend",
+      "content_hash": "sha256:f3fb5e9ab5a12d28276b5b09bec9d0d89946cb42dc38d7935fbc15e7c902075a",
+      "id": "0dfe7be5-a2c7-5218-bf3f-0bac6a4aa14a",
+      "metadata": {
+        "index": 37,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.8,
+      "content": "Deterministic entity 38 for acme_backend",
+      "content_hash": "sha256:64b426582398b8e6b5dd9d628481d4a7fe946b4c6ffb7baf68d47f0d1e8bea3f",
+      "id": "8b27c0dd-1e90-544f-b961-8ad4e12ff8b4",
+      "metadata": {
+        "index": 38,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.9,
+      "content": "Deterministic summary 39 for acme_backend",
+      "content_hash": "sha256:ccbedf6ad71db395ed2a4dd374d40eb0d3fb0d65c799bf57fb6403ec411947c9",
+      "id": "c1cdb6cb-461c-5f6c-8344-7997e75fc342",
+      "metadata": {
+        "index": 39,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.5,
+      "content": "Deterministic fact 40 for acme_backend",
+      "content_hash": "sha256:d7587ac034920f177ea5006f209f6942c0824fea000aab3884801494c7c06d6c",
+      "id": "8f721dd8-46bf-5cba-bd9a-35efa4b49d69",
+      "metadata": {
+        "index": 40,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.6,
+      "content": "Deterministic preference 41 for acme_backend",
+      "content_hash": "sha256:fc2c0cfb743e6adae8dadaaff85342c7aa08e925863b7fd246a5c0d5ff86a157",
+      "id": "37716d42-8013-56f2-bd3f-7c637097c241",
+      "metadata": {
+        "index": 41,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.7,
+      "content": "Deterministic entity 42 for acme_backend",
+      "content_hash": "sha256:5b1887b4c33d9f61e18e2f64f6dcbf9c3934fa780411aa767954bf79a49d160e",
+      "id": "0fbe1922-4be7-5828-8647-7b4cf4fe1911",
+      "metadata": {
+        "index": 42,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.8,
+      "content": "Deterministic summary 43 for acme_backend",
+      "content_hash": "sha256:d043dcdcc4cf639088d1eb18e6b1e766615d3803d9c6b951ce906475989a4393",
+      "id": "6416daf0-261e-5070-a2c1-bdb2e3dc57ec",
+      "metadata": {
+        "index": 43,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.9,
+      "content": "Deterministic fact 44 for acme_backend",
+      "content_hash": "sha256:bcea6c8764f69d7dbbaefe18e0f0b1db1e0e3ee9619f3b17c231410fe468d647",
+      "id": "4e48d808-1c3a-520f-a308-3fc4afd01eae",
+      "metadata": {
+        "index": 44,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.5,
+      "content": "Deterministic preference 45 for acme_backend",
+      "content_hash": "sha256:1387ed6b16ec3c6c407f419cc7c4b01b0751e47f44d87acf77f3b5dbdde82785",
+      "id": "6ad6663f-bc8f-5881-8e01-ab367dcca88b",
+      "metadata": {
+        "index": 45,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.6,
+      "content": "Deterministic entity 46 for acme_backend",
+      "content_hash": "sha256:c6f64cc88365be3fc0bc64c42ddf55f0b0058aae473b7236bf7ea31b5144247f",
+      "id": "766b9dfc-453a-57aa-81a0-ad2d62a020d3",
+      "metadata": {
+        "index": 46,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.7,
+      "content": "Deterministic summary 47 for acme_backend",
+      "content_hash": "sha256:da6e1a3a8a952b74bebdc5d0d0dd43ccc99bc6f3d5cee2c26d428969d44a90e3",
+      "id": "6c78b131-a8e9-5f65-acb9-412c29ee7464",
+      "metadata": {
+        "index": 47,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "documentation",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.8,
+      "content": "Deterministic fact 48 for acme_backend",
+      "content_hash": "sha256:8336b984ed98a0b40a2ce6d117ce667968d024d5d0d56e64b256f64d870960c9",
+      "id": "69915704-154c-58a8-9d1f-1e1de61be165",
+      "metadata": {
+        "index": 48,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.9,
+      "content": "Deterministic preference 49 for acme_backend",
+      "content_hash": "sha256:bd674dad07e8ffd50305dd4bc271e57a58c9e6938e1e662be074608000b4747b",
+      "id": "cb17c5d2-a1c5-550c-9f1c-f7f089b5f29c",
+      "metadata": {
+        "index": 49,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "acme_backend.phase3",
+      "source_type": "manual",
+      "tenant_id": "acme_backend",
+      "visibility": "tenant"
+    }
+  ],
+  "commerce-pim": [
+    {
+      "cell_kind": "fact",
+      "confidence": 0.5,
+      "content": "Deterministic fact 0 for commerce-pim",
+      "content_hash": "sha256:493d417c8a6941dbb9c1d47c8ba6cc40031fc6250f21a4c297dbe4b2642eef56",
+      "id": "a34e7609-6e3b-5cf2-9bba-996f90be26f2",
+      "metadata": {
+        "index": 0,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.6,
+      "content": "Deterministic preference 1 for commerce-pim",
+      "content_hash": "sha256:daa7f93f87bf5c7478947ab0b86cd71f958f511b3bcadbe94bd4a351711e87eb",
+      "id": "d855d342-ebbe-5b13-89b2-6452d45605a6",
+      "metadata": {
+        "index": 1,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.7,
+      "content": "Deterministic entity 2 for commerce-pim",
+      "content_hash": "sha256:31b620d73064ae7a0afdd4c303e8b1d4f6836dc0c65d2e8dc51fb0295404628c",
+      "id": "d74604c0-ff6c-5383-be67-b55879386d89",
+      "metadata": {
+        "index": 2,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.8,
+      "content": "Deterministic summary 3 for commerce-pim",
+      "content_hash": "sha256:adedbf8d0ad5585fa6d1a7ecc680792ca50849cc4117236763098a2c8fdf82ac",
+      "id": "395f3511-727d-58d5-bdc6-943c2511b712",
+      "metadata": {
+        "index": 3,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.9,
+      "content": "Deterministic fact 4 for commerce-pim",
+      "content_hash": "sha256:d3da6b295b5ffd256b8279d5b8e8a43c350d956f081558cb07807e259b99672f",
+      "id": "d1608479-34d7-521d-990a-ad0747b22e43",
+      "metadata": {
+        "index": 4,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.5,
+      "content": "Deterministic preference 5 for commerce-pim",
+      "content_hash": "sha256:b09a437c52269bc59da0d5c62267e986499c8a943501f89945b2dcf4d609fa24",
+      "id": "723ac783-ba29-5ed7-b90f-97f4825e0a55",
+      "metadata": {
+        "index": 5,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.6,
+      "content": "Deterministic entity 6 for commerce-pim",
+      "content_hash": "sha256:db6c43a91e78d81a36f9c36182fef3775eb05d2ebfa7f72b94e3a0c853900108",
+      "id": "7d3ff38f-faf8-5aa0-ac20-8f95b2624f20",
+      "metadata": {
+        "index": 6,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.7,
+      "content": "Deterministic summary 7 for commerce-pim",
+      "content_hash": "sha256:cb06f061ceaf8f053be8a5a013c64638df68972d088bc9da1dad6c0d25303e9a",
+      "id": "9f618e79-6b66-50bf-b25a-f1c988bf5386",
+      "metadata": {
+        "index": 7,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.8,
+      "content": "Deterministic fact 8 for commerce-pim",
+      "content_hash": "sha256:466040f78a669dbbb6d54b2a87d380a00d158163b7375cd9e9f9061204d67103",
+      "id": "e25b6ea9-5fb8-5ff0-a1bf-c97083a9583d",
+      "metadata": {
+        "index": 8,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.9,
+      "content": "Deterministic preference 9 for commerce-pim",
+      "content_hash": "sha256:417957627b0752eed6a499ac9b4284bf22d67b4eb175ba3fb4d790f6958296ad",
+      "id": "c7122197-1de2-5619-beba-50b8f53e74e5",
+      "metadata": {
+        "index": 9,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.5,
+      "content": "Deterministic entity 10 for commerce-pim",
+      "content_hash": "sha256:4f12a736fa12b8f558ce27faeb8679ae6860769e017cc865d418f5253dd03f62",
+      "id": "237eb9b9-f522-5740-8fea-79b53638267b",
+      "metadata": {
+        "index": 10,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.6,
+      "content": "Deterministic summary 11 for commerce-pim",
+      "content_hash": "sha256:c0e669d47134fd5366c0e48b412f1b2f582eeb3a688471e61584795c8a53e1a8",
+      "id": "0161794e-9ba2-502d-9aaa-d6b766a09e02",
+      "metadata": {
+        "index": 11,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.7,
+      "content": "Deterministic fact 12 for commerce-pim",
+      "content_hash": "sha256:95a9a40ceb1d8aca7b91844bced86b30f05d2b440abfa4742fb81caf24c1979c",
+      "id": "192dcbc4-e531-5621-8cfd-1e539fe87a21",
+      "metadata": {
+        "index": 12,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.8,
+      "content": "Deterministic preference 13 for commerce-pim",
+      "content_hash": "sha256:7df2b345f2cb5aeda7cfe70ec18241d4b33c2faa6beeb01b6462188b34013648",
+      "id": "64f33ec6-8825-5b4b-83f9-08cde84d2f7f",
+      "metadata": {
+        "index": 13,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.9,
+      "content": "Deterministic entity 14 for commerce-pim",
+      "content_hash": "sha256:b42a9eaf60e2d16b427c314479cf79f158467c60dd537a9c30d1c7623b9a2162",
+      "id": "0c6d1a03-bcc1-5a66-aad5-cd8c4f00f2f4",
+      "metadata": {
+        "index": 14,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.5,
+      "content": "Deterministic summary 15 for commerce-pim",
+      "content_hash": "sha256:406317b418280e8400e6fd5413aaef7469f63fda1573739abf0644f609d7c85c",
+      "id": "3b4f5a68-b867-58a9-b4a5-9500f4d7b638",
+      "metadata": {
+        "index": 15,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.6,
+      "content": "Deterministic fact 16 for commerce-pim",
+      "content_hash": "sha256:f9685e0e50cd779ca5e87869386eed670fc11e04a1249d5bd132e919b777ec33",
+      "id": "1a16d206-0a03-5808-84ab-b0a306cef6f6",
+      "metadata": {
+        "index": 16,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.7,
+      "content": "Deterministic preference 17 for commerce-pim",
+      "content_hash": "sha256:1b3aed7aabcf89f46574bffac0476f689a973cf079e673876f64bf13785889fd",
+      "id": "4e6ad4a8-2a85-51f6-bbeb-79f3f8dcbf35",
+      "metadata": {
+        "index": 17,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.8,
+      "content": "Deterministic entity 18 for commerce-pim",
+      "content_hash": "sha256:6cbe8e15b54255ed880e1e0c04a2bce95705f98db43a2927124802390106363d",
+      "id": "72db3ad0-a192-5791-bd56-b614b6cf3e5e",
+      "metadata": {
+        "index": 18,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.9,
+      "content": "Deterministic summary 19 for commerce-pim",
+      "content_hash": "sha256:b1e85c11e8b40a16a075624491c9fada188348e6c279a506b32f9f9583356d60",
+      "id": "7d0dad41-0354-582c-80b9-3ee3946e988b",
+      "metadata": {
+        "index": 19,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.5,
+      "content": "Deterministic fact 20 for commerce-pim",
+      "content_hash": "sha256:338c920fd0a154971edc0655f6a50dba3aeae04a208a099c5a773f44097f9acc",
+      "id": "81c7b970-17ae-5343-882f-19d93b52208b",
+      "metadata": {
+        "index": 20,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.6,
+      "content": "Deterministic preference 21 for commerce-pim",
+      "content_hash": "sha256:b388aab3ca61c7708bded5fda9f10ab5b1d6479d50208292312a08e73efc5ec1",
+      "id": "c93bb6a5-620e-5b3c-9b43-355b0e253a19",
+      "metadata": {
+        "index": 21,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.7,
+      "content": "Deterministic entity 22 for commerce-pim",
+      "content_hash": "sha256:8cac217145582d62f82ce4e5df4bf9ca8b547ad5d631adaaf51a4187c4c5bee9",
+      "id": "421aada0-1cc7-57ad-bc49-43c9025e4135",
+      "metadata": {
+        "index": 22,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.8,
+      "content": "Deterministic summary 23 for commerce-pim",
+      "content_hash": "sha256:b2f3494c09e06d2668f137ed0ff1f2fbce7add1a1bd8d2858cce66077b4ba233",
+      "id": "1af47fd5-6d07-5c06-818d-183f19209e49",
+      "metadata": {
+        "index": 23,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.9,
+      "content": "Deterministic fact 24 for commerce-pim",
+      "content_hash": "sha256:5bf33ee988efe6b62b761d7516b31cca956aaa1e18ed496e752e6cb83d168d27",
+      "id": "ca316cc0-0889-59e7-ad60-0cea2cdbce5a",
+      "metadata": {
+        "index": 24,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.5,
+      "content": "Deterministic preference 25 for commerce-pim",
+      "content_hash": "sha256:9b75f9bfe32bffc857c7d8a740f8f2fdf996e79775b4b9866fe8601aa99856d0",
+      "id": "08af1830-60b5-5524-9c22-c62cceb42105",
+      "metadata": {
+        "index": 25,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.6,
+      "content": "Deterministic entity 26 for commerce-pim",
+      "content_hash": "sha256:7cbb6fe65ed42e670bc831b3547accb64742d4cc51e3e65fdd001c3bcce0dfbc",
+      "id": "5ba08bbb-16a1-5f85-8c05-6b826987c97d",
+      "metadata": {
+        "index": 26,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.7,
+      "content": "Deterministic summary 27 for commerce-pim",
+      "content_hash": "sha256:996d9c98aafffc485b35c396b26ab17b3d94cf7e70936057a26916ba8f15bd39",
+      "id": "52352d8f-bf8e-5afa-b7a0-d7671ce35835",
+      "metadata": {
+        "index": 27,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.8,
+      "content": "Deterministic fact 28 for commerce-pim",
+      "content_hash": "sha256:4c72c15e472ddcd44e70e4eebc53ec8df1aa6f63f37975991ce529550097c162",
+      "id": "f8888ab7-3904-541e-b915-04f81defd41b",
+      "metadata": {
+        "index": 28,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.9,
+      "content": "Deterministic preference 29 for commerce-pim",
+      "content_hash": "sha256:bba88facb9604ca6a6e8949752ed233764673343ed4c7df32e0afccc4507433f",
+      "id": "48aa8c9b-9e15-5510-87e0-6c06c48133b6",
+      "metadata": {
+        "index": 29,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.5,
+      "content": "Deterministic entity 30 for commerce-pim",
+      "content_hash": "sha256:2a5b8da9908f2ea27072fce2aade8c8e1ab64f8dba3240058cf0338cfa618e37",
+      "id": "eceef641-b95a-51ef-b798-caea1ec1fcb3",
+      "metadata": {
+        "index": 30,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.6,
+      "content": "Deterministic summary 31 for commerce-pim",
+      "content_hash": "sha256:1be418fb0eddb86ef99e7ebf3c108e97cf9e8cc6c2191eb8644fb816f5608ccd",
+      "id": "cf2808f5-b507-59bf-a989-468c27376e91",
+      "metadata": {
+        "index": 31,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.7,
+      "content": "Deterministic fact 32 for commerce-pim",
+      "content_hash": "sha256:9cdaad43b1899626120416426df2db2ca696015866341cdce3bd4b78ed163e88",
+      "id": "57159918-e0ef-51f2-97a7-c78cadafff5b",
+      "metadata": {
+        "index": 32,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.8,
+      "content": "Deterministic preference 33 for commerce-pim",
+      "content_hash": "sha256:fdb0d6ed97e76d8eb5344860fe2c919aba0688af37ca930d9cf29a86b6b6555f",
+      "id": "99310aa6-926f-5b85-bee8-bea5c65a1aa6",
+      "metadata": {
+        "index": 33,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.9,
+      "content": "Deterministic entity 34 for commerce-pim",
+      "content_hash": "sha256:b4ce03d826b770bce36221467640fa22ad5af86df4f4555522cd7b5c4878692f",
+      "id": "a1b66ce6-38f1-5060-a95d-1e26b301b48d",
+      "metadata": {
+        "index": 34,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.5,
+      "content": "Deterministic summary 35 for commerce-pim",
+      "content_hash": "sha256:9973c0fd166989feb227b33f22c058c49d0d3607a8c8ade5a0aacd413bc81ec7",
+      "id": "e67348ef-dc9c-547c-acdf-6df8c67c79f2",
+      "metadata": {
+        "index": 35,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.6,
+      "content": "Deterministic fact 36 for commerce-pim",
+      "content_hash": "sha256:21ab775432c61650910975b3de1db5634a1b122a49b0361ec3683e688a394668",
+      "id": "7ecff67c-a182-5707-9cb7-3929b25b21ad",
+      "metadata": {
+        "index": 36,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.7,
+      "content": "Deterministic preference 37 for commerce-pim",
+      "content_hash": "sha256:408ec2fd550fb58d2f8d71e1c3949b87adbbe218b1103784752d50297d101d5f",
+      "id": "6a9ace67-433b-5f25-87e1-ad3f5fe8d95d",
+      "metadata": {
+        "index": 37,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.8,
+      "content": "Deterministic entity 38 for commerce-pim",
+      "content_hash": "sha256:c246057284386a0f0e84f0ec31d0cef7d6b8c39636908af01cd5972956719760",
+      "id": "9c81fb02-803b-5813-86a5-4df279cd8e61",
+      "metadata": {
+        "index": 38,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.9,
+      "content": "Deterministic summary 39 for commerce-pim",
+      "content_hash": "sha256:c4f4aedbe2f0f38bcc76c99665b92eb3b3f72e46e5ff540e16d11615d34779cc",
+      "id": "d8a90038-52be-5388-85d6-e3cff9cd0dad",
+      "metadata": {
+        "index": 39,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.5,
+      "content": "Deterministic fact 40 for commerce-pim",
+      "content_hash": "sha256:64e7a9ecde1dd6e2d0deb9742dbd8ee82e2cb706d432434448ac0efa40ffbba3",
+      "id": "93840270-f23f-502c-99bb-d6c4fbe2c964",
+      "metadata": {
+        "index": 40,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.6,
+      "content": "Deterministic preference 41 for commerce-pim",
+      "content_hash": "sha256:fb0d6e6350155f9d831f846f3e5919b3a65bc047cc1dd65c1a2fee45a489b54b",
+      "id": "e0fba605-1691-50e8-892a-f43409137f37",
+      "metadata": {
+        "index": 41,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.7,
+      "content": "Deterministic entity 42 for commerce-pim",
+      "content_hash": "sha256:55a15209e0d0a5521569cbdbd8dc904ac8ebe06793a5d69bbca7b950d8b2e51c",
+      "id": "9c6e8a49-69ca-517f-bba4-6db4a973e61d",
+      "metadata": {
+        "index": 42,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.8,
+      "content": "Deterministic summary 43 for commerce-pim",
+      "content_hash": "sha256:23ba43c9799dfdca005c8399686b90e934205504a2f9c3334ff1b07bd0805014",
+      "id": "6638a298-61cf-54ac-927c-14e3991585ba",
+      "metadata": {
+        "index": 43,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.9,
+      "content": "Deterministic fact 44 for commerce-pim",
+      "content_hash": "sha256:ba3044156604536723cf26e667e9f4eb876e83cc43d4a0f9cfff6c2f1ceff517",
+      "id": "621a12ce-b3dd-5c29-9a2a-828015bb8f1b",
+      "metadata": {
+        "index": 44,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.5,
+      "content": "Deterministic preference 45 for commerce-pim",
+      "content_hash": "sha256:7db69a93e1b0ae3f0ca56ff94c36a38dbb9413b250c428642e75fd7becb91dcf",
+      "id": "945905bc-e455-5160-9abd-38c9bac1b81d",
+      "metadata": {
+        "index": 45,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.6,
+      "content": "Deterministic entity 46 for commerce-pim",
+      "content_hash": "sha256:5186c8d1dc61237cb59dc6a07f188bb751d4e041cc958983785ddd87fd757b1f",
+      "id": "bbcf494e-58de-57b1-9346-b253a7e0c718",
+      "metadata": {
+        "index": 46,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.7,
+      "content": "Deterministic summary 47 for commerce-pim",
+      "content_hash": "sha256:f5a2a7ba8172d732319e743f85c3e373e2d7ed15095a89b7fe2de5dd288351ac",
+      "id": "9cc81239-0a43-54d0-b58a-68b0356c59e9",
+      "metadata": {
+        "index": 47,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "documentation",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.8,
+      "content": "Deterministic fact 48 for commerce-pim",
+      "content_hash": "sha256:a55a26976eccdddc8ce49ec453c78234a11b0c9cb33a5b219b50ac294c148edd",
+      "id": "7abda530-ad22-57e5-8c6a-9adf607ccbea",
+      "metadata": {
+        "index": 48,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.9,
+      "content": "Deterministic preference 49 for commerce-pim",
+      "content_hash": "sha256:ad97f71295af1a556fdc7851360b4cc7d666a28fd9a42f6d51336b665a4595a4",
+      "id": "c436cb6a-bfee-5e67-8050-6fb22b129920",
+      "metadata": {
+        "index": 49,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "commerce-pim.phase3",
+      "source_type": "manual",
+      "tenant_id": "commerce-pim",
+      "visibility": "tenant"
+    }
+  ],
+  "contextmed": [
+    {
+      "cell_kind": "fact",
+      "confidence": 0.5,
+      "content": "Deterministic fact 0 for contextmed",
+      "content_hash": "sha256:f921da36e9a9a107b73569e1b613dbef3e492a6fde932362a369a37758dcfc40",
+      "id": "79877875-099e-5b4b-8560-068bba470221",
+      "metadata": {
+        "index": 0,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.6,
+      "content": "Deterministic preference 1 for contextmed",
+      "content_hash": "sha256:943514c35ce73e60c414e81189215b1fe6e483bd7c8f2348d08a9a85989edc62",
+      "id": "923f590a-dff8-54b5-8102-aee637bfb2f9",
+      "metadata": {
+        "index": 1,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.7,
+      "content": "Deterministic entity 2 for contextmed",
+      "content_hash": "sha256:7f74534fa5e2ec0e4bb03a938ae07a26572bf5c5e3f42f44b8322b46d999dee8",
+      "id": "441d1a99-cbe3-54fa-958e-230bd135d106",
+      "metadata": {
+        "index": 2,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.8,
+      "content": "Deterministic summary 3 for contextmed",
+      "content_hash": "sha256:1d66417771f8ca4cb992b83e196dc79585bee84407a0971365bd50b2f54eb965",
+      "id": "5aefecce-4613-52c3-a6c3-8ed669da2ebb",
+      "metadata": {
+        "index": 3,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.9,
+      "content": "Deterministic fact 4 for contextmed",
+      "content_hash": "sha256:7b6b7e6e35b78ab91dac65240fd1462511a77558aaf5674ebd88262ce68fbdf9",
+      "id": "74f4beb7-66d7-5fbc-9e5c-1dbff9ed627a",
+      "metadata": {
+        "index": 4,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.5,
+      "content": "Deterministic preference 5 for contextmed",
+      "content_hash": "sha256:a70cdaed9cba1f16c57b18a6ca2463c85aa624f7d0396017362577853e7b0ec2",
+      "id": "8ce9a952-8954-544d-9f8b-7c53526fe4a3",
+      "metadata": {
+        "index": 5,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.6,
+      "content": "Deterministic entity 6 for contextmed",
+      "content_hash": "sha256:a21fd2dc38e126abdf25b8f5fa3ac3b80530628a8752223bf3c9832245e740b4",
+      "id": "7bd246a1-6905-5447-ad52-c94a59ad6311",
+      "metadata": {
+        "index": 6,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.7,
+      "content": "Deterministic summary 7 for contextmed",
+      "content_hash": "sha256:cb3b9248da72ac73d3f9c6b6d29a81afcb6551afc0e24a886de38712301e77c2",
+      "id": "3d74e099-2b58-5bf5-9fbd-e0e1619acf78",
+      "metadata": {
+        "index": 7,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.8,
+      "content": "Deterministic fact 8 for contextmed",
+      "content_hash": "sha256:8326a64db9d8966d09add52ece40b4e6bc05105086060fc924e0b009fd233307",
+      "id": "2af29f81-2741-5591-8c39-da096e18d2fd",
+      "metadata": {
+        "index": 8,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.9,
+      "content": "Deterministic preference 9 for contextmed",
+      "content_hash": "sha256:0e44d58f5fe4daa020a87c66daf65aaf87f731612663734ec91cb20c25dcab0d",
+      "id": "4594fcc3-db0f-56e1-883d-e7ddf9663a37",
+      "metadata": {
+        "index": 9,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.5,
+      "content": "Deterministic entity 10 for contextmed",
+      "content_hash": "sha256:163562e9c178784eaa0ff50301f4e7383983d9df7ab521bd36b020ff489ad49a",
+      "id": "9e5ed036-14c7-55f7-8223-eaced40625d0",
+      "metadata": {
+        "index": 10,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.6,
+      "content": "Deterministic summary 11 for contextmed",
+      "content_hash": "sha256:89e0e2c7f7f6e4044e2ff38332844e44d6181087bfac8a4da5725ce6e1546ff8",
+      "id": "b0c379f4-6a9b-5c79-8c7f-dcccaf36b424",
+      "metadata": {
+        "index": 11,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.7,
+      "content": "Deterministic fact 12 for contextmed",
+      "content_hash": "sha256:1147bf8aa7d1d238034ec2c48bd43fc8539c99a1d6a766f5a5d694bffc5104ce",
+      "id": "50c0c64c-be6d-5148-9531-85a61cfda82f",
+      "metadata": {
+        "index": 12,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.8,
+      "content": "Deterministic preference 13 for contextmed",
+      "content_hash": "sha256:bc1bb1dc4b04d8c6be060608eaa898312fe164efe5f61866778f4bb087203636",
+      "id": "ddde3485-4bb3-5f3c-a42e-a24df306dd70",
+      "metadata": {
+        "index": 13,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.9,
+      "content": "Deterministic entity 14 for contextmed",
+      "content_hash": "sha256:0337417e54d85929dd0c010880aa952bcb6256ef8f19987ab3354a2d3a3b94e4",
+      "id": "ab93185c-f3bd-5b31-bfcc-8e65c00d3f1c",
+      "metadata": {
+        "index": 14,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.5,
+      "content": "Deterministic summary 15 for contextmed",
+      "content_hash": "sha256:134f16b908edb1146e20d92ba94b2801fb31389429ae34eba4f9af9db18198c3",
+      "id": "2d8d5627-e460-5ebd-9694-c25ae6e983ee",
+      "metadata": {
+        "index": 15,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.6,
+      "content": "Deterministic fact 16 for contextmed",
+      "content_hash": "sha256:7890d4adf973b1b63bac46eb2e36661d2892b2e6e5f6bf30cbdd45ae4c0e7cff",
+      "id": "6fcede34-be9e-5f73-b413-d2d3c35731a4",
+      "metadata": {
+        "index": 16,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.7,
+      "content": "Deterministic preference 17 for contextmed",
+      "content_hash": "sha256:ded476736f37d1d6651fcdacee935dbf9c4ef0ceac71823c62ca6eb7c391ca10",
+      "id": "f4a07649-e07a-5d8f-9163-5492461652a8",
+      "metadata": {
+        "index": 17,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.8,
+      "content": "Deterministic entity 18 for contextmed",
+      "content_hash": "sha256:f9f4273844684bfcdcbda5a9766de15624e8b624f149b84467c5e7469d72bb06",
+      "id": "c7b211b5-0061-528e-8525-b207874eac28",
+      "metadata": {
+        "index": 18,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.9,
+      "content": "Deterministic summary 19 for contextmed",
+      "content_hash": "sha256:99f7368afc1c098bc73f306ba123858c6a08c4e77c3af06a19cc9eecb0338098",
+      "id": "0dc53fdc-43ef-5569-9614-6a4e18cb4c56",
+      "metadata": {
+        "index": 19,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.5,
+      "content": "Deterministic fact 20 for contextmed",
+      "content_hash": "sha256:3d4be95ba8be46c7f0bc661c0314e05eba3abefe8f7036288848d52e7794107b",
+      "id": "aee09db4-2c89-5827-8aa2-4e72a9da883b",
+      "metadata": {
+        "index": 20,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.6,
+      "content": "Deterministic preference 21 for contextmed",
+      "content_hash": "sha256:2ccccc5da5c852098a0eb91b84244697cc4599732855394aa8ec9397c75001bc",
+      "id": "ad767c0f-5f6b-5193-a9c2-757421efcce4",
+      "metadata": {
+        "index": 21,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.7,
+      "content": "Deterministic entity 22 for contextmed",
+      "content_hash": "sha256:921585c6756adff0eb0f63f51b43384ae63a9a1975faa8cf178e09b92923cf06",
+      "id": "38c35231-2454-5475-ade5-e38f2d3515f4",
+      "metadata": {
+        "index": 22,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.8,
+      "content": "Deterministic summary 23 for contextmed",
+      "content_hash": "sha256:be29add47fca40fa5fa10890479249e521b7347a7c339add8fa3153c69ea6209",
+      "id": "3d6ea885-7f75-5e70-8241-944394dd1085",
+      "metadata": {
+        "index": 23,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.9,
+      "content": "Deterministic fact 24 for contextmed",
+      "content_hash": "sha256:f5743cb806e88f3067820a610873f1eb438abd14d2057ff8e518429be87f78ec",
+      "id": "dfd73722-4361-5959-a625-d7564d657e78",
+      "metadata": {
+        "index": 24,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.5,
+      "content": "Deterministic preference 25 for contextmed",
+      "content_hash": "sha256:b1edf77de05bf41d9a2d1249486bd42781376c07bfa5e901e48dea559db94a27",
+      "id": "2cf57ccc-5da1-58b0-9201-3a7e965a83d6",
+      "metadata": {
+        "index": 25,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.6,
+      "content": "Deterministic entity 26 for contextmed",
+      "content_hash": "sha256:edb7d49be2ba43ade89b2d3dcb3aadeb772c50e84ee804b5873700838eab958b",
+      "id": "44ab83c8-b879-5724-8b10-b2d14af834e5",
+      "metadata": {
+        "index": 26,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.7,
+      "content": "Deterministic summary 27 for contextmed",
+      "content_hash": "sha256:f3018d01b264fd85c53b122c7ecdf33d7515beff4faa13cae5bb588e57e9e5b4",
+      "id": "f3ce0956-45dc-5106-af86-fdf954ef8a78",
+      "metadata": {
+        "index": 27,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.8,
+      "content": "Deterministic fact 28 for contextmed",
+      "content_hash": "sha256:f518598c3bda2b1a5277f982cd9e8b3e97ca067ea0df9aa608e05d08a6d25bca",
+      "id": "4add9be7-d09e-5541-85ff-fabee5c2cdc6",
+      "metadata": {
+        "index": 28,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.9,
+      "content": "Deterministic preference 29 for contextmed",
+      "content_hash": "sha256:f731e54d205f92934e5b05a5f040139fabc59e129aa0a22168850b417aafa7ce",
+      "id": "ca5d3bfc-f62f-5312-836a-fb33e42820ef",
+      "metadata": {
+        "index": 29,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.5,
+      "content": "Deterministic entity 30 for contextmed",
+      "content_hash": "sha256:ba6d49ad387a6c98e61c7110bf08a1f54bf6700f18a5c21802892f2729dca6a5",
+      "id": "08e5d34f-729c-5535-9872-316cbe99e979",
+      "metadata": {
+        "index": 30,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.6,
+      "content": "Deterministic summary 31 for contextmed",
+      "content_hash": "sha256:4096f4fa8fb4aa914b89e1fa54ebd77a108038790b3fe6415fdd8d4d3ade8c40",
+      "id": "42276632-7a47-50ac-a1bf-f412c179f489",
+      "metadata": {
+        "index": 31,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.7,
+      "content": "Deterministic fact 32 for contextmed",
+      "content_hash": "sha256:baf5913789e0cff24b3e910ce4a0ffc4b02f748317a2479a6dbd241a030fa779",
+      "id": "bb9e0b3e-6c61-5d8d-bdf4-968223c8cfff",
+      "metadata": {
+        "index": 32,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.8,
+      "content": "Deterministic preference 33 for contextmed",
+      "content_hash": "sha256:eee398fbb1d3b7e7ac0d471529caac8d8cefc57c55db8d8ec94aa60596b15a5a",
+      "id": "4de21926-ab7c-5649-837a-adc2d2e29827",
+      "metadata": {
+        "index": 33,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.9,
+      "content": "Deterministic entity 34 for contextmed",
+      "content_hash": "sha256:03d6fec9a7b911012017ff9cc18f9ad8dcbf20e42370d5bcdd01371f21dbe3af",
+      "id": "faea4ab3-e32c-5c05-a483-1d578cf2f4e3",
+      "metadata": {
+        "index": 34,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.5,
+      "content": "Deterministic summary 35 for contextmed",
+      "content_hash": "sha256:cfcb4eeda4cd9dc5095a7696cff0f5166518f4397c27e4d1bf8fc640f6d2a732",
+      "id": "ea39627c-cb34-5767-8dec-422e87b7da19",
+      "metadata": {
+        "index": 35,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.6,
+      "content": "Deterministic fact 36 for contextmed",
+      "content_hash": "sha256:a8650259fb61074a1668ce57c86ea3dc38975ac5f5cea148425e9cd6e2412112",
+      "id": "9b3f66ae-1717-56db-8614-a355c4d1c31d",
+      "metadata": {
+        "index": 36,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.7,
+      "content": "Deterministic preference 37 for contextmed",
+      "content_hash": "sha256:bcfe0198b0c4c8bb9465beee37dfafffb9edf432e9c8d49363e6cec394c74176",
+      "id": "097d523a-cbc3-50df-9f0a-13bc6711a5e8",
+      "metadata": {
+        "index": 37,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.8,
+      "content": "Deterministic entity 38 for contextmed",
+      "content_hash": "sha256:9f8bc005dc8df0b7461a8eef88e816b62ee4d3ec9533f48bd8096f18707f4fb0",
+      "id": "8a5c1b14-23e8-597c-9a47-93886524b2bd",
+      "metadata": {
+        "index": 38,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.9,
+      "content": "Deterministic summary 39 for contextmed",
+      "content_hash": "sha256:e25543243252642de1639d4d26aaa2433d59c897147deab296470ac79f1947e3",
+      "id": "fe1cfb28-0c13-50d0-b176-e963311f182c",
+      "metadata": {
+        "index": 39,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.5,
+      "content": "Deterministic fact 40 for contextmed",
+      "content_hash": "sha256:6872e2c904aaece13188740581de585376c67ea16c5e1616d41bc174a6c0aae0",
+      "id": "43525398-1b1c-508c-9f47-5c01ee250a9a",
+      "metadata": {
+        "index": 40,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.6,
+      "content": "Deterministic preference 41 for contextmed",
+      "content_hash": "sha256:669e0197114763b536a6bcac272870a08f7b29d97ca8a6bb7043eb79c6cf2701",
+      "id": "3fc6cdc8-3d9b-545c-b87a-0275e6144ec2",
+      "metadata": {
+        "index": 41,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.7,
+      "content": "Deterministic entity 42 for contextmed",
+      "content_hash": "sha256:e980fada8d2d01bbd92ac5ba234d0be172027ccf3867d3aaca2ca211394ca7ab",
+      "id": "b3730b16-db47-5699-a3d6-2ecd525ef11d",
+      "metadata": {
+        "index": 42,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.8,
+      "content": "Deterministic summary 43 for contextmed",
+      "content_hash": "sha256:ec63b377d7ae0a8d85987d2039ff2d9c4234211077173b9ebdb7decb2f1136c0",
+      "id": "b76da5d2-8133-5966-883b-bd573b4582aa",
+      "metadata": {
+        "index": 43,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.9,
+      "content": "Deterministic fact 44 for contextmed",
+      "content_hash": "sha256:a8a5998600df39fa32d974437875ae34ec5cabcd74a1f7e2528f4ec88180b43b",
+      "id": "04dea7d3-d1a1-571e-8efc-b994184b459b",
+      "metadata": {
+        "index": 44,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.5,
+      "content": "Deterministic preference 45 for contextmed",
+      "content_hash": "sha256:7ca7e6f6940b7fde7ce24a8c807e36cab5170c4317520f7d8256d4cbe91c5c76",
+      "id": "90a1ec59-a6d7-551d-bf3b-59479c6bd20b",
+      "metadata": {
+        "index": 45,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "entity",
+      "confidence": 0.6,
+      "content": "Deterministic entity 46 for contextmed",
+      "content_hash": "sha256:8272f67a13d38ba48ece123f2470aa290379e973163aae87b1af826cf67fd927",
+      "id": "ec024da3-cb3a-5761-b3b8-cc5d5aa85fa1",
+      "metadata": {
+        "index": 46,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "summary",
+      "confidence": 0.7,
+      "content": "Deterministic summary 47 for contextmed",
+      "content_hash": "sha256:ca2c732729f1ed2cd7c0497e00e4ba398487621f455204a4d4964ff0693aedbd",
+      "id": "e0acc756-ca48-57da-b12f-976471cb358c",
+      "metadata": {
+        "index": 47,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "documentation",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "fact",
+      "confidence": 0.8,
+      "content": "Deterministic fact 48 for contextmed",
+      "content_hash": "sha256:cb32b709f1a3a2af5d33bf848f80c3cb21c6c7912950c4fc2414c98e749abdd1",
+      "id": "9a5073bf-4205-555b-9bf1-c7ff383d1a10",
+      "metadata": {
+        "index": 48,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "auto_extract",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    },
+    {
+      "cell_kind": "preference",
+      "confidence": 0.9,
+      "content": "Deterministic preference 49 for contextmed",
+      "content_hash": "sha256:2da0e0817e25483214a5d04e741ab1da19cc0d4e14aea1e1fe4ba34391a7daf3",
+      "id": "59ccc8b4-da35-5a43-b126-f0282d3d161b",
+      "metadata": {
+        "index": 49,
+        "phase": 3,
+        "seed": 43
+      },
+      "scope_path": "contextmed.phase3",
+      "source_type": "manual",
+      "tenant_id": "contextmed",
+      "visibility": "tenant"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+[
+  {
+    "expected_event": "policy_rejection",
+    "fault": "pii",
+    "source_ref": "28b1d3f9-5572-54ba-ada3-4d7f62b01c32",
+    "tenant_id": "acme_backend"
+  },
+  {
+    "expected_event": "docs_ingest_failed",
+    "fault": "invalid_doc_metadata",
+    "source_ref": "documentation_sources/code_with_docs.py",
+    "tenant_id": "_doc"
+  },
+  {
+    "expected_event": "model_selection_failed",
+    "fault": "model_budget_exceeded",
+    "source_ref": "models.yml#premium",
+    "tenant_id": "commerce-pim"
+  },
+  {
+    "expected_event": "auto_extract_failed",
+    "fault": "brain_unavailable",
+    "source_ref": "ae5aaef5-4837-52fa-b2fc-b86c885226a1",
+    "tenant_id": "contextmed"
+  },
+  {
+    "expected_event": "embedding_generation_failed",
+    "fault": "embedding_failed",
+    "source_ref": "ed6ee5d8-9427-500f-afc0-c0d793459925",
+    "tenant_id": "contextmed"
+  },
+  {
+    "expected_event": "model_selection_failed",
+    "fault": "federated_fault",
+    "source_ref": "federated:tool",
+    "tenant_id": "contextmed"
+  },
+  {
+    "expected_event": "braincell_write_failed",
+    "fault": "reference_mismatch",
+    "source_ref": "missing-source-ref",
+    "tenant_id": "acme_backend"
+  },
+  {
+    "expected_event": "policy_rejection",
+    "fault": "tenant_mismatch",
+    "source_ref": "a9f13ea0-7a31-5197-900e-d12b360671bb",
+    "tenant_id": "commerce-pim"
+  }
+]

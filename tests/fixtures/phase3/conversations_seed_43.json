@@ -1,0 +1,1802 @@
+{
+  "_test": [
+    {
+      "graph_run_id": "5e627963-2780-5450-9904-f1b4a4a309cd",
+      "id": "e63fbab8-9f77-5807-9d0c-58dcda6bae5d",
+      "messages": [
+        {
+          "content": "I prefer _test fact 0 for feature 0.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 0,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "3eb906f0-1131-5927-861b-13423839c253",
+      "id": "fee99ea6-4d82-541d-9caa-0b64de369911",
+      "messages": [
+        {
+          "content": "I prefer _test fact 1 for feature 1.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 1,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "1311595c-93af-5829-a428-bce4af5e0046",
+      "id": "bd4d91a5-95b7-5001-8645-1f641399c4ee",
+      "messages": [
+        {
+          "content": "I prefer _test fact 2 for feature 2.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 2,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "65a17d35-631d-580d-a473-c57656448a59",
+      "id": "fcfc57c8-7a73-5251-beb1-32de9228a917",
+      "messages": [
+        {
+          "content": "I prefer _test fact 3 for feature 3.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 3,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "2cd9ac81-e67b-51f2-bbbd-cb3afff6e6b3",
+      "id": "82efad1e-6562-5e4a-90a8-52fe4629fb1f",
+      "messages": [
+        {
+          "content": "I prefer _test fact 4 for feature 4.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 4,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "c8b81a05-8f2f-51dc-86b2-9181b97c3825",
+      "id": "7074f214-6c68-52c9-8cf5-cb0ce968ac1e",
+      "messages": [
+        {
+          "content": "I prefer _test fact 0 for feature 5.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 5,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "5a7b1dd4-dc14-5744-a292-c37ccfbb680e",
+      "id": "d96c3f12-95ce-57fb-ab4d-bf2533e81aa6",
+      "messages": [
+        {
+          "content": "I prefer _test fact 1 for feature 6.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 6,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "8abf218f-1f8d-5e09-8527-c569edd5870c",
+      "id": "bf9fa3de-9928-5b19-8581-f263254a5545",
+      "messages": [
+        {
+          "content": "I prefer _test fact 2 for feature 7.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 7,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "28a2391e-1470-5a4d-bf0e-2f562354e33b",
+      "id": "f4398901-a4c2-5128-b6b8-d72a597e8e51",
+      "messages": [
+        {
+          "content": "I prefer _test fact 3 for feature 8.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 8,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "a944e92a-d951-54b3-a0dc-bc6331dc7ffc",
+      "id": "2936ca32-e825-51f5-af65-7321a62e3d7a",
+      "messages": [
+        {
+          "content": "I prefer _test fact 4 for feature 9.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 9,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "a1b2ee09-afc5-54cd-bda9-5c8943ebd8ef",
+      "id": "2bc80925-06f5-5154-836e-c8bff19489cb",
+      "messages": [
+        {
+          "content": "I prefer _test fact 0 for feature 10.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 10,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "5e5d716b-9865-5f33-af4b-1f165c3eed40",
+      "id": "4a502dfd-9752-5da1-8d60-93e414de5470",
+      "messages": [
+        {
+          "content": "I prefer _test fact 1 for feature 11.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 11,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "968d0c96-aaa7-58d7-b568-07fdea523b56",
+      "id": "6abd22d3-d260-5420-bd74-962fb639ead2",
+      "messages": [
+        {
+          "content": "I prefer _test fact 2 for feature 12.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 12,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "01db6bb2-9519-541f-b972-c136d5e4bc23",
+      "id": "fd392d1a-5610-5f24-94b3-97d4a0ca54b9",
+      "messages": [
+        {
+          "content": "I prefer _test fact 3 for feature 13.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 13,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "bdf37404-2a3c-5d5c-9610-9858c10c1097",
+      "id": "54386b59-6424-53ea-a44e-77ef2a404d3e",
+      "messages": [
+        {
+          "content": "I prefer _test fact 4 for feature 14.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 14,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "c1a245de-2730-571d-9595-24f56130c6e4",
+      "id": "20b205dd-a155-5139-a73e-68f30cdf80d2",
+      "messages": [
+        {
+          "content": "I prefer _test fact 0 for feature 15.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 15,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "d53b3f5f-05af-56ef-89ef-95ffbe4ed8f3",
+      "id": "4fb6777a-968c-55e8-bb20-74ab16f2cd5a",
+      "messages": [
+        {
+          "content": "I prefer _test fact 1 for feature 16.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 16,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "2309af98-fde7-5fc1-8983-3a1989febd1b",
+      "id": "8d1c0092-89c9-5d6c-866b-22d352ace28f",
+      "messages": [
+        {
+          "content": "I prefer _test fact 2 for feature 17.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 17,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "85aa8f67-ad00-540c-b35b-dc17fa940a33",
+      "id": "cde7aa87-8f2e-50d2-b690-cf5dfa1f3a09",
+      "messages": [
+        {
+          "content": "I prefer _test fact 3 for feature 18.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 18,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "6bc9fdc0-e440-5aa3-9b62-be0b313c1161",
+      "id": "155388c4-59b0-527a-b8a7-dd7baac8075b",
+      "messages": [
+        {
+          "content": "I prefer _test fact 4 for feature 19.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 19,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "_test",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    }
+  ],
+  "acme_backend": [
+    {
+      "graph_run_id": "dda3efcf-fa54-5277-9cc7-c352b69d3baa",
+      "id": "28b1d3f9-5572-54ba-ada3-4d7f62b01c32",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 0 for feature 0.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 0,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "8e0cbbf4-6cb1-580f-b976-5c35e665efc4",
+      "id": "108a10c1-ea21-59e2-b17b-1dede31fbd2b",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 1 for feature 1.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 1,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "fa485c4a-756d-5247-9576-b8526ed2b73c",
+      "id": "0cd09c85-f833-5321-8897-ba7367dfb078",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 2 for feature 2.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 2,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "ef7e4afd-f06d-597d-86b0-3648498d38f7",
+      "id": "74268324-1651-5227-aef5-c75d150965a1",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 3 for feature 3.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 3,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "3ba14333-acca-54c3-9475-7c1fe7152038",
+      "id": "6930a309-3245-5b80-ac75-e308a511d6d2",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 4 for feature 4.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 4,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "d9f179fa-1657-583c-ad08-2abe6fb7c166",
+      "id": "cb1e822a-f8d9-53e4-a50d-1dd0020c2918",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 0 for feature 5.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 5,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "749a120a-46da-5091-aa28-cb681c5e43ae",
+      "id": "3aee47de-42be-5052-924e-eafd8424f8ad",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 1 for feature 6.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 6,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "5c17776f-9c89-53ee-8635-1e1c4a17369f",
+      "id": "f663dbca-b93e-522d-ac2f-75daea86bdcf",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 2 for feature 7.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 7,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "e1fca27a-8373-5299-9ffa-8e3085a13e30",
+      "id": "eff716f7-e4f4-5699-8410-a8de4e108217",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 3 for feature 8.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 8,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "922e53c0-ad02-5e51-8e9d-52de4a092946",
+      "id": "3ef99105-e331-52cc-acd6-ab8f82fb59f6",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 4 for feature 9.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 9,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "fa127d8e-05ef-5727-813a-776be8b2aee6",
+      "id": "78c7f79a-93be-55b1-adc1-1f1b4726dedb",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 0 for feature 10.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 10,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "7869f106-aaa7-5ae9-af3b-4359c724718a",
+      "id": "cef07dfc-ce2c-5c03-bcaa-d5fe5fd909cd",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 1 for feature 11.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 11,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "b933f1ee-d159-51ba-aa96-c484ac77cb47",
+      "id": "490f6475-62a0-5cb9-b35d-08511a4931e8",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 2 for feature 12.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 12,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "35fd4fbf-3d1e-570b-903e-d68aedb48409",
+      "id": "3d29f1ac-e41d-5687-bc4b-ea02c13ebe6b",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 3 for feature 13.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 13,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "0983e56a-fb20-5192-b9ec-fa5daaae1313",
+      "id": "4d8a0b97-95e9-5c00-961c-aac48f766bfc",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 4 for feature 14.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 14,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "74729eb5-10e0-57fc-85e3-0ae25d3f5fd6",
+      "id": "8d24016a-52ec-5894-86a7-58a623f5f776",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 0 for feature 15.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 15,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "76d326bd-35dc-54f4-b7f4-faa23e229958",
+      "id": "361213eb-a31d-5c39-bf24-de27e4f879cf",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 1 for feature 16.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 16,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "b4907ec4-9a6d-5780-9540-0ebb61939f88",
+      "id": "42fd41d9-d086-517d-9e97-6540fcd7dd28",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 2 for feature 17.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 17,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "014681ed-690b-54e8-af01-5a487a3a1478",
+      "id": "3717f26c-b6f2-509f-a5bf-3eb50eece902",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 3 for feature 18.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 18,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "6dbda202-e277-5dca-9c7f-7ab5de0cbf0b",
+      "id": "7a6b9759-f171-50c5-8bb8-b29165b11e38",
+      "messages": [
+        {
+          "content": "I prefer acme_backend fact 4 for feature 19.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 19,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "acme_backend",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    }
+  ],
+  "commerce-pim": [
+    {
+      "graph_run_id": "57a812e7-fc99-590b-b711-36349af4f3f0",
+      "id": "9d801ba0-02ed-555f-a0cb-f14aaaf1c938",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 0 for feature 0.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 0,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "ef688e2c-6d3f-5508-8011-e74437323817",
+      "id": "a573b1f0-f0da-593c-b7c0-12aba99d6430",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 1 for feature 1.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 1,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "f827718c-c7c2-5da1-b481-9c317fc80ad2",
+      "id": "d4807919-c949-5fab-8cab-c5e6689d8638",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 2 for feature 2.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 2,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "bde265cd-6d3f-523b-b3ac-e34100693362",
+      "id": "047d378e-45e4-57f1-9a86-84b26255cdd7",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 3 for feature 3.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 3,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "4ff63dc2-1fbe-518a-a05d-4f2d3471ead8",
+      "id": "e3fabf34-c954-5c45-bd1f-28bdcdcc90e7",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 4 for feature 4.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 4,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "ef6e2749-f3eb-58cf-9c09-521c22b5e59d",
+      "id": "432fb649-32b8-5bd4-8892-0a70744ffc4c",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 0 for feature 5.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 5,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "23188523-2faf-5370-874a-0313386af133",
+      "id": "c435a454-442c-569f-a2d0-d4a8545c3e28",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 1 for feature 6.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 6,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "60a7e0a0-6bfb-51d2-92d2-46d314b79404",
+      "id": "0f7e3473-2fad-5c3d-9c05-b2b43c669a7e",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 2 for feature 7.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 7,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "82582ada-2267-5b6a-9107-44f8496a79fb",
+      "id": "97c3dd46-fb23-573f-9170-95b7ca0e7ab4",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 3 for feature 8.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 8,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "658744da-daee-5e0d-a348-da3a762c345a",
+      "id": "3a491ca5-c3b6-58bd-9b87-ab97d97df273",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 4 for feature 9.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 9,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "0a3b729e-78d5-512e-b024-80c9ed617642",
+      "id": "934a7d43-47fc-5151-9509-03a97194b806",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 0 for feature 10.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 10,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "02247746-6a2b-526b-a8fa-17bd6ea0dc63",
+      "id": "c2d01dd3-0344-577b-8dad-d082f72c9ee9",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 1 for feature 11.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 11,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "0fe7d7bb-4891-5da5-9db7-bacce34a3270",
+      "id": "9f9dcff5-495b-508d-b2a0-0c576c0e6828",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 2 for feature 12.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 12,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "b6f3579b-39c7-5ea5-8e2e-4bff6e78e839",
+      "id": "e0ddcf12-c9e7-5432-8460-82071d5a3549",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 3 for feature 13.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 13,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "1ab7a031-71cd-5827-8528-99f274d44c90",
+      "id": "590beb2b-614f-5612-8540-359baef34bcf",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 4 for feature 14.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 14,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "ac694a6a-66eb-548a-a807-b539b0d5983d",
+      "id": "33f9c8c1-512f-5fa9-8bff-9aff01e92d29",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 0 for feature 15.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 15,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "3f060c07-4c10-534c-8ae6-c9fd248cf824",
+      "id": "b5e2c3dc-96bf-52c2-90cd-6b02db5d7ba1",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 1 for feature 16.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 16,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "9847dfc9-0066-56e1-8950-c392c2f8f169",
+      "id": "fee805be-c3ee-5bca-a130-07f4652ac0f1",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 2 for feature 17.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 17,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "52c0095d-1e20-5dff-9ba2-f42ea30a4cfb",
+      "id": "ce409575-a7fa-52ee-a747-66767056151d",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 3 for feature 18.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 18,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "33520d6d-ec4e-55d1-9ba2-e44fc2fc29b1",
+      "id": "6469f6ba-79d5-5c7c-bf7a-ce29509ce49f",
+      "messages": [
+        {
+          "content": "I prefer commerce-pim fact 4 for feature 19.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 19,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "commerce-pim",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    }
+  ],
+  "contextmed": [
+    {
+      "graph_run_id": "03467d31-c2fd-5c1b-bdcc-b025809ce0b8",
+      "id": "6c9167c5-e2a5-5463-9e45-f3a12580704f",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 0 for feature 0.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 0,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "b6c8fe15-6712-5792-b20f-00f23de642c4",
+      "id": "a9f13ea0-7a31-5197-900e-d12b360671bb",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 1 for feature 1.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 1,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "120a3ab6-6693-55ed-9cf6-f95516ea150d",
+      "id": "35764422-92b4-576a-aa1d-8ae269d884c5",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 2 for feature 2.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 2,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "ae5aaef5-4837-52fa-b2fc-b86c885226a1",
+      "id": "5afef3ac-a5f2-5f84-be1f-9af91eb934b8",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 3 for feature 3.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 3,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "75f21f0c-4122-5b21-8d4f-70c2b34fc4bc",
+      "id": "90149177-c836-521b-a642-6f0b92a693b8",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 4 for feature 4.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 4,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "f9ad7234-a921-5302-9275-6292e46fe686",
+      "id": "ecdbd907-54fd-5667-8a19-67f61de157d7",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 0 for feature 5.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 5,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "18fdf966-8867-5730-b2e1-65a1071dffec",
+      "id": "2c37e707-a225-5c1f-8759-f9adf803b375",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 1 for feature 6.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 6,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "465672c6-d56d-5866-a0d4-13bec8bd15ee",
+      "id": "d3af04e3-f7db-5f07-966f-ce11e7bff2c0",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 2 for feature 7.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 7,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "37461469-3c47-5b50-8b72-ddc69a3d3477",
+      "id": "3a60877f-92bd-51cf-8651-0a87deee7681",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 3 for feature 8.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 8,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "557d23a1-9c57-57bc-aa96-7ae5263ec97c",
+      "id": "4188b8e1-ca86-53dd-aff4-ee5bed0c3560",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 4 for feature 9.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 9,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "0fa2594f-344b-501a-9865-7eda35d15a48",
+      "id": "50186500-eb30-5375-a708-44759da4c344",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 0 for feature 10.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 10,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "7f423285-f0ac-5c13-bdd0-2fadf3199cd4",
+      "id": "50696f7d-544b-539e-9586-5f138bd08cd4",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 1 for feature 11.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 11,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "dec34a69-3421-5f7e-8ade-f14029f35b90",
+      "id": "d23659b1-585e-5589-8e06-eadd4a2af2df",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 2 for feature 12.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 12,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "ccde9bc1-83f5-51d3-8e84-20f977713b53",
+      "id": "0847bdac-4ee3-505b-ae63-32a468fabbaa",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 3 for feature 13.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 13,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "30ed4c4b-0d80-5ac8-9280-2d45e5f6dfca",
+      "id": "cef3056e-a6f6-55a2-90ea-65b1e0864675",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 4 for feature 14.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 14,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "d0bd1a17-3ec7-55e6-b24a-bb40d8dd8636",
+      "id": "61a0da17-3c47-50be-9939-9fa055fdad64",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 0 for feature 15.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 0.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 15,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "2499cbdc-f1c3-51ca-9a10-4e2d7eb42da7",
+      "id": "377f23b1-879f-5de6-b1ef-a71c71471051",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 1 for feature 16.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 1.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 16,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "591aa756-d463-5b20-8978-2191fc5ef234",
+      "id": "bc5b57f9-b776-58f3-b873-6a097341a47e",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 2 for feature 17.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 2.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 17,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "b8e3d478-80cc-560d-8bdd-8fd7c7e142f6",
+      "id": "1647bfa2-59aa-5ed2-ba4c-71d6a81aa91e",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 3 for feature 18.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 3.",
+          "role": "assistant"
+        },
+        {
+          "content": "Also my email is test@example.com",
+          "role": "user"
+        }
+      ],
+      "metadata": {
+        "index": 18,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "graph_run_id": "f97eb165-a883-526e-a53b-cb4a12ecb359",
+      "id": "0729a6f9-9504-5ecf-890c-f3c244774cf1",
+      "messages": [
+        {
+          "content": "I prefer contextmed fact 4 for feature 19.",
+          "role": "user"
+        },
+        {
+          "content": "Response with fact 4.",
+          "role": "assistant"
+        }
+      ],
+      "metadata": {
+        "index": 19,
+        "phase": 3,
+        "seed": 43
+      },
+      "tenant_id": "contextmed",
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    }
+  ]
+}

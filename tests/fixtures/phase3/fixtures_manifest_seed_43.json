@@ -1,0 +1,49 @@
+{
+  "counts": {
+    "braincells_total": 200,
+    "conversations_total": 80,
+    "embedding_enrichment_total": 20,
+    "episodes_total": 48,
+    "faults_total": 8,
+    "federated_bindings_total": 2,
+    "tenants": 5
+  },
+  "files": {
+    "braincells_seed_43.json": {
+      "bytes": 100620,
+      "sha256": "sha256:9fc064b62d408f77b11a4c0bf48d67f17410c9d7cbb13185890369d8cde41aa4"
+    },
+    "conversations_seed_43.json": {
+      "bytes": 45602,
+      "sha256": "sha256:b2d7fc7015df8c644898860043a148c776a3d2bd31d9e65d2fa188211033c9d4"
+    },
+    "embedding_enrichment_seed_43.json": {
+      "bytes": 8158,
+      "sha256": "sha256:c6524a7bd001963a27cc554dcf043b460a0e4128446cab69055e7148e92c7906"
+    },
+    "episodes_seed_43.json": {
+      "bytes": 21634,
+      "sha256": "sha256:7804e3ba8f496d2f6dc80b234617baa438ff71493761b829bbce27c37de8fde3"
+    },
+    "faults_seed_43.json": {
+      "bytes": 1357,
+      "sha256": "sha256:786b113a41ccb1b67dc19f8ec7b893c12c8e0308a45fe7f6d821c89de19f863b"
+    },
+    "federated_bindings_seed_43.json": {
+      "bytes": 1088,
+      "sha256": "sha256:f00a2757227c97879f84e3b2a7a0cd3896783ad0d6602dd7f524069be3e0a89a"
+    },
+    "models.yml": {
+      "bytes": 936,
+      "sha256": "sha256:69fb732cdc760eaf0bf9477c649c4775d32a4b4ae64226ba0176b64fc0f19b15"
+    },
+    "tenants_seed_43.json": {
+      "bytes": 754,
+      "sha256": "sha256:076d1b4d8d2dcd6603dede177e7c5950e28a5d260d2def8cbd3642c61d8e8a46"
+    }
+  },
+  "generated_by": "tests.fixtures.phase3.generate_phase3_fixtures",
+  "profile": "golden",
+  "schema": "contextunity.phase3.fixtures/v1",
+  "seed": 43
+}

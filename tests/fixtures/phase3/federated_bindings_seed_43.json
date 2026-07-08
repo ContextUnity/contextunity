@@ -1,0 +1,41 @@
+[
+  {
+    "binding": "federated:search",
+    "conversation_id": "a573b1f0-f0da-593c-b7c0-12aba99d6430",
+    "episode_id": "2e7196cc-7c18-5c39-80f6-3ac8b9e9262b",
+    "graph_id": "commerce_enrichment",
+    "graph_run_id": "ef688e2c-6d3f-5508-8011-e74437323817",
+    "graph_scoped": true,
+    "metadata": {
+      "phase": 3,
+      "tenant_id": "commerce-pim"
+    },
+    "node_id": "export_products",
+    "success": true,
+    "tool_result": {
+      "duration_ms": 42,
+      "status": "ok"
+    }
+  },
+  {
+    "binding": "federated:tool",
+    "conversation_id": "35764422-92b4-576a-aa1d-8ae269d884c5",
+    "episode_id": "592ab5ca-6cf7-5ddd-9838-0d549ebca8db",
+    "fault": "federated_fault",
+    "graph_id": "clinical_retrieval",
+    "graph_run_id": "120a3ab6-6693-55ed-9cf6-f95516ea150d",
+    "graph_scoped": true,
+    "metadata": {
+      "phase": 3,
+      "tenant_id": "contextmed"
+    },
+    "node_id": "medical_sql",
+    "success": false,
+    "tool_result": {
+      "duration_ms": 5000,
+      "error_code": "federated.timeout",
+      "retryable": true,
+      "status": "error"
+    }
+  }
+]

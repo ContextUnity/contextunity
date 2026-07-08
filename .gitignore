@@ -24,6 +24,7 @@ venv/
 .coverage
 htmlcov/
 .tox/
+tests/fixtures/phase3/generated/
 
 # Environment
 .env

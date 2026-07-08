@@ -1,0 +1,47 @@
+[
+  {
+    "docs_authority": false,
+    "kind": "project",
+    "metadata": {
+      "phase": 3,
+      "seed": 43
+    },
+    "tenant_id": "acme_backend"
+  },
+  {
+    "docs_authority": false,
+    "kind": "project",
+    "metadata": {
+      "phase": 3,
+      "seed": 43
+    },
+    "tenant_id": "commerce-pim"
+  },
+  {
+    "docs_authority": false,
+    "kind": "project",
+    "metadata": {
+      "phase": 3,
+      "seed": 43
+    },
+    "tenant_id": "contextmed"
+  },
+  {
+    "docs_authority": true,
+    "kind": "system",
+    "metadata": {
+      "phase": 3,
+      "seed": 43
+    },
+    "tenant_id": "_test"
+  },
+  {
+    "docs_authority": true,
+    "kind": "documentation",
+    "metadata": {
+      "phase": 3,
+      "seed": 43
+    },
+    "tenant_id": "_doc"
+  }
+]
