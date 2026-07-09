@@ -48,7 +48,7 @@ async def test_deep_depth_memory_and_synapse_nodes_populate_state(
         {"from_node": "__start__", "to_node": "planner"},
         {"from_node": "planner", "to_node": "__end__"},
     ]
-    graph_config = {"pipeline": {"memory": True, "memory_depth": "deep"}}
+    graph_config = {"config": {"memory": {"inject": True, "depth": "deep"}}}
 
     new_nodes, _ = inject_memory_nodes(nodes, edges, graph_config, synapse_lookup_enabled=True)
     load_spec = next(n for n in new_nodes if n["name"] == "_memory_load")

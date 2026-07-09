@@ -99,7 +99,7 @@ async def test_synapse_query_cache_hits_within_one_run(
     }
 
     # Cache only accumulates when state_output_key routes through "dynamic" —
-    # the shape the experience_lookup auto-injected node always uses.
+    # the shape the synapse_lookup auto-injected node always uses.
     query_node = make_platform_node(_query_node_spec(min_q=0.0, limit=5, state_output_key="dynamic"), {})
 
     first_update = await query_node(state, {})
@@ -115,7 +115,7 @@ async def test_multi_node_graph_run_makes_one_synapse_call_not_n(
     brain_grpc_addr: str, memory_token: ContextToken, monkeypatch: pytest.MonkeyPatch
 ):
     """N+1 guard: a graph with several different nodes requesting
-    experience_lookup with identical params must perform exactly one real
+    synapse_lookup with identical params must perform exactly one real
     Brain call across the whole run, not one per node — proven through the
     real auto-injection mechanism (inject_synapse_query_nodes), not by
     manually re-invoking a single node."""
@@ -125,7 +125,7 @@ async def test_multi_node_graph_run_makes_one_synapse_call_not_n(
 
     monkeypatch.setattr(get_core_config(), "brain_url", brain_grpc_addr)
 
-    node_config = {"experience_lookup": True, "experience_min_q": 0.0, "experience_limit": 5}
+    node_config = {"synapse_lookup": True, "synapse_min_q": 0.0, "synapse_limit": 5}
     nodes = [
         {"name": "planner", "type": "llm", "config": node_config},
         {"name": "worker", "type": "llm", "config": node_config},

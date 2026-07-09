@@ -73,11 +73,20 @@ def load_phase3_fixtures(profile: str = "golden", *, ensure: bool = False) -> Js
         "faults": faults,
         "models_yml": models,
         "documentation_sources": docs,
-        # BrainSynapse: reuse Phase 2 (as specified in task)
         "manifest": _load_json_value(root / "fixtures_manifest_seed_43.json")
         if (root / "fixtures_manifest_seed_43.json").exists()
         else {},
-        "synapses": _load_json_value(FIXTURE_DIR.parent / "phase2" / "synapses_seed_42.json")
-        if (FIXTURE_DIR.parent / "phase2" / "synapses_seed_42.json").exists()
-        else {},
+        # BrainSynapse: Phase 3 M00 reuses Phase 2 committed seed (required).
+        "synapses": _load_phase2_synapses(),
     }
+
+
+def _load_phase2_synapses() -> JsonValue:
+    """Load Phase 2 synapses seed — required for Phase 3 M00 completeness."""
+    path = FIXTURE_DIR.parent / "phase2" / "synapses_seed_42.json"
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Phase 3 M00 requires Phase 2 synapses fixture at {path}. "
+            "Regenerate with: uv run python tests/fixtures/phase2/generate_synapses_seed.py"
+        )
+    return _load_json_value(path)

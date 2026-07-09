@@ -226,7 +226,14 @@ def _resolve_prompt_version(node_name: str, state: GraphState) -> str | None:
     if not is_registered_project_config(project_config_raw):
         return None
 
-    val = get_node_attr(project_config_raw, node_name, "prompt_version")
+    from contextunity.router.cortex.config_resolution import metadata_graph_key
+
+    val = get_node_attr(
+        project_config_raw,
+        node_name,
+        "prompt_version",
+        graph_key=metadata_graph_key(state),
+    )
     return str(val) if val is not None else None
 
 

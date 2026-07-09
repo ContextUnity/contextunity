@@ -24,7 +24,7 @@ $UV --all-packages pytest \
   tests/ \
   packages/*/tests/ \
   services/*/tests/ \
-  -q --tb=line --strict-markers -k "not audit"
+  -q --tb=line --strict-markers
 
 echo "▶ pytest (commerce Django contract guards)..."
 (

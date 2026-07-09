@@ -8,7 +8,7 @@ from pydantic import ValidationError
 @pytest.fixture
 def minimal_nszu_payload() -> dict:
     return {
-        "apiVersion": "contextunity/v1alpha7",
+        "apiVersion": "contextunity/v1alpha8",
         "kind": "ContextUnityProject",
         "project": {
             "id": "tenant_a",
@@ -29,11 +29,13 @@ def minimal_nszu_payload() -> dict:
                     "config_ref": "router/sql_analytics.yaml",
                 }
             },
-            "policy": {
-                "allowed_tools": ["execute_test_sql"],
-                "models_ref": "router/models.yaml",
-                "prompts_ref": "router/prompts/",
-                "langfuse": {"tracing_enabled": True},
+            "config": {
+                "policy": {
+                    "allowed_tools": ["execute_test_sql"],
+                    "models_ref": "router/models.yaml",
+                    "prompts_ref": "router/prompts/",
+                    "langfuse": {"tracing_enabled": True},
+                },
             },
         },
         "brain": {
@@ -89,8 +91,8 @@ def test_secret_group_defaults_resolver_to_env(minimal_nszu_payload):
 def test_reject_unqualified_ai_model(minimal_nszu_payload):
     """Negative: Ensure ai_models must be provider/model."""
     # Build a policy payload with an unqualified AI model
-    minimal_nszu_payload["router"]["policy"].pop("models_ref")
-    minimal_nszu_payload["router"]["policy"]["models"] = {
+    minimal_nszu_payload["router"]["config"]["policy"].pop("models_ref")
+    minimal_nszu_payload["router"]["config"]["policy"]["models"] = {
         "llm": {"default": "gpt-5-mini"}  # Invalid! Must be e.g. openai/gpt-5-mini
     }
 
@@ -101,7 +103,7 @@ def test_reject_unqualified_ai_model(minimal_nszu_payload):
 
 def test_mutually_exclusive_policy_refs(minimal_nszu_payload):
     """Negative: models_ref and inline models are mutually exclusive."""
-    minimal_nszu_payload["router"]["policy"]["models"] = {"llm": {"default": "openai/gpt-5-mini"}}
+    minimal_nszu_payload["router"]["config"]["policy"]["models"] = {"llm": {"default": "openai/gpt-5-mini"}}
     # Payload now has both models_ref (from fixture) and models
     with pytest.raises(ValidationError) as exc:
         ContextUnityProject(**minimal_nszu_payload)
@@ -211,6 +213,52 @@ def test_graph_federated_bindings_strip_known_prefixes(minimal_nszu_payload):
 
     project = ContextUnityProject(**minimal_nszu_payload)
     assert project.router.graph["main"].nodes[0].tool_binding == "federated:medical_sql"
+
+
+def test_graph_config_rejects_opaque_runtime_keys(minimal_nszu_payload):
+    """v1alpha8 graph.config is typed; template/runtime keys belong in graph.runtime."""
+    minimal_nszu_payload["router"]["graph"]["main"]["config"] = {"max_retries": 2}
+
+    with pytest.raises(ValidationError) as exc:
+        ContextUnityProject(**minimal_nszu_payload)
+
+    assert "Extra inputs are not permitted" in str(exc.value)
+
+
+def test_artifact_generator_projects_router_memory_and_graph_runtime(minimal_nszu_payload):
+    """Layer-1 router.config.memory merges into typed graph config; runtime stays separate."""
+    minimal_nszu_payload["router"]["config"]["memory"] = {
+        "inject": True,
+        "depth": "deep",
+        "synapse_lookup": {"enabled": True},
+    }
+    minimal_nszu_payload["router"]["graph"]["main"]["config"] = {
+        "memory": {"depth": "research", "synapse_lookup": {"enabled": False}},
+    }
+    minimal_nszu_payload["router"]["graph"]["main"]["runtime"] = {"max_retries": 2}
+
+    project = ContextUnityProject(**minimal_nszu_payload)
+    bundle = ArtifactGenerator(project).generate_router_registration_bundle()
+
+    config = bundle.graph["main"]["config"]
+    assert config["memory"] == {
+        "inject": True,
+        "depth": "research",
+        "synapse_lookup": {"enabled": False},
+    }
+    # Opaque runtime must NOT be re-mixed into typed config (alpha8).
+    assert "max_retries" not in config
+    assert bundle.graph["main"]["runtime"] == {"max_retries": 2}
+
+
+def test_graph_runtime_rejects_non_json_values(minimal_nszu_payload):
+    """graph.runtime is wire JSON only — non-serializable values fail validation."""
+    minimal_nszu_payload["router"]["graph"]["main"]["runtime"] = {"bad": object()}
+
+    with pytest.raises(ValidationError) as exc:
+        ContextUnityProject(**minimal_nszu_payload)
+
+    assert "runtime" in str(exc.value).lower() or "JSON" in str(exc.value)
 
 
 def test_artifact_generator_registers_only_explicit_federated_tools(minimal_nszu_payload):
@@ -332,7 +380,7 @@ def test_router_node_meta_fields(minimal_nszu_payload):
 def test_overlay_reference_coupling():
     """Positive: valid migration overlay."""
     payload = {
-        "apiVersion": "contextunity/v1alpha7",
+        "apiVersion": "contextunity/v1alpha8",
         "kind": "ContextUnityMigrationOverlay",
         "target_ref": "contextunity.project.yaml",
         "project": {"id": "tagrai"},
@@ -362,7 +410,7 @@ def test_overlay_reference_coupling():
 def test_reject_unaddressed_legacy_bridges(minimal_nszu_payload):
     """Negative: If a legacy bridge is true, there must be gaps documenting it."""
     payload = {
-        "apiVersion": "contextunity/v1alpha7",
+        "apiVersion": "contextunity/v1alpha8",
         "kind": "ContextUnityMigrationOverlay",
         "target_ref": "contextunity.project.yaml",
         "project": {"id": "tagrai"},
@@ -384,7 +432,7 @@ def test_reject_unaddressed_legacy_bridges(minimal_nszu_payload):
 def test_reject_blocking_gap_no_phases():
     """Negative: Blocking gaps must have at least one migration phase defined."""
     payload = {
-        "apiVersion": "contextunity/v1alpha7",
+        "apiVersion": "contextunity/v1alpha8",
         "kind": "ContextUnityMigrationOverlay",
         "target_ref": "contextunity.project.yaml",
         "project": {"id": "tagrai"},

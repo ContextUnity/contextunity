@@ -21,6 +21,38 @@ from .tenants import apply_allowed_tenants_to_bundle, resolve_project_allowed_te
 logger = get_contextunit_logger(__name__)
 
 
+def _deep_merge_wire(base: dict[str, WireValue], override: dict[str, WireValue]) -> dict[str, WireValue]:
+    """Deep-merge JSON-like manifest dicts; ``override`` wins."""
+    merged: dict[str, WireValue] = dict(base)
+    for key, value in override.items():
+        existing = merged.get(key)
+        if is_object_dict(existing) and is_object_dict(value):
+            merged[key] = _deep_merge_wire(dict(existing), dict(value))
+        else:
+            merged[key] = value
+    return merged
+
+
+def _router_service_config(router_config: object) -> dict[str, WireValue]:
+    """Return Router project-wide runtime domains projected into each graph config."""
+    if not router_config:
+        return {}
+    data = router_config.model_dump(exclude_none=True)
+    memory = data.get("memory")
+    return {"memory": memory} if is_object_dict(memory) else {}
+
+
+def _graph_typed_config(graph_config: object) -> dict[str, WireValue]:
+    if not graph_config:
+        return {}
+    data = graph_config.model_dump(exclude_none=True)
+    return dict(data) if is_object_dict(data) else {}
+
+
+def _graph_runtime_config(runtime: object) -> dict[str, WireValue]:
+    return dict(runtime) if is_object_dict(runtime) else {}
+
+
 def _iter_bindings(value: str | list[str] | None):
     """iter bindings.
 
@@ -69,9 +101,13 @@ class ArtifactGenerator:
 
         project_tenants = resolve_project_allowed_tenants(self.manifest.project)
 
+        router_config = _router_service_config(router.config)
+
         graphs_dict: dict[str, WireValue] = {}
         for graph_key, graph_model in router.graph.items():
-            graph_config: dict[str, WireValue] = dict(graph_model.config or {})
+            # Typed config only here. Opaque ``runtime`` stays a sibling field on
+            # the graph entry (alpha8: do not re-mix into the config bag).
+            graph_config = _deep_merge_wire(router_config, _graph_typed_config(graph_model.config))
             graph_scope = project_tenants
             if graph_model.allowed_tenants:
                 validate_tenant_subset(
@@ -152,6 +188,12 @@ class ArtifactGenerator:
             entry = graph_model.model_dump(exclude_none=True, by_alias=True)
             # Replace raw config with the enriched version (model_key, fallback, PII, bindings)
             entry["config"] = graph_config
+            # Keep runtime as wire JSON sibling (never folded into config above).
+            runtime_blob = _graph_runtime_config(graph_model.runtime)
+            if runtime_blob:
+                entry["runtime"] = runtime_blob
+            elif "runtime" in entry:
+                del entry["runtime"]
 
             graphs_dict[graph_key] = entry
 

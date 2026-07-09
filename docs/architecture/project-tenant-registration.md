@@ -2,7 +2,7 @@
 
 Authoritative contract for **project_id**, **allowed_tenants**, federated tools, Redis persistence, and RegisterManifest.
 
-Migration checklist: see [manifest-v1alpha7-migration.md](./manifest-v1alpha7-migration.md).
+Migration checklist: see [manifest-v1alpha8-migration.md](./manifest-v1alpha8-migration.md).
 
 **Router layout & import rules:** [router-architecture.md](./router-architecture.md) · **Agent checklist:** [services/router/AGENTS.md](../../services/router/AGENTS.md)
 
@@ -16,7 +16,7 @@ Migration checklist: see [manifest-v1alpha7-migration.md](./manifest-v1alpha7-mi
 
 **Rule:** `project_id` ≠ tenant. Do not derive `project_id` from `token.allowed_tenants[0]`.
 
-## Manifest (v1alpha7)
+## Manifest (v1alpha8)
 
 ### Project section
 

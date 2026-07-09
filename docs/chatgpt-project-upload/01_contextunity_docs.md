@@ -1420,72 +1420,152 @@ The findings listed above have direct implications for Phase 1 execution:
 
 
 # ==========================================================================
-# FILE: docs/architecture/manifest-v1alpha7-migration.md
+# FILE: docs/architecture/manifest-v1alpha8-migration.md
 # ==========================================================================
 
-# Manifest v1alpha7 Migration
+# Manifest v1alpha8 Migration
 
-v1alpha7 makes project identity explicit and stores Router registration state
-only in `router:registrations:*`.
+v1alpha8 freezes the **public** project-manifest contract around typed
+`config.{domain}` blocks per service and an opaque `router.graph.*.runtime`
+bag for template/executor-specific keys. It retires the legacy `pipeline.*`
+alias and the top-level `router.policy` shape in favor of `router.config.policy`.
 
-## Manifest Changes
+## Active schema
 
-- Set `apiVersion: "contextunity/v1alpha7"`.
-- Remove `project.tenant` for single-tenant projects. The SDK resolves
-  `allowed_tenants` to `[project.id]`.
-- Declare `project.allowed_tenants` only for real multi-tenant projects.
-- Do not declare root-level `router.tools`.
-- Project-side stream tools are discovered from graph-scoped `federated:*`
-  references and emitted as `graph[*].config.federated_tools[]`.
-- Platform tools are Router-side bindings; they stay in node `tool_binding` /
-  `tools` and are not part of the project stream allowlist.
-- Template graphs must use `template: "yaml:<template_name>"` and configure
-  template nodes through `overrides`; inline graphs use `nodes`/`edges` and no
-  `template`.
-- `services` supports platform service enablement only. Domain overlays such as
-  `commerce:` are top-level config sections, not `services.commerce`.
+- `apiVersion: "contextunity/v1alpha8"` is the only accepted manifest version.
+- v1alpha7 manifests are no longer accepted at normal manifest load/bootstrap.
+- The v1alpha8 contract is owned by Core (`packages/core/src/contextunity/core/manifest/`).
+- Active plan: `planner/plans/active/H-platform-manifest-v1alpha8-config-shape.md`.
+- Block registry: `planner/roadmap/manifest-config-registry.md`.
 
-## Runtime Key Material
+## Manifest Changes (v1alpha7 → v1alpha8)
+
+| v1alpha7 | v1alpha8 |
+|----------|----------|
+| `apiVersion: contextunity/v1alpha7` | `apiVersion: contextunity/v1alpha8` |
+| `router.policy` | `router.config.policy` |
+| `graph.config.pipeline.memory` | `router.graph.<id>.config.memory.inject` |
+| `graph.config.pipeline.memory_depth` | `router.graph.<id>.config.memory.depth` |
+| `graph.config.pipeline.auto_extract` | `router.graph.<id>.config.memory.auto_extract` |
+| `graph.config.pipeline.synapse_lookup` | `router.graph.<id>.config.memory.synapse_lookup` |
+| Mixed typed + opaque keys under `graph.config` | `graph.config` typed (`extra="forbid"`); opaque keys live under `graph.runtime` |
+| Implicit per-service sections (`brain:`, `worker:`, `shield:`) without uniform shape | Typed `services.<name>.config` wrappers (`brain.config`, `worker.config`, `shield.config`) |
+
+## Manifest shape (v1alpha8)
+
+```yaml
+apiVersion: contextunity/v1alpha8
+project:
+  id: nszu
+  name: NSZU
+services:
+  router: { enabled: true }
+  brain: { enabled: true }
+  shield: { enabled: true }
+router:
+  config:
+    policy:
+      models:
+        llm:
+          default: openai/gpt-5-mini
+          secret_ref: CU_ROUTER_DEFAULT_MODEL_KEY
+    memory:
+      inject: false
+      auto_extract:
+        enabled: false
+  graph:
+    analytics:
+      nodes: [...]
+      edges: [...]
+      config:
+        max_retries: 2
+      runtime:           # opaque template/executor bag — not a public config domain
+        legacy_keys: ...
+```
+
+Notes:
+
+- `router.config.policy` is required (was `router.policy`).
+- `router.config.memory` is the public v1alpha8 memory domain.
+  `pipeline.*` is internal compiler/template cleanup only and **never** belongs
+  in a project manifest.
+- `router.graph.<id>.config.memory` provides per-graph overrides for
+  `inject` / `depth` / `synapse_*` / `auto_extract`.
+- `router.graph.<id>.runtime` is an opaque bag for template/executor-specific
+  keys; it is not a stable public config domain.
+- Registration bundles remain the only place where v1alpha7-derived
+  `project_id` + `allowed_tenants` state lives at runtime (Redis key
+  `router:registrations:{project_id}`).
+
+## Tenant scope and registration
+
+- `project.allowed_tenants` resolution (`resolve_project_allowed_tenants`):
+  1. Non-empty `allowed_tenants` → use as-is
+  2. Else → `[project.id]`
+- For single-tenant projects, omit `allowed_tenants` and the SDK resolves it
+  to `[project.id]`.
+- For multi-tenant projects, declare `allowed_tenants` explicitly.
+- RegisterManifest rejects root-level `bundle.tools[]`; federated tools come
+  from per-graph `federated:*` bindings.
+
+## Runtime key material
 
 - OSS bootstrap and prompt-integrity verification use `CU_PROJECT_SECRET`.
-- Shield-enabled projects publish canonical prompts to Shield; Router fetches them at execution time and verifies `prompt_version`.
+- Shield-enabled projects publish canonical prompts to Shield; Router fetches
+  them at execution time and verifies `prompt_version`.
 - LLM provider keys come from provider env/config or Shield secrets.
 - Ed25519 session token verification fetches public keys from Shield.
 - Router/auth key material comes from env or Shield.
 
-## Current Workspace Status
+## Migration rule
 
-- `projects/nszu/contextunity.project.yaml`: v1alpha7.
-- `projects/traverse/contextunity.project.yaml`: v1alpha7 commerce overlay.
-- `projects/pinkpony/contextunity.project.yaml`: v1alpha7 inline graphs.
-- `contextunity/extensions/rag/contextunity.project.yaml`: v1alpha7.
-- `contextunity/extensions/commerce/contextunity.project.yaml`: v1alpha7.
-- `projects/tagrai` and `projects/contextpm` are legacy/inactive and are not part
-  of the active migration set.
+No public v1alpha7 compatibility loader and no CLI migration command.
+
+- Runtime/bootstrap accepts only `apiVersion: contextunity/v1alpha8`.
+- v1alpha7 manifests are migrated manually in-repo because the active set is
+  small (see "Active workspace status" below).
+- `pipeline` is not accepted in public project manifests.
+- If the compiler needs a short-lived internal alias while templates are
+  cleaned up, that alias is internal-only and must not make v1alpha7 project
+  manifests valid.
+
+## Active workspace status
+
+- `extensions/commerce/contextunity.project.yaml`: v1alpha8.
+- `extensions/rag/contextunity.project.yaml`: v1alpha8.
+- `packages/core/src/contextunity/core/manifest/examples/contextunity.project.yaml`:
+  v1alpha8 (golden example).
+- Legacy v1alpha7 manifests still in flight (manual migration):
+  - `projects/nszu/contextunity.project.yaml`
+  - `projects/traverse/contextunity.project.yaml`
+  - `projects/pinkpony/contextunity.project.yaml`
+- `projects/tagrai` and `projects/contextpm` are legacy/inactive and are not
+  part of the active migration set.
 
 ## Stage Redeploy
 
-For NSZU stage, `projects/nszu/deploy/ansible/deploy.sh deploy` runs local tests,
-syncs code, and restarts `contextmed`/`contextmed-huey`. It does not purge Router
-Redis or run Shield registration automatically.
+For NSZU stage, `projects/nszu/deploy/ansible/deploy.sh deploy` runs local
+tests, syncs code, and restarts `contextmed`/`contextmed-huey`. It does not
+purge Router Redis or run Shield registration automatically.
 
 Required before app redeploy:
 
-- Router/core deployed with v1alpha7 code.
+- Router/core deployed with v1alpha8-capable code.
 - `CU_PROJECT_SECRET` present in the app env.
 - Shield project already provisioned if using Shield session tokens/secrets.
-- `services.shield.enabled: true` present in the manifest when prompts are Shield-backed.
+- `services.shield.enabled: true` present in the manifest when prompts are
+  Shield-backed.
+- Project manifests on `apiVersion: contextunity/v1alpha8`.
 
 No manual Redis purge is required for normal redeploy. On app restart, SDK
 bootstrap sends the current manifest hash; if the Router has an older hash, it
 runs full RegisterManifest and writes `router:registrations:{project_id}`,
-and `:hash` atomically. ToolExecutorStream authentication uses the project gRPC
-token plus `ready {project_id, tools}` validation.
+and `:hash` atomically. ToolExecutorStream authentication uses the project
+gRPC token plus `ready {project_id, tools}` validation.
 
-Run `deploy.sh shield_register_project` only when project Shield permissions or
-Shield-side project provisioning changed. This manifest migration does not
-change NSZU Shield permissions.
-
+Run `deploy.sh shield_register_project` only when project Shield permissions
+or Shield-side project provisioning changed. This manifest migration does
+not change NSZU Shield permissions.
 
 # ==========================================================================
 # FILE: docs/architecture/namespace-rules.md
@@ -1625,7 +1705,7 @@ projects/
 
 Authoritative contract for **project_id**, **allowed_tenants**, federated tools, Redis persistence, and RegisterManifest.
 
-Migration checklist: see [manifest-v1alpha7-migration.md](./manifest-v1alpha7-migration.md).
+Migration checklist: see [manifest-v1alpha8-migration.md](./manifest-v1alpha8-migration.md).
 
 **Router layout & import rules:** [router-architecture.md](./router-architecture.md) · **Agent checklist:** [services/router/AGENTS.md](../../services/router/AGENTS.md)
 
@@ -1639,7 +1719,7 @@ Migration checklist: see [manifest-v1alpha7-migration.md](./manifest-v1alpha7-mi
 
 **Rule:** `project_id` ≠ tenant. Do not derive `project_id` from `token.allowed_tenants[0]`.
 
-## Manifest (v1alpha7)
+## Manifest (v1alpha8)
 
 ### Project section
 
@@ -1874,7 +1954,7 @@ See **[project-tenant-registration.md](./project-tenant-registration.md)** for t
 - **StreamDispatcher / ExecuteDispatcher:** `BrainAutoTracer` in `DispatcherService._build_config` (`cortex/services/dispatcher.py`); thread id = `session_id`
 - **Progress/final SSE:** `sanitize_for_struct` in `service/mixins/execution/agent.py`
 
-Active migration plan: `planner/plans/active/H-platform-manifest-v1alpha7-tenant-scope.md`
+Active migration plan: `planner/plans/active/H-platform-manifest-v1alpha8-config-shape.md`
 
 ---
 
@@ -1907,7 +1987,7 @@ Federated **soft-skip** on upstream errors must return structured state via `_fe
 
 State I/O for executors uses `state_routing.read_state_input` / `write_state_output` (`dynamic` bucket plus reducer-managed top-level keys in `STATE_TOP_LEVEL_KEYS`). The helper `should_continue` in `state_routing.py` is unused by compiled templates today; routing is edge-driven.
 
-### Template structure (v1alpha7)
+### Template structure (v1alpha8)
 ```yaml
 name: template_name
 version: "1.0"
@@ -2276,7 +2356,7 @@ The Router is configured using the following environment variables (mapped to th
 ### Adding a Graph Template
 1. Create a YAML template file under `cortex/templates/my_template.yaml`.
 2. Define nodes specifying their `type` (llm, agent, tool, or embeddings) and `tool_binding` reference.
-3. Map node edges using the `from_node` and `to_node` v1alpha7 formatting rules.
+3. Map node edges using the `from_node` and `to_node` v1alpha8 formatting rules.
 4. Register the builder function mapping in the `builtin_graphs` dictionary inside `dispatcher.py`.
 5. Write validation tests verifying template compilation.
 
@@ -3108,7 +3188,7 @@ class RouterRegistrationBundle(ManifestModel):
         return bool(self.project_id)
 ```
 
-Registration bundles are v1alpha7-only: `project_id` is identity, `allowed_tenants`
+Registration bundles are v1alpha8-only: `project_id` is identity, `allowed_tenants`
 is the security scope, and stale `tenant_id` payload fields are rejected before
 projection. Router registration state persists under `router:registrations:*`.
 
@@ -3966,15 +4046,15 @@ Source: `planner/roadmap/phase-01/phase-01.md` §1.9, §12 "Documentation and Fo
 
 ## What Phase 1 proves
 
-Documentation fragments can be stored and searched as BrainCells through the canonical `cells` path,
-using the exact same insert/search primitives (`upsert_graph`, `hybrid_search`) any other content in
-Brain uses — there is no separate "docs storage model."
+Documentation fragments can be stored and queried as BrainCells through the canonical `cells` path,
+using the Phase 3 BrainCell/documentation ingestion API — there is no separate "docs storage model."
 
 - **Fixture and tests**: `services/brain/tests/unit/test_docs_as_memory.py`. Inserts a real documentation
-  fragment (the PassByRef section of `planner/roadmap/phase-01/phase-01.md` §1.5, milestone 09) as a
-  `node_kind="chunk"`, `source_type="documentation"` cell, then retrieves it via `hybrid_search`. Proven
-  against both SQLite (default) and live Postgres (`BRAIN_TEST_DSN`-gated).
-- **Metadata convention**: documentation-specific fields (`doc_type`, `source_file`, `section`) live in
+  fragment (the PassByRef section of `planner/roadmap/phase-01/phase-01.md` §1.5, milestone 09) through
+  `contextunity.brain.docs_ingest.ingest_documentation_cell()`, which writes a canonical documentation
+  BrainCell via `upsert_cell`, then retrieves it via `query_cells`. Proven against both SQLite (default)
+  and live Postgres (`BRAIN_TEST_DSN`-gated).
+- **Metadata convention**: documentation-specific fields (`doc_type`, `source_path`, `source_hash`, `symbol`, `section`) live in
   the existing `metadata` JSONB column — no dedicated `phase`/`doc_type` schema columns were added or are
   needed. Any future ForgeLibrarian indexing metadata should follow the same pattern.
 - **`_doc` tenant**: reserved in Phase 0 (`planner/roadmap/00_OVERVIEW.md`, `phase-00.md` Decision #1) as
@@ -4014,8 +4094,9 @@ existing raw `search_docs`/`get_doc`/`list_docs`/`doc_stats` tools. ForgeLibrari
   changing it later should be a deliberate Phase 8 decision, not an incidental one.
 - The `metadata` JSONB convention for documentation fields — do not add dedicated columns for `doc_type`/
   `section`/etc. without an explicit reason (query performance at a scale Phase 1 doesn't need to plan for).
-- The insert/search primitives themselves (`upsert_graph`/`hybrid_search` via `cells`) — Phase 8 should
-  build richer ingestion/UI on top of these, not replace them with a parallel docs-specific storage path.
+- The canonical docs ingestion/query primitives (`ingest_documentation_cell` / `upsert_cell` / `query_cells`
+  via `cells`) — Phase 8 should build richer ingestion/UI on top of these, not replace them with a parallel
+  docs-specific storage path or write documentation BrainCells through `upsert_graph`.
 
 
 # ==========================================================================
@@ -4087,6 +4168,67 @@ Create the first Phase 1 implementation issues from `contextunity/docs/phase1_ki
 
 
 # ==========================================================================
+# FILE: docs/handoff/phase3_ready_gate.md
+# ==========================================================================
+
+# Phase 3 readiness gate (from Phase 2 / CP-2)
+
+**Status:** CLOSED — Phase 2 CP-2 passed 2026-07-08
+**Planner source:** `planner/roadmap/phase-02/tasks/phase-3-readiness-handoff.md`, `phase-02.md` §14
+**Code root:** `contextunity/`
+
+## What Phase 3 may safely assume
+
+| # | Assumption | Evidence |
+|---|------------|----------|
+| 1 | BrainSynapse is queryable through canonical SDK and Router tool names | SDK: `packages/core/src/contextunity/core/sdk/clients/brain/synapses.py` (`record_synapse`, `query_synapses`, `update_synapse_q`). Proto: `RecordSynapse` / `QuerySynapses` / `UpdateSynapseQ`. Router tools: `brain_synapse_query`, `brain_synapse_record`, `brain_synapse_update_q`. |
+| 2 | Q-values are deterministic and safe from infra/upstream poisoning | `packages/core/src/contextunity/core/faults.py` — only `agent_fault` in `Q_PENALIZING_FAULT_CLASSES`. `UpdateSynapseQPayload` requires `review_id` for non-agent fault Q changes. `reward_policy.py` applies reward sources with node-role scope. |
+| 3 | Tenant isolation re-proven for Synapse records | Live: `tests/integration_inproc/test_brain_synapses_rls_tenant_isolation_live.py` (Postgres RLS + real service). Unit/storage isolation in storage parity. |
+| 4 | Memory injection can include bounded Synapse summaries without N+1 Brain calls | `memory_injection.py` injects `_memory_synapse_query` for deep/research; per-run cache in `brain_synapse_query` executor (`state["dynamic"]["_synapse_query_cache"]`). Residual public-config naming is Phase 3 M04. |
+| 5 | `_doc` documentation references are BrainCells with metadata/visibility | `brain/docs_ingest.py`, `test_docs_as_memory.py`. Phase 3 M03 expanded proto/config/`[DOC:type]` extractors. |
+| 6 | `_test` fixtures excluded from production learning/export by default | `reward_policy._TRAINING_EXCLUDED_TENANTS = frozenset({"_test", "_doc"})` |
+| 7 | DebugBus-ready typed events and DLQ-0 for Synapse failures | `core/faults.py` fault_event composition + DLQ-0 tests in `packages/core/tests/test_faults.py` |
+| 8 | Local and production backends share the same public contract | SQLite + Postgres implement `BrainStorageProtocol` synapse methods; `test_storage_parity.py` |
+
+## Feature flags Phase 3 inherits
+
+| Flag | Default | Notes |
+|------|---------|-------|
+| `brain.yml: synapses.enabled` | `false` | Handlers raise when off |
+| `router.yml: memory.synapse_lookup.enabled` | `false` | Compiler injection gate |
+| Env | `CU_BRAIN_SYNAPSES_ENABLED`, `CU_ROUTER_MEMORY_SYNAPSE_LOOKUP_ENABLED` | See config env contracts |
+
+## What Phase 3 must still build (not in CP-2)
+
+| Item | Phase 3 owner |
+|------|----------------|
+| Auto-extract conversations → BrainCells | M02 (done 2026-07-08) |
+| Full docs ingestion under `_doc` | M03 (done 2026-07-08) |
+| Memory injection public config + residual rename (`experience_*` → synapse) | **M04** |
+| CheapestViable + RouterConductor + Synapse Q model selection | M05 |
+| Memory Synthesis Workflow foundation | M06 |
+| Formal tenant/docs/test policy pack | M07 |
+| CLI docs/model-pool surface | M08 |
+| CP-3 benchmarks + Phase 4 handoff | M10 |
+| `decay_synapses` activation (if still feature-flagged off) | Confirm in storage adapter / M06 or later |
+
+## Performance baselines Phase 3 reuses
+
+From `services/brain/tests/unit/test_synapse_performance_benchmarks.py` (local Postgres, isolation run):
+
+| Op | Target | Measured | Status |
+|----|--------|----------|--------|
+| Record Synapse | p95 ≤ 5 ms | ~13 ms | Accepted mitigation: WAL fsync floor |
+| Update Q | p95 ≤ 5 ms | ~8.5 ms | Same fsync mitigation |
+| Query 10k | p95 ≤ 15 ms | ~13.7 ms | **Met** after `synapses_tenant_q_composite_idx` |
+| DLQ-0 write | p95 ≤ 2 ms | ~0.24 ms | Met |
+
+## Closure rule
+
+Phase 3 kickoff and M05+ work must cite this document (or `planner/roadmap/phase-02/milestone.md` CP-2 section) for "current Synapse state" claims — do not re-litigate CP-2 scope inside Phase 3 tasks.
+
+
+# ==========================================================================
 # FILE: docs/naming/canonical_vocabulary.md
 # ==========================================================================
 
@@ -4122,8 +4264,8 @@ Extensions consume platform services via contracts. They are not platform servic
 | Term | Canonical meaning |
 |------|-------------------|
 | **ContextUnityProject manifest** | Project-level contract stored as `contextunity.project.yaml`. It declares services, tenant scope, Router graphs, tool bindings, model policy, tracing, Worker workflows, Brain domains, and Shield/secret references. Runtime clients are transport surfaces; the manifest is the execution source of truth. |
-| **`contextunity/v1alpha7`** | Current manifest schema. Uses `router.graph` as a map of named graph entries, `project.id` as registration identity, and optional `project.allowed_tenants` as security scope. Unknown `apiVersion` values fail closed. |
-| **`router.graph`** | Canonical v1alpha7 graph map. Each key is a graph id; each value declares a template, inline nodes, overrides, toolkits, and policy bindings. |
+| **`contextunity/v1alpha8`** | Current manifest schema. Uses `router.config.policy`, typed `router.config.memory`, `router.graph.*.config.memory`, and `router.graph.*.runtime` for opaque template/executor keys. Unknown `apiVersion` values fail closed. |
+| **`router.graph`** | Canonical v1alpha8 graph map. Each key is a graph id; each value declares a template, inline nodes, overrides, toolkits, typed graph config, and runtime bindings. |
 | **`yaml:<template>`** | Explicit Router YAML-template reference, for example `template: "yaml:retrieval_augmented"`. |
 
 ## 4. Actors
@@ -4617,12 +4759,12 @@ In Phase 1, Postgres RLS will be implemented on all operational tables.
 
 Generated from Python AST and docstrings with Griffe.
 
-Generated: `2026-07-08T01:36:36Z`
+Generated: `2026-07-08T10:34:25Z`
 
 - [ContextUnity Core](packages-core.md) - 167 modules, 581 public classes/functions/methods
 - [ContextUnity CLI](packages-cli.md) - 38 modules, 115 public classes/functions/methods
-- [ContextBrain](services-brain.md) - 226 modules, 640 public classes/functions/methods
-- [ContextRouter](services-router.md) - 375 modules, 1008 public classes/functions/methods
+- [ContextBrain](services-brain.md) - 226 modules, 648 public classes/functions/methods
+- [ContextRouter](services-router.md) - 379 modules, 1028 public classes/functions/methods
 - [ContextShield](services-shield.md) - 74 modules, 190 public classes/functions/methods
 - [ContextForge](services-forge.md) - 66 modules, 199 public classes/functions/methods
 - [ContextWorker](services-worker.md) - 34 modules, 70 public classes/functions/methods
@@ -11130,7 +11272,7 @@ Code path: `services/brain`
 Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 
 Modules: `226`
-Public classes/functions/methods: `640`
+Public classes/functions/methods: `648`
 
 ## `contextunity.brain`
 
@@ -11754,21 +11896,85 @@ Path: `services/brain/src/contextunity/brain/docs_ingest.py`
 
 Documentation-as-memory ingestion under the canonical ``_doc`` tenant.
 
+### Class `DocumentationCellSource`
+
+```python
+class DocumentationCellSource
+```
+
+Validated source record ready to be written as a documentation BrainCell.
+
+### Function `build_test_generated_documentation_cell`
+
+```python
+build_test_generated_documentation_cell(*, source_path: str, test_name: str, content: str, doc_type: str, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> DocumentationCellSource
+```
+
+Build a changelog/runbook source record generated by a test.
+
 ### Function `content_hash_of`
 
 ```python
 content_hash_of(content: str) -> str
 ```
 
-Stable content hash used both as the stored ``source_hash`` and for
+Return a stable source hash for documentation content.
+
+### Function `extract_doc_comment_cells`
+
+```python
+extract_doc_comment_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+```
+
+Extract ``[DOC:type]`` code comments into documentation source records.
+
+### Function `extract_documentation_cells`
+
+```python
+extract_documentation_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+```
+
+Extract all supported documentation records from one source file.
+
+### Function `extract_proto_documentation_cells`
+
+```python
+extract_proto_documentation_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+```
+
+Extract proto services and RPCs into documentation source records.
+
+### Function `extract_pydantic_config_cells`
+
+```python
+extract_pydantic_config_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+```
+
+Extract Pydantic-style config class fields into documentation source records.
+
+### Function `extract_yaml_config_cells`
+
+```python
+extract_yaml_config_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+```
+
+Extract YAML config keys into documentation source records.
 
 ### Function `ingest_documentation_cell`
 
 ```python
-ingest_documentation_cell(storage: BrainStorageProtocol, *, content: str, source_path: str, doc_type: str, phase: int, visibility: str = 'internal') -> str
+ingest_documentation_cell(storage: BrainStorageProtocol, *, content: str, source_path: str, doc_type: str, phase: int, symbol: str | None = None, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}, metadata: JsonDict | None = None) -> str
 ```
 
-Upsert one documentation BrainCell under the ``_doc`` tenant.
+Upsert one documentation BrainCell under ``_doc`` through ``upsert_cell``.
+
+### Function `ingest_documentation_sources`
+
+```python
+ingest_documentation_sources(storage: BrainStorageProtocol, sources: Sequence[DocumentationCellSource]) -> list[str]
+```
+
+Write validated documentation source records as BrainCells.
 
 ## `contextunity.brain.evaluators`
 
@@ -19129,8 +19335,8 @@ Package: `contextunity.router`
 Code path: `services/router`
 Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 
-Modules: `375`
-Public classes/functions/methods: `1008`
+Modules: `379`
+Public classes/functions/methods: `1028`
 
 ## `contextunity.router`
 
@@ -19303,6 +19509,14 @@ Load router config through the unified config loader.
 Path: `services/router/src/contextunity/router/core/config/models.py`
 
 Model and LLM configuration — Pydantic schemas for provider selection, fallback chains, and response formats.
+
+### Class `AutoExtractSettings`
+
+```python
+class AutoExtractSettings
+```
+
+Fire-and-forget conversation extraction rollout gate (Phase 3 M02).
 
 ### Class `LLMConfig`
 
@@ -20697,6 +20911,168 @@ Path: `services/router/src/contextunity/router/cortex/graphs/self_healing.py`
 ```python
 ainvoke(state: ContextUnitPayload) -> ContextUnitPayload
 ```
+
+## `contextunity.router.cortex.memory`
+
+Path: `services/router/src/contextunity/router/cortex/memory/__init__.py`
+
+Router-side memory workflows (Phase 3 auto-extract).
+
+## `contextunity.router.cortex.memory.auto_extract`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract.py`
+
+Fire-and-forget auto-extract of BrainCells from conversations (Phase 3 M02).
+
+### Class `AutoExtractJob`
+
+```python
+class AutoExtractJob
+```
+
+### Class `CandidateExtractor`
+
+```python
+class CandidateExtractor
+```
+
+### Class `ConversationMessage`
+
+```python
+class ConversationMessage
+```
+
+### Class `ExtractedCellCandidate`
+
+```python
+class ExtractedCellCandidate
+```
+
+### Function `compute_content_hash`
+
+```python
+compute_content_hash(*, tenant_id: str, user_id: str, content: str) -> str
+```
+
+Per-candidate idempotency hash.
+
+### Function `compute_conversation_hash`
+
+```python
+compute_conversation_hash(messages: list[ConversationMessage]) -> str
+```
+
+Stable hash for cooldown and idempotency keys.
+
+### Function `drain_auto_extract_background_tasks`
+
+```python
+drain_auto_extract_background_tasks() -> None
+```
+
+Await in-flight auto-extract background tasks (tests only).
+
+### Function `enqueue_embedding_enrichment`
+
+```python
+enqueue_embedding_enrichment(*, cell_id: str, tenant_id: str) -> None
+```
+
+Queue async embedding enrichment without blocking the extract write path.
+
+### Function `extract_candidates`
+
+```python
+extract_candidates(messages: list[ConversationMessage], *, model_id: str, tenant_id: str, user_id: str, episode_id: str, extractor: CandidateExtractor | None = None) -> list[ExtractedCellCandidate]
+```
+
+Extract candidate BrainCells from a conversation transcript.
+
+### Function `maybe_schedule_auto_extract`
+
+```python
+maybe_schedule_auto_extract(*, state: GraphState, episode_id: str) -> None
+```
+
+Schedule fire-and-forget extraction after a successful memory save.
+
+### Function `reset_auto_extract_cooldowns`
+
+```python
+reset_auto_extract_cooldowns() -> None
+```
+
+Clear in-process cooldown state (tests only).
+
+### Function `run_auto_extract`
+
+```python
+run_auto_extract(job: AutoExtractJob, *, access_token: ContextToken, brain_client: BrainClientProtocol | None = None, extractor: CandidateExtractor | None = None) -> dict[str, object]
+```
+
+Execute one auto-extract job and persist accepted BrainCells.
+
+## `contextunity.router.cortex.memory.model_catalog`
+
+Path: `services/router/src/contextunity/router/cortex/memory/model_catalog.py`
+
+Minimal model catalog loader for Phase 3 M02 extraction (M05 expands this).
+
+### Class `ModelCatalogEntry`
+
+```python
+class ModelCatalogEntry
+```
+
+### Function `estimate_cost_usd`
+
+```python
+estimate_cost_usd(entry: ModelCatalogEntry, *, input_tokens: int = 500, output_tokens: int = 200) -> float
+```
+
+### Function `load_model_catalog`
+
+```python
+load_model_catalog(path: str | Path) -> list[ModelCatalogEntry]
+```
+
+Load a versioned ``models.yml`` catalog for deterministic tests.
+
+### Function `select_cheapest_extract_model`
+
+```python
+select_cheapest_extract_model(catalog: list[ModelCatalogEntry], *, max_cost_usd: float, pinned_model: str | None = None) -> ModelCatalogEntry | None
+```
+
+Pick the cheapest catalog row that supports extraction within budget.
+
+## `contextunity.router.cortex.memory.policy`
+
+Path: `services/router/src/contextunity/router/cortex/memory/policy.py`
+
+PII and policy gates for auto-extracted BrainCell candidates.
+
+### Class `PolicyVerdict`
+
+```python
+class PolicyVerdict
+```
+
+### Function `contains_pii`
+
+```python
+contains_pii(text: str) -> bool
+```
+
+Return True when obvious PII patterns are present in candidate content.
+
+### Function `policy_filter_candidate`
+
+```python
+policy_filter_candidate(*, content: str, tenant_id: str, source_tenant_id: str | None = None) -> PolicyVerdict
+```
+
+Apply durable-write policy before upserting an auto-extracted BrainCell.
 
 ## `contextunity.router.cortex.node_observation`
 

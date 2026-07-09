@@ -10,7 +10,11 @@ from contextunity.core.manifest.tenants import (
 from contextunity.core.types import is_json_dict
 
 from contextunity.router.cortex.compiler.types import CompilerNodeSpec
-from contextunity.router.cortex.config_resolution import get_node_config, metadata_project_config
+from contextunity.router.cortex.config_resolution import (
+    get_node_config,
+    metadata_graph_key,
+    metadata_project_config,
+)
 from contextunity.router.cortex.types import GraphState, RegisteredProjectConfig
 
 
@@ -38,9 +42,11 @@ def resolve_node_effective_tenants(
     if not project_tenants:
         raise ValueError(f"Node '{node_name}' missing project allowed_tenants in runtime config")
 
-    node_cfg = node_spec or get_node_config(project_config, node_name)
+    # Prefer active run graph; never first-match denormalized multi-graph nodes.
+    active_key = metadata_graph_key(state)
+    node_cfg = node_spec or get_node_config(project_config, node_name, graph_key=active_key)
     graph_key_raw = node_cfg.get("graph_key")
-    graph_key = graph_key_raw if isinstance(graph_key_raw, str) else None
+    graph_key = active_key or (graph_key_raw if isinstance(graph_key_raw, str) else None)
 
     graph_tenants: list[str] | None = None
     if graph_key:

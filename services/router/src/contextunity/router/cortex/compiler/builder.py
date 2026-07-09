@@ -101,7 +101,8 @@ def build_local_graph(
         raise RouterGraphBuilderError(
             message=(
                 "BrainSynapse memory lookup is disabled "
-                "(set router.yml memory.synapse_lookup.enabled or pipeline.synapse_lookup.enabled)"
+                "(set router.yml memory.synapse_lookup.enabled or "
+                "config.memory.synapse_lookup.enabled)"
             )
         )
     nodes, edges = inject_memory_nodes(
@@ -291,15 +292,16 @@ def build_from_template(
             }
             for data_source in template.config.data_sources
         ]
-    if "pipeline" not in merged_config:
-        merged_config["pipeline"] = {
-            "memory": template.config.pipeline.memory,
-            "memory_depth": "standard",
-            "reflection": template.config.pipeline.reflection,
-            "verification": template.config.pipeline.verification,
-            "visualization": template.config.pipeline.visualization,
-            "suggestions": template.config.pipeline.suggestions,
+    # v1alpha8: emit public config.memory from template defaults.
+    inner_cfg_raw = merged_config.get("config")
+    inner_cfg: dict[str, object] = dict(inner_cfg_raw) if is_object_dict(inner_cfg_raw) else {}
+    if "memory" not in inner_cfg:
+        mem = template.config.memory
+        inner_cfg["memory"] = {
+            "inject": mem.inject,
+            "depth": mem.depth,
         }
+        merged_config["config"] = inner_cfg
 
     logger.info(
         "📋 Building graph from template '%s' v%s (%d nodes, %d edges)",

@@ -429,6 +429,17 @@ class TestResolveRecursionLimit:
         project_config = {"graph": {"only": {"config": {"max_retries": 1}}}}
         assert resolve_recursion_limit(project_config, "project:p:other", self._graph(2)) == 6
 
+    def test_maps_runtime_max_retries_to_limit(self):
+        """alpha8 opaque bag: max_retries lives under graph.runtime, not config."""
+        from contextunity.router.service.mixins.execution.helpers import (
+            resolve_recursion_limit,
+        )
+
+        project_config = {"graph": {"analytics": {"runtime": {"max_retries": 2}}}}
+        assert (
+            resolve_recursion_limit(project_config, "project:nszu:analytics", self._graph(4)) == 14
+        )
+
     def test_returns_none_without_max_retries(self):
         from contextunity.router.service.mixins.execution.helpers import (
             resolve_recursion_limit,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import ClassVar, Literal, Self
 
+from contextunity.core.types import JsonDict, is_json_value, is_object_dict
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
@@ -250,7 +251,14 @@ class RouterGraph(RouterManifestModel):
     nodes: list[RouterNode] | None = None
     edges: list[RouterEdge] | None = None
     config_ref: str | None = None
-    config: dict[str, object] | None = None
+    config: RouterGraphConfig | None = None
+    runtime: JsonDict | None = Field(
+        default=None,
+        description=(
+            "Opaque graph/template executor keys (wire JSON only). Kept separate "
+            "from typed ``config``; ArtifactGenerator must not fold these into config."
+        ),
+    )
     toolkits: list[str | ToolkitRef] | None = Field(
         None, description="List of Toolkit class names attached to this graph"
     )
@@ -261,6 +269,19 @@ class RouterGraph(RouterManifestModel):
         default=None,
         description="Optional tenant scope override for this graph (must be ⊆ project scope).",
     )
+
+    @field_validator("runtime", mode="before")
+    @classmethod
+    def _runtime_must_be_json_object(cls, value: object) -> object:
+        """Reject non-wire values in the opaque runtime bag (JSON object only)."""
+        if value is None:
+            return value
+        if not is_object_dict(value):
+            raise ValueError("router.graph.*.runtime must be a JSON object")
+        for key, item in value.items():
+            if not isinstance(key, str) or not is_json_value(item):
+                raise ValueError(f"router.graph.*.runtime[{key!r}] must be a JSON-serializable value")
+        return value
 
     @model_validator(mode="after")
     def validate_graph(self) -> Self:
@@ -512,15 +533,113 @@ class RouterPolicy(RouterManifestModel):
         return self
 
 
+class RouterSynapseLookupConfig(RouterManifestModel):
+    """Per-project or per-graph BrainSynapse lookup gate (``config.memory.synapse_lookup``)."""
+
+    enabled: bool | None = None
+
+
+class RouterAutoExtractGraphCompletionConfig(RouterManifestModel):
+    """Graph-completion auto-extract overrides."""
+
+    enabled: bool | None = None
+    hash_dedup: bool | None = None
+
+
+class RouterAutoExtractUserMessageConfig(RouterManifestModel):
+    """User-message auto-extract overrides."""
+
+    enabled: bool | None = None
+    cooldown_seconds: int | None = Field(default=None, ge=0)
+
+
+class RouterAutoExtractConfig(RouterManifestModel):
+    """``router.config.memory.auto_extract`` / graph override block (v1alpha8)."""
+
+    enabled: bool | None = None
+    graph_completion: RouterAutoExtractGraphCompletionConfig | None = None
+    user_message: RouterAutoExtractUserMessageConfig | None = None
+    min_messages: int | None = Field(default=None, ge=1)
+    max_facts_per_extraction: int | None = Field(default=None, ge=1, le=50)
+    max_cost_usd: float | None = Field(default=None, gt=0)
+    confidence_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    extraction_model: str | None = None
+
+
+class RouterMemoryConfig(RouterManifestModel):
+    """``router.config.memory`` — public v1alpha8 memory domain (Phase 3).
+
+    Canonical keys only: ``inject``, ``depth``, ``synapse_*``, ``auto_extract``.
+    No ``pipeline.*`` fields.
+    """
+
+    inject: bool = False
+    depth: Literal["shallow", "standard", "deep", "research"] = "standard"
+    scope_path: str | None = None
+    synapse_min_q: float | None = Field(default=None, ge=0.0, le=1.0)
+    synapse_node_role: str | None = None
+    synapse_action_type: str | None = None
+    synapse_scope_path: str | None = None
+    synapse_lookup: RouterSynapseLookupConfig | None = None
+    auto_extract: RouterAutoExtractConfig | None = None
+
+
+class RouterGraphMemoryConfig(RouterManifestModel):
+    """Partial graph-level ``router.graph.*.config.memory`` override (v1alpha8)."""
+
+    inject: bool | None = None
+    depth: Literal["shallow", "standard", "deep", "research"] | None = None
+    scope_path: str | None = None
+    synapse_min_q: float | None = Field(default=None, ge=0.0, le=1.0)
+    synapse_node_role: str | None = None
+    synapse_action_type: str | None = None
+    synapse_scope_path: str | None = None
+    synapse_lookup: RouterSynapseLookupConfig | None = None
+    auto_extract: RouterAutoExtractConfig | None = None
+
+
+class RouterGraphConfig(RouterManifestModel):
+    """Typed graph ``config`` block; opaque executor keys belong in ``runtime``.
+
+    Registry scope: ``router.graph.*.config.memory`` is Phase 3 M04;
+    ``router.graph.*.config.policy`` is Phase 8+; no graph-level conductor
+    block is registered for v1alpha8 M04/M05 (M05 owns project-level
+    ``router.config.conductor``).
+    """
+
+    memory: RouterGraphMemoryConfig | None = None
+
+
+class RouterConfigSection(RouterManifestModel):
+    """Typed ``router.config`` block (v1alpha8): policy + memory (+ future domains)."""
+
+    policy: RouterPolicy
+    memory: RouterMemoryConfig | None = None
+
+
 class RouterSection(RouterManifestModel):
-    """The root configuration section for the Router service."""
+    """The root configuration section for the Router service (v1alpha8).
+
+    Public shape::
+
+        router:
+          config:
+            policy: { ... }
+            memory: { inject: false, depth: standard }
+          graph: { ... }
+    """
 
     default_graph: str | None = None
     toolkits: list[str | ToolkitRef] | None = Field(
         None, description="Global Toolkit class names attached to all graphs"
     )
     graph: dict[str, RouterGraph]
-    policy: RouterPolicy
+    config: RouterConfigSection
+
+    @property
+    def policy(self) -> RouterPolicy:
+        """Convenience accessor for ``config.policy`` (generators / runtime)."""
+        return self.config.policy
 
     @model_validator(mode="after")
     def auto_populate_graph_ids(self) -> Self:

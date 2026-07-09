@@ -122,3 +122,44 @@ def test_put_prompts_to_shield_writes_project_path_in_each_tenant(monkeypatch):
     assert metadata_calls[0]["allowed_tenants"] == ("tenant-a", "tenant-b")
     assert metadata_calls[0]["permissions"] == ("shield:secrets:write",)
     channel.close.assert_called_once()
+
+
+def test_put_prompts_to_shield_writes_graph_scoped_path(monkeypatch):
+    from contextunity.core import ContextUnit
+    from contextunity.core.sdk.bootstrap import client
+
+    captured: list[dict[str, object]] = []
+
+    class Stub:
+        def __init__(self, channel):
+            self.channel = channel
+
+        def PutSecret(self, request, *, metadata, timeout):
+            _ = (metadata, timeout)
+            captured.append(dict(ContextUnit.from_protobuf(request).payload))
+            return object()
+
+    channel = MagicMock()
+    monkeypatch.setattr("contextunity.core.grpc_utils.create_channel_sync", lambda _url: channel)
+    monkeypatch.setattr("contextunity.core.shield_pb2_grpc.ShieldServiceStub", Stub)
+    monkeypatch.setattr(
+        client,
+        "_bootstrap_metadata",
+        lambda **kwargs: (("authorization", "Bearer token"),),
+    )
+
+    synced = client.put_prompts_to_shield(
+        "nszu",
+        {"main/planner": "Graph-scoped prompt"},
+        "shield:50054",
+        None,
+        allowed_tenants=("tenant-a",),
+    )
+
+    assert synced == ["tenant-a:main/planner"]
+    assert captured[0]["path"] == "nszu/prompts/main/planner"
+    tags = captured[0]["tags"]
+    assert isinstance(tags, dict)
+    assert tags.get("graph_key") == "main"
+    assert tags.get("node") == "planner"
+    channel.close.assert_called_once()

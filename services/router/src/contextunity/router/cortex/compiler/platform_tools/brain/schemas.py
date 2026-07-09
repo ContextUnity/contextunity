@@ -21,7 +21,18 @@ class BrainSearchConfig(BaseModel, frozen=True):
 
 
 class BrainMemoryReadConfig(BaseModel, frozen=True):
-    """Config for brain_memory_read tool."""
+    """Config for ``brain_memory_read`` (``_memory_load`` tool_config).
+
+    Phase 3 M04: must accept every field the compiler emits on
+    ``_memory_load``:
+
+    - ``include_facts`` / ``include_episodes`` / ``facts_limit`` / ``last_n``
+    - ``search_depth`` (depth tier label for telemetry / cache)
+    - ``scope_path`` (BrainCell/fact filter only)
+
+    BrainSynapse reads stay on the separate ``brain_synapse_query`` tool —
+    do **not** add ``include_synapses`` / ``synapses_limit`` here.
+    """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
@@ -31,6 +42,16 @@ class BrainMemoryReadConfig(BaseModel, frozen=True):
     user_id: str | None = None
     include_facts: bool = True
     include_episodes: bool = True
+    # Emitted by memory_injection._make_memory_load_node for all depth tiers.
+    search_depth: Literal["shallow", "standard", "deep", "research"] | None = Field(
+        default=None,
+        description="Depth tier label from graph memory config (shallow/standard/deep/research).",
+    )
+    # BrainCell/fact scope only — never the synapse-only filter.
+    scope_path: str | None = Field(
+        default=None,
+        description="Optional BrainCell/fact scope_path filter (not synapse_scope_path).",
+    )
 
 
 class BrainMemoryWriteConfig(BaseModel, frozen=True):

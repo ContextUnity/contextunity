@@ -199,6 +199,13 @@ class GraphEntry(StrictPayloadModel):
     config: dict[str, WireValue] = Field(
         default_factory=dict, description="Configuration injected to nodes matching their keys."
     )
+    runtime: dict[str, WireValue] | None = Field(
+        default=None,
+        description=(
+            "Opaque graph/template executor keys (alpha8). Sibling of typed config — "
+            "not folded into config at generation time."
+        ),
+    )
     router_callbacks: list[str] | None = Field(
         None, description="Nodes allowed to be called directly via ExecuteNode"
     )

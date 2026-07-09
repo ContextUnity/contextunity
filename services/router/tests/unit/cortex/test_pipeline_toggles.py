@@ -1,43 +1,32 @@
-"""Tests for Phase 6: Unified retrieval_augmented pipeline features.
-
-- DataSourceDefinition extended schema
-- PipelineToggles feature flags
-- Template config merging with pipeline settings
-"""
+"""Template memory + stage defaults (v1alpha8)."""
 
 from contextunity.router.cortex.compiler.template_loader import (
-    DataSourceDefinition,
-    PipelineToggles,
     TemplateConfig,
+    TemplateMemorySettings,
+    TemplateStageToggles,
     load_template,
 )
 
 
-class TestTemplateConfigWithPipeline:
-    """TemplateConfig integrates pipeline toggles."""
-
-    def test_pipeline_override(self):
-        cfg = TemplateConfig(pipeline=PipelineToggles(memory=True, visualization=True))
-        assert cfg.pipeline.memory is True
-        assert cfg.pipeline.visualization is True
-
-    def test_data_sources_with_pipeline(self):
-        cfg = TemplateConfig(
-            data_sources=[
-                DataSourceDefinition(type="vector", binding="brain_search"),
-                DataSourceDefinition(type="sql", binding="analytics_db"),
-            ],
-            pipeline=PipelineToggles(verification=True),
-        )
-        assert len(cfg.data_sources) == 2
-        assert cfg.pipeline.verification is True
+def test_template_memory_defaults() -> None:
+    cfg = TemplateConfig(
+        memory=TemplateMemorySettings(inject=True, depth="deep"),
+        stages=TemplateStageToggles(visualization=True),
+    )
+    assert cfg.memory.inject is True
+    assert cfg.memory.depth == "deep"
+    assert cfg.stages.visualization is True
 
 
-class TestRetrievalAugmentedPipelineConfig:
-    """Template loads with pipeline toggles from YAML."""
+def test_template_config_stage_defaults() -> None:
+    cfg = TemplateConfig(stages=TemplateStageToggles(verification=True))
+    assert cfg.stages.verification is True
+    assert cfg.memory.inject is False
 
-    def test_template_has_pipeline_config(self):
-        tpl = load_template("retrieval_augmented")
-        assert tpl.config.pipeline.reflection is True
-        assert tpl.config.pipeline.suggestions is True
-        assert tpl.config.pipeline.memory is False
+
+def test_retrieval_augmented_template_memory_shape() -> None:
+    tpl = load_template("retrieval_augmented")
+    assert tpl.config.memory.inject is False
+    assert tpl.config.memory.depth == "standard"
+    assert tpl.config.stages.reflection is True
+    assert tpl.config.stages.suggestions is True

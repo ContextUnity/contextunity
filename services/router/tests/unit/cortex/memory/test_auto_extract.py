@@ -8,9 +8,6 @@ from contextunity.core.tokens import ContextToken, TokenBuilder
 from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
 
 from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
-from contextunity.router.cortex.compiler.memory_injection import (
-    GraphPipelineConfig,
-)
 from contextunity.router.cortex.memory.auto_extract import (
     AutoExtractJob,
     ConversationMessage,
@@ -637,7 +634,7 @@ async def test_graph_manifest_can_disable_auto_extract(
                 "project_config": {
                     "graph": {
                         "chat": {
-                            "pipeline": {"auto_extract": {"enabled": False}},
+                            "config": {"memory": {"auto_extract": {"enabled": False}}},
                         }
                     }
                 },
@@ -771,10 +768,12 @@ async def test_mock_extract_candidates_from_fixture_conversation(
         reset_auto_extract_cooldowns()
 
 
-def test_auto_extract_pipeline_config_accepts_trigger_blocks_and_budget_stubs() -> None:
-    pipeline = GraphPipelineConfig.model_validate(
+def test_auto_extract_memory_config_accepts_trigger_blocks_and_budget_stubs() -> None:
+    from contextunity.router.cortex.compiler.memory_injection import GraphMemoryConfig
+
+    settings = GraphMemoryConfig.model_validate(
         {
-            "memory": True,
+            "inject": True,
             "auto_extract": {
                 "graph_completion": {"enabled": True},
                 "user_message": {"enabled": True, "cooldown_seconds": 120},
@@ -783,13 +782,13 @@ def test_auto_extract_pipeline_config_accepts_trigger_blocks_and_budget_stubs() 
             },
         }
     )
-    assert pipeline.auto_extract is not None
-    assert pipeline.auto_extract.graph_completion is not None
-    assert pipeline.auto_extract.graph_completion.enabled is True
-    assert pipeline.auto_extract.user_message is not None
-    assert pipeline.auto_extract.user_message.enabled is True
-    assert pipeline.auto_extract.user_message.cooldown_seconds == 120
-    assert pipeline.auto_extract.max_cost_usd == 0.002
+    assert settings.auto_extract is not None
+    assert settings.auto_extract.graph_completion is not None
+    assert settings.auto_extract.graph_completion.enabled is True
+    assert settings.auto_extract.user_message is not None
+    assert settings.auto_extract.user_message.enabled is True
+    assert settings.auto_extract.user_message.cooldown_seconds == 120
+    assert settings.auto_extract.max_cost_usd == 0.002
 
 
 def test_trigger_enabled_matrix() -> None:
@@ -841,7 +840,7 @@ def test_trigger_enabled_matrix() -> None:
 
 
 @pytest.mark.asyncio
-async def test_manifest_pipeline_overrides_triggers_and_budget(
+async def test_manifest_memory_overrides_triggers_and_budget(
     enabled_config: RouterConfig,
     access_token: ContextToken,
 ) -> None:
@@ -856,14 +855,16 @@ async def test_manifest_pipeline_overrides_triggers_and_budget(
                 "project_config": {
                     "graph": {
                         "chat": {
-                            "pipeline": {
-                                "auto_extract": {
-                                    "graph_completion": {"enabled": False},
-                                    "user_message": {
-                                        "enabled": True,
-                                        "cooldown_seconds": 90,
-                                    },
-                                    "max_cost_usd": 0.005,
+                            "config": {
+                                "memory": {
+                                    "auto_extract": {
+                                        "graph_completion": {"enabled": False},
+                                        "user_message": {
+                                            "enabled": True,
+                                            "cooldown_seconds": 90,
+                                        },
+                                        "max_cost_usd": 0.005,
+                                    }
                                 }
                             }
                         }

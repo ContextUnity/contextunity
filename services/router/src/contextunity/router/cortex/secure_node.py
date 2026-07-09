@@ -33,9 +33,10 @@ from contextunity.router.core.context import (
 from contextunity.router.cortex.compiler.state_routing import STATE_TOP_LEVEL_KEYS
 from contextunity.router.cortex.compiler.types import CompilerNodeSpec
 from contextunity.router.cortex.config_resolution import (
-    get_graph_runtime_config,
+    active_graph_runtime_config,
     get_node_attr,
     get_node_config,
+    metadata_graph_key,
     metadata_project_config,
 )
 from contextunity.router.cortex.events import BrainEvent
@@ -218,9 +219,10 @@ def make_secure_node(
         dynamic_pii_masking = None
         actual_requires_llm = requires_llm
         project_config = metadata_project_config(state)
+        graph_key = metadata_graph_key(state)
 
-        # Resolve node-level overrides from the structured manifest
-        node_cfg = get_node_config(project_config, node_name)
+        # Resolve node-level overrides from the active graph only.
+        node_cfg = get_node_config(project_config, node_name, graph_key=graph_key)
         if node_cfg:
             dynamic_secret_ref = node_cfg.get("model_secret_ref")
             dynamic_pii_masking = node_cfg.get("pii_masking")
@@ -229,7 +231,7 @@ def make_secure_node(
 
         # Permissions stay canonical: tool:name:mode — never federated_tool: in permissions.
         # The federated distinction is a provenance/observability concern only.
-        graph_runtime = get_graph_runtime_config(project_config)
+        graph_runtime = active_graph_runtime_config(state)
         node_tool_bindings_raw = graph_runtime.get("node_tool_bindings", {})
         bindings_raw = (
             node_tool_bindings_raw.get(node_name, {})
@@ -354,11 +356,14 @@ def make_secure_node(
         """
         project_config = metadata_project_config(state)
         metadata: ExecutionMetadata = state.get("metadata", {})
+        graph_key = metadata_graph_key(state)
 
-        # Resolve the actual prompt text first (same key convention as the graph
-        # builder). A node that ships no LLM prompt has nothing to verify.
-        graph_runtime = get_graph_runtime_config(project_config)
-        prompt_text = graph_runtime.get(f"{node_name}_prompt")
+        # Resolve the actual prompt text first from the **active graph only**.
+        # Cross-graph merge of ``{node}_prompt`` would verify the wrong signature
+        # when two graphs share a node name.
+        graph_runtime = active_graph_runtime_config(state)
+        node_prompts = graph_runtime.get("node_prompts")
+        prompt_text = node_prompts.get(node_name) if isinstance(node_prompts, dict) else None
         if not isinstance(prompt_text, str) or not prompt_text:
             return
 
@@ -378,9 +383,14 @@ def make_secure_node(
             return
 
         # Open-source mode (no Shield): verify the HMAC signature against the
-        # shared ``CU_PROJECT_SECRET``.
+        # shared ``CU_PROJECT_SECRET``. Signature must come from the same graph
+        # as the prompt text above.
         actual_signature = get_node_attr(
-            project_config, node_name, "prompt_signature", prompt_signature
+            project_config,
+            node_name,
+            "prompt_signature",
+            prompt_signature,
+            graph_key=graph_key,
         )
         # Fail closed (WS-9): a node that ships an LLM prompt MUST carry a
         # signature. Treat a missing/stripped signature on a prompted node as

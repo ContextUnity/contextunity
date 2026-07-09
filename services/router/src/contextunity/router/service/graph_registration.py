@@ -18,6 +18,7 @@ from contextunity.router.cortex.compiler.types import (
     ServiceDependencyConfig,
     TemplateBuildOverrides,
     TemplateNodeOverride,
+    coerce_compiler_node_spec,
     coerce_manifest_int,
     is_template_node_override,
 )
@@ -29,7 +30,6 @@ from contextunity.router.service.mixins.execution.types import (
     RouterCallbackMap,
 )
 from contextunity.router.service.payloads import GraphEntry
-from contextunity.router.service.registration_projection import coerce_compiler_node_spec
 
 logger = get_contextunit_logger(__name__)
 
@@ -189,7 +189,9 @@ def _project_manifest_config(config: dict[str, object] | None) -> ProjectManifes
     if not config:
         return None
 
-    graph_config = {str(key): value for key, value in config.items() if key != "config"}
+    graph_config = {
+        str(key): value for key, value in config.items() if key not in {"config", "runtime"}
+    }
     nested_config = config.get("config")
     if is_json_dict(nested_config):
         graph_config.update(dict(nested_config))
@@ -215,6 +217,18 @@ def _project_manifest_config(config: dict[str, object] | None) -> ProjectManifes
             nested_timeout = coerce_manifest_int(nested_config.get("timeout"))
             if nested_timeout is not None:
                 manifest["timeout"] = nested_timeout
+
+    # alpha8: opaque keys live under graph.runtime (not folded into config).
+    runtime = config.get("runtime")
+    if is_json_dict(runtime):
+        if "max_retries" not in manifest:
+            runtime_retries = coerce_manifest_int(runtime.get("max_retries"))
+            if runtime_retries is not None:
+                manifest["max_retries"] = runtime_retries
+        if "timeout" not in manifest:
+            runtime_timeout = coerce_manifest_int(runtime.get("timeout"))
+            if runtime_timeout is not None:
+                manifest["timeout"] = runtime_timeout
 
     services = _service_dependency_map(config.get("services"))
     if services is not None:
@@ -303,7 +317,10 @@ def _register_yaml_graph(
         The registered graph's registry name.
     """
     overrides = _template_build_overrides(graph_config)
-    config = _project_manifest_config(graph_config.config)
+    runtime = getattr(graph_config, "runtime", None)
+    config = _project_manifest_config(
+        {**dict(graph_config.config), "runtime": runtime} if runtime else dict(graph_config.config)
+    )
     _validate_template_federated_tools(
         template_name,
         available_tools,
@@ -334,7 +351,11 @@ def _register_local_graph(project_id: str, registry_name: str, graph_config: Gra
     try:
         from contextunity.router.cortex.compiler.builder import build_local_graph
 
-        compiler_config = _project_manifest_config(graph_config.config) or {}
+        raw_cfg = dict(graph_config.config)
+        runtime = getattr(graph_config, "runtime", None)
+        if runtime:
+            raw_cfg["runtime"] = runtime
+        compiler_config = _project_manifest_config(raw_cfg) or {}
         nodes = [_router_node_to_compiler_spec(node) for node in (graph_config.nodes or [])]
         edges = [_router_edge_to_compiler_spec(edge) for edge in (graph_config.edges or [])]
 

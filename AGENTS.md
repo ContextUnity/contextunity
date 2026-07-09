@@ -9,6 +9,7 @@
 - **Planner**: `../planner/` is the separate roadmap repo. Start from the roadmap and current reality docs, then phase `milestone.md`, then `plans/active/` when scoping work; use planner drift/term/index scripts before claiming a state change.
 - **Skills**: use the matching skill from `.agents/skills/` when a task fits. Keep task notes in the current plan or in the conversation.
 - **Docs Sync**: when code changes affect behavior, APIs, types, or workflow, update the relevant documentation in the same task instead of leaving stale docs behind.
+- **Local / live test gates** (pre-push, `BRAIN_TEST_DSN`, compose Postgres): follow the **`tdd`** skill.
 
 ## Repo-Wide Invariants
 
@@ -29,7 +30,7 @@ Before starting any significant task, choose at most **1 primary skill** and **0
 | Typing, JSON/gRPC payloads, boundary guards, `basedpyright` strict | **`contract-boundaries`** (primary) |
 | New feature/platform behavior | `acdd-feature-development` |
 | Bug/regression/performance | `diagnose` |
-| Code implementation loop | `tdd` |
+| Code implementation loop; pre-push / pytest gates; live Postgres (`BRAIN_TEST_DSN`, compose) | `tdd` |
 | Run lint/pyright/conformance after boundary work | `type-validation` (supporting) |
 | Security/auth/tokens/Shield | `security-implementation` |
 | Permission denied / Shield mismatch | `security-debug-permission` |

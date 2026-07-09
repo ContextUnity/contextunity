@@ -30,8 +30,8 @@ Extensions consume platform services via contracts. They are not platform servic
 | Term | Canonical meaning |
 |------|-------------------|
 | **ContextUnityProject manifest** | Project-level contract stored as `contextunity.project.yaml`. It declares services, tenant scope, Router graphs, tool bindings, model policy, tracing, Worker workflows, Brain domains, and Shield/secret references. Runtime clients are transport surfaces; the manifest is the execution source of truth. |
-| **`contextunity/v1alpha7`** | Current manifest schema. Uses `router.graph` as a map of named graph entries, `project.id` as registration identity, and optional `project.allowed_tenants` as security scope. Unknown `apiVersion` values fail closed. |
-| **`router.graph`** | Canonical v1alpha7 graph map. Each key is a graph id; each value declares a template, inline nodes, overrides, toolkits, and policy bindings. |
+| **`contextunity/v1alpha8`** | Current manifest schema. Uses `router.config.policy`, typed `router.config.memory`, `router.graph.*.config.memory`, and `router.graph.*.runtime` for opaque template/executor keys. Unknown `apiVersion` values fail closed. |
+| **`router.graph`** | Canonical v1alpha8 graph map. Each key is a graph id; each value declares a template, inline nodes, overrides, toolkits, typed graph config, and runtime bindings. |
 | **`yaml:<template>`** | Explicit Router YAML-template reference, for example `template: "yaml:retrieval_augmented"`. |
 
 ## 4. Actors

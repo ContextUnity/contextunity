@@ -269,17 +269,40 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
         else:
             system_prompt = None
 
-        # prompt_ref extends the base (persona or explicit), not replaces
+        # prompt_ref extends the base (persona or explicit), not replaces.
+        # Prompt text must come from the **active graph** config (same source
+        # secure_node integrity checks), not denormalized multi-graph merge.
         if node_spec.get("prompt_ref"):
+            from contextunity.router.cortex.config_resolution import (
+                active_graph_entry,
+                active_graph_runtime_config,
+            )
             from contextunity.router.cortex.prompt_source import resolve_node_prompt
 
-            inner_config = manifest_config.get("config", manifest_config)
-            ref_prompt = inner_config.get(f"{node_name}_prompt")
+            graph_runtime = active_graph_runtime_config(state)
+            node_prompts = graph_runtime.get("node_prompts")
+            ref_prompt: object = None
+            if isinstance(node_prompts, dict):
+                ref_prompt = node_prompts.get(node_name)
+            if not isinstance(ref_prompt, str) or not ref_prompt:
+                entry = active_graph_entry(state)
+                entry_cfg = entry.get("config") if entry is not None else None
+                if is_object_dict(entry_cfg):
+                    ref_prompt = entry_cfg.get(f"{node_name}_prompt")
+            if not isinstance(ref_prompt, str) or not ref_prompt:
+                # Legacy fallback: node-level / denormalized config only when
+                # the active graph has no prompt blob (single-graph fixtures).
+                inner_config = manifest_config.get("config", manifest_config)
+                ref_prompt = (
+                    inner_config.get(f"{node_name}_prompt")
+                    if is_object_dict(inner_config)
+                    else None
+                )
             ref_text = resolve_node_prompt(state, node_name, ref_prompt)
             if ref_text:
                 system_prompt = f"{system_prompt}\n\n{ref_text}" if system_prompt else ref_text
 
-        # Injected memory context (pipeline.memory / experience_lookup) —
+        # Injected memory context (config.memory.inject / synapse_lookup) —
         # bounded summaries only, appended last so persona/prompt_ref intent
         # is never diluted by however much memory happened to be injected.
         from contextunity.router.cortex.compiler.memory_injection import (

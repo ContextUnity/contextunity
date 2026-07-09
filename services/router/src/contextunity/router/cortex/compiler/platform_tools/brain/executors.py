@@ -1,5 +1,8 @@
 """Executor functions for Brain platform tools."""
 
+import json
+from typing import Any
+
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
 from contextunity.core.sdk.responses import EpisodeRecord
 from contextunity.core.types import (
@@ -128,16 +131,61 @@ async def brain_search_executor(state: GraphState, config: BrainSearchConfig) ->
     return {"results": results, "query": query, "top_k": config.top_k}
 
 
+def _structured_cache_key(*parts: Any) -> str:
+    """Serialize cache-key parts as a JSON array (stable, separator-safe).
+
+    Prefer this over ``"|".join(...)`` so IDs/scopes that contain ``|``
+    (or values that stringify to ``"None"``) cannot collide.
+    """
+    return json.dumps(list(parts), separators=(",", ":"), sort_keys=False)
+
+
+def _memory_read_cache_key(tenant_id: str, user_id: str, config: BrainMemoryReadConfig) -> str:
+    return _structured_cache_key(
+        tenant_id,
+        user_id,
+        config.include_facts,
+        config.include_episodes,
+        config.last_n,
+        config.facts_limit,
+        config.search_depth,
+        config.scope_path,
+        config.memory_scope,
+    )
+
+
 async def brain_memory_read_executor(
     state: GraphState, config: BrainMemoryReadConfig
 ) -> PlatformResult:
-    """Read episodic memory and/or user facts, per config.include_episodes/include_facts."""
+    """Read episodic memory and/or BrainCell facts, per include_* flags.
+
+    Uses a per-run cache at ``state["dynamic"]["_memory_read_cache"]`` for
+    identical parameter sets (Phase 3 M04).
+    """
     tenant_id, access_token = resolve_tenant_and_token(state, binding="brain_memory_read")
     user_id = access_token.user_id
     if not user_id:
         raise SecurityError("brain_memory_read requires a user-bound token")
     if config.user_id is not None and config.user_id != user_id:
         raise SecurityError("brain_memory_read user_id override must match the access token user")
+
+    cache_key = _memory_read_cache_key(tenant_id, user_id, config)
+    # Cache lives under state["memory"] when state_output_key is "memory"
+    # (default for _memory_load), and under dynamic when callers merge it.
+    raw_cache = read_state_input(state, "_memory_read_cache", default={})
+    if not is_object_dict(raw_cache) or not raw_cache:
+        memory_state = state.get("memory")
+        if is_object_dict(memory_state):
+            nested = memory_state.get("_memory_read_cache")
+            raw_cache = nested if is_object_dict(nested) else {}
+    cache = raw_cache if is_object_dict(raw_cache) else {}
+    cached = cache.get(cache_key)
+    if is_object_dict(cached):
+        return {
+            **cached,
+            "cache_hit": True,
+            "_memory_read_cache": cache,
+        }
 
     client = _get_brain_client(tenant_id, access_token)
 
@@ -155,16 +203,24 @@ async def brain_memory_read_executor(
                 tenant_id=tenant_id,
                 user_id=user_id,
                 limit=config.facts_limit,
+                scope_path=config.scope_path,
             )
             facts = _cells_to_fact_map(cells)
     except Exception as exc:
         await _emit_memory_injection_failed(exc, tenant_id=tenant_id, component="brain_memory_read")
         raise
 
-    return {
+    payload: PlatformResult = {
         "episodes": episodes,
         "facts": facts,
         "user_id": user_id,
+        "search_depth": config.search_depth,
+        "scope_path": config.scope_path,
+        "cache_hit": False,
+    }
+    return {
+        **payload,
+        "_memory_read_cache": {**cache, cache_key: payload},
     }
 
 
@@ -308,18 +364,15 @@ async def brain_upsert_executor(state: GraphState, config: BrainUpsertConfig) ->
 
 
 def _synapse_query_cache_key(tenant_id: str, config: BrainSynapseQueryConfig) -> str:
-    return "|".join(
-        str(part)
-        for part in (
-            tenant_id,
-            config.action_type,
-            config.agent_id,
-            config.node_role,
-            config.status,
-            config.scope_path,
-            config.min_q,
-            config.limit,
-        )
+    return _structured_cache_key(
+        tenant_id,
+        config.action_type,
+        config.agent_id,
+        config.node_role,
+        config.status,
+        config.scope_path,
+        config.min_q,
+        config.limit,
     )
 
 
@@ -330,7 +383,7 @@ async def brain_synapse_query_executor(
 
     The cache lives at ``state["dynamic"]["_synapse_query_cache"]`` — reads
     and writes correctly accumulate across nodes only when this tool's node
-    config sets ``state_output_key: "dynamic"`` (as the ``experience_lookup``
+    config sets ``state_output_key: "dynamic"`` (as the ``synapse_lookup``
     auto-injected node does); other output keys are not reducer-merged
     across nodes, so repeated calls with a different ``state_output_key``
     each see an empty cache.

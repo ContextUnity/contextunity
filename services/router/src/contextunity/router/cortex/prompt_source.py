@@ -5,7 +5,11 @@ from __future__ import annotations
 from contextunity.core.exceptions import PlatformServiceError, SecurityError, TamperDetectedError
 from contextunity.core.types import is_json_dict
 
-from contextunity.router.cortex.config_resolution import get_node_config, metadata_project_config
+from contextunity.router.cortex.config_resolution import (
+    get_node_config,
+    metadata_graph_key,
+    metadata_project_config,
+)
 from contextunity.router.cortex.tenant_scope import resolve_node_effective_tenants
 from contextunity.router.cortex.types import GraphState, RegisteredProjectConfig
 
@@ -21,8 +25,24 @@ def project_uses_shield_prompts(project_config: RegisteredProjectConfig) -> bool
     return shield_raw.get("enabled") is True
 
 
-def shield_prompt_path(project_id: str, node_name: str) -> str:
-    """Return the canonical Shield path for a node prompt."""
+def shield_prompt_path(
+    project_id: str,
+    node_name: str,
+    *,
+    graph_key: str | None = None,
+) -> str:
+    """Return the canonical Shield path for a node prompt.
+
+    Multi-graph (preferred)::
+
+        {project_id}/prompts/{graph_key}/{node_name}
+
+    Legacy single-graph / pre-alpha8 publish::
+
+        {project_id}/prompts/{node_name}
+    """
+    if graph_key:
+        return f"{project_id}/prompts/{graph_key}/{node_name}"
     return f"{project_id}/prompts/{node_name}"
 
 
@@ -59,11 +79,13 @@ def resolve_node_prompt(
         )
 
     tenant_id = _select_prompt_tenant(state, node_name, effective_tenants)
-    path = shield_prompt_path(project_id, node_name)
+    graph_key = metadata_graph_key(state)
+    path = shield_prompt_path(project_id, node_name, graph_key=graph_key)
 
     try:
         from contextunity.router.service.shield_client import shield_get_secret
 
+        # Graph-scoped when graph_key is known; flat path only for legacy single-graph.
         prompt = shield_get_secret(path, tenant_id=tenant_id)
     except PlatformServiceError as exc:
         raise TamperDetectedError(
@@ -87,7 +109,14 @@ def resolve_node_prompt(
             path=path,
             tenant_id=tenant_id,
         )
-    _validate_prompt_version(project_config, node_name, prompt_text, path, tenant_id)
+    _validate_prompt_version(
+        project_config,
+        node_name,
+        prompt_text,
+        path,
+        tenant_id,
+        graph_key=graph_key,
+    )
     return prompt_text
 
 
@@ -125,8 +154,10 @@ def _validate_prompt_version(
     prompt_text: str,
     path: str,
     tenant_id: str,
+    *,
+    graph_key: str | None = None,
 ) -> None:
-    node_cfg = get_node_config(project_config, node_name)
+    node_cfg = get_node_config(project_config, node_name, graph_key=graph_key)
     expected = node_cfg.get("prompt_version")
     if not isinstance(expected, str) or not expected.strip():
         raise TamperDetectedError(

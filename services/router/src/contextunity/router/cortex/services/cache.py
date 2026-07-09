@@ -230,10 +230,49 @@ def get_query_cache() -> InMemoryCache:
     return _query_cache
 
 
+def _tenant_key_body(tenant_id: str | None, rest: str) -> str:
+    """Format ``{tenant}:{rest}`` or just ``rest`` when tenant is absent.
+
+    Tenant may itself contain ``:`` (defense if callers bypass Pydantic). When
+    parsing, use :func:`parse_tenant_cache_body` — **last** ``:`` is the separator
+    between tenant and rest (rest must not contain ``:``).
+    """
+    if tenant_id:
+        return f"{tenant_id}:{rest}"
+    return rest
+
+
+def parse_tenant_cache_body(body: str) -> tuple[str | None, str]:
+    """Split a cache body into ``(tenant_id | None, rest)`` using the last ``:``.
+
+    Examples::
+
+        parse_tenant_cache_body("acme:hash")           → ("acme", "hash")
+        parse_tenant_cache_body("acme:prod:hash")      → ("acme:prod", "hash")
+        parse_tenant_cache_body("hash")                → (None, "hash")
+    """
+    if ":" not in body:
+        return None, body
+    tenant, rest = body.rsplit(":", 1)
+    return (tenant if tenant else None), rest
+
+
+def parse_namespaced_cache_key(key: str, *, kind: str) -> tuple[str | None, str] | None:
+    """Parse ``{kind}:{tenant?}:{rest}`` keys built by make_*_cache_key helpers.
+
+    Returns ``(tenant_id, rest)`` or ``None`` if *key* is not of the given *kind*.
+    """
+    prefix = f"{kind}:"
+    if not key.startswith(prefix):
+        return None
+    return parse_tenant_cache_body(key[len(prefix) :])
+
+
 def make_query_cache_key(query: str, tenant_id: str | None = None) -> str:
     """Build a deterministic cache key from a query string and optional tenant.
 
     Uses a truncated SHA-256 hash of the query to prevent overly long keys.
+    Layout: ``query:{tenant_id}:{hash}`` — parse with last ``:`` as tenant separator.
 
     Args:
         query: The raw query text to hash.
@@ -243,12 +282,14 @@ def make_query_cache_key(query: str, tenant_id: str | None = None) -> str:
         A namespaced cache key string.
     """
     query_hash = hashlib.sha256(query.encode()).hexdigest()[:16]
-    tenant_prefix = f"{tenant_id}:" if tenant_id else ""
-    return f"query:{tenant_prefix}{query_hash}"
+    return f"query:{_tenant_key_body(tenant_id, query_hash)}"
 
 
 def make_session_cache_key(session_id: str, tenant_id: str | None = None) -> str:
     """Build a cache key for session data.
+
+    Layout: ``session:{tenant_id}:{session_id}``. *session_id* must not contain
+    ``:``; tenant may. Parse with :func:`parse_namespaced_cache_key`.
 
     Args:
         session_id: The unique session identifier.
@@ -257,12 +298,14 @@ def make_session_cache_key(session_id: str, tenant_id: str | None = None) -> str
     Returns:
         A namespaced cache key string.
     """
-    tenant_prefix = f"{tenant_id}:" if tenant_id else ""
-    return f"session:{tenant_prefix}{session_id}"
+    return f"session:{_tenant_key_body(tenant_id, session_id)}"
 
 
 def make_settings_cache_key(setting_name: str, tenant_id: str | None = None) -> str:
     """Build a cache key for a named configuration setting.
+
+    Layout: ``settings:{tenant_id}:{setting_name}``. *setting_name* must not
+    contain ``:``; tenant may.
 
     Args:
         setting_name: The setting identifier (e.g., "model_config", "max_tokens").
@@ -271,8 +314,7 @@ def make_settings_cache_key(setting_name: str, tenant_id: str | None = None) -> 
     Returns:
         A namespaced cache key string.
     """
-    tenant_prefix = f"{tenant_id}:" if tenant_id else ""
-    return f"settings:{tenant_prefix}{setting_name}"
+    return f"settings:{_tenant_key_body(tenant_id, setting_name)}"
 
 
 __all__ = [
@@ -283,4 +325,6 @@ __all__ = [
     "make_query_cache_key",
     "make_session_cache_key",
     "make_settings_cache_key",
+    "parse_namespaced_cache_key",
+    "parse_tenant_cache_body",
 ]

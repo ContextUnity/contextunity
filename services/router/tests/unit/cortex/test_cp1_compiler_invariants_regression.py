@@ -12,7 +12,7 @@ trips a single, obviously-named test file:
    this file adds a direct, lightweight assertion of the same invariant.
 3. `tool_result` telemetry carries `status`, `duration_ms`, `tool_kind`,
    `tool_binding`, and a stable `{code, message, retryable}` error envelope.
-4. `apiVersion: contextunity/v1alpha7` is accepted; unknown versions fail closed.
+4. `apiVersion: contextunity/v1alpha8` is accepted; unknown versions fail closed.
 """
 
 from __future__ import annotations
@@ -307,25 +307,30 @@ class TestToolResultTelemetryShape:
 
 
 class TestManifestApiVersionFailClosed:
-    """apiVersion: contextunity/v1alpha7 is accepted; unknown versions fail closed."""
+    """apiVersion: contextunity/v1alpha8 is accepted; unknown versions fail closed."""
 
-    def test_v1alpha7_accepted(self):
+    def test_v1alpha8_accepted(self):
         from contextunity.core.manifest.models import ContextUnityProject
 
         manifest_data = {
-            "apiVersion": "contextunity/v1alpha7",
+            "apiVersion": "contextunity/v1alpha8",
             "kind": "ContextUnityProject",
             "project": {"id": "test", "name": "Test"},
             "services": {"router": {"enabled": True}},
             "router": {
                 "graph": {"main": {"template": "yaml:retrieval_augmented"}},
-                "policy": {"models": {"llm": {"default": "vertex/gemini-2.5-flash"}}},
+                "config": {
+                    "policy": {"models": {"llm": {"default": "vertex/gemini-2.5-flash"}}},
+                },
             },
         }
         project = ContextUnityProject.model_validate(manifest_data)
-        assert project.apiVersion == "contextunity/v1alpha7"
+        assert project.apiVersion == "contextunity/v1alpha8"
 
-    @pytest.mark.parametrize("bad_version", ["contextunity/v1alpha6", "contextunity/v2", "bogus"])
+    @pytest.mark.parametrize(
+        "bad_version",
+        ["contextunity/v1alpha7", "contextunity/v1alpha6", "contextunity/v2", "bogus"],
+    )
     def test_unknown_apiversion_fails_closed(self, bad_version):
         import pydantic
         from contextunity.core.manifest.models import ContextUnityProject
@@ -337,7 +342,9 @@ class TestManifestApiVersionFailClosed:
             "services": {"router": {"enabled": True}},
             "router": {
                 "graph": {"main": {"template": "yaml:retrieval_augmented"}},
-                "policy": {"models": {"llm": {"default": "vertex/gemini-2.5-flash"}}},
+                "config": {
+                    "policy": {"models": {"llm": {"default": "vertex/gemini-2.5-flash"}}},
+                },
             },
         }
         with pytest.raises(pydantic.ValidationError):

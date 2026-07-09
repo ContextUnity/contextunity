@@ -798,7 +798,7 @@ async def log_execution_trace(
 
 
 def _entry_max_retries(entry: dict[str, object]) -> int | None:
-    """Read ``max_retries`` from a graph entry's top level or nested ``config``."""
+    """Read ``max_retries`` from top level, nested ``config``, or alpha8 ``runtime``."""
     from contextunity.router.cortex.compiler.types import coerce_manifest_int
 
     top_level = coerce_manifest_int(entry.get("max_retries"))
@@ -806,7 +806,13 @@ def _entry_max_retries(entry: dict[str, object]) -> int | None:
         return top_level
     nested = entry.get("config")
     if is_object_dict(nested):
-        return coerce_manifest_int(nested.get("max_retries"))
+        nested_retries = coerce_manifest_int(nested.get("max_retries"))
+        if nested_retries is not None:
+            return nested_retries
+    # Opaque alpha8 bag — ArtifactGenerator keeps max_retries out of typed config.
+    runtime = entry.get("runtime")
+    if is_object_dict(runtime):
+        return coerce_manifest_int(runtime.get("max_retries"))
     return None
 
 

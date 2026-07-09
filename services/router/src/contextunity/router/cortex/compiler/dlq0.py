@@ -12,11 +12,21 @@ logger = get_contextunit_logger(__name__)
 
 
 async def write_router_dlq_event(event: JsonDict) -> None:
-    """Write a replayable router diagnostic event without masking caller failures."""
+    """Write a replayable router diagnostic event without masking caller failures.
+
+    Parent dirs are created by :class:`LocalFileDlqWriter`. Failures are logged
+    with path + reason (permission/disk) — never silent.
+    """
+    path = get_core_config().memory.dlq0_path
     try:
-        await LocalFileDlqWriter(get_core_config().memory.dlq0_path).write(event)
+        await LocalFileDlqWriter(path).write(event)
     except Exception as exc:
-        logger.error("Router DLQ-0 write failed: %s", exc.__class__.__name__)
+        logger.error(
+            "Router DLQ-0 write failed: path=%s error=%s: %s",
+            path,
+            exc.__class__.__name__,
+            exc,
+        )
 
 
 __all__ = ["write_router_dlq_event"]

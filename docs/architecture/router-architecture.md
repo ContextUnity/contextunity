@@ -98,7 +98,7 @@ See **[project-tenant-registration.md](./project-tenant-registration.md)** for t
 - **StreamDispatcher / ExecuteDispatcher:** `BrainAutoTracer` in `DispatcherService._build_config` (`cortex/services/dispatcher.py`); thread id = `session_id`
 - **Progress/final SSE:** `sanitize_for_struct` in `service/mixins/execution/agent.py`
 
-Active migration plan: `planner/plans/active/H-platform-manifest-v1alpha7-tenant-scope.md`
+Active migration plan: `planner/plans/active/H-platform-manifest-v1alpha8-config-shape.md`
 
 ---
 
@@ -131,7 +131,7 @@ Federated **soft-skip** on upstream errors must return structured state via `_fe
 
 State I/O for executors uses `state_routing.read_state_input` / `write_state_output` (`dynamic` bucket plus reducer-managed top-level keys in `STATE_TOP_LEVEL_KEYS`). The helper `should_continue` in `state_routing.py` is unused by compiled templates today; routing is edge-driven.
 
-### Template structure (v1alpha7)
+### Template structure (v1alpha8)
 ```yaml
 name: template_name
 version: "1.0"
@@ -500,7 +500,7 @@ The Router is configured using the following environment variables (mapped to th
 ### Adding a Graph Template
 1. Create a YAML template file under `cortex/templates/my_template.yaml`.
 2. Define nodes specifying their `type` (llm, agent, tool, or embeddings) and `tool_binding` reference.
-3. Map node edges using the `from_node` and `to_node` v1alpha7 formatting rules.
+3. Map node edges using the `from_node` and `to_node` v1alpha8 formatting rules.
 4. Register the builder function mapping in the `builtin_graphs` dictionary inside `dispatcher.py`.
 5. Write validation tests verifying template compilation.
 

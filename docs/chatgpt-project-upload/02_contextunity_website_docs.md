@@ -417,7 +417,7 @@ Persistent facts, preferences, summaries, and entity memory are stored as canoni
 unit = ContextUnit(payload={
     "tenant_id": "my_project",
     "user_id": "user_123",
-    "cell_kind": "user_fact",
+    "cell_kind": "fact",
     "content": "language=Ukrainian",
     "metadata": {"key": "language", "value": "Ukrainian"},
     "source_type": "manual",
@@ -1508,9 +1508,9 @@ episodes = await client.get_recent_episodes(
 await client.upsert_cell(
     tenant_id="my_project",
     user_id="user_123",
-    cell_kind="user_fact",
+    cell_kind="fact",
     content="language=Ukrainian",
-    metadata={"key": "language", "value": "Ukrainian"},
+    metadata={"fact_key": "language", "fact_value": "Ukrainian"},
     source_type="manual",
 )
 
@@ -1518,7 +1518,7 @@ await client.upsert_cell(
 facts = await client.query_cells(
     tenant_id="my_project",
     user_id="user_123",
-    cell_kind="user_fact",
+    cell_kind="fact",
 )
 ```
 
@@ -1725,7 +1725,7 @@ Consumers resolve service endpoints through the SDK/client configuration layer.
 | `router:registrations:{project_id}:hash` | Manifest bundle hash |
 
 `project_id` is the owner/identity. `allowed_tenants` is the security scope. A
-single-tenant v1alpha7 manifest omits `project.allowed_tenants`, and the SDK
+single-tenant v1alpha8 manifest omits `project.allowed_tenants`, and the SDK
 defaults it to `[project.id]`.
 
 ## Runtime Key Sources
@@ -2566,7 +2566,7 @@ metadata = backend.create_grpc_metadata(token)  # For gRPC calls
 
 ContextUnity uses Redis for service discovery, ephemeral registration state,
 caching, and session coordination. Redis itself does **not** store project HMAC
-or session secrets in v1alpha7; those are resolved from environment variables
+or session secrets in v1alpha8; those are resolved from environment variables
 (`CU_PROJECT_SECRET`) or fetched from contextunity.shield at verification time.
 
 Required Configuration for **all** ContextUnity platform services (Router, Brain, Worker, View, etc.):
@@ -2580,7 +2580,7 @@ REDIS_URL=rediss://redis.example.com:6379/0
 ```
 
 > **Note on legacy `REDIS_SECRET_KEY`**: Earlier versions supported at-rest
-> encryption of project secrets stored in Redis. v1alpha7 retires that store;
+> encryption of project secrets stored in Redis. v1alpha8 retires that store;
 > project key material now comes from env or Shield. The old key variable is
 > ignored by platform services and should be removed from deployment templates.
 
@@ -2731,13 +2731,13 @@ Because tokens are securely signed (via KmsBackend or HmacBackend) and strictly 
 
 ### Manifest vs. runtime access
 
-Bootstrap may **resolve** env vars listed under `manifest.secrets`, under `router.policy.langfuse` (`public_key_ref`, `secret_key_ref`, `host_ref`), and under LLM nodes (`model_secret_ref`) — and **sync** those values into Shield when enabled. **Storing a value in Shield is not authorization to use it.**
+Bootstrap may **resolve** env vars listed under `manifest.secrets`, under `router.config.policy.langfuse` (`public_key_ref`, `secret_key_ref`, `host_ref`), and under LLM nodes (`model_secret_ref`) — and **sync** those values into Shield when enabled. **Storing a value in Shield is not authorization to use it.**
 
 Runtime reads are protected by namespace:
 - API keys use exact path attenuation: `shield:secrets:read:<tenant>/api_keys/<suffix>` derived from the registered manifest.
 - Shield-backed prompts use Router node attenuation instead of prompt-specific scopes: `shield:secrets:read`, effective tenant scope, verified project ownership, and `agent_id=node:{project_id}:{node_name}`.
 
-Declare Langfuse only as nested `router.policy.langfuse` in the manifest — there is no separate legacy `langfuse_tracing_enabled` field on `policy`.
+Declare Langfuse only as nested `router.config.policy.langfuse` in the manifest — there is no separate legacy `langfuse_tracing_enabled` field on `policy`.
 
 ### Router gRPC authentication modes
 
@@ -2783,7 +2783,7 @@ SET LOCAL app.current_tenant = '{tenant_id}';
 SET LOCAL app.current_user = '{user_id}';
 ```
 
-All tables containing personal or project data (e.g., `cells`, `episodic_events`, `BrainCells (user_fact kind; legacy removed)`) carry hardened RLS policies:
+All tables containing personal or project data (e.g., `cells`, `episodic_events`) carry hardened RLS policies:
 
 1. **Tenant Isolation (B2B):**
    ```sql
@@ -3851,13 +3851,12 @@ Add a manifest to your project to configure exactly how your downstream `retriev
 
 ```yaml
 # contextunity.project.yaml
-apiVersion: "contextunity/v1alpha5"
+apiVersion: "contextunity/v1alpha8"
 kind: "ContextUnityProject"
 
 project:
   id: "my-rag-project"
   name: "My Internal RAG Portal"
-  tenant: "my_company"
 
 services:
   router: { enabled: true }
@@ -3867,19 +3866,20 @@ services:
 router:
   graph:
     my-rag-project:
-      template: "retrieval_augmented"
-      config:
+      template: "yaml:retrieval_augmented"
+      runtime:
         max_retries: 2
         knowledge_domains: ["internal_docs", "hr_policy"]
         model: "openai/gpt-4o"
-
-  policy:
-    ai_model_policy:
-      default_ai_model: "openai/gpt-4o"
-    langfuse:
-      tracing_enabled: true
-      # public_key_ref: LANGFUSE_PUBLIC_KEY
-      # secret_key_ref: LANGFUSE_SECRET_KEY
+  config:
+    policy:
+      models:
+        llm:
+          default: "openai/gpt-4o"
+      langfuse:
+        tracing_enabled: true
+        # public_key_ref: LANGFUSE_PUBLIC_KEY
+        # secret_key_ref: LANGFUSE_SECRET_KEY
 
 secrets:
   - owner: "contextunity"
@@ -4377,7 +4377,7 @@ ContextUnity separates **shared services** (the platform) from **projects** (dom
 Every project starts with `contextunity.project.yaml` at the project root:
 
 ```yaml
-apiVersion: "contextunity/v1alpha7"
+apiVersion: "contextunity/v1alpha8"
 kind: "ContextUnityProject"
 
 project:
@@ -4400,17 +4400,20 @@ router:
         - name: "run_tool"
           tool_binding: "federated:my_sql_tool"
       edges:
-        - from: "planner"
-          to: "run_tool"
-      config: {}
-  policy:
-    ai_model_policy:
-      default_ai_model: "openai/gpt-5-mini"
-    langfuse:
-      tracing_enabled: false
+        - from_node: "planner"
+          to_node: "run_tool"
+      runtime:
+        max_retries: 2
+  config:
+    policy:
+      models:
+        llm:
+          default: "openai/gpt-5-mini"
+      langfuse:
+        tracing_enabled: false
 ```
 
-`router.graph` is a **map** of graph id → graph definition. Tools are defined in Python (`@federated_tool`) and referenced as `federated:<name>`. Langfuse and model policy live under `router.policy`.
+`router.graph` is a **map** of graph id → graph definition. Tools are defined in Python (`@federated_tool`) and referenced as `federated:<name>`. Langfuse and model policy live under `router.config.policy`; typed memory settings live under `router.config.memory`, while opaque template/executor keys belong in `router.graph.<id>.runtime`.
 
 > **Full validated example:** `packages/core/src/contextunity/core/manifest/examples/contextunity.project.yaml` in the monorepo.
 
@@ -4864,7 +4867,7 @@ This registry ensures high availability. If the primary model (e.g., `openai/gpt
 
 ### Policy: models and Langfuse
 
-Model keys belong next to **`router.policy.ai_model_policy`** (`default_ai_model`, `default_model_secret_ref`, fallbacks). Langfuse belongs only under **`router.policy.langfuse`**: optional **`tracing_enabled`**, and **`public_key_ref` / `secret_key_ref`** (optional **`host_ref`**) whose values are **env var names** (same convention as `model_secret_ref` on nodes). Do not use a top-level `langfuse_tracing_enabled` field on `policy` — it is not part of the schema and will fail validation.
+Model keys belong under **`router.config.policy.models.llm`** (`default`, `secret_ref`, `fallback`, `fallback_secret_refs`). Langfuse belongs only under **`router.config.policy.langfuse`**: optional **`tracing_enabled`**, and **`public_key_ref` / `secret_key_ref`** (optional **`host_ref`**) whose values are **env var names** (same convention as `model_secret_ref` on nodes). Do not use a top-level `langfuse_tracing_enabled` field on `policy` — it is not part of the schema and will fail validation.
 
 Bootstrap resolves those env var names from the process environment and can sync values to Shield; runtime tracing still follows Router and token rules.
 
@@ -5652,7 +5655,7 @@ title: Router Manifest Examples
 description: Canonical ContextUnity router graph manifest patterns.
 ---
 
-These examples use the clean v1alpha7 graph contract:
+These examples use the clean v1alpha8 graph contract:
 
 - Inline graphs omit `template` and `builtin`; `nodes` and `edges` define the topology.
 - `template: yaml:<name>` owns topology in the Router template and accepts `overrides` only.

@@ -417,7 +417,7 @@ jobs:
             tests/test_token_compliance.py \
             tests/test_commerce_contract_boundaries.py \
             tests/test_architecture_conformance.py \
-            -v --tb=short --strict-markers -k "not audit"
+            -v --tb=short --strict-markers
 
       - name: Commerce ORM contract tests (Tier A/B)
         run: |

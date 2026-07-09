@@ -40,9 +40,9 @@ class NodeConfig(BaseModel):
     system_prompt: str | None = None
 
     # ── Memory / Brain ──
-    experience_lookup: bool | None = None
-    experience_min_q: float | None = None
-    experience_limit: int | None = None
+    synapse_lookup: bool | None = None
+    synapse_min_q: float | None = None
+    synapse_limit: int | None = None
 
     # ── Federated ──
     timeout: int | None = None

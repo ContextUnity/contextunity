@@ -29,6 +29,7 @@ async def test_spawn_background_task_retains_reference_until_done() -> None:
         return "ok"
 
     task = background_tasks.spawn_background_task(_slow())
+    assert task is not None
     assert task in background_tasks._background_tasks
 
     await started.wait()

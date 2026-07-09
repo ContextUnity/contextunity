@@ -207,6 +207,21 @@ class TestPlatformToolScopeEnforcement:
         token = ContextToken(token_id="test-token", permissions=("brain:write",))
         registry.check_scopes("brain_search", token)
 
+    def test_memory_scope_inheritance_passes_brain_read_tool(self):
+        """v1alpha8 memory:* expands to canonical Brain read permissions."""
+        from contextunity.router.cortex.compiler.platform_registry import (
+            PlatformToolRegistry,
+        )
+
+        registry = PlatformToolRegistry()
+
+        async def noop(state, config):
+            return {}
+
+        registry.register("brain_search", noop, SampleToolConfig, ["brain:read"])
+        token = ContextToken(token_id="test-token", permissions=("memory:write",))
+        registry.check_scopes("brain_search", token)
+
     def test_missing_scope_raises_security_error(self):
         from contextunity.router.cortex.compiler.platform_registry import (
             PlatformToolRegistry,
@@ -219,7 +234,7 @@ class TestPlatformToolScopeEnforcement:
 
         registry.register("brain_search", noop, SampleToolConfig, ["brain:read"])
 
-        token = ContextToken(token_id="test-token", permissions=("memory:write",))
+        token = ContextToken(token_id="test-token", permissions=("trace:write",))
 
         with pytest.raises(SecurityError, match="brain:read"):
             registry.check_scopes("brain_search", token)

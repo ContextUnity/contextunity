@@ -171,14 +171,19 @@ class DataSourceDefinition(_StrictFrozenTemplateModel):
     config: JsonDict = Field(default_factory=dict)
 
 
-class PipelineToggles(_StrictFrozenTemplateModel):
-    """Feature flags for optional pipeline stages.
+class TemplateMemorySettings(_StrictFrozenTemplateModel):
+    """Template-default ``config.memory`` (v1alpha8) emitted by ``build_from_template``."""
 
-    Projects enable/disable stages via manifest config.
-    Disabled stages are excluded from the compiled graph.
-    """
+    inject: bool = Field(default=False, description="Auto-inject memory_load/memory_save nodes")
+    depth: Literal["shallow", "standard", "deep", "research"] = Field(
+        default="standard",
+        description="Retrieval depth tier when inject is true",
+    )
 
-    memory: bool = Field(default=False, description="Auto-inject memory_load/memory_save nodes")
+
+class TemplateStageToggles(_StrictFrozenTemplateModel):
+    """Optional non-memory template stages (not yet all compiler-enforced)."""
+
     reflection: bool = Field(default=True, description="Enable reflect node for response quality")
     verification: bool = Field(default=False, description="Enable SQL verify step")
     visualization: bool = Field(default=False, description="Enable SQL visualize step")
@@ -186,12 +191,13 @@ class PipelineToggles(_StrictFrozenTemplateModel):
 
 
 class TemplateConfig(_StrictFrozenTemplateModel):
-    """Bounded execution limits, data source routes, and pipeline feature flags for a template."""
+    """Bounded execution limits, data sources, and memory defaults for a template."""
 
     max_retries: int = Field(default=0, ge=0, le=10)
     timeout: int = Field(default=60, ge=1, le=600)
     data_sources: list[DataSourceDefinition] = Field(default_factory=list)
-    pipeline: PipelineToggles = Field(default_factory=PipelineToggles)
+    memory: TemplateMemorySettings = Field(default_factory=TemplateMemorySettings)
+    stages: TemplateStageToggles = Field(default_factory=TemplateStageToggles)
 
 
 class TemplateDefinition(_StrictFrozenTemplateModel):
@@ -426,7 +432,8 @@ __all__ = [
     "TemplateDefaults",
     "TemplateConfig",
     "DataSourceDefinition",
-    "PipelineToggles",
+    "TemplateMemorySettings",
+    "TemplateStageToggles",
     "NodeType",
     "ResponseFormat",
     "load_template",

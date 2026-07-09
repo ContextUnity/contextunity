@@ -334,7 +334,7 @@ def test_toolkit_resolution_preserves_bidi_tool_path():
 
     manifest = ContextUnityProject.model_validate(
         {
-            "apiVersion": "contextunity/v1alpha7",
+            "apiVersion": "contextunity/v1alpha8",
             "kind": "ContextUnityProject",
             "project": {"id": "proj", "name": "Project"},
             "services": {"router": {"enabled": True}},
@@ -342,7 +342,9 @@ def test_toolkit_resolution_preserves_bidi_tool_path():
                 "default_graph": "demo",
                 "toolkits": ["ContractToolkit"],
                 "graph": {"demo": {"template": "yaml:demo"}},
-                "policy": {"models": {"llm": {"default": "openai/gpt-4o"}}},
+                "config": {
+                    "policy": {"models": {"llm": {"default": "openai/gpt-4o"}}},
+                },
             },
         }
     )

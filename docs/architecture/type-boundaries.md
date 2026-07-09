@@ -336,7 +336,7 @@ class RouterRegistrationBundle(ManifestModel):
         return bool(self.project_id)
 ```
 
-Registration bundles are v1alpha7-only: `project_id` is identity, `allowed_tenants`
+Registration bundles are v1alpha8-only: `project_id` is identity, `allowed_tenants`
 is the security scope, and stale `tenant_id` payload fields are rejected before
 projection. Router registration state persists under `router:registrations:*`.
 

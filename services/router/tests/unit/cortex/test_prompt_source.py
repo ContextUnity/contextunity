@@ -55,7 +55,34 @@ def test_shield_enabled_prompt_comes_from_shield(monkeypatch):
     prompt = resolve_node_prompt(_state(), "planner", "Injected manifest prompt")
 
     assert prompt == CANONICAL_PROMPT
+    # No metadata.graph_name → legacy flat path
     assert calls == [("nszu/prompts/planner", "tenant-b")]
+
+
+def test_shield_enabled_prompt_uses_graph_scoped_path(monkeypatch):
+    calls: list[tuple[str, str | None]] = []
+
+    def fake_get(path: str, *, tenant_id: str | None = None, shield_url=None):
+        _ = shield_url
+        calls.append((path, tenant_id))
+        return CANONICAL_PROMPT
+
+    monkeypatch.setattr("contextunity.router.service.shield_client.shield_get_secret", fake_get)
+
+    state = _state()
+    # Active graph key "default" matches project_config.graph.default
+    state["metadata"]["graph_name"] = "project:nszu:default"
+    state["metadata"]["project_config"]["graph"]["default"]["nodes"] = [
+        {
+            "name": "planner",
+            "prompt_version": compute_prompt_version(CANONICAL_PROMPT),
+            "graph_key": "default",
+        }
+    ]
+    prompt = resolve_node_prompt(state, "planner", "Injected manifest prompt")
+
+    assert prompt == CANONICAL_PROMPT
+    assert calls == [("nszu/prompts/default/planner", "tenant-b")]
 
 
 def test_shield_enabled_prompt_validation_preserves_trailing_newline(monkeypatch):

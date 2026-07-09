@@ -38,7 +38,7 @@ from contextunity.router.cortex.compiler.platform_tools.helpers.sql import (
     needs_table,
 )
 from contextunity.router.cortex.compiler.state_routing import read_state_input
-from contextunity.router.cortex.config_resolution import get_node_config
+from contextunity.router.cortex.config_resolution import get_node_config, metadata_graph_key
 from contextunity.router.cortex.types import (
     GraphState,
     NodeFunc,
@@ -286,7 +286,8 @@ async def _parallel_path(
     node_name: str = "visualizer",
 ) -> tuple[list[ParsedComponent], TokenUsageDict]:
     """Fan out report/table/chart sub-prompts as concurrent LLM calls and merge results."""
-    visualizer_node = get_node_config(project_config, "visualizer")
+    graph_key = metadata_graph_key(state) if state is not None else None
+    visualizer_node = get_node_config(project_config, node_name, graph_key=graph_key)
     variants_versions = _narrow_dict(visualizer_node.get("prompt_variants_versions", {}))
 
     tasks: dict[str, tuple[str, str | None]] = {

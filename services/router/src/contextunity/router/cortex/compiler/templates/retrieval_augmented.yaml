@@ -21,8 +21,10 @@ config:
   # Default: no external data sources. Projects inject via manifest config.
   data_sources: []
 
-  pipeline:
-    memory: false
+  memory:
+    inject: false
+    depth: standard
+  stages:
     reflection: true
     verification: true
     visualization: true

@@ -9,115 +9,18 @@ from contextunity.core.types import (
     ContextUnitPayload,
     JsonDict,
     is_json_dict,
-    is_object_dict,
 )
 
-from contextunity.router.cortex.compiler.types import CompilerNodeSpec, NodeMeta
+from contextunity.router.cortex.compiler.types import (
+    CompilerNodeSpec,
+    coerce_compiler_node_spec,
+)
 from contextunity.router.cortex.types import (
     RegisteredGraphMap,
     RegisteredProjectConfig,
     RegisteredToolEntry,
 )
 from contextunity.router.service.registration_tools import registered_federated_tool_entries
-
-
-def coerce_compiler_node_spec(raw: JsonDict) -> CompilerNodeSpec:
-    """Narrow a graph entry node dict into ``CompilerNodeSpec`` (bundle wire → L4 store)."""
-    spec: CompilerNodeSpec = {}
-    name = raw.get("name")
-    if not isinstance(name, str) or not name:
-        raise ConfigurationError(message=f"Node entry missing non-empty name: {raw!r}")
-    spec["name"] = name
-    node_type = raw.get("type")
-    if node_type in ("llm", "embeddings", "agent", "tool"):
-        spec["type"] = node_type
-    elif node_type is not None:
-        raise ConfigurationError(message=f"Invalid node type for '{name}': {node_type!r}")
-    elif any(key in raw for key in ("tool_binding", "tools", "toolkits")):
-        raise ConfigurationError(
-            message=f"Node '{name}' declares tool bindings without an explicit valid type",
-        )
-    mode = raw.get("mode")
-    if isinstance(mode, str):
-        spec["mode"] = mode
-    model = raw.get("model")
-    if isinstance(model, str):
-        spec["model"] = model
-    prompt_ref = raw.get("prompt_ref")
-    if isinstance(prompt_ref, str):
-        spec["prompt_ref"] = prompt_ref
-    prompt_variants_ref = raw.get("prompt_variants_ref")
-    if isinstance(prompt_variants_ref, str):
-        spec["prompt_variants_ref"] = prompt_variants_ref
-    prompt_version = raw.get("prompt_version")
-    if isinstance(prompt_version, str):
-        spec["prompt_version"] = prompt_version
-    prompt_signature = raw.get("prompt_signature")
-    if isinstance(prompt_signature, str):
-        spec["prompt_signature"] = prompt_signature
-    prompt_variants_versions = raw.get("prompt_variants_versions")
-    if is_json_dict(prompt_variants_versions):
-        spec["prompt_variants_versions"] = {
-            str(key): value
-            for key, value in prompt_variants_versions.items()
-            if isinstance(value, str)
-        }
-    description = raw.get("description")
-    if isinstance(description, str):
-        spec["description"] = description
-    model_secret_ref = raw.get("model_secret_ref")
-    if isinstance(model_secret_ref, str):
-        spec["model_secret_ref"] = model_secret_ref
-    goal = raw.get("goal")
-    if isinstance(goal, str):
-        spec["goal"] = goal
-    persona = raw.get("persona")
-    if isinstance(persona, str):
-        spec["persona"] = persona
-    tool_name = raw.get("tool_name")
-    if isinstance(tool_name, str):
-        spec["tool_name"] = tool_name
-    tool_kind = raw.get("tool_kind")
-    if isinstance(tool_kind, str):
-        spec["tool_kind"] = tool_kind
-    tool_binding = raw.get("tool_binding")
-    if isinstance(tool_binding, str):
-        spec["tool_binding"] = tool_binding
-    if raw.get("pii_masking") is True:
-        spec["pii_masking"] = True
-    config = raw.get("config")
-    if is_json_dict(config):
-        spec["config"] = {str(k): v for k, v in config.items()}
-    meta = raw.get("meta")
-    if is_object_dict(meta):
-        node_meta: NodeMeta = {}
-        for meta_key in ("tool_kind", "source", "toolkit"):
-            meta_val = meta.get(meta_key)
-            if isinstance(meta_val, str):
-                node_meta[meta_key] = meta_val
-        if node_meta:
-            spec["meta"] = node_meta
-    tools = raw.get("tools")
-    if isinstance(tools, list):
-        tool_names = [item for item in tools if isinstance(item, str)]
-        if len(tool_names) != len(tools):
-            raise ConfigurationError(message=f"Node '{name}' has non-string tools entries")
-        spec["tools"] = tool_names
-    toolkits = raw.get("toolkits")
-    if isinstance(toolkits, list):
-        toolkit_names = [item for item in toolkits if isinstance(item, str)]
-        if len(toolkit_names) != len(toolkits):
-            raise ConfigurationError(message=f"Node '{name}' has non-string toolkits entries")
-        spec["toolkits"] = toolkit_names
-    graph_key = raw.get("graph_key")
-    if isinstance(graph_key, str) and graph_key:
-        spec["graph_key"] = graph_key
-    allowed_tenants = raw.get("allowed_tenants")
-    if isinstance(allowed_tenants, list):
-        tenants = [item for item in allowed_tenants if isinstance(item, str) and item]
-        if tenants:
-            spec["allowed_tenants"] = tenants
-    return spec
 
 
 def _tool_dict_to_registered(raw: JsonDict) -> RegisteredToolEntry | None:
@@ -234,7 +137,6 @@ def registered_project_config_from_persisted(
 
 
 __all__ = [
-    "coerce_compiler_node_spec",
     "nodes_from_graph_map",
     "registered_project_config_from_bundle",
     "registered_project_config_from_persisted",

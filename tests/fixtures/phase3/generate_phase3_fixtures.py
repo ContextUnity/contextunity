@@ -497,6 +497,10 @@ def check_phase3_fixture_profile(profile: str) -> list[str]:
     docs_dir = output_dir / "documentation_sources"
     if not docs_dir.exists() or not any(docs_dir.iterdir()):
         problems.append("documentation_sources/*")
+    # M00 completeness: BrainSynapse seed is Phase 2 shared dependency (not regenerated as 43).
+    phase2_synapses = FIXTURE_DIR.parent / "phase2" / "synapses_seed_42.json"
+    if not phase2_synapses.exists():
+        problems.append("phase2/synapses_seed_42.json")
     if problems:
         return problems
 

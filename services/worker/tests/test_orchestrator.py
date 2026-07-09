@@ -39,7 +39,7 @@ class TestExecuteFederatedToolActivity:
 
         manifest = ContextUnityProject.model_validate(
             {
-                "apiVersion": "contextunity/v1alpha7",
+                "apiVersion": "contextunity/v1alpha8",
                 "kind": "ContextUnityProject",
                 "project": {
                     "id": "proj",
@@ -51,7 +51,9 @@ class TestExecuteFederatedToolActivity:
                     "default_graph": "demo",
                     "toolkits": ["WorkerToolkit"],
                     "graph": {"demo": {"template": "yaml:demo"}},
-                    "policy": {"models": {"llm": {"default": "openai/gpt-4o"}}},
+                    "config": {
+                        "policy": {"models": {"llm": {"default": "openai/gpt-4o"}}},
+                    },
                 },
             }
         )

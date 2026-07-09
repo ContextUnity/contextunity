@@ -295,16 +295,19 @@ class TestIngestDocumentationCellPostgresParity:
             visibility="internal",
         )
 
-        results = await postgres_store.hybrid_search(
-            query_text=f"BrainSynapse learning trace {marker}",
-            query_vec=[0.0] * 768,
+        # Documentation cells are node_kind='documentation'; use query_cells
+        # (same contract as SQLite parity), not hybrid_search (chunk-only).
+        results = await postgres_store.query_cells(
             tenant_id=DOC_TENANT_ID,
+            cell_kind="documentation",
+            source_type="documentation",
+            query_text=f"BrainSynapse learning trace {marker}",
         )
-        match = next(r for r in results if r.node.id == doc_id)
-        assert match.node.metadata["doc_type"] == "rpc_reference"
-        assert match.node.metadata["phase"] == 2
-        assert match.node.metadata["visibility"] == "internal"
-        assert match.node.metadata["source_hash"] == content_hash_of(content)
+        match = next(r for r in results if r["id"] == doc_id)
+        assert match["metadata"]["doc_type"] == "rpc_reference"
+        assert match["metadata"]["phase"] == 2
+        assert match["metadata"]["visibility"] == "internal"
+        assert match["metadata"]["source_hash"] == content_hash_of(content)
 
     @pytest.mark.asyncio
     async def test_reingesting_unchanged_source_is_idempotent(self, postgres_store):
@@ -319,10 +322,13 @@ class TestIngestDocumentationCellPostgresParity:
         second_id = await ingest_documentation_cell(postgres_store, **kwargs)
         assert first_id == second_id
 
-        results = await postgres_store.hybrid_search(
-            query_text=f"Stable content {marker}", query_vec=[0.0] * 768, tenant_id=DOC_TENANT_ID
+        results = await postgres_store.query_cells(
+            tenant_id=DOC_TENANT_ID,
+            cell_kind="documentation",
+            source_type="documentation",
+            query_text=f"Stable content {marker}",
         )
-        matches = [r for r in results if r.node.id == first_id]
+        matches = [r for r in results if r["id"] == first_id]
         assert len(matches) == 1
 
     @pytest.mark.asyncio
@@ -387,11 +393,12 @@ class TestIngestDocumentationCellPostgresParity:
         )
         assert first_id == second_id
 
-        results = await postgres_store.hybrid_search(
-            query_text=f"Version two updated {marker}",
-            query_vec=[0.0] * 768,
+        results = await postgres_store.query_cells(
             tenant_id=DOC_TENANT_ID,
+            cell_kind="documentation",
+            source_type="documentation",
+            query_text=f"Version two updated {marker}",
         )
-        match = next(r for r in results if r.node.id == first_id)
-        assert match.node.content == second_content
-        assert match.node.metadata["source_hash"] == content_hash_of(second_content)
+        match = next(r for r in results if r["id"] == first_id)
+        assert match["content"] == second_content
+        assert match["metadata"]["source_hash"] == content_hash_of(second_content)

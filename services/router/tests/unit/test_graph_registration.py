@@ -3,8 +3,8 @@
 import pytest
 from contextunity.core.exceptions import ConfigurationError
 
+from contextunity.router.cortex.compiler.types import coerce_compiler_node_spec
 from contextunity.router.service.graph_registration import _project_manifest_config
-from contextunity.router.service.registration_projection import coerce_compiler_node_spec
 
 
 def test_project_manifest_config_promotes_nested_max_retries() -> None:
@@ -44,6 +44,20 @@ def test_project_manifest_config_coerces_nested_float_max_retries() -> None:
     manifest = _project_manifest_config({"config": {"max_retries": 5.0}})
     assert manifest is not None
     assert manifest.get("max_retries") == 5
+
+
+def test_project_manifest_config_promotes_runtime_without_folding_into_config() -> None:
+    """alpha8 runtime stays opaque while compiler knobs are promoted explicitly."""
+    manifest = _project_manifest_config(
+        {
+            "config": {"memory": {"inject": True}},
+            "runtime": {"max_retries": 3, "tool_config": {"top_k": 15}},
+        }
+    )
+
+    assert manifest is not None
+    assert manifest.get("max_retries") == 3
+    assert manifest.get("config") == {"memory": {"inject": True}}
 
 
 def test_project_manifest_config_preserves_graph_prompt_config() -> None:

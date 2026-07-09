@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
 from contextunity.core import ContextToken, get_contextunit_logger
-from contextunity.core.exceptions import SecurityError
+from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.faults import fault_event
 from contextunity.core.narrowing import as_str, str_list_as_json
 from contextunity.core.parsing import json_loads
@@ -25,21 +25,21 @@ from contextunity.core.types import (
 )
 from langchain_core.callbacks import dispatch_custom_event
 from langchain_core.messages import BaseMessage
+from pydantic import ValidationError
 
 from contextunity.router.core.config.main import get_core_config
 from contextunity.router.core.config.models import AutoExtractSettings
 from contextunity.router.cortex.compiler.dlq0 import write_router_dlq_event
 from contextunity.router.cortex.compiler.memory_injection import (
-    AutoExtractGraphCompletionPipelineConfig,
-    AutoExtractPipelineConfig,
-    AutoExtractUserMessagePipelineConfig,
-    GraphPipelineConfig,
+    AutoExtractGraphCompletionConfig,
+    AutoExtractMemoryConfig,
+    AutoExtractUserMessageConfig,
 )
 from contextunity.router.cortex.compiler.platform_tools.brain.client import (
     BrainClientProtocol,
     get_brain_client,
 )
-from contextunity.router.cortex.config_resolution import metadata_project_config
+from contextunity.router.cortex.config_resolution import active_graph_entry
 from contextunity.router.cortex.types import GraphState, extract_message_content
 
 from .model_catalog import load_model_catalog, select_cheapest_extract_model
@@ -49,6 +49,7 @@ logger = get_contextunit_logger(__name__)
 
 _cooldown_until: dict[str, float] = {}
 _extracted_conversation_hashes: dict[str, set[str]] = {}
+_MAX_BACKGROUND_TASKS = 512
 _background_tasks: set[asyncio.Task[object]] = set()
 
 AutoExtractTrigger = Literal["graph_completion", "user_message"]
@@ -109,7 +110,7 @@ class AsyncInvokableModel(Protocol):
 
 @dataclass(frozen=True)
 class ResolvedAutoExtractPolicy:
-    """Effective auto-extract policy after router defaults and graph pipeline overrides."""
+    """Effective auto-extract policy after router defaults + graph ``config.memory.auto_extract``."""
 
     enabled: bool
     graph_completion_enabled: bool
@@ -198,72 +199,60 @@ def _policy_key(tenant_id: str, user_id: str) -> str:
     return f"{tenant_id}:{user_id}"
 
 
-def _graph_key_from_state(state: GraphState) -> str | None:
-    metadata_raw = state.get("metadata")
-    if not is_object_dict(metadata_raw):
+def _graph_auto_extract_from_state(state: GraphState) -> AutoExtractMemoryConfig | None:
+    """Read per-graph ``config.memory.auto_extract`` only (v1alpha8 public path).
+
+    Graph entry comes from L4 ``RegisteredProjectConfig.graph`` via
+    :func:`active_graph_entry` (``JsonDict``). Missing block → no override.
+    """
+    entry = active_graph_entry(state)
+    if entry is None:
         return None
-    graph_name = metadata_raw.get("graph_name")
-    if not isinstance(graph_name, str) or not graph_name:
+    raw_config = entry.get("config")
+    if not is_json_dict(raw_config):
         return None
-    return graph_name.rsplit(":", 1)[-1]
+    raw_memory = raw_config.get("memory")
+    if not is_json_dict(raw_memory):
+        return None
+    raw_auto = raw_memory.get("auto_extract")
+    if raw_auto is None:
+        return None
+    if not is_json_dict(raw_auto):
+        raise ConfigurationError(message="config.memory.auto_extract must be a JSON object")
+    try:
+        return AutoExtractMemoryConfig.model_validate(raw_auto)
+    except ValidationError as exc:
+        raise ConfigurationError(message=f"Invalid config.memory.auto_extract: {exc}") from exc
 
 
-def _pipeline_auto_extract_from_state(state: GraphState) -> AutoExtractPipelineConfig | None:
-    project_config = metadata_project_config(state)
-    graph_map = project_config.get("graph")
-    if not is_object_dict(graph_map):
-        return None
-    graph_key = _graph_key_from_state(state)
-    entry: object | None = None
-    if graph_key is not None:
-        entry = graph_map.get(graph_key)
-    if not is_object_dict(entry):
-        candidates = [value for value in graph_map.values() if is_object_dict(value)]
-        if len(candidates) != 1:
-            return None
-        entry = candidates[0]
-    pipeline_raw = entry.get("pipeline")
-    if not is_object_dict(pipeline_raw):
-        return None
-    pipeline = GraphPipelineConfig.model_validate(pipeline_raw)
-    return pipeline.auto_extract
-
-
-def _resolve_pipeline_field[T](
-    base: T,
-    pipeline: AutoExtractPipelineConfig | None,
-    field: str,
-) -> T:
-    if pipeline is None:
-        return base
-    override = getattr(pipeline, field)
+def _coalesce[T](override: T | None, base: T) -> T:
     return override if override is not None else base
 
 
 def _resolve_trigger_bool(
     *,
     global_value: bool,
-    pipeline_block: AutoExtractGraphCompletionPipelineConfig
-    | AutoExtractUserMessagePipelineConfig
-    | None,
+    trigger_override: AutoExtractGraphCompletionConfig | AutoExtractUserMessageConfig | None,
 ) -> bool:
-    if pipeline_block is not None and pipeline_block.enabled is not None:
-        return pipeline_block.enabled
+    if trigger_override is not None and trigger_override.enabled is not None:
+        return trigger_override.enabled
     return global_value
 
 
 def _merge_graph_completion(
     global_cfg: AutoExtractSettings,
-    pipeline: AutoExtractPipelineConfig | None,
+    graph_auto_extract: AutoExtractMemoryConfig | None,
 ) -> tuple[bool, bool]:
     graph_global = global_cfg.graph_completion
     enabled = _resolve_trigger_bool(
         global_value=graph_global.enabled,
-        pipeline_block=pipeline.graph_completion if pipeline is not None else None,
+        trigger_override=(
+            graph_auto_extract.graph_completion if graph_auto_extract is not None else None
+        ),
     )
     hash_dedup = graph_global.hash_dedup
-    if pipeline is not None and pipeline.graph_completion is not None:
-        override = pipeline.graph_completion.hash_dedup
+    if graph_auto_extract is not None and graph_auto_extract.graph_completion is not None:
+        override = graph_auto_extract.graph_completion.hash_dedup
         if override is not None:
             hash_dedup = override
     return enabled, hash_dedup
@@ -271,16 +260,18 @@ def _merge_graph_completion(
 
 def _merge_user_message(
     global_cfg: AutoExtractSettings,
-    pipeline: AutoExtractPipelineConfig | None,
+    graph_auto_extract: AutoExtractMemoryConfig | None,
 ) -> tuple[bool, int]:
     user_global = global_cfg.user_message
     enabled = _resolve_trigger_bool(
         global_value=user_global.enabled,
-        pipeline_block=pipeline.user_message if pipeline is not None else None,
+        trigger_override=(
+            graph_auto_extract.user_message if graph_auto_extract is not None else None
+        ),
     )
     cooldown_seconds = user_global.cooldown_seconds
-    if pipeline is not None and pipeline.user_message is not None:
-        override = pipeline.user_message.cooldown_seconds
+    if graph_auto_extract is not None and graph_auto_extract.user_message is not None:
+        override = graph_auto_extract.user_message.cooldown_seconds
         if override is not None:
             cooldown_seconds = override
     return enabled, cooldown_seconds
@@ -295,14 +286,19 @@ def trigger_enabled(policy: ResolvedAutoExtractPolicy, trigger: AutoExtractTrigg
 
 
 def resolve_auto_extract_policy(*, state: GraphState) -> ResolvedAutoExtractPolicy:
-    """Merge router defaults with the active graph's ``pipeline.auto_extract`` block."""
+    """Merge router defaults with the active graph's ``config.memory.auto_extract`` block."""
     global_cfg = get_core_config().memory.auto_extract
-    pipeline = _pipeline_auto_extract_from_state(state)
-    enabled = _resolve_pipeline_field(global_cfg.enabled, pipeline, "enabled")
-    graph_completion_enabled, graph_completion_hash_dedup = _merge_graph_completion(
-        global_cfg, pipeline
+    graph_auto_extract = _graph_auto_extract_from_state(state)
+    enabled = _coalesce(
+        graph_auto_extract.enabled if graph_auto_extract is not None else None,
+        global_cfg.enabled,
     )
-    user_message_enabled, user_message_cooldown_seconds = _merge_user_message(global_cfg, pipeline)
+    graph_completion_enabled, graph_completion_hash_dedup = _merge_graph_completion(
+        global_cfg, graph_auto_extract
+    )
+    user_message_enabled, user_message_cooldown_seconds = _merge_user_message(
+        global_cfg, graph_auto_extract
+    )
     if not enabled:
         graph_completion_enabled = False
         user_message_enabled = False
@@ -313,16 +309,25 @@ def resolve_auto_extract_policy(*, state: GraphState) -> ResolvedAutoExtractPoli
         graph_completion_hash_dedup=graph_completion_hash_dedup,
         user_message_enabled=user_message_enabled,
         user_message_cooldown_seconds=user_message_cooldown_seconds,
-        min_messages=_resolve_pipeline_field(global_cfg.min_messages, pipeline, "min_messages"),
-        max_facts_per_extraction=_resolve_pipeline_field(
-            global_cfg.max_facts_per_extraction, pipeline, "max_facts_per_extraction"
+        min_messages=_coalesce(
+            graph_auto_extract.min_messages if graph_auto_extract is not None else None,
+            global_cfg.min_messages,
         ),
-        max_cost_usd=_resolve_pipeline_field(global_cfg.max_cost_usd, pipeline, "max_cost_usd"),
-        confidence_threshold=_resolve_pipeline_field(
-            global_cfg.confidence_threshold, pipeline, "confidence_threshold"
+        max_facts_per_extraction=_coalesce(
+            graph_auto_extract.max_facts_per_extraction if graph_auto_extract is not None else None,
+            global_cfg.max_facts_per_extraction,
         ),
-        extraction_model=_resolve_pipeline_field(
-            global_cfg.extraction_model, pipeline, "extraction_model"
+        max_cost_usd=_coalesce(
+            graph_auto_extract.max_cost_usd if graph_auto_extract is not None else None,
+            global_cfg.max_cost_usd,
+        ),
+        confidence_threshold=_coalesce(
+            graph_auto_extract.confidence_threshold if graph_auto_extract is not None else None,
+            global_cfg.confidence_threshold,
+        ),
+        extraction_model=_coalesce(
+            graph_auto_extract.extraction_model if graph_auto_extract is not None else None,
+            global_cfg.extraction_model,
         ),
         models_catalog_path=global_cfg.models_catalog_path,
     )
@@ -349,6 +354,13 @@ def _skip_reason_for_extract(
     user_id: str,
     conversation_hash: str,
 ) -> str | None:
+    """Pre-schedule gates (must stay aligned with :func:`_record_extract_success`).
+
+    ``graph_completion_hash_dedup``: when True, skip if this conversation_hash
+    was already recorded as success for the same tenant/user. Recording only
+    happens after a successful extract via ``_record_extract_success`` — never
+    on skip or failure.
+    """
     if not trigger_enabled(policy, trigger):
         return "trigger_disabled"
     if trigger == "graph_completion" and policy.graph_completion_hash_dedup:
@@ -368,6 +380,11 @@ def _record_extract_success(
     user_id: str,
     conversation_hash: str,
 ) -> None:
+    """Post-success bookkeeping for hash_dedup / user_message cooldown.
+
+    Mirror of :func:`_skip_reason_for_extract` — only update state that the
+    skip path consults, and only when the corresponding policy flag is on.
+    """
     key = _policy_key(tenant_id, user_id)
     if trigger == "graph_completion" and policy.graph_completion_hash_dedup:
         _extracted_conversation_hashes.setdefault(key, set()).add(conversation_hash)
@@ -692,6 +709,14 @@ def _schedule_background(coro: Coroutine[object, object, object]) -> None:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         logger.debug("auto_extract: no running loop; skipping background schedule")
+        coro.close()
+        return
+    if len(_background_tasks) >= _MAX_BACKGROUND_TASKS:
+        logger.error(
+            "auto_extract: background task queue full (%s); dropping job",
+            _MAX_BACKGROUND_TASKS,
+        )
+        coro.close()
         return
     task: asyncio.Task[object] = loop.create_task(coro)
     _track_background_task(task)

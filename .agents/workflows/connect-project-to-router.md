@@ -4,7 +4,7 @@ description: How to connect a new or existing project to ContextRouter (Consumer
 
 # Connect Project to ContextRouter
 
-This workflow describes how to connect a Python project to **ContextRouter**, the central orchestration engine of ContextUnity. Based on the `contextunity/v1alpha6` manifest-driven architecture.
+This workflow describes how to connect a Python project to **ContextRouter**, the central orchestration engine of ContextUnity. Based on the `contextunity/v1alpha8` manifest-driven architecture.
 
 ## Modes of Integration
 
@@ -59,7 +59,7 @@ MY_PLANNER_KEY=sk-...
 
 Provider Mode requires a manifest. Create `contextunity.project.yaml` in your project root.
 
-> **Manifest schema version: `contextunity/v1alpha7`.**
+> **Manifest schema version: `contextunity/v1alpha8`.**
 
 `router.graph` is a **map** of `<graph_id>` → `RouterGraph` definition. Each graph must define **exactly one** source:
 - **inline** — explicit `nodes` + `edges`
@@ -67,7 +67,7 @@ Provider Mode requires a manifest. Create `contextunity.project.yaml` in your pr
 - **builtin** — platform-owned graph (e.g. `dispatcher`)
 
 ```yaml
-apiVersion: "contextunity/v1alpha7"
+apiVersion: "contextunity/v1alpha8"
 kind: "ContextUnityProject"
 
 project:
@@ -319,7 +319,7 @@ MY_PLANNER_KEY=sk-...
 ```
 
 ## Review Checklist for Success
-- [ ] Manifest uses `apiVersion: "contextunity/v1alpha7"` (NOT legacy schemas)
+- [ ] Manifest uses `apiVersion: "contextunity/v1alpha8"` (NOT legacy schemas)
 - [ ] `router.graph` is a **map** (e.g., `graph: { my-project: { ... } }`)
 - [ ] Each graph has exactly one source: inline `nodes`+`edges`, `template`, or `builtin`
 - [ ] `router.policy.models` is present with `llm.default` (NOT legacy `ai_model_policy`)

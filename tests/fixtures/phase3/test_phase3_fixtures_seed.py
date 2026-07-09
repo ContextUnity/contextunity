@@ -119,11 +119,18 @@ def test_check_detects_stale_generated_fixture():
 
 
 def test_synapses_reused_from_phase2():
+    """Phase 3 M00 must load Phase 2 synapses seed (required dependency)."""
     data = load_phase3_fixtures()
-    assert "synapses" in data
-    # basic check if loaded
-    if data["synapses"]:
-        assert "seed" in data["synapses"] or len(data["synapses"]) > 0
+    synapses = data["synapses"]
+    assert isinstance(synapses, dict)
+    assert synapses.get("seed") == 42 or "synapses" in synapses or len(synapses) > 0
+    phase2_path = FIXTURE_DIR.parent / "phase2" / "synapses_seed_42.json"
+    assert phase2_path.exists(), "Phase 2 synapses_seed_42.json is required for Phase 3 M00"
+
+
+def test_golden_profile_check_is_clean():
+    """CI gate: equivalent to ``generate_phase3_fixtures.py --profile=golden --check``."""
+    assert check_phase3_fixture_profile("golden") == []
 
 
 @pytest.mark.skipif(

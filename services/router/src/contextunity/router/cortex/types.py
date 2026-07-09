@@ -192,7 +192,7 @@ class GraphState(TypedDict):
     _token_usage: NotRequired[Annotated[dict[str, object], _merge_token_usage]]
 
     # Written by the auto-injected _memory_load / _memory_synapse_query
-    # nodes (pipeline.memory: true) — separate keys per Brain namespace
+    # nodes (config.memory.inject: true) — separate keys per Brain namespace
     # (BrainCell facts/episodes vs. BrainSynapse rows), not reducer-merged
     # since exactly one of each node runs per graph.
     memory: NotRequired[dict[str, object]]

@@ -21,6 +21,10 @@ RouterNode = _router.RouterNode
 RouterNodeMeta = _router.RouterNodeMeta
 RouterNodeType = _router.RouterNodeType
 RouterPolicy = _router.RouterPolicy
+RouterGraphConfig = _router.RouterGraphConfig
+RouterGraphMemoryConfig = _router.RouterGraphMemoryConfig
+RouterMemoryConfig = _router.RouterMemoryConfig
+RouterConfigSection = _router.RouterConfigSection
 RouterSection = _router.RouterSection
 ToolkitOverride = _router.ToolkitOverride
 ToolkitRef = _router.ToolkitRef
@@ -315,7 +319,7 @@ class ContextUnityProject(ManifestModel):
     v1alpha Target Schema for stable Canonical ContextUnity project integration.
     """
 
-    apiVersion: Literal["contextunity/v1alpha7"]
+    apiVersion: Literal["contextunity/v1alpha8"]
     kind: Literal["ContextUnityProject"]
 
     project: ProjectSection
@@ -425,7 +429,7 @@ class ContextUnityMigrationOverlay(ManifestModel):
     Separated strictly to preserve the purity of canonical v1alpha config.
     """
 
-    apiVersion: Literal["contextunity/v1alpha7"]
+    apiVersion: Literal["contextunity/v1alpha8"]
     kind: Literal["ContextUnityMigrationOverlay"]
     target_ref: str
     project: OverlayProject

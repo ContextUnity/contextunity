@@ -131,6 +131,7 @@ class FakeBrainClient:
                 "user_id": user_id,
                 "cell_kind": cell_kind,
                 "limit": limit,
+                "scope_path": scope_path,
             }
         )
         return self._fact_cells
@@ -270,6 +271,59 @@ class TestBrainMemoryReadExecutor:
         state = _state_with_token()
         await brain_memory_read_executor(state, BrainMemoryReadConfig(last_n=3))
         assert fake_brain.get_recent_episodes_calls[0]["limit"] == 3
+
+    @pytest.mark.asyncio
+    async def test_scope_path_propagated_to_query_cells(self, fake_brain):
+        state = _state_with_token()
+        await brain_memory_read_executor(
+            state, BrainMemoryReadConfig(scope_path="acme.session", search_depth="standard")
+        )
+        assert fake_brain.query_cells_calls[0]["scope_path"] == "acme.session"
+
+    @pytest.mark.asyncio
+    async def test_identical_read_hits_per_run_cache(self, fake_brain):
+        """Phase 3 M04: second identical brain_memory_read in a run is cache-hit."""
+        fake_brain._episodes = [{"id": "ep1", "content": "hello"}]
+        fake_brain._fact_cells = [{"metadata": {"fact_key": "name", "fact_value": "Alice"}}]
+        state = _state_with_token()
+        cfg = BrainMemoryReadConfig(search_depth="standard")
+        first = await brain_memory_read_executor(state, cfg)
+        # _memory_load uses state_output_key="memory", so the next read sees
+        # the previous result (including the embedded per-run cache).
+        state["memory"] = first
+        second = await brain_memory_read_executor(state, cfg)
+        assert first["cache_hit"] is False
+        assert second["cache_hit"] is True
+        assert second["facts"] == first["facts"]
+        assert len(fake_brain.get_recent_episodes_calls) == 1
+        assert len(fake_brain.query_cells_calls) == 1
+
+    def test_memory_read_cache_key_is_separator_safe(self):
+        """Cache keys must not collide when values contain '|' or stringify oddly."""
+        import json
+
+        from contextunity.router.cortex.compiler.platform_tools.brain.executors import (
+            _memory_read_cache_key,
+            _structured_cache_key,
+        )
+
+        # Pipe-joined keys would collide: scope "acme|session" + memory_scope "default"
+        # vs scope "acme" + memory_scope "session|default".
+        cfg_a = BrainMemoryReadConfig(scope_path="acme|session", memory_scope="default")
+        cfg_b = BrainMemoryReadConfig(scope_path="acme", memory_scope="session|default")
+        key_a = _memory_read_cache_key("tenant", "user", cfg_a)
+        key_b = _memory_read_cache_key("tenant", "user", cfg_b)
+        assert key_a != key_b
+
+        # Nulls serialize as JSON null, not the string "None".
+        assert _structured_cache_key(None) == "[null]"
+        assert _structured_cache_key("None") == '["None"]'
+        assert _structured_cache_key(None) != _structured_cache_key("None")
+
+        # Structured keys are valid JSON arrays.
+        parsed = json.loads(key_a)
+        assert isinstance(parsed, list)
+        assert "acme|session" in parsed
 
 
 # ── Tests: brain_memory_write ────────────────────────────────────────────

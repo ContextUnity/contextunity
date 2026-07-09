@@ -84,11 +84,10 @@ Proprietary — ContextUnity © 2024-2026 (Core/Router/Brain/Worker/Workshop: Ap
 ## Orientation
 - **Repo index**: `docs/repo_map.txt` (generated; verify in source). API signatures: `docs/reference/api/`.
 - **Tier-specific rules**: read the `AGENTS.md` in the package or service you are editing (`packages/core/`, `services/*`, `extensions/*`).
-
-## Session Lifecycle
-- **Start**: read `.agents/agent-run.md`; initialize if `idle`, resume if `active`.
-- **During**: update `step` and `changes`.
-- **End**: run the **`handoff`** skill (schema and reset steps live there).
+- **Planner**: `../planner/` is the separate roadmap repo. Start from the roadmap and current reality docs, then phase `milestone.md`, then `plans/active/` when scoping work; use planner drift/term/index scripts before claiming a state change.
+- **Skills**: use the matching skill from `.agents/skills/` when a task fits. Keep task notes in the current plan or in the conversation.
+- **Docs Sync**: when code changes affect behavior, APIs, types, or workflow, update the relevant documentation in the same task instead of leaving stale docs behind.
+- **Local / live test gates** (pre-push, `BRAIN_TEST_DSN`, compose Postgres): follow the **`tdd`** skill.
 
 ## Repo-Wide Invariants
 
@@ -98,6 +97,7 @@ Proprietary — ContextUnity © 2024-2026 (Core/Router/Brain/Worker/Workshop: Ap
 4. **Retrieval**: Query MemPalace first for architecture/design questions.
 5. **Type & Contract Boundaries**: Before any typing, payload, JSON/gRPC seam, or `dict[str, object]` cleanup — read [docs/architecture/type-boundaries.md](docs/architecture/type-boundaries.md) and follow the **`contract-boundaries`** skill. Services import types from `contextunity.core.types` / `contextunity.core.sdk.types`; never redefine `JsonValue`, `ContextUnitPayload`, or parallel trees locally. For bare `object` narrowing use `contextunity.core.narrowing`; for L3 payload keys use `contextunity.core.sdk.payload` (§4.5). After typing/security refactors, run **runtime guards** in [type-boundaries.md §8.1](docs/architecture/type-boundaries.md) (`test_security`, `test_contract_boundaries`, `test_engine_imports`) — `basedpyright` alone misses metadata/tuple, `TYPE_CHECKING` `NameError`, and cross-module Pydantic `JsonValue` failures.
 6. **Shield Prompt Contract**: In Shield mode, prompts are stored in Shield and read by Router through attenuated node tokens. Do not add per-prompt Shield scopes; use coarse `shield:secrets:write` for bootstrap writes and coarse `shield:secrets:read` plus Shield-side project/node/tenant checks for prompt reads.
+7. **LLM Context Export**: Run `./scripts/collect-llm-context.sh` only near the end of the task, after code/docs changes are settled and before handoff or upload.
 
 ## Skill Routing Table
 
@@ -108,7 +108,7 @@ Before starting any significant task, choose at most **1 primary skill** and **0
 | Typing, JSON/gRPC payloads, boundary guards, `basedpyright` strict | **`contract-boundaries`** (primary) |
 | New feature/platform behavior | `acdd-feature-development` |
 | Bug/regression/performance | `diagnose` |
-| Code implementation loop | `tdd` |
+| Code implementation loop; pre-push / pytest gates; live Postgres (`BRAIN_TEST_DSN`, compose) | `tdd` |
 | Run lint/pyright/conformance after boundary work | `type-validation` (supporting) |
 | Security/auth/tokens/Shield | `security-implementation` |
 | Permission denied / Shield mismatch | `security-debug-permission` |
@@ -984,12 +984,12 @@ Use this skill when implementing or modifying service authorization logic, handl
 
 ---
 name: tdd
-description: "Use this skill to execute the Red-Green-Refactor loop and run targeted or full test suites."
+description: "Use this skill to execute the Red-Green-Refactor loop and run targeted or full test suites, including pre-push gates and live Postgres (BRAIN_TEST_DSN) via Docker Compose."
 ---
 
 # TDD & Test Refactoring Skill (Procedural Workflow)
 
-Use this skill whenever you write or modify tests or application logic. Ensure test design conforms to the guidelines in [testing-standards.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/testing-standards.md).
+Use this skill whenever you write or modify tests or application logic, or when running local/live test gates. Ensure test design conforms to the guidelines in [testing-standards.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/testing-standards.md).
 
 ## Steps
 
@@ -1022,6 +1022,64 @@ Use this skill whenever you write or modify tests or application logic. Ensure t
      # 3. Verify architecture conformance:
      uv run pytest tests/test_architecture_conformance.py
      ```
+
+## Local gates (no live infra)
+
+Default unit/in-process gate from monorepo root (`contextunity/`):
+
+```bash
+./scripts/hooks/pre-push
+# equivalent:
+uv run --all-packages pytest tests/ packages/*/tests/ services/*/tests/ -q --tb=line --strict-markers
+```
+
+Commerce Django contract guards are a separate step in `pre-push` (`extensions/commerce`).
+
+~39 tests **skip** unless `BRAIN_TEST_DSN` is set (or `POSTGRES_DSN` for admin parity). They cover live Postgres parity, RLS, docs ingest, synapse benchmarks, forge admin search — not unit coverage.
+
+## Live Postgres (`BRAIN_TEST_DSN`) via Docker Compose
+
+1. Start infra from monorepo root:
+
+```bash
+docker compose up -d postgres redis   # cu-postgres, cu-redis
+```
+
+2. Preferred DSN (compose network hostname):
+
+```text
+postgresql://contextunity:contextunity_dev@cu-postgres:5432/contextunity
+```
+
+Defaults match `docker-compose.yml` (`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`).
+
+3. **Host `127.0.0.1:5432` often hangs** with Tailscale (bridge/LAN filtering). See troubleshooting in `docker-compose.yml` (`tailscale set --exit-node-allow-lan-access=true`, then recreate containers). When host→published-port is broken, run pytest **on network `contextunity_default`** mounting the host venv:
+
+```bash
+REPO="$(pwd)"   # contextunity monorepo root
+docker run --rm --network contextunity_default \
+  -v "$REPO:$REPO" \
+  -v "$HOME/.local/share/uv:$HOME/.local/share/uv" \
+  -e BRAIN_TEST_DSN="postgresql://contextunity:contextunity_dev@cu-postgres:5432/contextunity" \
+  -e POSTGRES_DSN="postgresql://contextunity:contextunity_dev@cu-postgres:5432/contextunity" \
+  -e HOME="$HOME" \
+  -w "$REPO" \
+  python:3.13-slim \
+  "$REPO/.venv/bin/python3" -m pytest \
+  tests/integration_inproc/ \
+  services/brain/tests/ \
+  services/forge/tests/ \
+  -q --tb=line
+```
+
+If host networking works after the Tailscale fix:
+
+```bash
+export BRAIN_TEST_DSN="postgresql://contextunity:contextunity_dev@127.0.0.1:5432/contextunity"
+uv run --all-packages pytest tests/ packages/*/tests/ services/*/tests/ -q --tb=line --strict-markers
+```
+
+Further repro context: `planner/roadmap/phase-01/tasks/rls-tenant-isolation-proof.md` (Reproducibility note).
 
 
 # ==========================================================================
