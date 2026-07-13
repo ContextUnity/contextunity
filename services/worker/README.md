@@ -54,13 +54,18 @@ src/contextunity/worker/
 │   ├── registry.py          # WorkerRegistry, plugin discovery
 │   ├── worker.py            # Temporal client setup
 │   ├── worker_sdk.py        # Worker-side helper utilities
-│   └── brain_token.py       # Brain token helpers
+│   ├── brain_token.py       # Brain token helpers
+│   └── tenant_gate.py       # Shared Worker tenant allowlist policy
 ├── engines/                 # Pluggable execution backends
 │   ├── temporal_engine.py   # Temporal engine
 │   └── huey_engine.py       # Huey engine
 └── jobs/
     ├── orchestrator.py      # Generic local-tool / Router-graph orchestration
-    └── retention.py         # Retention helpers (invoked explicitly)
+    ├── memory_synthesis.py  # Phase 3 MemorySynthesisWorkflow entrypoint
+    ├── memory_synthesis_contracts.py
+    ├── memory_synthesis_extract.py
+    ├── memory_synthesis_runtime.py
+    └── retention.py         # Fail-closed tombstone for the removed legacy job
 ```
 
 ---
@@ -75,6 +80,15 @@ src/contextunity/worker/
 | `CU_BRAIN_GRPC_URL` | `localhost:50051` | Brain gRPC endpoint |
 | `WORKER_MODULES` | `` | Extra worker module import paths |
 | `WORKER_ENGINE` | `temporal` | Execution backend (`temporal` or `huey`) |
+| `WORKER_TENANTS` | `` | Required comma-separated tenant allowlist for embedding jobs and Memory Synthesis writes |
+| `WORKER_MEMORY_SYNTHESIS_ENABLED` | `false` | Enables fail-closed MemorySynthesisWorkflow batches; embedding enrichment must also be enabled |
+| `WORKER_MEMORY_SYNTHESIS_TRIGGER_MODE` | `admin` | Allowed synthesis trigger: `scheduled`, `threshold`, or `admin` |
+| `WORKER_MEMORY_SYNTHESIS_BATCH_SIZE` | `100` | Maximum old episodes per synthesis batch |
+| `WORKER_MEMORY_SYNTHESIS_SCHEDULE_CRON` | `0 * * * *` | Temporal schedule used by `scheduled` and `threshold` modes |
+| `WORKER_MEMORY_SYNTHESIS_THRESHOLD_EPISODES` | `1000` | Minimum episode backlog before a threshold run proceeds |
+| `WORKER_MEMORY_SYNTHESIS_DLQ_PATH` | `.contextunity/dlq/memory_synthesis.jsonl` | Local DLQ-0 envelope path; runtime requests cannot override it |
+| `WORKER_MEMORY_SYNTHESIS_ENQUEUE_CONCURRENCY` | `4` | Maximum concurrent BrainCell upsert/enqueue operations in one synthesis batch |
+| `WORKER_EMBEDDING_ENRICHMENT_ENABLED` | `false` | Enables durable Brain embedding job consumption and is required by Memory Synthesis |
 | `LOG_LEVEL` | `INFO` | Log level |
 
 ---
@@ -88,3 +102,12 @@ src/contextunity/worker/
 ## License
 
 This project is licensed under the terms specified in [LICENSE.md](LICENSE.md).
+## Shield authentication
+
+Autonomous Worker jobs use the same bootstrap flow as Router registration.
+Set `CU_MANIFEST_PATH`, `CU_PROJECT_SECRET`, `CU_SHIELD_GRPC_URL`, and an
+explicit `WORKER_TENANTS` allowlist. Worker resolves project identity and
+`services.shield.enabled` from the validated manifest, then exchanges the HMAC
+bootstrap proof for a policy-bounded Shield Ed25519 session. Subsequent Brain
+token attenuation and renewal use Shield. Missing manifest, configuration, or
+policy fails closed.

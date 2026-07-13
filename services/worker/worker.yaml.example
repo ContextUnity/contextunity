@@ -19,6 +19,30 @@ log_level: INFO
 # temporal_namespace: default
 
 # -- Worker-Specific ----------------------------------------------------------
+# Memory Synthesis Workflow (Phase 3 M06) defaults off.
+# worker_tenants: acme
+# memory_synthesis_enabled: false
+# memory_synthesis_trigger_mode: admin  # scheduled | threshold | admin
+# memory_synthesis_schedule_cron: "0 * * * *"
+# memory_synthesis_threshold_episodes: 1000
+# memory_synthesis_older_than_days: 30
+# memory_synthesis_batch_size: 100
+# memory_synthesis_dlq_path: .contextunity/dlq/memory_synthesis.jsonl
+# memory_synthesis_enqueue_concurrency: 4
+# Memory Synthesis requires embedding_enrichment.enabled=true and performs a
+# Brain capability preflight before reading old episodes.
+
+# Durable Brain-backed embedding enrichment is opt-in. WORKER_TENANTS is
+# mandatory when enabled; reserved tenants are rejected by the runtime.
+# worker_tenants: acme,_doc
+# embedding_enrichment:
+#   enabled: false
+#   batch_size: 10
+#   max_attempts: 3
+#   initial_backoff_seconds: 1.0
+#   schedule_cron: "*/5 * * * *"
+#   dlq_path: .contextunity/dlq/embedding_enrichment.jsonl
+
 # port: 50052
 # instance_name: default
 # projects_dir: /home/user/projects

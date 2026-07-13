@@ -88,3 +88,29 @@ class TestGetRegistry:
         r1 = get_registry()
         r2 = get_registry()
         assert r1 is r2
+
+
+def test_builtin_jobs_register_memory_synthesis_module():
+    """Built-in worker discovery includes the M06 synthesis workflow."""
+    from contextunity.worker.jobs import register_all
+
+    registry = WorkerRegistry()
+    register_all(registry)
+
+    module = registry.get_module("memory-synthesis")
+    assert module is not None
+    assert module.queue == "memory-synthesis"
+    assert module.workflows
+    assert module.activities
+
+
+def test_embedding_module_registers_split_temporal_activities():
+    """Temporal retry orchestration has distinct claim, attempt, and fail seams."""
+    from contextunity.worker.jobs import register_all
+
+    registry = WorkerRegistry()
+    register_all(registry)
+
+    module = registry.get_module("embedding-enrichment")
+    assert module is not None
+    assert len(module.activities) == 3

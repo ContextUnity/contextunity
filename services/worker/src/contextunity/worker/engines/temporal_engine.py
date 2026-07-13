@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, override
 
 from contextunity.core import ContextUnit, get_contextunit_logger
-from contextunity.core.types import ContextUnitPayload
+from contextunity.core.types import ContextUnitPayload, is_object_dict
+from pydantic import BaseModel
 
 from .base import BaseTaskEngine
 
@@ -13,6 +14,15 @@ if TYPE_CHECKING:
     from temporalio.client import Client
 
 logger = get_contextunit_logger(__name__)
+
+
+def _normalize_workflow_result(value: object) -> ContextUnitPayload:
+    """Normalize Temporal's decoded domain result to the shared L3 payload."""
+    if isinstance(value, BaseModel):
+        value = value.model_dump()
+    if not is_object_dict(value):
+        raise TypeError("Workflow result must be an object payload")
+    return value
 
 
 class TemporalEngine(BaseTaskEngine):
@@ -29,9 +39,9 @@ class TemporalEngine(BaseTaskEngine):
     async def _get_client(self) -> Client:
         """Get or create Temporal client."""
         if self._client is None:
-            from temporalio.client import Client
+            from contextunity.worker.core.temporal_client import connect_temporal_client
 
-            self._client = await Client.connect(self.temporal_host)
+            self._client = await connect_temporal_client(self.temporal_host)
         return self._client
 
     @override
@@ -45,7 +55,20 @@ class TemporalEngine(BaseTaskEngine):
         **kwargs: object,
     ) -> ContextUnitPayload:
         """Start a durable workflow in Temporal."""
-        _ = tenant_id, kwargs
+        _ = kwargs
+        from contextunity.worker.jobs.workflow_dispatch import (
+            prepare_registered_workflow,
+            registered_workflow_types,
+        )
+
+        if workflow_type in registered_workflow_types():
+            invocation = prepare_registered_workflow(
+                workflow_type,
+                workflow_args,
+                tenant_id=tenant_id,
+            )
+            task_queue = invocation.task_queue
+            workflow_args = [invocation.request]
         client = await self._get_client()
 
         logger.info("Starting workflow '%s' on queue '%s' via Temporal", workflow_type, task_queue)
@@ -60,6 +83,7 @@ class TemporalEngine(BaseTaskEngine):
             "workflow_id": handle.id,
             "run_id": handle.result_run_id,
             "status": "started",
+            "engine": "temporal",
         }
 
     @override
@@ -85,18 +109,25 @@ class TemporalEngine(BaseTaskEngine):
         payload: ContextUnitPayload = {
             "workflow_id": workflow_id,
             "status": status,
+            "engine": "temporal",
         }
 
         if status == "completed":
             try:
-                import json
-
-                payload["result"] = json.dumps(await handle.result(), default=str)
-            except Exception as exc:  # graceful-degrade: status still returned without result
-                logger.warning("Failed to get workflow result: %s", exc)
+                result = _normalize_workflow_result(await handle.result())
+                payload["execution_status"] = "completed"
+                payload["result"] = result
+                domain_status = result.get("status")
+                if isinstance(domain_status, str):
+                    payload["status"] = domain_status
+            except Exception:
+                logger.exception("Failed to read completed workflow result")
+                payload["status"] = "failed"
+                payload["execution_status"] = "completed"
+                payload["error"] = "invalid_workflow_result"
 
         if status == "failed":
-            payload["error"] = "Workflow failed"
+            payload["error"] = "workflow_failed"
 
         return payload
 
@@ -105,7 +136,7 @@ class TemporalEngine(BaseTaskEngine):
         self,
         project_id: str,
         tenant_id: str,
-        schedules: list[dict[str, object]],
+        schedules: list[ContextUnitPayload],
     ) -> int:
         """Register schedules in Temporal."""
         _ = project_id, tenant_id

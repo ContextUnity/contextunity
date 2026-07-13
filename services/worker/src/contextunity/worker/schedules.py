@@ -10,18 +10,22 @@ import logging
 from dataclasses import dataclass
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.types import is_object_list
+from contextunity.core.types import ContextUnitPayload, JsonValue, is_json_value
 from temporalio.client import (
     Client,
     Schedule,
     ScheduleActionStartWorkflow,
+    ScheduleAlreadyRunningError,
+    ScheduleOverlapPolicy,
+    SchedulePolicy,
     ScheduleSpec,
+    ScheduleUpdate,
 )
 
 logger = get_contextunit_logger(__name__)
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class ScheduleConfig:
     """Configuration for a scheduled Temporal workflow."""
 
@@ -29,14 +33,14 @@ class ScheduleConfig:
     workflow_name: str
     task_queue: str
     cron: str
-    args: list[object] | None = None
+    args: list[JsonValue] | None = None
     description: str = ""
 
 
 DEFAULT_SCHEDULES: list[ScheduleConfig] = []
 
 
-def schedule_config_from_wire(data: dict[str, object]) -> ScheduleConfig:
+def schedule_config_from_wire(data: ContextUnitPayload) -> ScheduleConfig:
     """Build ``ScheduleConfig`` from a manifest/RPC schedule dictionary."""
     schedule_id = data.get("schedule_id")
     if not isinstance(schedule_id, str) or not schedule_id:
@@ -55,9 +59,11 @@ def schedule_config_from_wire(data: dict[str, object]) -> ScheduleConfig:
         raise ValueError("cron is required")
 
     args_raw = data.get("args")
-    args: list[object] | None = None
-    if is_object_list(args_raw):
-        args = list(args_raw)
+    args: list[JsonValue] | None = None
+    if args_raw is not None:
+        if not is_json_value(args_raw) or not isinstance(args_raw, list):
+            raise ValueError("args must be a JSON-compatible array")
+        args = args_raw
 
     description_raw = data.get("description")
     description = description_raw if isinstance(description_raw, str) else ""
@@ -78,7 +84,9 @@ async def get_temporal_client(host: str | None = None) -> Client:
         from contextunity.worker.config import get_config
 
         host = get_config().temporal_host
-    return await Client.connect(host)
+    from contextunity.worker.core.temporal_client import connect_temporal_client
+
+    return await connect_temporal_client(host)
 
 
 async def create_schedule(
@@ -87,34 +95,37 @@ async def create_schedule(
     workflow: str,
     task_queue: str,
     cron: str,
-    args: list[object] | None = None,
+    args: list[JsonValue] | None = None,
     workflow_id: str | None = None,
+    overlap_skip: bool = False,
 ) -> str:
     """Create a Temporal schedule for a workflow."""
     wf_id = workflow_id or f"{schedule_id}-scheduled"
 
+    schedule = Schedule(
+        action=ScheduleActionStartWorkflow(
+            workflow,
+            args=args or [],
+            id=wf_id,
+            task_queue=task_queue,
+        ),
+        spec=ScheduleSpec(cron_expressions=[cron]),
+        policy=SchedulePolicy(
+            overlap=(ScheduleOverlapPolicy.SKIP if overlap_skip else ScheduleOverlapPolicy.ALLOW_ALL),
+        ),
+    )
     try:
         _ = await client.create_schedule(
             schedule_id,
-            Schedule(
-                action=ScheduleActionStartWorkflow(
-                    workflow,
-                    args=args or [],
-                    id=wf_id,
-                    task_queue=task_queue,
-                ),
-                spec=ScheduleSpec(
-                    cron_expressions=[cron],
-                ),
-            ),
+            schedule,
         )
         logger.info("Created schedule: %s", schedule_id)
         return schedule_id
-    except Exception as exc:
-        if "already exists" in str(exc).lower():
-            logger.warning("Schedule %s already exists", schedule_id)
-            return schedule_id
-        raise
+    except ScheduleAlreadyRunningError:
+        handle = client.get_schedule_handle(schedule_id)
+        await handle.update(lambda _input: ScheduleUpdate(schedule=schedule))
+        logger.info("Reconciled schedule: %s", schedule_id)
+        return schedule_id
 
 
 async def list_schedules(

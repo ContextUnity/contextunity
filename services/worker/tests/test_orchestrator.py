@@ -9,7 +9,7 @@ from contextunity.core.sdk.bootstrap.api import _resolve_toolkits
 from contextunity.core.sdk.toolkit import FederatedToolkit, tool
 from contextunity.core.sdk.tools import ToolRegistry, federated_tool
 from contextunity.worker.core.registry import WorkerRegistry
-from contextunity.worker.jobs import orchestrator
+from contextunity.worker.jobs import orchestrator, orchestrator_activities
 
 
 @pytest.fixture(autouse=True)
@@ -27,7 +27,7 @@ class TestExecuteFederatedToolActivity:
         def worker_sum(a: int, b: int, *, ctx) -> dict:
             return {"sum": a + b, "tenant": ctx.caller_tenant}
 
-        result = await orchestrator.execute_federated_tool("worker_sum", {"a": 2, "b": 4}, "tenant-a")
+        result = await orchestrator_activities.execute_federated_tool("worker_sum", {"a": 2, "b": 4}, "tenant-a")
         assert result == {"sum": 6, "tenant": "tenant-a"}
 
     @pytest.mark.asyncio
@@ -59,13 +59,13 @@ class TestExecuteFederatedToolActivity:
         )
         _resolve_toolkits(manifest)
 
-        result = await orchestrator.execute_federated_tool("toolkit_echo", {"value": "ok"}, "tenant-a")
+        result = await orchestrator_activities.execute_federated_tool("toolkit_echo", {"value": "ok"}, "tenant-a")
         assert result == {"value": "ok", "tenant": "tenant-a"}
 
     @pytest.mark.asyncio
     async def test_missing_tool_fails_closed(self):
         with pytest.raises(ContextUnityError, match="Unknown federated tool.*'missing_tool'"):
-            await orchestrator.execute_federated_tool("missing_tool", {}, "tenant-a")
+            await orchestrator_activities.execute_federated_tool("missing_tool", {}, "tenant-a")
 
 
 class TestExecuteGraphActivity:
@@ -73,8 +73,8 @@ class TestExecuteGraphActivity:
     async def test_execute_router_graph_uses_execute_agent(self):
         router = type("Router", (), {"execute_agent": AsyncMock(return_value={"ok": True})})()
 
-        with patch.object(orchestrator, "RouterClient", return_value=router):
-            result = await orchestrator.execute_router_graph("graph-a", {"x": 1}, "tenant-a")
+        with patch.object(orchestrator_activities, "RouterClient", return_value=router):
+            result = await orchestrator_activities.execute_router_graph("graph-a", {"x": 1}, "tenant-a")
 
         assert result == {"ok": True}
         router.execute_agent.assert_awaited_once_with(

@@ -75,6 +75,56 @@ class _FakeServicerContext:
 
 class TestWorkerServiceTenantBinding:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("trigger_mode", ["scheduled", "threshold"])
+    async def test_start_workflow_forwards_validated_arguments(self, trigger_mode: str):
+        """The Worker RPC forwards a bounded workflow payload to its configured queue."""
+        service = WorkerService.__new__(WorkerService)
+        service.engine = MagicMock()
+        service.engine.start_workflow = AsyncMock(return_value={"status": "started"})
+
+        workflow_payload = {
+            "tenant_id": "tenant-a",
+            "trigger_mode": trigger_mode,
+            "older_than_days": 30,
+            "batch_size": 100,
+        }
+        unit = MagicMock()
+        unit.payload = {
+            "tenant_id": "tenant-a",
+            "workflow_type": "MemorySynthesisWorkflow",
+            "task_queue": "memory-synthesis",
+            "args": [workflow_payload],
+        }
+        unit.security = None
+        unit.trace_id = "trace-1"
+        token = MagicMock()
+        token.allowed_tenants = ("tenant-a",)
+        context = MagicMock()
+
+        with (
+            patch("contextunity.worker.service.parse_unit", return_value=unit),
+            patch("contextunity.worker.service._get_verified_token", return_value=token),
+            patch("contextunity.worker.service._authorize_worker") as authorize,
+            patch("contextunity.worker.service.make_response", return_value=MagicMock()),
+        ):
+            await service.StartWorkflow(object(), context)
+
+        authorize.assert_called_once_with(
+            context,
+            token,
+            permission="worker:execute",
+            rpc_name="StartWorkflow",
+            tenant_id="tenant-a",
+        )
+        service.engine.start_workflow.assert_awaited_once_with(
+            unit=unit,
+            workflow_type="MemorySynthesisWorkflow",
+            tenant_id="tenant-a",
+            task_queue="memory-synthesis",
+            workflow_args=[workflow_payload],
+        )
+
+    @pytest.mark.asyncio
     async def test_get_task_status_requires_tenant_id(self):
         """Verify GetTaskStatus aborts when tenant_id cannot be resolved."""
         service = WorkerService.__new__(WorkerService)

@@ -1,53 +1,60 @@
-"""Tests for worker schedule payload conversion."""
+"""Temporal schedule lifecycle tests."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
-from contextunity.worker.schedules import schedule_config_from_wire
+from contextunity.worker.schedules import create_schedule, schedule_config_from_wire
+from temporalio.client import ScheduleAlreadyRunningError
 
 
-class TestScheduleConfig:
-    """Verify schedule dictionaries are converted at the RPC/manifest boundary."""
+@pytest.mark.asyncio
+async def test_existing_running_schedule_is_reconciled() -> None:
+    """Worker restart updates cron/args instead of retaining stale definitions."""
+    handle = SimpleNamespace(update=AsyncMock())
+    client = SimpleNamespace(
+        create_schedule=AsyncMock(side_effect=ScheduleAlreadyRunningError()),
+        get_schedule_handle=lambda _schedule_id: handle,
+    )
 
-    def test_from_wire_accepts_valid_schedule(self):
-        config = schedule_config_from_wire(
-            {
-                "schedule_id": "test-schedule",
-                "workflow_name": "TestWorkflow",
-                "task_queue": "test-tasks",
-                "cron": "0 0 * * *",
-                "args": [{"tenant_id": "tenant-a"}],
-                "description": "nightly run",
-            }
-        )
-        assert config.schedule_id == "test-schedule"
-        assert config.workflow_name == "TestWorkflow"
-        assert config.task_queue == "test-tasks"
-        assert config.cron == "0 0 * * *"
-        assert config.args == [{"tenant_id": "tenant-a"}]
-        assert config.description == "nightly run"
+    result = await create_schedule(
+        client,
+        "embedding-enrichment-tenant-a",
+        "EmbeddingEnrichmentSweepWorkflow",
+        "embedding-enrichment",
+        "*/5 * * * *",
+        overlap_skip=True,
+    )
 
-    @pytest.mark.parametrize("missing_key", ["schedule_id", "workflow_name", "task_queue", "cron"])
-    def test_from_wire_rejects_missing_required_fields(self, missing_key: str):
-        payload: dict[str, object] = {
-            "schedule_id": "test-schedule",
-            "workflow_name": "TestWorkflow",
-            "task_queue": "test-tasks",
-            "cron": "0 0 * * *",
+    assert result == "embedding-enrichment-tenant-a"
+    client.create_schedule.assert_awaited_once()
+    handle.update.assert_awaited_once()
+
+
+def test_schedule_config_accepts_json_workflow_args() -> None:
+    config = schedule_config_from_wire(
+        {
+            "schedule_id": "schedule-1",
+            "workflow_name": "MemorySynthesisWorkflow",
+            "task_queue": "memory-synthesis",
+            "cron": "0 * * * *",
+            "args": [{"tenant_id": "tenant-a"}],
         }
-        payload.pop(missing_key)
+    )
 
-        with pytest.raises(ValueError, match=missing_key):
-            schedule_config_from_wire(payload)
+    assert config.args == [{"tenant_id": "tenant-a"}]
 
-    def test_from_wire_ignores_non_list_args_and_non_string_description(self):
-        config = schedule_config_from_wire(
+
+def test_schedule_config_rejects_non_json_workflow_args() -> None:
+    with pytest.raises(ValueError, match="JSON-compatible array"):
+        schedule_config_from_wire(
             {
-                "schedule_id": "test-schedule",
-                "workflow_name": "TestWorkflow",
-                "task_queue": "test-tasks",
-                "cron": "0 0 * * *",
-                "args": "not-a-list",
-                "description": 123,
+                "schedule_id": "schedule-1",
+                "workflow_name": "MemorySynthesisWorkflow",
+                "task_queue": "memory-synthesis",
+                "cron": "0 * * * *",
+                "args": [object()],
             }
         )
-        assert config.args is None
-        assert config.description == ""

@@ -38,7 +38,7 @@ class BaseTaskEngine(ABC):
         self,
         project_id: str,
         tenant_id: str,
-        schedules: list[dict[str, object]],
+        schedules: list[ContextUnitPayload],
     ) -> int:
         """Register recurring schedules."""
         ...

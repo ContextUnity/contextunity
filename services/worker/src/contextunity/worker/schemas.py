@@ -25,5 +25,9 @@ class EpisodeDict(TypedDict, total=False):
 
     id: str
     user_id: str
+    tenant_id: str
+    content: str
     created_at: str
     metadata: JsonDict
+    source_hash: str
+    graph_run_id: str

@@ -1,7 +1,4 @@
-"""gRPC server bootstrap for contextunity.worker.
-
-Configures interceptors, security, TLS, and graceful shutdown.
-"""
+"""gRPC Worker server bootstrap."""
 
 from __future__ import annotations
 
@@ -17,8 +14,21 @@ from .config import get_config
 logger = get_contextunit_logger(__name__)
 
 
+async def _stop_background_task(task: asyncio.Task[None] | None, *, label: str) -> None:
+    """Cancel and await a background task."""
+    if task is None or task.done():
+        return
+    _ = task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    except Exception as exc:  # graceful-degrade: shutdown must continue
+        logger.warning("Background %s stopped with error: %s", label, exc)
+
+
 async def serve() -> None:
-    """Start the gRPC server for Worker Service."""
+    """Start gRPC serve; co-start Temporal pollers if ``WORKER_ENGINE=temporal``."""
     from contextunity.core import (
         get_contextunit_logger,
         setup_logging,
@@ -48,7 +58,7 @@ async def serve() -> None:
 
     worker_service = WorkerService()
     worker_pb2_grpc.add_WorkerServiceServicer_to_server(worker_service, server)
-    svc_logger.info("Worker Service registered")
+    svc_logger.info("Worker Service registered (engine=%s)", cfg.worker_engine)
 
     port = cfg.port
 
@@ -63,7 +73,42 @@ async def serve() -> None:
         config=cfg,
     )
 
-    await graceful_shutdown(server, "Worker", heartbeat_task=heartbeat_task)
+    temporal_task: asyncio.Task[None] | None = None
+    if cfg.worker_engine == "temporal":
+        from .core.worker import run_workers
+
+        temporal_task = asyncio.create_task(run_workers(), name="worker-temporal-pollers")
+
+        def _log_temporal_task_result(task: asyncio.Task[None]) -> None:
+            if task.cancelled():
+                svc_logger.info("Temporal pollers task cancelled")
+                return
+            exc = task.exception()
+            if exc is not None:
+                svc_logger.error("Temporal pollers exited with error: %s", exc, exc_info=exc)
+            else:
+                svc_logger.warning("Temporal pollers task ended unexpectedly without error")
+
+        temporal_task.add_done_callback(_log_temporal_task_result)
+        svc_logger.info(
+            "Co-started Temporal queue pollers in this process (TEMPORAL_HOST=%s)",
+            cfg.temporal_host,
+        )
+    else:
+        svc_logger.info(
+            "PATH L engine=%s: gRPC only (no Temporal pollers in this process)",
+            cfg.worker_engine,
+        )
+
+    async def _before_stop() -> None:
+        await _stop_background_task(temporal_task, label="temporal pollers")
+
+    await graceful_shutdown(
+        server,
+        "Worker",
+        heartbeat_task=heartbeat_task,
+        before_stop=_before_stop,
+    )
 
 
 if __name__ == "__main__":

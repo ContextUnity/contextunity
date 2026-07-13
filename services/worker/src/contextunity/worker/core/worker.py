@@ -24,7 +24,9 @@ async def get_temporal_client(host: str | None = None) -> Client:
         from ..config import get_config
 
         host = get_config().temporal_host
-    return await Client.connect(host)
+    from .temporal_client import connect_temporal_client
+
+    return await connect_temporal_client(host)
 
 
 async def create_worker(
@@ -33,12 +35,17 @@ async def create_worker(
     workflows: list[WorkflowClass] | None = None,
     activities: list[ActivityCallable] | None = None,
 ) -> Worker:
-    """Create a Temporal worker for a specific queue."""
+    """Create a Temporal worker for one task queue."""
+    from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
+
     return Worker(
         client,
         task_queue=queue,
         workflows=workflows or [],
         activities=activities or [],
+        workflow_runner=SandboxedWorkflowRunner(
+            restrictions=SandboxRestrictions.default.with_passthrough_modules("contextunity")
+        ),
     )
 
 
@@ -50,6 +57,7 @@ async def run_workers(
     registry = get_registry()
     registry.discover_plugins()
 
+    selected_modules = frozenset(modules) if modules else None
     if modules:
         known = {m.name for m in registry.get_all_modules()}
         for name in modules:
@@ -64,10 +72,52 @@ async def run_workers(
 
     client = await get_temporal_client(temporal_host)
 
+    from contextunity.worker.config import get_config
+    from contextunity.worker.jobs.embedding_enrichment import (
+        EmbeddingEnrichmentSweepWorkflow,
+    )
+    from contextunity.worker.jobs.embedding_enrichment_runtime import workflow_request_for_tenant
+    from contextunity.worker.jobs.memory_synthesis import MemorySynthesisWorkflow
+    from contextunity.worker.jobs.memory_synthesis_runtime import (
+        workflow_request_for_tenant as synthesis_request_for_tenant,
+    )
+    from contextunity.worker.schedules import create_schedule
+
+    cfg = get_config()
+    tenants = list(cfg.tenant_ids)
+    if cfg.embedding_enrichment.enabled and (selected_modules is None or "embedding-enrichment" in selected_modules):
+        for tenant in tenants:
+            await create_schedule(
+                client,
+                f"embedding-enrichment-{tenant}",
+                EmbeddingEnrichmentSweepWorkflow.__name__,
+                "embedding-enrichment",
+                cfg.embedding_enrichment.schedule_cron,
+                args=[workflow_request_for_tenant(tenant).model_dump()],
+                overlap_skip=True,
+            )
+
+    synthesis_scheduled = (
+        cfg.memory_synthesis_enabled
+        and cfg.memory_synthesis_trigger_mode in {"scheduled", "threshold"}
+        and (selected_modules is None or "memory-synthesis" in selected_modules)
+    )
+    if synthesis_scheduled:
+        for tenant in (item for item in tenants if not item.startswith("_")):
+            await create_schedule(
+                client,
+                f"memory-synthesis-{tenant}",
+                MemorySynthesisWorkflow.__name__,
+                "memory-synthesis",
+                cfg.memory_synthesis_schedule_cron,
+                args=[synthesis_request_for_tenant(tenant)],
+                overlap_skip=True,
+            )
+
     workers: list[Worker] = []
     for queue, queue_modules in queues.items():
-        if modules:
-            queue_modules = [m for m in queue_modules if m.name in modules]
+        if selected_modules is not None:
+            queue_modules = [m for m in queue_modules if m.name in selected_modules]
             if not queue_modules:
                 continue
 
@@ -89,37 +139,8 @@ async def run_workers(
         return
 
     logger.info("--- Starting %d worker(s) ---", len(workers))
-
-    heartbeat_task = None
-    try:
-        from contextunity.core import register_service
-        from contextunity.worker.config import get_config
-
-        cfg = get_config()
-
-        instance_name = cfg.worker_instance_name
-        temporal_addr = temporal_host or cfg.temporal_host
-        tenants_raw = cfg.worker_tenants
-        tenants = [t.strip() for t in tenants_raw.split(",") if t.strip()] if tenants_raw else []
-
-        heartbeat_task = await register_service(
-            service="worker-temporal",
-            instance=instance_name,
-            endpoint=temporal_addr,
-            tenants=tenants,
-            metadata={
-                "queues": list(queues.keys()),
-                "worker_count": len(workers),
-            },
-        )
-    except Exception as exc:  # graceful-degrade: discovery is optional
-        logger.debug("Service discovery registration skipped: %s", exc)
-
-    try:
-        _ = await asyncio.gather(*[w.run() for w in workers])
-    finally:
-        if heartbeat_task:
-            _ = heartbeat_task.cancel()
+    # Mesh identity is gRPC "worker" only (no separate worker-temporal registration).
+    _ = await asyncio.gather(*[w.run() for w in workers])
 
 
 __all__ = ["create_worker", "get_temporal_client", "run_workers"]

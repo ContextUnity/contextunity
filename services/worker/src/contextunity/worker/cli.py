@@ -71,6 +71,64 @@ def run_temporal(
     _run_temporal(modules, temporal_host, log_level)
 
 
+@app.command("memory-synthesis")
+def memory_synthesis(
+    tenant: Annotated[
+        str | None,
+        typer.Option("--tenant", help="Tenant ID (default: first WORKER_TENANTS entry)"),
+    ] = None,
+    older_than_days: Annotated[int, typer.Option("--older-than-days", min=1, max=3650)] = 30,
+    batch_size: Annotated[int, typer.Option("--batch-size", min=1, max=1000)] = 100,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Report only, no writes")] = False,
+) -> None:
+    """Run one on-demand Memory Synthesis batch."""
+    from .jobs.memory_synthesis import MemorySynthesisRequest, run_memory_synthesis, run_to_wire
+    from .jobs.memory_synthesis_runtime import default_cli_tenant
+
+    resolved_tenant = tenant if tenant is not None else default_cli_tenant()
+    if resolved_tenant is None:
+        raise typer.BadParameter(
+            "tenant is required when WORKER_TENANTS is empty; pass --tenant or set WORKER_TENANTS",
+            param_hint="--tenant",
+        )
+
+    result = asyncio.run(
+        run_memory_synthesis(
+            MemorySynthesisRequest(
+                tenant_id=resolved_tenant,
+                trigger_mode="admin",
+                older_than_days=older_than_days,
+                batch_size=batch_size,
+                dry_run=dry_run,
+            )
+        )
+    )
+    console.print_json(data=run_to_wire(result))
+
+
+@app.command("embedding-enrichment")
+def embedding_enrichment(
+    tenant: Annotated[
+        str | None,
+        typer.Option("--tenant", help="Tenant ID (default: first WORKER_TENANTS entry)"),
+    ] = None,
+) -> None:
+    """Run one on-demand embedding enrichment sweep (PATH L; no Temporal)."""
+    from .jobs.embedding_enrichment_runtime import run_embedding_enrichment, workflow_request_for_tenant
+    from .jobs.memory_synthesis_runtime import default_cli_tenant
+
+    resolved_tenant = tenant if tenant is not None else default_cli_tenant()
+    if resolved_tenant is None:
+        raise typer.BadParameter(
+            "tenant is required when WORKER_TENANTS is empty; pass --tenant or set WORKER_TENANTS",
+            param_hint="--tenant",
+        )
+
+    request = workflow_request_for_tenant(resolved_tenant)
+    result = asyncio.run(run_embedding_enrichment(request))
+    console.print_json(data=result.model_dump())
+
+
 def _run_serve() -> None:
     from .server import serve as grpc_serve
 
