@@ -48,6 +48,8 @@ router:
       inject: false
       auto_extract:
         enabled: false
+        # Optional project default; otherwise Router models.default_llm is used.
+        extraction_model: openai/gpt-5-mini
   graph:
     analytics:
       nodes: [...]
@@ -66,6 +68,9 @@ Notes:
   in a project manifest.
 - `router.graph.<id>.config.memory` provides per-graph overrides for
   `inject` / `depth` / `synapse_*` / `auto_extract`.
+- `router.config.memory.auto_extract.extraction_model` and its graph override
+  must be executable `provider/model` references. Logical catalog aliases and
+  test doubles are rejected during manifest/config validation.
 - `router.graph.<id>.runtime` is an opaque bag for template/executor-specific
   keys; it is not a stable public config domain.
 - Registration bundles remain the only place where v1alpha7-derived

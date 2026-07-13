@@ -7,8 +7,8 @@ Package: `contextunity.router`
 Code path: `services/router`
 Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 
-Modules: `379`
-Public classes/functions/methods: `1028`
+Modules: `404`
+Public classes/functions/methods: `1111`
 
 ## `contextunity.router`
 
@@ -128,6 +128,380 @@ serve()
 
 Start the ContextRouter gRPC service.
 
+## `contextunity.router.conductor`
+
+Path: `services/router/src/contextunity/router/conductor/__init__.py`
+
+RouterConductor — cost-aware model selection (Phase 3 M05).
+
+## `contextunity.router.conductor.catalog`
+
+Path: `services/router/src/contextunity/router/conductor/catalog.py`
+
+Versioned ``models.yml`` catalog loader for RouterConductor (Phase 3 M05).
+
+### Class `ModelCatalogEntry`
+
+```python
+class ModelCatalogEntry
+```
+
+One row from the bounded ``models.yml`` catalog.
+
+### Class `ModelCatalogError`
+
+```python
+class ModelCatalogError
+```
+
+Invalid or unreadable models.yml catalog (operator config / allowlist).
+
+### Function `assert_catalog_path_allowed`
+
+```python
+assert_catalog_path_allowed(path: Path) -> Path
+```
+
+Resolve ``path`` and reject files outside the catalog root allowlist.
+
+### Function `catalog_allowed_roots`
+
+```python
+catalog_allowed_roots() -> tuple[Path, ...]
+```
+
+Operator catalog roots from ``CU_ROUTER_CONDUCTOR_CATALOG_ROOTS`` only.
+
+### Function `clear_model_catalog_cache`
+
+```python
+clear_model_catalog_cache() -> None
+```
+
+Drop in-process catalog cache (tests / catalog reloads).
+
+### Function `estimate_cost_usd`
+
+```python
+estimate_cost_usd(entry: ModelCatalogEntry, *, input_tokens: int, output_tokens: int) -> float
+```
+
+Estimate USD cost for a token budget against catalog unit prices.
+
+### Function `find_model`
+
+```python
+find_model(catalog: list[ModelCatalogEntry], model_id: str) -> ModelCatalogEntry | None
+```
+
+Lookup by model id.
+
+### Function `load_model_catalog`
+
+```python
+load_model_catalog(path: str | Path, *, use_cache: bool = True) -> list[ModelCatalogEntry]
+```
+
+Load and schema-validate a versioned ``models.yml`` catalog.
+
+### Function `tenant_allowed`
+
+```python
+tenant_allowed(entry: ModelCatalogEntry, tenant_id: object) -> bool
+```
+
+Whether catalog policy allows this tenant (``*`` = all).
+
+## `contextunity.router.conductor.evidence`
+
+Path: `services/router/src/contextunity/router/conductor/evidence.py`
+
+BrainSynapse → CheapestViable Q evidence (canonical Synapse API only).
+
+### Class `SynapseQueryClient`
+
+```python
+class SynapseQueryClient
+```
+
+Minimal brain client surface for model-selection Q reads.
+
+### Function `load_model_q_evidence`
+
+```python
+load_model_q_evidence(client: SynapseQueryClient, *, tenant_id: str, task_type: str, node_role: str, scope_path: str | None = None, limit: int = 25) -> list[JsonDict]
+```
+
+Read BrainSynapse rows for cost-aware selection via canonical query API.
+
+### Function `synapse_record_to_evidence`
+
+```python
+synapse_record_to_evidence(record: Mapping[str, object]) -> JsonDict
+```
+
+Normalize one Synapse row (SDK TypedDict or fixture dict) to evidence mapping.
+
+### Function `synapses_to_evidence`
+
+```python
+synapses_to_evidence(rows: Sequence[object]) -> list[JsonDict]
+```
+
+Normalize JsonDict fixture rows (and Mapping[str, object] SDK rows).
+
+## `contextunity.router.conductor.evidence.SynapseQueryClient`
+
+Path: `services/router/src/contextunity/router/conductor/evidence.py`
+
+### Function `query_synapses`
+
+```python
+query_synapses(*, tenant_id: str | None = None, action_type: str | None = None, agent_id: str | None = None, node_role: str | None = None, status: str | None = None, scope_path: str | None = None, min_q: float = 0.6, limit: int = 5) -> Sequence[Mapping[str, object]]
+```
+
+## `contextunity.router.conductor.federated`
+
+Path: `services/router/src/contextunity/router/conductor/federated.py`
+
+Graph-scoped federated binding context for model-selection metadata.
+
+### Function `federated_binding_from_mapping`
+
+```python
+federated_binding_from_mapping(raw: object) -> FederatedBindingContext | None
+```
+
+Parse a state/dict federated binding payload.
+
+### Function `federated_binding_from_state`
+
+```python
+federated_binding_from_state(state: Mapping[str, object]) -> FederatedBindingContext | None
+```
+
+Read last federated binding stamped on graph state (does not rank models).
+
+### Function `federated_binding_state_update`
+
+```python
+federated_binding_state_update(*, binding: str, graph_id: str, node_id: str, tool_result: JsonDict | None = None, graph_scoped: bool = True) -> JsonDict
+```
+
+State patch to record a federated tool path for later model selection metadata.
+
+### Function `sanitize_tool_result_for_events`
+
+```python
+sanitize_tool_result_for_events(raw: object) -> JsonDict
+```
+
+Keep only non-content telemetry fields from a federated tool_result.
+
+## `contextunity.router.conductor.quality`
+
+Path: `services/router/src/contextunity/router/conductor/quality.py`
+
+Q-evidence extraction for CheapestViable scoring.
+
+### Class `SynapseQEvidence`
+
+```python
+class SynapseQEvidence
+```
+
+Minimal synapse shape used for Q lookup (SDK record or plain dict).
+
+### Function `evidence_id`
+
+```python
+evidence_id(record: Mapping[str, object] | SynapseQEvidence) -> str
+```
+
+### Function `model_id_from_evidence`
+
+```python
+model_id_from_evidence(record: Mapping[str, object] | SynapseQEvidence) -> str | None
+```
+
+### Function `model_quality_from_synapses`
+
+```python
+model_quality_from_synapses(synapses: Sequence[Mapping[str, object] | SynapseQEvidence], model_id: str, *, default: float) -> tuple[float, tuple[str, ...], bool]
+```
+
+Average q_composite for synapses tagged with ``model_id``.
+
+### Function `q_from_evidence`
+
+```python
+q_from_evidence(record: Mapping[str, object] | SynapseQEvidence) -> float
+```
+
+## `contextunity.router.conductor.quality.SynapseQEvidence`
+
+Path: `services/router/src/contextunity/router/conductor/quality.py`
+
+### Function `get`
+
+```python
+get(key: str, default: object = None) -> object
+```
+
+## `contextunity.router.conductor.resolve`
+
+Path: `services/router/src/contextunity/router/conductor/resolve.py`
+
+Resolve effective RouterConductor policy: L0 ``router.yml`` ∪ L1 project manifest.
+
+### Class `ResolvedConductorPolicy`
+
+```python
+class ResolvedConductorPolicy
+```
+
+Effective cost-aware selection settings after L0 ∪ L1 merge.
+
+### Function `resolve_conductor_policy`
+
+```python
+resolve_conductor_policy(*, project_config: Mapping[str, object] | None = None) -> ResolvedConductorPolicy
+```
+
+Merge L0 ``ConductorSettings`` with L1 ``router.config.conductor`` (if registered).
+
+## `contextunity.router.conductor.runtime`
+
+Path: `services/router/src/contextunity/router/conductor/runtime.py`
+
+Runtime CheapestViable entry points (extract + LLM nodes).
+
+### Function `clear_conductor_runtime_metrics`
+
+```python
+clear_conductor_runtime_metrics() -> None
+```
+
+Reset in-process conductor runtime alarm counters (tests).
+
+### Function `conductor_runtime_metrics`
+
+```python
+conductor_runtime_metrics() -> dict[str, int]
+```
+
+Return in-process conductor runtime alarm counters.
+
+### Function `ensure_conductor_catalog_ready`
+
+```python
+ensure_conductor_catalog_ready(*, cost_aware_enabled: bool, models_catalog_path: str | None) -> None
+```
+
+Startup / config-load gate: cost_aware requires a loadable catalog.
+
+### Function `record_conductor_runtime_alarm`
+
+```python
+record_conductor_runtime_alarm(name: str) -> None
+```
+
+Increment a conductor runtime alarm counter from integration call sites.
+
+### Function `select_model_runtime`
+
+```python
+select_model_runtime(*, tenant_id: str, task_type: str, node_role: str, project_config: Mapping[str, object] | None = None, brain_client: SynapseQueryClient | None = None, pinned_model: str | None = None, default_safe_model: str | None = None, max_cost_usd: float | None = None, input_tokens_estimate: int | None = None, output_tokens_estimate: int | None = None, scope_path: str | None = None, federated_binding: FederatedBindingContext | None = None, require_catalog_for_static: bool = False) -> tuple[str | None, ModelSelectionResult | None, ResolvedConductorPolicy]
+```
+
+Full runtime selection: gate + L0∪L1 + catalog + optional Brain Q.
+
+## `contextunity.router.conductor.selection`
+
+Path: `services/router/src/contextunity/router/conductor/selection.py`
+
+CheapestViable model selection (Phase 3 M05 / RouterConductor).
+
+### Function `select_cheapest_viable`
+
+```python
+select_cheapest_viable(req: ModelSelectionRequest, *, catalog: list[ModelCatalogEntry], synapses: Sequence[Mapping[str, object] | SynapseQEvidence] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> ModelSelectionResult
+```
+
+Choose the cheapest catalog model that meets quality, budget, and policy.
+
+## `contextunity.router.conductor.taxonomy`
+
+Path: `services/router/src/contextunity/router/conductor/taxonomy.py`
+
+Single task → catalog capability taxonomy for CheapestViable.
+
+### Function `capabilities_for_task`
+
+```python
+capabilities_for_task(task_type: str) -> frozenset[str]
+```
+
+Capabilities that satisfy ``task_type``.
+
+### Function `catalog_allows_task`
+
+```python
+catalog_allows_task(entry: ModelCatalogEntry, task_type: str) -> bool
+```
+
+Whether a catalog row may serve ``task_type``.
+
+## `contextunity.router.conductor.types`
+
+Path: `services/router/src/contextunity/router/conductor/types.py`
+
+Typed request/result contracts for RouterConductor CheapestViable selection.
+
+### Class `FederatedBindingContext`
+
+```python
+class FederatedBindingContext
+```
+
+Graph-scoped federated tool binding metadata (does not rank models).
+
+### Class `ModelCandidateScore`
+
+```python
+class ModelCandidateScore
+```
+
+One catalog row evaluated during selection.
+
+### Class `ModelSelectionRequest`
+
+```python
+class ModelSelectionRequest
+```
+
+Inputs for one CheapestViable selection decision.
+
+### Class `ModelSelectionResult`
+
+```python
+class ModelSelectionResult
+```
+
+Outcome of CheapestViable (selected or rejected).
+
+## `contextunity.router.conductor.types.ModelSelectionResult`
+
+Path: `services/router/src/contextunity/router/conductor/types.py`
+
+### Function `to_metadata`
+
+```python
+to_metadata() -> JsonDict
+```
+
+Serialize selection metadata for ContextUnit / typed events.
+
 ## `contextunity.router.core`
 
 Path: `services/router/src/contextunity/router/core/__init__.py`
@@ -154,6 +528,60 @@ Path: `services/router/src/contextunity/router/core/config/__init__.py`
 
 Modular configuration system for contextunity.router.
 
+## `contextunity.router.core.config.auto_extract`
+
+Path: `services/router/src/contextunity/router/core/config/auto_extract.py`
+
+Shared AutoExtract config models (router.yml L0 + graph config.memory L2).
+
+### Class `AutoExtractGraphCompletionConfig`
+
+```python
+class AutoExtractGraphCompletionConfig
+```
+
+Per-graph overrides for the graph-completion extract path.
+
+### Class `AutoExtractGraphCompletionSettings`
+
+```python
+class AutoExtractGraphCompletionSettings
+```
+
+Extract scheduling after ``brain_memory_write`` (graph completion).
+
+### Class `AutoExtractMemoryConfig`
+
+```python
+class AutoExtractMemoryConfig
+```
+
+Per-graph ``config.memory.auto_extract`` overrides (v1alpha8).
+
+### Class `AutoExtractSettings`
+
+```python
+class AutoExtractSettings
+```
+
+Fire-and-forget conversation extraction rollout gate (router.yml).
+
+### Class `AutoExtractUserMessageConfig`
+
+```python
+class AutoExtractUserMessageConfig
+```
+
+Per-graph overrides for the user-turn extract path.
+
+### Class `AutoExtractUserMessageSettings`
+
+```python
+class AutoExtractUserMessageSettings
+```
+
+Extract scheduling after each user turn on an LLM node.
+
 ## `contextunity.router.core.config.main`
 
 Path: `services/router/src/contextunity/router/core/config/main.py`
@@ -176,19 +604,47 @@ load_config(config_path: str | None = None) -> RouterConfig
 
 Load router config through the unified config loader.
 
+### Function `reset_core_config`
+
+```python
+reset_core_config() -> None
+```
+
+Clear cached config and config-derived runtime resources.
+
+### Function `set_core_config`
+
+```python
+set_core_config(config: RouterConfig) -> None
+```
+
+Install a config and invalidate config-derived runtime resources.
+
+## `contextunity.router.core.config.main.RouterConfig`
+
+Path: `services/router/src/contextunity/router/core/config/main.py`
+
+### Function `validate_auto_extract_coordination`
+
+```python
+validate_auto_extract_coordination() -> RouterConfig
+```
+
+Require shared coordination for auto-extract outside local mode.
+
 ## `contextunity.router.core.config.models`
 
 Path: `services/router/src/contextunity/router/core/config/models.py`
 
 Model and LLM configuration — Pydantic schemas for provider selection, fallback chains, and response formats.
 
-### Class `AutoExtractSettings`
+### Class `ConductorSettings`
 
 ```python
-class AutoExtractSettings
+class ConductorSettings
 ```
 
-Fire-and-forget conversation extraction rollout gate (Phase 3 M02).
+L0 RouterConductor gates (``router.yml`` ``conductor.*``) — Phase 3 M05.
 
 ### Class `LLMConfig`
 
@@ -237,6 +693,46 @@ class RouterSection
 ```
 
 Router service instance configuration (tenants, feature flags, graph).
+
+### Class `SynapseLookupSettings`
+
+```python
+class SynapseLookupSettings
+```
+
+Rollout gate for BrainSynapse query injection.
+
+## `contextunity.router.core.config.models.ConductorSettings`
+
+Path: `services/router/src/contextunity/router/core/config/models.py`
+
+### Function `validate_safe_model`
+
+```python
+validate_safe_model(cls, value: str | None) -> str | None
+```
+
+Reject aliases that cannot map to a catalog/provider model.
+
+## `contextunity.router.core.config.models.ModelsConfig`
+
+Path: `services/router/src/contextunity/router/core/config/models.py`
+
+### Function `validate_default_model`
+
+```python
+validate_default_model(cls, value: str) -> str
+```
+
+Reject logical aliases before the model registry is called.
+
+### Function `validate_fallback_models`
+
+```python
+validate_fallback_models(cls, value: list[str]) -> list[str]
+```
+
+Validate every global fallback as an executable model reference.
 
 ## `contextunity.router.core.config.providers`
 
@@ -736,13 +1232,13 @@ record_episode(user_id: str, content: str, session_id: str, metadata: JsonDict |
 
 Persist a new interaction to episodic memory via Brain.
 
-### Function `upsert_user_fact`
+### Function `upsert_fact`
 
 ```python
-upsert_user_fact(user_id: str, key: str, value: WireValue, confidence: float = 1.0, tenant_id: str = 'default') -> None
+upsert_fact(user_id: str, key: str, value: WireValue, confidence: float = 1.0, tenant_id: str = 'default') -> None
 ```
 
-Store a persistent fact about the user as canonical BrainCell (cell_kind='user_fact').
+Store a persistent fact as canonical BrainCell (cell_kind='fact').
 
 ## `contextunity.router.core.plugins`
 
@@ -1184,20 +1680,36 @@ Node-level config lookup from registered project configs — linear scan by node
 class GraphRuntimeConfig
 ```
 
-Merged graph-level runtime settings from registered graph entries.
+L4 graph runtime bag merged from registered graph ``config`` blocks.
+
+### Function `active_graph_entry`
+
+```python
+active_graph_entry(state: GraphState) -> JsonDict | None
+```
+
+Return the active registered graph entry for this run (L2 ``JsonDict``).
+
+### Function `active_graph_runtime_config`
+
+```python
+active_graph_runtime_config(state: GraphState) -> GraphRuntimeConfig
+```
+
+``get_graph_runtime_config`` for the active run's graph key.
 
 ### Function `get_graph_runtime_config`
 
 ```python
-get_graph_runtime_config(project_config: RegisteredProjectConfig) -> GraphRuntimeConfig
+get_graph_runtime_config(project_config: RegisteredProjectConfig, *, graph_key: str | None = None) -> GraphRuntimeConfig
 ```
 
-Merge graph-level runtime config blobs from all registered graph entries.
+Build runtime bag for **one** graph — never cross-merge multi-graph prompts.
 
 ### Function `get_node_attr`
 
 ```python
-get_node_attr(project_config: RegisteredProjectConfig, node_name: str, attr: str, default: object = None) -> object
+get_node_attr(project_config: RegisteredProjectConfig, node_name: str, attr: str, default: object = None, *, graph_key: str | None = None) -> object
 ```
 
 Return ``get_node_config(…)[attr]`` with a *default* fallback.
@@ -1205,10 +1717,10 @@ Return ``get_node_config(…)[attr]`` with a *default* fallback.
 ### Function `get_node_config`
 
 ```python
-get_node_config(project_config: RegisteredProjectConfig, node_name: str) -> CompilerNodeSpec
+get_node_config(project_config: RegisteredProjectConfig, node_name: str, *, graph_key: str | None = None) -> CompilerNodeSpec
 ```
 
-Scan denormalized ``project_config["nodes"]`` for *node_name*.
+Return the node spec for *node_name*, preferring the active graph.
 
 ### Function `get_node_manifest_config`
 
@@ -1216,7 +1728,7 @@ Scan denormalized ``project_config["nodes"]`` for *node_name*.
 get_node_manifest_config(state: GraphState, node_name: str) -> CompilerNodeSpec
 ```
 
-Extract node config from ``state["metadata"]["project_config"]`` — convenience wrapper for node executors.
+Extract node config from the active graph (fail-closed multi-graph).
 
 ### Function `make_shield_path`
 
@@ -1225,6 +1737,14 @@ make_shield_path(node_name: str) -> str
 ```
 
 Return the Shield secret subpath for a node's LLM API key (e.g. ``"node_name/model_secret_ref"``).
+
+### Function `metadata_graph_key`
+
+```python
+metadata_graph_key(state: GraphState) -> str | None
+```
+
+Return the active graph map key from ``metadata.graph_name`` (strip tenant prefix).
 
 ### Function `metadata_project_config`
 
@@ -1594,47 +2114,7 @@ Router-side memory workflows (Phase 3 auto-extract).
 
 Path: `services/router/src/contextunity/router/cortex/memory/auto_extract.py`
 
-Fire-and-forget auto-extract of BrainCells from conversations (Phase 3 M02).
-
-### Class `AutoExtractJob`
-
-```python
-class AutoExtractJob
-```
-
-### Class `CandidateExtractor`
-
-```python
-class CandidateExtractor
-```
-
-### Class `ConversationMessage`
-
-```python
-class ConversationMessage
-```
-
-### Class `ExtractedCellCandidate`
-
-```python
-class ExtractedCellCandidate
-```
-
-### Function `compute_content_hash`
-
-```python
-compute_content_hash(*, tenant_id: str, user_id: str, content: str) -> str
-```
-
-Per-candidate idempotency hash.
-
-### Function `compute_conversation_hash`
-
-```python
-compute_conversation_hash(messages: list[ConversationMessage]) -> str
-```
-
-Stable hash for cooldown and idempotency keys.
+Runtime orchestration and fire-and-forget scheduling for auto-extraction.
 
 ### Function `drain_auto_extract_background_tasks`
 
@@ -1642,81 +2122,323 @@ Stable hash for cooldown and idempotency keys.
 drain_auto_extract_background_tasks() -> None
 ```
 
-Await in-flight auto-extract background tasks (tests only).
-
-### Function `enqueue_embedding_enrichment`
-
-```python
-enqueue_embedding_enrichment(*, cell_id: str, tenant_id: str) -> None
-```
-
-Queue async embedding enrichment without blocking the extract write path.
-
-### Function `extract_candidates`
-
-```python
-extract_candidates(messages: list[ConversationMessage], *, model_id: str, tenant_id: str, user_id: str, episode_id: str, extractor: CandidateExtractor | None = None) -> list[ExtractedCellCandidate]
-```
-
-Extract candidate BrainCells from a conversation transcript.
+Await in-flight background tasks for tests.
 
 ### Function `maybe_schedule_auto_extract`
 
 ```python
-maybe_schedule_auto_extract(*, state: GraphState, episode_id: str) -> None
+maybe_schedule_auto_extract(*, state: GraphState, episode_id: str, trigger: AutoExtractTrigger = 'graph_completion') -> None
 ```
 
-Schedule fire-and-forget extraction after a successful memory save.
+Validate state and schedule a non-blocking auto-extract run.
 
-### Function `reset_auto_extract_cooldowns`
+### Function `maybe_schedule_auto_extract_on_user_turn`
 
 ```python
-reset_auto_extract_cooldowns() -> None
+maybe_schedule_auto_extract_on_user_turn(*, state: GraphState) -> None
 ```
 
-Clear in-process cooldown state (tests only).
+Schedule extraction after an LLM user-turn completion.
 
 ### Function `run_auto_extract`
 
 ```python
-run_auto_extract(job: AutoExtractJob, *, access_token: ContextToken, brain_client: BrainClientProtocol | None = None, extractor: CandidateExtractor | None = None) -> dict[str, object]
+run_auto_extract(job: AutoExtractJob, *, access_token: ContextToken, policy: ResolvedAutoExtractPolicy, brain_client: BrainClientProtocol | None = None, extractor: CandidateExtractor | None = None, project_config: RegisteredProjectConfig | None = None, federated_binding: FederatedBindingContext | None = None, invocation_state: GraphState | None = None) -> AutoExtractResult
 ```
 
-Execute one auto-extract job and persist accepted BrainCells.
+Persist policy-approved candidates and enqueue enrichment without blocking responses.
 
-## `contextunity.router.cortex.memory.model_catalog`
+## `contextunity.router.cortex.memory.auto_extract_contracts`
 
-Path: `services/router/src/contextunity/router/cortex/memory/model_catalog.py`
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_contracts.py`
 
-Minimal model catalog loader for Phase 3 M02 extraction (M05 expands this).
+Domain contracts and stable hashes for conversation auto-extraction.
 
-### Class `ModelCatalogEntry`
+### Class `AutoExtractJob`
 
 ```python
-class ModelCatalogEntry
+class AutoExtractJob
 ```
 
-### Function `estimate_cost_usd`
+Reference-scoped work item for one extraction run.
+
+### Class `AutoExtractResult`
 
 ```python
-estimate_cost_usd(entry: ModelCatalogEntry, *, input_tokens: int = 500, output_tokens: int = 200) -> float
+class AutoExtractResult
 ```
 
-### Function `load_model_catalog`
+Closed result shape consumed by the background scheduler.
+
+### Class `CandidateExtractor`
 
 ```python
-load_model_catalog(path: str | Path) -> list[ModelCatalogEntry]
+class CandidateExtractor
 ```
 
-Load a versioned ``models.yml`` catalog for deterministic tests.
+Injectable candidate extractor used by focused tests.
 
-### Function `select_cheapest_extract_model`
+### Class `ConversationMessage`
 
 ```python
-select_cheapest_extract_model(catalog: list[ModelCatalogEntry], *, max_cost_usd: float, pinned_model: str | None = None) -> ModelCatalogEntry | None
+class ConversationMessage
 ```
 
-Pick the cheapest catalog row that supports extraction within budget.
+One normalized conversation message.
+
+### Class `ExtractedCellCandidate`
+
+```python
+class ExtractedCellCandidate
+```
+
+Candidate cell before policy filtering and persistence.
+
+### Function `compute_content_hash`
+
+```python
+compute_content_hash(*, tenant_id: str, user_id: str, cell_kind: str, content: str) -> str
+```
+
+Build the auto-extract-owned idempotency hash for one candidate.
+
+### Function `compute_conversation_hash`
+
+```python
+compute_conversation_hash(messages: list[ConversationMessage]) -> str
+```
+
+Build the stable conversation hash used for deduplication.
+
+## `contextunity.router.cortex.memory.auto_extract_coordination`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_coordination.py`
+
+Cross-runtime coordination boundary for auto-extraction.
+
+### Class `AtomicCoordinationStore`
+
+```python
+class AtomicCoordinationStore
+```
+
+Minimal atomic key operations required from deployed coordination.
+
+### Class `CoordinationDecision`
+
+```python
+class CoordinationDecision
+```
+
+Either an acquired lease or a stable skip reason.
+
+### Class `ExtractionCoordinator`
+
+```python
+class ExtractionCoordinator
+```
+
+Runtime-independent extraction lease contract.
+
+### Class `ExtractionLease`
+
+```python
+class ExtractionLease
+```
+
+Ownership token plus success transition for one extraction attempt.
+
+### Class `InMemoryExtractionCoordinator`
+
+```python
+class InMemoryExtractionCoordinator
+```
+
+Single-process coordinator for local CLI and tests.
+
+### Class `RedisExtractionCoordinator`
+
+```python
+class RedisExtractionCoordinator
+```
+
+Atomic multi-replica coordinator backed by Redis.
+
+### Function `get_auto_extract_coordinator`
+
+```python
+get_auto_extract_coordinator() -> ExtractionCoordinator
+```
+
+Resolve the coordinator once from effective Router infrastructure config.
+
+### Function `reset_auto_extract_coordinator`
+
+```python
+reset_auto_extract_coordinator() -> None
+```
+
+Reset config-derived coordinator state for local runtimes and tests.
+
+## `contextunity.router.cortex.memory.auto_extract_coordination.AtomicCoordinationStore`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_coordination.py`
+
+### Function `compare_and_delete`
+
+```python
+compare_and_delete(key: str, expected: str) -> bool
+```
+
+### Function `compare_and_set`
+
+```python
+compare_and_set(key: str, expected: str, value: str, *, ttl_seconds: int | None) -> bool
+```
+
+### Function `get_required`
+
+```python
+get_required(key: str) -> str | None
+```
+
+### Function `set_if_absent`
+
+```python
+set_if_absent(key: str, value: str, *, ttl_seconds: int) -> bool
+```
+
+## `contextunity.router.cortex.memory.auto_extract_coordination.ExtractionCoordinator`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_coordination.py`
+
+### Function `acquire`
+
+```python
+acquire(*, trigger: AutoExtractTrigger, tenant_id: str, user_id: str, conversation_hash: str, hash_dedup: bool, cooldown_seconds: int, lease_seconds: int) -> CoordinationDecision
+```
+
+### Function `complete`
+
+```python
+complete(lease: ExtractionLease, *, success: bool) -> bool
+```
+
+## `contextunity.router.cortex.memory.auto_extract_coordination.InMemoryExtractionCoordinator`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_coordination.py`
+
+### Function `acquire`
+
+```python
+acquire(*, trigger: AutoExtractTrigger, tenant_id: str, user_id: str, conversation_hash: str, hash_dedup: bool, cooldown_seconds: int, lease_seconds: int) -> CoordinationDecision
+```
+
+### Function `complete`
+
+```python
+complete(lease: ExtractionLease, *, success: bool) -> bool
+```
+
+### Function `reset`
+
+```python
+reset() -> None
+```
+
+Clear local state between local runtime sessions or tests.
+
+## `contextunity.router.cortex.memory.auto_extract_coordination.RedisExtractionCoordinator`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_coordination.py`
+
+### Function `acquire`
+
+```python
+acquire(*, trigger: AutoExtractTrigger, tenant_id: str, user_id: str, conversation_hash: str, hash_dedup: bool, cooldown_seconds: int, lease_seconds: int) -> CoordinationDecision
+```
+
+### Function `complete`
+
+```python
+complete(lease: ExtractionLease, *, success: bool) -> bool
+```
+
+## `contextunity.router.cortex.memory.auto_extract_extraction`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_extraction.py`
+
+Model selection and candidate extraction for auto-extraction.
+
+### Function `extract_candidates`
+
+```python
+extract_candidates(messages: list[ConversationMessage], *, model_id: str, tenant_id: str, user_id: str, episode_id: str, extractor: CandidateExtractor | None = None, invocation_state: GraphState | None = None) -> list[ExtractedCellCandidate]
+```
+
+Extract candidates with an injected test seam or configured model.
+
+### Function `select_extraction_model`
+
+```python
+select_extraction_model(*, tenant_id: str, policy: ResolvedAutoExtractPolicy, brain_client: SynapseQueryClient | None = None, pinned_model: str | None = None, project_config: RegisteredProjectConfig | None = None, federated_binding: FederatedBindingContext | None = None) -> tuple[str | None, ModelSelectionResult | None]
+```
+
+Select an extraction model using the shared conductor policy.
+
+## `contextunity.router.cortex.memory.auto_extract_policy`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_policy.py`
+
+Policy resolution and scheduling-state gates for auto-extraction.
+
+### Class `ResolvedAutoExtractPolicy`
+
+```python
+class ResolvedAutoExtractPolicy
+```
+
+Effective policy after router defaults and active graph overrides.
+
+### Function `messages_from_state`
+
+```python
+messages_from_state(state: GraphState) -> list[ConversationMessage]
+```
+
+Normalize graph messages into content-bearing conversation messages.
+
+### Function `resolve_auto_extract_policy`
+
+```python
+resolve_auto_extract_policy(*, state: GraphState) -> ResolvedAutoExtractPolicy
+```
+
+Resolve operator defaults with the active graph memory policy.
+
+### Function `skip_reason_for_extract`
+
+```python
+skip_reason_for_extract(*, trigger: AutoExtractTrigger, policy: ResolvedAutoExtractPolicy) -> str | None
+```
+
+Return a config-only pre-schedule rejection reason, if any.
+
+### Function `synapse_ids_from_state`
+
+```python
+synapse_ids_from_state(state: GraphState) -> list[str]
+```
+
+Collect bounded synapse evidence already loaded in graph state.
+
+### Function `trigger_enabled`
+
+```python
+trigger_enabled(policy: ResolvedAutoExtractPolicy, trigger: AutoExtractTrigger) -> bool
+```
+
+Check whether one configured trigger is active.
 
 ## `contextunity.router.cortex.memory.policy`
 
@@ -1729,14 +2451,6 @@ PII and policy gates for auto-extracted BrainCell candidates.
 ```python
 class PolicyVerdict
 ```
-
-### Function `contains_pii`
-
-```python
-contains_pii(text: str) -> bool
-```
-
-Return True when obvious PII patterns are present in candidate content.
 
 ### Function `policy_filter_candidate`
 
@@ -1767,6 +2481,14 @@ build_node_execution_observation(*, node_name: str, node_spec: CompilerNodeSpec,
 ```
 
 Build sanitized, bounded evidence for a completed secure-node execution.
+
+### Function `build_node_scope_path`
+
+```python
+build_node_scope_path(tenant_id: str, graph_name: str | None, node_name: str) -> str
+```
+
+Return the canonical node scope path used for BrainSynapse Q evidence.
 
 ### Function `is_node_role`
 
@@ -1799,7 +2521,7 @@ Resolve a node prompt from Shield when enabled, otherwise from manifest config.
 ### Function `shield_prompt_path`
 
 ```python
-shield_prompt_path(project_id: str, node_name: str) -> str
+shield_prompt_path(project_id: str, node_name: str, *, graph_key: str | None = None) -> str
 ```
 
 Return the canonical Shield path for a node prompt.
@@ -1893,6 +2615,22 @@ make_settings_cache_key(setting_name: str, tenant_id: str | None = None) -> str
 ```
 
 Build a cache key for a named configuration setting.
+
+### Function `parse_namespaced_cache_key`
+
+```python
+parse_namespaced_cache_key(key: str, *, kind: str) -> tuple[str | None, str] | None
+```
+
+Parse ``{kind}:{tenant?}:{rest}`` keys built by make_*_cache_key helpers.
+
+### Function `parse_tenant_cache_body`
+
+```python
+parse_tenant_cache_body(body: str) -> tuple[str | None, str]
+```
+
+Split a cache body into ``(tenant_id | None, rest)`` using the last ``:``.
 
 ## `contextunity.router.cortex.services.cache.CacheEntry`
 
@@ -3111,6 +3849,20 @@ record_node_execution_observation(observation: NodeExecutionObservation, *, acce
 ```
 
 Record post-node evidence, falling back to DLQ-0 when Brain is unavailable.
+
+## `contextunity.router.cortex.tenant_resolution`
+
+Path: `services/router/src/contextunity/router/cortex/tenant_resolution.py`
+
+Canonical fail-closed tenant resolution for Router execution paths.
+
+### Function `resolve_token_tenant`
+
+```python
+resolve_token_tenant(token: ContextToken | None, *, requested_tenant_id: str | None = None, boundary: str = 'Router execution') -> str
+```
+
+Resolve one authorized tenant without list-order guessing.
 
 ## `contextunity.router.cortex.tenant_scope`
 
@@ -5420,7 +6172,7 @@ Instantiate an embeddings model by explicit key with optional provider kwargs.
 create_llm(key: str, kwargs: object = {}, *, config: RouterConfig | None = None) -> BaseLLM
 ```
 
-Instantiate an LLM by explicit key, resolving API credentials via Shield.
+Instantiate an LLM by explicit key with explicit credential precedence.
 
 ### Function `get_embeddings`
 
@@ -6618,6 +7370,22 @@ close()
 
 Close the Redis client connection pool.
 
+### Function `compare_and_delete`
+
+```python
+compare_and_delete(key: str, expected: str) -> bool
+```
+
+Delete a key only when it still contains the caller's lease token.
+
+### Function `compare_and_set`
+
+```python
+compare_and_set(key: str, expected: str, value: str, *, ttl_seconds: int | None) -> bool
+```
+
+Replace a lease token without overwriting a newer owner.
+
 ### Function `connect`
 
 ```python
@@ -6650,6 +7418,14 @@ get(key: str) -> str | None
 
 Fetch a value by key, auto-connecting if needed. Returns ``None`` when unavailable.
 
+### Function `get_required`
+
+```python
+get_required(key: str) -> str | None
+```
+
+Read a coordination key and fail when Redis is unavailable.
+
 ### Function `pipeline`
 
 ```python
@@ -6665,6 +7441,14 @@ set(key: str, value: str, ex: int | None = None) -> None
 ```
 
 Set a value for a key in Redis with optional expiration.
+
+### Function `set_if_absent`
+
+```python
+set_if_absent(key: str, value: str, *, ttl_seconds: int) -> bool
+```
+
+Atomically acquire a bounded key or fail when Redis is unavailable.
 
 ## `contextunity.router.modules.providers.redis.RedisRateLimitPipeline`
 
@@ -7139,7 +7923,7 @@ Strong references for fire-and-forget asyncio tasks in RAG retrieval.
 ### Function `spawn_background_task`
 
 ```python
-spawn_background_task(coro: Coroutine[object, object, _T]) -> [_T]
+spawn_background_task(coro: Coroutine[object, object, _T]) -> [_T] | None
 ```
 
 Schedule *coro* and retain a strong reference until it completes.
@@ -7782,10 +8566,10 @@ Path: `services/router/src/contextunity/router/modules/tools/brain_memory_tools.
 
 Brain Memory Tools for Dispatcher Agent.
 
-### Function `learn_user_fact`
+### Function `learn_fact`
 
 ```python
-learn_user_fact(user_id: str, key: str, value: str, tenant_id: str = 'default', confidence: float = 1.0) -> MemoryRecallResult
+learn_fact(user_id: str, key: str, value: str, tenant_id: str = 'default', confidence: float = 1.0) -> MemoryRecallResult
 ```
 
 Store a persistent fact about the user.
@@ -7798,10 +8582,10 @@ recall_episodes(user_id: str, tenant_id: str = 'default', limit: int = 5) -> Mem
 
 Recall recent conversation episodes from long-term memory.
 
-### Function `recall_user_facts`
+### Function `recall_facts`
 
 ```python
-recall_user_facts(user_id: str, tenant_id: str = 'default') -> MemoryRecallResult
+recall_facts(user_id: str, tenant_id: str = 'default') -> MemoryRecallResult
 ```
 
 Recall all known facts about a user.
@@ -9501,14 +10285,6 @@ Verify registration token and return canonical auth context.
 Path: `services/router/src/contextunity/router/service/registration_projection.py`
 
 L4 projection from RouterRegistrationBundle wire dict to RegisteredProjectConfig.
-
-### Function `coerce_compiler_node_spec`
-
-```python
-coerce_compiler_node_spec(raw: JsonDict) -> CompilerNodeSpec
-```
-
-Narrow a graph entry node dict into ``CompilerNodeSpec`` (bundle wire → L4 store).
 
 ### Function `nodes_from_graph_map`
 

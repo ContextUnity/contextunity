@@ -1,7 +1,7 @@
 # ContextUnity Repo Map
 
 Generated for agent orientation. Use as an index, not as architectural proof.
-Generated: 2026-07-08T10:34:25Z
+Generated: 2026-07-13T13:50:22Z
 Engine: griffe + curated component anchors
 Canonical detailed API docs: docs/reference/api/index.md
 Canonical API JSON: ../planner/.config/index/api.json
@@ -19,36 +19,36 @@ Excluded: extensions, migrations, egg-info, generated protobuf stubs, static/ven
 - Package: `contextunity.core`
 - Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 - API: `docs/reference/api/packages-core.md`
-- Modules indexed: 167
-- Public symbols indexed: 581
+- Modules indexed: 178
+- Public symbols indexed: 630
 
 Key anchors:
 - `packages/core/README.md`
 - `packages/core/AGENTS.md`
 - `packages/core/pyproject.toml`
 - `packages/core/src/contextunity/core/discovery/services.py`
+- `packages/core/src/contextunity/core/permissions/services.py`
 - `packages/core/src/contextunity/core/sdk/service_helpers.py`
+- `packages/core/src/contextunity/core/signing/service_auth.py`
+- `packages/core/tests/test_service_permission_profiles.py`
 - `packages/core/src/contextunity/core/config/models.py`
 - `packages/core/src/contextunity/core/manifest/models.py`
-- `packages/core/src/contextunity/core/sdk/models.py`
-- `packages/core/src/contextunity/core/discovery/config.py`
-- `packages/core/src/contextunity/core/sdk/config.py`
 
 Test anchors:
 - `packages/core/tests/__init__.py`
 - `packages/core/tests/manifest/__init__.py`
 - `packages/core/tests/manifest/test_bundle_hash.py`
 - `packages/core/tests/manifest/test_models.py`
+- `packages/core/tests/manifest/test_policy_contract.py`
 - `packages/core/tests/manifest/test_tenant_scope.py`
-- `packages/core/tests/sdk/test_auto_resolve_prompts.py`
 
 Symbol-dense modules:
-- `contextunity.core.manifest.models` (34 symbols)
+- `contextunity.core.manifest.models` (33 symbols)
 - `contextunity.core.sdk.responses` (26 symbols)
+- `contextunity.core.manifest.router` (24 symbols)
 - `contextunity.core.sdk.payload` (20 symbols)
 - `contextunity.core.types` (17 symbols)
 - `contextunity.core.exceptions` (16 symbols)
-- `contextunity.core.narrowing` (16 symbols)
 
 ### ContextUnity CLI
 
@@ -56,8 +56,8 @@ Symbol-dense modules:
 - Package: `contextunity.cli`
 - Role: Unified local platform CLI, config commands, local supervisor, operational entrypoints.
 - API: `docs/reference/api/packages-cli.md`
-- Modules indexed: 38
-- Public symbols indexed: 115
+- Modules indexed: 40
+- Public symbols indexed: 123
 
 Key anchors:
 - `packages/cli/README.md`
@@ -81,9 +81,9 @@ Symbol-dense modules:
 - `contextunity.cli.main` (13 symbols)
 - `contextunity.cli.config` (9 symbols)
 - `contextunity.cli.local.env` (8 symbols)
+- `contextunity.cli.commands.docs` (6 symbols)
 - `contextunity.cli.commands.local_auth` (5 symbols)
 - `contextunity.cli.command_contracts` (4 symbols)
-- `contextunity.cli.commands.forge` (4 symbols)
 
 ### ContextBrain
 
@@ -91,8 +91,8 @@ Symbol-dense modules:
 - Package: `contextunity.brain`
 - Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 - API: `docs/reference/api/services-brain.md`
-- Modules indexed: 226
-- Public symbols indexed: 648
+- Modules indexed: 243
+- Public symbols indexed: 694
 
 Key anchors:
 - `services/brain/README.md`
@@ -111,11 +111,11 @@ Test anchors:
 - `services/brain/tests/conftest.py`
 - `services/brain/tests/integration/test_braincell_api.py`
 - `services/brain/tests/models/__init__.py`
+- `services/brain/tests/test_backend_contract_parity.py`
 - `services/brain/tests/test_brain_admin_parity.py`
-- `services/brain/tests/test_brain_admin_rpc.py`
 
 Symbol-dense modules:
-- `contextunity.brain.payloads` (35 symbols)
+- `contextunity.brain.payloads` (43 symbols)
 - `contextunity.brain.ingestion.rag.settings` (21 symbols)
 - `contextunity.brain.ingestion.rag.protocols` (20 symbols)
 - `contextunity.brain.ingestion.rag.core.utils` (14 symbols)
@@ -128,8 +128,8 @@ Symbol-dense modules:
 - Package: `contextunity.router`
 - Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 - API: `docs/reference/api/services-router.md`
-- Modules indexed: 379
-- Public symbols indexed: 1028
+- Modules indexed: 404
+- Public symbols indexed: 1111
 
 Key anchors:
 - `services/router/README.md`
@@ -202,8 +202,8 @@ Symbol-dense modules:
 - Package: `contextunity.forge`
 - Role: Observability dashboards (GridViewSpec) and unified MCP devtools surface.
 - API: `docs/reference/api/services-forge.md`
-- Modules indexed: 66
-- Public symbols indexed: 199
+- Modules indexed: 62
+- Public symbols indexed: 195
 
 Key anchors:
 - `services/forge/README.md`
@@ -211,7 +211,6 @@ Key anchors:
 - `services/forge/pyproject.toml`
 - `services/forge/src/contextunity/forge/mcp/server.py`
 - `services/forge/src/contextunity/forge/config.py`
-- `services/forge/src/contextunity/forge/lab/cli.py`
 
 Test anchors:
 - `services/forge/tests/support/sqlite_admin_client.py`
@@ -227,7 +226,7 @@ Symbol-dense modules:
 - `contextunity.forge.dashboard.pages.builders` (11 symbols)
 - `contextunity.forge.dashboard.pages.specs` (11 symbols)
 - `contextunity.forge.dashboard.routes` (11 symbols)
-- `contextunity.forge.mcp.tools.observability` (10 symbols)
+- `contextunity.forge.mcp.tools.observability` (11 symbols)
 
 ### ContextWorker
 
@@ -235,8 +234,8 @@ Symbol-dense modules:
 - Package: `contextunity.worker`
 - Role: Workflow/job execution, scheduling, Worker service API.
 - API: `docs/reference/api/services-worker.md`
-- Modules indexed: 34
-- Public symbols indexed: 70
+- Modules indexed: 53
+- Public symbols indexed: 143
 
 Key anchors:
 - `services/worker/README.md`
@@ -250,20 +249,20 @@ Key anchors:
 - `services/worker/src/contextunity/worker/cli.py`
 
 Test anchors:
+- `services/worker/tests/conftest.py`
+- `services/worker/tests/memory_synthesis_helpers.py`
+- `services/worker/tests/test_brain_token.py`
+- `services/worker/tests/test_cli_commands.py`
 - `services/worker/tests/test_config.py`
 - `services/worker/tests/test_engine_imports.py`
-- `services/worker/tests/test_interceptors.py`
-- `services/worker/tests/test_local_factory.py`
-- `services/worker/tests/test_orchestrator.py`
-- `services/worker/tests/test_registry.py`
 
 Symbol-dense modules:
+- `contextunity.worker.jobs.embedding_enrichment_contracts` (10 symbols)
 - `contextunity.worker.schedules` (9 symbols)
-- `contextunity.worker.jobs.orchestrator` (5 symbols)
-- `contextunity.worker.cli` (4 symbols)
-- `contextunity.worker.core.registry` (3 symbols)
-- `contextunity.worker.core.worker` (3 symbols)
-- `contextunity.worker.jobs.retention` (3 symbols)
+- `contextunity.worker.jobs.embedding_enrichment_runtime` (8 symbols)
+- `contextunity.worker.jobs.memory_synthesis_support` (7 symbols)
+- `contextunity.worker.cli` (6 symbols)
+- `contextunity.worker.jobs.embedding_enrichment` (5 symbols)
 
 ## Agent Use
 

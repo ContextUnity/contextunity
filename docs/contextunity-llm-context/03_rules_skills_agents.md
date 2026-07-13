@@ -81,13 +81,34 @@ Proprietary — ContextUnity © 2024-2026 (Core/Router/Brain/Worker/Workshop: Ap
 ## CRITICAL DIRECTIVE
 **NEVER** `git commit`, `git push`, `git checkout <file>`, or `git restore` without explicit user approval.
 
+## CRITICAL: clean architecture, not “close milestone”
+
+**Ship architecture slices. Do not optimize for closing roadmap checkboxes.**
+
+Canonical DoD: [`../planner/roadmap/TASK_DEFINITION_OF_DONE.md`](../planner/roadmap/TASK_DEFINITION_OF_DONE.md) and [docs/architecture/code-quality.md § Definition of Done](docs/architecture/code-quality.md).
+
+Before any task/`status: done` / milestone claim:
+
+1. **Runtime path** exists (production caller + documented gate). Schema-only or pure-function-only is **not** done.
+2. **Config is wired** (resolve reads L0/L1 as designed; no dead env/yml keys).
+3. **Security seams** for path/file/event payloads (allowlist, size, tenant, redaction) are fail-closed when the task touches them.
+4. **Tests** cover gate-off, reject, and missing-evidence paths — not only the golden happy path.
+5. **No fake compat layers** that preserve a broken call site (e.g. always-pin wrappers that disable the new policy).
+6. **Blockers** live in the planner task file; do not close while blockers remain.
+
+If DoD fails, leave the task open. Prefer honest incomplete over false complete.
+
 ## Orientation
 - **Repo index**: `docs/repo_map.txt` (generated; verify in source). API signatures: `docs/reference/api/`.
 - **Tier-specific rules**: read the `AGENTS.md` in the package or service you are editing (`packages/core/`, `services/*`, `extensions/*`).
-- **Planner**: `../planner/` is the separate roadmap repo. Start from the roadmap and current reality docs, then phase `milestone.md`, then `plans/active/` when scoping work; use planner drift/term/index scripts before claiming a state change.
+- **Planner**: `../planner/` is the separate roadmap repo. Start from the roadmap and current reality docs, then phase `milestone.md`, then `plans/active/` when scoping work; use planner drift/term/index scripts before claiming a state change. Task shape/DoD: `../planner/roadmap/TASK_DEFINITION_OF_DONE.md`.
 - **Skills**: use the matching skill from `.agents/skills/` when a task fits. Keep task notes in the current plan or in the conversation.
 - **Docs Sync**: when code changes affect behavior, APIs, types, or workflow, update the relevant documentation in the same task instead of leaving stale docs behind.
-- **Local / live test gates** (pre-push, `BRAIN_TEST_DSN`, compose Postgres): follow the **`tdd`** skill.
+- **TDD / implementation test loop**: **`tdd`** skill. **Suite lanes & full gate
+  (PATH L CLI vs Compose Postgres vs E2E)**: **`test-suite`** skill
+  (`./scripts/hooks/pre-push`). Docker/Compose stack ops: **`docker-compose`**.
+- **Commits**: when explicitly authorized to stage or commit, follow
+  **[`commit-workflow`](.agents/skills/commit-workflow/SKILL.md)**.
 
 ## Repo-Wide Invariants
 
@@ -106,9 +127,11 @@ Before starting any significant task, choose at most **1 primary skill** and **0
 | Trigger | Skill |
 |---------|-------|
 | Typing, JSON/gRPC payloads, boundary guards, `basedpyright` strict | **`contract-boundaries`** (primary) |
-| New feature/platform behavior | `acdd-feature-development` |
+| New feature/platform behavior / product flow | **`acdd-feature-development`** ([`/acdd`](.agents/workflows/acdd-feature-development.md)) |
 | Bug/regression/performance | `diagnose` |
-| Code implementation loop; pre-push / pytest gates; live Postgres (`BRAIN_TEST_DSN`, compose) | `tdd` |
+| Red-Green-Refactor, write/run tests during coding, widen verification | `tdd` |
+| Full suite map, pre-push, PATH L CLI vs Compose Postgres lanes, live DSN | **`test-suite`** |
+| Docker, Compose, container logs, PATH T stack ops | **`docker-compose`** |
 | Run lint/pyright/conformance after boundary work | `type-validation` (supporting) |
 | Security/auth/tokens/Shield | `security-implementation` |
 | Permission denied / Shield mismatch | `security-debug-permission` |
@@ -116,6 +139,7 @@ Before starting any significant task, choose at most **1 primary skill** and **0
 | Core SDK/config/errors | `core-contract-change` |
 | Architecture/refactor/seams | `architecture-review` |
 | File add/move/delete | `mempalace-files-changed` |
+| Stage, split, commit, or amend changes | **`commit-workflow`** |
 | Repo map regeneration | `repo-map` |
 | API reference/docstring index regeneration | `griffe-api-docs` |
 
@@ -123,6 +147,7 @@ Before starting any significant task, choose at most **1 primary skill** and **0
 
 | Command | Workflow |
 |---------|----------|
+| `/acdd` | [ACDD Feature Development](.agents/workflows/acdd-feature-development.md) |
 | `/contract-boundaries` | [Type & Contract Boundaries](.agents/workflows/contract-boundaries.md) |
 | `/documentation-standard` | [Documentation Standards](.agents/workflows/documentation-standard.md) |
 | `/llm-context` | [LLM Context Collection](.agents/workflows/llm-context.md) |
@@ -140,45 +165,165 @@ Before starting any significant task, choose at most **1 primary skill** and **0
 
 ---
 name: acdd-feature-development
-description: "Use this skill to execute the 5-step Agentic Contract-Driven Development loop: Golden Scenario, Contract, Interface, Implementation, and TDD."
+description: "Agentic Contract-Driven Development loop for new features and flow changes: golden scenario, contract, multi-surface interface (gRPC/CLI/MCP as needed), implementation + TDD, docs, and coverage gap analysis against current code."
 ---
 
-# ACDD Feature Development Skill (Procedural Workflow)
+# ACDD Feature Development Skill
 
-Use this skill whenever you start building a new feature or altering a logical flow in ContextUnity.
+Use whenever you **start a new feature**, **change a logical product flow**, or **author a planner task/plan that will become implementation**.
+Methodology source: [docs/testing/acdd_methodology.md](file:///home/oleksii/ContextUnity/contextunity/docs/testing/acdd_methodology.md).
+Slash workflow: [`.agents/workflows/acdd-feature-development.md`](file:///home/oleksii/ContextUnity/contextunity/.agents/workflows/acdd-feature-development.md) (`/acdd`).
+
+Supporting skills (do not replace this loop): `tdd`, `test-suite`, `contract-boundaries`, `documentation-standard` workflow when docs are the primary deliverable.
+
+---
+
+## 0. Clean architecture, not "close milestone"
+
+Every ACDD loop must end in a **runtime architecture slice**, not a pure helper + green unit test.
+
+Required layers ([TASK_DEFINITION_OF_DONE.md](../../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md)):
+
+1. Golden scenario (product path) + gate-off / fail-closed behavior
+2. Contract (types, permissions, failures)
+3. Interface **and** resolve/config ownership
+4. Implementation including **production caller + gate**
+5. TDD covering success **and** fail-closed paths
+6. DoD check before planner `status: done`
+
+**Forbidden exit:** schema-only, pure-function-only, dead config, fake compat wrappers.
+
+---
+
+## 0b. Analyze current code coverage (mandatory early)
+
+**Before** inventing a new surface, scan what already exists.
+
+1. **Repo orient:** `docs/repo_map.txt`, package/service `AGENTS.md`, related planner task/plan.
+2. **Call graph:** find production callers (CLI, gRPC handlers, graph tools, MCP tools, Worker `run_*`, schedules).
+3. **Contract inventory:** proto RPCs, Pydantic payloads, config keys (L0/L1), permissions/scopes.
+4. **Test inventory:** unit / inproc / prod-like Postgres / PATH L — see [test-suite](../test-suite/SKILL.md). List gaps: gate-off, reject, missing evidence, security deny.
+5. **Surface inventory:** what is already exposed via **gRPC**, **CLI**, **MCP** (if any), dashboard?
+6. **Record the gap:** in the planner task or agent-run notes:
+   - exists vs missing for scenario / contract / interface / tests / docs
+   - reuse vs extend vs new
+
+Do **not** add a second CLI/MCP/gRPC path when an existing one can be extended honestly.
+
+---
+
+## Interface surfaces (not skill-only)
+
+The **interface contract** is how humans and tools **operate** the feature. It is **not** the agent skill file.
+
+| Surface | Role | When |
+|---------|------|------|
+| **gRPC / SDK** | Service-to-service and typed platform clients | Default for Brain/Router/Worker/Shield RPCs |
+| **CLI** | Operator pressure test; inspectable local/prod parity | Prefer for non-trivial operator actions; often required for PATH L |
+| **MCP** (Forge MCP, etc.) | Agent/tool host integration | **As needed** — when operators/agents already use MCP for that domain, or task explicitly requires it; not mandatory for every Brain storage RPC |
+| Graph tools / workflows | In-product execution | When the feature is graph- or job-driven |
+| Config / manifest fields | Policy and gates | When rollout is gated |
+
+Rules:
+
+- Name **at least one** primary runtime surface (usually gRPC and/or CLI).
+- Add **MCP only when** there is a consumer (Forge observability, docs tools, admin) or the task requires agent-host access — do not invent MCP for pure internal storage seams.
+- Agent **skill** (procedure for coding agents) is separate from product MCP tools; see methodology §4.
+
+---
+
+## Documentation — is it covered?
+
+| Docs kind | Covered by ACDD? | How |
+|-----------|------------------|-----|
+| **Human contract** for the feature (goal, I/O, invariants, failures) | **Yes** — part of the loop (contract + doc sync) | Task notes, architecture notes, public doc near the feature |
+| **Operator surface docs** (CLI help, command contracts, MCP tool descriptions) | **Yes** — with the interface | Keep in sync with the surface you ship |
+| **API / docstrings for public code** | **Yes** — Step Document | Google-style via docstring skill; regenerate API map if public surface changed |
+| **Standalone doc-only campaigns** (style guide, bulk rewrite, handbook polish) | **No** — use [`/documentation-standard`](../workflows/documentation-standard.md) | ACDD only if the doc is the contract for a new/changed behavior |
+
+ACDD does **not** replace full documentation-standard workflow; it **requires** enough human + operator docs that the feature is usable and auditable.
+
+---
 
 ## Steps
 
-1. **Locate & Orient**:
-   - Locate the target directories and entrypoints using the workspace repository map at `docs/repo_map.txt`.
+1. **Locate & Orient**
+   - Target dirs via `docs/repo_map.txt` and tier `AGENTS.md`.
+   - Run **§0b coverage analysis** and write the gap list.
 
-2. **Step 1: Golden Scenario**:
-   - Write down or formulate an end-to-end success path (e.g., a CLI output or an integration test case).
-   - Document the expected inputs and outputs.
+2. **Step 1: Golden Scenario**
+   - End-to-end success path (CLI output, integration case, fixture, or RPC sequence).
+   - Explicit inputs, outputs, and **gate-off** behavior.
 
-3. **Step 2: Contract Definition**:
-   - Define type signatures, constraints, and exceptions following [code-quality.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/code-quality.md).
-   - Ensure exceptions map to the guidelines in [core-contracts.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/core-contracts.md).
+3. **Step 2: Contract Definition**
+   - Types, constraints, exceptions ([code-quality.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/code-quality.md), [core-contracts.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/core-contracts.md)).
+   - Permissions, tenants, failure modes, side effects.
 
-4. **Step 3: Interface Design**:
-   - Draft the calling interface: gRPC method, CLI subcommand, or API routes.
-   - Keep interface signatures logic-agnostic.
+4. **Step 3: Interface Design**
+   - Choose surfaces per table above (**gRPC + CLI** common; **MCP as needed**).
+   - Name the **runtime caller** and config resolve path.
+   - Keep signatures logic-agnostic.
 
-5. **Step 4: TDD Implementation**:
-   - Implement the feature using the `tdd` skill.
-   - Run the validation and conformance test suite:
+5. **Step 4: TDD Implementation**
+   - Implement with the [tdd](../tdd/SKILL.md) skill (red-green-refactor + widen verification).
+   - Prefer production call path tests; use [test-suite](../test-suite/SKILL.md) for full gate / Postgres lanes.
+   - Minimum local checks:
      ```bash
      uv run ruff check .
-     uv run pytest tests/test_architecture_conformance.py
+     uv run --all-packages pytest tests/test_architecture_conformance.py -q --tb=line
      ```
 
-6. **Step 5: Document and Sync**:
-   - Ensure all public functions, classes, and methods have Google-style docstrings conforming to the [docstring-standardization](file:///home/oleksii/ContextUnity/contextunity/.agents/skills/docstring-standardization/SKILL.md) skill.
-   - Update `step` and `changes` in `.agents/agent-run.md`.
-   - Regenerate the repository map:
-     ```bash
-     python .agents/skills/griffe-api-docs/scripts/generate_api_docs.py
-     ```
+6. **Step 5: Document and Sync**
+   - Public APIs: Google-style docstrings ([docstring-standardization](../docstring-standardization/SKILL.md)).
+   - Operator/MCP strings if those surfaces changed.
+   - Planner task DoD checkboxes; **do not** `status: done` if architecture DoD fails.
+   - Update `step` / `changes` in `.agents/agent-run.md` when used.
+   - If public API surface changed, regenerate API/repo map (griffe / `repo-map` skills) near handoff — not mid-loop spam.
+
+---
+
+## Exit checklist (honest done)
+
+- [ ] Coverage gap recorded; reuse preferred over duplicate surfaces
+- [ ] Golden scenario + fail-closed paths have tests (or documented blocked proof)
+- [ ] Runtime caller + config resolve exist
+- [ ] Primary interface chosen (gRPC/CLI/…); MCP only if justified
+- [ ] Human-readable contract or task notes sufficient for operators/agents
+- [ ] Planner blockers empty before `status: done`
+- [ ] `/verification-before-completion` ACDD gate checked
+
+## Appendix — examples (minimal)
+
+### A. Brain RPC + SDK (no MCP)
+
+- **Exists:** `UpsertCell` / SDK; tests on SQLite.
+- **Gap:** fail-closed gate-off; live Postgres RLS proof.
+- **Surfaces:** gRPC + SDK only; CLI later if operators need it; **MCP no**.
+- **Golden:** upsert → get same tenant; other tenant empty.
+
+### B. Operator CLI (PATH L)
+
+- **Exists:** storage method only.
+- **Gap:** no operator entry; no PATH L smoke.
+- **Surfaces:** add `contextunity <cmd>`; gRPC already; **MCP no** unless Forge needs it.
+- **Golden:** CLI JSON out matches SDK read.
+
+### C. Forge MCP (as needed)
+
+- **Exists:** Admin gRPC + dashboard.
+- **Gap:** agent hosts cannot list cells without HTTP scraping.
+- **Surfaces:** MCP tool wrapping Admin client; CLI optional mirror; **MCP yes** (consumer = IDE/agent host).
+- **Golden:** MCP `get_cells` returns same shape as admin SDK.
+
+### D. Worker job dual-runtime
+
+- **Exists:** Temporal activity only.
+- **Gap:** PATH L Huey/CLI; shared `run_*`.
+- **Surfaces:** Worker gRPC StartWorkflow + `contextworker <job>`; **MCP no**.
+- **Golden:** PATH L CLI completes shared runtime; PATH T schedule optional for HA claim.
+
+Planner paste template: [TASK_ACDD_TEMPLATE.md](../../../../planner/roadmap/TASK_ACDD_TEMPLATE.md).
+Shape check: `python3 planner/roadmap/check_task_shape.py --strict`.
 
 
 # ==========================================================================
@@ -195,6 +340,18 @@ description: "Use this skill to analyze modularity, directory boundaries, import
 Use this skill when refactoring codebase structures, checking file scale, adding packages, or introducing dependencies. Refer to [code-quality.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/code-quality.md), [platform-boundary.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/platform-boundary.md), and [type-boundaries.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/type-boundaries.md).
 
 If the refactor touches types, payloads, or JSON seams, use **`contract-boundaries`** as the primary skill first.
+
+## 0. Clean architecture DoD (mandatory)
+
+**Anti-goal:** “close milestone” without a production slice.
+
+Before approving a design or signing off a refactor, verify [TASK_DEFINITION_OF_DONE.md](../../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md) / [code-quality.md §0](../../../docs/architecture/code-quality.md):
+
+- [ ] Runtime **caller** exists (not pure helpers + unit tests alone)
+- [ ] Config **resolve** reads every new public field
+- [ ] No dead dual sources; no fake compat wrappers
+- [ ] Security for path/file/event seams if introduced
+- [ ] Task may not be marked done if any architecture layer is missing
 
 ## Steps
 
@@ -355,6 +512,198 @@ Example — destructive op:
 Code/commits/PRs: write normal. "stop caveman" or "normal mode": revert. Level persist until changed or session end.
 
 # ==========================================================================
+# FILE: .agents/skills/commit-workflow/SKILL.md
+# ==========================================================================
+
+---
+name: commit-workflow
+description: "Create intentional, reviewable Git commits in the ContextUnity workspace. Use when the user asks to stage, split, commit, amend, or prepare multiple commits across contextunity and planner, especially with a dirty worktree or repo-wide hooks."
+---
+
+# ContextUnity Commit Workflow
+
+Use this sequence whenever the user explicitly authorizes commits. The goal is
+reviewable architecture slices without losing unrelated work or rediscovering how
+the repository hooks behave.
+
+## 1. Establish ownership and repository boundaries
+
+1. Read the active `AGENTS.md` files and confirm the real Git root.
+2. Treat `contextunity/` and `planner/` as separate repositories. Never combine
+   them in one commit or run Git commands from the workspace parent.
+3. Inspect before changing the index:
+
+   ```bash
+   git status --short
+   git diff --stat
+   git diff --cached --stat
+   git log -10 --format='%h %s'
+   ```
+
+4. Assume every existing unstaged/staged/untracked change is intentional. Do not
+   restore, reset, delete, amend, or rebase work that the user did not authorize.
+5. If the request is “commit all changes”, inventory all paths and assign every
+   path to a commit before staging. If scope is narrower, leave unrelated paths
+   untouched.
+
+## 2. Design the commit series
+
+Split by architecture outcome, not file extension or arbitrary line count.
+Typical order for a cross-service ContextUnity change:
+
+1. workflow/build infrastructure required by later snapshots;
+2. Core contracts, proto/SDK, manifest and shared types;
+3. cross-service auth/security contract;
+4. Brain persistence/runtime;
+5. Router callers/runtime;
+6. Worker PATH L/PATH T runtime;
+7. CLI/Forge product surfaces;
+8. integration fixtures and evidence;
+9. generated and human documentation.
+
+Change the order when dependencies require it. A commit should answer one review
+question and include its focused tests. Avoid mixing planner changes into this
+series; commit planner milestones/tasks separately.
+
+Good message shape:
+
+```text
+<type>(<scope>): <imperative architectural outcome>
+
+Explain why the slice exists, the important ownership/contract decision, and the
+runtime or failure behavior it preserves. Do not repeat a file list.
+```
+
+Use `feat`, `fix`, `refactor`, `test`, `build`, `docs`, or `chore` according to the
+observable change. Keep the subject concise; use the body for design context.
+
+## 3. Normalize the index safely
+
+- Prefer explicit `git add -- <paths>`; do not default to `git add .`.
+- If mixed staging must be rebuilt, first inspect both index and worktree. Use
+  `git restore --staged :/` only when the user authorized committing the entire
+  current scope and no staged ownership must be preserved. This changes the index,
+  not the worktree.
+- Never use `git reset --hard`, `git checkout --`, or worktree `git restore` for
+  commit preparation.
+- After staging each slice:
+
+  ```bash
+  git diff --cached --stat
+  git diff --cached --check
+  git diff --cached --name-status
+  git diff --cached -- <critical-paths>
+  ```
+
+Confirm no unrelated path entered the commit.
+
+## 4. Format only the staged Python scope
+
+Do not run a formatter blindly over the dirty repository. Format the staged Python
+paths, then restage only files that were already in the slice:
+
+```bash
+git diff --cached --name-only --diff-filter=ACMR -- '*.py' \
+  | xargs -r uv run ruff format --force-exclude
+
+comm -12 \
+  <(git diff --cached --name-only | sort) \
+  <(git diff --name-only | sort)
+```
+
+Restage the listed intersections explicitly, then rerun `git diff --cached
+--check`. Exact-content Python fixtures and generated files must be covered by
+Ruff `exclude`, and explicit staged-path commands must pass `--force-exclude`;
+otherwise formatting can silently corrupt fixture evidence.
+
+## 5. Understand the hooks before splitting history
+
+ContextUnity has two relevant checks:
+
+- the fast staged pre-commit checks (Ruff formatting/lint and protobuf freshness);
+- the repo-wide `quality-gate`, which runs strict typing and selected tests against
+  the visible snapshot and may invoke the Docker-mounted Postgres runner.
+
+Untracked future files remain visible to many tools even when tracked unstaged
+changes are temporarily hidden. This can make an intermediate commit see new tests
+without their later dependencies.
+
+Preferred resolution: make the commit self-contained. When the rest of a dirty
+worktree interferes with hooks, temporarily isolate it:
+
+```bash
+git stash push --keep-index --include-untracked -m 'commit-split-<scope>'
+git status --short                 # staged slice only
+git commit ...
+git stash list | head             # verify the exact named stash
+git stash pop 'stash@{0}'          # only when that exact entry is yours
+```
+
+Before stashing, ensure the staged slice has no unstaged hunks that still belong to
+it. Never pop an arbitrary pre-existing stash, and never finish the task with the
+temporary stash still holding the user's work.
+
+Sometimes historical intermediate snapshots cannot pass the repo-wide gate: for
+example, the old HEAD has type errors fixed by a later planned commit, or a new hook
+requires a runner introduced by a later build commit. Do not destroy meaningful
+commit boundaries merely to satisfy that artificial snapshot. Only after the full
+integrated worktree has already passed the complete gate, it is acceptable to use:
+
+```bash
+SKIP=quality-gate git commit ...
+```
+
+This skips only the repo-wide hook; staged Ruff and protobuf checks still run. State
+the reason in the work log. The final committed snapshot must run the complete gate
+without `SKIP`. Never use `--no-verify` as the normal solution.
+
+## 6. Verify after every commit
+
+After each commit:
+
+```bash
+git show --stat --oneline HEAD
+git status --short
+```
+
+Check that the intended paths were consumed and remaining paths still map to the
+planned series. If a hook formats files, stage only those belonging to the current
+slice and retry; do not absorb unrelated formatter drift.
+
+## 7. Final integrated gate
+
+After the last `contextunity` commit, require a clean worktree and run:
+
+```bash
+git status --short
+uv run basedpyright --project pyrightconfig.json --warnings
+uv run ruff check .
+./scripts/hooks/pre-push
+```
+
+If the full gate finds a defect, fix the implementation and add a focused `fix(...)`
+commit; do not rewrite assertions or hide the failure. Re-run the failed target and
+then the full gate.
+
+For planner changes, run and commit separately:
+
+```bash
+python3 roadmap/check_drift.py
+python3 roadmap/check_terms.py
+python3 roadmap/check_task_shape.py --phase phase-XX --strict
+python3 .config/rebuild_index.py
+git status --short
+```
+
+## 8. Handoff
+
+Report commit hashes and subjects in order, the final validation counts, whether
+any intermediate commit used `SKIP=quality-gate` and why, and confirm both repository
+worktrees are clean. Do not claim completion while an exec session or temporary
+stash created by this workflow is still active.
+
+
+# ==========================================================================
 # FILE: .agents/skills/contract-boundaries/SKILL.md
 # ==========================================================================
 
@@ -370,6 +719,13 @@ description: "MANDATORY for Python typing, JSON/gRPC payload seams, config/manif
 This skill encodes the canonical L0–L4 boundary model and the lessons from the
 `packages/core` strict-typing sweep. Follow it for **all** typing, payload, and
 contract-boundary tasks — not only in core.
+
+## Architecture DoD note
+
+Typed contracts without a **runtime reader** are not a finished feature. After adding
+manifest/config/Pydantic models, confirm resolve + caller exist
+([TASK_DEFINITION_OF_DONE.md](../../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md)).
+Do not mark roadmap tasks done for schema-only PRs.
 
 ## When to Use (Mandatory Triggers)
 
@@ -639,6 +995,169 @@ Use this skill immediately when a bug, traceback, test failure, or regression is
 
 
 # ==========================================================================
+# FILE: .agents/skills/docker-compose/SKILL.md
+# ==========================================================================
+
+---
+name: docker-compose
+description: "Use for every ContextUnity Docker or Compose command, including PATH T, service logs, live-network tests, and container image rebuilds."
+---
+
+# Docker & Compose Skill
+
+Use this skill before starting, rebuilding, inspecting, or testing the Compose
+stack. Run commands from the monorepo root (`contextunity/`). The canonical
+topology is `docker-compose.yml`; Docker support scripts live in
+`infrastructure/docker/`.
+
+## Safety invariants
+
+1. Never mount the checkout or `.venv` read-write into a test container.
+   Docker UID mappings can turn host files into `nobody` ownership.
+2. Use `bash infrastructure/docker/pytest-network.sh ...` only when the host
+   cannot reach published Postgres ports (the test gate does this automatically).
+   It mounts the checkout read-only and uses an immutable test image.
+3. Do not inspect or print container environment variables: they can contain
+   credentials. Use `docker compose config`, health checks, and narrowly scoped
+   service logs instead.
+4. Treat `docker compose down` as destructive to running topology. Do not run
+   it unless the requested operation requires recreation.
+
+## PATH L vs PATH T
+
+| Path | Use | Runtime |
+|---|---|---|
+| L | fast local CLI, unit/in-process tests, maintenance one-shots | SQLite / Huey; no Temporal process |
+| T | production-like integration and worker durability proof | Compose Postgres / Redis / Temporal / service containers |
+
+Do not claim PATH T evidence from a PATH L test, or the reverse. `docker-compose.yml`
+is PATH T; `contextunity local ...` is PATH L.
+
+## Day-to-day full test gate
+
+**Do not** hand-export `BRAIN_TEST_DSN` for normal work. Use:
+
+```bash
+./scripts/hooks/pre-push
+```
+
+That is the full gate (unit/inproc + **prod-like Compose Postgres** + commerce).
+Lane meanings (PATH L CLI local vs Postgres vs E2E): [test-suite](../test-suite/SKILL.md) skill.
+This skill stays on Compose/stack ops only.
+
+## Standard Compose commands
+
+Validate configuration before starting services:
+
+```bash
+docker compose config --quiet
+```
+
+Start only infrastructure (gate does this automatically):
+
+```bash
+docker compose up -d postgres redis
+```
+
+Start the full PATH T topology:
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+For a project-aware Worker, including Shield session bootstrap, mount the
+canonical project manifest through the checked-in override. The host path must
+be absolute; the checkout and virtualenv remain unmounted:
+
+```bash
+CU_MANIFEST_PATH=/absolute/path/contextunity.project.yaml \
+  docker compose -f docker-compose.yml \
+    -f infrastructure/docker/compose.project-manifest.yml up -d worker
+```
+
+Worker reads `services.shield.enabled` and `project.id` from that manifest.
+Do not replace this with an auth-mode flag, project-id env, or credential file.
+
+PATH T workflow evidence needs Temporal and Worker pollers:
+
+```bash
+docker compose up -d temporal brain worker router forge
+docker compose ps
+```
+
+Service logs (not env dumps):
+
+```bash
+docker compose logs --tail=200 brain
+docker compose logs --tail=200 worker
+```
+
+## Live-network pytest (fallback path)
+
+Used automatically by `run-pytest-gate.sh` when host→`127.0.0.1:5432` fails
+(e.g. Tailscale/docker bridge). Manual use:
+
+```bash
+bash infrastructure/docker/build-pytest-image.sh   # once / after uv.lock
+bash infrastructure/docker/pytest-network.sh \
+  tests/integration_inproc/ \
+  services/brain/tests/ \
+  -q --tb=line
+```
+
+The runner defaults `BRAIN_TEST_DSN` to
+`postgresql://contextunity:contextunity_dev@cu-postgres:5432/contextunity`.
+
+If host routing works, the ordinary host gate is enough — no manual DSN.
+
+## Host networking troubleshooting
+
+If containers are healthy but `127.0.0.1:5432` hangs, see the Tailscale notes in
+`docker-compose.yml` (`tailscale set --exit-node-allow-lan-access=true`, then
+recreate containers). The gate falls back to `pytest-network.sh` so tests still run.
+
+## Embedding PATH T preflight
+
+Embedding enrichment is fail-closed. Before enabling it, explicitly configure:
+
+```bash
+CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED=true
+WORKER_EMBEDDING_ENRICHMENT_ENABLED=true
+WORKER_TENANTS=<project-tenant>,_doc
+CU_MANIFEST_PATH=/absolute/path/contextunity.project.yaml
+```
+
+The Brain embedder must also be a real, reachable provider with a vector
+dimension matching `PGVECTOR_DIM`. Recreate only the affected services after
+changing config:
+
+```bash
+CU_MANIFEST_PATH="$CU_MANIFEST_PATH" \
+  docker compose -f docker-compose.yml \
+    -f infrastructure/docker/compose.project-manifest.yml \
+    up -d --force-recreate brain worker
+```
+
+These commands prepare a recipe; they do not constitute PATH T proof by themselves.
+
+## Real-LLM auto-extract evidence
+
+The CP-3 proof needs provider egress and a live Brain/Postgres boundary. Use the
+checked-in runner after loading the gitignored root `.env`:
+
+```bash
+set -a && source .env && set +a
+bash infrastructure/docker/run-real-llm-auto-extract-evidence.sh
+```
+
+The runner owns an isolated host-network pgvector/Brain topology, invokes the
+immutable pytest image, and removes its temporary containers on exit. Override
+`CU_EVIDENCE_POSTGRES_PORT` / `CU_EVIDENCE_BRAIN_PORT` only when the defaults
+are occupied. Do not replace model/provider variables with literals in tests.
+
+
+# ==========================================================================
 # FILE: .agents/skills/docstring-standardization/SKILL.md
 # ==========================================================================
 
@@ -787,6 +1306,17 @@ description: "Use this skill when finishing a coding task, preparing to end the 
 # Handoff Skill
 
 Use this skill at the end of every significant task or session before concluding.
+
+## 0. Honesty gate (before claiming done)
+
+Against [TASK_DEFINITION_OF_DONE.md](../../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md):
+
+- [ ] Runtime path + gate exist if the task claimed product behavior
+- [ ] Planner task blockers are empty **or** status stays open/`todo`
+- [ ] Do **not** write “milestone done” if architecture layers are missing
+- [ ] Prefer “open: missing X” over “done with optional follow-up that is actually required”
+
+If DoD fails, handoff must state **not done** and list blockers in the planner task file.
 
 ## 1. Write Handoff Summary
 Update `.agents/agent-run.md`:
@@ -941,6 +1471,18 @@ description: "Use this skill to implement, modify, and verify gRPC service autho
 
 Use this skill when implementing or modifying service authorization logic, handling credentials/tokens, or writing integrations with Shield. Follow the invariants defined in [security-model.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/security-model.md).
 
+## 0. Architecture DoD for security seams
+
+Per [TASK_DEFINITION_OF_DONE.md](../../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md): a feature that opens files, accepts paths, or emits events is **not done** until fail-closed security is in the **runtime path** (not “later”).
+
+Minimum for path/file/config catalogs:
+- Allowlist of roots (operator-controlled); reject traversal / out-of-root
+- Size / budget caps before full read
+- Tenant/token fail-closed where the feature is multi-tenant
+- Event/log payloads: no free-form user content without redaction
+
+Do not mark the task done if security is “known low risk” but unenforced.
+
 ## Steps
 
 1. **Verify Token & Capability Handling**:
@@ -984,102 +1526,260 @@ Use this skill when implementing or modifying service authorization logic, handl
 
 ---
 name: tdd
-description: "Use this skill to execute the Red-Green-Refactor loop and run targeted or full test suites, including pre-push gates and live Postgres (BRAIN_TEST_DSN) via Docker Compose."
+description: "Use this skill to execute the Red-Green-Refactor loop and run targeted or full test suites. Full suite lane map (PATH L CLI vs Compose Postgres vs E2E) is in the test-suite skill."
 ---
 
 # TDD & Test Refactoring Skill (Procedural Workflow)
 
-Use this skill whenever you write or modify tests or application logic, or when running local/live test gates. Ensure test design conforms to the guidelines in [testing-standards.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/testing-standards.md).
+Use this skill whenever you write or modify tests or application logic, or when running test gates as part of an implementation loop. Ensure test design conforms to the guidelines in [testing-standards.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/testing-standards.md).
+
+**Lane map / pre-push topology / PATH L vs prod-like Postgres / Compose E2E:** read [test-suite](../test-suite/SKILL.md). That skill owns *how the suite is organized*; this skill owns *how you drive Red-Green-Refactor and verification during coding*.
+
+## 0. Architecture DoD (tests alone ≠ done)
+
+Happy-path unit green does **not** complete a roadmap task. See [TASK_DEFINITION_OF_DONE.md](../../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md).
+
+Mandatory test coverage for policy/runtime features:
+
+- Gate **off** (static/default behavior)
+- Gate **on** success path
+- Fail-closed: reject, budget, missing evidence, security deny, invalid config
+- When claiming Brain/Synapse/workflow: at least one test that exercises the **production call path** (or documented contract boundary), not only a pure helper
+
+Do not mark planner task `status: done` if only pure-function tests exist while the runtime caller is missing.
 
 ## Steps
 
-1. **Red Phase (Write Failing Test)**:
+1. **Red Phase (Write Failing Test)**
    - Identify the target behavior.
-   - Write a unit test exercising this behavior.
+   - Write a unit (or contract / inproc) test exercising this behavior.
    - Run the test to confirm it fails:
+
      ```bash
-     uv run pytest <path_to_test_file>
+     uv run --all-packages pytest <path_to_test_file> -q --tb=short
      ```
 
-2. **Green Phase (Make Test Pass)**:
+2. **Green Phase (Make Test Pass)**
    - Implement the minimal amount of code needed to make the test pass.
    - Run the test to verify it passes.
 
-3. **Refactor Phase (Clean Up)**:
+3. **Refactor Phase (Clean Up)**
    - Refactor the implementation and the test code for clarity, modularity, and line limits.
-   - Standardize docstrings of all new or modified functions and classes using the [docstring-standardization](file:///home/oleksii/ContextUnity/contextunity/.agents/skills/docstring-standardization/SKILL.md) skill.
+   - Standardize docstrings of all new or modified functions and classes using the [docstring-standardization](../docstring-standardization/SKILL.md) skill when applicable.
    - Confirm all tests remain green.
 
-4. **Verify Behavior Suite**:
-   - Run tests starting from the fastest, most targeted scope to the full suite:
+4. **Verify Behavior Suite**
+   - Widen scope from fastest / most targeted to broader coverage:
+
      ```bash
-     # 1. Run only recently changed files:
-     uv run pytest --picked
+     # 1. Recently changed / picked files (if available):
+     uv run --all-packages pytest --picked -q --tb=short
 
-     # 2. Run the specific service tests:
-     uv run pytest <service_dir>/tests/
+     # 2. Service or package tests for the area you touched:
+     uv run --all-packages pytest <service_or_package>/tests/ -q --tb=short
 
-     # 3. Verify architecture conformance:
-     uv run pytest tests/test_architecture_conformance.py
+     # 3. Architecture conformance when boundaries/contracts changed:
+     uv run --all-packages pytest tests/test_architecture_conformance.py -q --tb=short
      ```
 
-## Local gates (no live infra)
+5. **Full gate before handoff / push**
+   - Run the monorepo full gate (unit/inproc + prod-like Compose Postgres + commerce):
 
-Default unit/in-process gate from monorepo root (`contextunity/`):
+     ```bash
+     ./scripts/hooks/pre-push
+     # equivalent:
+     bash scripts/hooks/run-pytest-gate.sh
+     ```
+
+   - What that gate starts, how `BRAIN_TEST_DSN` is set, PATH L CLI vs Postgres vs E2E: **[test-suite](../test-suite/SKILL.md)**.
+   - Do **not** claim “tests passed” if you only ran unit tests while live Postgres cases were skipped and the task required storage/RLS proof.
+   - Offline unit-only (rare): `CU_REQUIRE_LIVE=0 bash scripts/hooks/run-pytest-gate.sh` — then state honestly that prod-like Postgres was not run.
+
+## Targeted runs during Red/Green
+
+```bash
+uv run --all-packages pytest path/to/test_file.py -q --tb=short
+```
+
+If Compose Postgres is already up, root `conftest.py` auto-exports `BRAIN_TEST_DSN` so live-gated tests in that file run without a manual export ritual. Prefer the full gate (step 5) over inventing one-off DSN recipes.
+
+## Hooks (when you touch quality gates)
+
+| Hook | Role |
+|------|------|
+| pre-commit | ruff + basedpyright + staged pytest (live env prep via `lib-test-env.sh`) |
+| pre-push | full gate via `run-pytest-gate.sh` |
+
+Install once: `./scripts/install-hooks.sh`.
+Details and env vars: [test-suite](../test-suite/SKILL.md) and `scripts/hooks/README.md`.
+
+## Related skills
+
+| Need | Skill |
+|------|--------|
+| Full suite lanes, PATH L CLI, Compose Postgres, E2E, pre-push procedure | **[test-suite](../test-suite/SKILL.md)** |
+| Compose start/rebuild/logs, network pytest image | [docker-compose](../docker-compose/SKILL.md) |
+| Lint/pyright after typing work | [type-validation](../type-validation/SKILL.md) |
+
+
+# ==========================================================================
+# FILE: .agents/skills/test-suite/SKILL.md
+# ==========================================================================
+
+---
+name: test-suite
+description: "Canonical map of ContextUnity test lanes (unit, PATH L CLI local, PATH T/prod-like Postgres, full gate, compose E2E). Use for full suite, pre-push, pre-commit live prep, or any question about how tests are organized and run."
+---
+
+# Test suite skill — lanes, gates, and how to run them
+
+**Read this skill** before claiming a full suite green, running pre-push, wiring CI/hooks, or explaining PATH L vs Postgres proof.
+
+**Split of ownership:** `tdd` = Red-Green-Refactor + verification during coding (including full gate as step 5). **This skill** = suite topology, PATH L / Postgres / E2E vocabulary, hooks env, honest green claims.
+
+Contract design for individual tests: [testing-standards.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/testing-standards.md).
+Placement parity (same public API, different backends): [local-prod-parity.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/local-prod-parity.md).
+Compose ops only: [docker-compose](../docker-compose/SKILL.md).
+
+---
+
+## 1. Vocabulary (do not blur these)
+
+| Term | Means | Not |
+|------|--------|-----|
+| **Unit / inproc** | Fast tests: fakes, SQLite, ephemeral gRPC on `localhost:0`, no Docker required | “Local product env” |
+| **PATH L / Local CLI** | Developer posture started by **`contextunity local up`** (LocalSupervisor): SQLite-vec Brain, Huey Worker, no Temporal process | Compose stack; “any test without Postgres” |
+| **PATH T / prod-like** | Compose (or real) topology: **Postgres + Redis + services**; Worker may use Temporal | SQLite-only unit runs |
+| **Live Postgres tests** | Pytest that opens real Postgres (RLS, storage parity, admin parity) via `BRAIN_TEST_DSN` — **prod-like storage**, usually Compose `cu-postgres` | Running full multi-service mesh |
+| **Compose E2E** | Opt-in full mesh proof (`CU_COMPOSE_E2E=1` + service URLs + secrets) | Default pre-push |
+
+**One public contract** across PATH L and PATH T (SDK names, payloads, tools). Backends may differ (SQLite vs Postgres, Huey vs Temporal).
+
+---
+
+## 2. What each lane proves
+
+### A. Unit / inproc (always)
+
+- Pure logic, contracts, interceptors, SQLite stores, in-process gRPC.
+- Examples: most of `packages/*/tests/`, `services/*/tests/`, many `tests/integration_inproc/*` on SQLite.
+- **PATH L factories in tests:** `create_local_brain()`, LocalSupervisor smoke — exercise the **same factories** CLI uses, still inside pytest (not a long-running `local up` process unless a test starts one).
+
+### B. PATH L — CLI local environment
+
+- Operator path: `contextunity local up` → LocalSupervisor lifecycle (Brain/Router/Worker/Forge as configured).
+- Storage: SQLite (local brain path under `~/.contextunity` unless sandboxed).
+- Worker: Huey / CLI one-shots; **no Temporal**.
+- Proof in suite: `tests/integration_inproc/test_local_supervisor_brain_smoke.py` and dual-runtime Huey dispatch tests (`services/worker/tests/test_huey_dispatch.py`).
+- Manual smoke (optional): start CLI local, hit SDK against local ports — not required for pre-push.
+
+### C. PATH T storage — prod-like Postgres (Compose)
+
+- Compose service **`postgres`** (`cu-postgres`, pgvector) = production-shaped Brain DB (RLS, `cells`, synapses, …).
+- Tests set **`BRAIN_TEST_DSN`** automatically (hooks + root `conftest.py`) — **do not** hand-export for the default gate.
+- Proves: RLS isolation, Postgres/SQLite parity, docs ingest, admin parity, live job ledger, etc.
+- **Does not** by itself prove Temporal schedules or full mesh RPC between all containers.
+
+### D. PATH T worker durability (Temporal)
+
+- Full Compose worker + Temporal (+ pollers in worker process).
+- Product evidence for schedules/embedding consume PATH T — often `CU_COMPOSE_E2E` or documented recipes in phase tasks.
+- Ops: [docker-compose](../docker-compose/SKILL.md).
+
+### E. Compose E2E (opt-in)
+
+```bash
+# Full mesh evidence only when you intentionally set:
+CU_COMPOSE_E2E=1 CU_PROJECT_SECRET=… \
+  bash infrastructure/docker/pytest-network.sh tests/integration_inproc/test_live_runtime_roundtrip.py
+```
+
+Default pre-push **skips** these two tests by design until E2E env is set.
+
+---
+
+## 3. Default full gate (one command)
+
+From monorepo root `contextunity/`:
 
 ```bash
 ./scripts/hooks/pre-push
 # equivalent:
-uv run --all-packages pytest tests/ packages/*/tests/ services/*/tests/ -q --tb=line --strict-markers
+bash scripts/hooks/run-pytest-gate.sh
 ```
 
-Commerce Django contract guards are a separate step in `pre-push` (`extensions/commerce`).
+| Step | Behavior |
+|------|----------|
+| 1 | Ensure Compose **postgres** is up (`docker compose up -d postgres`) |
+| 2 | Export `BRAIN_TEST_DSN` / `POSTGRES_DSN` to host `127.0.0.1:POSTGRES_PORT` when reachable |
+| 3 | If host cannot reach published ports → `infrastructure/docker/pytest-network.sh` (compose network DNS `cu-postgres`) |
+| 4 | Run unit + inproc + live Postgres suites together |
+| 5 | Commerce Django contract guards |
 
-~39 tests **skip** unless `BRAIN_TEST_DSN` is set (or `POSTGRES_DSN` for admin parity). They cover live Postgres parity, RLS, docs ingest, synapse benchmarks, forge admin search — not unit coverage.
+**No manual `export BRAIN_TEST_DSN=…` for this gate.**
 
-## Live Postgres (`BRAIN_TEST_DSN`) via Docker Compose
+| Env | Effect |
+|-----|--------|
+| `CU_REQUIRE_LIVE=1` | default — fail if Postgres cannot be used |
+| `CU_REQUIRE_LIVE=0` | unit/inproc only (offline machines) |
+| `CU_DISABLE_AUTO_BRAIN_TEST_DSN=1` | disable root `conftest.py` auto-DSN |
+| `BRAIN_TEST_DSN=…` | override (must be reachable when set) |
 
-1. Start infra from monorepo root:
+Install hooks once: `./scripts/install-hooks.sh`
+
+### Pre-commit vs pre-push
+
+| Hook | Scope |
+|------|--------|
+| **pre-commit** | ruff + basedpyright + **staged** pytest (same live-env prep via `lib-test-env.sh`) |
+| **pre-push** | **full** gate above |
+
+---
+
+## 4. Targeted runs during coding
+
+Red-Green-Refactor procedure: [tdd](../tdd/SKILL.md).
 
 ```bash
-docker compose up -d postgres redis   # cu-postgres, cu-redis
+uv run --all-packages pytest path/to/test_file.py -q --tb=short
 ```
 
-2. Preferred DSN (compose network hostname):
+If Compose Postgres is already up, root `conftest.py` auto-fills `BRAIN_TEST_DSN` so live-gated tests in that file run without export.
 
-```text
-postgresql://contextunity:contextunity_dev@cu-postgres:5432/contextunity
-```
+---
 
-Defaults match `docker-compose.yml` (`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`).
+## 5. Agent claims (honest green)
 
-3. **Host `127.0.0.1:5432` often hangs** with Tailscale (bridge/LAN filtering). See troubleshooting in `docker-compose.yml` (`tailscale set --exit-node-allow-lan-access=true`, then recreate containers). When host→published-port is broken, run pytest **on network `contextunity_default`** mounting the host venv:
+| Claim | Required evidence |
+|-------|-------------------|
+| “Unit green” | Targeted or unit suite only — **not** full DoD |
+| “PATH L ok” | Local factories / Huey / CLI smoke as claimed — **not** Postgres RLS |
+| “Prod-like storage / RLS ok” | Live Postgres tests ran (gate or explicit DSN), not skipped |
+| “PATH T worker / Temporal ok” | Temporal compose evidence, not Huey unit mocks |
+| “Full gate green” | `./scripts/hooks/pre-push` exit 0 |
+| “Compose E2E green” | `CU_COMPOSE_E2E=1` run with secrets + mesh |
 
-```bash
-REPO="$(pwd)"   # contextunity monorepo root
-docker run --rm --network contextunity_default \
-  -v "$REPO:$REPO" \
-  -v "$HOME/.local/share/uv:$HOME/.local/share/uv" \
-  -e BRAIN_TEST_DSN="postgresql://contextunity:contextunity_dev@cu-postgres:5432/contextunity" \
-  -e POSTGRES_DSN="postgresql://contextunity:contextunity_dev@cu-postgres:5432/contextunity" \
-  -e HOME="$HOME" \
-  -w "$REPO" \
-  python:3.13-slim \
-  "$REPO/.venv/bin/python3" -m pytest \
-  tests/integration_inproc/ \
-  services/brain/tests/ \
-  services/forge/tests/ \
-  -q --tb=line
-```
+Do **not** say “local + live” as a synonym for “unit + Postgres”. Say:
 
-If host networking works after the Tailscale fix:
+- **unit/inproc**
+- **PATH L (CLI local)**
+- **prod-like Postgres (Compose)**
+- **PATH T Temporal / mesh** when applicable
 
-```bash
-export BRAIN_TEST_DSN="postgresql://contextunity:contextunity_dev@127.0.0.1:5432/contextunity"
-uv run --all-packages pytest tests/ packages/*/tests/ services/*/tests/ -q --tb=line --strict-markers
-```
+---
 
-Further repro context: `planner/roadmap/phase-01/tasks/rls-tenant-isolation-proof.md` (Reproducibility note).
+## 6. Related scripts (source of truth in code)
+
+| Path | Role |
+|------|------|
+| `scripts/hooks/run-pytest-gate.sh` | Full gate entry |
+| `scripts/hooks/lib-test-env.sh` | Ensure postgres + DSN / network mode |
+| `scripts/hooks/pre-push` | Thin wrapper → run-pytest-gate |
+| `scripts/hooks/pytest-staged.sh` | Pre-commit staged areas + live prep |
+| `infrastructure/docker/pytest-network.sh` | Host-blocked → run inside compose network |
+| `conftest.py` (repo root) | Auto `BRAIN_TEST_DSN` when host Postgres accepts TCP |
+
+Docker image build / stack logs → [docker-compose](../docker-compose/SKILL.md).
 
 
 # ==========================================================================
@@ -1096,6 +1796,14 @@ description: "Use AFTER contract-boundaries design is applied — run ruff, base
 **Prerequisite:** Apply `.agents/skills/contract-boundaries/SKILL.md` first for any typing or payload boundary change.
 
 Use this skill to run the validation toolchain. Invariants: [type-boundaries.md](../../../docs/architecture/type-boundaries.md), [code-quality.md](../../../docs/architecture/code-quality.md).
+
+## 0. Do not greenwash incomplete architecture
+
+Passing ruff/pyright **does not** mean a milestone is done. Types on a pure helper with no runtime path still fail [TASK_DEFINITION_OF_DONE.md](../../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md). After toolchain green, confirm:
+
+- New public types/config models are **read** by resolve/runtime (not orphan schema)
+- No `cast` / `Any` / `# type: ignore` used to force “done”
+- Handoff does not claim feature complete based only on typecheck
 
 ## Steps
 
@@ -1376,16 +2084,19 @@ Choose at most **1 primary skill** based on the target task:
 
 | Trigger | Skill |
 |---------|-------|
+| New platform capability / shared SDK surface / cross-service contract flow | **`acdd-feature-development`** (then `contract-boundaries` + `tdd` as needed) |
 | `types.py`, `parsing.py`, SDK payloads, JSON/gRPC seams, `basedpyright` | **`contract-boundaries`** (primary) → **`type-validation`** |
 | `.proto` changes | `proto-change` |
 | Exceptions, registry, config schemas | `core-contract-change` (also read **`contract-boundaries`** for type touches) |
 | Security interceptors / Authz | `security-implementation` |
+| Implementation loop (Red-Green after ACDD or small fix) | `tdd` |
 | File add/move/delete | `mempalace-files-changed` |
 
 ## Workflow Routing (Slash Commands)
 
 | Command | Workflow |
 |---------|----------|
+| ACDD feature loop | [/acdd](../../.agents/workflows/acdd-feature-development.md) |
 | Contract boundaries | [/contract-boundaries](../../.agents/workflows/contract-boundaries.md) |
 | Documentation standards | [/documentation-standard](../../.agents/workflows/documentation-standard.md) |
 | gRPC Brain Client SDK | [/brain-sdk](../../.agents/workflows/brain-sdk.md) |
@@ -1424,12 +2135,14 @@ Import types from `contextunity.core.types` / `contextunity.core.sdk.types` — 
 
 | Trigger | Skill |
 |---------|-------|
+| New feature / flow (storage RPC, enqueue, admin surface, product path) | **`acdd-feature-development`** → then `tdd` |
 | Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | **`contract-boundaries`** (primary) → **`type-validation`** |
 | Core types / parsing / SDK | **`core-contract-change`** + **`contract-boundaries`** |
 | Bug / regression | `diagnose` |
-| Implementation loop | `tdd` |
+| Implementation loop (Red-Green after ACDD or small fix) | `tdd` |
+| Full suite / pre-push / Postgres lanes | `test-suite` |
 
-Workflow: [/contract-boundaries](../../.agents/workflows/contract-boundaries.md). Monorepo: [AGENTS.md](../../AGENTS.md).
+Workflows: [/acdd](../../.agents/workflows/acdd-feature-development.md), [/contract-boundaries](../../.agents/workflows/contract-boundaries.md). Monorepo: [AGENTS.md](../../AGENTS.md).
 
 ## Platform Invariants
 Follow `packages/core/AGENTS.md` for proto, config, exception, and token rules. In this service:
@@ -1574,14 +2287,17 @@ Structural workstreams WS-1–WS-8 are **complete**. Phase 8 adds functional sur
 
 ## Primary Skill Routing
 
+- **New dashboard/MCP/CLI operator feature or flow** → **`acdd-feature-development`** → then `tdd` (MCP surface as needed)
 - **Scaffold / structural work** → `mempalace-files-changed`
 - **Typing, ContextUnit/gRPC seams, basedpyright** → `contract-boundaries` → `type-validation`
-- **Security review** → `security-review`
-- **Feature implementation** → `tdd`
+- **Security review** → `security-review` / `security-implementation`
+- **Implementation loop (Red-Green after ACDD or small fix)** → `tdd`
+- **Full suite / pre-push** → `test-suite`
 - **Debugging** → `diagnose`
 
 ## Workflow Routing Table (Slash Commands)
 
+- **ACDD feature loop** → [/acdd](../../.agents/workflows/acdd-feature-development.md)
 - **Contract boundaries** → [/contract-boundaries](../../.agents/workflows/contract-boundaries.md)
 - **Brain gRPC Client SDK** → [/brain-sdk](../../.agents/workflows/brain-sdk.md)
 - **Documentation Standards** → [/documentation-standard](../../.agents/workflows/documentation-standard.md)
@@ -1786,6 +2502,7 @@ Router tenant scope requires matching `core.manifest.tenants` helpers — [proje
 
 | Command | Workflow |
 |---------|----------|
+| ACDD feature loop | [/acdd](../../.agents/workflows/acdd-feature-development.md) |
 | Connect project | [/connect-project-to-router](../../.agents/workflows/connect-project-to-router.md) |
 | Contract boundaries | [/contract-boundaries](../../.agents/workflows/contract-boundaries.md) |
 
@@ -1821,12 +2538,14 @@ gRPC metadata must accept `tuple`, `list`, and `grpc.aio.Metadata` (see `test_se
 
 | Trigger | Skill |
 |---------|-------|
+| New security feature / policy surface / auth flow | **`acdd-feature-development`** + **`security-implementation`** |
 | Typing, JSON/gRPC, secrets payloads, basedpyright | **`contract-boundaries`** (primary) → **`type-validation`** |
 | Interceptors, scopes, policy | **`security-implementation`** |
 | Core crypto / tokens | `core-contract-change` |
 | Bug / regression | `diagnose` |
+| Implementation loop (Red-Green after ACDD or small fix) | `tdd` |
 
-Workflow: [/contract-boundaries](../../.agents/workflows/contract-boundaries.md). Monorepo: [AGENTS.md](../../AGENTS.md).
+Workflows: [/acdd](../../.agents/workflows/acdd-feature-development.md), [/contract-boundaries](../../.agents/workflows/contract-boundaries.md). Monorepo: [AGENTS.md](../../AGENTS.md).
 
 ## Platform Invariants
 Follow `packages/core/AGENTS.md` for proto and exception rules. In this service:
@@ -1878,12 +2597,14 @@ Use `from __future__ import annotations` when annotating with `TYPE_CHECKING` im
 
 | Trigger | Skill |
 |---------|-------|
+| New workflow / job / schedule / dual-runtime product path | **`acdd-feature-development`** → then `tdd` |
 | Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | **`contract-boundaries`** (primary) → **`type-validation`** |
 | Core config / exceptions | `core-contract-change` |
 | Bug / regression | `diagnose` |
-| Implementation loop | `tdd` |
+| Implementation loop (Red-Green after ACDD or small fix) | `tdd` |
+| Full suite / pre-push / Postgres lanes | `test-suite` |
 
-Workflow: [/contract-boundaries](../../.agents/workflows/contract-boundaries.md). Monorepo: [AGENTS.md](../../AGENTS.md).
+Workflows: [/acdd](../../.agents/workflows/acdd-feature-development.md), [/contract-boundaries](../../.agents/workflows/contract-boundaries.md). Monorepo: [AGENTS.md](../../AGENTS.md).
 
 ## Platform Invariants
 Follow `packages/core/AGENTS.md` for proto, config, exception, and token rules. In this service:

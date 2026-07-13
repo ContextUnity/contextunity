@@ -4,4 +4,10 @@
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
-exec bash "$REPO_ROOT/scripts/hooks/run-pytest-gate.sh" "$@"
+
+# Git supplies the remote name and URL as positional hook arguments, followed
+# by ref updates on stdin. This repository-wide gate has no push-specific
+# pytest arguments, so discard the ref list rather than treating `origin` as
+# a pytest path.
+cat >/dev/null
+exec bash "$REPO_ROOT/scripts/hooks/run-pytest-gate.sh"

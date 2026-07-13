@@ -2,6 +2,8 @@
 
 ContextBrain is the centralized knowledge, vector, and graph storage service in the ContextUnity ecosystem.
 
+**Local / production storage:** public Brain APIs (cells, blackboard, synapses, episodes, embedding RPCs) are the same on SQLite and Postgres; only the storage backend changes. See [local-prod-parity.md](local-prod-parity.md).
+
 ## Directory Layout
 
 ```
@@ -39,7 +41,7 @@ services/brain/src/contextunity/brain/
 * **Multi-Tenant Isolation**: All stored data must be strictly partitioned by `tenant_id`. Cross-tenant reading or writing is strictly forbidden.
 * **Vector Dimensions**: `PGVECTOR_DIM` must match the configured embedder model (1536 for OpenAI, 768 for local embedders/Vertex AI).
 * **Latency Limits**: Vector retrieval must execute in under 1 second, and reranking must complete in under 500ms.
-* **Persistence & Idempotency**: All write operations must be idempotent to prevent duplicate graph edges or facts.
+* **Persistence & Idempotency**: BrainCells are idempotent within their producer. A producer-neutral exact-content fingerprint supports duplicate detection, but cross-source evidence is not merged into mutable metadata; first-class provenance belongs to Engram consolidation.
 * **Modular Schema**: The database schema is initialized dynamically via `build_schema_sql(vector_dim=X, include_commerce=True, include_news_engine=True)` depending on the active platform modules.
 * **Centralization**: Domain projects must never deploy standalone databases for knowledge storage; they must consume and stream updates to ContextBrain using the `BrainClient` SDK.
 
@@ -50,6 +52,7 @@ All ContextBrain endpoints are defined in `packages/core/protos/brain.proto`. Ke
 * `GetTaxonomy` / `SyncTaxonomy` — hierarchical category management (using PostgreSQL `ltree`)
 * `AddEpisode` / `GetRecentEpisodes` — episodic memory storing agent contexts
 * `LogTrace` / `GetTraces` — observability tracing for reasoning chains
+* `GetEmbeddingCapability` — tenant-scoped gate/vector-backend readiness for Worker preflight; it never loads or calls the embedding provider
 
 ---
 
@@ -128,10 +131,16 @@ ContextBrain is configured using the following environment variables (mapped to 
 |----------------------|---------------|-------------|
 | `BRAIN_PORT` | `50051` | Port for the gRPC service daemon. |
 | `POSTGRES_URL` | `postgresql://postgres:postgres@localhost:5432/contextbrain` | Primary PostgreSQL database connection string. |
-| `PGVECTOR_DIM` | `1536` | Embedding vector dimensions (OpenAI=1536, Vertex=768). |
+| `PGVECTOR_DIM` | `768` | Deployment-wide embedding dimension; must equal the configured provider dimension (default ONNX=768, OpenAI commonly 1536). |
 | `REDIS_URL` | `redis://localhost:6379/1` | Brain cache for tokens and configuration. |
 | `ENABLE_COGNEE` | `false` | Enable/disable the Cognee memory pipeline. |
 | `ENABLE_DUCKDB_FALLBACK` | `true` | Enable/disable DuckDB local storage fallbacks. |
+
+The default production Brain image installs only the ONNX embedding extra and
+contains the pinned EmbeddingGemma graph, external weights, and tokenizer. It
+resolves that cache with Hugging Face offline mode at runtime. Base Python and
+CLI installations remain light; local vector use requires the documented ONNX
+and `sqlite-vec` extras.
 
 ---
 

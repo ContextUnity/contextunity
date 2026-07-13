@@ -41,6 +41,7 @@ Capability-based access control uses **ContextToken** (see `website/src/content/
 - **Projects** integrate via gRPC SDK auto-discovery (`REDIS_URL` / `REDIS_SECRET_KEY`) with env override fallback (`CU_BRAIN_GRPC_URL`, etc.).
 - **Configuration** flows through Pydantic settings; service code must not read raw `os.environ`.
 - **400-Line Code Scale**: modules exceeding 400 lines must be refactored into subpackages.
+- **Local / production parity**: one public contract (SDK, payloads, tools); backends may differ (SQLite vs Postgres, Huey/CLI vs Temporal, HMAC vs production crypto). See [docs/architecture/local-prod-parity.md](docs/architecture/local-prod-parity.md).
 
 ## Key Protocols
 

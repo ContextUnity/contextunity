@@ -29,6 +29,8 @@ If DoD fails, leave the task open. Prefer honest incomplete over false complete.
 - **TDD / implementation test loop**: **`tdd`** skill. **Suite lanes & full gate
   (PATH L CLI vs Compose Postgres vs E2E)**: **`test-suite`** skill
   (`./scripts/hooks/pre-push`). Docker/Compose stack ops: **`docker-compose`**.
+- **Commits**: when explicitly authorized to stage or commit, follow
+  **[`commit-workflow`](.agents/skills/commit-workflow/SKILL.md)**.
 
 ## Repo-Wide Invariants
 
@@ -59,6 +61,7 @@ Before starting any significant task, choose at most **1 primary skill** and **0
 | Core SDK/config/errors | `core-contract-change` |
 | Architecture/refactor/seams | `architecture-review` |
 | File add/move/delete | `mempalace-files-changed` |
+| Stage, split, commit, or amend changes | **`commit-workflow`** |
 | Repo map regeneration | `repo-map` |
 | API reference/docstring index regeneration | `griffe-api-docs` |
 

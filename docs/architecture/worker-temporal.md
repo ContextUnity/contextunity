@@ -25,7 +25,15 @@ services/worker/src/contextunity/worker/
 │   └── temporal_engine.py # Temporal workflow engine
 └── jobs/
     ├── orchestrator.py  # ExecuteToolWorkflow, ExecuteGraphWorkflow
-    └── retention.py     # Data retention policies and cleanup
+    ├── workflow_dispatch.py # PATH L type-name → run_* map
+    ├── memory_synthesis.py # Temporal thin adapter
+    ├── memory_synthesis_contracts.py
+    ├── memory_synthesis_extract.py
+    ├── memory_synthesis_runtime.py # shared run_memory_synthesis
+    ├── embedding_enrichment.py # Temporal thin adapter
+    ├── embedding_enrichment_contracts.py
+    ├── embedding_enrichment_runtime.py # shared claim/attempt/fail + PATH L composition
+    └── retention.py     # Fail-closed tombstone for the removed legacy job
 ```
 
 ---
@@ -37,6 +45,15 @@ services/worker/src/contextunity/worker/
 * **Forbidden**: Product mapping rules, harvester parsers, data cleaning, translation transformers, taxonomy configurations.
 
 All domain logic must reside in dedicated projects (such as `/projects/`) or services, and be loaded dynamically as activities. The Worker only coordinates execution natively.
+
+`MemorySynthesisWorkflow` is the Phase 3 exception for platform memory maintenance: it batches old episodes, applies bounded PII policy, writes BrainCells through Brain RPCs, updates BrainSynapse Q evidence, prunes expired Blackboard records through Brain, and writes DLQ-0 failure envelopes. It must not create BrainEngrams or decide Consolidation Cycle consolidation. Runtime requests cannot override the Brain endpoint, DLQ file path, or feature gate; Worker config owns those values.
+
+Its production triggers use the existing authorized Worker paths. Admin callers use
+`contextworker memory-synthesis`; scheduled and threshold callers invoke
+`StartWorkflow` (or `RegisterSchedules`) with workflow type
+`MemorySynthesisWorkflow`, task queue `memory-synthesis`, and exactly one request
+payload argument. The payload's `trigger_mode` must equal the configured
+`WORKER_MEMORY_SYNTHESIS_TRIGGER_MODE`; mismatches are rejected before any Brain call.
 
 ---
 
@@ -59,12 +76,43 @@ registry.register(
 ---
 ## Dual-Mode Operation
 
-ContextWorker executes in one of two modes depending on the startup CLI arguments passed to `__main__.py`:
+ContextWorker is **one service**. gRPC is the public API; Temporal (or Huey) is the execution backend — not a second Worker container in compose.
 
-| Execution Mode | Startup Command | Purpose |
-|----------------|-----------------|---------|
-| **gRPC Server Mode** | `python -m contextunity.worker` | Default. Runs the gRPC listener (port 50052) for client calls (`StartWorkflow`, `GetTaskStatus`). Does NOT run the Temporal loop. |
-| **Temporal Worker Mode**| `python -m contextunity.worker --temporal` | Starts the Temporal loop. Discovers registered workflows/activities in the environment and executes them. Does NOT open gRPC ports. |
+| Startup | Command | Behavior |
+|---------|---------|----------|
+| **Default serve** | `python -m contextunity.worker` / `contextworker serve` | gRPC on port 50052. If `WORKER_ENGINE=temporal`, also co-starts Temporal queue pollers **in the same process**. If `WORKER_ENGINE=huey`, gRPC only (PATH L). |
+| **Poller-only (optional scale-out)** | `python -m contextunity.worker --temporal` | Temporal loop only — no gRPC. Use only when deliberately scaling pollers (e.g. systemd extra unit); **docker compose uses a single `worker` service**. |
+
+Placement matrix: [local-prod-parity.md](local-prod-parity.md).
+
+### PATH L (local / no Temporal server) vs PATH T (Temporal)
+
+| | PATH L | PATH T |
+|--|--------|--------|
+| When | `WORKER_ENGINE=huey`, `contextunity local up`, gRPC Worker without Temporal | `… --temporal` + Temporal server |
+| Shared core | `run_<job>(…)` in `*_runtime.py` — **no** `temporalio` / Huey imports | Same `run_<job>` |
+| Triggers | CLI one-shot (`contextworker memory-synthesis`, …); Huey `start_workflow` **must call** `run_*` | Temporal `@workflow` / `@activity` thin adapters; schedules |
+| Schedules | Huey periodic **or** fail-closed `schedules_require_temporal` | Temporal `Schedule` |
+| Forbidden | Simulate-success (“completed” without side effects) | Business logic inside workflow (non-deterministic) |
+
+```text
+CLI / Huey / Temporal activity
+        │
+        ▼
+   run_<job>(request)     ← single business implementation
+        │
+        ▼
+   Brain SDK / DLQ / events
+```
+
+Platform jobs today:
+
+| Job | Shared core | PATH L | PATH T |
+|-----|-------------|--------|--------|
+| Memory Synthesis | `run_memory_synthesis` | CLI `contextworker memory-synthesis`; Huey `MemorySynthesisWorkflow` → same `run_*` | `MemorySynthesisWorkflow` activity |
+| Embedding enrichment | `claim_embedding_jobs` / `attempt_embedding_job` / `fail_embedding_job`; PATH L `run_embedding_enrichment` composes them | CLI `contextworker embedding-enrichment`; Huey `EmbeddingEnrichmentSweepWorkflow` | workflow owns deterministic retry/backoff; three thin Brain activities call the same primitives |
+
+Huey `RegisterSchedules` is **fail-closed** (use Temporal or CLI). Product vector E2E for embedding lives on Phase 3 M09 tasks; engine parity is tracked in the planner dual-runtime plan.
 
 ---
 
@@ -133,6 +181,10 @@ The Worker is configured using the following environment variables (mapped to th
 | `WORKER_PORT` | `50052` | Port for the gRPC service daemon. |
 | `TEMPORAL_HOST` | `localhost:7233` | Address of the Temporal Server cluster. |
 | `TEMPORAL_NAMESPACE`| `default` | Namespace context for workflow isolation. |
+| `WORKER_TENANTS` | `` | Required comma-separated allowlist for Memory Synthesis tenant writes. |
+| `WORKER_MEMORY_SYNTHESIS_ENABLED` | `false` | Enables the gated Phase 3 MemorySynthesisWorkflow path. |
+| `WORKER_MEMORY_SYNTHESIS_TRIGGER_MODE` | `admin` | Allowed trigger mode: `scheduled`, `threshold`, or `admin`. |
+| `WORKER_MEMORY_SYNTHESIS_BATCH_SIZE` | `100` | Maximum old episodes per synthesis batch. |
 | `REDIS_URL` | `redis://localhost:6379/2` | Cache storage and job logging. |
 | `SUBAGENT_SANDBOX_ENV`| `local` | Sandbox type: `local`, `docker`, or `modal`. |
 

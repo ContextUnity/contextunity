@@ -17,7 +17,7 @@ packages/cli/src/contextunity/cli/
 │   ├── local_app            # contextunity local ... sub-app
 │   ├── up()                 # Reads cli.yaml → resolves target → delegates
 │   ├── local_up_command     # Calls LocalSupervisor.run_forever()
-│   ├── local_brain_export   # Export SQLite → Portable Archive v1
+│   ├── local_brain_export   # Export SQLite → Portable Archive
 │   ├── local_brain_validate # Validate archive before import
 │   ├── local_create_view_admin  # Django createsuperuser
 │   ├── status()             # Redis service discovery
@@ -90,7 +90,7 @@ Prints summary: tenants, record counts per type
 ### 3. Execution Flow for `contextunity local brain-validate`
 
 ```
-User runs: contextunity local brain-validate ./brain-export-v1
+User runs: contextunity local brain-validate ./brain-export
   ↓
 BrainPortableArchiveReader(archive_path).validate()
   ↓ errors?

@@ -7,8 +7,8 @@ Package: `contextunity.forge`
 Code path: `services/forge`
 Role: Observability dashboards (GridViewSpec) and unified MCP devtools surface.
 
-Modules: `66`
-Public classes/functions/methods: `199`
+Modules: `62`
+Public classes/functions/methods: `195`
 
 ## `contextunity.forge`
 
@@ -196,6 +196,14 @@ Path: `services/forge/src/contextunity/forge/auth/operator_bearer.py`
 
 Operator bearer resolution — single path for HTTP dashboard, Brain admin, and MCP.
 
+### Function `reset_request_operator_bearer`
+
+```python
+reset_request_operator_bearer(token: Token[str | None]) -> None
+```
+
+Restore the bearer context that was active before a request.
+
 ### Function `resolve_context_token_from_bearer`
 
 ```python
@@ -223,10 +231,10 @@ Resolve token for the active operator bearer (env or HTTP request context).
 ### Function `set_request_operator_bearer`
 
 ```python
-set_request_operator_bearer(bearer: str | None) -> None
+set_request_operator_bearer(bearer: str | None) -> Token[str | None]
 ```
 
-Bind the active HTTP request bearer (middleware).
+Bind the active request bearer and return its ContextVar reset token.
 
 ## `contextunity.forge.auth.session_keys`
 
@@ -1173,7 +1181,7 @@ Path: `services/forge/src/contextunity/forge/data/brain_admin_client.py`
 ### Function `admin_get_memory_layer_stats`
 
 ```python
-admin_get_memory_layer_stats(*, tenant_id: str | None = None, layer: str | None = None) -> JsonDict
+admin_get_memory_layer_stats(*, tenant_id: str | None = None, layer: MemoryLayerName | None = None) -> JsonDict
 ```
 
 Cross-tenant memory layer stats.
@@ -1278,6 +1286,14 @@ Path: `services/forge/src/contextunity/forge/lab/brain_client.py`
 
 Shared BrainClient factory using the operator bearer.
 
+### Class `OperatorBrainClient`
+
+```python
+class OperatorBrainClient
+```
+
+Brain SDK client that forwards an already verified operator bearer.
+
 ### Function `brain_client_from_operator_bearer`
 
 ```python
@@ -1285,96 +1301,6 @@ brain_client_from_operator_bearer(*, label: str = 'forge') -> BrainClient
 ```
 
 Build BrainClient using CU_FORGE_BOOTSTRAP_BEARER / request bearer.
-
-## `contextunity.forge.lab.cli`
-
-Path: `services/forge/src/contextunity/forge/lab/cli.py`
-
-contextunity.forge lab CLI entry point.
-
-### Function `compile_yaml`
-
-```python
-compile_yaml(blueprint: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}, 'name': 'help', 'value': "'Path to the YAML blueprint file'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}}], output: Annotated[str, {'arguments': ["'--output'", "'-o'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Output directory'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'compiled') -> None
-```
-
-Compile a YAML blueprint into Python code.
-
-### Function `serve_mcp`
-
-```python
-serve_mcp(http: Annotated[bool, {'arguments': ["'--http'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Start MCP server in streamable-http mode'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False, sse: Annotated[bool, {'arguments': ["'--sse'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Start MCP server in SSE mode'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
-```
-
-Start the unified Forge MCP server (stdio mode by default).
-
-### Function `setup_logging`
-
-```python
-setup_logging(level: str = 'INFO') -> None
-```
-
-Setup logging configuration.
-
-## `contextunity.forge.lab.compiler`
-
-Path: `services/forge/src/contextunity/forge/lab/compiler/__init__.py`
-
-ContextForge lab compiler subpackage — Blueprint YAML → Python code.
-
-## `contextunity.forge.lab.compiler.codegen`
-
-Path: `services/forge/src/contextunity/forge/lab/compiler/codegen.py`
-
-Code gen orchestrator for parsing Pipeline models into code.
-
-### Function `generate_code`
-
-```python
-generate_code(pipeline: Pipeline) -> dict[str, str]
-```
-
-Generate Python files from a Pipeline model.
-
-## `contextunity.forge.lab.compiler.parser`
-
-Path: `services/forge/src/contextunity/forge/lab/compiler/parser.py`
-
-Parse Workshop Blueprint YAML into structured Pipeline model.
-
-### Class `Infrastructure`
-
-```python
-class Infrastructure
-```
-
-### Class `Pipeline`
-
-```python
-class Pipeline
-```
-
-Workshop Blueprint — the compiled schema of a pipeline.
-
-### Class `Schedule`
-
-```python
-class Schedule
-```
-
-### Class `Stage`
-
-```python
-class Stage
-```
-
-### Function `parse_blueprint`
-
-```python
-parse_blueprint(yaml_content: str) -> Pipeline
-```
-
-Parse YAML blueprint into Pipeline model.
 
 ## `contextunity.forge.lab.core`
 
@@ -1474,7 +1400,23 @@ Run pytest for a ContextUnity service.
 
 Path: `services/forge/src/contextunity/forge/lab/mcp/tools/docs.py`
 
-Documentation query tools — semantic search via Brain vectors.
+Documentation query tools over canonical BrainCells.
+
+### Class `DocumentChunk`
+
+```python
+class DocumentChunk
+```
+
+One documentation chunk returned by the MCP read contract.
+
+### Class `DocumentResponse`
+
+```python
+class DocumentResponse
+```
+
+Stable, non-recursive response for one documentation source.
 
 ### Function `doc_stats`
 
@@ -1487,7 +1429,7 @@ Documentation index statistics.
 ### Function `get_doc`
 
 ```python
-get_doc(source_path: str) -> JsonDict
+get_doc(source_path: str) -> DocumentResponse
 ```
 
 Get all chunks for a doc by its source path.
@@ -1514,7 +1456,7 @@ Register documentation query tools on the MCP server.
 search_docs(query: str, service: str | None = None, doc_type: str | None = None, limit: int = 5) -> list[JsonDict]
 ```
 
-Semantic search across all indexed ContextUnity documentation.
+Search indexed documentation BrainCells through the canonical cell API.
 
 ## `contextunity.forge.lab.mcp.tools.ingestion`
 
@@ -1548,7 +1490,7 @@ Compare indexed docs vs filesystem to detect stale entries.
 cleanup_stale(dry_run: bool = True) -> JsonDict
 ```
 
-Remove vectors from Brain for deleted or moved source files.
+Report stale docs and reject destructive cleanup until Brain authorizes deletion.
 
 ### Function `refresh_docs`
 
@@ -1556,7 +1498,7 @@ Remove vectors from Brain for deleted or moved source files.
 refresh_docs(service: str | None = None, force: bool = False) -> RefreshStats
 ```
 
-Smart scan & re-index changed documentation.
+Smart scan and re-index changed documentation for this MCP request.
 
 ### Function `register`
 
@@ -1700,6 +1642,14 @@ Path: `services/forge/src/contextunity/forge/mcp/tools/observability.py`
 
 Forge MCP observability tools — Brain Admin RPC wrappers (WS-3).
 
+### Class `MemoryLayerStats`
+
+```python
+class MemoryLayerStats
+```
+
+Stable, non-recursive MCP schema for memory-layer statistics.
+
 ### Function `get_analytics_summary`
 
 ```python
@@ -1727,7 +1677,7 @@ Distinct filter values for admin UI dropdowns (AdminGetFilterOptions).
 ### Function `get_memory_layer_stats`
 
 ```python
-get_memory_layer_stats(tenant_id: str | None = None) -> JsonDict
+get_memory_layer_stats(tenant_id: str | None = None) -> MemoryLayerStats
 ```
 
 Memory layer statistics (AdminGetMemoryLayerStats).

@@ -15,7 +15,7 @@ Raw memory (BrainCells) contains noise, contradictions, and fragmented facts. Ex
 ## Consequences
 * Engrams are compiled knowledge products; Cells are raw material.
 * Agents should prefer BrainEngram surfaces before falling back to raw cells.
-* The Dream Cycle (ContextBrain) is responsible for periodically consolidating Cells into Engrams.
+* The Consolidation Cycle (ContextBrain) is responsible for periodically consolidating Cells into Engrams.
 
 ## Non-goals
 * Deleting raw Cells once an Engram is formed (Cells are retained for provenance and auditability).

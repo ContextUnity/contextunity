@@ -7,7 +7,7 @@ This document defines the canonical vocabulary for the ContextUnity ecosystem. A
 | Canonical name | Responsibility |
 |---------------|----------------|
 | **ContextRouter** | Mind + transport. Graph compilation, routing, model/tool selection, protocol handling, PII masking through RouterShadower. |
-| **ContextBrain** | Memory + Dreamer. Memory ownership, retrieval, learning traces, Dream Cycle policy, governance, archival policy. |
+| **ContextBrain** | Memory + Dreamer. Memory ownership, retrieval, learning traces, Consolidation Cycle policy, governance, archival policy. |
 | **ContextWorker** | Recursive executor. Executes hot tasks, heavy workflows, and sandboxed code. Workers execute consolidation but do not decide what should be consolidated. |
 | **ContextShield** | The Citadel. Keys, encryption, signing, policy, Constitution, AOT/security boundaries. |
 | **ContextForge** | Workspace. Forge Mode for humans; Lab Mode for agents; ForgeLibrarian indexes project knowledge and rules into Brain. |
@@ -50,7 +50,7 @@ Extensions consume platform services via contracts. They are not platform servic
 ### 4.2. Brain Actors
 | Canonical name | Purpose |
 |----------------|---------|
-| **BrainDreamer** | Plans Dream Cycle work and initiates Workers for consolidation, linter, synthesis, export, and distillation-preparation tasks. Worker workflows execute heavy work; Dreamer does not train models directly. |
+| **BrainDreamer** | Plans Consolidation Cycle work and initiates Workers for consolidation, linter, synthesis, export, and distillation-preparation tasks. Worker workflows execute heavy work; Dreamer does not train models directly. |
 | **BrainCurator** | Manages memory promotion, quality, and consolidation policy. Writes BrainEngrams from governed evidence. |
 | **BrainArchiver** | Backups, restore verification, cold/archive flows, and Phase 10 storage/compression policy coordination. |
 | **BrainMaintenance** | Scheduled maintenance policy owner for cleanup, aging, linter cadence, and lifecycle hygiene. |
@@ -85,10 +85,9 @@ Extensions consume platform services via contracts. They are not platform servic
 | **BrainCell** | `cells` | Atomic knowledge unit: fact, preference, configuration item, document chunk, extracted context, or documentation record. Documentation records are BrainCells under `_doc` with documentation metadata. |
 | **BrainSynapse** | `synapses` | Experience/learning trace: action, reasoning, outcome, fault class, reward, Q-values. Not a graph edge. |
 | **CellEdges** | `cell_edges` | Explicit semantic graph relations between BrainCells. Separate from BrainSynapse. |
-| **BrainEngram** | `engrams` | Canonical compiled memory artifact produced by Dream Cycle from BrainCells, CellEdges, and BrainSynapse evidence. Its human-readable Markdown surface is canonical. |
+| **BrainEngram** | `engrams` | Canonical compiled memory artifact produced by Consolidation Cycle from BrainCells, CellEdges, and BrainSynapse evidence. Its human-readable Markdown surface is canonical. |
 | **Engram View** | `engram_view` | Derived agent-facing projection of a BrainEngram. It belongs to the BrainEngram lifecycle, is disposable/regeneratable, and must be discarded if source-hash, fidelity, tenant, or redaction checks fail. Its default indexed access surface is EngramIndex. |
 | **EngramIndex** | `engram_view.index` | Derived addressable index over a BrainEngram: lossless head, summary rows, BrainCell/CellEdges refs, `source_hash` checks, and focus/expand operations. Not canonical memory and not a compression-only codec. |
-| **user_facts** | `user_facts` | Raw fact input table. Acts as a physical input bridge to governed BrainCell lifecycle and confidence caps. Not a public durable memory owner. |
 | **episodic_events** | `episodic_events` | Raw episode input table. Acts as a physical input bridge. Used for extraction and synthesis. Not public durable knowledge. |
 
 ## 6. Storage and Payloads
@@ -122,7 +121,7 @@ Extensions consume platform services via contracts. They are not platform servic
 | **Knowledge exchange** | Cross-instance movement of curated knowledge, procedures, manifests, benchmark evidence, artifact refs, and adapter metadata. |
 | **ContextLedger** | Accounting/provenance subset around exchange and event history. |
 | **Task DAG** | ContextRouter execution graph for multi-step work. Tracks `dag_id`, `graph_run_id`, `node_id`, `node_attempt`, fan-out/fan-in groups, verdicts, retries, and outcomes. |
-| **UniversalDebugBus** | Cross-service debugging/event stream that captures typed failures and feeds observability, governance, TestMan, Dream Cycle, and Phase 10 analytics/distillation. |
+| **UniversalDebugBus** | Cross-service debugging/event stream that captures typed failures and feeds observability, governance, TestMan, Consolidation Cycle, and Phase 10 analytics/distillation. |
 | **Event Journal** | Durable typed event history built from UniversalDebugBus ingestion, Task DAG lifecycle events, and service evidence. Raw audit evidence remains tenant-scoped here rather than being copied into `_audit`. |
 | **DLQ-0** | Pre-DebugBus dead-letter queue for typed events that cannot yet be persisted/classified/delivered. |
 | **TOON** | Token-Oriented Object Notation. |

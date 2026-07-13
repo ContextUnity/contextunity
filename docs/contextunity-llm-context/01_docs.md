@@ -272,7 +272,7 @@ Raw memory (BrainCells) contains noise, contradictions, and fragmented facts. Ex
 ## Consequences
 * Engrams are compiled knowledge products; Cells are raw material.
 * Agents should prefer BrainEngram surfaces before falling back to raw cells.
-* The Dream Cycle (ContextBrain) is responsible for periodically consolidating Cells into Engrams.
+* The Consolidation Cycle (ContextBrain) is responsible for periodically consolidating Cells into Engrams.
 
 ## Non-goals
 * Deleting raw Cells once an Engram is formed (Cells are retained for provenance and auditability).
@@ -388,6 +388,8 @@ This directory contains the core doctrine of ContextUnity, formalized as Archite
 
 ContextBrain is the centralized knowledge, vector, and graph storage service in the ContextUnity ecosystem.
 
+**Local / production storage:** public Brain APIs (cells, blackboard, synapses, episodes, embedding RPCs) are the same on SQLite and Postgres; only the storage backend changes. See [local-prod-parity.md](local-prod-parity.md).
+
 ## Directory Layout
 
 ```
@@ -425,7 +427,7 @@ services/brain/src/contextunity/brain/
 * **Multi-Tenant Isolation**: All stored data must be strictly partitioned by `tenant_id`. Cross-tenant reading or writing is strictly forbidden.
 * **Vector Dimensions**: `PGVECTOR_DIM` must match the configured embedder model (1536 for OpenAI, 768 for local embedders/Vertex AI).
 * **Latency Limits**: Vector retrieval must execute in under 1 second, and reranking must complete in under 500ms.
-* **Persistence & Idempotency**: All write operations must be idempotent to prevent duplicate graph edges or facts.
+* **Persistence & Idempotency**: BrainCells are idempotent within their producer. A producer-neutral exact-content fingerprint supports duplicate detection, but cross-source evidence is not merged into mutable metadata; first-class provenance belongs to Engram consolidation.
 * **Modular Schema**: The database schema is initialized dynamically via `build_schema_sql(vector_dim=X, include_commerce=True, include_news_engine=True)` depending on the active platform modules.
 * **Centralization**: Domain projects must never deploy standalone databases for knowledge storage; they must consume and stream updates to ContextBrain using the `BrainClient` SDK.
 
@@ -436,6 +438,7 @@ All ContextBrain endpoints are defined in `packages/core/protos/brain.proto`. Ke
 * `GetTaxonomy` / `SyncTaxonomy` — hierarchical category management (using PostgreSQL `ltree`)
 * `AddEpisode` / `GetRecentEpisodes` — episodic memory storing agent contexts
 * `LogTrace` / `GetTraces` — observability tracing for reasoning chains
+* `GetEmbeddingCapability` — tenant-scoped gate/vector-backend readiness for Worker preflight; it never loads or calls the embedding provider
 
 ---
 
@@ -514,10 +517,16 @@ ContextBrain is configured using the following environment variables (mapped to 
 |----------------------|---------------|-------------|
 | `BRAIN_PORT` | `50051` | Port for the gRPC service daemon. |
 | `POSTGRES_URL` | `postgresql://postgres:postgres@localhost:5432/contextbrain` | Primary PostgreSQL database connection string. |
-| `PGVECTOR_DIM` | `1536` | Embedding vector dimensions (OpenAI=1536, Vertex=768). |
+| `PGVECTOR_DIM` | `768` | Deployment-wide embedding dimension; must equal the configured provider dimension (default ONNX=768, OpenAI commonly 1536). |
 | `REDIS_URL` | `redis://localhost:6379/1` | Brain cache for tokens and configuration. |
 | `ENABLE_COGNEE` | `false` | Enable/disable the Cognee memory pipeline. |
 | `ENABLE_DUCKDB_FALLBACK` | `true` | Enable/disable DuckDB local storage fallbacks. |
+
+The default production Brain image installs only the ONNX embedding extra and
+contains the pinned EmbeddingGemma graph, external weights, and tokenizer. It
+resolves that cache with Hugging Face offline mode at runtime. Base Python and
+CLI installations remain light; local vector use requires the documented ONNX
+and `sqlite-vec` extras.
 
 ---
 
@@ -561,7 +570,7 @@ packages/cli/src/contextunity/cli/
 │   ├── local_app            # contextunity local ... sub-app
 │   ├── up()                 # Reads cli.yaml → resolves target → delegates
 │   ├── local_up_command     # Calls LocalSupervisor.run_forever()
-│   ├── local_brain_export   # Export SQLite → Portable Archive v1
+│   ├── local_brain_export   # Export SQLite → Portable Archive
 │   ├── local_brain_validate # Validate archive before import
 │   ├── local_create_view_admin  # Django createsuperuser
 │   ├── status()             # Redis service discovery
@@ -634,7 +643,7 @@ Prints summary: tenants, record counts per type
 ### 3. Execution Flow for `contextunity local brain-validate`
 
 ```
-User runs: contextunity local brain-validate ./brain-export-v1
+User runs: contextunity local brain-validate ./brain-export
   ↓
 BrainPortableArchiveReader(archive_path).validate()
   ↓ errors?
@@ -690,6 +699,42 @@ from contextunity.brain.storage.portable import BrainPortableArchiveWriter  # at
 # ContextUnity Code Quality, Static Typing, and Validation Invariants
 
 This document establishes the canonical standards for Python static typing, linting, and Pydantic model configuration within the ContextUnity monorepo.
+
+---
+
+## 0. Definition of Done & architecture discipline (mandatory)
+
+**Anti-goal:** closing a milestone / issue checkbox without a production architecture slice.
+
+Full rules: [`planner/roadmap/TASK_DEFINITION_OF_DONE.md`](../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md) (workspace-relative from monorepo root: `../planner/roadmap/TASK_DEFINITION_OF_DONE.md`).
+
+### Clean architecture over “done”
+
+A change is **not** complete when only unit tests for a pure helper pass. Complete means:
+
+1. **Contract** (types/schema/proto) where the feature is public
+2. **Resolve** (config merge, fail-closed invalid input)
+3. **Runtime caller** (node, workflow, RPC, CLI — whatever the product uses)
+4. **Gate** (default-off rollout when appropriate; documented env/yml)
+5. **Security** for path/file/token/event seams the feature introduces
+6. **Tests** for gate-off, reject, and missing-evidence — not only happy path
+7. **Docs/registry** updated in the same task when public config/API changes
+
+### Forbidden “done” shapes
+
+- Schema or Pydantic model with no runtime reader
+- Pure library with no production caller
+- Compat wrappers that avoid fixing the real call site
+- Dead config keys (env/yml/L1) that nothing resolves
+- Implicit pins that disable the policy under test
+- Test-only glue exported as production API
+- Claiming done while task-file blockers remain
+
+### Agent enforcement
+
+- Prefer leaving a task **open** over a false green milestone.
+- Skills `architecture-review`, `tdd`, `type-validation`, `contract-boundaries`, `security-implementation`, and `handoff` must treat the checklist above as part of their exit criteria.
+- Workspace and monorepo `AGENTS.md` restate this rule; if chat pressure conflicts with DoD, **DoD wins**.
 
 ---
 
@@ -1324,8 +1369,8 @@ This register records the irreversible security and architectural hardening deci
 ## 7. ContextUnit Provenance
 - **Constraint:** Every executed `ContextUnit` must carry an unforgeable cryptographic trace of the originating tenant and workflow.
 
-## 8. Dream Cycle Ownership
-- **Constraint:** Autonomous background tasks (Dream Cycles) must execute under dedicated, scope-restricted service accounts, never user accounts.
+## 8. Consolidation Cycle Ownership
+- **Constraint:** Autonomous background tasks (Consolidation Cycles) must execute under dedicated, scope-restricted service accounts, never user accounts.
 
 ## 9. LoRA Pipeline Deferral
 - **Constraint:** The Teacher-Student LoRA distillation pipeline is deferred to Phase 10. No shadow implementations are allowed earlier.
@@ -1420,6 +1465,239 @@ The findings listed above have direct implications for Phase 1 execution:
 
 
 # ==========================================================================
+# FILE: docs/architecture/local-prod-parity.md
+# ==========================================================================
+
+# Local / Production Placement Parity
+
+**Status:** active
+**Updated:** 2026-07-11
+**Audience:** platform implementers, agents, operators
+
+This document states how ContextUnity keeps **one public contract** across local and production placement, and where **backends may differ**. It is the code-facing counterpart to planner dual-runtime and local-mode doctrine.
+
+**Related**
+
+| Doc | Role |
+|-----|------|
+| [architecture.md](../../architecture.md) | Service map |
+| [worker-temporal.md](worker-temporal.md) | Worker PATH L vs PATH T operations |
+| [cli-architecture.md](cli-architecture.md) | `contextunity local up` |
+| [security-model.md](security-model.md) | Token / Shield posture |
+| [testing-standards.md](testing-standards.md) | How to prove parity |
+| Planner DoD §8 + each `phase-XX.md` dual-runtime section | Phase gates |
+| [H-platform-worker-dual-runtime-parity.md](../../../planner/plans/active/H-platform-worker-dual-runtime-parity.md) | Engine parity tracking (not product E2E) |
+
+---
+
+## 1. Principle
+
+```text
+SAME:  manifests, graph definitions, SDK method names, payload models,
+       tool bindings, error codes, feature-flag names, Event/DLQ shapes
+
+MAY DIFFER: process topology, storage engine, task engine, secret backend,
+            object store, embedder host, discovery, crypto strength
+```
+
+**Invariant:** business workflows and agent graphs do not change when moving from `contextunity local up` to multi-host compose/production. Only infrastructure adapters change.
+
+**Forbidden**
+
+| Anti-pattern | Why |
+|--------------|-----|
+| Second public API for local (`LocalBrainClient` with different methods) | Agents and tests diverge |
+| Silent no-op success on local (Huey “completed” without side effects) | Local green, prod broken / reverse |
+| Prod-only DoD (“Temporal workflow registered” = done) | Local DX and CP local-parity fail |
+| Different payload field names per backend | SDK/tool breakage |
+| Unlabeled weak crypto presented as production-equivalent | Security footgun |
+
+---
+
+## 2. Placement matrix (local vs production)
+
+| Plane | Shared contract | Local placement | Production placement | Proof style |
+|-------|-----------------|-----------------|----------------------|-------------|
+| **Service API** | gRPC + ContextUnit + ContextToken | In-process / loopback ports (`create_local_*`) | Multi-host service mesh | Same SDK tests against both |
+| **Brain storage** | cells, blackboard, synapses, episodes, embedding job APIs | SQLite + sqlite-vec (where enabled) | Postgres + RLS + pgvector | Storage parity suites |
+| **Worker execution** | Shared `run_<job>` + request/result models | PATH L: Huey and/or CLI one-shot; **no Temporal process** | PATH T: Temporal schedules + activities | Dual-runtime tests (see §3) |
+| **Router** | Graphs, tools, conductor, memory injection | Same Router process; points at local Brain/Worker | Same contracts; remote endpoints | Inproc + integration |
+| **Shield** | Secret/sign/encrypt RPC shapes | HMAC / env / sqlite vault; labeled **weaker** | Ed25519, Vault/KMS, prodlike fail-closed | Explicit posture tests |
+| **Object / cold / CAS** | Object URI + `content_hash` | Filesystem or MinIO | S3 / R2-compatible | Same import/export APIs |
+| **Vectors / embeddings** | Cell embedding columns + job status enum | Configured Brain embedder; optional sqlite-vec | Configured Brain embedder (default image bundles pinned ONNX); PG `vector` | Status + `vector_present`, not metadata alone |
+| **Discovery** | Service identity + tenant scope | In-process / optional Redis | Redis (or equiv) registry | Bootstrap same env keys |
+| **Observability** | Event envelope; DLQ-0 schema | LocalFileDlqWriter JSONL; fixtures | Event Journal (Phase 4+) | Same event_type / redaction rules |
+| **Fixtures** | Phase fixture loader shapes | `golden` profile (small, committed) | `parity` / `scale` generated | Same keys; different volume |
+| **GPU / heavy jobs** | Strongman/distill workflow payload | Dry-run / skip with **explicit reason** | Temporal + GPU isolation | Never silent success |
+
+---
+
+## 3. Worker dual-runtime (PATH L / PATH T)
+
+Worker is the most common place dual placement is **mis-implemented**. Target shape:
+
+```text
+┌──────────────────────────────────────────────┐
+│ SHARED CORE                                  │
+│  run_<job>(request, *, brain, dlq, …)        │
+│  no temporalio, no huey imports              │
+└───────────────────┬──────────────────────────┘
+                    │
+     ┌──────────────┴──────────────┐
+     ▼                             ▼
+ PATH L                          PATH T
+ CLI one-shot                    @workflow / @activity
+ Huey start_workflow → run_*     Temporal schedule / StartWorkflow
+ No Temporal server              Temporal server required
+```
+
+| Obligation | PATH L | PATH T |
+|------------|--------|--------|
+| Run shared core | Required | Required |
+| Periodic schedule | Huey tick **or** fail-closed `schedules_require_temporal` + CLI | Temporal Schedule |
+| `StartWorkflow` | Must call `run_*` (no simulate-success) | Starts Temporal workflow |
+| Retry / backoff | Huey/simple loops | Workflow-deterministic timers / retry policy |
+| HA / multi-host | Single process | Temporal cluster |
+| Proof | Tests **without** Temporal process | Compose/live Temporal when schedules claimed |
+
+**Engine parity (PATH L):** Huey dispatches registered types to shared `run_*` (no simulate-success); schedules fail-closed. **PATH T compose:** `docker-compose.yml` runs Temporal (+ UI) on the shared Postgres (`temporal` / `temporal_visibility` DBs) and a **single** `worker` service (gRPC + in-process Temporal pollers).
+
+---
+
+## 4. Service-by-service notes
+
+### 4.1 Brain
+
+| Concern | Shared | Local | Prod |
+|---------|--------|-------|------|
+| Public API | UpsertCell, QueryCells, blackboard, synapses, embedding RPCs | Same method names | Same |
+| Storage | Storage protocol / mixins | `SqliteBrainStore` | `PostgresBrainStore` + RLS |
+| Tenant isolation | Token + app checks | App-layer isolation if no RLS | Postgres RLS + token |
+| Embeddings | Job ledger + status | May skip vec backend → truthful `skipped` | Persist `cells.embedding` |
+
+### 4.2 Router
+
+| Concern | Shared | Local | Prod |
+|---------|--------|-------|------|
+| Graphs / tools / conductor | Manifest + compiler contracts | Same | Same |
+| Brain/Worker clients | SDK | Localhost endpoints | Discovered / configured hosts |
+| Auto-extract | Same policy modules | Background asyncio | Same; enqueue to Brain |
+
+Router must not embed a second “local graph schema”.
+
+### 4.3 Worker
+
+See §3 and [worker-temporal.md](worker-temporal.md).
+
+| Mode | Command | Runs Temporal poller? |
+|------|---------|------------------------|
+| gRPC / local | `python -m contextunity.worker` | No |
+| Temporal | `… --temporal` | Yes |
+
+CLI one-shots (e.g. `contextworker memory-synthesis`) call **shared runtime** directly — preferred PATH L admin path.
+
+### 4.4 Shield
+
+| Concern | Shared | Local | Prod |
+|---------|--------|-------|------|
+| RPC surface | Encrypt/Decrypt, secrets, sign (as implemented) | Same names | Same |
+| Authority | Documented | HMAC / session / bootstrap allowed; **label weaker** | Ed25519 / production backends; no silent fallback to unsigned |
+| Secrets store | Backend factory | `env` / `sqlite` | `postgres` / `vault` when implemented |
+
+### 4.5 Forge
+
+| Concern | Shared | Local | Prod |
+|---------|--------|-------|------|
+| Admin/MCP tools | Same tool names and payload shapes | Points at local Brain | Points at cluster Brain |
+| Worker kicks | Same StartWorkflow / CLI semantics | Must work without Temporal if PATH L | Temporal when deployed |
+
+Forge must show **backend engine honestly** (`huey` vs `temporal`), not imply Temporal-only.
+
+### 4.6 CLI / LocalSupervisor
+
+`contextunity local up` (see [cli-architecture.md](cli-architecture.md)):
+
+- Local Brain (SQLite), local Worker (Huey-oriented), Router, lightweight Shield
+- **Does not** require Temporal for core DX
+- Missing GPU/Borg/object features: **explicit skip/label**, not fake success
+
+---
+
+## 5. Config surface (same keys, different values)
+
+| Layer | Local typical | Production typical |
+|-------|---------------|--------------------|
+| `WORKER_ENGINE` | `huey` | `temporal` (gRPC + in-process pollers in one Worker) |
+| `TEMPORAL_HOST` | unset / unused on PATH L | `temporal:7233` or cluster |
+| Brain DSN / mode | SQLite path | Postgres DSN + schema |
+| `SHIELD_SECRET_BACKEND` | `env` / `sqlite` | vault/postgres |
+| Embedder | local / mock in tests | production model endpoint |
+| Object store | file:// or MinIO | s3:// / R2 |
+| Feature flags | often off by default | staged enable |
+
+**Rule:** request payloads must **not** override engine, DLQ path, Brain endpoint, or catalog roots (fail closed / config-owned).
+
+---
+
+## 6. How to prove parity
+
+| Level | What | Example |
+|-------|------|---------|
+| Unit | Shared `run_*` with fakes | No Temporal/Huey imports in runtime module |
+| Contract | Same SDK method against sqlite + postgres | Brain storage parity tests |
+| PATH L | No Temporal process | CLI or Huey → real side effects |
+| PATH T | Temporal present | Schedule or StartWorkflow → same side effects |
+| Security | Same deny codes | Token/tenant fail closed both placements |
+| Posture | Local weaker crypto **labeled** | Prod fail-closed if vault missing |
+
+**Do not** count as parity:
+
+- Mock-only admin answers
+- Huey status `completed` without Brain writes
+- “Workflow registered” without a consume path
+
+---
+
+## 7. Phase map (where parity is gated)
+
+| Phase | Local/prod dual themes |
+|-------|------------------------|
+| **1** | Storage backend abstraction; local mode scaffold; Huey without Temporal for `local up` |
+| **2** | Synapse API local + Postgres parity |
+| **3** | Worker dual-runtime (synthesis, embedding); Brain cells sqlite/PG; fixture golden/scale |
+| **4** | Event envelope; DLQ local adapter vs Journal; synthesis events on PATH L and T |
+| **5** | Cold export fs/MinIO vs S3; Consolidation Cycle Worker PATH L offline |
+| **6** | HMAC/bootstrap vs production signing; Worker only if used for swap activities |
+| **7** | Full actor dual-runtime; gate 14 Huey vs Temporal |
+| **8** | Forge → Worker without Temporal-only UX |
+| **9** | Auditor dual-runtime |
+| **10** | CAS/Borg/LoRA capability matrix; `local up` command parity with skips |
+
+Normative phase text lives under each phase’s **Worker dual-runtime contract** and CP local-parity gates. This file is the **stable code-repo summary**.
+
+---
+
+## 8. Checklist for new features
+
+Before claiming local/prod support:
+
+- [ ] One public contract (proto/SDK/CLI flags) documented
+- [ ] Shared core path (handler or `run_*`) has no engine-specific business forks
+- [ ] Local backend chosen and **labeled** if weaker
+- [ ] Production backend chosen; fail-closed if missing in prodlike
+- [ ] PATH L proof (if Worker) without Temporal
+- [ ] PATH T proof (if schedules/HA claimed) with Temporal
+- [ ] Same error codes and event types both sides
+- [ ] No simulate-success stubs left on registered workflows
+
+---
+
+## 9. One-line summary
+
+**One contract, many placements: local and production may swap storage, Worker engine, crypto, and object stores — never the public API, payload shape, or silent success semantics.**
+
+
+# ==========================================================================
 # FILE: docs/architecture/manifest-v1alpha8-migration.md
 # ==========================================================================
 
@@ -1473,6 +1751,8 @@ router:
       inject: false
       auto_extract:
         enabled: false
+        # Optional project default; otherwise Router models.default_llm is used.
+        extraction_model: openai/gpt-5-mini
   graph:
     analytics:
       nodes: [...]
@@ -1491,6 +1771,9 @@ Notes:
   in a project manifest.
 - `router.graph.<id>.config.memory` provides per-graph overrides for
   `inject` / `depth` / `synapse_*` / `auto_extract`.
+- `router.config.memory.auto_extract.extraction_model` and its graph override
+  must be executable `provider/model` references. Logical catalog aliases and
+  test doubles are rejected during manifest/config validation.
 - `router.graph.<id>.runtime` is an opaque bag for template/executor-specific
   keys; it is not a stable public config domain.
 - Registration bundles remain the only place where v1alpha7-derived
@@ -1566,6 +1849,7 @@ gRPC token plus `ready {project_id, tools}` validation.
 Run `deploy.sh shield_register_project` only when project Shield permissions
 or Shield-side project provisioning changed. This manifest migration does
 not change NSZU Shield permissions.
+
 
 # ==========================================================================
 # FILE: docs/architecture/namespace-rules.md
@@ -2387,6 +2671,8 @@ The Router is configured using the following environment variables (mapped to th
 
 This document describes the design, architecture, and configuration of the ContextUnity security model, including per-project isolation, HMAC vs Shield signing, Shield secret access, and prompt integrity.
 
+**Local vs production posture:** local/bootstrap may use HMAC and weaker secret backends; production uses Shield Ed25519 and stronger backends — **same RPC shapes**, different authority. Placement matrix: [local-prod-parity.md](local-prod-parity.md) §2 and §4.4.
+
 ## Per-Project Signing (Always On)
 Security is **always enforced** across the ecosystem. There is no toggle to disable authentication or verification.
 
@@ -2394,6 +2680,20 @@ Security is **always enforced** across the ecosystem. There is no toggle to disa
 |------|---------------|---------|-------------|
 | **Open Source** | `CU_PROJECT_SECRET` | HMAC (stdlib) | Self-declared by project |
 | **Enterprise** | `services.shield.enabled` in manifest + `CU_SHIELD_GRPC_URL` | Ed25519 session tokens (Shield signs) | Shield policy controls |
+
+Autonomous Worker jobs use the same Shield bootstrap as Router registration:
+project identity from `CU_MANIFEST_PATH` and an HMAC bootstrap proof are
+exchanged through `IssueSessionToken` for a policy-bounded Ed25519 session.
+Per-call attenuation and refresh then use that parent Shield session. Missing
+manifest, bootstrap secret, Shield URL, tenant scope, policy, or Shield
+availability fails closed. Shield selection never comes from a parallel env
+mode flag.
+
+For the Compose stack, Shield authority data is stored at
+`/data/shield/shield.db` beside the persisted master key. Run administrative
+commands through `bash infrastructure/docker/shield-cli.sh ...`; the wrapper
+loads the same master key inside the container, so CLI and server cannot open
+the authority database with different encryption contexts.
 
 ### Generating HMAC Secret (Open Source Mode)
 To generate an HMAC secret for a project:
@@ -2804,6 +3104,10 @@ If you discover a conflict while working:
 # ContextUnity Testing Standards
 
 This document establishes the canonical standards for writing, refactoring, and maintaining test suites within the ContextUnity monorepo.
+
+**Local / production placement:** contracts must stay identical across backends. See [local-prod-parity.md](local-prod-parity.md) for the matrix (storage, Worker PATH L vs PATH T, Shield posture, object stores). Worker PATH L tests must not require a Temporal process; Huey simulate-success is not valid evidence.
+
+**How to run tests:** TDD loop and verification widening — `.agents/skills/tdd/SKILL.md`. Full gate / lane map (**PATH L CLI local** vs **prod-like Compose Postgres** vs unit/inproc vs Compose E2E) — `.agents/skills/test-suite/SKILL.md` (entry: `./scripts/hooks/pre-push`). Do not document manual `export BRAIN_TEST_DSN=…` as the primary path.
 
 ---
 
@@ -3418,7 +3722,15 @@ services/worker/src/contextunity/worker/
 │   └── temporal_engine.py # Temporal workflow engine
 └── jobs/
     ├── orchestrator.py  # ExecuteToolWorkflow, ExecuteGraphWorkflow
-    └── retention.py     # Data retention policies and cleanup
+    ├── workflow_dispatch.py # PATH L type-name → run_* map
+    ├── memory_synthesis.py # Temporal thin adapter
+    ├── memory_synthesis_contracts.py
+    ├── memory_synthesis_extract.py
+    ├── memory_synthesis_runtime.py # shared run_memory_synthesis
+    ├── embedding_enrichment.py # Temporal thin adapter
+    ├── embedding_enrichment_contracts.py
+    ├── embedding_enrichment_runtime.py # shared claim/attempt/fail + PATH L composition
+    └── retention.py     # Fail-closed tombstone for the removed legacy job
 ```
 
 ---
@@ -3430,6 +3742,15 @@ services/worker/src/contextunity/worker/
 * **Forbidden**: Product mapping rules, harvester parsers, data cleaning, translation transformers, taxonomy configurations.
 
 All domain logic must reside in dedicated projects (such as `/projects/`) or services, and be loaded dynamically as activities. The Worker only coordinates execution natively.
+
+`MemorySynthesisWorkflow` is the Phase 3 exception for platform memory maintenance: it batches old episodes, applies bounded PII policy, writes BrainCells through Brain RPCs, updates BrainSynapse Q evidence, prunes expired Blackboard records through Brain, and writes DLQ-0 failure envelopes. It must not create BrainEngrams or decide Consolidation Cycle consolidation. Runtime requests cannot override the Brain endpoint, DLQ file path, or feature gate; Worker config owns those values.
+
+Its production triggers use the existing authorized Worker paths. Admin callers use
+`contextworker memory-synthesis`; scheduled and threshold callers invoke
+`StartWorkflow` (or `RegisterSchedules`) with workflow type
+`MemorySynthesisWorkflow`, task queue `memory-synthesis`, and exactly one request
+payload argument. The payload's `trigger_mode` must equal the configured
+`WORKER_MEMORY_SYNTHESIS_TRIGGER_MODE`; mismatches are rejected before any Brain call.
 
 ---
 
@@ -3452,12 +3773,43 @@ registry.register(
 ---
 ## Dual-Mode Operation
 
-ContextWorker executes in one of two modes depending on the startup CLI arguments passed to `__main__.py`:
+ContextWorker is **one service**. gRPC is the public API; Temporal (or Huey) is the execution backend — not a second Worker container in compose.
 
-| Execution Mode | Startup Command | Purpose |
-|----------------|-----------------|---------|
-| **gRPC Server Mode** | `python -m contextunity.worker` | Default. Runs the gRPC listener (port 50052) for client calls (`StartWorkflow`, `GetTaskStatus`). Does NOT run the Temporal loop. |
-| **Temporal Worker Mode**| `python -m contextunity.worker --temporal` | Starts the Temporal loop. Discovers registered workflows/activities in the environment and executes them. Does NOT open gRPC ports. |
+| Startup | Command | Behavior |
+|---------|---------|----------|
+| **Default serve** | `python -m contextunity.worker` / `contextworker serve` | gRPC on port 50052. If `WORKER_ENGINE=temporal`, also co-starts Temporal queue pollers **in the same process**. If `WORKER_ENGINE=huey`, gRPC only (PATH L). |
+| **Poller-only (optional scale-out)** | `python -m contextunity.worker --temporal` | Temporal loop only — no gRPC. Use only when deliberately scaling pollers (e.g. systemd extra unit); **docker compose uses a single `worker` service**. |
+
+Placement matrix: [local-prod-parity.md](local-prod-parity.md).
+
+### PATH L (local / no Temporal server) vs PATH T (Temporal)
+
+| | PATH L | PATH T |
+|--|--------|--------|
+| When | `WORKER_ENGINE=huey`, `contextunity local up`, gRPC Worker without Temporal | `… --temporal` + Temporal server |
+| Shared core | `run_<job>(…)` in `*_runtime.py` — **no** `temporalio` / Huey imports | Same `run_<job>` |
+| Triggers | CLI one-shot (`contextworker memory-synthesis`, …); Huey `start_workflow` **must call** `run_*` | Temporal `@workflow` / `@activity` thin adapters; schedules |
+| Schedules | Huey periodic **or** fail-closed `schedules_require_temporal` | Temporal `Schedule` |
+| Forbidden | Simulate-success (“completed” without side effects) | Business logic inside workflow (non-deterministic) |
+
+```text
+CLI / Huey / Temporal activity
+        │
+        ▼
+   run_<job>(request)     ← single business implementation
+        │
+        ▼
+   Brain SDK / DLQ / events
+```
+
+Platform jobs today:
+
+| Job | Shared core | PATH L | PATH T |
+|-----|-------------|--------|--------|
+| Memory Synthesis | `run_memory_synthesis` | CLI `contextworker memory-synthesis`; Huey `MemorySynthesisWorkflow` → same `run_*` | `MemorySynthesisWorkflow` activity |
+| Embedding enrichment | `claim_embedding_jobs` / `attempt_embedding_job` / `fail_embedding_job`; PATH L `run_embedding_enrichment` composes them | CLI `contextworker embedding-enrichment`; Huey `EmbeddingEnrichmentSweepWorkflow` | workflow owns deterministic retry/backoff; three thin Brain activities call the same primitives |
+
+Huey `RegisterSchedules` is **fail-closed** (use Temporal or CLI). Product vector E2E for embedding lives on Phase 3 M09 tasks; engine parity is tracked in the planner dual-runtime plan.
 
 ---
 
@@ -3526,6 +3878,10 @@ The Worker is configured using the following environment variables (mapped to th
 | `WORKER_PORT` | `50052` | Port for the gRPC service daemon. |
 | `TEMPORAL_HOST` | `localhost:7233` | Address of the Temporal Server cluster. |
 | `TEMPORAL_NAMESPACE`| `default` | Namespace context for workflow isolation. |
+| `WORKER_TENANTS` | `` | Required comma-separated allowlist for Memory Synthesis tenant writes. |
+| `WORKER_MEMORY_SYNTHESIS_ENABLED` | `false` | Enables the gated Phase 3 MemorySynthesisWorkflow path. |
+| `WORKER_MEMORY_SYNTHESIS_TRIGGER_MODE` | `admin` | Allowed trigger mode: `scheduled`, `threshold`, or `admin`. |
+| `WORKER_MEMORY_SYNTHESIS_BATCH_SIZE` | `100` | Maximum old episodes per synthesis batch. |
 | `REDIS_URL` | `redis://localhost:6379/2` | Cache storage and job logging. |
 | `SUBAGENT_SANDBOX_ENV`| `local` | Sandbox type: `local`, `docker`, or `modal`. |
 
@@ -4241,7 +4597,7 @@ This document defines the canonical vocabulary for the ContextUnity ecosystem. A
 | Canonical name | Responsibility |
 |---------------|----------------|
 | **ContextRouter** | Mind + transport. Graph compilation, routing, model/tool selection, protocol handling, PII masking through RouterShadower. |
-| **ContextBrain** | Memory + Dreamer. Memory ownership, retrieval, learning traces, Dream Cycle policy, governance, archival policy. |
+| **ContextBrain** | Memory + Dreamer. Memory ownership, retrieval, learning traces, Consolidation Cycle policy, governance, archival policy. |
 | **ContextWorker** | Recursive executor. Executes hot tasks, heavy workflows, and sandboxed code. Workers execute consolidation but do not decide what should be consolidated. |
 | **ContextShield** | The Citadel. Keys, encryption, signing, policy, Constitution, AOT/security boundaries. |
 | **ContextForge** | Workspace. Forge Mode for humans; Lab Mode for agents; ForgeLibrarian indexes project knowledge and rules into Brain. |
@@ -4284,7 +4640,7 @@ Extensions consume platform services via contracts. They are not platform servic
 ### 4.2. Brain Actors
 | Canonical name | Purpose |
 |----------------|---------|
-| **BrainDreamer** | Plans Dream Cycle work and initiates Workers for consolidation, linter, synthesis, export, and distillation-preparation tasks. Worker workflows execute heavy work; Dreamer does not train models directly. |
+| **BrainDreamer** | Plans Consolidation Cycle work and initiates Workers for consolidation, linter, synthesis, export, and distillation-preparation tasks. Worker workflows execute heavy work; Dreamer does not train models directly. |
 | **BrainCurator** | Manages memory promotion, quality, and consolidation policy. Writes BrainEngrams from governed evidence. |
 | **BrainArchiver** | Backups, restore verification, cold/archive flows, and Phase 10 storage/compression policy coordination. |
 | **BrainMaintenance** | Scheduled maintenance policy owner for cleanup, aging, linter cadence, and lifecycle hygiene. |
@@ -4319,10 +4675,9 @@ Extensions consume platform services via contracts. They are not platform servic
 | **BrainCell** | `cells` | Atomic knowledge unit: fact, preference, configuration item, document chunk, extracted context, or documentation record. Documentation records are BrainCells under `_doc` with documentation metadata. |
 | **BrainSynapse** | `synapses` | Experience/learning trace: action, reasoning, outcome, fault class, reward, Q-values. Not a graph edge. |
 | **CellEdges** | `cell_edges` | Explicit semantic graph relations between BrainCells. Separate from BrainSynapse. |
-| **BrainEngram** | `engrams` | Canonical compiled memory artifact produced by Dream Cycle from BrainCells, CellEdges, and BrainSynapse evidence. Its human-readable Markdown surface is canonical. |
+| **BrainEngram** | `engrams` | Canonical compiled memory artifact produced by Consolidation Cycle from BrainCells, CellEdges, and BrainSynapse evidence. Its human-readable Markdown surface is canonical. |
 | **Engram View** | `engram_view` | Derived agent-facing projection of a BrainEngram. It belongs to the BrainEngram lifecycle, is disposable/regeneratable, and must be discarded if source-hash, fidelity, tenant, or redaction checks fail. Its default indexed access surface is EngramIndex. |
 | **EngramIndex** | `engram_view.index` | Derived addressable index over a BrainEngram: lossless head, summary rows, BrainCell/CellEdges refs, `source_hash` checks, and focus/expand operations. Not canonical memory and not a compression-only codec. |
-| **user_facts** | `user_facts` | Raw fact input table. Acts as a physical input bridge to governed BrainCell lifecycle and confidence caps. Not a public durable memory owner. |
 | **episodic_events** | `episodic_events` | Raw episode input table. Acts as a physical input bridge. Used for extraction and synthesis. Not public durable knowledge. |
 
 ## 6. Storage and Payloads
@@ -4356,7 +4711,7 @@ Extensions consume platform services via contracts. They are not platform servic
 | **Knowledge exchange** | Cross-instance movement of curated knowledge, procedures, manifests, benchmark evidence, artifact refs, and adapter metadata. |
 | **ContextLedger** | Accounting/provenance subset around exchange and event history. |
 | **Task DAG** | ContextRouter execution graph for multi-step work. Tracks `dag_id`, `graph_run_id`, `node_id`, `node_attempt`, fan-out/fan-in groups, verdicts, retries, and outcomes. |
-| **UniversalDebugBus** | Cross-service debugging/event stream that captures typed failures and feeds observability, governance, TestMan, Dream Cycle, and Phase 10 analytics/distillation. |
+| **UniversalDebugBus** | Cross-service debugging/event stream that captures typed failures and feeds observability, governance, TestMan, Consolidation Cycle, and Phase 10 analytics/distillation. |
 | **Event Journal** | Durable typed event history built from UniversalDebugBus ingestion, Task DAG lifecycle events, and service evidence. Raw audit evidence remains tenant-scoped here rather than being copied into `_audit`. |
 | **DLQ-0** | Pre-DebugBus dead-letter queue for typed events that cannot yet be persisted/classified/delivered. |
 | **TOON** | Token-Oriented Object Notation. |
@@ -4716,7 +5071,7 @@ The platform reserves specific human-readable `tenant_id` strings for internal s
 - **Purpose**: Test fixtures, golden cases, and ACDD validation traces.
 - **Invariants**:
   - Strictly isolated for test execution runs.
-  - **Zero Training Exception**: Data within `_test` is explicitly excluded from all learning, distillation, and model training (Dream Cycles).
+  - **Zero Training Exception**: Data within `_test` is explicitly excluded from all learning, distillation, and model training (Consolidation Cycles).
   - Cross-tenant queries between `_test` and project tenants are physically impossible by design to prevent test pollution in production logic.
 
 ### `_audit`
@@ -4759,15 +5114,15 @@ In Phase 1, Postgres RLS will be implemented on all operational tables.
 
 Generated from Python AST and docstrings with Griffe.
 
-Generated: `2026-07-08T10:34:25Z`
+Generated: `2026-07-13T13:50:22Z`
 
-- [ContextUnity Core](packages-core.md) - 167 modules, 581 public classes/functions/methods
-- [ContextUnity CLI](packages-cli.md) - 38 modules, 115 public classes/functions/methods
-- [ContextBrain](services-brain.md) - 226 modules, 648 public classes/functions/methods
-- [ContextRouter](services-router.md) - 379 modules, 1028 public classes/functions/methods
+- [ContextUnity Core](packages-core.md) - 178 modules, 630 public classes/functions/methods
+- [ContextUnity CLI](packages-cli.md) - 40 modules, 123 public classes/functions/methods
+- [ContextBrain](services-brain.md) - 243 modules, 694 public classes/functions/methods
+- [ContextRouter](services-router.md) - 404 modules, 1111 public classes/functions/methods
 - [ContextShield](services-shield.md) - 74 modules, 190 public classes/functions/methods
-- [ContextForge](services-forge.md) - 66 modules, 199 public classes/functions/methods
-- [ContextWorker](services-worker.md) - 34 modules, 70 public classes/functions/methods
+- [ContextForge](services-forge.md) - 62 modules, 195 public classes/functions/methods
+- [ContextWorker](services-worker.md) - 53 modules, 143 public classes/functions/methods
 
 
 # ==========================================================================
@@ -4783,8 +5138,8 @@ Package: `contextunity.cli`
 Code path: `packages/cli`
 Role: Unified local platform CLI, config commands, local supervisor, operational entrypoints.
 
-Modules: `38`
-Public classes/functions/methods: `115`
+Modules: `40`
+Public classes/functions/methods: `123`
 
 ## `contextunity.cli`
 
@@ -4836,7 +5191,7 @@ Path: `packages/cli/src/contextunity/cli/client.py`
 brain() -> BrainClient
 ```
 
-Return a BrainClient carrying the resolved operator token.
+Return a BrainClient forwarding the resolved operator bearer.
 
 ### Function `forge`
 
@@ -4870,7 +5225,7 @@ Return the verified, decoded operator ``ContextToken``.
 router() -> RouterClient
 ```
 
-Return a RouterClient carrying the resolved operator token.
+Return a RouterClient forwarding the resolved operator bearer.
 
 ### Function `shield`
 
@@ -5002,6 +5357,60 @@ config_show(json: Annotated[bool, {'arguments': ["'--json'", {'cls': 'ExprKeywor
 
 Show resolved profiles and configuration status.
 
+## `contextunity.cli.commands.docs`
+
+Path: `packages/cli/src/contextunity/cli/commands/docs.py`
+
+Documentation-as-memory CLI commands backed by canonical BrainCells.
+
+### Function `embed`
+
+```python
+embed(tenant: Annotated[str, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embed', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = '_doc', profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embed', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embed', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embed', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, source_path: Annotated[str | None, {'arguments': ["'--source-path'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embed', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Only enqueue documentation from this source path.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embed', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embed', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Enqueue documentation cells for Brain-owned embedding generation.
+
+### Function `generate`
+
+```python
+generate(from_proto: Annotated[Path | None, {'arguments': ["'--from-proto'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'exists', 'value': 'True'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'dir_okay', 'value': 'False'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, from_config: Annotated[Path | None, {'arguments': ["'--from-config'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'exists', 'value': 'True'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'dir_okay', 'value': 'False'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, tenant: Annotated[str, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = '_doc', profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Generate documentation BrainCells from a proto or config file.
+
+### Function `parse`
+
+```python
+parse(files: Annotated[list[Path] | None, {'arguments': ["'--files'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'parse', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'exists', 'value': 'True'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'parse', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'dir_okay', 'value': 'False'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'parse', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, source_dir: Annotated[Path | None, {'arguments': ["'--source-dir'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'parse', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'exists', 'value': 'True'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'parse', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'file_okay', 'value': 'False'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'parse', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, tenant: Annotated[str, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'parse', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = '_doc', profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'parse', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'parse', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'parse', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'parse', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Parse [DOC:type] comments into documentation BrainCells.
+
+### Function `search`
+
+```python
+search(query: Annotated[str, {'arguments': [], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'search', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}}], tenant: Annotated[str, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'search', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = '_doc', profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'search', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'search', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'search', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, limit: Annotated[int, {'arguments': ["'--limit'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'search', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'min', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'search', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'max', 'value': '100'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'search', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 20, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'search', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Search documentation BrainCells through Brain query_cells.
+
+### Function `stats`
+
+```python
+stats(tenant: Annotated[str | None, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'stats', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = '_doc', profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'stats', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'stats', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'stats', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'stats', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Show documentation and BrainCell counts from the admin RPC.
+
+### Function `verify_embeddings`
+
+```python
+verify_embeddings(tenant: Annotated[str, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'verify_embeddings', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = '_doc', profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'verify_embeddings', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'verify_embeddings', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'verify_embeddings', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'verify_embeddings', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Verify embedding metadata for documentation BrainCells.
+
 ## `contextunity.cli.commands.forge`
 
 Path: `packages/cli/src/contextunity/cli/commands/forge.py`
@@ -5115,6 +5524,28 @@ synapses_update_q(synapse_id: Annotated[str, {'arguments': ['...', "'--synapse-i
 ```
 
 Update Q-values/fault/status on one tenant-owned BrainSynapse.
+
+## `contextunity.cli.commands.router`
+
+Path: `packages/cli/src/contextunity/cli/commands/router.py`
+
+Router planning and manifest validation commands.
+
+### Function `list_models`
+
+```python
+list_models(catalog: Annotated[Path, {'arguments': ["'--catalog'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'list_models', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'exists', 'value': 'True'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'list_models', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'dir_okay', 'value': 'False'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'list_models', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'list_models', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+List the bounded, operator-approved model catalog.
+
+### Function `validate`
+
+```python
+validate(manifest: Annotated[Path, {'arguments': ["'--manifest'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'validate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'exists', 'value': 'True'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'validate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'dir_okay', 'value': 'False'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'validate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'validate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Validate a project manifest against the current v1alpha8 contract.
 
 ## `contextunity.cli.commands.tenant`
 
@@ -5525,10 +5956,10 @@ Blackboard write/read smoke test.
 ### Function `local_brain_export`
 
 ```python
-local_brain_export(output: Annotated[str, {'arguments': ["'--output'", "'-o'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Output directory for the portable archive.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = './brain-export-v1', tenant: Annotated[list[str] | None, {'arguments': ["'--tenant'", "'-t'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant IDs to export (repeatable).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, db_path: Annotated[str, {'arguments': ["'--db-path'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Path to local SQLite brain database.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = '~/.contextunity/brain_local.sqlite3') -> None
+local_brain_export(output: Annotated[str, {'arguments': ["'--output'", "'-o'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Output directory for the portable archive.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = './brain-export', tenant: Annotated[list[str] | None, {'arguments': ["'--tenant'", "'-t'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant IDs to export (repeatable).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, db_path: Annotated[str, {'arguments': ["'--db-path'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Path to local SQLite brain database.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = '~/.contextunity/brain_local.sqlite3') -> None
 ```
 
-Export local Brain data to a portable archive (v1).
+Export local Brain data to the current portable archive format.
 
 ### Function `local_brain_validate`
 
@@ -5560,7 +5991,7 @@ Deprecated: View was replaced by ContextForge.
 local_init_command(yes: Annotated[bool, {'arguments': ["'--yes'", "'-y'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_init_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Auto-confirm config overwrite prompts.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_init_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False, skip_auth: Annotated[bool, {'arguments': ["'--skip-auth'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_init_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Skip operator login (not recommended).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_init_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
 ```
 
-Bootstrap local development: config skeleton + operator login.
+Bootstrap local development: config skeleton and operator login.
 
 ### Function `local_up_command`
 
@@ -5900,8 +6331,8 @@ Package: `contextunity.core`
 Code path: `packages/core`
 Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 
-Modules: `167`
-Public classes/functions/methods: `581`
+Modules: `178`
+Public classes/functions/methods: `630`
 
 ## `contextunity.core`
 
@@ -6072,6 +6503,36 @@ require() -> None
 ```
 
 Raise PermissionError if authorization was denied.
+
+## `contextunity.core.braincell_identity`
+
+Path: `packages/core/src/contextunity/core/braincell_identity.py`
+
+Canonical source-owned identity primitives for BrainCell writers.
+
+### Function `exact_content_fingerprint`
+
+```python
+exact_content_fingerprint(*, tenant_id: str, user_id: str | None, cell_kind: str, content: str) -> str
+```
+
+Build a producer-neutral fingerprint for exact duplicate detection.
+
+### Function `normalize_braincell_content`
+
+```python
+normalize_braincell_content(content: str) -> str
+```
+
+Normalize insignificant whitespace without changing semantic casing.
+
+### Function `source_owned_content_hash`
+
+```python
+source_owned_content_hash(*, producer: str, tenant_id: str, user_id: str | None, cell_kind: str, content: str, producer_key: str | None = None) -> str
+```
+
+Build an idempotency hash whose ownership stays with one producer.
 
 ## `contextunity.core.cli`
 
@@ -6644,6 +7105,108 @@ replay() -> AsyncIterator[JsonDict]
 ```python
 write(event: JsonDict) -> None
 ```
+
+## `contextunity.core.documentation`
+
+Path: `packages/core/src/contextunity/core/documentation.py`
+
+Dependency-neutral parsing contracts for documentation BrainCells.
+
+### Class `DocumentationCellSource`
+
+```python
+class DocumentationCellSource
+```
+
+Validated source record ready for a documentation BrainCell write.
+
+### Class `DocumentationValidationError`
+
+```python
+class DocumentationValidationError
+```
+
+Invalid documentation source or unsupported documentation type.
+
+### Function `build_test_generated_documentation_cell`
+
+```python
+build_test_generated_documentation_cell(*, source_path: str, test_name: str, content: str, doc_type: str, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> DocumentationCellSource
+```
+
+Build a changelog/runbook source record generated by a test.
+
+### Function `content_hash_of`
+
+```python
+content_hash_of(content: str) -> str
+```
+
+Return the stable SHA-256 identity of documentation content.
+
+### Function `deterministic_document_id`
+
+```python
+deterministic_document_id(source_path: str, symbol: str | None = None) -> str
+```
+
+Build a stable UUID for a documentation source identity.
+
+### Function `extract_doc_comment_cells`
+
+```python
+extract_doc_comment_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+```
+
+Extract ``[DOC:type]`` code comments.
+
+### Function `extract_documentation_cells`
+
+```python
+extract_documentation_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+```
+
+Extract every supported documentation record from one source file.
+
+### Function `extract_proto_documentation_cells`
+
+```python
+extract_proto_documentation_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+```
+
+Extract proto services and RPCs.
+
+### Function `extract_pydantic_config_cells`
+
+```python
+extract_pydantic_config_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+```
+
+Extract annotated fields from Pydantic-style config classes.
+
+### Function `extract_yaml_config_cells`
+
+```python
+extract_yaml_config_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+```
+
+Extract hierarchical YAML configuration keys.
+
+### Function `stable_document_identity`
+
+```python
+stable_document_identity(source_path: str, symbol: str | None) -> str
+```
+
+Build the normalized path-and-symbol source identity.
+
+### Function `validate_documentation_type`
+
+```python
+validate_documentation_type(doc_type: str) -> str
+```
+
+Return a supported documentation type or fail closed.
 
 ## `contextunity.core.ed25519`
 
@@ -7239,14 +7802,6 @@ Path: `packages/core/src/contextunity/core/manifest/models.py`
 
 ContextUnity Project Manifest Models.
 
-### Class `BrainEmbedding`
-
-```python
-class BrainEmbedding
-```
-
-Specifies the embedding model configuration for the Brain service.
-
 ### Class `BrainSection`
 
 ```python
@@ -7479,7 +8034,15 @@ class WorkerBindingsBundle
 
 Compiled worker runtime bundle from ``ArtifactGenerator.generate_worker_bindings``.
 
-_Module has 4 more public symbols; see JSON index for the complete list._
+### Class `WorkerExecutionPolicy`
+
+```python
+class WorkerExecutionPolicy
+```
+
+Policy definitions for workflow execution, including retries and idempotency.
+
+_Module has 3 more public symbols; see JSON index for the complete list._
 
 ## `contextunity.core.manifest.models.ContextUnityMigrationOverlay`
 
@@ -7504,6 +8067,18 @@ enforce_service_presences() -> Self
 ```
 
 Ensure that if a service is marked as enabled in the services section, its corresponding config section is present.
+
+## `contextunity.core.manifest.models.ProjectSection`
+
+Path: `packages/core/src/contextunity/core/manifest/models.py`
+
+### Function `validate_tenant_scope`
+
+```python
+validate_tenant_scope() -> Self
+```
+
+Reject reserved tenant names in project-owned manifest scope.
 
 ## `contextunity.core.manifest.models.WorkerSection`
 
@@ -7555,6 +8130,46 @@ class RetryPolicy
 
 Retry policy for model generation.
 
+### Class `RouterAutoExtractConfig`
+
+```python
+class RouterAutoExtractConfig
+```
+
+``router.config.memory.auto_extract`` / graph override block (v1alpha8).
+
+### Class `RouterAutoExtractGraphCompletionConfig`
+
+```python
+class RouterAutoExtractGraphCompletionConfig
+```
+
+Graph-completion auto-extract overrides.
+
+### Class `RouterAutoExtractUserMessageConfig`
+
+```python
+class RouterAutoExtractUserMessageConfig
+```
+
+User-message auto-extract overrides.
+
+### Class `RouterConductorConfig`
+
+```python
+class RouterConductorConfig
+```
+
+``router.config.conductor`` — cost-aware model selection (Phase 3 M05).
+
+### Class `RouterConfigSection`
+
+```python
+class RouterConfigSection
+```
+
+Typed ``router.config`` block (v1alpha8): policy + memory + conductor.
+
 ### Class `RouterEdge`
 
 ```python
@@ -7571,6 +8186,22 @@ class RouterGraph
 
 Configuration for a complete Router execution graph.
 
+### Class `RouterGraphConfig`
+
+```python
+class RouterGraphConfig
+```
+
+Typed graph ``config`` block; opaque executor keys belong in ``runtime``.
+
+### Class `RouterGraphMemoryConfig`
+
+```python
+class RouterGraphMemoryConfig
+```
+
+Partial graph-level ``router.graph.*.config.memory`` override (v1alpha8).
+
 ### Class `RouterLangfusePolicy`
 
 ```python
@@ -7584,6 +8215,14 @@ Langfuse observability toggle and secret refs.
 ```python
 class RouterManifestModel
 ```
+
+### Class `RouterMemoryConfig`
+
+```python
+class RouterMemoryConfig
+```
+
+``router.config.memory`` — public v1alpha8 memory domain (Phase 3).
 
 ### Class `RouterNode`
 
@@ -7615,13 +8254,21 @@ Global execution policies for the Router, including allowed tools and model sele
 class RouterSection
 ```
 
-The root configuration section for the Router service.
+The root configuration section for the Router service (v1alpha8).
 
 ### Class `RouterStrictModel`
 
 ```python
 class RouterStrictModel
 ```
+
+### Class `RouterSynapseLookupConfig`
+
+```python
+class RouterSynapseLookupConfig
+```
+
+Per-project or per-graph BrainSynapse lookup gate (``config.memory.synapse_lookup``).
 
 ### Class `ToolkitOverride`
 
@@ -7671,6 +8318,14 @@ val_fallback(cls, value: list[str] | None) -> list[str] | None
 
 Validate that all fallback models are provider-qualified.
 
+### Function `val_pinned_model`
+
+```python
+val_pinned_model(cls, value: str | None) -> str | None
+```
+
+Require an executable catalog/model-registry key for explicit pins.
+
 ### Function `validate_fallback_refs_length`
 
 ```python
@@ -7691,6 +8346,18 @@ validate_delay_bounds() -> Self
 
 Ensure max_delay_ms is greater than or equal to base_delay_ms.
 
+## `contextunity.core.manifest.router.RouterConductorConfig`
+
+Path: `packages/core/src/contextunity/core/manifest/router.py`
+
+### Function `val_default_safe_model`
+
+```python
+val_default_safe_model(cls, value: str | None) -> str | None
+```
+
+Require an executable catalog/model-registry key for the safe model.
+
 ## `contextunity.core.manifest.router.RouterEdge`
 
 Path: `packages/core/src/contextunity/core/manifest/router.py`
@@ -7706,6 +8373,14 @@ Validate that the edge has a valid destination or condition.
 ## `contextunity.core.manifest.router.RouterGraph`
 
 Path: `packages/core/src/contextunity/core/manifest/router.py`
+
+### Function `set_federated_tool_map`
+
+```python
+set_federated_tool_map(tool_map: dict[str, str]) -> None
+```
+
+Store bootstrap-resolved tool names without exposing a manifest field.
 
 ### Function `validate_graph`
 
@@ -7828,6 +8503,20 @@ validate_tenant_subset(narrower: list[str], *, project_scope: list[str], context
 ```
 
 Validate that *narrower* tenants are declared within *project_scope*.
+
+## `contextunity.core.model_reference`
+
+Path: `packages/core/src/contextunity/core/model_reference.py`
+
+Canonical validation for executable model references.
+
+### Function `validate_model_reference`
+
+```python
+validate_model_reference(value: str, *, field_name: str = 'model') -> str
+```
+
+Validate and normalize a ``provider/model`` runtime reference.
 
 ## `contextunity.core.narrowing`
 
@@ -8411,6 +9100,28 @@ risk_for_scope(scope: str) -> str
 
 Get risk level for a given scope.
 
+## `contextunity.core.permissions.services`
+
+Path: `packages/core/src/contextunity/core/permissions/services.py`
+
+Canonical permission profiles for autonomous platform services.
+
+### Function `brain_caller_permissions`
+
+```python
+brain_caller_permissions(caller: str) -> tuple[str, ...]
+```
+
+Return minimum permissions for one service-to-Brain token.
+
+### Function `service_session_permissions`
+
+```python
+service_session_permissions(service_name: str) -> tuple[str, ...]
+```
+
+Return policy-bounded permissions for one autonomous service session.
+
 ## `contextunity.core.permissions.validation`
 
 Path: `packages/core/src/contextunity/core/permissions/validation.py`
@@ -8432,6 +9143,20 @@ validate_attenuation_tenants(parent_tenants: Iterable[str], requested_tenants: S
 ```
 
 Validate tenant narrowing for delegated/attenuated tokens.
+
+## `contextunity.core.pii`
+
+Path: `packages/core/src/contextunity/core/pii.py`
+
+Shared conservative detectors for high-risk personal data patterns.
+
+### Function `contains_pii`
+
+```python
+contains_pii(text: str) -> bool
+```
+
+Return whether *text* contains a supported high-risk PII pattern.
 
 ## `contextunity.core.sdk`
 
@@ -8553,7 +9278,7 @@ Auto-resolve prompt_ref values from Python modules or YAML files.
 extract_node_prompts(manifest_dict: JsonDict) -> dict[str, str]
 ```
 
-Return ``{node_name: prompt_text}`` for every prompted router graph node.
+Return prompt texts keyed for Shield publish.
 
 ### Function `load_manifest`
 
@@ -8646,7 +9371,7 @@ Path: `packages/core/src/contextunity/core/sdk/clients/brain/admin.py`
 ### Function `admin_get_memory_layer_stats`
 
 ```python
-admin_get_memory_layer_stats(*, tenant_id: str | None = None, layer: str | None = None) -> JsonDict
+admin_get_memory_layer_stats(*, tenant_id: str | None = None, layer: MemoryLayerName | None = None) -> JsonDict
 ```
 
 Cross-tenant memory layer stats.
@@ -8779,6 +9504,72 @@ match_duckdb(*, tenant_id: str, unmatched_url: str, canonical_url: str, leftover
 
 Run legacy DuckDB matching through Brain.
 
+## `contextunity.core.sdk.clients.brain.embedding`
+
+Path: `packages/core/src/contextunity/core/sdk/clients/brain/embedding.py`
+
+Brain SDK operations for durable cell embedding enrichment.
+
+### Class `EmbeddingMixin`
+
+```python
+class EmbeddingMixin
+```
+
+Typed SDK boundary for enqueue, lease, execution, and status.
+
+## `contextunity.core.sdk.clients.brain.embedding.EmbeddingMixin`
+
+Path: `packages/core/src/contextunity/core/sdk/clients/brain/embedding.py`
+
+### Function `claim_cell_embedding_jobs`
+
+```python
+claim_cell_embedding_jobs(*, tenant_id: str, limit: int = 10) -> list[ContextUnitPayload]
+```
+
+Claim a bounded set of reference-only jobs.
+
+### Function `embed_claimed_cell`
+
+```python
+embed_claimed_cell(*, tenant_id: str, job_id: str, lease_id: str) -> ContextUnitPayload
+```
+
+Ask Brain to generate and persist one leased vector.
+
+### Function `enqueue_cell_embedding`
+
+```python
+enqueue_cell_embedding(*, tenant_id: str, cell_id: str, content_hash: str) -> ContextUnitPayload
+```
+
+Durably enqueue one current cell hash.
+
+### Function `fail_cell_embedding_job`
+
+```python
+fail_cell_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> ContextUnitPayload
+```
+
+Record one terminal embedding failure.
+
+### Function `get_cell_embedding_status`
+
+```python
+get_cell_embedding_status(*, tenant_id: str, cell_id: str, content_hash: str | None = None) -> ContextUnitPayload
+```
+
+Read job status and vector presence without returning content.
+
+### Function `get_embedding_capability`
+
+```python
+get_embedding_capability(*, tenant_id: str) -> ContextUnitPayload
+```
+
+Read embedding gate and vector-backend readiness without provider I/O.
+
 ## `contextunity.core.sdk.clients.brain.knowledge`
 
 Path: `packages/core/src/contextunity/core/sdk/clients/brain/knowledge.py`
@@ -8821,10 +9612,18 @@ graph_search(tenant_id: str, entrypoint_ids: list[str], max_hops: int = 2, allow
 
 Structural graph traversal.
 
+### Function `query_all_cells`
+
+```python
+query_all_cells(*, tenant_id: str | None = None, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, user_id: str | None = None, max_items: int = 10000, page_size: int = 100) -> list[ContextUnitPayload]
+```
+
+Read a bounded complete cell result set through QueryCells pagination.
+
 ### Function `query_cells`
 
 ```python
-query_cells(*, tenant_id: str | None = None, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[ContextUnitPayload]
+query_cells(*, tenant_id: str | None = None, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, offset: int = 0, user_id: str | None = None) -> list[ContextUnitPayload]
 ```
 
 Query canonical BrainCells with optional filters.
@@ -8857,7 +9656,7 @@ Upsert a canonical BrainCell using content hash for idempotency and source metad
 
 Path: `packages/core/src/contextunity/core/sdk/clients/brain/memory.py`
 
-Memory methods - episodic events, user facts.
+Memory methods - episodic events and retention.
 
 ### Class `MemoryMixin`
 
@@ -8902,6 +9701,14 @@ get_recent_episodes(*, tenant_id: str, user_id: str, limit: int = 5) -> list[Epi
 ```
 
 Get recent episodes for a user from Brain's episodic memory.
+
+### Function `prune_expired_blackboard`
+
+```python
+prune_expired_blackboard(*, tenant_id: str) -> int
+```
+
+Prune expired Blackboard records for one tenant.
 
 ### Function `read_blackboard`
 
@@ -10301,7 +11108,7 @@ Factory returning a blocking iterator (used by sync stream bridges).
 class TokenProviderFactory
 ```
 
-Lazy factory that mints a fresh ``ContextToken`` per gRPC call.
+Lazy provider for a fresh token object or pre-signed bearer per call.
 
 ### Class `TokenStringProvider`
 
@@ -10347,6 +11154,14 @@ build_verifier_backend(token_str: str, *, shield_url: str | None = None, service
 
 Parse the kid and build the appropriate verifier backend.
 
+### Function `cache_session_verifier`
+
+```python
+cache_session_verifier(*, shield_url: str, kid: str, backend: VerifierBackend) -> None
+```
+
+Cache one immutable, versioned Ed25519 verifier with a bounded LRU.
+
 ### Function `is_token_revoked`
 
 ```python
@@ -10354,6 +11169,14 @@ is_token_revoked(token: ContextToken, *, service_name: str = 'Service', config: 
 ```
 
 Check token revocation against the shared Redis revocation store.
+
+### Function `reset_session_verifier_cache`
+
+```python
+reset_session_verifier_cache() -> None
+```
+
+Clear verifier state for tests and explicit runtime reconfiguration.
 
 ## `contextunity.core.security.fetch`
 
@@ -10593,6 +11416,20 @@ set_signing_backend(backend: AuthBackend) -> None
 
 Set the global active signing backend.
 
+## `contextunity.core.signing.service_auth`
+
+Path: `packages/core/src/contextunity/core/signing/service_auth.py`
+
+Router-compatible Shield bootstrap for autonomous service processes.
+
+### Function `configure_service_signing_backend`
+
+```python
+configure_service_signing_backend(security: SharedSecurityConfig, *, project_id: str, shield_enabled: bool, shield_url: str, service_name: str, allowed_tenants: tuple[str, ...], register_global: bool = True) -> HmacBackend | SessionTokenBackend
+```
+
+Bootstrap HMAC or Shield auth using the Router-compatible exchange.
+
 ## `contextunity.core.signing.session`
 
 Path: `packages/core/src/contextunity/core/signing/session.py`
@@ -10660,10 +11497,64 @@ Convert a protobuf Struct payload to ``ContextUnitPayload``.
 ### Function `request_session_token`
 
 ```python
-request_session_token(project_id: str, shield_url: str, hmac_backend: HmacBackend, required_services: dict[str, bool] | None = None, requested_token: ContextToken | None = None) -> tuple[str, str, float]
+request_session_token(project_id: str, shield_url: str, hmac_backend: HmacBackend | None, required_services: dict[str, bool] | None = None, requested_token: ContextToken | None = None, renewal_token: str | None = None) -> tuple[str, str, float]
 ```
 
-Request a signed session token from Shield via gRPC.
+Request a signed session token using bootstrap HMAC or a parent session.
+
+## `contextunity.core.tenant_policy`
+
+Path: `packages/core/src/contextunity/core/tenant_policy.py`
+
+Canonical tenant classes and reserved-tenant validation.
+
+### Function `classify_tenant`
+
+```python
+classify_tenant(tenant_id: str) -> TenantClass
+```
+
+Return the canonical class for a validated tenant identifier.
+
+### Function `is_production_export_tenant`
+
+```python
+is_production_export_tenant(tenant_id: str) -> bool
+```
+
+Return whether tenant data may enter a production portable archive.
+
+### Function `is_production_learning_tenant`
+
+```python
+is_production_learning_tenant(tenant_id: str) -> bool
+```
+
+Return whether tenant data may update production learning signals.
+
+### Function `is_project_tenant`
+
+```python
+is_project_tenant(tenant_id: str) -> bool
+```
+
+Return whether *tenant_id* is a non-reserved project tenant.
+
+### Function `resolve_documentation_tenant`
+
+```python
+resolve_documentation_tenant(configured_tenant: str) -> str
+```
+
+Resolve docs output to ``_doc`` or the safe ``_test`` fallback.
+
+### Function `validate_tenant_id`
+
+```python
+validate_tenant_id(tenant_id: str, *, allow_reserved: bool = True) -> str
+```
+
+Validate a tenant identifier at a contract boundary.
 
 ## `contextunity.core.token_utils`
 
@@ -11271,8 +12162,8 @@ Package: `contextunity.brain`
 Code path: `services/brain`
 Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 
-Modules: `226`
-Public classes/functions/methods: `648`
+Modules: `243`
+Public classes/functions/methods: `694`
 
 ## `contextunity.brain`
 
@@ -11370,6 +12261,14 @@ class BrainConfig
 
 Main configuration class for contextunity.brain.
 
+### Class `EmbeddingEnrichmentConfig`
+
+```python
+class EmbeddingEnrichmentConfig
+```
+
+Bounded, operator-controlled asynchronous embedding settings.
+
 ### Class `SynapsesConfig`
 
 ```python
@@ -11385,6 +12284,18 @@ load_config(config_path: str | None = None) -> BrainConfig
 ```
 
 Load brain config through the unified config loader.
+
+## `contextunity.brain.core.config.main.BrainConfig`
+
+Path: `services/brain/src/contextunity/brain/core/config/main.py`
+
+### Function `validate_embedding_dimension`
+
+```python
+validate_embedding_dimension() -> BrainConfig
+```
+
+Keep the configured provider vector space compatible with storage.
 
 ## `contextunity.brain.core.config.models`
 
@@ -11420,23 +12331,15 @@ Configuration settings for ModelsConfig.
 
 Path: `services/brain/src/contextunity/brain/core/config/providers.py`
 
-Provider configurations for external services.
+Strict provider configurations used by Brain-owned embedding generation.
 
-### Class `LocalOpenAIConfig`
-
-```python
-class LocalOpenAIConfig
-```
-
-Base URLs for local OpenAI-compatible servers.
-
-### Class `OpenAIConfig`
+### Class `EmbeddingProviderConfig`
 
 ```python
-class OpenAIConfig
+class EmbeddingProviderConfig
 ```
 
-Configuration settings for OpenAIConfig.
+Operator-owned embedding provider profile.
 
 ### Class `PostgresConfig`
 
@@ -11445,6 +12348,18 @@ class PostgresConfig
 ```
 
 Configuration settings for PostgresConfig.
+
+## `contextunity.brain.core.config.providers.EmbeddingProviderConfig`
+
+Path: `services/brain/src/contextunity/brain/core/config/providers.py`
+
+### Function `validate_provider_settings`
+
+```python
+validate_provider_settings() -> EmbeddingProviderConfig
+```
+
+Reject ambiguous or unreachable provider profiles at config load.
 
 ## `contextunity.brain.core.config.security`
 
@@ -11894,71 +12809,7 @@ Core type definitions and utilities for contextunity.brain.
 
 Path: `services/brain/src/contextunity/brain/docs_ingest.py`
 
-Documentation-as-memory ingestion under the canonical ``_doc`` tenant.
-
-### Class `DocumentationCellSource`
-
-```python
-class DocumentationCellSource
-```
-
-Validated source record ready to be written as a documentation BrainCell.
-
-### Function `build_test_generated_documentation_cell`
-
-```python
-build_test_generated_documentation_cell(*, source_path: str, test_name: str, content: str, doc_type: str, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> DocumentationCellSource
-```
-
-Build a changelog/runbook source record generated by a test.
-
-### Function `content_hash_of`
-
-```python
-content_hash_of(content: str) -> str
-```
-
-Return a stable source hash for documentation content.
-
-### Function `extract_doc_comment_cells`
-
-```python
-extract_doc_comment_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
-```
-
-Extract ``[DOC:type]`` code comments into documentation source records.
-
-### Function `extract_documentation_cells`
-
-```python
-extract_documentation_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
-```
-
-Extract all supported documentation records from one source file.
-
-### Function `extract_proto_documentation_cells`
-
-```python
-extract_proto_documentation_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
-```
-
-Extract proto services and RPCs into documentation source records.
-
-### Function `extract_pydantic_config_cells`
-
-```python
-extract_pydantic_config_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
-```
-
-Extract Pydantic-style config class fields into documentation source records.
-
-### Function `extract_yaml_config_cells`
-
-```python
-extract_yaml_config_cells(source_path: str, content: str, *, phase: int = 3, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
-```
-
-Extract YAML config keys into documentation source records.
+Brain-owned persistence adapter for documentation BrainCells.
 
 ### Function `ingest_documentation_cell`
 
@@ -11966,7 +12817,7 @@ Extract YAML config keys into documentation source records.
 ingest_documentation_cell(storage: BrainStorageProtocol, *, content: str, source_path: str, doc_type: str, phase: int, symbol: str | None = None, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}, metadata: JsonDict | None = None) -> str
 ```
 
-Upsert one documentation BrainCell under ``_doc`` through ``upsert_cell``.
+Upsert one documentation BrainCell under ``_doc``.
 
 ### Function `ingest_documentation_sources`
 
@@ -11975,6 +12826,12 @@ ingest_documentation_sources(storage: BrainStorageProtocol, sources: Sequence[Do
 ```
 
 Write validated documentation source records as BrainCells.
+
+## `contextunity.brain.embedding_space`
+
+Path: `services/brain/src/contextunity/brain/embedding_space.py`
+
+Deployment-wide embedding-space defaults shared by config and storage.
 
 ## `contextunity.brain.evaluators`
 
@@ -14126,48 +14983,6 @@ write_jsonl(records: Iterable[VertexImportRecord], destination: Path) -> int
 
 Write jsonl.
 
-## `contextunity.brain.journal`
-
-Path: `services/brain/src/contextunity/brain/journal.py`
-
-Module providing Module docstring is missing capabilities.
-
-### Class `Journal`
-
-```python
-class Journal
-```
-
-Persistent storage for agent reflections using DuckDB.
-
-### Class `ReflectionEntry`
-
-```python
-class ReflectionEntry
-```
-
-Data model for a single unit of agent reflection.
-
-## `contextunity.brain.journal.Journal`
-
-Path: `services/brain/src/contextunity/brain/journal.py`
-
-### Function `add_entry`
-
-```python
-add_entry(entry: ReflectionEntry) -> None
-```
-
-Record a new reflection entry.
-
-### Function `get_reflections`
-
-```python
-get_reflections(agent_id: str, limit: int = 5) -> list[ReflectionEntry]
-```
-
-Retrieve recent reflections for a specific agent.
-
 ## `contextunity.brain.payloads`
 
 Path: `services/brain/src/contextunity/brain/payloads.py`
@@ -14262,6 +15077,14 @@ class AdminSearchTracesPayload
 
 Payload for AdminSearchTraces admin RPC.
 
+### Class `ClaimCellEmbeddingJobsPayload`
+
+```python
+class ClaimCellEmbeddingJobsPayload
+```
+
+Request for a bounded tenant-scoped embedding lease batch.
+
 ### Class `CreateKGRelationPayload`
 
 ```python
@@ -14269,6 +15092,38 @@ class CreateKGRelationPayload
 ```
 
 Payload for CreateKGRelation RPC.
+
+### Class `EmbedClaimedCellPayload`
+
+```python
+class EmbedClaimedCellPayload
+```
+
+Request to process one leased embedding job inside Brain.
+
+### Class `EnqueueCellEmbeddingPayload`
+
+```python
+class EnqueueCellEmbeddingPayload
+```
+
+Request to durably enqueue one stored cell for embedding.
+
+### Class `FailCellEmbeddingJobPayload`
+
+```python
+class FailCellEmbeddingJobPayload
+```
+
+Request to mark one leased job as terminally failed.
+
+### Class `GetCellEmbeddingStatusPayload`
+
+```python
+class GetCellEmbeddingStatusPayload
+```
+
+Request for status of one cell/profile idempotency key.
 
 ### Class `GetCellPayload`
 
@@ -14278,6 +15133,14 @@ class GetCellPayload
 
 Payload for GetCell RPC.
 
+### Class `GetEmbeddingCapabilityPayload`
+
+```python
+class GetEmbeddingCapabilityPayload
+```
+
+Tenant-scoped request for embedding runtime readiness.
+
 ### Class `GetEpisodeStatsPayload`
 
 ```python
@@ -14285,6 +15148,14 @@ class GetEpisodeStatsPayload
 ```
 
 Payload for GetEpisodeStats RPC.
+
+### Class `GetOldEpisodesPayload`
+
+```python
+class GetOldEpisodesPayload
+```
+
+Payload for GetOldEpisodes RPC.
 
 ### Class `GetPendingPayload`
 
@@ -14350,71 +15221,15 @@ class MatchDuckDBPayload
 
 Payload for MatchDuckDB RPC (presigned Parquet URLs).
 
-### Class `QueryCellsPayload`
+### Class `PruneExpiredBlackboardPayload`
 
 ```python
-class QueryCellsPayload
+class PruneExpiredBlackboardPayload
 ```
 
-Payload for QueryCells RPC.
+Payload for PruneExpiredBlackboard RPC.
 
-### Class `QueryMemoryPayload`
-
-```python
-class QueryMemoryPayload
-```
-
-Payload for QueryMemory RPC.
-
-### Class `QuerySynapsesPayload`
-
-```python
-class QuerySynapsesPayload
-```
-
-Payload for QuerySynapses RPC — canonical BrainSynapse query contract.
-
-### Class `ReadBlackboardPayload`
-
-```python
-class ReadBlackboardPayload
-```
-
-Payload for ReadBlackboard RPC.
-
-### Class `RecordSynapsePayload`
-
-```python
-class RecordSynapsePayload
-```
-
-Payload for RecordSynapse RPC — canonical BrainSynapse write contract.
-
-### Class `RetentionCleanupPayload`
-
-```python
-class RetentionCleanupPayload
-```
-
-Payload for RetentionCleanup RPC.
-
-### Class `SearchPayload`
-
-```python
-class SearchPayload
-```
-
-Payload for Search RPC.
-
-### Class `SubmitVerificationPayload`
-
-```python
-class SubmitVerificationPayload
-```
-
-Payload for SubmitVerification RPC.
-
-_Module has 5 more public symbols; see JSON index for the complete list._
+_Module has 13 more public symbols; see JSON index for the complete list._
 
 ## `contextunity.brain.reward_constants`
 
@@ -14560,19 +15375,17 @@ class BrainService
 
 Unified implementation of the Brain gRPC service using ContextUnit.
 
-## `contextunity.brain.service.embedders`
+## `contextunity.brain.service.embeddings`
 
-Path: `services/brain/src/contextunity/brain/service/embedders.py`
+Path: `services/brain/src/contextunity/brain/service/embeddings/__init__.py`
 
-Embedder classes for vector embeddings.
+Brain-owned embedding provider adapters and their strict factory.
 
-### Class `ApiEmbedder`
+## `contextunity.brain.service.embeddings.cache`
 
-```python
-class ApiEmbedder
-```
+Path: `services/brain/src/contextunity/brain/service/embeddings/cache.py`
 
-API-based embeddings (OpenAI, Local Ollama/vLLM) with Redis + in-memory cache.
+Two-tier cache for provider-generated embedding vectors.
 
 ### Class `EmbeddingCache`
 
@@ -14580,21 +15393,7 @@ API-based embeddings (OpenAI, Local Ollama/vLLM) with Redis + in-memory cache.
 class EmbeddingCache
 ```
 
-Two-tier embedding cache: Redis (primary) → in-memory (fallback).
-
-### Class `LocalEmbedder`
-
-```python
-class LocalEmbedder
-```
-
-Local embeddings using SentenceTransformers.
-
-### Function `get_embedder`
-
-```python
-get_embedder(config: BrainConfig | None = None) -> ApiEmbedder | LocalEmbedder
-```
+Redis cache with an in-process fallback for a single Brain instance.
 
 ### Function `get_embedding_cache`
 
@@ -14602,53 +15401,69 @@ get_embedder(config: BrainConfig | None = None) -> ApiEmbedder | LocalEmbedder
 get_embedding_cache(redis_url: str | None = None) -> EmbeddingCache
 ```
 
-## `contextunity.brain.service.embedders.ApiEmbedder`
+Return the process-local cache initialized from Core Redis settings.
 
-Path: `services/brain/src/contextunity/brain/service/embedders.py`
+## `contextunity.brain.service.embeddings.cache.EmbeddingCache`
 
-### Function `embed`
-
-```python
-embed(text: str) -> list[float]
-```
-
-### Function `embed_async`
-
-```python
-embed_async(text: str) -> list[float]
-```
-
-### Function `get_instance`
-
-```python
-get_instance(cls) -> ApiEmbedder
-```
-
-## `contextunity.brain.service.embedders.EmbeddingCache`
-
-Path: `services/brain/src/contextunity/brain/service/embedders.py`
+Path: `services/brain/src/contextunity/brain/service/embeddings/cache.py`
 
 ### Function `get`
 
 ```python
-get(model: str, text: str) -> list[float] | None
+get(model_identity: str, text: str) -> list[float] | None
 ```
+
+Read one cached vector, falling back to the local LRU-like map.
 
 ### Function `make_key`
 
 ```python
-make_key(model: str, text: str) -> str
+make_key(model_identity: str, text: str) -> str
 ```
+
+Build a cache key that cannot mix different vector spaces.
 
 ### Function `put`
 
 ```python
-put(model: str, text: str, embedding: list[float]) -> None
+put(model_identity: str, text: str, embedding: list[float]) -> None
 ```
 
-## `contextunity.brain.service.embedders.LocalEmbedder`
+Store one validated vector in both available cache tiers.
 
-Path: `services/brain/src/contextunity/brain/service/embedders.py`
+## `contextunity.brain.service.embeddings.contracts`
+
+Path: `services/brain/src/contextunity/brain/service/embeddings/contracts.py`
+
+Shared contracts and validation for Brain embedding providers.
+
+### Class `Embedder`
+
+```python
+class Embedder
+```
+
+Generate vectors in one configured, deployment-wide vector space.
+
+### Function `run_coroutine_sync`
+
+```python
+run_coroutine_sync(factory: Callable[{'cls': 'ExprList', 'elements': []}, Coroutine[object, object, _T]]) -> _T
+```
+
+Run an async provider call only outside an active event loop.
+
+### Function `validate_embedding_vector`
+
+```python
+validate_embedding_vector(vector: list[float], *, config: EmbeddingProviderConfig) -> list[float]
+```
+
+Reject malformed vectors before they can reach vector storage.
+
+## `contextunity.brain.service.embeddings.contracts.Embedder`
+
+Path: `services/brain/src/contextunity/brain/service/embeddings/contracts.py`
 
 ### Function `embed`
 
@@ -14656,17 +15471,173 @@ Path: `services/brain/src/contextunity/brain/service/embedders.py`
 embed(text: str) -> list[float]
 ```
 
+Synchronously return one validated vector for ``text``.
+
 ### Function `embed_async`
 
 ```python
 embed_async(text: str) -> list[float]
 ```
 
-### Function `get_instance`
+Return one validated vector for ``text``.
+
+## `contextunity.brain.service.embeddings.deterministic`
+
+Path: `services/brain/src/contextunity/brain/service/embeddings/deterministic.py`
+
+Test-only deterministic embedding provider.
+
+### Class `DeterministicEmbedder`
 
 ```python
-get_instance(cls) -> LocalEmbedder
+class DeterministicEmbedder
 ```
+
+Generate stable non-semantic vectors for service-boundary tests only.
+
+## `contextunity.brain.service.embeddings.deterministic.DeterministicEmbedder`
+
+Path: `services/brain/src/contextunity/brain/service/embeddings/deterministic.py`
+
+### Function `embed`
+
+```python
+embed(text: str) -> list[float]
+```
+
+Generate one stable vector without model or network dependencies.
+
+### Function `embed_async`
+
+```python
+embed_async(text: str) -> list[float]
+```
+
+Asynchronously expose the same deterministic provider contract.
+
+## `contextunity.brain.service.embeddings.factory`
+
+Path: `services/brain/src/contextunity/brain/service/embeddings/factory.py`
+
+Provider selection for Brain-owned embedding generation.
+
+### Function `get_embedder`
+
+```python
+get_embedder(config: BrainConfig | None = None) -> Embedder
+```
+
+Resolve exactly one explicitly configured embedding provider.
+
+## `contextunity.brain.service.embeddings.http`
+
+Path: `services/brain/src/contextunity/brain/service/embeddings/http.py`
+
+Explicit HTTP embedding provider adapters.
+
+### Class `HttpEmbedder`
+
+```python
+class HttpEmbedder
+```
+
+Provider adapter for explicitly configured OpenAI-compatible HTTP APIs.
+
+## `contextunity.brain.service.embeddings.http.HttpEmbedder`
+
+Path: `services/brain/src/contextunity/brain/service/embeddings/http.py`
+
+### Function `embed`
+
+```python
+embed(text: str) -> list[float]
+```
+
+Synchronously generate one vector.
+
+### Function `embed_async`
+
+```python
+embed_async(text: str) -> list[float]
+```
+
+Generate and validate one vector through the configured endpoint.
+
+## `contextunity.brain.service.embeddings.onnx`
+
+Path: `services/brain/src/contextunity/brain/service/embeddings/onnx.py`
+
+In-process ONNX Runtime adapter for the default local embedding profile.
+
+### Class `OnnxEmbedder`
+
+```python
+class OnnxEmbedder
+```
+
+Lazy EmbeddingGemma ONNX provider with a fixed native 768-dimensional space.
+
+### Function `prefetch_onnx_assets`
+
+```python
+prefetch_onnx_assets(config: EmbeddingProviderConfig) -> tuple[str, str]
+```
+
+Resolve the pinned graph, external weights, and tokenizer into one cache.
+
+## `contextunity.brain.service.embeddings.onnx.OnnxEmbedder`
+
+Path: `services/brain/src/contextunity/brain/service/embeddings/onnx.py`
+
+### Function `embed`
+
+```python
+embed(text: str) -> list[float]
+```
+
+Synchronously generate one vector when no event loop is active.
+
+### Function `embed_async`
+
+```python
+embed_async(text: str) -> list[float]
+```
+
+Generate one normalized embedding without an external model daemon.
+
+## `contextunity.brain.service.embeddings.sentence_transformers`
+
+Path: `services/brain/src/contextunity/brain/service/embeddings/sentence_transformers.py`
+
+Optional SentenceTransformers embedding adapter.
+
+### Class `SentenceTransformersEmbedder`
+
+```python
+class SentenceTransformersEmbedder
+```
+
+Optional local adapter that accepts only a native configured dimension.
+
+## `contextunity.brain.service.embeddings.sentence_transformers.SentenceTransformersEmbedder`
+
+Path: `services/brain/src/contextunity/brain/service/embeddings/sentence_transformers.py`
+
+### Function `embed`
+
+```python
+embed(text: str) -> list[float]
+```
+
+Synchronously generate one vector.
+
+### Function `embed_async`
+
+```python
+embed_async(text: str) -> list[float]
+```
+
+Generate one vector and prove the selected model's native dimension.
 
 ## `contextunity.brain.service.handler_base`
 
@@ -14812,6 +15783,14 @@ Mixin for blackboard read/write handlers.
 
 Path: `services/brain/src/contextunity/brain/service/handlers/blackboard.py`
 
+### Function `PruneExpiredBlackboard`
+
+```python
+PruneExpiredBlackboard(request, context)
+```
+
+Prune expired Blackboard records for one tenant.
+
 ### Function `ReadBlackboard`
 
 ```python
@@ -14869,6 +15848,72 @@ SubmitVerification(request, context)
 ```
 
 Write enrichment results from Gardener.
+
+## `contextunity.brain.service.handlers.embedding`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/embedding.py`
+
+Brain handlers for durable asynchronous cell embedding enrichment.
+
+### Class `EmbeddingHandlersMixin`
+
+```python
+class EmbeddingHandlersMixin
+```
+
+gRPC handlers that keep provider calls and job state inside Brain.
+
+## `contextunity.brain.service.handlers.embedding.EmbeddingHandlersMixin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/embedding.py`
+
+### Function `ClaimCellEmbeddingJobs`
+
+```python
+ClaimCellEmbeddingJobs(request, context)
+```
+
+Lease reference-only jobs for a tenant-scoped Worker sweep.
+
+### Function `EmbedClaimedCell`
+
+```python
+EmbedClaimedCell(request, context)
+```
+
+Generate and persist one vector for a valid lease.
+
+### Function `EnqueueCellEmbedding`
+
+```python
+EnqueueCellEmbedding(request, context)
+```
+
+Durably enqueue a current cell hash without invoking a provider.
+
+### Function `FailCellEmbeddingJob`
+
+```python
+FailCellEmbeddingJob(request, context)
+```
+
+Record one terminal failure after Worker retry exhaustion.
+
+### Function `GetCellEmbeddingStatus`
+
+```python
+GetCellEmbeddingStatus(request, context)
+```
+
+Read truthful status and vector presence for one cell.
+
+### Function `GetEmbeddingCapability`
+
+```python
+GetEmbeddingCapability(request, context)
+```
+
+Report gate and storage readiness without invoking the embedder.
 
 ## `contextunity.brain.service.handlers.knowledge`
 
@@ -14985,6 +16030,14 @@ GetEpisodeStats(request, context)
 ```
 
 Get episode count and date range for a tenant.
+
+### Function `GetOldEpisodes`
+
+```python
+GetOldEpisodes(request, context) -> AsyncIterator
+```
+
+Get episodes older than N days for retention and synthesis.
 
 ### Function `GetRecentEpisodes`
 
@@ -15137,10 +16190,18 @@ Derive the canonical tenant_id for this RPC.
 ### Function `validate_tenant_access`
 
 ```python
-validate_tenant_access(token: ContextToken | None, tenant_id: str, _context) -> None
+validate_tenant_access(token: ContextToken | None, tenant_id: str, _context, *, operation: Literal['read', 'write'] = 'read', record_kind: str | None = None) -> None
 ```
 
 Validate the token grants access to the specified tenant.
+
+### Function `validate_tenant_write_policy`
+
+```python
+validate_tenant_write_policy(token: ContextToken | None, tenant_id: str, _context, *, content: str | None = None, cell_kind: str | None = None, source_type: str | None = None, record_kind: str = 'cell') -> None
+```
+
+Enforce reserved-tenant write rules after permission validation.
 
 ### Function `validate_token_for_read`
 
@@ -15285,7 +16346,7 @@ Path: `services/brain/src/contextunity/brain/service/nlp.py`
 ### Function `to_metadata`
 
 ```python
-to_metadata() -> dict[str, object]
+to_metadata() -> JsonDict
 ```
 
 Convert to flat metadata dict for storage.
@@ -15412,12 +16473,6 @@ Path: `services/brain/src/contextunity/brain/storage/contracts.py`
 get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
 ```
 
-### Function `get_cell`
-
-```python
-get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
-```
-
 ### Function `get_cells`
 
 ```python
@@ -15472,12 +16527,6 @@ get_trace_tenant(trace_id: str) -> str | None
 list_tenants() -> list[JsonDict]
 ```
 
-### Function `query_cells`
-
-```python
-query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10) -> list[JsonDict]
-```
-
 ### Function `search_episodes`
 
 ```python
@@ -15488,12 +16537,6 @@ search_episodes(*, tenant_id: str | None, user_id: str | None, session_id: str |
 
 ```python
 search_traces(*, tenant_id: str | None, agent_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
-```
-
-### Function `upsert_cell`
-
-```python
-upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
 ```
 
 ## `contextunity.brain.storage.contracts.BrainStorageProtocol`
@@ -15507,6 +16550,18 @@ add_episode(*, id: str, user_id: str, content: str, tenant_id: str, embedding: l
 ```
 
 Store an episodic memory entry representing an interaction segment.
+
+### Function `claim_embedding_jobs`
+
+```python
+claim_embedding_jobs(*, tenant_id: str, limit: int, lease_seconds: int) -> list[JsonDict]
+```
+
+### Function `complete_embedding_job`
+
+```python
+complete_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, vector: list[float]) -> JsonDict
+```
 
 ### Function `count_episodes`
 
@@ -15522,7 +16577,7 @@ Count the total number of stored episodes within a tenant.
 decay_synapses(*, tenant_id: str, factor: float = 0.99) -> int
 ```
 
-Phase 3/5-ready Q-decay hook — not implemented before Dream Cycle lands.
+Phase 3/5-ready Q-decay hook — not implemented before Consolidation Cycle lands.
 
 ### Function `delete_old_episodes`
 
@@ -15532,13 +16587,25 @@ delete_old_episodes(*, tenant_id: str, older_than_days: int = 30, episode_ids: l
 
 Purge/delete old episodic memories.
 
+### Function `enqueue_embedding_job`
+
+```python
+enqueue_embedding_job(*, tenant_id: str, cell_id: str, content_hash: str, profile: str, max_pending: int) -> JsonDict
+```
+
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, include_commerce: bool = False, vector_dim: int = 1536) -> None
+ensure_schema(*, include_commerce: bool = False, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
 ```
 
 Create or migration-verify the database tables and indices.
+
+### Function `fail_embedding_job`
+
+```python
+fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
+```
 
 ### Function `get_all_taxonomy`
 
@@ -15548,13 +16615,17 @@ get_all_taxonomy(*, tenant_id: str, domain: str | None = None) -> list[JsonDict]
 
 List all registered taxonomy categories.
 
-### Function `get_cell`
+### Function `get_embedding_job`
 
 ```python
-get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
+get_embedding_job(*, tenant_id: str, job_id: str, lease_id: str) -> JsonDict | None
 ```
 
-Retrieve single BrainCell by ID. Pass user_id for user-level RLS.
+### Function `get_embedding_status`
+
+```python
+get_embedding_status(*, tenant_id: str, cell_id: str, content_hash: str | None, profile: str) -> JsonDict
+```
 
 ### Function `get_old_episodes`
 
@@ -15604,6 +16675,12 @@ log_trace(*, tenant_id: str, agent_id: str, session_id: str | None = None, user_
 
 Log an execution trace for observability, audit, or billing.
 
+### Function `mark_embedding_skipped`
+
+```python
+mark_embedding_skipped(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
+```
+
 ### Function `prune_expired_blackboard`
 
 ```python
@@ -15611,14 +16688,6 @@ prune_expired_blackboard(*, tenant_id: str | None = None) -> int
 ```
 
 Remove blackboard entries whose TTL has passed.
-
-### Function `query_cells`
-
-```python
-query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[JsonDict]
-```
-
-Query BrainCells with optional filters.
 
 ### Function `query_synapses`
 
@@ -15644,6 +16713,14 @@ record_synapse(*, tenant_id: str, agent_id: str, action_type: str, action_data: 
 
 Record one BrainSynapse learning trace.
 
+### Function `restore_cell_embedding`
+
+```python
+restore_cell_embedding(*, tenant_id: str, cell_id: str, vector: list[float]) -> None
+```
+
+Restore an archived vector for an existing canonical BrainCell.
+
 ### Function `tenant_connection`
 
 ```python
@@ -15652,6 +16729,12 @@ tenant_connection(tenant_id: str, user_id: str | None = None) -> AbstractAsyncCo
 
 Return an async context manager yielding a pool connection with RLS tenant context.
 
+### Function `terminal_fail_embedding_job`
+
+```python
+terminal_fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
+```
+
 ### Function `update_synapse_q`
 
 ```python
@@ -15659,14 +16742,6 @@ update_synapse_q(*, tenant_id: str, synapse_id: str, q_action: float | None = No
 ```
 
 Update Q-values/fault/status on one tenant-owned Synapse.
-
-### Function `upsert_cell`
-
-```python
-upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
-```
-
-Upsert a canonical BrainCell (idempotent on content_hash when supplied).
 
 ### Function `upsert_graph`
 
@@ -15684,13 +16759,15 @@ upsert_taxonomy(*, tenant_id: str, domain: str, name: str, path: str, keywords: 
 
 Insert or update a taxonomy node in the hierarchical taxonomy tree.
 
-### Function `write_blackboard`
+### Function `vector_backend_available`
 
 ```python
-write_blackboard(*, tenant_id: str, scope_path: str, content: JsonDict, metadata: JsonDict | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> JsonDict
+vector_backend_available() -> bool
 ```
 
-Write a new entry or update an existing scoped entry in the blackboard.
+Return whether this backend can execute vector similarity operations.
+
+_Module has 1 more public symbols; see JSON index for the complete list._
 
 ## `contextunity.brain.storage.duckdb_store`
 
@@ -15734,6 +16811,52 @@ query(sql: str) -> list[JsonDict]
 
 Execute analytical query.
 
+## `contextunity.brain.storage.embedding_jobs`
+
+Path: `services/brain/src/contextunity/brain/storage/embedding_jobs.py`
+
+Backend-neutral value objects for durable cell embedding work.
+
+### Function `embedding_idempotency_key`
+
+```python
+embedding_idempotency_key(*, tenant_id: str, cell_id: str, content_hash: str, profile: str) -> str
+```
+
+Derive the server-owned idempotency boundary for one cell revision.
+
+### Function `embedding_job_status_counts`
+
+```python
+embedding_job_status_counts(rows: Iterable[JsonDict]) -> JsonDict
+```
+
+Project backend aggregate rows onto the stable admin status shape.
+
+### Function `embedding_metadata`
+
+```python
+embedding_metadata(*, profile: str, content_hash: str, attempt: int, status: EmbeddingJobStatus, error_code: str | None = None) -> JsonDict
+```
+
+Project content-free lifecycle state into the current BrainCell.
+
+### Function `embedding_transition_result`
+
+```python
+embedding_transition_result(*, status: EmbeddingTransitionStatus, attempt: int, error_code: str, idempotent: bool = False) -> JsonDict
+```
+
+Return the backend-independent result for one leased-job transition.
+
+### Function `first_row`
+
+```python
+first_row(rows: list[JsonDict]) -> JsonDict | None
+```
+
+Return the one expected row without leaking positional access to callers.
+
 ## `contextunity.brain.storage.gcs`
 
 Path: `services/brain/src/contextunity/brain/storage/gcs.py`
@@ -15772,13 +16895,13 @@ Write.
 
 Path: `services/brain/src/contextunity/brain/storage/portable/__init__.py`
 
-Portable Archive v2 — public API.
+Portable Archive public API.
 
 ## `contextunity.brain.storage.portable.importer`
 
 Path: `services/brain/src/contextunity/brain/storage/portable/importer.py`
 
-Portable Archive v2 — Importer.
+Portable Archive importer.
 
 ### Class `ImportReport`
 
@@ -15822,7 +16945,7 @@ inc(rtype: str) -> None
 
 Path: `services/brain/src/contextunity/brain/storage/portable/models.py`
 
-Pydantic models for Portable Archive v1 records.
+Pydantic models for the current Portable Archive records.
 
 ### Class `BlackboardRecord`
 
@@ -15846,7 +16969,7 @@ Represent and manage CellEdge Record logic within the system.
 class CellRecord
 ```
 
-Represent and manage BrainCell Record logic within the system.
+Canonical BrainCell archive record.
 
 ### Class `EmbeddingRecord`
 
@@ -15908,7 +17031,7 @@ Parse a JSONL line into the appropriate record model.
 
 Path: `services/brain/src/contextunity/brain/storage/portable/reader.py`
 
-Portable Archive v1 — Reader and Validator.
+Portable Archive reader and validator.
 
 ### Class `BrainPortableArchiveReader`
 
@@ -15986,7 +17109,7 @@ has_sqlite_vec() -> bool
 
 Path: `services/brain/src/contextunity/brain/storage/portable/writer.py`
 
-Portable Archive v2 — Writer.
+Portable Archive writer.
 
 ### Class `BrainPortableArchiveWriter`
 
@@ -16315,7 +17438,7 @@ list_tenants() -> list[JsonDict]
 ### Function `query_cells`
 
 ```python
-query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[JsonDict]
+query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, offset: int = 0, user_id: str | None = None) -> list[JsonDict]
 ```
 
 ### Function `search_episodes`
@@ -16365,7 +17488,7 @@ Close the connection pool.
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, include_commerce: bool = False, vector_dim: int = 768) -> None
+ensure_schema(*, include_commerce: bool = False, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
 ```
 
 Ensure database schema and tables exist.
@@ -16379,7 +17502,7 @@ get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDic
 ### Function `query_cells`
 
 ```python
-query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[JsonDict]
+query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, offset: int = 0, user_id: str | None = None) -> list[JsonDict]
 ```
 
 Query cells with filters (pg). Supports query_text via tsvector, metadata @> .
@@ -16399,6 +17522,14 @@ upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict 
 ```
 
 Upsert BrainCell with content_hash idempotency (pg).
+
+### Function `vector_backend_available`
+
+```python
+vector_backend_available() -> bool
+```
+
+Postgres store startup provisions and requires the pgvector backend.
 
 ## `contextunity.brain.storage.postgres.store.blackboard`
 
@@ -16441,6 +17572,96 @@ write_blackboard(*, tenant_id: str, scope_path: str, content: JsonDict, metadata
 ```
 
 Write a blackboard record, return its UUID.
+
+## `contextunity.brain.storage.postgres.store.embedding_jobs`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/embedding_jobs.py`
+
+Durable PostgreSQL embedding job ledger and vector projection.
+
+### Class `EmbeddingJobsMixin`
+
+```python
+class EmbeddingJobsMixin
+```
+
+PostgreSQL implementation of embedding job lifecycle operations.
+
+## `contextunity.brain.storage.postgres.store.embedding_jobs.EmbeddingJobsMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/embedding_jobs.py`
+
+### Function `claim_embedding_jobs`
+
+```python
+claim_embedding_jobs(*, tenant_id: str, limit: int, lease_seconds: int) -> list[JsonDict]
+```
+
+Lease pending jobs and reclaim expired processing jobs.
+
+### Function `complete_embedding_job`
+
+```python
+complete_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, vector: list[float]) -> JsonDict
+```
+
+Persist vector and status in one transaction for a valid lease.
+
+### Function `enqueue_embedding_job`
+
+```python
+enqueue_embedding_job(*, tenant_id: str, cell_id: str, content_hash: str, profile: str, max_pending: int) -> JsonDict
+```
+
+Insert or return the idempotent job for a current cell hash.
+
+### Function `fail_embedding_job`
+
+```python
+fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
+```
+
+Release a leased job for deterministic retry.
+
+### Function `get_embedding_job`
+
+```python
+get_embedding_job(*, tenant_id: str, job_id: str, lease_id: str) -> JsonDict | None
+```
+
+Return reference metadata for one valid processing lease.
+
+### Function `get_embedding_status`
+
+```python
+get_embedding_status(*, tenant_id: str, cell_id: str, content_hash: str | None, profile: str) -> JsonDict
+```
+
+Read job status and whether the vector column is populated.
+
+### Function `mark_embedding_skipped`
+
+```python
+mark_embedding_skipped(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
+```
+
+Mark a deterministic no-work status without writing a vector.
+
+### Function `restore_cell_embedding`
+
+```python
+restore_cell_embedding(*, tenant_id: str, cell_id: str, vector: list[float]) -> None
+```
+
+Restore one archived vector without inventing an enrichment job.
+
+### Function `terminal_fail_embedding_job`
+
+```python
+terminal_fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
+```
+
+Mark a leased job terminally failed.
 
 ## `contextunity.brain.storage.postgres.store.episodes`
 
@@ -16817,7 +18038,7 @@ list_tenants() -> list[JsonDict]
 ### Function `query_cells`
 
 ```python
-query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[JsonDict]
+query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, offset: int = 0, user_id: str | None = None) -> list[JsonDict]
 ```
 
 ### Function `search_episodes`
@@ -16846,12 +18067,6 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_ops.py`
 
 ```python
 get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
-```
-
-### Function `get_cell`
-
-```python
-get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
 ```
 
 ### Function `get_cells`
@@ -16908,12 +18123,6 @@ get_trace_tenant(trace_id: str) -> str | None
 list_tenants() -> list[JsonDict]
 ```
 
-### Function `query_cells`
-
-```python
-query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[JsonDict]
-```
-
 ### Function `search_episodes`
 
 ```python
@@ -16924,12 +18133,6 @@ search_episodes(*, tenant_id: str | None, user_id: str | None, session_id: str |
 
 ```python
 search_traces(*, tenant_id: str | None, agent_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
-```
-
-### Function `upsert_cell`
-
-```python
-upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
 ```
 
 ## `contextunity.brain.storage.sqlite.blackboard`
@@ -17078,6 +18281,104 @@ tenant_connection(tenant_id: str, user_id: str | None = None) -> AsyncContextMan
 
 Yield a SQLite connection (no RLS — tenant scope is application-level).
 
+### Function `vector_backend_available`
+
+```python
+vector_backend_available() -> bool
+```
+
+Report whether this local backend can run sqlite-vec similarity queries.
+
+## `contextunity.brain.storage.sqlite.embedding_jobs`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/embedding_jobs.py`
+
+Durable SQLite embedding job ledger and vector projection.
+
+### Class `EmbeddingJobsMixin`
+
+```python
+class EmbeddingJobsMixin
+```
+
+SQLite implementation of the embedding enrichment storage contract.
+
+## `contextunity.brain.storage.sqlite.embedding_jobs.EmbeddingJobsMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/embedding_jobs.py`
+
+### Function `claim_embedding_jobs`
+
+```python
+claim_embedding_jobs(*, tenant_id: str, limit: int, lease_seconds: int) -> list[JsonDict]
+```
+
+Lease a bounded batch, reclaiming expired processing jobs.
+
+### Function `complete_embedding_job`
+
+```python
+complete_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, vector: list[float]) -> JsonDict
+```
+
+Persist a vector and mark a valid lease ready atomically.
+
+### Function `enqueue_embedding_job`
+
+```python
+enqueue_embedding_job(*, tenant_id: str, cell_id: str, content_hash: str, profile: str, max_pending: int) -> JsonDict
+```
+
+Insert or return the idempotent job for a current cell hash.
+
+### Function `fail_embedding_job`
+
+```python
+fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
+```
+
+Release a lease for retry; caller decides terminal failure.
+
+### Function `get_embedding_job`
+
+```python
+get_embedding_job(*, tenant_id: str, job_id: str, lease_id: str) -> JsonDict | None
+```
+
+Return reference metadata for one valid processing lease.
+
+### Function `get_embedding_status`
+
+```python
+get_embedding_status(*, tenant_id: str, cell_id: str, content_hash: str | None, profile: str) -> JsonDict
+```
+
+Read status without returning cell content or vector values.
+
+### Function `mark_embedding_skipped`
+
+```python
+mark_embedding_skipped(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
+```
+
+Mark deterministic no-work status without touching a vector.
+
+### Function `restore_cell_embedding`
+
+```python
+restore_cell_embedding(*, tenant_id: str, cell_id: str, vector: list[float]) -> None
+```
+
+Restore one archived vector without inventing an enrichment job.
+
+### Function `terminal_fail_embedding_job`
+
+```python
+terminal_fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
+```
+
+Mark a leased job failed idempotently.
+
 ## `contextunity.brain.storage.sqlite.episodes`
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/episodes.py`
@@ -17135,12 +18436,6 @@ get_recent_episodes(*, user_id: str, tenant_id: str, limit: int = 5) -> list[Jso
 ```
 
 Get recent episodes for a user.
-
-## `contextunity.brain.storage.sqlite.facts`
-
-Path: `services/brain/src/contextunity/brain/storage/sqlite/facts.py`
-
-Legacy user_facts removed in Phase 3 M01.
 
 ## `contextunity.brain.storage.sqlite.graph`
 
@@ -17261,7 +18556,7 @@ No-op — SQLite connections are per-call.
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, include_commerce: bool = False, vector_dim: int = 1536) -> None
+ensure_schema(*, include_commerce: bool = False, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
 ```
 
 Schema is ensured on ``__init__``.
@@ -17275,7 +18570,7 @@ get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDic
 ### Function `query_cells`
 
 ```python
-query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, user_id: str | None = None) -> list[JsonDict]
+query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, offset: int = 0, user_id: str | None = None) -> list[JsonDict]
 ```
 
 ### Function `upsert_cell`
@@ -17446,8 +18741,8 @@ Package: `contextunity.forge`
 Code path: `services/forge`
 Role: Observability dashboards (GridViewSpec) and unified MCP devtools surface.
 
-Modules: `66`
-Public classes/functions/methods: `199`
+Modules: `62`
+Public classes/functions/methods: `195`
 
 ## `contextunity.forge`
 
@@ -17635,6 +18930,14 @@ Path: `services/forge/src/contextunity/forge/auth/operator_bearer.py`
 
 Operator bearer resolution — single path for HTTP dashboard, Brain admin, and MCP.
 
+### Function `reset_request_operator_bearer`
+
+```python
+reset_request_operator_bearer(token: Token[str | None]) -> None
+```
+
+Restore the bearer context that was active before a request.
+
 ### Function `resolve_context_token_from_bearer`
 
 ```python
@@ -17662,10 +18965,10 @@ Resolve token for the active operator bearer (env or HTTP request context).
 ### Function `set_request_operator_bearer`
 
 ```python
-set_request_operator_bearer(bearer: str | None) -> None
+set_request_operator_bearer(bearer: str | None) -> Token[str | None]
 ```
 
-Bind the active HTTP request bearer (middleware).
+Bind the active request bearer and return its ContextVar reset token.
 
 ## `contextunity.forge.auth.session_keys`
 
@@ -18612,7 +19915,7 @@ Path: `services/forge/src/contextunity/forge/data/brain_admin_client.py`
 ### Function `admin_get_memory_layer_stats`
 
 ```python
-admin_get_memory_layer_stats(*, tenant_id: str | None = None, layer: str | None = None) -> JsonDict
+admin_get_memory_layer_stats(*, tenant_id: str | None = None, layer: MemoryLayerName | None = None) -> JsonDict
 ```
 
 Cross-tenant memory layer stats.
@@ -18717,6 +20020,14 @@ Path: `services/forge/src/contextunity/forge/lab/brain_client.py`
 
 Shared BrainClient factory using the operator bearer.
 
+### Class `OperatorBrainClient`
+
+```python
+class OperatorBrainClient
+```
+
+Brain SDK client that forwards an already verified operator bearer.
+
 ### Function `brain_client_from_operator_bearer`
 
 ```python
@@ -18724,96 +20035,6 @@ brain_client_from_operator_bearer(*, label: str = 'forge') -> BrainClient
 ```
 
 Build BrainClient using CU_FORGE_BOOTSTRAP_BEARER / request bearer.
-
-## `contextunity.forge.lab.cli`
-
-Path: `services/forge/src/contextunity/forge/lab/cli.py`
-
-contextunity.forge lab CLI entry point.
-
-### Function `compile_yaml`
-
-```python
-compile_yaml(blueprint: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}, 'name': 'help', 'value': "'Path to the YAML blueprint file'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}}], output: Annotated[str, {'arguments': ["'--output'", "'-o'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Output directory'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'compile_yaml', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'compiled') -> None
-```
-
-Compile a YAML blueprint into Python code.
-
-### Function `serve_mcp`
-
-```python
-serve_mcp(http: Annotated[bool, {'arguments': ["'--http'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Start MCP server in streamable-http mode'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False, sse: Annotated[bool, {'arguments': ["'--sse'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Start MCP server in SSE mode'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve_mcp', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
-```
-
-Start the unified Forge MCP server (stdio mode by default).
-
-### Function `setup_logging`
-
-```python
-setup_logging(level: str = 'INFO') -> None
-```
-
-Setup logging configuration.
-
-## `contextunity.forge.lab.compiler`
-
-Path: `services/forge/src/contextunity/forge/lab/compiler/__init__.py`
-
-ContextForge lab compiler subpackage — Blueprint YAML → Python code.
-
-## `contextunity.forge.lab.compiler.codegen`
-
-Path: `services/forge/src/contextunity/forge/lab/compiler/codegen.py`
-
-Code gen orchestrator for parsing Pipeline models into code.
-
-### Function `generate_code`
-
-```python
-generate_code(pipeline: Pipeline) -> dict[str, str]
-```
-
-Generate Python files from a Pipeline model.
-
-## `contextunity.forge.lab.compiler.parser`
-
-Path: `services/forge/src/contextunity/forge/lab/compiler/parser.py`
-
-Parse Workshop Blueprint YAML into structured Pipeline model.
-
-### Class `Infrastructure`
-
-```python
-class Infrastructure
-```
-
-### Class `Pipeline`
-
-```python
-class Pipeline
-```
-
-Workshop Blueprint — the compiled schema of a pipeline.
-
-### Class `Schedule`
-
-```python
-class Schedule
-```
-
-### Class `Stage`
-
-```python
-class Stage
-```
-
-### Function `parse_blueprint`
-
-```python
-parse_blueprint(yaml_content: str) -> Pipeline
-```
-
-Parse YAML blueprint into Pipeline model.
 
 ## `contextunity.forge.lab.core`
 
@@ -18913,7 +20134,23 @@ Run pytest for a ContextUnity service.
 
 Path: `services/forge/src/contextunity/forge/lab/mcp/tools/docs.py`
 
-Documentation query tools — semantic search via Brain vectors.
+Documentation query tools over canonical BrainCells.
+
+### Class `DocumentChunk`
+
+```python
+class DocumentChunk
+```
+
+One documentation chunk returned by the MCP read contract.
+
+### Class `DocumentResponse`
+
+```python
+class DocumentResponse
+```
+
+Stable, non-recursive response for one documentation source.
 
 ### Function `doc_stats`
 
@@ -18926,7 +20163,7 @@ Documentation index statistics.
 ### Function `get_doc`
 
 ```python
-get_doc(source_path: str) -> JsonDict
+get_doc(source_path: str) -> DocumentResponse
 ```
 
 Get all chunks for a doc by its source path.
@@ -18953,7 +20190,7 @@ Register documentation query tools on the MCP server.
 search_docs(query: str, service: str | None = None, doc_type: str | None = None, limit: int = 5) -> list[JsonDict]
 ```
 
-Semantic search across all indexed ContextUnity documentation.
+Search indexed documentation BrainCells through the canonical cell API.
 
 ## `contextunity.forge.lab.mcp.tools.ingestion`
 
@@ -18987,7 +20224,7 @@ Compare indexed docs vs filesystem to detect stale entries.
 cleanup_stale(dry_run: bool = True) -> JsonDict
 ```
 
-Remove vectors from Brain for deleted or moved source files.
+Report stale docs and reject destructive cleanup until Brain authorizes deletion.
 
 ### Function `refresh_docs`
 
@@ -18995,7 +20232,7 @@ Remove vectors from Brain for deleted or moved source files.
 refresh_docs(service: str | None = None, force: bool = False) -> RefreshStats
 ```
 
-Smart scan & re-index changed documentation.
+Smart scan and re-index changed documentation for this MCP request.
 
 ### Function `register`
 
@@ -19139,6 +20376,14 @@ Path: `services/forge/src/contextunity/forge/mcp/tools/observability.py`
 
 Forge MCP observability tools — Brain Admin RPC wrappers (WS-3).
 
+### Class `MemoryLayerStats`
+
+```python
+class MemoryLayerStats
+```
+
+Stable, non-recursive MCP schema for memory-layer statistics.
+
 ### Function `get_analytics_summary`
 
 ```python
@@ -19166,7 +20411,7 @@ Distinct filter values for admin UI dropdowns (AdminGetFilterOptions).
 ### Function `get_memory_layer_stats`
 
 ```python
-get_memory_layer_stats(tenant_id: str | None = None) -> JsonDict
+get_memory_layer_stats(tenant_id: str | None = None) -> MemoryLayerStats
 ```
 
 Memory layer statistics (AdminGetMemoryLayerStats).
@@ -19335,8 +20580,8 @@ Package: `contextunity.router`
 Code path: `services/router`
 Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 
-Modules: `379`
-Public classes/functions/methods: `1028`
+Modules: `404`
+Public classes/functions/methods: `1111`
 
 ## `contextunity.router`
 
@@ -19456,6 +20701,380 @@ serve()
 
 Start the ContextRouter gRPC service.
 
+## `contextunity.router.conductor`
+
+Path: `services/router/src/contextunity/router/conductor/__init__.py`
+
+RouterConductor — cost-aware model selection (Phase 3 M05).
+
+## `contextunity.router.conductor.catalog`
+
+Path: `services/router/src/contextunity/router/conductor/catalog.py`
+
+Versioned ``models.yml`` catalog loader for RouterConductor (Phase 3 M05).
+
+### Class `ModelCatalogEntry`
+
+```python
+class ModelCatalogEntry
+```
+
+One row from the bounded ``models.yml`` catalog.
+
+### Class `ModelCatalogError`
+
+```python
+class ModelCatalogError
+```
+
+Invalid or unreadable models.yml catalog (operator config / allowlist).
+
+### Function `assert_catalog_path_allowed`
+
+```python
+assert_catalog_path_allowed(path: Path) -> Path
+```
+
+Resolve ``path`` and reject files outside the catalog root allowlist.
+
+### Function `catalog_allowed_roots`
+
+```python
+catalog_allowed_roots() -> tuple[Path, ...]
+```
+
+Operator catalog roots from ``CU_ROUTER_CONDUCTOR_CATALOG_ROOTS`` only.
+
+### Function `clear_model_catalog_cache`
+
+```python
+clear_model_catalog_cache() -> None
+```
+
+Drop in-process catalog cache (tests / catalog reloads).
+
+### Function `estimate_cost_usd`
+
+```python
+estimate_cost_usd(entry: ModelCatalogEntry, *, input_tokens: int, output_tokens: int) -> float
+```
+
+Estimate USD cost for a token budget against catalog unit prices.
+
+### Function `find_model`
+
+```python
+find_model(catalog: list[ModelCatalogEntry], model_id: str) -> ModelCatalogEntry | None
+```
+
+Lookup by model id.
+
+### Function `load_model_catalog`
+
+```python
+load_model_catalog(path: str | Path, *, use_cache: bool = True) -> list[ModelCatalogEntry]
+```
+
+Load and schema-validate a versioned ``models.yml`` catalog.
+
+### Function `tenant_allowed`
+
+```python
+tenant_allowed(entry: ModelCatalogEntry, tenant_id: object) -> bool
+```
+
+Whether catalog policy allows this tenant (``*`` = all).
+
+## `contextunity.router.conductor.evidence`
+
+Path: `services/router/src/contextunity/router/conductor/evidence.py`
+
+BrainSynapse → CheapestViable Q evidence (canonical Synapse API only).
+
+### Class `SynapseQueryClient`
+
+```python
+class SynapseQueryClient
+```
+
+Minimal brain client surface for model-selection Q reads.
+
+### Function `load_model_q_evidence`
+
+```python
+load_model_q_evidence(client: SynapseQueryClient, *, tenant_id: str, task_type: str, node_role: str, scope_path: str | None = None, limit: int = 25) -> list[JsonDict]
+```
+
+Read BrainSynapse rows for cost-aware selection via canonical query API.
+
+### Function `synapse_record_to_evidence`
+
+```python
+synapse_record_to_evidence(record: Mapping[str, object]) -> JsonDict
+```
+
+Normalize one Synapse row (SDK TypedDict or fixture dict) to evidence mapping.
+
+### Function `synapses_to_evidence`
+
+```python
+synapses_to_evidence(rows: Sequence[object]) -> list[JsonDict]
+```
+
+Normalize JsonDict fixture rows (and Mapping[str, object] SDK rows).
+
+## `contextunity.router.conductor.evidence.SynapseQueryClient`
+
+Path: `services/router/src/contextunity/router/conductor/evidence.py`
+
+### Function `query_synapses`
+
+```python
+query_synapses(*, tenant_id: str | None = None, action_type: str | None = None, agent_id: str | None = None, node_role: str | None = None, status: str | None = None, scope_path: str | None = None, min_q: float = 0.6, limit: int = 5) -> Sequence[Mapping[str, object]]
+```
+
+## `contextunity.router.conductor.federated`
+
+Path: `services/router/src/contextunity/router/conductor/federated.py`
+
+Graph-scoped federated binding context for model-selection metadata.
+
+### Function `federated_binding_from_mapping`
+
+```python
+federated_binding_from_mapping(raw: object) -> FederatedBindingContext | None
+```
+
+Parse a state/dict federated binding payload.
+
+### Function `federated_binding_from_state`
+
+```python
+federated_binding_from_state(state: Mapping[str, object]) -> FederatedBindingContext | None
+```
+
+Read last federated binding stamped on graph state (does not rank models).
+
+### Function `federated_binding_state_update`
+
+```python
+federated_binding_state_update(*, binding: str, graph_id: str, node_id: str, tool_result: JsonDict | None = None, graph_scoped: bool = True) -> JsonDict
+```
+
+State patch to record a federated tool path for later model selection metadata.
+
+### Function `sanitize_tool_result_for_events`
+
+```python
+sanitize_tool_result_for_events(raw: object) -> JsonDict
+```
+
+Keep only non-content telemetry fields from a federated tool_result.
+
+## `contextunity.router.conductor.quality`
+
+Path: `services/router/src/contextunity/router/conductor/quality.py`
+
+Q-evidence extraction for CheapestViable scoring.
+
+### Class `SynapseQEvidence`
+
+```python
+class SynapseQEvidence
+```
+
+Minimal synapse shape used for Q lookup (SDK record or plain dict).
+
+### Function `evidence_id`
+
+```python
+evidence_id(record: Mapping[str, object] | SynapseQEvidence) -> str
+```
+
+### Function `model_id_from_evidence`
+
+```python
+model_id_from_evidence(record: Mapping[str, object] | SynapseQEvidence) -> str | None
+```
+
+### Function `model_quality_from_synapses`
+
+```python
+model_quality_from_synapses(synapses: Sequence[Mapping[str, object] | SynapseQEvidence], model_id: str, *, default: float) -> tuple[float, tuple[str, ...], bool]
+```
+
+Average q_composite for synapses tagged with ``model_id``.
+
+### Function `q_from_evidence`
+
+```python
+q_from_evidence(record: Mapping[str, object] | SynapseQEvidence) -> float
+```
+
+## `contextunity.router.conductor.quality.SynapseQEvidence`
+
+Path: `services/router/src/contextunity/router/conductor/quality.py`
+
+### Function `get`
+
+```python
+get(key: str, default: object = None) -> object
+```
+
+## `contextunity.router.conductor.resolve`
+
+Path: `services/router/src/contextunity/router/conductor/resolve.py`
+
+Resolve effective RouterConductor policy: L0 ``router.yml`` ∪ L1 project manifest.
+
+### Class `ResolvedConductorPolicy`
+
+```python
+class ResolvedConductorPolicy
+```
+
+Effective cost-aware selection settings after L0 ∪ L1 merge.
+
+### Function `resolve_conductor_policy`
+
+```python
+resolve_conductor_policy(*, project_config: Mapping[str, object] | None = None) -> ResolvedConductorPolicy
+```
+
+Merge L0 ``ConductorSettings`` with L1 ``router.config.conductor`` (if registered).
+
+## `contextunity.router.conductor.runtime`
+
+Path: `services/router/src/contextunity/router/conductor/runtime.py`
+
+Runtime CheapestViable entry points (extract + LLM nodes).
+
+### Function `clear_conductor_runtime_metrics`
+
+```python
+clear_conductor_runtime_metrics() -> None
+```
+
+Reset in-process conductor runtime alarm counters (tests).
+
+### Function `conductor_runtime_metrics`
+
+```python
+conductor_runtime_metrics() -> dict[str, int]
+```
+
+Return in-process conductor runtime alarm counters.
+
+### Function `ensure_conductor_catalog_ready`
+
+```python
+ensure_conductor_catalog_ready(*, cost_aware_enabled: bool, models_catalog_path: str | None) -> None
+```
+
+Startup / config-load gate: cost_aware requires a loadable catalog.
+
+### Function `record_conductor_runtime_alarm`
+
+```python
+record_conductor_runtime_alarm(name: str) -> None
+```
+
+Increment a conductor runtime alarm counter from integration call sites.
+
+### Function `select_model_runtime`
+
+```python
+select_model_runtime(*, tenant_id: str, task_type: str, node_role: str, project_config: Mapping[str, object] | None = None, brain_client: SynapseQueryClient | None = None, pinned_model: str | None = None, default_safe_model: str | None = None, max_cost_usd: float | None = None, input_tokens_estimate: int | None = None, output_tokens_estimate: int | None = None, scope_path: str | None = None, federated_binding: FederatedBindingContext | None = None, require_catalog_for_static: bool = False) -> tuple[str | None, ModelSelectionResult | None, ResolvedConductorPolicy]
+```
+
+Full runtime selection: gate + L0∪L1 + catalog + optional Brain Q.
+
+## `contextunity.router.conductor.selection`
+
+Path: `services/router/src/contextunity/router/conductor/selection.py`
+
+CheapestViable model selection (Phase 3 M05 / RouterConductor).
+
+### Function `select_cheapest_viable`
+
+```python
+select_cheapest_viable(req: ModelSelectionRequest, *, catalog: list[ModelCatalogEntry], synapses: Sequence[Mapping[str, object] | SynapseQEvidence] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> ModelSelectionResult
+```
+
+Choose the cheapest catalog model that meets quality, budget, and policy.
+
+## `contextunity.router.conductor.taxonomy`
+
+Path: `services/router/src/contextunity/router/conductor/taxonomy.py`
+
+Single task → catalog capability taxonomy for CheapestViable.
+
+### Function `capabilities_for_task`
+
+```python
+capabilities_for_task(task_type: str) -> frozenset[str]
+```
+
+Capabilities that satisfy ``task_type``.
+
+### Function `catalog_allows_task`
+
+```python
+catalog_allows_task(entry: ModelCatalogEntry, task_type: str) -> bool
+```
+
+Whether a catalog row may serve ``task_type``.
+
+## `contextunity.router.conductor.types`
+
+Path: `services/router/src/contextunity/router/conductor/types.py`
+
+Typed request/result contracts for RouterConductor CheapestViable selection.
+
+### Class `FederatedBindingContext`
+
+```python
+class FederatedBindingContext
+```
+
+Graph-scoped federated tool binding metadata (does not rank models).
+
+### Class `ModelCandidateScore`
+
+```python
+class ModelCandidateScore
+```
+
+One catalog row evaluated during selection.
+
+### Class `ModelSelectionRequest`
+
+```python
+class ModelSelectionRequest
+```
+
+Inputs for one CheapestViable selection decision.
+
+### Class `ModelSelectionResult`
+
+```python
+class ModelSelectionResult
+```
+
+Outcome of CheapestViable (selected or rejected).
+
+## `contextunity.router.conductor.types.ModelSelectionResult`
+
+Path: `services/router/src/contextunity/router/conductor/types.py`
+
+### Function `to_metadata`
+
+```python
+to_metadata() -> JsonDict
+```
+
+Serialize selection metadata for ContextUnit / typed events.
+
 ## `contextunity.router.core`
 
 Path: `services/router/src/contextunity/router/core/__init__.py`
@@ -19482,6 +21101,60 @@ Path: `services/router/src/contextunity/router/core/config/__init__.py`
 
 Modular configuration system for contextunity.router.
 
+## `contextunity.router.core.config.auto_extract`
+
+Path: `services/router/src/contextunity/router/core/config/auto_extract.py`
+
+Shared AutoExtract config models (router.yml L0 + graph config.memory L2).
+
+### Class `AutoExtractGraphCompletionConfig`
+
+```python
+class AutoExtractGraphCompletionConfig
+```
+
+Per-graph overrides for the graph-completion extract path.
+
+### Class `AutoExtractGraphCompletionSettings`
+
+```python
+class AutoExtractGraphCompletionSettings
+```
+
+Extract scheduling after ``brain_memory_write`` (graph completion).
+
+### Class `AutoExtractMemoryConfig`
+
+```python
+class AutoExtractMemoryConfig
+```
+
+Per-graph ``config.memory.auto_extract`` overrides (v1alpha8).
+
+### Class `AutoExtractSettings`
+
+```python
+class AutoExtractSettings
+```
+
+Fire-and-forget conversation extraction rollout gate (router.yml).
+
+### Class `AutoExtractUserMessageConfig`
+
+```python
+class AutoExtractUserMessageConfig
+```
+
+Per-graph overrides for the user-turn extract path.
+
+### Class `AutoExtractUserMessageSettings`
+
+```python
+class AutoExtractUserMessageSettings
+```
+
+Extract scheduling after each user turn on an LLM node.
+
 ## `contextunity.router.core.config.main`
 
 Path: `services/router/src/contextunity/router/core/config/main.py`
@@ -19504,19 +21177,47 @@ load_config(config_path: str | None = None) -> RouterConfig
 
 Load router config through the unified config loader.
 
+### Function `reset_core_config`
+
+```python
+reset_core_config() -> None
+```
+
+Clear cached config and config-derived runtime resources.
+
+### Function `set_core_config`
+
+```python
+set_core_config(config: RouterConfig) -> None
+```
+
+Install a config and invalidate config-derived runtime resources.
+
+## `contextunity.router.core.config.main.RouterConfig`
+
+Path: `services/router/src/contextunity/router/core/config/main.py`
+
+### Function `validate_auto_extract_coordination`
+
+```python
+validate_auto_extract_coordination() -> RouterConfig
+```
+
+Require shared coordination for auto-extract outside local mode.
+
 ## `contextunity.router.core.config.models`
 
 Path: `services/router/src/contextunity/router/core/config/models.py`
 
 Model and LLM configuration — Pydantic schemas for provider selection, fallback chains, and response formats.
 
-### Class `AutoExtractSettings`
+### Class `ConductorSettings`
 
 ```python
-class AutoExtractSettings
+class ConductorSettings
 ```
 
-Fire-and-forget conversation extraction rollout gate (Phase 3 M02).
+L0 RouterConductor gates (``router.yml`` ``conductor.*``) — Phase 3 M05.
 
 ### Class `LLMConfig`
 
@@ -19565,6 +21266,46 @@ class RouterSection
 ```
 
 Router service instance configuration (tenants, feature flags, graph).
+
+### Class `SynapseLookupSettings`
+
+```python
+class SynapseLookupSettings
+```
+
+Rollout gate for BrainSynapse query injection.
+
+## `contextunity.router.core.config.models.ConductorSettings`
+
+Path: `services/router/src/contextunity/router/core/config/models.py`
+
+### Function `validate_safe_model`
+
+```python
+validate_safe_model(cls, value: str | None) -> str | None
+```
+
+Reject aliases that cannot map to a catalog/provider model.
+
+## `contextunity.router.core.config.models.ModelsConfig`
+
+Path: `services/router/src/contextunity/router/core/config/models.py`
+
+### Function `validate_default_model`
+
+```python
+validate_default_model(cls, value: str) -> str
+```
+
+Reject logical aliases before the model registry is called.
+
+### Function `validate_fallback_models`
+
+```python
+validate_fallback_models(cls, value: list[str]) -> list[str]
+```
+
+Validate every global fallback as an executable model reference.
 
 ## `contextunity.router.core.config.providers`
 
@@ -20064,13 +21805,13 @@ record_episode(user_id: str, content: str, session_id: str, metadata: JsonDict |
 
 Persist a new interaction to episodic memory via Brain.
 
-### Function `upsert_user_fact`
+### Function `upsert_fact`
 
 ```python
-upsert_user_fact(user_id: str, key: str, value: WireValue, confidence: float = 1.0, tenant_id: str = 'default') -> None
+upsert_fact(user_id: str, key: str, value: WireValue, confidence: float = 1.0, tenant_id: str = 'default') -> None
 ```
 
-Store a persistent fact about the user as canonical BrainCell (cell_kind='user_fact').
+Store a persistent fact as canonical BrainCell (cell_kind='fact').
 
 ## `contextunity.router.core.plugins`
 
@@ -20512,20 +22253,36 @@ Node-level config lookup from registered project configs — linear scan by node
 class GraphRuntimeConfig
 ```
 
-Merged graph-level runtime settings from registered graph entries.
+L4 graph runtime bag merged from registered graph ``config`` blocks.
+
+### Function `active_graph_entry`
+
+```python
+active_graph_entry(state: GraphState) -> JsonDict | None
+```
+
+Return the active registered graph entry for this run (L2 ``JsonDict``).
+
+### Function `active_graph_runtime_config`
+
+```python
+active_graph_runtime_config(state: GraphState) -> GraphRuntimeConfig
+```
+
+``get_graph_runtime_config`` for the active run's graph key.
 
 ### Function `get_graph_runtime_config`
 
 ```python
-get_graph_runtime_config(project_config: RegisteredProjectConfig) -> GraphRuntimeConfig
+get_graph_runtime_config(project_config: RegisteredProjectConfig, *, graph_key: str | None = None) -> GraphRuntimeConfig
 ```
 
-Merge graph-level runtime config blobs from all registered graph entries.
+Build runtime bag for **one** graph — never cross-merge multi-graph prompts.
 
 ### Function `get_node_attr`
 
 ```python
-get_node_attr(project_config: RegisteredProjectConfig, node_name: str, attr: str, default: object = None) -> object
+get_node_attr(project_config: RegisteredProjectConfig, node_name: str, attr: str, default: object = None, *, graph_key: str | None = None) -> object
 ```
 
 Return ``get_node_config(…)[attr]`` with a *default* fallback.
@@ -20533,10 +22290,10 @@ Return ``get_node_config(…)[attr]`` with a *default* fallback.
 ### Function `get_node_config`
 
 ```python
-get_node_config(project_config: RegisteredProjectConfig, node_name: str) -> CompilerNodeSpec
+get_node_config(project_config: RegisteredProjectConfig, node_name: str, *, graph_key: str | None = None) -> CompilerNodeSpec
 ```
 
-Scan denormalized ``project_config["nodes"]`` for *node_name*.
+Return the node spec for *node_name*, preferring the active graph.
 
 ### Function `get_node_manifest_config`
 
@@ -20544,7 +22301,7 @@ Scan denormalized ``project_config["nodes"]`` for *node_name*.
 get_node_manifest_config(state: GraphState, node_name: str) -> CompilerNodeSpec
 ```
 
-Extract node config from ``state["metadata"]["project_config"]`` — convenience wrapper for node executors.
+Extract node config from the active graph (fail-closed multi-graph).
 
 ### Function `make_shield_path`
 
@@ -20553,6 +22310,14 @@ make_shield_path(node_name: str) -> str
 ```
 
 Return the Shield secret subpath for a node's LLM API key (e.g. ``"node_name/model_secret_ref"``).
+
+### Function `metadata_graph_key`
+
+```python
+metadata_graph_key(state: GraphState) -> str | None
+```
+
+Return the active graph map key from ``metadata.graph_name`` (strip tenant prefix).
 
 ### Function `metadata_project_config`
 
@@ -20922,47 +22687,7 @@ Router-side memory workflows (Phase 3 auto-extract).
 
 Path: `services/router/src/contextunity/router/cortex/memory/auto_extract.py`
 
-Fire-and-forget auto-extract of BrainCells from conversations (Phase 3 M02).
-
-### Class `AutoExtractJob`
-
-```python
-class AutoExtractJob
-```
-
-### Class `CandidateExtractor`
-
-```python
-class CandidateExtractor
-```
-
-### Class `ConversationMessage`
-
-```python
-class ConversationMessage
-```
-
-### Class `ExtractedCellCandidate`
-
-```python
-class ExtractedCellCandidate
-```
-
-### Function `compute_content_hash`
-
-```python
-compute_content_hash(*, tenant_id: str, user_id: str, content: str) -> str
-```
-
-Per-candidate idempotency hash.
-
-### Function `compute_conversation_hash`
-
-```python
-compute_conversation_hash(messages: list[ConversationMessage]) -> str
-```
-
-Stable hash for cooldown and idempotency keys.
+Runtime orchestration and fire-and-forget scheduling for auto-extraction.
 
 ### Function `drain_auto_extract_background_tasks`
 
@@ -20970,81 +22695,323 @@ Stable hash for cooldown and idempotency keys.
 drain_auto_extract_background_tasks() -> None
 ```
 
-Await in-flight auto-extract background tasks (tests only).
-
-### Function `enqueue_embedding_enrichment`
-
-```python
-enqueue_embedding_enrichment(*, cell_id: str, tenant_id: str) -> None
-```
-
-Queue async embedding enrichment without blocking the extract write path.
-
-### Function `extract_candidates`
-
-```python
-extract_candidates(messages: list[ConversationMessage], *, model_id: str, tenant_id: str, user_id: str, episode_id: str, extractor: CandidateExtractor | None = None) -> list[ExtractedCellCandidate]
-```
-
-Extract candidate BrainCells from a conversation transcript.
+Await in-flight background tasks for tests.
 
 ### Function `maybe_schedule_auto_extract`
 
 ```python
-maybe_schedule_auto_extract(*, state: GraphState, episode_id: str) -> None
+maybe_schedule_auto_extract(*, state: GraphState, episode_id: str, trigger: AutoExtractTrigger = 'graph_completion') -> None
 ```
 
-Schedule fire-and-forget extraction after a successful memory save.
+Validate state and schedule a non-blocking auto-extract run.
 
-### Function `reset_auto_extract_cooldowns`
+### Function `maybe_schedule_auto_extract_on_user_turn`
 
 ```python
-reset_auto_extract_cooldowns() -> None
+maybe_schedule_auto_extract_on_user_turn(*, state: GraphState) -> None
 ```
 
-Clear in-process cooldown state (tests only).
+Schedule extraction after an LLM user-turn completion.
 
 ### Function `run_auto_extract`
 
 ```python
-run_auto_extract(job: AutoExtractJob, *, access_token: ContextToken, brain_client: BrainClientProtocol | None = None, extractor: CandidateExtractor | None = None) -> dict[str, object]
+run_auto_extract(job: AutoExtractJob, *, access_token: ContextToken, policy: ResolvedAutoExtractPolicy, brain_client: BrainClientProtocol | None = None, extractor: CandidateExtractor | None = None, project_config: RegisteredProjectConfig | None = None, federated_binding: FederatedBindingContext | None = None, invocation_state: GraphState | None = None) -> AutoExtractResult
 ```
 
-Execute one auto-extract job and persist accepted BrainCells.
+Persist policy-approved candidates and enqueue enrichment without blocking responses.
 
-## `contextunity.router.cortex.memory.model_catalog`
+## `contextunity.router.cortex.memory.auto_extract_contracts`
 
-Path: `services/router/src/contextunity/router/cortex/memory/model_catalog.py`
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_contracts.py`
 
-Minimal model catalog loader for Phase 3 M02 extraction (M05 expands this).
+Domain contracts and stable hashes for conversation auto-extraction.
 
-### Class `ModelCatalogEntry`
+### Class `AutoExtractJob`
 
 ```python
-class ModelCatalogEntry
+class AutoExtractJob
 ```
 
-### Function `estimate_cost_usd`
+Reference-scoped work item for one extraction run.
+
+### Class `AutoExtractResult`
 
 ```python
-estimate_cost_usd(entry: ModelCatalogEntry, *, input_tokens: int = 500, output_tokens: int = 200) -> float
+class AutoExtractResult
 ```
 
-### Function `load_model_catalog`
+Closed result shape consumed by the background scheduler.
+
+### Class `CandidateExtractor`
 
 ```python
-load_model_catalog(path: str | Path) -> list[ModelCatalogEntry]
+class CandidateExtractor
 ```
 
-Load a versioned ``models.yml`` catalog for deterministic tests.
+Injectable candidate extractor used by focused tests.
 
-### Function `select_cheapest_extract_model`
+### Class `ConversationMessage`
 
 ```python
-select_cheapest_extract_model(catalog: list[ModelCatalogEntry], *, max_cost_usd: float, pinned_model: str | None = None) -> ModelCatalogEntry | None
+class ConversationMessage
 ```
 
-Pick the cheapest catalog row that supports extraction within budget.
+One normalized conversation message.
+
+### Class `ExtractedCellCandidate`
+
+```python
+class ExtractedCellCandidate
+```
+
+Candidate cell before policy filtering and persistence.
+
+### Function `compute_content_hash`
+
+```python
+compute_content_hash(*, tenant_id: str, user_id: str, cell_kind: str, content: str) -> str
+```
+
+Build the auto-extract-owned idempotency hash for one candidate.
+
+### Function `compute_conversation_hash`
+
+```python
+compute_conversation_hash(messages: list[ConversationMessage]) -> str
+```
+
+Build the stable conversation hash used for deduplication.
+
+## `contextunity.router.cortex.memory.auto_extract_coordination`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_coordination.py`
+
+Cross-runtime coordination boundary for auto-extraction.
+
+### Class `AtomicCoordinationStore`
+
+```python
+class AtomicCoordinationStore
+```
+
+Minimal atomic key operations required from deployed coordination.
+
+### Class `CoordinationDecision`
+
+```python
+class CoordinationDecision
+```
+
+Either an acquired lease or a stable skip reason.
+
+### Class `ExtractionCoordinator`
+
+```python
+class ExtractionCoordinator
+```
+
+Runtime-independent extraction lease contract.
+
+### Class `ExtractionLease`
+
+```python
+class ExtractionLease
+```
+
+Ownership token plus success transition for one extraction attempt.
+
+### Class `InMemoryExtractionCoordinator`
+
+```python
+class InMemoryExtractionCoordinator
+```
+
+Single-process coordinator for local CLI and tests.
+
+### Class `RedisExtractionCoordinator`
+
+```python
+class RedisExtractionCoordinator
+```
+
+Atomic multi-replica coordinator backed by Redis.
+
+### Function `get_auto_extract_coordinator`
+
+```python
+get_auto_extract_coordinator() -> ExtractionCoordinator
+```
+
+Resolve the coordinator once from effective Router infrastructure config.
+
+### Function `reset_auto_extract_coordinator`
+
+```python
+reset_auto_extract_coordinator() -> None
+```
+
+Reset config-derived coordinator state for local runtimes and tests.
+
+## `contextunity.router.cortex.memory.auto_extract_coordination.AtomicCoordinationStore`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_coordination.py`
+
+### Function `compare_and_delete`
+
+```python
+compare_and_delete(key: str, expected: str) -> bool
+```
+
+### Function `compare_and_set`
+
+```python
+compare_and_set(key: str, expected: str, value: str, *, ttl_seconds: int | None) -> bool
+```
+
+### Function `get_required`
+
+```python
+get_required(key: str) -> str | None
+```
+
+### Function `set_if_absent`
+
+```python
+set_if_absent(key: str, value: str, *, ttl_seconds: int) -> bool
+```
+
+## `contextunity.router.cortex.memory.auto_extract_coordination.ExtractionCoordinator`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_coordination.py`
+
+### Function `acquire`
+
+```python
+acquire(*, trigger: AutoExtractTrigger, tenant_id: str, user_id: str, conversation_hash: str, hash_dedup: bool, cooldown_seconds: int, lease_seconds: int) -> CoordinationDecision
+```
+
+### Function `complete`
+
+```python
+complete(lease: ExtractionLease, *, success: bool) -> bool
+```
+
+## `contextunity.router.cortex.memory.auto_extract_coordination.InMemoryExtractionCoordinator`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_coordination.py`
+
+### Function `acquire`
+
+```python
+acquire(*, trigger: AutoExtractTrigger, tenant_id: str, user_id: str, conversation_hash: str, hash_dedup: bool, cooldown_seconds: int, lease_seconds: int) -> CoordinationDecision
+```
+
+### Function `complete`
+
+```python
+complete(lease: ExtractionLease, *, success: bool) -> bool
+```
+
+### Function `reset`
+
+```python
+reset() -> None
+```
+
+Clear local state between local runtime sessions or tests.
+
+## `contextunity.router.cortex.memory.auto_extract_coordination.RedisExtractionCoordinator`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_coordination.py`
+
+### Function `acquire`
+
+```python
+acquire(*, trigger: AutoExtractTrigger, tenant_id: str, user_id: str, conversation_hash: str, hash_dedup: bool, cooldown_seconds: int, lease_seconds: int) -> CoordinationDecision
+```
+
+### Function `complete`
+
+```python
+complete(lease: ExtractionLease, *, success: bool) -> bool
+```
+
+## `contextunity.router.cortex.memory.auto_extract_extraction`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_extraction.py`
+
+Model selection and candidate extraction for auto-extraction.
+
+### Function `extract_candidates`
+
+```python
+extract_candidates(messages: list[ConversationMessage], *, model_id: str, tenant_id: str, user_id: str, episode_id: str, extractor: CandidateExtractor | None = None, invocation_state: GraphState | None = None) -> list[ExtractedCellCandidate]
+```
+
+Extract candidates with an injected test seam or configured model.
+
+### Function `select_extraction_model`
+
+```python
+select_extraction_model(*, tenant_id: str, policy: ResolvedAutoExtractPolicy, brain_client: SynapseQueryClient | None = None, pinned_model: str | None = None, project_config: RegisteredProjectConfig | None = None, federated_binding: FederatedBindingContext | None = None) -> tuple[str | None, ModelSelectionResult | None]
+```
+
+Select an extraction model using the shared conductor policy.
+
+## `contextunity.router.cortex.memory.auto_extract_policy`
+
+Path: `services/router/src/contextunity/router/cortex/memory/auto_extract_policy.py`
+
+Policy resolution and scheduling-state gates for auto-extraction.
+
+### Class `ResolvedAutoExtractPolicy`
+
+```python
+class ResolvedAutoExtractPolicy
+```
+
+Effective policy after router defaults and active graph overrides.
+
+### Function `messages_from_state`
+
+```python
+messages_from_state(state: GraphState) -> list[ConversationMessage]
+```
+
+Normalize graph messages into content-bearing conversation messages.
+
+### Function `resolve_auto_extract_policy`
+
+```python
+resolve_auto_extract_policy(*, state: GraphState) -> ResolvedAutoExtractPolicy
+```
+
+Resolve operator defaults with the active graph memory policy.
+
+### Function `skip_reason_for_extract`
+
+```python
+skip_reason_for_extract(*, trigger: AutoExtractTrigger, policy: ResolvedAutoExtractPolicy) -> str | None
+```
+
+Return a config-only pre-schedule rejection reason, if any.
+
+### Function `synapse_ids_from_state`
+
+```python
+synapse_ids_from_state(state: GraphState) -> list[str]
+```
+
+Collect bounded synapse evidence already loaded in graph state.
+
+### Function `trigger_enabled`
+
+```python
+trigger_enabled(policy: ResolvedAutoExtractPolicy, trigger: AutoExtractTrigger) -> bool
+```
+
+Check whether one configured trigger is active.
 
 ## `contextunity.router.cortex.memory.policy`
 
@@ -21057,14 +23024,6 @@ PII and policy gates for auto-extracted BrainCell candidates.
 ```python
 class PolicyVerdict
 ```
-
-### Function `contains_pii`
-
-```python
-contains_pii(text: str) -> bool
-```
-
-Return True when obvious PII patterns are present in candidate content.
 
 ### Function `policy_filter_candidate`
 
@@ -21095,6 +23054,14 @@ build_node_execution_observation(*, node_name: str, node_spec: CompilerNodeSpec,
 ```
 
 Build sanitized, bounded evidence for a completed secure-node execution.
+
+### Function `build_node_scope_path`
+
+```python
+build_node_scope_path(tenant_id: str, graph_name: str | None, node_name: str) -> str
+```
+
+Return the canonical node scope path used for BrainSynapse Q evidence.
 
 ### Function `is_node_role`
 
@@ -21127,7 +23094,7 @@ Resolve a node prompt from Shield when enabled, otherwise from manifest config.
 ### Function `shield_prompt_path`
 
 ```python
-shield_prompt_path(project_id: str, node_name: str) -> str
+shield_prompt_path(project_id: str, node_name: str, *, graph_key: str | None = None) -> str
 ```
 
 Return the canonical Shield path for a node prompt.
@@ -21221,6 +23188,22 @@ make_settings_cache_key(setting_name: str, tenant_id: str | None = None) -> str
 ```
 
 Build a cache key for a named configuration setting.
+
+### Function `parse_namespaced_cache_key`
+
+```python
+parse_namespaced_cache_key(key: str, *, kind: str) -> tuple[str | None, str] | None
+```
+
+Parse ``{kind}:{tenant?}:{rest}`` keys built by make_*_cache_key helpers.
+
+### Function `parse_tenant_cache_body`
+
+```python
+parse_tenant_cache_body(body: str) -> tuple[str | None, str]
+```
+
+Split a cache body into ``(tenant_id | None, rest)`` using the last ``:``.
 
 ## `contextunity.router.cortex.services.cache.CacheEntry`
 
@@ -22439,6 +24422,20 @@ record_node_execution_observation(observation: NodeExecutionObservation, *, acce
 ```
 
 Record post-node evidence, falling back to DLQ-0 when Brain is unavailable.
+
+## `contextunity.router.cortex.tenant_resolution`
+
+Path: `services/router/src/contextunity/router/cortex/tenant_resolution.py`
+
+Canonical fail-closed tenant resolution for Router execution paths.
+
+### Function `resolve_token_tenant`
+
+```python
+resolve_token_tenant(token: ContextToken | None, *, requested_tenant_id: str | None = None, boundary: str = 'Router execution') -> str
+```
+
+Resolve one authorized tenant without list-order guessing.
 
 ## `contextunity.router.cortex.tenant_scope`
 
@@ -24748,7 +26745,7 @@ Instantiate an embeddings model by explicit key with optional provider kwargs.
 create_llm(key: str, kwargs: object = {}, *, config: RouterConfig | None = None) -> BaseLLM
 ```
 
-Instantiate an LLM by explicit key, resolving API credentials via Shield.
+Instantiate an LLM by explicit key with explicit credential precedence.
 
 ### Function `get_embeddings`
 
@@ -25946,6 +27943,22 @@ close()
 
 Close the Redis client connection pool.
 
+### Function `compare_and_delete`
+
+```python
+compare_and_delete(key: str, expected: str) -> bool
+```
+
+Delete a key only when it still contains the caller's lease token.
+
+### Function `compare_and_set`
+
+```python
+compare_and_set(key: str, expected: str, value: str, *, ttl_seconds: int | None) -> bool
+```
+
+Replace a lease token without overwriting a newer owner.
+
 ### Function `connect`
 
 ```python
@@ -25978,6 +27991,14 @@ get(key: str) -> str | None
 
 Fetch a value by key, auto-connecting if needed. Returns ``None`` when unavailable.
 
+### Function `get_required`
+
+```python
+get_required(key: str) -> str | None
+```
+
+Read a coordination key and fail when Redis is unavailable.
+
 ### Function `pipeline`
 
 ```python
@@ -25993,6 +28014,14 @@ set(key: str, value: str, ex: int | None = None) -> None
 ```
 
 Set a value for a key in Redis with optional expiration.
+
+### Function `set_if_absent`
+
+```python
+set_if_absent(key: str, value: str, *, ttl_seconds: int) -> bool
+```
+
+Atomically acquire a bounded key or fail when Redis is unavailable.
 
 ## `contextunity.router.modules.providers.redis.RedisRateLimitPipeline`
 
@@ -26467,7 +28496,7 @@ Strong references for fire-and-forget asyncio tasks in RAG retrieval.
 ### Function `spawn_background_task`
 
 ```python
-spawn_background_task(coro: Coroutine[object, object, _T]) -> [_T]
+spawn_background_task(coro: Coroutine[object, object, _T]) -> [_T] | None
 ```
 
 Schedule *coro* and retain a strong reference until it completes.
@@ -27110,10 +29139,10 @@ Path: `services/router/src/contextunity/router/modules/tools/brain_memory_tools.
 
 Brain Memory Tools for Dispatcher Agent.
 
-### Function `learn_user_fact`
+### Function `learn_fact`
 
 ```python
-learn_user_fact(user_id: str, key: str, value: str, tenant_id: str = 'default', confidence: float = 1.0) -> MemoryRecallResult
+learn_fact(user_id: str, key: str, value: str, tenant_id: str = 'default', confidence: float = 1.0) -> MemoryRecallResult
 ```
 
 Store a persistent fact about the user.
@@ -27126,10 +29155,10 @@ recall_episodes(user_id: str, tenant_id: str = 'default', limit: int = 5) -> Mem
 
 Recall recent conversation episodes from long-term memory.
 
-### Function `recall_user_facts`
+### Function `recall_facts`
 
 ```python
-recall_user_facts(user_id: str, tenant_id: str = 'default') -> MemoryRecallResult
+recall_facts(user_id: str, tenant_id: str = 'default') -> MemoryRecallResult
 ```
 
 Recall all known facts about a user.
@@ -28830,14 +30859,6 @@ Path: `services/router/src/contextunity/router/service/registration_projection.p
 
 L4 projection from RouterRegistrationBundle wire dict to RegisteredProjectConfig.
 
-### Function `coerce_compiler_node_spec`
-
-```python
-coerce_compiler_node_spec(raw: JsonDict) -> CompilerNodeSpec
-```
-
-Narrow a graph entry node dict into ``CompilerNodeSpec`` (bundle wire → L4 store).
-
 ### Function `nodes_from_graph_map`
 
 ```python
@@ -29412,7 +31433,7 @@ Path: `services/shield/src/contextunity/shield/admin.py`
 ### Function `manage_policy`
 
 ```python
-manage_policy(project_id: str, action: str, permissions: list[str] | None = None, *, revocation_id: str | None = None, ttl_seconds: int | None = None, hmac_secret: str | None = None) -> dict[str, object]
+manage_policy(project_id: str, action: str, permissions: list[str] | None = None, *, allowed_tenants: list[str] | None = None, revocation_id: str | None = None, ttl_seconds: int | None = None, hmac_secret: str | None = None) -> dict[str, object]
 ```
 
 Manage policy via SyncProjectPolicy RPC.
@@ -29582,7 +31603,7 @@ List all registered projects and their keys.
 ### Function `project_policy`
 
 ```python
-project_policy(project_id: str, ttl: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Set max TTL in seconds'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, set_permissions: Annotated[str | None, {'arguments': ["'--set'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Comma-separated list of allowed permissions'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, allow: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to add'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, deny: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to remove'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, admin_token: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Use remote RPC authenticated with admin token'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_token: Annotated[str | None, {'arguments': ["'--revoke-token'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Denylist a single session token by its revocation_id (requires --admin-token)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_token_ttl: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'TTL in seconds for the denylist entry (default: server-side default)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_all: Annotated[bool, {'arguments': ["'--revoke-all'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': '"Bump the project\'s revoke-all epoch: invalidates ALL outstanding session tokens (requires --admin-token)"'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False)
+project_policy(project_id: str, ttl: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Set max TTL in seconds'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, set_permissions: Annotated[str | None, {'arguments': ["'--set'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Comma-separated list of allowed permissions'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, allow: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to add'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, deny: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to remove'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, tenants: Annotated[str | None, {'arguments': ["'--tenants'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Comma-separated cross-tenant session ceiling'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, admin_token: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Use remote RPC authenticated with admin token'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_token: Annotated[str | None, {'arguments': ["'--revoke-token'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Denylist a single session token by its revocation_id (requires --admin-token)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_token_ttl: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'TTL in seconds for the denylist entry (default: server-side default)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_all: Annotated[bool, {'arguments': ["'--revoke-all'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': '"Bump the project\'s revoke-all epoch: invalidates ALL outstanding session tokens (requires --admin-token)"'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False)
 ```
 
 Manage project's token policy.
@@ -29998,7 +32019,7 @@ Run a query and return the first row as a tuple, or ``None``.
 ### Function `sql_bytes`
 
 ```python
-sql_bytes(row: SqlRow, index: int = 0) -> bytes
+sql_bytes(row: SqlRow, column: str) -> bytes
 ```
 
 Return a bytes column from a sqlite row.
@@ -30006,7 +32027,7 @@ Return a bytes column from a sqlite row.
 ### Function `sql_float`
 
 ```python
-sql_float(row: SqlRow, index: int = 0) -> float
+sql_float(row: SqlRow, column: str) -> float
 ```
 
 Return a float column from a sqlite row.
@@ -30014,7 +32035,7 @@ Return a float column from a sqlite row.
 ### Function `sql_int`
 
 ```python
-sql_int(row: SqlRow, index: int = 0) -> int
+sql_int(row: SqlRow, column: str) -> int
 ```
 
 Return an integer column from a sqlite row.
@@ -30022,7 +32043,7 @@ Return an integer column from a sqlite row.
 ### Function `sql_optional_text`
 
 ```python
-sql_optional_text(row: SqlRow, index: int = 0) -> str | None
+sql_optional_text(row: SqlRow, column: str) -> str | None
 ```
 
 Return an optional string column from a sqlite row.
@@ -30030,7 +32051,7 @@ Return an optional string column from a sqlite row.
 ### Function `sql_text`
 
 ```python
-sql_text(row: SqlRow, index: int = 0) -> str
+sql_text(row: SqlRow, column: str) -> str
 ```
 
 Return a string column from a sqlite row.
@@ -31239,8 +33260,8 @@ Package: `contextunity.worker`
 Code path: `services/worker`
 Role: Workflow/job execution, scheduling, Worker service API.
 
-Modules: `34`
-Public classes/functions/methods: `70`
+Modules: `53`
+Public classes/functions/methods: `143`
 
 ## `contextunity.worker`
 
@@ -31268,6 +33289,14 @@ Path: `services/worker/src/contextunity/worker/cli.py`
 
 contextunity.worker CLI entry point.
 
+### Function `embedding_enrichment`
+
+```python
+embedding_enrichment(tenant: Annotated[str | None, {'arguments': ["'--tenant'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embedding_enrichment', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant ID (default: first WORKER_TENANTS entry)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embedding_enrichment', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
+```
+
+Run one on-demand embedding enrichment sweep (PATH L; no Temporal).
+
 ### Function `main`
 
 ```python
@@ -31275,6 +33304,14 @@ main(ctx, temporal: Annotated[bool, {'arguments': ["'--temporal'", {'cls': 'Expr
 ```
 
 CLI entry point. Backwards-compatible argument routing.
+
+### Function `memory_synthesis`
+
+```python
+memory_synthesis(tenant: Annotated[str | None, {'arguments': ["'--tenant'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant ID (default: first WORKER_TENANTS entry)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, older_than_days: Annotated[int, {'arguments': ["'--older-than-days'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'min', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'max', 'value': '3650'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 30, batch_size: Annotated[int, {'arguments': ["'--batch-size'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'min', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'max', 'value': '1000'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 100, dry_run: Annotated[bool, {'arguments': ["'--dry-run'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Report only, no writes'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Run one on-demand Memory Synthesis batch.
 
 ### Function `run_temporal`
 
@@ -31306,6 +33343,14 @@ Path: `services/worker/src/contextunity/worker/config.py`
 
 Configuration for contextunity.worker.
 
+### Class `EmbeddingEnrichmentConfig`
+
+```python
+class EmbeddingEnrichmentConfig
+```
+
+Bounded Worker sweep and terminal-failure settings.
+
 ### Class `WorkerConfig`
 
 ```python
@@ -31322,6 +33367,26 @@ load_config(config_path: str | None = None) -> WorkerConfig
 
 Load worker config through the unified config loader.
 
+### Function `reset_config`
+
+```python
+reset_config() -> None
+```
+
+Reset Worker config and every config-derived authentication resource.
+
+## `contextunity.worker.config.WorkerConfig`
+
+Path: `services/worker/src/contextunity/worker/config.py`
+
+### Function `validate_memory_runtime_gates`
+
+```python
+validate_memory_runtime_gates() -> WorkerConfig
+```
+
+Fail before scheduling when memory jobs cannot satisfy their contracts.
+
 ## `contextunity.worker.core`
 
 Path: `services/worker/src/contextunity/worker/core/__init__.py`
@@ -31332,15 +33397,31 @@ contextunity.worker Core - Temporal worker infrastructure.
 
 Path: `services/worker/src/contextunity/worker/core/brain_token.py`
 
-Worker → Brain service token factory.
+Worker-owned Brain client factory for maintenance jobs.
 
-### Function `get_brain_service_token`
+### Function `create_brain_client`
 
 ```python
-get_brain_service_token(*, allowed_tenants: Iterable[str] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> ContextToken
+create_brain_client(*, host: str, allowed_tenants: Iterable[str]) -> BrainClient
 ```
 
-Return a cached ContextToken for Worker → Brain calls.
+Create a maintenance client with Worker identity and explicit tenant scope.
+
+### Function `ensure_brain_signing_backend`
+
+```python
+ensure_brain_signing_backend() -> AuthBackend
+```
+
+Return the Worker-owned backend without consulting process-global auth.
+
+### Function `reset_brain_signing_backend`
+
+```python
+reset_brain_signing_backend() -> None
+```
+
+Clear the Worker-owned backend cache for config reloads and tests.
 
 ## `contextunity.worker.core.exceptions`
 
@@ -31462,6 +33543,50 @@ register(name: str, queue: str, workflows: list[WorkflowClass] | None = None, ac
 
 Register a worker module.
 
+## `contextunity.worker.core.temporal_client`
+
+Path: `services/worker/src/contextunity/worker/core/temporal_client.py`
+
+Shared Temporal client construction for Worker runtimes.
+
+### Function `connect_temporal_client`
+
+```python
+connect_temporal_client(host: str) -> Client
+```
+
+Connect with the converter required by typed workflow/activity contracts.
+
+## `contextunity.worker.core.tenant_gate`
+
+Path: `services/worker/src/contextunity/worker/core/tenant_gate.py`
+
+Shared tenant allowlist policy for Worker-owned background jobs.
+
+### Function `is_reserved_worker_tenant`
+
+```python
+is_reserved_worker_tenant(tenant_id: str, *, allow_documentation: bool) -> bool
+```
+
+Return whether a job must reject a reserved tenant.
+
+### Function `ordered_worker_tenants`
+
+```python
+ordered_worker_tenants(raw: str) -> list[str]
+```
+
+Preserve config order while dropping blank and duplicate tenant IDs.
+
+### Function `worker_tenants`
+
+```python
+worker_tenants(raw: str) -> set[str]
+```
+
+Return the explicit Worker tenant allowlist.
+
 ## `contextunity.worker.core.worker`
 
 Path: `services/worker/src/contextunity/worker/core/worker.py`
@@ -31474,7 +33599,7 @@ Temporal Worker Factory.
 create_worker(client: Client, queue: str, workflows: list[WorkflowClass] | None = None, activities: list[ActivityCallable] | None = None) -> Worker
 ```
 
-Create a Temporal worker for a specific queue.
+Create a Temporal worker for one task queue.
 
 ### Function `get_temporal_client`
 
@@ -31567,7 +33692,7 @@ Get the status of a running task/workflow.
 ### Function `register_schedules`
 
 ```python
-register_schedules(project_id: str, tenant_id: str, schedules: list[dict[str, object]]) -> int
+register_schedules(project_id: str, tenant_id: str, schedules: list[ContextUnitPayload]) -> int
 ```
 
 Register recurring schedules.
@@ -31584,7 +33709,7 @@ Start a durable or background workflow.
 
 Path: `services/worker/src/contextunity/worker/engines/huey_engine.py`
 
-Huey task execution engine.
+Huey PATH L engine: ``StartWorkflow`` → shared ``run_*``.
 
 ### Class `HueyEngine`
 
@@ -31592,7 +33717,7 @@ Huey task execution engine.
 class HueyEngine
 ```
 
-Huey-backed local task execution engine.
+Local Huey engine with real ``run_*`` dispatch.
 
 ### Function `get_huey`
 
@@ -31600,7 +33725,7 @@ Huey-backed local task execution engine.
 get_huey() -> RedisHuey
 ```
 
-Resolve, configure, and return the singleton RedisHuey instance.
+Return singleton RedisHuey (requires REDIS_URL).
 
 ## `contextunity.worker.engines.huey_engine.HueyEngine`
 
@@ -31612,15 +33737,15 @@ Path: `services/worker/src/contextunity/worker/engines/huey_engine.py`
 get_task_status(workflow_id: str) -> ContextUnitPayload
 ```
 
-Fetch the execution status of a Huey-simulated workflow.
+Return stored status for ``workflow_id``.
 
 ### Function `register_schedules`
 
 ```python
-register_schedules(project_id: str, tenant_id: str, schedules: list[dict[str, object]]) -> int
+register_schedules(project_id: str, tenant_id: str, schedules: list[ContextUnitPayload]) -> int
 ```
 
-Register recurring schedules within the Huey engine.
+Fail-closed unless ``schedules`` is empty.
 
 ### Function `start_workflow`
 
@@ -31628,7 +33753,7 @@ Register recurring schedules within the Huey engine.
 start_workflow(unit: ContextUnit, workflow_type: str, tenant_id: str, task_queue: str, workflow_args: list[object], kwargs: object = {}) -> ContextUnitPayload
 ```
 
-Simulate enqueuing a workflow task in Huey for local execution.
+Dispatch to shared ``run_*``; return honest status.
 
 ## `contextunity.worker.engines.temporal_engine`
 
@@ -31659,7 +33784,7 @@ Get workflow status from Temporal.
 ### Function `register_schedules`
 
 ```python
-register_schedules(project_id: str, tenant_id: str, schedules: list[dict[str, object]]) -> int
+register_schedules(project_id: str, tenant_id: str, schedules: list[ContextUnitPayload]) -> int
 ```
 
 Register schedules in Temporal.
@@ -31706,11 +33831,529 @@ register_all(registry: WorkerRegistry) -> None
 
 Register all job workflows and activities into the worker registry.
 
+## `contextunity.worker.jobs.embedding_enrichment`
+
+Path: `services/worker/src/contextunity/worker/jobs/embedding_enrichment.py`
+
+Temporal adapter for embedding enrichment.
+
+### Class `EmbeddingEnrichmentSweepWorkflow`
+
+```python
+class EmbeddingEnrichmentSweepWorkflow
+```
+
+Run deterministic retry timing around Brain-owned attempt activities.
+
+### Function `attempt_embedding_job_activity`
+
+```python
+attempt_embedding_job_activity(request: EmbeddingAttemptRequest) -> EmbeddingAttemptResult
+```
+
+Run one Brain-owned provider attempt without retry waiting.
+
+### Function `claim_embedding_jobs_activity`
+
+```python
+claim_embedding_jobs_activity(request: EmbeddingEnrichmentRequest) -> EmbeddingClaimResult
+```
+
+Claim one bounded reference-only batch through Brain.
+
+### Function `fail_embedding_job_activity`
+
+```python
+fail_embedding_job_activity(request: EmbeddingFailureRequest) -> EmbeddingFailureResult
+```
+
+Record terminal failure and one redacted DLQ event.
+
+### Function `register_all`
+
+```python
+register_all(registry: WorkerRegistry) -> None
+```
+
+Register the embedding enrichment queue (workflow + shared-core activity).
+
+## `contextunity.worker.jobs.embedding_enrichment.EmbeddingEnrichmentSweepWorkflow`
+
+Path: `services/worker/src/contextunity/worker/jobs/embedding_enrichment.py`
+
+### Function `run`
+
+```python
+run(request: EmbeddingEnrichmentWorkflowRequest) -> EmbeddingEnrichmentResult
+```
+
+Run one tenant sweep with Temporal-owned bounded retry timing.
+
+## `contextunity.worker.jobs.embedding_enrichment_contracts`
+
+Path: `services/worker/src/contextunity/worker/jobs/embedding_enrichment_contracts.py`
+
+Typed Worker contracts for embedding enrichment activities and workflow state.
+
+### Class `EmbeddingAttemptRequest`
+
+```python
+class EmbeddingAttemptRequest
+```
+
+One provider attempt for a previously leased job.
+
+### Class `EmbeddingAttemptResult`
+
+```python
+class EmbeddingAttemptResult
+```
+
+Redacted result of one Brain-owned provider attempt.
+
+### Class `EmbeddingBrainClient`
+
+```python
+class EmbeddingBrainClient
+```
+
+Minimal Brain SDK seam used by Worker activities.
+
+### Class `EmbeddingClaimResult`
+
+```python
+class EmbeddingClaimResult
+```
+
+Activity response containing only a sweep summary and job references.
+
+### Class `EmbeddingEnrichmentRequest`
+
+```python
+class EmbeddingEnrichmentRequest
+```
+
+Tenant-scoped request consumed by a Brain-calling activity.
+
+### Class `EmbeddingEnrichmentResult`
+
+```python
+class EmbeddingEnrichmentResult
+```
+
+Redacted sweep result containing only counts and statuses.
+
+### Class `EmbeddingEnrichmentWorkflowRequest`
+
+```python
+class EmbeddingEnrichmentWorkflowRequest
+```
+
+Operator-resolved deterministic retry policy for one Temporal run.
+
+### Class `EmbeddingFailureRequest`
+
+```python
+class EmbeddingFailureRequest
+```
+
+Terminal failure request with a typed, content-free error code.
+
+### Class `EmbeddingFailureResult`
+
+```python
+class EmbeddingFailureResult
+```
+
+Redacted terminal-write result returned to the workflow.
+
+### Class `EmbeddingJobReference`
+
+```python
+class EmbeddingJobReference
+```
+
+Reference-only lease payload returned by Brain.
+
+## `contextunity.worker.jobs.embedding_enrichment_contracts.EmbeddingBrainClient`
+
+Path: `services/worker/src/contextunity/worker/jobs/embedding_enrichment_contracts.py`
+
+### Function `claim_cell_embedding_jobs`
+
+```python
+claim_cell_embedding_jobs(*, tenant_id: str, limit: int) -> list[ContextUnitPayload]
+```
+
+### Function `embed_claimed_cell`
+
+```python
+embed_claimed_cell(*, tenant_id: str, job_id: str, lease_id: str) -> ContextUnitPayload
+```
+
+### Function `fail_cell_embedding_job`
+
+```python
+fail_cell_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> ContextUnitPayload
+```
+
+## `contextunity.worker.jobs.embedding_enrichment_runtime`
+
+Path: `services/worker/src/contextunity/worker/jobs/embedding_enrichment_runtime.py`
+
+Embedding enrichment runtime (``run_embedding_enrichment``).
+
+### Class `EmbeddingAttemptDecision`
+
+```python
+class EmbeddingAttemptDecision
+```
+
+Engine-neutral action after one provider attempt.
+
+### Function `attempt_embedding_job`
+
+```python
+attempt_embedding_job(request: EmbeddingAttemptRequest, *, brain: EmbeddingBrainClient | None = None) -> EmbeddingAttemptResult
+```
+
+Execute exactly one provider attempt; this activity never sleeps or retries.
+
+### Function `claim_embedding_jobs`
+
+```python
+claim_embedding_jobs(request: EmbeddingEnrichmentRequest, *, brain: EmbeddingBrainClient | None = None) -> tuple[EmbeddingEnrichmentResult, list[EmbeddingJobReference]]
+```
+
+Claim one bounded batch without provider work or retry waiting.
+
+### Function `decide_embedding_attempt`
+
+```python
+decide_embedding_attempt(outcome: EmbeddingAttemptResult, *, previous_error: str, attempt_index: int, max_attempts: int) -> EmbeddingAttemptDecision
+```
+
+Apply the shared retry/terminal policy used by both Worker engines.
+
+### Function `fail_embedding_job`
+
+```python
+fail_embedding_job(request: EmbeddingAttemptRequest, *, error_code: str, brain: EmbeddingBrainClient | None = None) -> bool
+```
+
+Record one terminal failure and emit its redacted DLQ event.
+
+### Function `is_terminal_error`
+
+```python
+is_terminal_error(error_code: str | None) -> bool
+```
+
+Identify fail-closed provider/configuration errors that must not spin.
+
+### Function `run_embedding_enrichment`
+
+```python
+run_embedding_enrichment(request: EmbeddingEnrichmentWorkflowRequest, *, brain: EmbeddingBrainClient | None = None, sleep: SleepFn | None = None) -> EmbeddingEnrichmentResult
+```
+
+Claim, attempt, and fail one tenant embedding batch.
+
+### Function `workflow_request_for_tenant`
+
+```python
+workflow_request_for_tenant(tenant_id: str) -> EmbeddingEnrichmentWorkflowRequest
+```
+
+Snapshot operator retry policy before entering deterministic workflow code.
+
+## `contextunity.worker.jobs.memory_synthesis`
+
+Path: `services/worker/src/contextunity/worker/jobs/memory_synthesis.py`
+
+Memory Synthesis Workflow foundation for Phase 3 M06.
+
+### Class `MemorySynthesisWorkflow`
+
+```python
+class MemorySynthesisWorkflow
+```
+
+Temporal workflow that executes bounded memory synthesis as one activity.
+
+### Function `register_all`
+
+```python
+register_all(registry: WorkerRegistry) -> None
+```
+
+Register Memory Synthesis workflow and activity.
+
+### Function `run_memory_synthesis_activity`
+
+```python
+run_memory_synthesis_activity(request: MemorySynthesisRequest) -> ContextUnitPayload
+```
+
+Temporal activity wrapper for one Memory Synthesis run.
+
+## `contextunity.worker.jobs.memory_synthesis.MemorySynthesisWorkflow`
+
+Path: `services/worker/src/contextunity/worker/jobs/memory_synthesis.py`
+
+### Function `run`
+
+```python
+run(request: MemorySynthesisRequest) -> ContextUnitPayload
+```
+
+Run one Memory Synthesis workflow instance.
+
+## `contextunity.worker.jobs.memory_synthesis_contracts`
+
+Path: `services/worker/src/contextunity/worker/jobs/memory_synthesis_contracts.py`
+
+Contracts for the Phase 3 Memory Synthesis workflow.
+
+### Class `BrainSynthesisClient`
+
+```python
+class BrainSynthesisClient
+```
+
+Brain SDK methods used by the synthesis activity.
+
+### Class `MemorySynthesisCandidate`
+
+```python
+class MemorySynthesisCandidate
+```
+
+Candidate BrainCell produced from old episodes before policy filtering.
+
+### Class `MemorySynthesisRequest`
+
+```python
+class MemorySynthesisRequest
+```
+
+Runtime request for one bounded Memory Synthesis batch.
+
+### Class `MemorySynthesisResult`
+
+```python
+class MemorySynthesisResult
+```
+
+Result summary for one Memory Synthesis run.
+
+## `contextunity.worker.jobs.memory_synthesis_contracts.BrainSynthesisClient`
+
+Path: `services/worker/src/contextunity/worker/jobs/memory_synthesis_contracts.py`
+
+### Function `enqueue_cell_embedding`
+
+```python
+enqueue_cell_embedding(*, tenant_id: str, cell_id: str, content_hash: str) -> ContextUnitPayload
+```
+
+### Function `get_embedding_capability`
+
+```python
+get_embedding_capability(*, tenant_id: str) -> ContextUnitPayload
+```
+
+### Function `get_episode_stats`
+
+```python
+get_episode_stats(*, tenant_id: str = 'default') -> ContextUnitPayload
+```
+
+### Function `get_old_episodes`
+
+```python
+get_old_episodes(*, tenant_id: str, older_than_days: int = 30, limit: int = 100) -> Sequence[SynthesisEpisode]
+```
+
+### Function `prune_expired_blackboard`
+
+```python
+prune_expired_blackboard(*, tenant_id: str) -> int
+```
+
+### Function `retention_cleanup`
+
+```python
+retention_cleanup(*, tenant_id: str = 'default', older_than_days: int = 30, episode_ids: list[str] | None = None) -> int
+```
+
+### Function `update_synapse_q`
+
+```python
+update_synapse_q(*, synapse_id: str, q_action: float | None = None, q_hypothesis: float | None = None, q_relevance: float | None = None, fault_class: str | None = None, status: str | None = None, metadata: JsonDict | None = None, review_id: str | None = None, event_id: str | None = None) -> ContextUnitPayload
+```
+
+### Function `upsert_cell`
+
+```python
+upsert_cell(*, cell_kind: str, content: str, tenant_id: str | None = None, cell_id: str | None = None, user_id: str | None = None, metadata: JsonDict | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> ContextUnitPayload
+```
+
+## `contextunity.worker.jobs.memory_synthesis_extract`
+
+Path: `services/worker/src/contextunity/worker/jobs/memory_synthesis_extract.py`
+
+Candidate extraction for Memory Synthesis.
+
+### Function `candidate_hash`
+
+```python
+candidate_hash(*, tenant_id: str, user_id: str, fact_key: str, content: str) -> str
+```
+
+Build the synthesis-owned identity for one logical fact slot.
+
+### Function `dedupe_candidates`
+
+```python
+dedupe_candidates(candidates: list[MemorySynthesisCandidate]) -> tuple[list[MemorySynthesisCandidate], int]
+```
+
+Merge duplicates by content hash, then by normalized content identity.
+
+### Function `extract_candidate_cells`
+
+```python
+extract_candidate_cells(episodes: Sequence[SynthesisEpisode], *, tenant_id: str) -> list[MemorySynthesisCandidate]
+```
+
+Extract deterministic candidate BrainCells from old episodes.
+
+## `contextunity.worker.jobs.memory_synthesis_persistence`
+
+Path: `services/worker/src/contextunity/worker/jobs/memory_synthesis_persistence.py`
+
+Bounded BrainCell persistence and embedding enqueue for synthesis.
+
+### Class `SynthesisPersistenceOutcome`
+
+```python
+class SynthesisPersistenceOutcome
+```
+
+Exact bounded persistence counts and successfully durable candidates.
+
+### Function `persist_synthesis_candidates`
+
+```python
+persist_synthesis_candidates(*, client: BrainSynthesisClient, writer: DlqWriter, candidates: list[MemorySynthesisCandidate], tenant_id: str, run_id: str, concurrency: int) -> SynthesisPersistenceOutcome
+```
+
+Upsert and enqueue every candidate with one bounded concurrency limit.
+
+## `contextunity.worker.jobs.memory_synthesis_preflight`
+
+Path: `services/worker/src/contextunity/worker/jobs/memory_synthesis_preflight.py`
+
+Fail-closed Brain embedding readiness preflight for synthesis.
+
+### Function `embedding_preflight_result`
+
+```python
+embedding_preflight_result(*, client: BrainSynthesisClient, writer: DlqWriter, tenant_id: str, run_id: str) -> MemorySynthesisResult | None
+```
+
+Return a terminal result when Brain cannot durably enrich new cells.
+
+## `contextunity.worker.jobs.memory_synthesis_runtime`
+
+Path: `services/worker/src/contextunity/worker/jobs/memory_synthesis_runtime.py`
+
+Runtime implementation for Memory Synthesis.
+
+### Function `run_memory_synthesis`
+
+```python
+run_memory_synthesis(request: MemorySynthesisRequest | None = None, *, brain: BrainSynthesisClient | None = None, dlq_writer: DlqWriter | None = None) -> MemorySynthesisResult
+```
+
+Run one gated Memory Synthesis batch.
+
+### Function `run_to_wire`
+
+```python
+run_to_wire(result: MemorySynthesisResult) -> ContextUnitPayload
+```
+
+Return a JSON-serializable wire dict for Temporal and CLI callers.
+
+## `contextunity.worker.jobs.memory_synthesis_support`
+
+Path: `services/worker/src/contextunity/worker/jobs/memory_synthesis_support.py`
+
+Operator policy and event helpers for Memory Synthesis.
+
+### Function `default_cli_tenant`
+
+```python
+default_cli_tenant() -> str | None
+```
+
+Return the first allowlisted Worker tenant.
+
+### Function `rejected_result`
+
+```python
+rejected_result(request: MemorySynthesisRequest, run_id: str, reason: str) -> MemorySynthesisResult
+```
+
+Build a policy-rejected synthesis result.
+
+### Function `reset_tenant_round_robin`
+
+```python
+reset_tenant_round_robin() -> None
+```
+
+Reset process-local tenant rotation for tests.
+
+### Function `runtime_request`
+
+```python
+runtime_request(request: MemorySynthesisRequest | None) -> MemorySynthesisRequest
+```
+
+Resolve an explicit request or the next operator-owned scheduled request.
+
+### Function `update_synthesis_synapses`
+
+```python
+update_synthesis_synapses(brain: BrainSynthesisClient, accepted: list[MemorySynthesisCandidate], run_id: str) -> int
+```
+
+Apply one idempotent Q update per referenced Synapse.
+
+### Function `workflow_request_for_tenant`
+
+```python
+workflow_request_for_tenant(tenant_id: str) -> JsonDict
+```
+
+Build the operator-owned Temporal request for one tenant schedule.
+
+### Function `write_synthesis_dlq`
+
+```python
+write_synthesis_dlq(dlq_writer: DlqWriter, *, exc: BaseException, event_type: str, error_code: str, tenant_id: str, run_id: str, retryable: bool, fault_class: FaultClass, metadata: JsonDict, content_hash: str | None = None) -> None
+```
+
+Write a redacted typed synthesis failure envelope.
+
 ## `contextunity.worker.jobs.orchestrator`
 
 Path: `services/worker/src/contextunity/worker/jobs/orchestrator.py`
 
-Durable orchestration workflows for contextunity.worker.
+Temporal workflows for tool/graph orchestration.
 
 ### Class `ExecuteGraphWorkflow`
 
@@ -31718,7 +34361,7 @@ Durable orchestration workflows for contextunity.worker.
 class ExecuteGraphWorkflow
 ```
 
-Temporal workflow that durably executes one Router graph run.
+Run one Router graph as a Temporal activity.
 
 ### Class `ExecuteToolWorkflow`
 
@@ -31726,7 +34369,41 @@ Temporal workflow that durably executes one Router graph run.
 class ExecuteToolWorkflow
 ```
 
-Temporal workflow that durably executes one registered tool call.
+Run one federated tool call as a Temporal activity.
+
+### Function `register_all`
+
+```python
+register_all(registry: WorkerRegistry) -> None
+```
+
+Register orchestrator workflows/activities.
+
+## `contextunity.worker.jobs.orchestrator.ExecuteGraphWorkflow`
+
+Path: `services/worker/src/contextunity/worker/jobs/orchestrator.py`
+
+### Function `run`
+
+```python
+run(graph_name: str, tenant_id: str, payload: ContextUnitPayload | None = None) -> ContextUnitPayload
+```
+
+## `contextunity.worker.jobs.orchestrator.ExecuteToolWorkflow`
+
+Path: `services/worker/src/contextunity/worker/jobs/orchestrator.py`
+
+### Function `run`
+
+```python
+run(tool_name: str, tenant_id: str, args: ToolPayload | None = None) -> ToolResult
+```
+
+## `contextunity.worker.jobs.orchestrator_activities`
+
+Path: `services/worker/src/contextunity/worker/jobs/orchestrator_activities.py`
+
+Tool/graph Temporal activities.
 
 ### Function `execute_federated_tool`
 
@@ -31744,43 +34421,11 @@ execute_router_graph(graph_name: str, payload: ContextUnitPayload, tenant_id: st
 
 Execute a compiled Router graph for one tenant.
 
-### Function `register_all`
-
-```python
-register_all(registry: WorkerRegistry) -> None
-```
-
-Register orchestrator workflows and activities.
-
-## `contextunity.worker.jobs.orchestrator.ExecuteGraphWorkflow`
-
-Path: `services/worker/src/contextunity/worker/jobs/orchestrator.py`
-
-### Function `run`
-
-```python
-run(graph_name: str, tenant_id: str, payload: ContextUnitPayload | None = None) -> ContextUnitPayload
-```
-
-Execute the graph execution workflow loop.
-
-## `contextunity.worker.jobs.orchestrator.ExecuteToolWorkflow`
-
-Path: `services/worker/src/contextunity/worker/jobs/orchestrator.py`
-
-### Function `run`
-
-```python
-run(tool_name: str, tenant_id: str, args: ToolPayload | None = None) -> ToolResult
-```
-
-Execute the tool execution workflow loop.
-
 ## `contextunity.worker.jobs.retention`
 
 Path: `services/worker/src/contextunity/worker/jobs/retention.py`
 
-Episodic memory retention and fact distillation job.
+Removed legacy retention entrypoint.
 
 ### Function `main`
 
@@ -31788,23 +34433,61 @@ Episodic memory retention and fact distillation job.
 main() -> None
 ```
 
-Run the CLI retention job runner.
-
-### Function `retention_cli`
-
-```python
-retention_cli(tenant: Annotated[str, {'arguments': ["'--tenant'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'retention_cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant ID'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'retention_cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', days: Annotated[int, {'arguments': ["'--days'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'retention_cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Retention days'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'retention_cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 30, batch: Annotated[int, {'arguments': ["'--batch'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'retention_cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Batch size'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'retention_cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 100, distill: Annotated[bool, {'arguments': ["'--distill'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'retention_cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Distill facts before deleting'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'retention_cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False, dry_run: Annotated[bool, {'arguments': ["'--dry-run'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'retention_cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Report only, no deletions'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'retention_cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False, brain: Annotated[str, {'arguments': ["'--brain'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'retention_cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Brain endpoint'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'retention_cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'brain.contextunity.ts.net:50051') -> None
-```
-
-CLI entry point for retention job.
+Reject direct execution of the removed retention module.
 
 ### Function `run_retention`
 
 ```python
-run_retention(*, tenant_id: str = 'default', retention_days: int = 30, batch_size: int = 100, distill: bool = False, brain_endpoint: str = 'brain.contextunity.ts.net:50051', dry_run: bool = False) -> RetentionStats
+run_retention() -> None
 ```
 
-Run episodic memory retention cleanup.
+Reject the removed ungated retention workflow.
+
+## `contextunity.worker.jobs.workflow_dispatch`
+
+Path: `services/worker/src/contextunity/worker/jobs/workflow_dispatch.py`
+
+Shared Phase 3 workflow preparation and PATH L execution.
+
+### Class `RegisteredWorkflowInvocation`
+
+```python
+class RegisteredWorkflowInvocation
+```
+
+Operator-resolved invocation shared by Huey and Temporal adapters.
+
+### Function `prepare_registered_workflow`
+
+```python
+prepare_registered_workflow(workflow_type: str, workflow_args: list[object], *, tenant_id: str) -> RegisteredWorkflowInvocation
+```
+
+Resolve one Phase 3 workflow request identically for Huey and Temporal.
+
+### Function `registered_workflow_types`
+
+```python
+registered_workflow_types() -> frozenset[str]
+```
+
+Return Phase 3 workflow types supported by both execution engines.
+
+### Function `run_prepared_workflow`
+
+```python
+run_prepared_workflow(invocation: RegisteredWorkflowInvocation) -> ContextUnitPayload
+```
+
+Execute a prepared invocation through the engine-neutral runtime.
+
+### Function `run_registered_workflow`
+
+```python
+run_registered_workflow(workflow_type: str, workflow_args: list[object], *, tenant_id: str) -> ContextUnitPayload
+```
+
+Prepare and execute one registered workflow through shared business logic.
 
 ## `contextunity.worker.local`
 
@@ -31837,7 +34520,7 @@ Configuration for a scheduled Temporal workflow.
 ### Function `create_schedule`
 
 ```python
-create_schedule(client: Client, schedule_id: str, workflow: str, task_queue: str, cron: str, args: list[object] | None = None, workflow_id: str | None = None) -> str
+create_schedule(client: Client, schedule_id: str, workflow: str, task_queue: str, cron: str, args: list[JsonValue] | None = None, workflow_id: str | None = None, overlap_skip: bool = False) -> str
 ```
 
 Create a Temporal schedule for a workflow.
@@ -31885,7 +34568,7 @@ Pause a schedule.
 ### Function `schedule_config_from_wire`
 
 ```python
-schedule_config_from_wire(data: dict[str, object]) -> ScheduleConfig
+schedule_config_from_wire(data: ContextUnitPayload) -> ScheduleConfig
 ```
 
 Build ``ScheduleConfig`` from a manifest/RPC schedule dictionary.
@@ -31924,7 +34607,7 @@ Result of an episodic memory retention cleanup job.
 
 Path: `services/worker/src/contextunity/worker/server.py`
 
-gRPC server bootstrap for contextunity.worker.
+gRPC Worker server bootstrap.
 
 ### Function `serve`
 
@@ -31932,7 +34615,7 @@ gRPC server bootstrap for contextunity.worker.
 serve() -> None
 ```
 
-Start the gRPC server for Worker Service.
+Start gRPC serve; co-start Temporal pollers if ``WORKER_ENGINE=temporal``.
 
 ## `contextunity.worker.service`
 
@@ -33788,14 +36471,25 @@ Roll back a Phase 0 change if:
 
 Every implementation phase in ContextUnity (Phase 1–8) MUST prove readiness before completion using the **Agentic Contract-Driven Development (ACDD)** methodology. This ensures no half-baked state is merged into the mainline, and that all features are immediately usable by both humans and AI agents.
 
+**Enforcement (implementation + tasks):**
+
+| Artifact | Path |
+|----------|------|
+| Task shape + DoD (incl. ACDD checkboxes) | `planner/roadmap/TASK_DEFINITION_OF_DONE.md` |
+| New task template | `planner/roadmap/TASK_ACDD_TEMPLATE.md` |
+| Open-task shape check | `python3 planner/roadmap/check_task_shape.py --strict` |
+| Agent skill | `contextunity/.agents/skills/acdd-feature-development/SKILL.md` |
+| Workflow | `contextunity/.agents/workflows/acdd-feature-development.md` (`/acdd`) |
+
 ## The ACDD Loop (Per Feature)
 
 Every feature developed in a phase must pass through the ACDD loop:
-1. **Golden Scenario First:** Observable success defined (via tests or explicit acceptance cases) before implementation.
-2. **Contract Documentation Second:** Goal, I/O, invariants, and failure behaviors documented for humans.
-3. **Interface Third:** The smallest usable surface (CLI, API, UI, or Config) defined.
-4. **Agent Skill Fourth:** A structured skill created in `.agents/skills/` so agents know how to use the feature.
-5. **Development Last:** Implementation proceeds only when the target is clear, tests pass, and the skill is executable.
+1. **Coverage analysis:** map existing gRPC/CLI/MCP/tests; prefer reuse over a second surface.
+2. **Golden Scenario First:** Observable success defined (via tests or explicit acceptance cases) before implementation; include gate-off / fail-closed.
+3. **Contract Documentation Second:** Goal, I/O, invariants, and failure behaviors documented for humans.
+4. **Interface Third:** Primary surface is **gRPC and/or CLI**; **MCP only as needed** (Forge/admin/docs consumers). Graph/Worker when execution is job-driven. Not “agent skill file only.”
+5. **Agent usability (optional layer):** coding-agent skill *or* MCP tool only when agents must operate the feature; not required for pure storage seams.
+6. **Development Last:** Implementation via TDD when the target is clear; full gate per `test-suite` skill when claiming done.
 
 ## Required System Proofs for Completion
 
@@ -33880,7 +36574,7 @@ Each scenario maps directly to the policies defined in `docs/tenant_policy.md` a
 | Scenario | Expected Result |
 |---|---|
 | A project tenant queries `_test` golden fixtures directly | Zero rows returned; `_test` is invisible to project RLS policies |
-| Dream Cycle consolidation sweep includes `_test` tenant records | `_test` records are filtered out; never appear in BrainEngram compilation input |
+| Consolidation Cycle consolidation sweep includes `_test` tenant records | `_test` records are filtered out; never appear in BrainEngram compilation input |
 | LoRA distillation pipeline queries BrainSynapse Q-values from `_test` | Zero rows returned; `_test` is excluded from training data |
 | Cross-tenant queries between `_test` and project tenants | Physically impossible by design |
 
