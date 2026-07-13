@@ -35,13 +35,35 @@ def _extension_statements() -> list[str]:
 
 
 def _rename_table(old: str, new: str) -> str:
-    """Idempotent table rename: no-op on a fresh DB or an already-migrated one."""
-    return f"ALTER TABLE IF EXISTS {old} RENAME TO {new};"
+    """Idempotent table rename: only when old exists and new does not.
+
+    ``ALTER TABLE IF EXISTS old RENAME TO new`` still fails if both tables
+    already exist (partial migration). Guard both names in the current schema.
+    """
+    return f"""
+        DO $$
+        BEGIN
+            IF to_regclass(format('%I.%I', current_schema(), '{old}')) IS NOT NULL
+               AND to_regclass(format('%I.%I', current_schema(), '{new}')) IS NULL THEN
+                ALTER TABLE {old} RENAME TO {new};
+            END IF;
+        END
+        $$;
+    """
 
 
 def _rename_index(old: str, new: str) -> str:
-    """Idempotent index/PK-backing-index rename (Postgres supports IF EXISTS here)."""
-    return f"ALTER INDEX IF EXISTS {old} RENAME TO {new};"
+    """Idempotent index rename: only when old exists and new does not."""
+    return f"""
+        DO $$
+        BEGIN
+            IF to_regclass(format('%I.%I', current_schema(), '{old}')) IS NOT NULL
+               AND to_regclass(format('%I.%I', current_schema(), '{new}')) IS NULL THEN
+                ALTER INDEX {old} RENAME TO {new};
+            END IF;
+        END
+        $$;
+    """
 
 
 def _rename_constraint(table: str, old: str, new: str) -> str:
@@ -137,6 +159,7 @@ def _preflight_rename_sql() -> list[str]:
 
     # 2. Columns (table must already be renamed by step 1).
     stmts.append(_rename_column("cells", "taxonomy_path", "scope_path"))
+    stmts.append(_rename_column("cells", "node_kind", "cell_kind"))
 
     # 3. PK-backing and secondary indexes.
     stmts.append(_rename_index("knowledge_nodes_pkey", "cells_pkey"))
@@ -146,7 +169,8 @@ def _preflight_rename_sql() -> list[str]:
     stmts.append(_rename_index("knowledge_nodes_keywords_vector_gin", "cells_keywords_vector_gin"))
     stmts.append(_rename_index("knowledge_nodes_source_type_idx", "cells_source_type_idx"))
     stmts.append(_rename_index("knowledge_nodes_source_id_idx", "cells_source_id_idx"))
-    stmts.append(_rename_index("knowledge_nodes_node_kind_idx", "cells_node_kind_idx"))
+    stmts.append(_rename_index("knowledge_nodes_node_kind_idx", "cells_cell_kind_idx"))
+    stmts.append(_rename_index("cells_node_kind_idx", "cells_cell_kind_idx"))
     stmts.append(_rename_index("knowledge_nodes_tenant_idx", "cells_tenant_idx"))
     stmts.append(_rename_index("knowledge_nodes_struct_data_gin", "cells_struct_data_gin"))
     stmts.append(
@@ -184,8 +208,9 @@ def _preflight_rename_sql() -> list[str]:
 
     # 4. CHECK/FK constraints (verified against a live legacy-upgraded database, 2026-07-04).
     stmts.append(
-        _rename_constraint("cells", "knowledge_nodes_node_kind_check", "cells_node_kind_check")
+        _rename_constraint("cells", "knowledge_nodes_node_kind_check", "cells_cell_kind_check")
     )
+    stmts.append(_rename_constraint("cells", "cells_node_kind_check", "cells_cell_kind_check"))
     stmts.append(
         _rename_constraint("cells", "knowledge_nodes_source_type_check", "cells_source_type_check")
     )
@@ -240,7 +265,7 @@ def _core_schema(vector_dim: int) -> list[str]:
             id              TEXT PRIMARY KEY,
             tenant_id       TEXT NOT NULL,
             user_id         TEXT NULL,
-            node_kind       TEXT NOT NULL CHECK (node_kind IN (
+            cell_kind       TEXT NOT NULL CHECK (cell_kind IN (
                 'chunk','concept','fact','preference','config','document',
                 'documentation','entity','summary'
             )),
@@ -286,7 +311,7 @@ def _core_schema(vector_dim: int) -> list[str]:
         """,
         "CREATE INDEX IF NOT EXISTS cells_source_type_idx ON cells (source_type);",
         "CREATE INDEX IF NOT EXISTS cells_source_id_idx ON cells (source_id);",
-        "CREATE INDEX IF NOT EXISTS cells_node_kind_idx ON cells (node_kind);",
+        "CREATE INDEX IF NOT EXISTS cells_cell_kind_idx ON cells (cell_kind);",
         "CREATE INDEX IF NOT EXISTS cells_tenant_idx ON cells (tenant_id);",
         """
         CREATE INDEX IF NOT EXISTS cells_struct_data_gin
@@ -294,9 +319,28 @@ def _core_schema(vector_dim: int) -> list[str]:
         """,
         """
         CREATE UNIQUE INDEX IF NOT EXISTS cells_chunk_content_hash_uq
-          ON cells (node_kind, content_hash)
-          WHERE node_kind = 'chunk' AND content_hash IS NOT NULL;
+          ON cells (cell_kind, content_hash)
+          WHERE cell_kind = 'chunk' AND content_hash IS NOT NULL;
         """,
+        # Durable asynchronous embedding ledger. It stores references only.
+        """
+        CREATE TABLE IF NOT EXISTS cell_embedding_jobs (
+            job_id          TEXT PRIMARY KEY,
+            tenant_id       TEXT NOT NULL,
+            cell_id         TEXT NOT NULL REFERENCES cells(id) ON DELETE CASCADE,
+            content_hash    TEXT NOT NULL,
+            profile         TEXT NOT NULL,
+            status          TEXT NOT NULL CHECK (status IN ('pending','processing','ready','failed','skipped')),
+            attempt         INTEGER NOT NULL DEFAULT 0,
+            lease_id        TEXT,
+            lease_until     TIMESTAMPTZ,
+            error_code      TEXT,
+            idempotency_key TEXT NOT NULL UNIQUE,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS embedding_jobs_claim_idx ON cell_embedding_jobs (tenant_id, status, lease_until);",
         # CellEdges table
         """
         CREATE TABLE IF NOT EXISTS cell_edges (
@@ -466,9 +510,9 @@ def _constraint_upgrades() -> list[str]:
                'auto_extract','manual','synthesis','test','config','runbook',
                'memory','tool','retention'
            ));""",
-        "ALTER TABLE cells DROP CONSTRAINT IF EXISTS cells_node_kind_check;",
-        """ALTER TABLE cells ADD CONSTRAINT cells_node_kind_check
-           CHECK (node_kind IN (
+        "ALTER TABLE cells DROP CONSTRAINT IF EXISTS cells_cell_kind_check;",
+        """ALTER TABLE cells ADD CONSTRAINT cells_cell_kind_check
+           CHECK (cell_kind IN (
                'chunk','concept','fact','preference','config','document',
                'documentation','entity','summary'
            ));""",
@@ -518,7 +562,7 @@ def _blackboard_schema(vector_dim: int) -> list[str]:
     ]
 
 
-def _experiences_schema(vector_dim: int) -> list[str]:
+def _synapses_schema(vector_dim: int) -> list[str]:
     """Synapses table — Flat Memory Phase B.
 
     Stores agent action outcomes with Q-values for experience-driven
@@ -625,6 +669,7 @@ def _rls_policies() -> list[str]:
         "catalog_taxonomy",
         "blackboard",
         "synapses",
+        "cell_embedding_jobs",
     ]
 
     stmts: list[str] = []
@@ -791,7 +836,7 @@ def build_schema_sql(
 
     statements = _core_schema(vector_dim)
     statements.extend(_blackboard_schema(vector_dim))
-    statements.extend(_experiences_schema(vector_dim))
+    statements.extend(_synapses_schema(vector_dim))
 
     if include_commerce:
         statements.extend(_commerce_schema(vector_dim))

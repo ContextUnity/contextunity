@@ -42,5 +42,6 @@ class TestAlembicCleanInstallGuards:
 
     def test_0012_migrates_user_fact_cell_kind(self):
         source = (_VERSIONS / "0012_remove_user_fact_cell_kind.py").read_text()
+        # Migration 0012 predates the physical column rename in 0014.
         assert "node_kind = 'fact'" in source
         assert "user_fact" in source

@@ -5,20 +5,22 @@ Assembles domain mixins into a single class implementing
 
 from __future__ import annotations
 
-import hashlib
 import json
 import sqlite3
 import uuid
 from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.braincell_identity import source_owned_content_hash
 from contextunity.core.types import JsonDict
 
 from contextunity.brain.cell_confidence import cap_confidence
+from contextunity.brain.embedding_space import DEFAULT_EMBEDDING_DIMENSION
 
 from ..user_facts_guard import guard_and_drop_sqlite_user_facts
 from .blackboard import BlackboardMixin
 from .connection import SqliteConnectionMixin
+from .embedding_jobs import EmbeddingJobsMixin
 from .episodes import EpisodesMixin
 from .graph import GraphMixin
 from .schema import SCHEMA_VERSION, apply_preflight_renames, build_core_ddl, build_vector_ddl
@@ -38,6 +40,7 @@ class SqliteBrainStore(
     SearchMixin,
     BlackboardMixin,
     SynapsesMixin,
+    EmbeddingJobsMixin,
     SqliteConnectionMixin,
 ):
     """Local SQLite backend for Brain Service.
@@ -52,7 +55,7 @@ class SqliteBrainStore(
     def __init__(
         self,
         db_path: str = "~/.contextunity/brain_local.sqlite3",
-        vector_dim: int = 1536,
+        vector_dim: int = DEFAULT_EMBEDDING_DIMENSION,
     ):
         """Initialize a new instance of SqliteBrainStore.
 
@@ -104,7 +107,10 @@ class SqliteBrainStore(
         )
 
     async def ensure_schema(
-        self, *, include_commerce: bool = False, vector_dim: int = 1536
+        self,
+        *,
+        include_commerce: bool = False,
+        vector_dim: int = DEFAULT_EMBEDDING_DIMENSION,
     ) -> None:
         """Schema is ensured on ``__init__``."""
         _ = include_commerce, vector_dim
@@ -145,12 +151,18 @@ class SqliteBrainStore(
         if source_ref is not None:
             meta["source_ref"] = source_ref
         if content_hash is None:
-            content_hash = "sha256:" + hashlib.sha256(content.encode()).hexdigest()
+            content_hash = source_owned_content_hash(
+                producer=source_type,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                cell_kind=cell_kind,
+                content=content,
+            )
         if cell_id is None:
             cell_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{tenant_id}:{content_hash}"))
         cur.execute(
             """
-            INSERT INTO cells (id, tenant_id, user_id, node_kind, source_type, source_id,
+            INSERT INTO cells (id, tenant_id, user_id, cell_kind, source_type, source_id,
                                source_ref, content, struct_data, scope_path, content_hash,
                                confidence, visibility)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -165,7 +177,8 @@ class SqliteBrainStore(
                 confidence = excluded.confidence,
                 visibility = excluded.visibility,
                 updated_at = datetime('now')
-            RETURNING id, tenant_id, node_kind, content_hash, created_at, updated_at
+            RETURNING id, tenant_id, cell_kind, source_type,
+                      scope_path, content_hash, confidence, visibility, created_at, updated_at
             """,
             (
                 cell_id,
@@ -206,15 +219,16 @@ class SqliteBrainStore(
         scope_path: str | None = None,
         metadata_filter: JsonDict | None = None,
         limit: int = 10,
+        offset: int = 0,
         user_id: str | None = None,
     ) -> list[JsonDict]:
         conn = self._get_connection()
         cur = conn.cursor()
         sql = """
-            SELECT id, tenant_id, node_kind as cell_kind, content, struct_data as metadata,
+            SELECT id, tenant_id, cell_kind, content, struct_data as metadata,
                    content_hash, scope_path, source_type,
                    COALESCE(source_ref, source_id) as source_ref,
-                   confidence, visibility, user_id
+                   confidence, visibility
             FROM cells WHERE tenant_id = ?
         """
         params: list[object] = [tenant_id]
@@ -222,7 +236,7 @@ class SqliteBrainStore(
             sql += " AND user_id = ?"
             params.append(user_id)
         if cell_kind:
-            sql += " AND node_kind = ?"
+            sql += " AND cell_kind = ?"
             params.append(cell_kind)
         if source_type:
             sql += " AND source_type = ?"
@@ -233,8 +247,14 @@ class SqliteBrainStore(
         if query_text:
             sql += " AND content LIKE ?"
             params.append(f"%{query_text}%")
-        sql += " LIMIT ?"
-        params.append(limit)
+        if metadata_filter:
+            import json as _json
+
+            for key, value in metadata_filter.items():
+                sql += " AND json_extract(struct_data, ?) = json_extract(?, '$')"
+                params.extend((f'$."{key}"', _json.dumps(value)))
+        sql += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
+        params.extend((limit, offset))
         cur.execute(sql, params)
         rows = cur.fetchall()
         results: list[JsonDict] = []
@@ -249,29 +269,6 @@ class SqliteBrainStore(
                 except Exception:
                     d["metadata"] = {}
             results.append(JsonDict(d))
-        if metadata_filter:
-            filtered: list[JsonDict] = []
-            for r in results:
-                meta: object = None
-                if "metadata" in r:
-                    meta = r["metadata"]
-                if isinstance(meta, str):
-                    try:
-                        meta = _json.loads(meta)
-                    except Exception:
-                        meta = {}
-                if isinstance(meta, dict):
-                    ok = True
-                    for k, v in metadata_filter.items():
-                        if k in meta and meta[k] != v:
-                            ok = False
-                            break
-                        if k not in meta:
-                            ok = False
-                            break
-                    if ok:
-                        filtered.append(r)
-            results = filtered
         return results
 
     async def get_cell(
@@ -280,9 +277,9 @@ class SqliteBrainStore(
         conn = self._get_connection()
         cur = conn.cursor()
         sql = """
-            SELECT id, tenant_id, node_kind as cell_kind, content, struct_data as metadata,
-                   content_hash, COALESCE(source_ref, source_id) as source_ref,
-                   confidence, visibility, created_at, updated_at
+            SELECT id, tenant_id, cell_kind, content, struct_data as metadata,
+                   content_hash, source_type, COALESCE(source_ref, source_id) as source_ref,
+                   scope_path, confidence, visibility, created_at, updated_at
             FROM cells WHERE tenant_id = ? AND id = ?
         """
         params: list[object] = [tenant_id, cell_id]

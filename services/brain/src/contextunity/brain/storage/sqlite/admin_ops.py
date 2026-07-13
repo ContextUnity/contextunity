@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from contextunity.core.narrowing import as_int, as_json_dict_list, as_str, as_str_list
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict, is_object_list
 
+from ..embedding_jobs import embedding_job_status_counts
 from .codecs import json_loads
 from .store import SqliteBrainStore
 from .traces import sqlite_row_to_json_dict
@@ -294,14 +295,14 @@ class SqliteAdminOps:
             conditions.append("tenant_id = ?")
             params.append(tenant_id)
         if kind:
-            conditions.append("node_kind = ?")
+            conditions.append("cell_kind = ?")
             params.append(kind)
         where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
 
         with self._storage.get_sqlite_connection() as db:
             cursor = db.execute(
                 f"""
-                SELECT id, node_kind, source_type, title,
+                SELECT id, cell_kind, source_type, title,
                        SUBSTR(content, 1, 200) AS content_preview,
                        tenant_id, created_at
                 FROM cells
@@ -316,7 +317,7 @@ class SqliteAdminOps:
         return [
             {
                 "id": str(sqlite_row_to_json_dict(row).get("id") or ""),
-                "node_kind": str(sqlite_row_to_json_dict(row).get("node_kind") or ""),
+                "cell_kind": str(sqlite_row_to_json_dict(row).get("cell_kind") or ""),
                 "source_type": str(sqlite_row_to_json_dict(row).get("source_type") or ""),
                 "title": str(sqlite_row_to_json_dict(row).get("title") or ""),
                 "content_preview": str(sqlite_row_to_json_dict(row).get("content_preview") or ""),
@@ -344,12 +345,40 @@ class SqliteAdminOps:
                 f"SELECT COUNT(*) AS total FROM cells {cells_where}",
                 params,
             ).fetchone()
+            source_rows = db.execute(
+                f"""
+                SELECT source_type, COUNT(*) AS total
+                FROM cells
+                {cells_where}
+                GROUP BY source_type
+                ORDER BY source_type
+                """,
+                params,
+            ).fetchall()
+            job_rows = db.execute(
+                f"""
+                SELECT status, COUNT(*) AS count
+                FROM cell_embedding_jobs
+                {cells_where}
+                GROUP BY status
+                ORDER BY status
+                """,
+                params,
+            ).fetchall()
 
         episode_count = as_int(sqlite_row_to_json_dict(ep_row).get("total")) if ep_row else 0
         cells_count = as_int(sqlite_row_to_json_dict(cells_row).get("total")) if cells_row else 0
+        source_types: JsonDict = {
+            str(sqlite_row_to_json_dict(row).get("source_type") or "unknown"): as_int(
+                sqlite_row_to_json_dict(row).get("total")
+            )
+            for row in source_rows
+        }
+        job_counts = embedding_job_status_counts(sqlite_row_to_json_dict(row) for row in job_rows)
         return {
-            "episodes": {"count": episode_count},
-            "cells": {"count": cells_count},
+            "episodic_events": {"count": episode_count},
+            "cells": {"count": cells_count, "by_source_type": source_types},
+            "embedding_jobs": job_counts,
         }
 
     def get_analytics_summary(self, *, tenant_id: str | None, hours: int | None) -> JsonDict:
@@ -559,133 +588,12 @@ class SqliteAdminOps:
             "total_output_tokens": _int_field(parsed.get("total_output_tokens")),
         }
 
-    # ── BrainCell canonical (delegated) ────────────────────────────
-
-    def upsert_cell(
-        self,
-        *,
-        tenant_id: str,
-        cell_kind: str,
-        content: str,
-        metadata: JsonDict | None = None,
-        cell_id: str | None = None,
-        user_id: str | None = None,
-        scope_path: str | None = None,
-        content_hash: str | None = None,
-        source_type: str = "manual",
-        source_ref: str | None = None,
-        confidence: float = 0.5,
-        visibility: str = "tenant",
-    ) -> JsonDict:
-        # Delegate to main storage (sync wrapper)
-        # Note: run in executor if needed, but for admin parity use direct for now
-        # Since the main store's is async, here sync context we call a sync path if existed;
-        # for simplicity raise until full or use storage's method via asyncio but keep sync here.
-        # To satisfy protocol and keep simple: implement via raw or delegate in async.
-        # For now provide stub consistent with other admin that do sync work.
-        raise NotImplementedError("Admin upsert_cell not primary path; use main storage")
-
-    def query_cells(
-        self,
-        *,
-        tenant_id: str,
-        query_text: str | None = None,
-        cell_kind: str | None = None,
-        source_type: str | None = None,
-        scope_path: str | None = None,
-        metadata_filter: JsonDict | None = None,
-        limit: int = 10,
-        user_id: str | None = None,
-    ) -> list[JsonDict]:
-        # For admin, use the existing get_cells pattern or direct query; delegate simple filter
-        # Re-use logic or call storage if exposed. For protocol compliance provide basic impl.
-        # To avoid duplication, do a direct query here mirroring get_cells.
-        conditions: list[str] = []
-        params: list[object] = []
-        if tenant_id:
-            conditions.append("tenant_id = ?")
-            params.append(tenant_id)
-        if cell_kind:
-            conditions.append("node_kind = ?")
-            params.append(cell_kind)
-        if source_type:
-            conditions.append("source_type = ?")
-            params.append(source_type)
-        if scope_path:
-            conditions.append("scope_path = ?")
-            params.append(scope_path)
-        if user_id:
-            conditions.append("user_id = ?")
-            params.append(user_id)
-        if query_text:
-            conditions.append("content LIKE ?")
-            params.append(f"%{query_text}%")
-        where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
-        with self._storage.get_sqlite_connection() as db:
-            cursor = db.execute(
-                f"""
-                SELECT id, tenant_id, node_kind as cell_kind, content, struct_data as metadata,
-                       content_hash, scope_path, source_type,
-                       COALESCE(source_ref, source_id) as source_ref,
-                       confidence, visibility
-                FROM cells
-                {where}
-                ORDER BY created_at DESC
-                LIMIT ?
-                """,
-                [*params, limit],
-            )
-            rows = cursor.fetchall()
-            from contextunity.core.types import JsonDict as J
-
-            results = [J(dict(r)) for r in rows]
-            for row in results:
-                metadata = row.get("metadata")
-                if isinstance(metadata, str):
-                    parsed = json_loads(metadata)
-                    row["metadata"] = parsed if is_json_dict(parsed) else {}
-            if metadata_filter:
-
-                def _matches(mf: JsonDict, meta: object) -> bool:
-                    if not is_json_dict(meta):
-                        return False
-                    for k, v in mf.items():
-                        if meta.get(k) != v:
-                            return False
-                    return True
-
-                results = [r for r in results if _matches(metadata_filter, r.get("metadata"))]
-            return results
-
-    def get_cell(
-        self, *, tenant_id: str, cell_id: str, user_id: str | None = None
-    ) -> JsonDict | None:
-        with self._storage.get_sqlite_connection() as db:
-            sql = """
-                SELECT id, tenant_id, node_kind as cell_kind, content, struct_data as metadata,
-                       content_hash, COALESCE(source_ref, source_id) as source_ref,
-                       confidence, visibility
-                FROM cells WHERE tenant_id = ? AND id = ?
-            """
-            params: list[object] = [tenant_id, cell_id]
-            if user_id:
-                sql += " AND (user_id = ? OR user_id IS NULL)"
-                params.append(user_id)
-            cursor = db.execute(sql, params)
-            row = cursor.fetchone()
-            from contextunity.core.types import JsonDict as J
-
-            d = dict(row) if row else None
-            if d and isinstance(d.get("metadata"), str):
-                parsed = json_loads(d["metadata"])
-                d["metadata"] = parsed if is_json_dict(parsed) else {}
-            return J(d) if d else None
-
 
 class AsyncSqliteAdminOps:
     """Async ``AdminQueryProtocol`` wrapper over sync ``SqliteAdminOps``."""
 
     def __init__(self, storage: SqliteBrainStore) -> None:
+        self._storage = storage
         self._ops = SqliteAdminOps(storage)
 
     async def list_tenants(self) -> list[JsonDict]:
@@ -774,12 +682,7 @@ class AsyncSqliteAdminOps:
         confidence: float = 0.5,
         visibility: str = "tenant",
     ) -> JsonDict:
-        # Delegate to main async store impl (bypass sync ops for write path)
-        # _storage kept for parity with other admin delegation; private ok internally
-        store = getattr(self._ops, "_storage", None)
-        if store is None:
-            raise RuntimeError("storage not available for upsert_cell delegation")
-        return await store.upsert_cell(
+        return await self._storage.upsert_cell(
             tenant_id=tenant_id,
             cell_kind=cell_kind,
             content=content,
@@ -804,9 +707,10 @@ class AsyncSqliteAdminOps:
         scope_path: str | None = None,
         metadata_filter: JsonDict | None = None,
         limit: int = 10,
+        offset: int = 0,
         user_id: str | None = None,
     ) -> list[JsonDict]:
-        return self._ops.query_cells(
+        return await self._storage.query_cells(
             tenant_id=tenant_id,
             query_text=query_text,
             cell_kind=cell_kind,
@@ -814,13 +718,18 @@ class AsyncSqliteAdminOps:
             scope_path=scope_path,
             metadata_filter=metadata_filter,
             limit=limit,
+            offset=offset,
             user_id=user_id,
         )
 
     async def get_cell(
         self, *, tenant_id: str, cell_id: str, user_id: str | None = None
     ) -> JsonDict | None:
-        return self._ops.get_cell(tenant_id=tenant_id, cell_id=cell_id, user_id=user_id)
+        return await self._storage.get_cell(
+            tenant_id=tenant_id,
+            cell_id=cell_id,
+            user_id=user_id,
+        )
 
 
 def _episode_payload(row: JsonDict) -> JsonDict:

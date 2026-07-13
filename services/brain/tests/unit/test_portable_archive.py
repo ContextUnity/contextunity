@@ -1,4 +1,4 @@
-"""Tests for Portable Archive v1 — export, validation, import, embeddings.
+"""Tests for Portable Archive export, validation, import, and embeddings.
 
 Run: ``uv run pytest services/brain/tests/unit/test_portable_archive.py -v``
 """
@@ -19,6 +19,7 @@ from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.storage.portable import (
     BrainPortableArchiveReader,
     BrainPortableArchiveWriter,
+    CellRecord,
     PortableManifest,
     SynapseRecord,
     import_portable_archive,
@@ -49,11 +50,6 @@ TENANT = "export-tenant"
 
 
 class TestParseRecord:
-    def test_parse_valid(self):
-        # fact records removed in M01; parse_record now rejects or handles other types only
-        # (portable cleaned of FactRecord)
-        pass
-
     def test_parse_synapse_record(self):
         line = json.dumps(
             {
@@ -75,11 +71,41 @@ class TestParseRecord:
         with pytest.raises(BrainValidationError, match="Unknown record type"):
             parse_record('{"type": "alien"}')
 
+    def test_current_format_rejects_legacy_cell_kind(self):
+        with pytest.raises(ValueError, match="node_kind"):
+            parse_record(
+                json.dumps(
+                    {
+                        "type": "cell",
+                        "tenant_id": "t",
+                        "id": "cell-1",
+                        "content": "invalid current record",
+                        "node_kind": "fact",
+                    }
+                )
+            )
+
 
 # ── Export ────────────────────────────────────────────────────────
 
 
 class TestExport:
+    def test_export_excludes_fixture_tenant(self, store, run, tmp_path):
+        run(
+            store.upsert_cell(
+                tenant_id="_test",
+                cell_kind="fact",
+                content="synthetic fixture",
+            )
+        )
+
+        manifest = run(
+            BrainPortableArchiveWriter(tmp_path / "fixture-export", 8).export(store, ["_test"])
+        )
+
+        assert "_test" not in manifest.tenants
+        assert manifest.record_counts == {}
+
     def test_export_includes_blackboard(self, store, run, tmp_path):
         run(
             store.write_blackboard(
@@ -215,6 +241,11 @@ class TestImport:
                 user_id="u1",
                 cell_kind="fact",
                 content="name=Alice",
+                source_type="auto_extract",
+                source_ref="trace-1",
+                scope_path="acme.memory",
+                confidence=0.7,
+                visibility="user",
             )
         )
         run(
@@ -250,6 +281,12 @@ class TestImport:
         # legacy get_user_facts removed; query via cells instead
         cells = run(target.query_cells(tenant_id=TENANT, cell_kind="fact", limit=10))
         assert len(cells) >= 1
+        imported = next(cell for cell in cells if cell["content"] == "name=Alice")
+        assert imported["source_type"] == "auto_extract"
+        assert imported["source_ref"] == "trace-1"
+        assert imported["scope_path"] == "acme.memory"
+        assert imported["confidence"] == 0.7
+        assert imported["visibility"] == "user"
 
     def test_tenant_remap(self, store, run, tmp_path):
         run(
@@ -413,6 +450,31 @@ class TestImport:
 
 
 class TestEmbeddingValidation:
+    def test_referenced_embedding_file_is_required(self, tmp_path):
+        archive_dir = tmp_path / "missing-embeddings"
+        archive_dir.mkdir()
+        (archive_dir / "manifest.json").write_text(
+            PortableManifest(vector_dim=8).model_dump_json(),
+        )
+        (archive_dir / "records.jsonl").write_text(
+            CellRecord(
+                tenant_id=TENANT,
+                id="cell-1",
+                content="has a vector reference",
+                cell_kind="fact",
+                content_hash="sha256:cell-1",
+                confidence=0.5,
+                created_at="2026-07-13T00:00:00+00:00",
+                updated_at="2026-07-13T00:00:00+00:00",
+                embedding_ref="emb:cell:cell-1",
+            ).model_dump_json()
+            + "\n",
+        )
+
+        errors = BrainPortableArchiveReader(archive_dir).validate()
+
+        assert errors == ["Missing embeddings.jsonl for referenced vectors"]
+
     def test_no_orphan_refs(self, store, run, tmp_path):
         run(
             store.upsert_cell(

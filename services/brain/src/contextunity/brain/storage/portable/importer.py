@@ -1,4 +1,4 @@
-"""Portable Archive v2 — Importer.
+"""Portable Archive importer.
 
 Imports archive into a target ``BrainStorageProtocol``-compatible store.
 Guarantees: no silent degradation, idempotent blackboard, embedding restore.
@@ -143,28 +143,27 @@ async def _import_record(
         emb = emb_map.get(rec.embedding_ref) if rec.embedding_ref else None
         await _import_episode(store, rec, tid, emb)
     elif isinstance(rec, CellRecord):
-        from contextunity.brain.storage.postgres.models import GraphNode
-
         emb = emb_map.get(rec.embedding_ref) if rec.embedding_ref else None
-        await store.upsert_graph(
-            [
-                GraphNode(
-                    id=rec.id,
-                    content=rec.content,
-                    node_kind=rec.node_kind,
-                    source_type=rec.source_type,
-                    source_id=rec.source_id,
-                    title=rec.title,
-                    keywords_text=rec.keywords_text,
-                    scope_path=rec.scope_path,
-                    metadata=rec.metadata,
-                    user_id=rec.user_id,
-                    embedding=emb,
-                )
-            ],
-            [],
+        await store.upsert_cell(
             tenant_id=tid,
+            cell_id=rec.id,
+            user_id=rec.user_id,
+            cell_kind=rec.cell_kind,
+            content=rec.content,
+            metadata=rec.metadata,
+            scope_path=rec.scope_path,
+            content_hash=rec.content_hash,
+            source_type=rec.source_type,
+            source_ref=rec.source_ref,
+            confidence=rec.confidence,
+            visibility=rec.visibility,
         )
+        if emb is not None:
+            await store.restore_cell_embedding(
+                tenant_id=tid,
+                cell_id=rec.id,
+                vector=emb,
+            )
     elif isinstance(rec, CellEdgeRecord):
         from contextunity.brain.storage.postgres.models import GraphEdge
 

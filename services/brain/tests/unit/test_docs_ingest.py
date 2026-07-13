@@ -9,8 +9,8 @@ import uuid
 
 import pytest
 import pytest_asyncio
+from contextunity.core.documentation import DocumentationValidationError
 
-from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.docs_ingest import (
     DOC_TENANT_ID,
     build_test_generated_documentation_cell,
@@ -198,7 +198,7 @@ class TestIngestDocumentationCell:
         assert cells[0].doc_type == "api"
         assert cells[0].content == "GET /cells -- list documentation cells"
 
-        with pytest.raises(BrainValidationError):
+        with pytest.raises(DocumentationValidationError):
             extract_doc_comment_cells("bad.py", "# [DOC:not_real] invalid\n")
 
     def test_extracts_pydantic_config_schema_cells(self):
@@ -258,7 +258,7 @@ class TestIngestDocumentationCell:
         assert results[0]["metadata"]["doc_type"] == "test_runbook"
 
     def test_rejects_non_runbook_test_generated_doc_type(self):
-        with pytest.raises(BrainValidationError):
+        with pytest.raises(DocumentationValidationError):
             build_test_generated_documentation_cell(
                 source_path="services/brain/tests/test_docs_ingest.py",
                 test_name="bad",
@@ -295,7 +295,7 @@ class TestIngestDocumentationCellPostgresParity:
             visibility="internal",
         )
 
-        # Documentation cells are node_kind='documentation'; use query_cells
+        # Documentation cells are cell_kind='documentation'; use query_cells
         # (same contract as SQLite parity), not hybrid_search (chunk-only).
         results = await postgres_store.query_cells(
             tenant_id=DOC_TENANT_ID,
@@ -370,7 +370,7 @@ class TestIngestDocumentationCellPostgresParity:
     @pytest.mark.asyncio
     async def test_reingesting_changed_content_updates_same_row(self, postgres_store):
         # Unique per-run marker in both source_path AND content: content_hash
-        # is now a real column under the same (node_kind='chunk', content_hash)
+        # is now a real column under the same (cell_kind='chunk', content_hash)
         # unique index the RAG chunk-upload path already relies on, so two
         # runs re-inserting the literal same content text (even under
         # different deterministic ids) would collide on that constraint.

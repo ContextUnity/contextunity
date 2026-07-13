@@ -23,6 +23,7 @@ from ..helpers import (
     make_response,
     parse_unit,
     validate_tenant_access,
+    validate_tenant_write_policy,
     validate_token_for_read,
     validate_token_for_write,
     validate_user_access,
@@ -45,7 +46,14 @@ class MemoryHandlersMixin(BrainHandlerBase):
         token = extract_token_from_context(context)
         validate_token_for_write(unit, token, context, required_permission=Permissions.MEMORY_WRITE)
         params = AddEpisodePayload.model_validate(unit.payload or {})
-        validate_tenant_access(token, params.tenant_id, context)
+        validate_tenant_write_policy(
+            token,
+            params.tenant_id,
+            context,
+            content=params.content,
+            source_type="memory",
+            record_kind="episode",
+        )
         validate_user_access(token, params.user_id, context)
 
         # Ensure trace_id is stored in metadata for traceability
@@ -121,16 +129,19 @@ class MemoryHandlersMixin(BrainHandlerBase):
         )
 
         for row in rows:
-            meta = row.get("metadata")
+            raw_metadata = row.get("metadata")
+            metadata = dict(raw_metadata) if is_json_dict(raw_metadata) else {}
             yield make_response(
                 payload={
                     "id": str(row.get("id", "")),
                     "user_id": str(row.get("user_id", "")),
                     "content": row.get("content", ""),
-                    "metadata": (
-                        {k: str(v) for k, v in meta.items()} if is_json_dict(meta) else {}
-                    ),
+                    "metadata": metadata,
                     "created_at": str(row.get("created_at", "")),
+                    "source_hash": str(row.get("source_hash") or metadata.get("source_hash") or ""),
+                    "graph_run_id": str(
+                        row.get("graph_run_id") or metadata.get("graph_run_id") or ""
+                    ),
                 },
                 parent_unit=unit,
             )

@@ -91,6 +91,7 @@ async def test_query_cells_filters_user_id_kind_and_text(store: SqliteBrainStore
     assert len(res) == 1
     assert res[0]["cell_kind"] == "chunk"
     assert "python" in res[0]["content"]
+    assert "user_id" not in res[0]
 
     res2 = await _query(store, tenant_id="t1", metadata_filter={"lang": "rs"}, limit=5)
     assert len(res2) == 1
@@ -104,6 +105,7 @@ async def test_get_cell_by_id(store: SqliteBrainStore):
     got = await _get(store, tenant_id="tX", cell_id=r["id"])
     assert got is not None
     assert got["cell_kind"] == "concept"
+    assert "user_id" not in got
 
     missing = await _get(store, tenant_id="tX", cell_id="nope")
     assert missing is None

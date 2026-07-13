@@ -5,6 +5,8 @@ from __future__ import annotations
 import sqlite3
 from typing import TYPE_CHECKING
 
+from psycopg.rows import dict_row
+
 from contextunity.brain.core.exceptions import BrainValidationError
 
 if TYPE_CHECKING:
@@ -42,9 +44,10 @@ async def guard_and_drop_postgres_user_facts(conn: AsyncConnection) -> None:
     )
     if await exists.fetchone() is None:
         return
-    count_cur = await conn.execute("SELECT COUNT(*)::bigint AS n FROM user_facts")
+    count_cur = conn.cursor(row_factory=dict_row)
+    await count_cur.execute("SELECT COUNT(*)::bigint AS n FROM user_facts")
     count_row = await count_cur.fetchone()
-    count = int(count_row[0]) if count_row is not None else 0
+    count = int(count_row["n"]) if count_row is not None else 0
     if count > 0:
         raise BrainValidationError(
             message=(
