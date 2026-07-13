@@ -23,6 +23,12 @@ dependencies = [
 [project.scripts]
 contextunity = "contextunity.cli.main:app"
 
+[project.optional-dependencies]
+# Opt-in local BrainCell vector capability: SQLite vector extension plus the
+# default ONNX provider. `contextunity local up` remains usable without it
+# while embedding enrichment is disabled.
+local-vectors = ["contextunity-brain[embeddings-onnx,sqlite-vectors]"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

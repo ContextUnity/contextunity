@@ -1,0 +1,17 @@
+# syntax=docker/dockerfile:1
+# Immutable dependency image for infrastructure/docker/pytest-network.sh.
+# The checkout is mounted over /workspace read-only at run time, while this
+# virtualenv lives outside it and therefore remains intact.
+FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+
+WORKDIR /workspace
+COPY pyproject.toml uv.lock ./
+COPY packages packages
+COPY services services
+COPY extensions extensions
+COPY types types
+
+RUN UV_PROJECT_ENVIRONMENT=/opt/contextunity-test-venv \
+    uv sync --frozen --all-packages
+
+ENV PATH="/opt/contextunity-test-venv/bin:$PATH"

@@ -1,18 +1,16 @@
 # syntax=docker/dockerfile:1
 FROM python:3.13-slim
-
 WORKDIR /app
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
-
+COPY pyproject.toml uv.lock ./
 COPY packages/core packages/core
 COPY services/forge services/forge
 
-WORKDIR /app/services/forge
+RUN uv sync --frozen --no-dev --package contextunity-forge
 
-# Dev monorepo uses workspace=true for core; Docker resolves deps like a published package (PyPI).
-RUN sed -i 's|contextunity-core = { workspace = true }|contextunity-core = { path = "../../packages/core", editable = true }|' pyproject.toml \
-    && uv sync --no-dev
-
+ENV UV_NO_SYNC=1
+ENV PATH="/app/.venv/bin:$PATH"
 ENV FORGE_HTTP_HOST=0.0.0.0
-CMD ["uv", "run", "python", "-m", "contextunity.forge"]
+WORKDIR /app/services/forge
+CMD ["python", "-m", "contextunity.forge"]

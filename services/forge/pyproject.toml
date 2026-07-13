@@ -28,7 +28,6 @@ dependencies = [
 
 [project.scripts]
 contextunity-forge = "contextunity.forge.__main__:main"
-contextunity-forge-lab = "contextunity.forge.lab.cli:app"
 
 [project.urls]
 Homepage = "https://contextunity.dev"
@@ -54,11 +53,6 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
-
-[tool.ruff.lint.per-file-ignores]
-# codegen.py embeds Jinja2 templates as Python string literals;
-# long lines inside those templates cannot be broken.
-"src/contextunity/forge/lab/compiler/codegen.py" = ["E501"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -1,0 +1,18 @@
+# Project-aware Worker authentication for the prod-like Compose stack.
+#
+# Usage (from the monorepo root):
+#   CU_MANIFEST_PATH=/absolute/path/contextunity.project.yaml \
+#     docker compose -f docker-compose.yml \
+#       -f infrastructure/docker/compose.project-manifest.yml up -d worker
+#
+# CU_MANIFEST_PATH on the host is only the bind source. Inside the container,
+# Worker reads the canonical manifest from the fixed read-only path below.
+services:
+  worker:
+    environment:
+      CU_MANIFEST_PATH: /run/contextunity/contextunity.project.yaml
+    volumes:
+      - type: bind
+        source: ${CU_MANIFEST_PATH:?Set CU_MANIFEST_PATH to an absolute project manifest path}
+        target: /run/contextunity/contextunity.project.yaml
+        read_only: true

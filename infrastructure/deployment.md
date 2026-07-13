@@ -34,6 +34,21 @@ Use the unified infrastructure startup script from the repo root:
 | Router | `localhost:50050` | gRPC |
 | Worker | `localhost:50052` | gRPC |
 | Shield | `localhost:50054` | gRPC |
+
+### Project-aware Worker auth
+
+Worker resolves project identity and Shield selection from the validated
+project manifest, not from a parallel auth-mode or project-id environment
+switch. For Compose, mount it read-only with the checked-in override:
+
+```bash
+CU_MANIFEST_PATH=/absolute/path/contextunity.project.yaml \
+  docker compose -f docker-compose.yml \
+    -f infrastructure/docker/compose.project-manifest.yml up -d worker
+```
+
+The base Compose topology without this override is the HMAC/dev placement and
+does not claim a Shield-backed autonomous Worker identity.
 | ContextForge | `localhost:8300` | HTTP (Starlette) |
 | ContextForge MCP | `localhost:8301` | FastMCP HTTP/SSE |
 | Commerce | project-specific | HTTP (Django) + federated tools |
@@ -42,19 +57,36 @@ Use the unified infrastructure startup script from the repo root:
 ## Service Dependencies
 
 ```text
-PostgreSQL ---- Brain ---- Router ---- Worker
-     |                     |
-     |                     +-- Shield (optional)
-     |                     +-- Federated project tool streams
-     |
-Redis ---- Worker / Router / Commerce
-     |
-Temporal ---- Worker / Commerce
+PostgreSQL (one instance, multi-DB)
+  ├── contextunity          → Brain / Worker / Shield app data
+  ├── temporal              → Temporal server
+  └── temporal_visibility   → Temporal visibility
+         │
+         ├── Brain ---- Router ---- Worker (gRPC facade)
+         │                  |
+         │                  +-- Shield (optional)
+         │                  +-- Federated project tool streams
+         │
+         ├── Temporal ---- Worker (in-process pollers) / Commerce
+         └── Redis ---- Worker / Router / Commerce
 
 Forge ---- Brain Admin gRPC / local AgentStore
 ```
 
+**Two local placements**
+
+| Placement | How | Backends |
+|-----------|-----|----------|
+| PATH L | `contextunity local up` / CLI | SQLite, Huey — no Temporal required |
+| PATH T | `docker compose up` (this repo) | Postgres + Redis + Temporal — prod-like |
+
 **Minimum viable stack:** PostgreSQL + Brain + Router.
+**PATH T Worker proof:** Temporal + single `worker` container (gRPC API + in-process Temporal pollers when `WORKER_ENGINE=temporal`).
+
+Embedding consume remains fail-closed in compose. Before a PATH T proof, set both
+`WORKER_EMBEDDING_ENRICHMENT_ENABLED=true` and
+`CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED=true`, configure an actual Brain embedder,
+and set `WORKER_TENANTS` to the tenant(s) under test.
 
 ## Environment Configuration
 

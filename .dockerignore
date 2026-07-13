@@ -1,0 +1,24 @@
+# Local environments and caches must never enter production or test images.
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.basedpyright/
+.contextunity/
+
+# Repository metadata and generated context exports are not build inputs.
+.git/
+docs/contextunity-llm-context/
+docs/chatgpt-project-upload/
+
+# Build outputs and local frontend dependencies.
+build/
+dist/
+**/build/
+**/dist/
+node_modules/
+**/node_modules/

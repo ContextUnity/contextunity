@@ -1,10 +1,47 @@
-# ContextUnity — Local Development Docker Compose
+# ContextUnity — Prod-like local Docker Compose
 # ============================================================
+#
+# Two local placements (same public contracts; different backends):
+#
+#   PATH L — CLI local stack (`contextunity local up`)
+#            SQLite / Huey / in-process ports — no Temporal process required.
+#            Fast iteration, unit/in-process tests, maintenance CLI one-shots.
+#
+#   PATH T — this compose file (prod-like development stack)
+#            Postgres + Redis + Temporal + multi-container services.
+#            Mirrors production topology for integration and dual-runtime proof.
+#            Not a substitute for real multi-host production hardening.
+#
+# Image policy (important):
+#   - App images (brain / worker / router / shield / forge): built from this
+#     monorepo + uv.lock only (workspace packages local). CMD never runs
+#     `uv run` / never hits PyPI at container start.
+#   - Infra images only pull from registries: postgres (pgvector), redis,
+#     temporal, temporal-ui.
+#
+# Infrastructure on this stack:
+#   - One Postgres *server* (cu-postgres). Databases on it:
+#       ${POSTGRES_DB} (default: contextunity)  — Brain only
+#       temporal                                — Temporal core persistence
+#       temporal_visibility                     — Temporal visibility store (server-side;
+#                                                 required by Temporal even without UI)
+#     Temporal DBs: infrastructure/docker/postgres/01-init-extra-databases.sh
+#   - Docker scripts: infrastructure/docker/ only
+#   - Redis: discovery (brain/worker/router/shield)
+#   - Temporal server; worker gRPC + pollers (WORKER_ENGINE=temporal)
+#
 # Usage:
-#   docker compose up -d          # Start all services
-#   docker compose down           # Stop all
-#   docker compose up -d brain     # Start specific service
-#   ./scripts/cu-docker.sh start  # With management script
+#   docker compose up -d              # Full prod-like stack
+#   docker compose up -d postgres redis temporal   # Infra only
+#   docker compose down
+#   ./scripts/cu-docker.sh start
+#
+# Existing Postgres volume without Temporal DBs — create once:
+#   docker compose exec postgres \
+#     psql -U contextunity -d postgres -c 'CREATE DATABASE temporal'
+#   docker compose exec postgres \
+#     psql -U contextunity -d postgres -c 'CREATE DATABASE temporal_visibility'
+#   docker compose up -d temporal
 #
 # Troubleshooting: containers healthy but unreachable (connection
 # hangs/times out on published ports, e.g. localhost:5432), on a machine
@@ -25,11 +62,12 @@
 # daemon restart) does.
 
 services:
-  # ── Infrastructure ──────────────────────────────────────────
+  # ── Infrastructure (prod-like backends) ─────────────────────
 
   postgres:
     # Brain schema requires the vector extension (pgvector) in addition to
     # ltree (already in postgres-contrib) — plain postgres:16-alpine lacks it.
+    # One instance hosts the app DB and Temporal DBs (see init script).
     image: pgvector/pgvector:pg16
     container_name: cu-postgres
     environment:
@@ -40,6 +78,7 @@ services:
       - "${BIND_HOST:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres/01-init-extra-databases.sh:/docker-entrypoint-initdb.d/01-init-extra-databases.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-contextunity}"]
       interval: 5s
@@ -68,17 +107,76 @@ services:
       timeout: 5s
       retries: 5
 
+  # Temporal server — PATH T durability backend for Worker schedules/workflows.
+  # Shares the Postgres container above (databases: temporal, temporal_visibility).
+  temporal:
+    image: temporalio/auto-setup:${TEMPORAL_VERSION:-1.27.2}
+    container_name: cu-temporal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-contextunity}
+      POSTGRES_PWD: ${POSTGRES_PASSWORD:-contextunity_dev}
+      POSTGRES_SEEDS: postgres
+      DBNAME: temporal
+      VISIBILITY_DBNAME: temporal_visibility
+      # Listen on all interfaces so localhost healthchecks and published ports work.
+      BIND_ON_IP: "0.0.0.0"
+      # auto-setup creates schema; DBs should exist (init script or CREATE DATABASE)
+      SKIP_DB_CREATE: ${TEMPORAL_SKIP_DB_CREATE:-false}
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${TEMPORAL_PORT:-7233}:7233"
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 45s
+    restart: unless-stopped
+
+  # Browser UI is an operational dependency of the documented PATH T recipe.
+  # Temporal itself still requires temporal_visibility when this service is off.
+  temporal-ui:
+    image: temporalio/ui:${TEMPORAL_UI_VERSION:-2.34.0}
+    container_name: cu-temporal-ui
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: ${TEMPORAL_UI_CORS:-http://localhost:8233}
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${TEMPORAL_UI_PORT:-8233}:8080"
+    restart: unless-stopped
+
   # ── gRPC Services ────────────────────────────────────────────
 
   brain:
     build:
       context: .
       dockerfile: services/brain/Dockerfile
+      network: host
     container_name: cu-brain
     environment:
       BRAIN_PORT: ${BRAIN_PORT:-50051}
-      BRAIN_DATABASE_URL: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@postgres:5432/${POSTGRES_DB:-contextunity}
+      POSTGRES_DSN: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@postgres:5432/${POSTGRES_DB:-contextunity}
+      CU_SHIELD_GRPC_URL: shield:50054
+      CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      CU_BRAIN_DEBUG: ${CU_BRAIN_DEBUG:-false}
+      CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED: ${CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED:-false}
+      CU_BRAIN_EMBEDDING_PROVIDER: ${CU_BRAIN_EMBEDDING_PROVIDER:-onnx}
+      CU_BRAIN_EMBEDDING_PROFILE: ${CU_BRAIN_EMBEDDING_PROFILE:-embeddinggemma-300m-onnx-768-v1}
+      CU_BRAIN_EMBEDDING_MODEL: ${CU_BRAIN_EMBEDDING_MODEL:-onnx-community/embeddinggemma-300m-ONNX}
+      CU_BRAIN_EMBEDDING_DIMENSION: ${CU_BRAIN_EMBEDDING_DIMENSION:-768}
+      CU_BRAIN_EMBEDDING_DEVICE: ${CU_BRAIN_EMBEDDING_DEVICE:-auto}
+      CU_BRAIN_EMBEDDING_MODEL_CACHE_DIR: /var/cache/contextunity/huggingface
+      CU_BRAIN_EMBEDDING_MAX_INPUT_CHARS: ${CU_BRAIN_EMBEDDING_MAX_INPUT_CHARS:-12000}
+      CU_BRAIN_EMBEDDING_MAX_PENDING: ${CU_BRAIN_EMBEDDING_MAX_PENDING:-10000}
+      CU_BRAIN_EMBEDDING_LEASE_SECONDS: ${CU_BRAIN_EMBEDDING_LEASE_SECONDS:-300}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "${BIND_HOST:-127.0.0.1}:${BRAIN_PORT:-50051}:50051"
@@ -87,19 +185,29 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      shield:
+        condition: service_started
     restart: unless-stopped
 
   router:
     build:
       context: .
       dockerfile: services/router/Dockerfile
+      network: host
     container_name: cu-router
     environment:
       ROUTER_PORT: ${ROUTER_PORT:-50050}
       CU_BRAIN_GRPC_URL: brain:50051
       CU_WORKER_GRPC_URL: worker:50052
       CU_SHIELD_GRPC_URL: shield:50054
+      CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      CU_ROUTER_MEMORY_AUTO_EXTRACT_ENABLED: ${CU_ROUTER_MEMORY_AUTO_EXTRACT_ENABLED:-false}
+      CU_ROUTER_MEMORY_AUTO_EXTRACT_GRAPH_COMPLETION_ENABLED: ${CU_ROUTER_MEMORY_AUTO_EXTRACT_GRAPH_COMPLETION_ENABLED:-true}
+      CU_ROUTER_MEMORY_AUTO_EXTRACT_GRAPH_COMPLETION_HASH_DEDUP: ${CU_ROUTER_MEMORY_AUTO_EXTRACT_GRAPH_COMPLETION_HASH_DEDUP:-true}
+      CU_ROUTER_MEMORY_AUTO_EXTRACT_USER_MESSAGE_ENABLED: ${CU_ROUTER_MEMORY_AUTO_EXTRACT_USER_MESSAGE_ENABLED:-false}
+      CU_ROUTER_MEMORY_AUTO_EXTRACT_USER_MESSAGE_COOLDOWN_SECONDS: ${CU_ROUTER_MEMORY_AUTO_EXTRACT_USER_MESSAGE_COOLDOWN_SECONDS:-0}
+      CU_ROUTER_MEMORY_AUTO_EXTRACT_COORDINATION_LEASE_SECONDS: ${CU_ROUTER_MEMORY_AUTO_EXTRACT_COORDINATION_LEASE_SECONDS:-300}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "${BIND_HOST:-127.0.0.1}:${ROUTER_PORT:-50050}:50050"
@@ -108,18 +216,35 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Worker: gRPC + in-process Temporal pollers when WORKER_ENGINE=temporal.
   worker:
     build:
       context: .
       dockerfile: services/worker/Dockerfile
+      network: host
     container_name: cu-worker
     environment:
       WORKER_PORT: ${WORKER_PORT:-50052}
+      WORKER_ENGINE: ${WORKER_ENGINE:-temporal}
       CU_BRAIN_GRPC_URL: brain:50051
+      CU_SHIELD_GRPC_URL: shield:50054
+      CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
       TEMPORAL_HOST: temporal:7233
-      TEMPORAL_NAMESPACE: default
+      TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
+      WORKER_TENANTS: ${WORKER_TENANTS:-}
+      WORKER_MEMORY_SYNTHESIS_ENABLED: ${WORKER_MEMORY_SYNTHESIS_ENABLED:-false}
+      WORKER_MEMORY_SYNTHESIS_TRIGGER_MODE: ${WORKER_MEMORY_SYNTHESIS_TRIGGER_MODE:-admin}
+      WORKER_MEMORY_SYNTHESIS_SCHEDULE_CRON: "${WORKER_MEMORY_SYNTHESIS_SCHEDULE_CRON:-0 * * * *}"
+      WORKER_MEMORY_SYNTHESIS_THRESHOLD_EPISODES: ${WORKER_MEMORY_SYNTHESIS_THRESHOLD_EPISODES:-1000}
+      WORKER_MEMORY_SYNTHESIS_OLDER_THAN_DAYS: ${WORKER_MEMORY_SYNTHESIS_OLDER_THAN_DAYS:-30}
+      WORKER_MEMORY_SYNTHESIS_BATCH_SIZE: ${WORKER_MEMORY_SYNTHESIS_BATCH_SIZE:-100}
+      WORKER_MEMORY_SYNTHESIS_ENQUEUE_CONCURRENCY: ${WORKER_MEMORY_SYNTHESIS_ENQUEUE_CONCURRENCY:-4}
+      WORKER_EMBEDDING_ENRICHMENT_ENABLED: ${WORKER_EMBEDDING_ENRICHMENT_ENABLED:-false}
+      WORKER_EMBEDDING_BATCH_SIZE: ${WORKER_EMBEDDING_BATCH_SIZE:-10}
+      WORKER_EMBEDDING_MAX_ATTEMPTS: ${WORKER_EMBEDDING_MAX_ATTEMPTS:-3}
+      WORKER_EMBEDDING_INITIAL_BACKOFF_SECONDS: ${WORKER_EMBEDDING_INITIAL_BACKOFF_SECONDS:-1.0}
+      WORKER_EMBEDDING_SCHEDULE_CRON: "${WORKER_EMBEDDING_SCHEDULE_CRON:-*/5 * * * *}"
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
-      DATABASE_URL: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@postgres:5432/${POSTGRES_DB:-contextunity}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "${BIND_HOST:-127.0.0.1}:${WORKER_PORT:-50052}:50052"
@@ -128,6 +253,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      temporal:
+        condition: service_healthy
+      brain:
+        condition: service_started
     restart: unless-stopped
 
   # ── Optional Services ─────────────────────────────────────────
@@ -136,15 +265,26 @@ services:
     build:
       context: .
       dockerfile: services/shield/Dockerfile
+      network: host
     container_name: cu-shield
     environment:
       SHIELD_PORT: ${SHIELD_PORT:-50054}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@postgres:5432/${POSTGRES_DB:-contextunity}
+      DEV_MODE: ${DEV_MODE:-1}
+      # Optional: set in .env to pin the key. If unset, entrypoint generates once
+      # into shield_data/master.key and reuses it on restart.
+      SHIELD_MASTER_KEY: ${SHIELD_MASTER_KEY:-}
+      SHIELD_MASTER_KEY_FILE: /data/shield/master.key
+      SHIELD_DB_PATH: /data/shield/shield.db
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - shield_data:/data/shield
     ports:
       - "${BIND_HOST:-127.0.0.1}:${SHIELD_PORT:-50054}:50054"
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     restart: unless-stopped
 
@@ -152,15 +292,16 @@ services:
     build:
       context: .
       dockerfile: services/forge/Dockerfile
+      network: host
     container_name: cu-forge
     environment:
       FORGE_HTTP_HOST: 0.0.0.0
       FORGE_SESSION_SECRET: ${FORGE_SESSION_SECRET:-docker-dev-forge-session-change-me}
       CU_BRAIN_GRPC_URL: brain:50051
       CU_SHIELD_GRPC_URL: shield:50054
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
       CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
       CU_LOCAL_MODE: ${CU_LOCAL_MODE:-1}
-      CU_FORGE_BOOTSTRAP_BEARER: ${CU_FORGE_BOOTSTRAP_BEARER:-}
       MONOREPO_ROOT: /app
       FORGE_DATA_DIR: /data/forge
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -172,9 +313,42 @@ services:
       brain:
         condition: service_started
     restart: unless-stopped
-    # Set CU_FORGE_BOOTSTRAP_BEARER (from `contextunity local auth login`) for dashboard Brain reads.
+    # HTTP uses browser login/session auth. A bootstrap bearer is deliberately
+    # not injected into a non-loopback container bind.
+
+  # MCP is deliberately a separate process from Forge HTTP. It is opt-in
+  # because the HTTP transport fails closed without an operator bearer.
+  forge-mcp:
+    build:
+      context: .
+      dockerfile: services/forge/Dockerfile
+      network: host
+    container_name: cu-forge-mcp
+    command: ["python", "-m", "contextunity.forge", "mcp", "--http"]
+    profiles: ["forge-mcp"]
+    environment:
+      CU_BRAIN_GRPC_URL: brain:50051
+      CU_SHIELD_GRPC_URL: shield:50054
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
+      CU_LOCAL_MODE: ${CU_LOCAL_MODE:-1}
+      CU_FORGE_MCP_BEARER: ${CU_FORGE_MCP_BEARER:-}
+      FASTMCP_HOST: 0.0.0.0
+      FORGE_MCP_INSECURE: "1"
+      MONOREPO_ROOT: /app
+      FORGE_DATA_DIR: /data/forge
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${FORGE_MCP_PORT:-8301}:8301"
+    volumes:
+      - forge_data:/data/forge
+    depends_on:
+      brain:
+        condition: service_started
+    restart: unless-stopped
 
 volumes:
   postgres_data:
   redis_data:
   forge_data:
+  shield_data:
