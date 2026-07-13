@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -14,6 +15,9 @@ from contextunity.router.cortex.compiler.node_executors.llm import make_llm_node
 from contextunity.router.cortex.compiler.node_executors.platform import (
     make_platform_node,
 )
+
+_REPO_ROOT = Path(__file__).resolve().parents[5]
+CATALOG_PATH = _REPO_ROOT / "tests" / "fixtures" / "phase3" / "models.yml"
 
 
 def _make_state(**kwargs):
@@ -553,9 +557,9 @@ async def test_llm_node_prompt_ref_uses_shield_prompt_when_enabled(monkeypatch):
     state = _make_state(
         __token__=token,
         metadata={
-            "project_id": "nszu",
+            "project_id": "sample_project",
             "project_config": {
-                "project_id": "nszu",
+                "project_id": "sample_project",
                 "allowed_tenants": ["tenant-a", "tenant-b"],
                 "services": {"shield": {"enabled": True}},
                 "nodes": [
@@ -889,6 +893,59 @@ async def test_llm_executor_emits_llm_error_on_failure():
 
 
 # ── LLM Node Factory — Mutation Killers ───────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_llm_conductor_event_dispatch_failure_records_alarm_not_static_fallback():
+    from contextunity.router.conductor import (
+        clear_conductor_runtime_metrics,
+        conductor_runtime_metrics,
+    )
+    from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
+    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
+
+    cfg = RouterConfig()
+    cfg.conductor.cost_aware_enabled = True
+    cfg.conductor.models_catalog_path = str(CATALOG_PATH)
+    cfg.conductor.quality_threshold = 0.7
+    cfg.conductor.default_safe_model = "balanced"
+    clear_conductor_runtime_metrics()
+    set_core_config(cfg)
+    node_spec = {
+        "name": "cost_node",
+        "type": "llm",
+        "model": "cheap-fast",
+        "config": {"state_output_key": "answer"},
+    }
+    try:
+        with (
+            patch(
+                "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
+            ) as mock_get_registry,
+            patch(
+                "contextunity.router.cortex.compiler.node_executors.llm.dispatch_custom_event",
+                side_effect=RuntimeError("callback failed"),
+            ),
+        ):
+            mock_model = AsyncMock()
+            mock_model.generate.return_value = ModelResponse(
+                text="ok",
+                raw_provider=ProviderInfo(
+                    provider="mock", model_name="balanced", model_key="balanced"
+                ),
+            )
+            mock_get_registry.return_value.create_llm.return_value = mock_model
+            executor = make_llm_node(node_spec, {})
+            result = await executor(_make_state(messages=[{"role": "user", "content": "hi"}]), {})
+            assert result["answer"] == "ok"
+            mock_get_registry.return_value.create_llm.assert_called_once()
+            create_args = mock_get_registry.return_value.create_llm.call_args
+            assert create_args.args[0] == "mock/cheap-fast"
+            assert create_args.kwargs["tenant_id"] == "test_tenant"
+            assert conductor_runtime_metrics()["model_selection_event_dispatch_failed"] == 1
+    finally:
+        clear_conductor_runtime_metrics()
+        reset_core_config()
 
 
 @pytest.mark.asyncio

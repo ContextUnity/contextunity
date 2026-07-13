@@ -8,12 +8,12 @@ from time import perf_counter
 from typing import Literal, TypedDict, TypeGuard
 
 from contextunity.core import ContextToken
-from contextunity.core.exceptions import SecurityError
 from contextunity.core.faults import FaultClass, classify_exception
 from contextunity.core.parsing import json_dumps
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 
 from contextunity.router.cortex.compiler.types import CompilerNodeSpec
+from contextunity.router.cortex.tenant_resolution import resolve_token_tenant
 from contextunity.router.cortex.types import GraphState, StateUpdate
 
 NodeRole = Literal["planner", "worker", "terminal", "router"]
@@ -65,6 +65,17 @@ def _safe_label(value: str | None, *, fallback: str) -> str:
     return label or fallback
 
 
+def build_node_scope_path(tenant_id: str, graph_name: str | None, node_name: str) -> str:
+    """Return the canonical node scope path used for BrainSynapse Q evidence."""
+    return ".".join(
+        (
+            _safe_label(tenant_id, fallback="tenant"),
+            _safe_label(graph_name, fallback="graph"),
+            _safe_label(node_name, fallback="node"),
+        )
+    )
+
+
 def _resolve_tenant_id(state: GraphState, token: ContextToken) -> str:
     """Resolve the tenant evidence is attributed to — fail-closed.
 
@@ -75,22 +86,10 @@ def _resolve_tenant_id(state: GraphState, token: ContextToken) -> str:
     and recording is refused rather than guessed.
     """
     state_tenant = _state_str(state, "tenant_id") or _metadata_str(state, "tenant_id")
-    if state_tenant:
-        if token.can_access_tenant(state_tenant):
-            return state_tenant
-        raise SecurityError(
-            message=(
-                f"Node observation tenant {state_tenant!r} is not granted by the "
-                "execution token — refusing to record evidence."
-            ),
-        )
-    if len(token.allowed_tenants) == 1:
-        return token.allowed_tenants[0]
-    raise SecurityError(
-        message=(
-            "Node observation tenant is ambiguous: state names no tenant_id and "
-            f"the token allows {len(token.allowed_tenants)} tenants."
-        ),
+    return resolve_token_tenant(
+        token,
+        requested_tenant_id=state_tenant,
+        boundary="Node observation",
     )
 
 
@@ -112,6 +111,19 @@ def _result_keys(result: StateUpdate | None) -> list[str]:
     if result is None:
         return []
     return sorted(key for key in result if not key.startswith("__"))
+
+
+def _selected_model_from_result(result: StateUpdate | None) -> str | None:
+    if result is None:
+        return None
+    dynamic = result.get("dynamic")
+    if not is_json_dict(dynamic):
+        return None
+    conductor = dynamic.get("conductor")
+    if not is_json_dict(conductor):
+        return None
+    selected = conductor.get("selected_model")
+    return selected.strip() if isinstance(selected, str) and selected.strip() else None
 
 
 def _hash_json(payload: JsonDict) -> str:
@@ -148,6 +160,22 @@ def build_node_execution_observation(
         "result_keys": _json_string_list(keys),
         "error_type": error_type,
     }
+    # Model id for CheapestViable Q evidence (task type x node role x model).
+    selected_model = _selected_model_from_result(result)
+    if selected_model:
+        action_data["model_id"] = selected_model
+    else:
+        model_raw = node_spec.get("model")
+        if isinstance(model_raw, str) and model_raw.strip():
+            action_data["model_id"] = model_raw.strip()
+        config = node_spec.get("config", {})
+        if "model_id" not in action_data and is_json_dict(config):
+            cfg_model = config.get("model") or config.get("model_id")
+            if isinstance(cfg_model, str) and cfg_model.strip():
+                action_data["model_id"] = cfg_model.strip()
+    metadata_model = _metadata_str(state, "model_id") or _metadata_str(state, "model")
+    if metadata_model and "model_id" not in action_data:
+        action_data["model_id"] = metadata_model
     content_hash = _hash_json(
         {
             "tenant_id": tenant_id,
@@ -161,13 +189,7 @@ def build_node_execution_observation(
     )
     agent_id = _metadata_str(state, "agent_id") or token.user_id or f"node:{node_name}"
     client_id = _metadata_str(state, "platform") or _state_str(state, "platform")
-    scope_path = ".".join(
-        (
-            _safe_label(tenant_id, fallback="tenant"),
-            _safe_label(graph_name, fallback="graph"),
-            _safe_label(node_name, fallback="node"),
-        )
-    )
+    scope_path = build_node_scope_path(tenant_id, graph_name, node_name)
     summary = (
         f"node_execution success={str(success).lower()} "
         f"result_keys={','.join(keys) or '-'} error_type={error_type or '-'}"
@@ -205,6 +227,7 @@ def build_node_execution_observation(
 __all__ = [
     "NodeExecutionObservation",
     "NodeRole",
+    "build_node_scope_path",
     "build_node_execution_observation",
     "is_node_role",
 ]

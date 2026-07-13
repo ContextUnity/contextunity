@@ -18,18 +18,40 @@ from contextunity.router.cortex.memory.auto_extract import (
     extract_candidates,
     maybe_schedule_auto_extract,
     maybe_schedule_auto_extract_on_user_turn,
-    reset_auto_extract_cooldowns,
+    reset_auto_extract_coordinator,
     resolve_auto_extract_policy,
     run_auto_extract,
     trigger_enabled,
 )
 from contextunity.router.cortex.memory.policy import policy_filter_candidate
+from contextunity.router.modules.models.types import ModelRequest, ModelResponse, ProviderInfo
+
+_MODEL_ID = "provider/extractor"
+
+
+def _model_response(*, text: str) -> ModelResponse:
+    """Build a response whose provider metadata derives from one model id."""
+    provider, separator, model_name = _MODEL_ID.partition("/")
+    assert separator
+    return ModelResponse(
+        text=text,
+        raw_provider=ProviderInfo(
+            provider=provider,
+            model_name=model_name,
+            model_key=_MODEL_ID,
+        ),
+    )
 
 
 class RecordingBrainClient:
-    def __init__(self, *, fail_upsert: bool = False) -> None:
+    def __init__(self, *, fail_upsert: bool = False, fail_enqueue: bool = False) -> None:
         self.fail_upsert = fail_upsert
+        self.fail_enqueue = fail_enqueue
         self.upserts: list[JsonDict] = []
+        self.synapses_recorded: list[JsonDict] = []
+        self.synapse_rows: list[JsonDict] = []
+        self.query_synapses_calls: list[JsonDict] = []
+        self.enqueues: list[JsonDict] = []
 
     async def upsert_cell(self, **kwargs: object) -> ContextUnitPayload:
         if self.fail_upsert:
@@ -42,6 +64,47 @@ class RecordingBrainClient:
             "content_hash": content_hash,
             "tenant_id": payload.get("tenant_id"),
         }
+
+    async def query_synapses(self, **kwargs: object) -> list[JsonDict]:
+        self.query_synapses_calls.append(dict(kwargs))
+        return list(self.synapse_rows)
+
+    async def enqueue_cell_embedding(self, **kwargs: object) -> ContextUnitPayload:
+        """Record the production enqueue boundary without generating a vector."""
+        payload = dict(kwargs)
+        self.enqueues.append(payload)
+        if self.fail_enqueue:
+            raise ConnectionError("embedding queue unavailable")
+        return {"status": "pending", "accepted": True, "job_id": "job-1"}
+
+    async def record_synapse(self, **kwargs: object) -> ContextUnitPayload:
+        payload = dict(kwargs)
+        self.synapses_recorded.append(payload)
+        return {"id": f"syn-{len(self.synapses_recorded)}"}
+
+
+async def _fixture_extractor(
+    messages: list[ConversationMessage], *, model_id: str
+) -> list[ExtractedCellCandidate]:
+    """Deterministic test seam; production always calls the model registry."""
+    del model_id
+    return [
+        ExtractedCellCandidate(
+            cell_kind="fact",
+            content=message.content.strip(),
+            confidence=0.7,
+            content_hash=compute_content_hash(
+                tenant_id="acme_backend",
+                user_id="user-1",
+                cell_kind="fact",
+                content=message.content,
+            ),
+            source_episode_ids=["fixture-episode"],
+        )
+        for message in messages
+        if message.role in {"user", "human"}
+        and any(marker in message.content.lower() for marker in {"fact", "prefer"})
+    ]
 
 
 @pytest.fixture
@@ -56,15 +119,18 @@ def access_token() -> ContextToken:
 
 
 @pytest.fixture
-def enabled_config(tmp_path: Path) -> RouterConfig:
+def enabled_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> RouterConfig:
     config = RouterConfig()
+    config.local_mode = True
     config.memory.dlq0_path = str(tmp_path / "router-dlq0.jsonl")
     config.memory.auto_extract.enabled = True
     config.memory.auto_extract.min_messages = 3
 
     config.memory.auto_extract.confidence_threshold = 0.6
-    config.memory.auto_extract.extraction_model = "cheap-fast"
-    config.memory.auto_extract.models_catalog_path = str(FIXTURE_DIR / "models.yml")
+    catalog_path = Path(__file__).resolve().parents[6] / "tests/fixtures/phase3/models.yml"
+    monkeypatch.setenv("CU_ROUTER_CONDUCTOR_CATALOG_ROOTS", str(catalog_path.parent))
+    config.conductor.models_catalog_path = str(catalog_path)
+    config.memory.auto_extract.extraction_model = "mock/cheap-fast"
     return config
 
 
@@ -81,7 +147,7 @@ def _policy_from_config(config: RouterConfig) -> ResolvedAutoExtractPolicy:
         max_cost_usd=cfg.max_cost_usd,
         confidence_threshold=cfg.confidence_threshold,
         extraction_model=cfg.extraction_model,
-        models_catalog_path=cfg.models_catalog_path,
+        coordination_lease_seconds=cfg.coordination_lease_seconds,
     )
 
 
@@ -135,7 +201,7 @@ async def test_short_conversation_skips_extraction(
     phase3_fixtures: JsonDict,
 ):
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         convs = phase3_fixtures["conversations"]["acme_backend"]
         short_conv = convs[1]
@@ -156,19 +222,20 @@ async def test_short_conversation_skips_extraction(
 
         candidates = await extract_candidates(
             job.messages,
-            model_id="cheap-fast",
+            model_id="openai/test-extractor",
             tenant_id=job.tenant_id,
             user_id=job.user_id,
             episode_id=job.episode_id,
+            extractor=_fixture_extractor,
         )
         assert candidates
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()
 
 
 @pytest.mark.asyncio
-async def test_hash_dedup_skips_same_conversation(
+async def test_hash_dedup_does_not_mark_empty_extraction(
     enabled_config: RouterConfig,
     access_token: ContextToken,
     phase3_fixtures: JsonDict,
@@ -187,8 +254,9 @@ async def test_hash_dedup_skips_same_conversation(
         policy: ResolvedAutoExtractPolicy,
         brain_client: RecordingBrainClient | None = None,
         extractor=None,
+        **_kwargs: object,
     ) -> dict[str, object]:
-        del access_token, policy, brain_client, extractor
+        del access_token, policy, brain_client, extractor, _kwargs
         runs.append(job.episode_id)
         return {"accepted": 0}
 
@@ -198,7 +266,7 @@ async def test_hash_dedup_skips_same_conversation(
     monkeypatch.setattr(auto_extract_mod, "run_auto_extract", _track_run)
     monkeypatch.setattr(auto_extract_mod, "_schedule_background", _schedule_inline)
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         conv = phase3_fixtures["conversations"]["acme_backend"][0]
         messages = [
@@ -215,10 +283,10 @@ async def test_hash_dedup_skips_same_conversation(
         await asyncio.sleep(0.05)
         maybe_schedule_auto_extract(state=state, episode_id="ep-2")
         await asyncio.sleep(0.05)
-        assert runs == ["ep-1"]
+        assert runs == ["ep-1", "ep-2"]
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()
 
 
 @pytest.mark.asyncio
@@ -241,8 +309,9 @@ async def test_hash_dedup_allows_extract_when_conversation_changed(
         policy: ResolvedAutoExtractPolicy,
         brain_client: RecordingBrainClient | None = None,
         extractor=None,
+        **_kwargs: object,
     ) -> dict[str, object]:
-        del access_token, policy, brain_client, extractor
+        del access_token, policy, brain_client, extractor, _kwargs
         runs.append(job.episode_id)
         return {"accepted": 0}
 
@@ -252,7 +321,7 @@ async def test_hash_dedup_allows_extract_when_conversation_changed(
     monkeypatch.setattr(auto_extract_mod, "run_auto_extract", _track_run)
     monkeypatch.setattr(auto_extract_mod, "_schedule_background", _schedule_inline)
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         conv = phase3_fixtures["conversations"]["acme_backend"][0]
         base_messages = [
@@ -282,7 +351,7 @@ async def test_hash_dedup_allows_extract_when_conversation_changed(
         assert runs == ["ep-1", "ep-2"]
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()
 
 
 async def asyncio_sleep_zero() -> None:
@@ -298,7 +367,7 @@ async def test_pii_candidate_rejected_before_write(
     phase3_fixtures: JsonDict,
 ):
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         conv = phase3_fixtures["conversations"]["acme_backend"][0]
         job = _job_from_conversation(conv)
@@ -318,6 +387,7 @@ async def test_pii_candidate_rejected_before_write(
                     content_hash=compute_content_hash(
                         tenant_id=job.tenant_id,
                         user_id=job.user_id,
+                        cell_kind="fact",
                         content="Contact me at test@example.com",
                     ),
                     source_episode_ids=[job.episode_id],
@@ -338,7 +408,7 @@ async def test_pii_candidate_rejected_before_write(
         assert "policy_rejection" in dlq_text
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()
 
 
 @pytest.mark.asyncio
@@ -348,7 +418,7 @@ async def test_same_episode_hash_idempotent(
     phase3_fixtures: JsonDict,
 ):
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         conv = phase3_fixtures["conversations"]["acme_backend"][0]
         job = _job_from_conversation(conv)
@@ -357,19 +427,28 @@ async def test_same_episode_hash_idempotent(
 
         policy = _policy_from_config(enabled_config)
         first = await run_auto_extract(
-            job, access_token=access_token, policy=policy, brain_client=brain
+            job,
+            access_token=access_token,
+            policy=policy,
+            brain_client=brain,
+            extractor=_fixture_extractor,
         )
         second = await run_auto_extract(
-            job, access_token=access_token, policy=policy, brain_client=brain
+            job,
+            access_token=access_token,
+            policy=policy,
+            brain_client=brain,
+            extractor=_fixture_extractor,
         )
 
         assert first["accepted"] >= 1
         assert second["accepted"] >= 1
         assert len(brain.upserts) >= 2
         assert brain.upserts[0]["content_hash"] == brain.upserts[1]["content_hash"]
+        assert len(brain.enqueues) >= 2
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()
 
 
 @pytest.mark.asyncio
@@ -379,7 +458,7 @@ async def test_brain_unavailable_writes_dlq_user_path_unblocked(
     phase3_fixtures: JsonDict,
 ):
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         conv = phase3_fixtures["conversations"]["acme_backend"][0]
         job = _job_from_conversation(conv)
@@ -391,13 +470,48 @@ async def test_brain_unavailable_writes_dlq_user_path_unblocked(
             access_token=access_token,
             policy=_policy_from_config(enabled_config),
             brain_client=brain,
+            extractor=_fixture_extractor,
         )
         assert result["accepted"] == 0
+        assert result["failed"] is True
+        assert result["reason"] == "braincell_write_failed"
         dlq_text = Path(enabled_config.memory.dlq0_path).read_text(encoding="utf-8")
-        assert "auto_extract_failed" in dlq_text
+        assert "braincell_write_failed" in dlq_text
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()
+
+
+@pytest.mark.asyncio
+async def test_enqueue_failure_preserves_successful_extraction(
+    enabled_config: RouterConfig,
+    access_token: ContextToken,
+    phase3_fixtures: JsonDict,
+) -> None:
+    """A post-upsert enqueue fault must not turn the extraction into a failure."""
+    set_core_config(enabled_config)
+    reset_auto_extract_coordinator()
+    try:
+        conv = phase3_fixtures["conversations"]["acme_backend"][0]
+        job = _job_from_conversation(conv)
+        assert job is not None
+        brain = RecordingBrainClient(fail_enqueue=True)
+
+        result = await run_auto_extract(
+            job,
+            access_token=access_token,
+            policy=_policy_from_config(enabled_config),
+            brain_client=brain,
+            extractor=_fixture_extractor,
+        )
+
+        assert result["accepted"] >= 1
+        assert brain.upserts
+        dlq_text = Path(enabled_config.memory.dlq0_path).read_text(encoding="utf-8")
+        assert "embedding_enqueue_failed" in dlq_text
+    finally:
+        reset_core_config()
+        reset_auto_extract_coordinator()
 
 
 @pytest.mark.asyncio
@@ -414,7 +528,7 @@ async def test_multi_tenant_token_fails_closed_on_schedule(
         allowed_tenants=["acme_backend", "commerce-pim"],
     )
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         conv = phase3_fixtures["conversations"]["acme_backend"][0]
         messages = [
@@ -430,7 +544,7 @@ async def test_multi_tenant_token_fails_closed_on_schedule(
         await asyncio_sleep_zero()
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()
 
 
 @pytest.mark.asyncio
@@ -454,7 +568,7 @@ async def test_evidence_metadata_includes_graph_run_and_synapse_ids(
     phase3_fixtures: JsonDict,
 ):
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         conv = phase3_fixtures["conversations"]["acme_backend"][0]
         job = _job_from_conversation(conv)
@@ -475,16 +589,17 @@ async def test_evidence_metadata_includes_graph_run_and_synapse_ids(
             access_token=access_token,
             policy=_policy_from_config(enabled_config),
             brain_client=brain,
+            extractor=_fixture_extractor,
         )
         assert result["accepted"] >= 1
         metadata = brain.upserts[0].get("metadata")
         assert isinstance(metadata, dict)
         assert metadata.get("graph_run_id") == "run-evidence-1"
         assert metadata.get("synapse_evidence") == ["synapse-42"]
-        assert metadata.get("embedding_status") == "pending"
+        assert "embedding_status" not in metadata
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()
 
 
 @pytest.mark.asyncio
@@ -494,7 +609,7 @@ async def test_doc_tenant_never_written(
     phase3_fixtures: JsonDict,
 ):
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         conv = phase3_fixtures["conversations"]["acme_backend"][0]
         job = _job_from_conversation(conv)
@@ -515,11 +630,11 @@ async def test_doc_tenant_never_written(
             policy=_policy_from_config(enabled_config),
             brain_client=brain,
         )
-        assert result["reason"] == "doc_tenant_forbidden"
+        assert result["reason"] == "reserved_tenant_forbidden"
         assert brain.upserts == []
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()
 
 
 @pytest.mark.asyncio
@@ -541,8 +656,9 @@ async def test_cooldown_blocks_changed_conversation_within_window(
         policy: ResolvedAutoExtractPolicy,
         brain_client: RecordingBrainClient | None = None,
         extractor=None,
+        **_kwargs: object,
     ) -> dict[str, object]:
-        del access_token, policy, brain_client, extractor
+        del access_token, policy, brain_client, extractor, _kwargs
         runs.append(job.episode_id)
         return {"accepted": 0}
 
@@ -555,7 +671,7 @@ async def test_cooldown_blocks_changed_conversation_within_window(
     monkeypatch.setattr(auto_extract_mod, "run_auto_extract", _track_run)
     monkeypatch.setattr(auto_extract_mod, "_schedule_background", _schedule_inline)
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         conv = phase3_fixtures["conversations"]["acme_backend"][0]
         base_messages = [
@@ -585,7 +701,7 @@ async def test_cooldown_blocks_changed_conversation_within_window(
         assert runs == ["ep-1"]
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()
 
 
 @pytest.mark.asyncio
@@ -607,8 +723,9 @@ async def test_graph_manifest_can_disable_auto_extract(
         policy: ResolvedAutoExtractPolicy,
         brain_client: RecordingBrainClient | None = None,
         extractor=None,
+        **_kwargs: object,
     ) -> dict[str, object]:
-        del access_token, policy, brain_client, extractor
+        del access_token, policy, brain_client, extractor, _kwargs
         runs.append(job.episode_id)
         return {"accepted": 0}
 
@@ -618,7 +735,7 @@ async def test_graph_manifest_can_disable_auto_extract(
     monkeypatch.setattr(auto_extract_mod, "run_auto_extract", _track_run)
     monkeypatch.setattr(auto_extract_mod, "_schedule_background", _schedule_inline)
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         conv = phase3_fixtures["conversations"]["acme_backend"][0]
         messages = [
@@ -645,7 +762,7 @@ async def test_graph_manifest_can_disable_auto_extract(
         assert runs == []
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()
 
 
 @pytest.mark.asyncio
@@ -668,8 +785,9 @@ async def test_budget_exceeded_does_not_record_dedup_state(
         policy: ResolvedAutoExtractPolicy,
         brain_client: RecordingBrainClient | None = None,
         extractor=None,
+        **_kwargs: object,
     ) -> dict[str, object]:
-        del access_token, policy, brain_client, extractor
+        del access_token, policy, brain_client, extractor, _kwargs
         runs.append(job.episode_id)
         return {"accepted": 0, "skipped": True, "reason": "budget_exceeded"}
 
@@ -679,7 +797,7 @@ async def test_budget_exceeded_does_not_record_dedup_state(
     monkeypatch.setattr(auto_extract_mod, "run_auto_extract", _budget_fail)
     monkeypatch.setattr(auto_extract_mod, "_schedule_background", _schedule_inline)
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         conv = phase3_fixtures["conversations"]["acme_backend"][0]
         messages = [
@@ -699,7 +817,7 @@ async def test_budget_exceeded_does_not_record_dedup_state(
         assert runs == ["ep-budget-1", "ep-budget-2"]
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()
 
 
 @pytest.mark.asyncio
@@ -709,12 +827,30 @@ async def test_budget_exceeded_writes_dlq(
     phase3_fixtures: JsonDict,
     monkeypatch: pytest.MonkeyPatch,
 ):
+    from contextunity.router.conductor import ModelSelectionResult
+
+    selection = ModelSelectionResult(
+        status="rejected",
+        selected_model=None,
+        estimated_cost_usd=None,
+        reason="budget_exhausted",
+        candidates=(),
+        q_value_evidence=(),
+        fallback_reason="budget_exhausted",
+        task_type="memory_extract",
+        tenant_id="acme_backend",
+        node_role="worker",
+    )
+
+    async def _no_model(**_kwargs: object) -> tuple[None, ModelSelectionResult]:
+        return None, selection
+
     monkeypatch.setattr(
-        "contextunity.router.cortex.memory.auto_extract._select_extraction_model_id",
-        lambda policy: None,
+        "contextunity.router.cortex.memory.auto_extract.select_extraction_model",
+        _no_model,
     )
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         conv = phase3_fixtures["conversations"]["acme_backend"][0]
         job = _job_from_conversation(conv)
@@ -725,32 +861,33 @@ async def test_budget_exceeded_writes_dlq(
             policy=_policy_from_config(enabled_config),
             brain_client=RecordingBrainClient(),
         )
-        assert result["reason"] == "budget_exceeded"
+        assert result["reason"] == "budget_exhausted"
         dlq_text = Path(enabled_config.memory.dlq0_path).read_text(encoding="utf-8")
-        assert "auto_extract_failed" in dlq_text
+        assert "model_selection_failed" in dlq_text
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()
 
 
 @pytest.mark.asyncio
-async def test_mock_extract_candidates_from_fixture_conversation(
+async def test_injected_extractor_drives_runtime_contract(
     enabled_config: RouterConfig,
     access_token: ContextToken,
     phase3_fixtures: JsonDict,
 ):
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         conv = phase3_fixtures["conversations"]["acme_backend"][0]
         job = _job_from_conversation(conv)
         assert job is not None
         candidates = await extract_candidates(
             job.messages,
-            model_id="cheap-fast",
+            model_id="openai/test-extractor",
             tenant_id=job.tenant_id,
             user_id=job.user_id,
             episode_id=job.episode_id,
+            extractor=_fixture_extractor,
         )
         assert candidates
         brain = RecordingBrainClient()
@@ -759,13 +896,97 @@ async def test_mock_extract_candidates_from_fixture_conversation(
             access_token=access_token,
             policy=_policy_from_config(enabled_config),
             brain_client=brain,
+            extractor=_fixture_extractor,
         )
         assert result["accepted"] >= 1
         assert brain.upserts
         assert brain.upserts[0]["source_type"] == "auto_extract"
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()
+
+
+@pytest.mark.asyncio
+async def test_production_extractor_uses_configured_model_registry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.router.modules.models.registry import model_registry
+
+    calls: list[tuple[str, str | None]] = []
+    privacy_calls: list[str] = []
+
+    class _ConfiguredModel:
+        async def generate(self, request: ModelRequest, **_kwargs: object) -> ModelResponse:
+            assert "Conversation:" in request.parts[0].text
+            assert "content the user says not to remember" in request.parts[0].text
+            assert request.response_format == "json_object"
+            return _model_response(
+                text=(
+                    '{"facts":[{"cell_kind":"fact",'
+                    '"content":"User prefers concise answers",'
+                    '"confidence":0.91}]}'
+                ),
+            )
+
+    def _create_llm(model_id: str, **kwargs: object) -> _ConfiguredModel:
+        tenant_id = kwargs.get("tenant_id")
+        calls.append((model_id, tenant_id if isinstance(tenant_id, str) else None))
+        return _ConfiguredModel()
+
+    async def _privacy_invoke(
+        model: _ConfiguredModel,
+        request: ModelRequest,
+        _config: object,
+        **kwargs: object,
+    ) -> ModelResponse:
+        privacy_calls.append(str(kwargs.get("node_name")))
+        return await model.generate(request)
+
+    monkeypatch.setattr(model_registry, "create_llm", _create_llm)
+    monkeypatch.setattr(
+        "contextunity.router.cortex.compiler.node_executors.llm_invocation.generate_with_node_privacy",
+        _privacy_invoke,
+    )
+    candidates = await extract_candidates(
+        [ConversationMessage(role="user", content="I prefer concise answers")],
+        model_id=_MODEL_ID,
+        tenant_id="tenant-a",
+        user_id="user-a",
+        episode_id="episode-a",
+    )
+
+    assert calls == [(_MODEL_ID, "tenant-a")]
+    assert privacy_calls == ["auto_extract"]
+    assert [candidate.content for candidate in candidates] == ["User prefers concise answers"]
+    assert candidates[0].confidence == 0.91
+
+
+@pytest.mark.asyncio
+async def test_production_extractor_rejects_invalid_model_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.router.modules.models.registry import model_registry
+
+    class _InvalidModel:
+        async def generate(self, _request: ModelRequest, **_kwargs: object) -> ModelResponse:
+            return _model_response(
+                text='{"facts":[{"cell_kind":"document","content":"bad"}]}',
+            )
+
+    monkeypatch.setattr(
+        model_registry,
+        "create_llm",
+        lambda _model_id, **_kwargs: _InvalidModel(),
+    )
+
+    with pytest.raises(ValueError, match="invalid response"):
+        await extract_candidates(
+            [ConversationMessage(role="user", content="Remember this")],
+            model_id=_MODEL_ID,
+            tenant_id="tenant-a",
+            user_id="user-a",
+            episode_id="episode-a",
+        )
 
 
 def test_auto_extract_memory_config_accepts_trigger_blocks_and_budget_stubs() -> None:
@@ -778,7 +999,7 @@ def test_auto_extract_memory_config_accepts_trigger_blocks_and_budget_stubs() ->
                 "graph_completion": {"enabled": True},
                 "user_message": {"enabled": True, "cooldown_seconds": 120},
                 "max_cost_usd": 0.002,
-                "extraction_model": "cheap-fast",
+                "extraction_model": "openai/test-extractor",
             },
         }
     )
@@ -802,8 +1023,8 @@ def test_trigger_enabled_matrix() -> None:
         max_facts_per_extraction=5,
         max_cost_usd=0.001,
         confidence_threshold=0.65,
-        extraction_model="cheap-fast",
-        models_catalog_path=None,
+        extraction_model="openai/test-extractor",
+        coordination_lease_seconds=300,
     )
     assert trigger_enabled(graph_only, "graph_completion") is True
     assert trigger_enabled(graph_only, "user_message") is False
@@ -818,8 +1039,8 @@ def test_trigger_enabled_matrix() -> None:
         max_facts_per_extraction=5,
         max_cost_usd=0.001,
         confidence_threshold=0.65,
-        extraction_model="cheap-fast",
-        models_catalog_path=None,
+        extraction_model="openai/test-extractor",
+        coordination_lease_seconds=300,
     )
     assert trigger_enabled(both, "user_message") is True
 
@@ -833,8 +1054,8 @@ def test_trigger_enabled_matrix() -> None:
         max_facts_per_extraction=5,
         max_cost_usd=0.001,
         confidence_threshold=0.65,
-        extraction_model="cheap-fast",
-        models_catalog_path=None,
+        extraction_model="openai/test-extractor",
+        coordination_lease_seconds=300,
     )
     assert trigger_enabled(disabled, "graph_completion") is False
 
@@ -920,9 +1141,9 @@ async def test_user_turn_hook_schedules_with_user_message_trigger(
 
 
 @pytest.mark.asyncio
-async def test_mock_extract_ignores_assistant_only_facts(enabled_config: RouterConfig):
+async def test_injected_extractor_ignores_assistant_only_facts(enabled_config: RouterConfig):
     set_core_config(enabled_config)
-    reset_auto_extract_cooldowns()
+    reset_auto_extract_coordinator()
     try:
         messages = [
             ConversationMessage(role="user", content="Hello"),
@@ -930,12 +1151,13 @@ async def test_mock_extract_ignores_assistant_only_facts(enabled_config: RouterC
         ]
         candidates = await extract_candidates(
             messages,
-            model_id="cheap-fast",
+            model_id="openai/test-extractor",
             tenant_id="acme_backend",
             user_id="user-1",
             episode_id="episode-1",
+            extractor=_fixture_extractor,
         )
         assert candidates == []
     finally:
         reset_core_config()
-        reset_auto_extract_cooldowns()
+        reset_auto_extract_coordinator()

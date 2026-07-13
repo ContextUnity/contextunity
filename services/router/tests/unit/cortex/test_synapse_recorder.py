@@ -158,6 +158,30 @@ class TestResolveTenantIdFailClosed:
         assert _resolve_tenant_id(self._state("tenant_a"), token) == "tenant_a"
 
 
+def test_node_observation_uses_selected_conductor_model(access_token: ContextToken):
+    from time import perf_counter
+
+    from contextunity.router.cortex.node_observation import build_node_execution_observation
+
+    observation = build_node_execution_observation(
+        node_name="answer",
+        node_spec={"name": "answer", "type": "llm", "model": "cheap-fast"},
+        state={
+            "tenant_id": "tenant_a",
+            "metadata": {"graph_name": "tenant_a:chat"},
+        },
+        token=access_token,
+        started_at=perf_counter(),
+        result={
+            "final_output": {"ok": True},
+            "dynamic": {"conductor": {"selected_model": "balanced"}},
+        },
+        error=None,
+    )
+    assert observation["action_data"]["model_id"] == "balanced"
+    assert observation["scope_path"] == "tenant_a.tenant_a_chat.answer"
+
+
 @pytest.mark.asyncio
 async def test_observation_build_failure_writes_dlq_event(tmp_path: Path):
     """A build failure (e.g. unresolvable tenant) must leave a replayable

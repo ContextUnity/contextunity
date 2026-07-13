@@ -282,7 +282,7 @@ class TestRouterGraphLocalContract:
                         "name": "tool_exec",
                         "tool_binding": "federated:medical_sql",
                         "meta": {
-                            "handler": "nszu.chat.tools.execute_safe_query",
+                            "handler": "sample_project.chat.tools.execute_safe_query",
                             "source": "toolkit",
                             "toolkit": "MedSqlToolkit",
                         },
@@ -293,7 +293,7 @@ class TestRouterGraphLocalContract:
         )
         meta = graph.nodes[0].meta
         assert meta is not None
-        assert meta.handler == "nszu.chat.tools.execute_safe_query"
+        assert meta.handler == "sample_project.chat.tools.execute_safe_query"
         assert meta.source == "toolkit"
         assert meta.toolkit == "MedSqlToolkit"
 

@@ -5,7 +5,8 @@ Defaults live **once** here. Two public shapes:
 - :class:`AutoExtractSettings` — full router.yml values (non-optional defaults).
 - :class:`AutoExtractMemoryConfig` — graph override layer (all fields optional).
 
-Legacy flat-field migration is shared so both layers stay in lockstep.
+Flat legacy keys (``strategy`` / top-level ``hash_dedup`` / ``cooldown_seconds``)
+are **rejected** — use nested ``graph_completion`` / ``user_message`` blocks.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 from typing import ClassVar
 
 from contextunity.core.types import is_object_dict
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # ── Single source of default values (no silent drift between L0 / L2) ──
 
@@ -22,42 +23,27 @@ AE_DEFAULT_MIN_MESSAGES: int = 4
 AE_DEFAULT_MAX_FACTS: int = 5
 AE_DEFAULT_MAX_COST_USD: float = 0.001
 AE_DEFAULT_CONFIDENCE: float = 0.65
-AE_DEFAULT_EXTRACTION_MODEL: str = "cheap-fast"
+AE_DEFAULT_EXTRACTION_MODEL: str = ""
 AE_DEFAULT_GRAPH_COMPLETION_ENABLED: bool = True
 AE_DEFAULT_HASH_DEDUP: bool = True
 AE_DEFAULT_USER_MESSAGE_ENABLED: bool = False
 AE_DEFAULT_COOLDOWN_SECONDS: int = 0
+AE_DEFAULT_COORDINATION_LEASE_SECONDS: int = 300
+
+_LEGACY_FLAT_KEYS: frozenset[str] = frozenset({"strategy", "hash_dedup", "cooldown_seconds"})
 
 
-def migrate_legacy_auto_extract_flat_fields(data: object) -> object:
-    """Rewrite legacy flat ``strategy`` / ``hash_dedup`` / ``cooldown_seconds``."""
+def _reject_legacy_auto_extract_flat_fields(data: object) -> object:
+    """Fail closed on removed flat auto-extract keys."""
     if not is_object_dict(data):
         return data
-    legacy_strategy = data.pop("strategy", None)
-    legacy_hash_dedup = data.pop("hash_dedup", None)
-    legacy_cooldown = data.pop("cooldown_seconds", None)
-    if legacy_strategy is None and legacy_hash_dedup is None and legacy_cooldown is None:
-        return data
-
-    graph_raw = data.get("graph_completion", {})
-    user_raw = data.get("user_message", {})
-    graph: dict[str, object] = dict(graph_raw) if is_object_dict(graph_raw) else {}
-    user: dict[str, object] = dict(user_raw) if is_object_dict(user_raw) else {}
-
-    if legacy_strategy in ("graph_completion", "both"):
-        graph.setdefault("enabled", True)
-    elif legacy_strategy == "user_message":
-        graph.setdefault("enabled", False)
-    if legacy_strategy in ("user_message", "both"):
-        user.setdefault("enabled", True)
-
-    if legacy_hash_dedup is not None and "hash_dedup" not in graph:
-        graph["hash_dedup"] = legacy_hash_dedup
-    if legacy_cooldown is not None and "cooldown_seconds" not in user:
-        user["cooldown_seconds"] = legacy_cooldown
-
-    data["graph_completion"] = graph
-    data["user_message"] = user
+    found = sorted(k for k in _LEGACY_FLAT_KEYS if k in data)
+    if found:
+        raise ValueError(
+            "legacy auto_extract flat fields removed: "
+            + ", ".join(found)
+            + "; use nested graph_completion / user_message blocks"
+        )
     return data
 
 
@@ -67,7 +53,7 @@ def migrate_legacy_auto_extract_flat_fields(data: object) -> object:
 class AutoExtractGraphCompletionSettings(BaseModel):
     """Extract scheduling after ``brain_memory_write`` (graph completion)."""
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     enabled: bool = AE_DEFAULT_GRAPH_COMPLETION_ENABLED
     hash_dedup: bool = Field(
@@ -79,7 +65,7 @@ class AutoExtractGraphCompletionSettings(BaseModel):
 class AutoExtractUserMessageSettings(BaseModel):
     """Extract scheduling after each user turn on an LLM node."""
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     enabled: bool = AE_DEFAULT_USER_MESSAGE_ENABLED
     cooldown_seconds: int = Field(
@@ -92,7 +78,7 @@ class AutoExtractUserMessageSettings(BaseModel):
 class AutoExtractSettings(BaseModel):
     """Fire-and-forget conversation extraction rollout gate (router.yml)."""
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     enabled: bool = AE_DEFAULT_ENABLED
     graph_completion: AutoExtractGraphCompletionSettings = Field(
@@ -106,12 +92,26 @@ class AutoExtractSettings(BaseModel):
     max_cost_usd: float = Field(default=AE_DEFAULT_MAX_COST_USD, gt=0)
     confidence_threshold: float = Field(default=AE_DEFAULT_CONFIDENCE, ge=0.0, le=1.0)
     extraction_model: str = AE_DEFAULT_EXTRACTION_MODEL
-    models_catalog_path: str | None = None
+    coordination_lease_seconds: int = Field(
+        default=AE_DEFAULT_COORDINATION_LEASE_SECONDS,
+        ge=30,
+        le=3600,
+        description="Lease TTL for one in-flight extraction coordination key.",
+    )
+
+    @field_validator("extraction_model")
+    @classmethod
+    def _validate_extraction_model(cls, value: str) -> str:
+        if not value.strip():
+            return ""
+        from contextunity.core.model_reference import validate_model_reference
+
+        return validate_model_reference(value, field_name="memory.auto_extract.extraction_model")
 
     @model_validator(mode="before")
     @classmethod
-    def _migrate_legacy_flat_fields(cls, data: object) -> object:
-        return migrate_legacy_auto_extract_flat_fields(data)
+    def _reject_legacy_flat_fields(cls, data: object) -> object:
+        return _reject_legacy_auto_extract_flat_fields(data)
 
 
 # ── Graph override layer (all optional) ───────────────────────────
@@ -152,15 +152,27 @@ class AutoExtractMemoryConfig(BaseModel, frozen=True):
     confidence_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
     extraction_model: str | None = None
 
+    @field_validator("extraction_model")
+    @classmethod
+    def _validate_extraction_model(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        from contextunity.core.model_reference import validate_model_reference
+
+        return validate_model_reference(
+            value, field_name="config.memory.auto_extract.extraction_model"
+        )
+
     @model_validator(mode="before")
     @classmethod
-    def _migrate_legacy_flat_fields(cls, data: object) -> object:
-        return migrate_legacy_auto_extract_flat_fields(data)
+    def _reject_legacy_flat_fields(cls, data: object) -> object:
+        return _reject_legacy_auto_extract_flat_fields(data)
 
 
 __all__ = [
     "AE_DEFAULT_COOLDOWN_SECONDS",
     "AE_DEFAULT_CONFIDENCE",
+    "AE_DEFAULT_COORDINATION_LEASE_SECONDS",
     "AE_DEFAULT_ENABLED",
     "AE_DEFAULT_EXTRACTION_MODEL",
     "AE_DEFAULT_GRAPH_COMPLETION_ENABLED",
@@ -175,5 +187,4 @@ __all__ = [
     "AutoExtractSettings",
     "AutoExtractUserMessageConfig",
     "AutoExtractUserMessageSettings",
-    "migrate_legacy_auto_extract_flat_fields",
 ]

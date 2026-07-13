@@ -99,6 +99,7 @@ def registered_project_config_from_bundle(
     if allowed:
         config["allowed_tenants"] = allowed
     config["policy"] = get_json_dict(bundle, "policy")
+    config["conductor"] = get_json_dict(bundle, "conductor")
     config["tools"] = tools_from_graph_federated_tools(bundle, project_id=project_id)
     config["services"] = get_json_dict(bundle, "services")
     config["graph"] = _graph_map_from_json(graph_map)
@@ -114,6 +115,7 @@ def registered_project_config_from_persisted(
 ) -> RegisteredProjectConfig:
     """Rebuild ``RegisteredProjectConfig`` from a Redis-persisted bundle payload."""
     policy_raw = payload.get("policy")
+    conductor_raw = payload.get("conductor")
     services_raw = payload.get("services")
     config: RegisteredProjectConfig = {}
     project_id_raw = payload.get("project_id")
@@ -123,6 +125,7 @@ def registered_project_config_from_persisted(
     if allowed:
         config["allowed_tenants"] = allowed
     config["policy"] = policy_raw if is_json_dict(policy_raw) else {}
+    config["conductor"] = conductor_raw if is_json_dict(conductor_raw) else {}
     config["tools"] = (
         tools_from_graph_federated_tools(payload, project_id=project_id_raw)
         if isinstance(project_id_raw, str) and project_id_raw

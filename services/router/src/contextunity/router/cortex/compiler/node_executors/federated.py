@@ -10,7 +10,7 @@ import asyncio
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.manifest.helpers import parse_tool_ref
-from contextunity.core.types import is_json_dict, is_object_dict
+from contextunity.core.types import JsonDict, is_json_dict, is_object_dict
 from langchain_core.runnables import RunnableConfig
 
 from contextunity.router.core.exceptions import (
@@ -326,10 +326,30 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
 
         # Write to both output key and intermediate_results (accumulated).
         # Only node_name as key — no project-specific aliases in platform code.
+        from contextunity.router.conductor.federated import federated_binding_state_update
+
+        tool_result: JsonDict = {"status": "ok"}
+        if is_object_dict(result):
+            status_raw = result.get("status")
+            if isinstance(status_raw, str):
+                tool_result["status"] = status_raw
+            dur = result.get("duration_ms")
+            if isinstance(dur, (int, float)):
+                tool_result["duration_ms"] = int(dur)
+        fed_patch = federated_binding_state_update(
+            binding=(
+                tool_binding if tool_binding.startswith("federated:") else f"federated:{tool_name}"
+            ),
+            graph_id=project_id or "unknown",
+            node_id=node_name,
+            tool_result=tool_result,
+            graph_scoped=True,
+        )
         return {
             str(state_output_key): tagged_result,
             "intermediate_results": {node_name: tagged_result},
             "_last_node": node_name,
+            **fed_patch,
         }
 
     return federated_executor

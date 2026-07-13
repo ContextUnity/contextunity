@@ -105,18 +105,18 @@ def _collect_keys(value: object, sink: set[str]) -> None:
 async def test_discovery_json_never_leaks_tenant_or_secret_fields() -> None:
     """Introspection JSON must expose only the sanitized contract keys."""
     service = _DiscoveryService()
-    service._project_tools["nszu"] = ["medical_sql"]
-    service._project_graphs["nszu"] = {
-        "default": "project:nszu:analytics",
-        "analytics": "project:nszu:analytics",
+    service._project_tools["sample_project"] = ["medical_sql"]
+    service._project_graphs["sample_project"] = {
+        "default": "project:sample_project:analytics",
+        "analytics": "project:sample_project:analytics",
     }
     # In-memory config deliberately carries ownership + credential fields that
     # MUST be stripped from the wire.
-    service._project_configs["nszu"] = {
-        "project_id": "nszu",
-        "owner_tenant": "nszu",
-        "tenant_id": "nszu",
-        "allowed_tenants": ["nszu", "nszu-staging"],
+    service._project_configs["sample_project"] = {
+        "project_id": "sample_project",
+        "owner_tenant": "sample_project",
+        "tenant_id": "sample_project",
+        "allowed_tenants": ["sample_project", "sample_project-staging"],
         "project_secret": "super-secret-hmac",
         "api_keys": {"openai": "sk-leak"},
         "secrets": {"CU_ROUTER_DEFAULT_MODEL_KEY": "leak"},
@@ -133,9 +133,9 @@ async def test_discovery_json_never_leaks_tenant_or_secret_fields() -> None:
     }
 
     token = ContextToken(
-        token_id="introspect-nszu",
-        permissions=(Permissions.ROUTER_INTROSPECT, Permissions.introspect("nszu")),
-        allowed_tenants=("nszu",),
+        token_id="introspect-sample_project",
+        permissions=(Permissions.ROUTER_INTROSPECT, Permissions.introspect("sample_project")),
+        allowed_tenants=("sample_project",),
     )
 
     with _introspect_auth(token):
@@ -147,7 +147,7 @@ async def test_discovery_json_never_leaks_tenant_or_secret_fields() -> None:
     project = projects[0]
 
     assert set(project.keys()) == _ALLOWED_PROJECT_KEYS
-    assert project["project_id"] == "nszu"
+    assert project["project_id"] == "sample_project"
 
     seen_keys: set[str] = set()
     _collect_keys(payload, seen_keys)
@@ -214,8 +214,8 @@ class _RegistrationService(RegistrationMixin):
 
 def _multi_tenant_bundle() -> dict[str, object]:
     return {
-        "project_id": "nszu",
-        "allowed_tenants": ["nszu", "nszu-staging"],
+        "project_id": "sample_project",
+        "allowed_tenants": ["sample_project", "sample_project-staging"],
         "default_graph": "main",
         "graph": {
             "main": {
@@ -229,11 +229,11 @@ def _multi_tenant_bundle() -> dict[str, object]:
 
 def _auth_ctx(allowed_tenants: tuple[str, ...]) -> VerifiedAuthContext:
     token = ContextToken(
-        token_id="bootstrap-nszu",
-        permissions=(Permissions.register("nszu"),),
+        token_id="bootstrap-sample_project",
+        permissions=(Permissions.register("sample_project"),),
         allowed_tenants=allowed_tenants,
     )
-    return VerifiedAuthContext.from_token(token, "raw-token", project_id="nszu")
+    return VerifiedAuthContext.from_token(token, "raw-token", project_id="sample_project")
 
 
 @contextmanager
@@ -241,7 +241,7 @@ def _register_auth(auth_ctx: VerifiedAuthContext, bundle: dict[str, object]) -> 
     unit = MagicMock()
     unit.payload = {"bundle": bundle}
     unit.trace_id = __import__("uuid").uuid4()
-    unit.security = SecurityScopes(write=["tools:register:nszu"])
+    unit.security = SecurityScopes(write=["tools:register:sample_project"])
 
     async def _get_ctx(_context: object, *, project_id: str) -> VerifiedAuthContext:
         _ = project_id
@@ -262,8 +262,8 @@ async def test_register_manifest_rejects_token_not_covering_bundle_tenants() -> 
     """Bootstrap token scoped to a subset of bundle tenants must be denied."""
     service = _RegistrationService()
     bundle = _multi_tenant_bundle()
-    # Token covers only 'nszu', bundle requires {'nszu', 'nszu-staging'}.
-    auth_ctx = _auth_ctx(("nszu",))
+    # Token covers only 'sample_project', bundle requires {'sample_project', 'sample_project-staging'}.
+    auth_ctx = _auth_ctx(("sample_project",))
     context = _StubGrpcContext()
 
     with _register_auth(auth_ctx, bundle):
@@ -273,7 +273,7 @@ async def test_register_manifest_rejects_token_not_covering_bundle_tenants() -> 
     payload = MessageToDict(response.payload)
     assert "error" in payload or payload.get("status") == "error"
     # Project state must not be mutated on rejection.
-    assert "nszu" not in service._project_tools
+    assert "sample_project" not in service._project_tools
 
 
 @pytest.mark.asyncio
@@ -281,11 +281,14 @@ async def test_register_manifest_accepts_token_covering_all_bundle_tenants() -> 
     """Bootstrap token covering every bundle tenant passes the tenant gate."""
     service = _RegistrationService()
     # Hash-match early-return path: tenant gate runs, then idempotent return.
-    service._project_graphs["nszu"] = {"default": "project:nszu:main", "main": "project:nszu:main"}
-    service._project_tools["nszu"] = ["medical_sql"]
+    service._project_graphs["sample_project"] = {
+        "default": "project:sample_project:main",
+        "main": "project:sample_project:main",
+    }
+    service._project_tools["sample_project"] = ["medical_sql"]
 
     bundle = _multi_tenant_bundle()
-    auth_ctx = _auth_ctx(("nszu", "nszu-staging"))
+    auth_ctx = _auth_ctx(("sample_project", "sample_project-staging"))
     context = _StubGrpcContext()
 
     allow_decision = MagicMock()

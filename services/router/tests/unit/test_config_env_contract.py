@@ -15,11 +15,11 @@ def test_router_nested_env_overrides_do_not_wipe_siblings(monkeypatch):
     fallback_llms is now YAML-only (compound env var parsing removed).
     """
     reset_core_config()
-    monkeypatch.setenv("CU_ROUTER_DEFAULT_LLM", "my-model")
+    monkeypatch.setenv("CU_ROUTER_DEFAULT_LLM", "openai/my-model")
 
     cfg = get_core_config()
 
-    assert cfg.models.default_llm == "my-model"
+    assert cfg.models.default_llm == "openai/my-model"
     # fallback_llms is YAML-only; env var no longer parsed
     assert cfg.models.fallback_llms == []
     reset_core_config()
@@ -55,3 +55,30 @@ def test_router_synapse_lookup_rollout_flag_defaults_off_and_env_enables(monkeyp
 def test_router_config_rejects_unknown_security_field() -> None:
     with pytest.raises(ValidationError, match="tls_require_client_authx"):
         RouterConfig.model_validate({"tls_require_client_authx": False})
+
+
+def test_auto_extract_coordination_lease_resolves_from_env(monkeypatch) -> None:
+    reset_core_config()
+    monkeypatch.setenv("CU_ROUTER_MEMORY_AUTO_EXTRACT_COORDINATION_LEASE_SECONDS", "180")
+    assert get_core_config().memory.auto_extract.coordination_lease_seconds == 180
+    reset_core_config()
+
+
+def test_deployed_auto_extract_requires_redis() -> None:
+    with pytest.raises(ValidationError, match="requires Redis"):
+        RouterConfig.model_validate(
+            {
+                "local_mode": False,
+                "redis": {"enabled": False},
+                "memory": {"auto_extract": {"enabled": True}},
+            }
+        )
+
+    config = RouterConfig.model_validate(
+        {
+            "local_mode": True,
+            "redis": {"enabled": False},
+            "memory": {"auto_extract": {"enabled": True}},
+        }
+    )
+    assert config.local_mode is True

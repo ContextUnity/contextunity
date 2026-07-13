@@ -34,7 +34,7 @@ def parent_token() -> ContextToken:
     return ContextToken(
         token_id="t1",
         permissions=("tool:inner_echo:execute", "tool:inner_echo"),
-        allowed_tenants=("nszu", "nszu-staging"),
+        allowed_tenants=("sample_project", "sample_project-staging"),
     )
 
 
@@ -43,14 +43,14 @@ def test_secure_tool_narrows_token_to_bound_tenants(parent_token: ContextToken) 
     tool = SecureTool.wrap(
         inner,
         permission="tool:inner_echo",
-        allowed_tenants=("nszu-staging",),
+        allowed_tenants=("sample_project-staging",),
     )
     token_ref = set_current_access_token(parent_token)
     try:
         result = tool.invoke({})
     finally:
         reset_current_access_token(token_ref)
-    assert result == "nszu-staging"
+    assert result == "sample_project-staging"
 
 
 def test_secure_tool_intersects_bound_with_already_narrowed_context(
@@ -58,18 +58,18 @@ def test_secure_tool_intersects_bound_with_already_narrowed_context(
 ) -> None:
     narrowed = TokenBuilder().attenuate(
         parent_token,
-        allowed_tenants=("nszu-staging",),
+        allowed_tenants=("sample_project-staging",),
         agent_id="node:agent",
     )
     inner = _InnerEcho()
     tool = SecureTool.wrap(
         inner,
         permission="tool:inner_echo",
-        allowed_tenants=("nszu", "nszu-staging"),
+        allowed_tenants=("sample_project", "sample_project-staging"),
     )
     token_ref = set_current_access_token(narrowed)
     try:
         result = tool.invoke({})
     finally:
         reset_current_access_token(token_ref)
-    assert result == "nszu-staging"
+    assert result == "sample_project-staging"

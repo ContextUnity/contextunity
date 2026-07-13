@@ -74,11 +74,13 @@ async def agent_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
     model_name = node_config.get("model", core_config.models.default_llm)
 
     from contextunity.router.cortex.config_resolution import metadata_project_id
+    from contextunity.router.cortex.tenant_resolution import resolve_token_tenant
 
     ctx_token = state.get("__token__")
-    tenant_id = ""
-    if isinstance(ctx_token, ContextToken) and ctx_token.allowed_tenants:
-        tenant_id = ctx_token.allowed_tenants[0]
+    tenant_id = resolve_token_tenant(
+        ctx_token if isinstance(ctx_token, ContextToken) else None,
+        boundary="Dispatcher agent model",
+    )
 
     llm = model_registry.create_llm(
         model_name,

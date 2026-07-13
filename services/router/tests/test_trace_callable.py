@@ -105,8 +105,8 @@ class TestLogExecutionTrace:
         mock_get_client.return_value = mock_client
 
         result = await log_execution_trace.coroutine(
-            tenant_id="nszu",
-            agent_id="nszu",
+            tenant_id="sample_project",
+            agent_id="sample_project",
             session_id="session-123",
             user_id="platform",
             graph_name="planner",

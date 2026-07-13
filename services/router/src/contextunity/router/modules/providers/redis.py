@@ -6,6 +6,8 @@ from typing import Protocol
 
 import redis.asyncio as redis
 from contextunity.core import get_contextunit_logger
+from contextunity.core.narrowing import await_object
+from redis.exceptions import RedisError
 
 from contextunity.router.core.exceptions import RouterStorageError
 
@@ -106,6 +108,79 @@ class RedisProvider:
             except Exception as e:
                 logger.error("Failed to connect to Redis: %s", e)
                 self._client = None
+
+    async def _require_client(self) -> redis.Redis:
+        """Return a live client for operations that must fail closed."""
+        if not self._client:
+            await self.connect()
+        if self._client is None:
+            raise RouterStorageError("Redis is unavailable")
+        return self._client
+
+    async def set_if_absent(self, key: str, value: str, *, ttl_seconds: int) -> bool:
+        """Atomically acquire a bounded key or fail when Redis is unavailable."""
+        client = await self._require_client()
+        try:
+            call: object = client.set(key, value, ex=ttl_seconds, nx=True)
+            result = await await_object(call)
+        except RedisError as exc:
+            raise RouterStorageError("Redis coordination write failed") from exc
+        return result is True
+
+    async def get_required(self, key: str) -> str | None:
+        """Read a coordination key and fail when Redis is unavailable."""
+        client = await self._require_client()
+        try:
+            call: object = client.get(key)
+            result = await await_object(call)
+        except RedisError as exc:
+            raise RouterStorageError("Redis coordination read failed") from exc
+        return result if isinstance(result, str) else None
+
+    async def compare_and_delete(self, key: str, expected: str) -> bool:
+        """Delete a key only when it still contains the caller's lease token."""
+        client = await self._require_client()
+        try:
+            call: object = client.eval(
+                "if redis.call('get', KEYS[1]) == ARGV[1] then "
+                "return redis.call('del', KEYS[1]) else return 0 end",
+                1,
+                key,
+                expected,
+            )
+            result = await await_object(call)
+        except RedisError as exc:
+            raise RouterStorageError("Redis coordination delete failed") from exc
+        return result == 1
+
+    async def compare_and_set(
+        self,
+        key: str,
+        expected: str,
+        value: str,
+        *,
+        ttl_seconds: int | None,
+    ) -> bool:
+        """Replace a lease token without overwriting a newer owner."""
+        client = await self._require_client()
+        try:
+            if ttl_seconds is None:
+                script = (
+                    "if redis.call('get', KEYS[1]) == ARGV[1] then "
+                    "redis.call('set', KEYS[1], ARGV[2]); return 1 else return 0 end"
+                )
+                call: object = client.eval(script, 1, key, expected, value)
+            else:
+                script = (
+                    "if redis.call('get', KEYS[1]) == ARGV[1] then "
+                    "redis.call('set', KEYS[1], ARGV[2], 'EX', ARGV[3]); "
+                    "return 1 else return 0 end"
+                )
+                call = client.eval(script, 1, key, expected, value, str(ttl_seconds))
+            result = await await_object(call)
+        except RedisError as exc:
+            raise RouterStorageError("Redis coordination finalize failed") from exc
+        return result == 1
 
     def pipeline(self) -> RedisRateLimitPipeline:
         """Return a Redis pipeline for batching commands.

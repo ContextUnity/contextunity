@@ -231,13 +231,15 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
                 ``BaseChatModel``.
         """
         from contextunity.router.cortex.config_resolution import metadata_project_id
+        from contextunity.router.cortex.tenant_resolution import resolve_token_tenant
         from contextunity.router.modules.models import model_registry
         from contextunity.router.modules.tools import discover_tools_for_project
 
         ctx_token = state.get("__token__")
-        tenant_id = ""
-        if isinstance(ctx_token, ContextToken) and ctx_token.allowed_tenants:
-            tenant_id = ctx_token.allowed_tenants[0]
+        tenant_id = resolve_token_tenant(
+            ctx_token if isinstance(ctx_token, ContextToken) else None,
+            boundary=f"Agent node {node_name!r}",
+        )
 
         available = {
             tool.name: tool for tool in discover_tools_for_project(metadata_project_id(state))

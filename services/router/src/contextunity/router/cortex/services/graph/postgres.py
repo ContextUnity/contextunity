@@ -237,7 +237,7 @@ class PostgresGraphService(GraphService):
             SELECT id
             FROM cells
             WHERE tenant_id = %s
-              AND node_kind = 'concept'
+              AND cell_kind = 'concept'
               AND lower(content) = ANY(%s::text[])
             """,
             [tenant_id, concept_keys],

@@ -32,7 +32,7 @@ def _state(
         "metadata": {
             **({"tenant_id": metadata_tenant_id} if metadata_tenant_id is not None else {}),
             "project_config": {
-                "project_id": "nszu",
+                "project_id": "sample_project",
                 "allowed_tenants": ["tenant-a", "tenant-b"],
                 "services": {"shield": {"enabled": shield_enabled}},
                 "nodes": [node],
@@ -56,7 +56,7 @@ def test_shield_enabled_prompt_comes_from_shield(monkeypatch):
 
     assert prompt == CANONICAL_PROMPT
     # No metadata.graph_name → legacy flat path
-    assert calls == [("nszu/prompts/planner", "tenant-b")]
+    assert calls == [("sample_project/prompts/planner", "tenant-b")]
 
 
 def test_shield_enabled_prompt_uses_graph_scoped_path(monkeypatch):
@@ -71,7 +71,7 @@ def test_shield_enabled_prompt_uses_graph_scoped_path(monkeypatch):
 
     state = _state()
     # Active graph key "default" matches project_config.graph.default
-    state["metadata"]["graph_name"] = "project:nszu:default"
+    state["metadata"]["graph_name"] = "project:sample_project:default"
     state["metadata"]["project_config"]["graph"]["default"]["nodes"] = [
         {
             "name": "planner",
@@ -82,7 +82,7 @@ def test_shield_enabled_prompt_uses_graph_scoped_path(monkeypatch):
     prompt = resolve_node_prompt(state, "planner", "Injected manifest prompt")
 
     assert prompt == CANONICAL_PROMPT
-    assert calls == [("nszu/prompts/default/planner", "tenant-b")]
+    assert calls == [("sample_project/prompts/default/planner", "tenant-b")]
 
 
 def test_shield_enabled_prompt_validation_preserves_trailing_newline(monkeypatch):
@@ -117,7 +117,7 @@ def test_shield_enabled_prompt_uses_active_tenant(monkeypatch):
     )
 
     assert prompt == CANONICAL_PROMPT
-    assert calls == [("nszu/prompts/planner", "tenant-b")]
+    assert calls == [("sample_project/prompts/planner", "tenant-b")]
 
 
 def test_shield_enabled_prompt_rejects_active_tenant_outside_scope(monkeypatch):

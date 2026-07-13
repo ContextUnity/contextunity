@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import ClassVar, Literal
 
+from contextunity.core.model_reference import validate_model_reference
 from contextunity.core.types import is_object_dict
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from contextunity.router.core.config.auto_extract import (
     AutoExtractGraphCompletionSettings as AutoExtractGraphCompletionSettings,
@@ -43,6 +44,18 @@ class ModelsConfig(BaseModel):
     # Set via CU_ROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4,google/gemini-2.5-flash"
     fallback_llms: list[str] = Field(default_factory=list)
     allow_global_fallback: bool = False
+
+    @field_validator("default_llm", "default_embeddings", mode="after")
+    @classmethod
+    def validate_default_model(cls, value: str) -> str:
+        """Reject logical aliases before the model registry is called."""
+        return validate_model_reference(value, field_name="models default")
+
+    @field_validator("fallback_llms", mode="after")
+    @classmethod
+    def validate_fallback_models(cls, value: list[str]) -> list[str]:
+        """Validate every global fallback as an executable model reference."""
+        return [validate_model_reference(item, field_name="models fallback") for item in value]
 
 
 class LLMConfig(BaseModel):
@@ -98,6 +111,34 @@ class MemoryConfig(BaseModel):
         if "synapse_lookup_enabled" in data and "synapse_lookup" not in data:
             data["synapse_lookup"] = {"enabled": data.pop("synapse_lookup_enabled")}
         return data
+
+
+class ConductorSettings(BaseModel):
+    """L0 RouterConductor gates (``router.yml`` ``conductor.*``) — Phase 3 M05.
+
+    Defaults off. Project-level pins remain under manifest ``router.config.policy``.
+    ``models_catalog_path`` is operator-only (L0); L1 project manifests cannot override it.
+    Token estimate defaults match ``conductor.catalog.DEFAULT_*_TOKENS_ESTIMATE``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+
+    cost_aware_enabled: bool = False
+    models_catalog_path: str | None = None
+    quality_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
+    max_cost_usd: float | None = Field(default=None, gt=0)
+    default_safe_model: str | None = None
+    # Must match conductor.catalog.DEFAULT_*_TOKENS_ESTIMATE (no import: avoid cycle).
+    input_tokens_estimate: int = Field(default=500, ge=1)
+    output_tokens_estimate: int = Field(default=200, ge=1)
+
+    @field_validator("default_safe_model", mode="after")
+    @classmethod
+    def validate_safe_model(cls, value: str | None) -> str | None:
+        """Reject aliases that cannot map to a catalog/provider model."""
+        if value is None:
+            return None
+        return validate_model_reference(value, field_name="conductor.default_safe_model")
 
 
 class RouterSection(BaseModel):

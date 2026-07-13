@@ -60,9 +60,9 @@ logger = get_contextunit_logger(__name__)
 
 def _resolve_tenant_id(token: ContextToken | None) -> str:
     """Derive tenant_id from token. Token is the single point of truth."""
-    if token and getattr(token, "allowed_tenants", ()):
-        return token.allowed_tenants[0]
-    raise SecurityError("Execution requires a token scoped to at least one tenant")
+    from contextunity.router.cortex.tenant_resolution import resolve_token_tenant
+
+    return resolve_token_tenant(token, boundary="Execution ingress")
 
 
 def _intersect_tenant_with_project(
@@ -72,9 +72,9 @@ def _intersect_tenant_with_project(
 ) -> str:
     """Validate and intersect token tenant with project allowed_tenants.
 
-    The execution ingress tenant_id (from token.allowed_tenants[0]) must be
-    covered by the project's manifest allowed_tenants. This prevents
-    multi-tenant token scope confusion when projects have distinct tenants.
+    The unambiguously resolved execution tenant must be covered by the
+    project's manifest allowed_tenants. This prevents multi-tenant token scope
+    confusion when projects have distinct tenants.
 
     Args:
         token: The validated ContextToken (may be None in edge cases).

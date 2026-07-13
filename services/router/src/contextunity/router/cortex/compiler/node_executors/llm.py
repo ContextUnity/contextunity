@@ -12,9 +12,11 @@ from __future__ import annotations
 from typing import Literal
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.parsing import json_dumps
 from contextunity.core.types import is_object_dict, is_object_list
 from langchain_core.callbacks import dispatch_custom_event
+from pydantic import ValidationError
 
 from contextunity.router.core.exceptions import RouterLLMError
 from contextunity.router.modules.models.types import ModelError
@@ -28,11 +30,60 @@ from ...types import GraphState, NodeFunc, StateUpdate
 logger = get_contextunit_logger(__name__)
 
 
+def _with_conductor_dynamic(
+    update: StateUpdate, conductor: dict[str, object] | None
+) -> StateUpdate:
+    if conductor is None:
+        return update
+    dynamic_raw = update.get("dynamic")
+    dynamic = dict(dynamic_raw) if is_object_dict(dynamic_raw) else {}
+    dynamic["conductor"] = conductor
+    return {**update, "dynamic": dynamic}
+
+
 def _string_object_dict(value: object) -> dict[str, object]:
     """Return a string-keyed object dict when possible."""
     if not is_object_dict(value):
         return {}
     return {str(key): item for key, item in value.items()}
+
+
+def _estimate_prompt_tokens(text: object) -> int:
+    """Rough token estimate from character length (≈4 chars/token)."""
+    if text is None:
+        return 0
+    raw = text if isinstance(text, str) else str(text)
+    if not raw:
+        return 0
+    return max(1, (len(raw) + 3) // 4)
+
+
+def _optional_positive_float(value: object) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        num = float(value)
+        return num if num > 0 else None
+    return None
+
+
+def _task_type_for_llm_node(
+    node_spec: CompilerNodeSpec,
+    config_task_type: str | None,
+) -> str:
+    """Resolve conductor task_type: explicit pin, else role-based, else llm_prompt."""
+    for candidate in (node_spec.get("task_type"), config_task_type):
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    role_raw = node_spec.get("node_role") or "worker"
+    role = str(role_raw).strip().lower() if role_raw is not None else "worker"
+    if role in {"planner", "plan"}:
+        return "plan"
+    if role in {"router", "route"}:
+        return "route"
+    if role in {"tool", "tools"}:
+        return "tool_call"
+    return "llm_prompt"
 
 
 def _system_for_model_request(system_prompt: str | None) -> str | None:
@@ -165,9 +216,12 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
 
         try:
             node_retry_policy = RetryPolicy.model_validate(retry_raw)
-        except Exception as exc:  # graceful-degrade: LLM errors logged and returned to graph
+        except ValidationError as exc:
             logger.warning(
-                "Node '%s': invalid retry config %r, ignoring: %s", node_name, retry_raw, exc
+                "Node '%s': invalid retry config %r, ignoring: %s",
+                node_name,
+                retry_raw,
+                str(exc),
             )
 
     # Pre-compute Shield key path if model_secret_ref is declared.
@@ -209,15 +263,126 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
                 node_name=node_name,
                 model=model_name,
             )
-        tenant_id = ""
-        if ctx_token.allowed_tenants:
-            tenant_id = ctx_token.allowed_tenants[0]
+        from contextunity.router.cortex.tenant_resolution import resolve_token_tenant
+
+        tenant_id = resolve_token_tenant(ctx_token, boundary=f"LLM node {node_name!r}")
 
         logger.debug(
             "LLM Node '%s': tenant_id=%s",
             node_name,
             tenant_id,
         )
+
+        # Cost-aware model selection (M05): when conductor is on, CheapestViable may
+        # replace the static node model. Node model is default_safe unless config pins.
+        # Fail-closed: empty tenant, catalog missing, or reject → no silent static use.
+        selected_model = model_name
+        conductor_dynamic: dict[str, object] | None = None
+        from contextunity.router.conductor.federated import federated_binding_from_state
+        from contextunity.router.conductor.runtime import select_model_runtime
+        from contextunity.router.cortex.config_resolution import metadata_project_config
+        from contextunity.router.cortex.node_observation import (
+            build_node_scope_path,
+            is_node_role,
+        )
+
+        project_cfg = metadata_project_config(state)
+        # Explicit pin only when node/graph author sets pinned_model — not the soft model field.
+        pinned: str | None = None
+        for candidate in (
+            node_spec.get("pinned_model"),
+            nc.pinned_model,
+        ):
+            if isinstance(candidate, str) and candidate.strip():
+                pinned = candidate.strip()
+                break
+        role_raw = node_spec.get("node_role") or nc.node_role or "worker"
+        node_role = str(role_raw) if role_raw is not None else "worker"
+        if not is_node_role(node_role):
+            node_role = "worker"
+        task_type = _task_type_for_llm_node(node_spec, nc.task_type)
+        metadata_raw = state.get("metadata")
+        graph_name_raw = metadata_raw.get("graph_name") if is_object_dict(metadata_raw) else None
+        graph_name = graph_name_raw if isinstance(graph_name_raw, str) else ""
+        brain_client = None
+        if tenant_id:
+            try:
+                from contextunity.router.cortex.compiler.platform_tools.brain.client import (
+                    get_brain_client,
+                )
+
+                brain_client = get_brain_client(tenant_id, ctx_token)
+            except (ImportError, OSError, RuntimeError, ConfigurationError) as exc:
+                # Q evidence is optional; selection continues without Brain.
+                logger.warning(
+                    "LLM Node '%s': brain client unavailable for conductor Q: %s",
+                    node_name,
+                    str(exc),
+                )
+                brain_client = None
+
+        # Budget: node/config override, else L0∪L1 conductor max via resolve.
+        node_budget = nc.max_cost_usd
+        if node_budget is None:
+            node_budget = _optional_positive_float(node_spec.get("max_cost_usd"))
+
+        # Token estimate from prompt material already in state.
+        prompt_material = read_state_input(state, state_input_key)
+        in_tok = max(1, _estimate_prompt_tokens(prompt_material))
+        out_tok = max(1, in_tok // 2)
+
+        chosen, selection, conductor_pol = await select_model_runtime(
+            tenant_id=tenant_id,
+            task_type=task_type,
+            node_role=node_role,
+            project_config=project_cfg,
+            brain_client=brain_client,
+            pinned_model=pinned,
+            default_safe_model=model_name or None,
+            max_cost_usd=node_budget,
+            input_tokens_estimate=in_tok,
+            output_tokens_estimate=out_tok,
+            federated_binding=federated_binding_from_state(state),
+            scope_path=build_node_scope_path(tenant_id, graph_name, node_name)
+            if tenant_id
+            else None,
+        )
+
+        if selection is not None and selection.reason != "cost_aware_disabled":
+            try:
+                dispatch_custom_event(
+                    str(selection.to_metadata().get("event_type") or "router.model.selected"),
+                    selection.to_metadata(),
+                )
+            except RuntimeError:
+                from contextunity.router.conductor import record_conductor_runtime_alarm
+
+                record_conductor_runtime_alarm("model_selection_event_dispatch_failed")
+                logger.warning(
+                    "LLM Node '%s': conductor event dispatch failed",
+                    node_name,
+                    exc_info=True,
+                )
+
+        if conductor_pol.cost_aware_enabled:
+            if selection is not None and selection.status == "selected" and chosen:
+                selected_model = chosen
+                conductor_dynamic = {
+                    "selected_model": selected_model,
+                    "reason": selection.reason,
+                }
+            else:
+                reason = selection.reason if selection is not None else "catalog_missing"
+                raise RouterLLMError(
+                    message=(
+                        f"Node '{node_name}': cost-aware model selection rejected "
+                        f"({reason}); refusing static fallback"
+                    ),
+                    node_name=node_name,
+                    model=model_name,
+                )
+        elif chosen:
+            selected_model = chosen
 
         try:
             registry = _get_model_registry()
@@ -232,13 +397,14 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
 
             # shield_key_name is auto-inferred from attenuated token permissions
             # in create_llm (lines 80-98 of registry/main.py)
-            llm = registry.create_llm(model_name, config=None, **create_kwargs)
-        except Exception as exc:  # graceful-degrade: LLM errors logged and returned to graph
-            logger.error_exc("Node '%s' failed to create LLM '%s'", node_name, model_name)
+            llm = registry.create_llm(selected_model, config=None, **create_kwargs)
+        except Exception as exc:
+            # Boundary conversion: registry/provider errors → RouterLLMError (never swallow).
+            logger.error_exc("Node '%s' failed to create LLM '%s'", node_name, selected_model)
             raise RouterLLMError(
-                message=f"Node '{node_name}' failed to create LLM '{model_name}': {exc}",
+                message=f"Node '{node_name}' failed to create LLM '{selected_model}': {exc}",
                 node_name=node_name,
-                model=model_name,
+                model=selected_model,
             ) from exc
 
         # ── Persona resolution: node > global > default ─────────────
@@ -290,8 +456,8 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
                 if is_object_dict(entry_cfg):
                     ref_prompt = entry_cfg.get(f"{node_name}_prompt")
             if not isinstance(ref_prompt, str) or not ref_prompt:
-                # Legacy fallback: node-level / denormalized config only when
-                # the active graph has no prompt blob (single-graph fixtures).
+                # Fixture/single-graph fallback: denormalized config when active
+                # graph has no prompt blob.
                 inner_config = manifest_config.get("config", manifest_config)
                 ref_prompt = (
                     inner_config.get(f"{node_name}_prompt")
@@ -427,7 +593,9 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
                 fallback_model_name=model_name,
                 retry_policy=node_retry_policy,
             )
-        except (ModelError, Exception) as e:
+        except Exception as e:
+            # Boundary conversion: ModelError and provider SDK errors → RouterLLMError.
+            # Never swallow — always re-raise typed RouterLLMError.
             error_kind = "model_error" if isinstance(e, ModelError) else "unexpected_error"
             _emit_brain_event(
                 "llm_error",
@@ -497,7 +665,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
                 )
 
                 maybe_schedule_auto_extract_on_user_turn(state=state)
-                return parsed_result
+                return _with_conductor_dynamic(parsed_result, conductor_dynamic)
             # JSON parse failed — preserve upstream data, pass raw text alongside.
             logger.info(
                 "LLM Node '%s': JSON parse failed, passing raw text (%d chars)",
@@ -516,7 +684,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
                 )
 
                 maybe_schedule_auto_extract_on_user_turn(state=state)
-                return fallback_result
+                return _with_conductor_dynamic(fallback_result, conductor_dynamic)
 
         text_result: StateUpdate = {
             state_output_key: content,
@@ -528,7 +696,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
         )
 
         maybe_schedule_auto_extract_on_user_turn(state=state)
-        return text_result
+        return _with_conductor_dynamic(text_result, conductor_dynamic)
 
     return llm_executor
 

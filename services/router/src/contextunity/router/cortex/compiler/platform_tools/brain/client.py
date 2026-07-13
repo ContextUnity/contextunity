@@ -129,6 +129,16 @@ class BrainClientProtocol(Protocol):
         """Retrieve one BrainCell by id."""
         ...
 
+    async def enqueue_cell_embedding(
+        self,
+        *,
+        tenant_id: str,
+        cell_id: str,
+        content_hash: str,
+    ) -> ContextUnitPayload:
+        """Durably enqueue one current cell hash for Brain-owned generation."""
+        ...
+
     async def write_blackboard(
         self,
         *,

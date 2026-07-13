@@ -14,6 +14,7 @@ from contextunity.core.exceptions import PlatformServiceError, SecurityError
 from contextunity.core.types import is_json_dict, is_object_dict
 from pydantic import BaseModel
 
+from contextunity.router.cortex.tenant_resolution import resolve_token_tenant
 from contextunity.router.cortex.types import GraphState, StateUpdate, is_graph_state
 
 from .contracts import PlatformExecutor, PlatformResult, PlatformToolFunc
@@ -60,28 +61,10 @@ def resolve_tenant_from_state(state: GraphState, *, binding: str = "") -> str:
             ),
             tool_binding=binding,
         )
-    allowed = tuple(token.allowed_tenants)
-    if not allowed:
-        raise SecurityError(
-            message=(
-                f"Token has no allowed_tenants; cannot resolve tenant for "
-                f"tool{f' {binding!r}' if binding else ''}."
-            ),
-            tool_binding=binding,
-        )
-    if len(allowed) > 1:
-        raise SecurityError(
-            message=(
-                f"Cannot resolve tenant for tool{f' {binding!r}' if binding else ''}: "
-                f"token has multiple allowed_tenants={sorted(allowed)} and no explicit "
-                "tenant was specified. Narrow the node/graph tenant scope in the "
-                "manifest, or bind the tool to a single tenant."
-            ),
-            tool_binding=binding,
-        )
-    for tenant_id in allowed:
-        return tenant_id
-    raise AssertionError("unreachable: single-tenant scope vanished after validation")
+    return resolve_token_tenant(
+        token,
+        boundary=f"Platform tool {binding!r}" if binding else "Platform tool",
+    )
 
 
 def resolve_tenant_and_token(state: GraphState, *, binding: str = "") -> tuple[str, ContextToken]:

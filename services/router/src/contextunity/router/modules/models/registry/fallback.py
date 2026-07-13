@@ -72,14 +72,15 @@ class FallbackModel(BaseLLM):
 
             tenant_id = self._kwargs.get("tenant_id")
             if not tenant_id:
-                try:
-                    from contextunity.router.core.context import get_current_access_token
+                from contextunity.router.core.context import get_current_access_token
+                from contextunity.router.cortex.tenant_resolution import resolve_token_tenant
 
-                    ctx_token = get_current_access_token()
-                    if ctx_token and getattr(ctx_token, "allowed_tenants", ()):
-                        tenant_id = ctx_token.allowed_tenants[0]
-                except Exception:
-                    pass
+                ctx_token = get_current_access_token()
+                if ctx_token is not None:
+                    tenant_id = resolve_token_tenant(
+                        ctx_token,
+                        boundary="Fallback model registry",
+                    )
 
             for key in self._candidate_keys:
                 try:

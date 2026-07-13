@@ -25,22 +25,29 @@ def _parent_token(*tenants: str) -> ContextToken:
 
 
 def test_intersect_returns_tenant_id_when_member_of_project_tenants() -> None:
-    project_config: dict[str, object] = {"allowed_tenants": ["nszu", "nszu-staging"]}
-    token = _parent_token("nszu", "nszu-staging")
-    assert _intersect_tenant_with_project(token, "nszu", project_config) == "nszu"
+    project_config: dict[str, object] = {
+        "allowed_tenants": ["sample_project", "sample_project-staging"]
+    }
+    token = _parent_token("sample_project", "sample_project-staging")
+    assert (
+        _intersect_tenant_with_project(token, "sample_project", project_config) == "sample_project"
+    )
 
 
 def test_intersect_returns_first_overlapping_tenant_when_initial_misses() -> None:
-    project_config: dict[str, object] = {"allowed_tenants": ["nszu-staging"]}
-    token = _parent_token("nszu", "nszu-staging")
-    assert _intersect_tenant_with_project(token, "nszu", project_config) == "nszu-staging"
+    project_config: dict[str, object] = {"allowed_tenants": ["sample_project-staging"]}
+    token = _parent_token("sample_project", "sample_project-staging")
+    assert (
+        _intersect_tenant_with_project(token, "sample_project", project_config)
+        == "sample_project-staging"
+    )
 
 
 def test_intersect_raises_when_token_outside_project_scope() -> None:
     project_config: dict[str, object] = {"allowed_tenants": ["other-tenant"]}
-    token = _parent_token("nszu", "nszu-staging")
+    token = _parent_token("sample_project", "sample_project-staging")
     with pytest.raises(SecurityError, match="not covered by"):
-        _intersect_tenant_with_project(token, "nszu", project_config)
+        _intersect_tenant_with_project(token, "sample_project", project_config)
 
 
 def test_intersect_falls_back_to_project_id_when_no_tenants_declared() -> None:

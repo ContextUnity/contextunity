@@ -1,8 +1,10 @@
 """Tests for BaseModel interface and core model functionality."""
 
 import asyncio
+from pathlib import Path
 
-from tests.fixtures.phase3 import load_phase3_fixtures
+from contextunity.core.parsing import json_loads
+from contextunity.core.types import JsonDict, is_json_dict
 
 from contextunity.router.modules.models.base import BaseLLM
 from contextunity.router.modules.models.types import (
@@ -131,9 +133,9 @@ class TestModelRequest:
 
     def test_shared_fixtures_provide_model_catalog_for_selection_logic(self):
         """Model selection logic can load the minimal test models.yml from fixtures."""
-        fixtures = load_phase3_fixtures()
+        fixtures = _load_phase3_fixtures()
         assert "models_yml" in fixtures
-        assert "cheap-fast" in fixtures["models_yml"]
+        assert "mock/cheap-fast" in fixtures["models_yml"]
         request = ModelRequest(parts=[TextPart(text="Hello")], system="You are a helpful assistant")
         assert request.system == "You are a helpful assistant"
 
@@ -171,3 +173,15 @@ class TestModelParts:
         assert part.kind == "video"
         assert part.mime == "video/mp4"
         assert part.uri == "gs://bucket/video.mp4"
+
+
+# Local fixture loader (tests/ is not a Python package — mirrors test_auto_extract.py:97).
+_FIXTURE_DIR = Path(__file__).resolve().parents[4] / "tests" / "fixtures" / "phase3"
+
+
+def _load_phase3_fixtures() -> JsonDict:
+    convs = json_loads((_FIXTURE_DIR / "conversations_seed_43.json").read_text())
+    if not is_json_dict(convs):
+        raise ValueError("invalid conversations fixture")
+    models_yml = (_FIXTURE_DIR / "models.yml").read_text()
+    return {"conversations": convs, "models_yml": models_yml}

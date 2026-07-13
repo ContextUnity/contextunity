@@ -1,5 +1,6 @@
 """Tests for ModelRegistry and fallback functionality."""
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -110,6 +111,82 @@ class TestModelRegistry:
 
         assert isinstance(model, TestModel)
         assert model.api_key is None
+
+    def test_create_llm_prefers_configured_provider_key_before_shield(
+        self, registry, mock_config
+    ) -> None:
+        """An explicit Router L0 key must not trigger an unrelated Shield lookup."""
+        mock_config.openai = SimpleNamespace(api_key="configured-key")
+
+        @registry.register_llm("openai", "configured")
+        class TestModel(MockProvider):
+            def __init__(self, config, **kwargs):
+                del config
+                super().__init__("configured")
+                self.api_key = kwargs.get("api_key")
+
+        model = registry.create_llm(
+            "openai/configured",
+            config=mock_config,
+            tenant_id="tenant-a",
+        )
+
+        assert isinstance(model, TestModel)
+        assert model.api_key == "configured-key"
+
+    def test_create_llm_prefers_attenuated_shield_path_over_provider_env(
+        self,
+        registry,
+        mock_config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A token-authorized Shield secret cannot be bypassed by process env."""
+        from contextunity.core import ContextToken
+
+        from contextunity.router.core.context import (
+            reset_current_access_token,
+            set_current_access_token,
+        )
+
+        mock_config.openai = SimpleNamespace(api_key="configured-key")
+        mock_config.shield_url = "shield:50054"
+        monkeypatch.setattr(
+            "contextunity.router.service.shield_client.shield_get_secret",
+            lambda path, *, tenant_id=None: (
+                "shield-key"
+                if path == "tenant-a/api_keys/openai/configured" and tenant_id == "tenant-a"
+                else None
+            ),
+        )
+
+        @registry.register_llm("openai", "configured")
+        class TestModel(MockProvider):
+            def __init__(self, config, **kwargs):
+                del config
+                super().__init__("configured")
+                self.api_key = kwargs.get("api_key")
+
+        token = ContextToken(
+            token_id="model-token",
+            user_id="user-a",
+            allowed_tenants=("tenant-a",),
+            permissions=(
+                "shield:secrets:read",
+                "shield:secrets:read:tenant-a/api_keys/openai/configured",
+            ),
+        )
+        token_ref = set_current_access_token(token)
+        try:
+            model = registry.create_llm(
+                "openai/configured",
+                config=mock_config,
+                tenant_id="tenant-a",
+            )
+        finally:
+            reset_current_access_token(token_ref)
+
+        assert isinstance(model, TestModel)
+        assert model.api_key == "shield-key"
 
     def test_register_wildcard(self, registry, mock_config):
         """Test registering with wildcard pattern."""

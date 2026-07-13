@@ -96,11 +96,10 @@ class ModelRegistry:
     def create_llm(
         self, key: str, *, config: RouterConfig | None = None, **kwargs: object
     ) -> BaseLLM:
-        """Instantiate an LLM by explicit key, resolving API credentials via Shield.
+        """Instantiate an LLM by explicit key with explicit credential precedence.
 
-        If ``tenant_id`` is passed in *kwargs*, the method attempts Shield-based
-        secret lookup. Without Shield, providers use their process environment
-        configuration.
+        Caller API-key kwargs win. An exact Shield capability/path wins over
+        Router provider config/env; without one, the provider config is used.
 
         Raises:
             ValueError: If the key is not in ``provider/name`` format.
@@ -113,15 +112,15 @@ class ModelRegistry:
             )
         cls = self._llms.get(k)
 
-        # intercept and process tenant_id/shield_key_name for api_key retrieval
+        # Resolve credentials in an explicit order: caller API key, attenuated
+        # Shield path capability, then provider L0 config/env.
         _tid = kwargs.pop("tenant_id", None)
         tenant_id: str | None = str(_tid) if _tid else None
         _ = kwargs.pop("project_id", None)
+        _skn = kwargs.pop("shield_key_name", None)
+        shield_key_name: str | None = str(_skn) if _skn else None
 
         if tenant_id and "api_key" not in kwargs:
-            _skn = kwargs.pop("shield_key_name", None)
-            shield_key_name: str | None = str(_skn) if _skn else None
-
             # Auto-infer shield_key_name from ContextToken capabilities
             # SecureNode capability stripping leaves exactly one allowed path if a node has a model_secret_ref.
             if not shield_key_name:
@@ -144,22 +143,30 @@ class ModelRegistry:
                 except Exception as e:
                     logger.debug("Token inference failed for shield_key_name: %s", e)
 
-            # shield_key_name: per-node path suffix, e.g. "planner/CU_ROUTER_PLANNER_MODEL_KEY"
-            # fallback: model key itself, e.g. "openai/gpt-5-mini" — matches default/fallback storage
-            path_suffix = shield_key_name or k
-            shield_path = f"{tenant_id}/api_keys/{path_suffix}"
+            if shield_key_name:
+                shield_path = f"{tenant_id}/api_keys/{shield_key_name}"
+                shield_url = cfg.shield_url
+                if not shield_url:
+                    from contextunity.core.exceptions import SecurityError
 
-            # Shield-based secret lookup (fail-closed when enabled)
-            shield_url = getattr(cfg, "router", None) and cfg.shield_url
-            if shield_url:
+                    raise SecurityError(
+                        f"Model {k!r} requires Shield secret {shield_path!r}, "
+                        "but Router has no Shield endpoint"
+                    )
                 from contextunity.router.service.shield_client import shield_get_secret
 
                 secret_val = shield_get_secret(shield_path, tenant_id=tenant_id)
-                if secret_val:
-                    kwargs["api_key"] = secret_val
+                if not secret_val:
+                    from contextunity.core.exceptions import SecurityError
 
-        else:
-            _ = kwargs.pop("shield_key_name", None)
+                    raise SecurityError(f"Shield secret is missing: {shield_path}")
+                kwargs["api_key"] = secret_val
+            else:
+                provider_name = k.split("/", 1)[0]
+                provider_config = getattr(cfg, provider_name, None)
+                configured_api_key = getattr(provider_config, "api_key", "")
+                if isinstance(configured_api_key, str) and configured_api_key:
+                    kwargs["api_key"] = configured_api_key
 
         if "model_name" not in kwargs and "/" in k:
             _provider, name = k.split("/", 1)

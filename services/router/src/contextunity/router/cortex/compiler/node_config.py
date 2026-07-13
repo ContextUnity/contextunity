@@ -38,6 +38,11 @@ class NodeConfig(BaseModel):
     goal: str | None = None
     persona: str | None = None
     system_prompt: str | None = None
+    # RouterConductor (M05) — optional per-node selection overrides
+    pinned_model: str | None = None
+    node_role: str | None = None
+    task_type: str | None = None
+    max_cost_usd: float | None = Field(default=None, gt=0)
 
     # ── Memory / Brain ──
     synapse_lookup: bool | None = None

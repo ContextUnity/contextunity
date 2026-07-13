@@ -21,13 +21,13 @@ def test_execution_metadata_forwards_model_key_and_system_prompt() -> None:
         {},
         model_key="openai/gpt-5-mini",
         system_prompt="Generate SQL JSON.",
-        project_config={"project_id": "nszu", "allowed_tenants": ["nszu"]},
+        project_config={"project_id": "sample_project", "allowed_tenants": ["sample_project"]},
     )
     assert meta.get("model_key") == "openai/gpt-5-mini"
     assert meta.get("system_prompt") == "Generate SQL JSON."
     assert meta.get("project_config") == {
-        "project_id": "nszu",
-        "allowed_tenants": ["nszu"],
+        "project_id": "sample_project",
+        "allowed_tenants": ["sample_project"],
     }
 
 

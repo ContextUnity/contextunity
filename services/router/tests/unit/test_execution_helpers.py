@@ -39,17 +39,22 @@ from contextunity.router.service.shield_check import ShieldCheckResult
 
 
 class TestResolveTenantId:
-    def test_returns_first_tenant(self):
+    def test_rejects_ambiguous_multi_tenant_token(self):
         token = ContextToken(token_id="t", allowed_tenants=("acme", "beta"))
+        with pytest.raises(SecurityError, match="ambiguous"):
+            _resolve_tenant_id(token)
+
+    def test_returns_only_tenant(self):
+        token = ContextToken(token_id="t", allowed_tenants=("acme",))
         assert _resolve_tenant_id(token) == "acme"
 
     def test_raises_when_no_tenants(self):
         token = ContextToken(token_id="t", allowed_tenants=())
-        with pytest.raises(SecurityError, match="at least one tenant"):
+        with pytest.raises(SecurityError, match="ambiguous"):
             _resolve_tenant_id(token)
 
     def test_raises_when_token_none(self):
-        with pytest.raises(SecurityError, match="at least one tenant"):
+        with pytest.raises(SecurityError, match="valid ContextToken"):
             _resolve_tenant_id(None)
 
 
@@ -93,7 +98,7 @@ class TestResolveDispatcherTenantId:
 
     def test_raises_when_default_and_token_unscoped(self):
         token = ContextToken(token_id="t", allowed_tenants=())
-        with pytest.raises(SecurityError, match="at least one tenant"):
+        with pytest.raises(SecurityError, match="ambiguous"):
             resolve_dispatcher_tenant_id("default", token)
 
 
@@ -410,7 +415,10 @@ class TestResolveRecursionLimit:
 
         project_config = {"graph": {"analytics": {"config": {"max_retries": 2}}}}
         assert (
-            resolve_recursion_limit(project_config, "project:nszu:analytics", self._graph(4)) == 14
+            resolve_recursion_limit(
+                project_config, "project:sample_project:analytics", self._graph(4)
+            )
+            == 14
         )
 
     def test_top_level_max_retries(self):
@@ -437,7 +445,10 @@ class TestResolveRecursionLimit:
 
         project_config = {"graph": {"analytics": {"runtime": {"max_retries": 2}}}}
         assert (
-            resolve_recursion_limit(project_config, "project:nszu:analytics", self._graph(4)) == 14
+            resolve_recursion_limit(
+                project_config, "project:sample_project:analytics", self._graph(4)
+            )
+            == 14
         )
 
     def test_returns_none_without_max_retries(self):

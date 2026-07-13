@@ -4,9 +4,16 @@ from typing import ClassVar
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.config import ServiceConfig, SharedSecurityConfig, set_env_default
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 
-from .models import LLMConfig, MemoryConfig, ModelsConfig, PrivacyConfig, RouterSection
+from .models import (
+    ConductorSettings,
+    LLMConfig,
+    MemoryConfig,
+    ModelsConfig,
+    PrivacyConfig,
+    RouterSection,
+)
 from .providers import (
     AnthropicConfig,
     GoogleCSEConfig,
@@ -44,6 +51,7 @@ class RouterConfig(ServiceConfig):
     router: RouterSection = Field(default_factory=RouterSection)
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    conductor: ConductorSettings = Field(default_factory=ConductorSettings)
 
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
     security: SharedSecurityConfig = Field(default_factory=SecurityConfig)
@@ -64,6 +72,17 @@ class RouterConfig(ServiceConfig):
 
     perplexity: PerplexityConfig = Field(default_factory=PerplexityConfig)
     serper: SerperConfig = Field(default_factory=SerperConfig)
+
+    @model_validator(mode="after")
+    def validate_auto_extract_coordination(self) -> "RouterConfig":
+        """Require shared coordination for auto-extract outside local mode."""
+        if (
+            self.memory.auto_extract.enabled
+            and not self.local_mode
+            and (not self.redis.enabled or not self.redis.url)
+        ):
+            raise ValueError("memory.auto_extract requires Redis outside explicit local_mode")
+        return self
 
 
 # ---- Runtime endpoint resolution ----
@@ -107,6 +126,24 @@ def _resolve_service_endpoints(config: RouterConfig) -> RouterConfig:
 # ---- Global config management ----
 
 
+def _ensure_conductor_catalog_at_load(config: RouterConfig) -> None:
+    """Fail closed at startup when cost-aware selection lacks a valid catalog.
+
+    Raises:
+        ModelCatalogError: platform ``ROUTER_CATALOG_ERROR`` (config precondition).
+    """
+    from contextunity.router.conductor.runtime import ensure_conductor_catalog_ready
+
+    conductor = config.conductor
+    if not conductor.cost_aware_enabled and not config.memory.auto_extract.enabled:
+        return
+    # Propagate ModelCatalogError unchanged (ContextUnityError / ROUTER_CATALOG_ERROR).
+    ensure_conductor_catalog_ready(
+        cost_aware_enabled=True,
+        models_catalog_path=conductor.models_catalog_path,
+    )
+
+
 def load_config(config_path: str | None = None) -> RouterConfig:
     """Load router config through the unified config loader."""
     from contextunity.core.config import load_service_config
@@ -146,9 +183,15 @@ def load_config(config_path: str | None = None) -> RouterConfig:
             "memory.auto_extract.confidence_threshold"
         ),
         "CU_ROUTER_MEMORY_AUTO_EXTRACT_MODEL": "memory.auto_extract.extraction_model",
-        "CU_ROUTER_MEMORY_AUTO_EXTRACT_MODELS_CATALOG_PATH": (
-            "memory.auto_extract.models_catalog_path"
+        "CU_ROUTER_MEMORY_AUTO_EXTRACT_COORDINATION_LEASE_SECONDS": (
+            "memory.auto_extract.coordination_lease_seconds"
         ),
+        # Conductor / CheapestViable (Phase 3 M05) — catalog path is L0 conductor only
+        "CU_ROUTER_CONDUCTOR_COST_AWARE_ENABLED": "conductor.cost_aware_enabled",
+        "CU_ROUTER_CONDUCTOR_MODELS_CATALOG_PATH": "conductor.models_catalog_path",
+        "CU_ROUTER_CONDUCTOR_QUALITY_THRESHOLD": "conductor.quality_threshold",
+        "CU_ROUTER_CONDUCTOR_MAX_COST_USD": "conductor.max_cost_usd",
+        "CU_ROUTER_CONDUCTOR_DEFAULT_SAFE_MODEL": "conductor.default_safe_model",
         # Model configuration
         "CU_ROUTER_DEFAULT_LLM": "models.default_llm",
         "CU_ROUTER_ALLOW_GLOBAL_FALLBACK": "models.allow_global_fallback",
@@ -201,7 +244,9 @@ def load_config(config_path: str | None = None) -> RouterConfig:
         env_mappings=env_mappings,
         config_path=config_path,
     )
-    return _resolve_service_endpoints(config)
+    resolved = _resolve_service_endpoints(config)
+    _ensure_conductor_catalog_at_load(resolved)
+    return resolved
 
 
 from contextunity.core.config import ServiceConfigRegistry  # noqa: E402
@@ -209,5 +254,23 @@ from contextunity.core.config import ServiceConfigRegistry  # noqa: E402
 _registry = ServiceConfigRegistry(load_config)
 
 get_core_config = _registry.get
-set_core_config = _registry.set
-reset_core_config = _registry.reset
+
+
+def _reset_config_derived_runtime() -> None:
+    from contextunity.router.cortex.memory.auto_extract_coordination import (
+        reset_auto_extract_coordinator,
+    )
+
+    reset_auto_extract_coordinator()
+
+
+def set_core_config(config: RouterConfig) -> None:
+    """Install a config and invalidate config-derived runtime resources."""
+    _registry.set(config)
+    _reset_config_derived_runtime()
+
+
+def reset_core_config() -> None:
+    """Clear cached config and config-derived runtime resources."""
+    _registry.reset()
+    _reset_config_derived_runtime()

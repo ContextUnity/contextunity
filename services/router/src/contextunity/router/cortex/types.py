@@ -512,6 +512,7 @@ class RegisteredProjectConfig(TypedDict, total=False):
     """
 
     policy: JsonDict
+    conductor: JsonDict
     services: JsonDict
     tools: list[RegisteredToolEntry]
     graph: RegisteredGraphMap

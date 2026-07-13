@@ -1,12 +1,28 @@
 import time
+from pathlib import Path
 
 import pytest
 from contextunity.core.exceptions import SecurityError
+from contextunity.core.parsing import json_loads
 from contextunity.core.tokens import ContextToken
+from contextunity.core.types import JsonDict, is_json_dict, is_object_list
 from langchain_core.tools import BaseTool, tool
-from tests.fixtures.phase3 import load_phase3_fixtures
 
 from contextunity.router.modules.tools.secure import SecureTool
+
+# Local fixture loader (tests/ is not a Python package — mirrors test_auto_extract.py:97).
+_FIXTURE_DIR = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "phase3"
+
+
+def load_phase3_fixtures() -> JsonDict:
+    """Load shared Phase 3 fixtures from the seeded file."""
+    braincells = json_loads((_FIXTURE_DIR / "braincells_seed_43.json").read_text())
+    if not is_json_dict(braincells):
+        raise ValueError("invalid braincells fixture")
+    embedding = json_loads((_FIXTURE_DIR / "embedding_enrichment_seed_43.json").read_text())
+    if not is_object_list(embedding):
+        raise ValueError("invalid embedding_enrichment fixture")
+    return {"braincells": braincells, "embedding_enrichment": embedding}
 
 
 def test_shared_fixtures_provide_braincell_data_for_injection_tests():

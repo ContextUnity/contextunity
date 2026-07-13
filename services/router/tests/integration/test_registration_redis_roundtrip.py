@@ -22,7 +22,7 @@ from contextunity.router.service.registration_projection import (
 )
 from contextunity.router.service.registration_redis import RegistrationRedisStore
 
-_PROJECT_ID = "nszu-platform"
+_PROJECT_ID = "sample_project-platform"
 _TENANTS = ("clinical-tenant-a", "clinical-tenant-b")
 _MANIFEST_HASH = "sha256:deadbeef"
 
