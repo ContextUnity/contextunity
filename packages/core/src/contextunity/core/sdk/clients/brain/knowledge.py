@@ -251,6 +251,7 @@ class KnowledgeMixin(_MixinBase):
         scope_path: str | None = None,
         metadata_filter: JsonDict | None = None,
         limit: int = 10,
+        offset: int = 0,
         user_id: str | None = None,
     ) -> list[ContextUnitPayload]:
         """Query canonical BrainCells with optional filters."""
@@ -261,6 +262,7 @@ class KnowledgeMixin(_MixinBase):
             "scope_path": scope_path,
             "metadata_filter": metadata_filter or {},
             "limit": limit,
+            "offset": offset,
         }
         if tenant_id is not None:
             payload["tenant_id"] = tenant_id
@@ -273,6 +275,43 @@ class KnowledgeMixin(_MixinBase):
             async for response_pb in self._stub.QueryCells(req, metadata=self._get_metadata()):
                 out.append(copy_wire_payload(ContextUnit.from_protobuf(response_pb).payload))
         return out
+
+    async def query_all_cells(
+        self,
+        *,
+        tenant_id: str | None = None,
+        query_text: str | None = None,
+        cell_kind: str | None = None,
+        source_type: str | None = None,
+        scope_path: str | None = None,
+        metadata_filter: JsonDict | None = None,
+        user_id: str | None = None,
+        max_items: int = 10_000,
+        page_size: int = 100,
+    ) -> list[ContextUnitPayload]:
+        """Read a bounded complete cell result set through QueryCells pagination."""
+        if max_items < 1 or page_size < 1 or page_size > 100:
+            raise ValueError("query_all_cells requires max_items >= 1 and 1 <= page_size <= 100")
+        records: list[ContextUnitPayload] = []
+        offset = 0
+        while len(records) < max_items:
+            requested = min(page_size, max_items - len(records))
+            page = await self.query_cells(
+                tenant_id=tenant_id,
+                query_text=query_text,
+                cell_kind=cell_kind,
+                source_type=source_type,
+                scope_path=scope_path,
+                metadata_filter=metadata_filter,
+                user_id=user_id,
+                limit=requested,
+                offset=offset,
+            )
+            records.extend(page)
+            if len(page) < requested:
+                break
+            offset += len(page)
+        return records
 
     async def get_cell(
         self, *, cell_id: str, tenant_id: str | None = None, user_id: str | None = None

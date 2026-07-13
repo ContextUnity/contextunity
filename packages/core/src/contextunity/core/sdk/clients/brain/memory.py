@@ -198,6 +198,19 @@ class MemoryMixin(_MixinBase):
         return copy_wire_payload(result.payload)
 
     # =========================================
+    async def prune_expired_blackboard(self, *, tenant_id: str) -> int:
+        """Prune expired Blackboard records for one tenant."""
+        unit = ContextUnit(
+            payload={"tenant_id": tenant_id},
+            provenance=["sdk:brain_client:prune_expired_blackboard"],
+        )
+        req = unit.to_protobuf(self._cu_pb2)
+        grpc_metadata = self._get_metadata()
+        with wrap_client_error("Brain", "PruneExpiredBlackboard"):
+            response_pb = await self._stub.PruneExpiredBlackboard(req, metadata=grpc_metadata)
+        result = ContextUnit.from_protobuf(response_pb)
+        return get_int(result.payload, "deleted_count")
+
     # Retention & Distillation
     # =========================================
 
@@ -249,7 +262,8 @@ class MemoryMixin(_MixinBase):
             limit: Maximum batch size.
 
         Returns:
-            List of episode dicts with id, user_id, content, metadata, created_at.
+            List of episode dicts with id, user_id, content, metadata, created_at,
+            source_hash, and graph_run_id when present on the wire.
         """
         unit = ContextUnit(
             payload={
@@ -275,6 +289,8 @@ class MemoryMixin(_MixinBase):
                         session_id="",
                         metadata=get_json_dict(p, "metadata"),
                         created_at=get_str(p, "created_at"),
+                        source_hash=get_str(p, "source_hash"),
+                        graph_run_id=get_str(p, "graph_run_id"),
                     )
                 )
                 if len(episodes) >= limit:

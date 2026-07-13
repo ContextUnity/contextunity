@@ -58,6 +58,7 @@ _ERROR_CODE_MAP: dict[str, str] = {
     # Service-owned exception codes (registered by services at import time)
     "ROUTER_TOOL_TIMEOUT": "DEADLINE_EXCEEDED",
     "ROUTER_LLM_ERROR": "INTERNAL",
+    "ROUTER_CATALOG_ERROR": "FAILED_PRECONDITION",
     "ROUTER_GRAPH_BUILDER_ERROR": "INTERNAL",
     "ROUTER_INTENT_DETECTION_ERROR": "INTERNAL",
     "ROUTER_STREAM_ERROR": "INTERNAL",

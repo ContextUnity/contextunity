@@ -270,7 +270,7 @@ class TestShieldPromptBundleSanitizer:
         from contextunity.core.sdk.bootstrap.api import _strip_resolved_prompt_text
 
         bundle = RouterRegistrationBundle(
-            project_id="nszu",
+            project_id="sample_project",
             graph={
                 "default": {
                     "nodes": [

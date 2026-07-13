@@ -81,19 +81,29 @@ class BrainServiceStub:
     Upsert a canonical BrainCell over current knowledge storage.
     Request payload: {tenant_id?, cell_id?, cell_kind, content, metadata?, scope_path?,
       content_hash?, source_type?, source_ref?, confidence?, visibility?, user_id?}
-    Response payload: {id, tenant_id, cell_kind, content_hash, created_at, updated_at}
+    Response payload: {id, tenant_id, cell_kind, source_type, scope_path, content_hash, confidence, visibility, created_at, updated_at}
     """
     QueryCells: _grpc.UnaryStreamMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """Query canonical BrainCells by text/scope/source/metadata.
     Request payload: {tenant_id?, query_text?, cell_kind?, source_type?, scope_path?,
       metadata_filter?, limit?, user_id?}
-    Response payload stream: {id, cell_kind, content, metadata, score?, source_ref, content_hash}
+    Response payload stream: {id, tenant_id, cell_kind, content, metadata, score?, source_type, source_ref, scope_path, content_hash, confidence, visibility}
     """
     GetCell: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """Get one BrainCell by id.
     Request payload: {tenant_id?, cell_id}
-    Response payload: {id, cell_kind, content, metadata, source_ref, content_hash, created_at, updated_at}
+    Response payload: {id, tenant_id, cell_kind, content, metadata, source_type, source_ref, scope_path, content_hash, confidence, visibility, created_at, updated_at}
     """
+    EnqueueCellEmbedding: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    """Durable asynchronous embedding enrichment. Payloads contain references
+    and status only; Brain keeps cell text/provider calls internal.
+    """
+    ClaimCellEmbeddingJobs: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    EmbedClaimedCell: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    FailCellEmbeddingJob: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    GetCellEmbeddingStatus: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    GetEmbeddingCapability: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    """Cheap gate/storage readiness preflight. Does not load or call the provider."""
     AddEpisode: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """=========================================
     Episodic & Entity Memory
@@ -110,7 +120,7 @@ class BrainServiceStub:
     GetOldEpisodes: _grpc.UnaryStreamMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """Get episodes older than N days (retention / synthesis)
     Request payload: {tenant_id, older_than_days?, limit?}
-    Response payload: {id, user_id, content, metadata, created_at}
+    Response payload: {id, user_id, content, metadata, created_at, source_hash?, graph_run_id?}
     """
     GetEpisodeStats: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """Get episode count and date range for a tenant
@@ -164,6 +174,11 @@ class BrainServiceStub:
     """Read one or more records by UUID(s) — STRICTLY BATCHED
     Request payload: {ids: [UUID, ...]}
     Response payload: {records: [{id, content, metadata, scope_path, created_at}]}
+    """
+    PruneExpiredBlackboard: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    """Prune expired Blackboard records for one tenant.
+    Request payload: {tenant_id}
+    Response payload: {deleted_count, tenant_id}
     """
     RecordSynapse: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """=========================================
@@ -336,19 +351,29 @@ class BrainServiceAsyncStub(BrainServiceStub):
     Upsert a canonical BrainCell over current knowledge storage.
     Request payload: {tenant_id?, cell_id?, cell_kind, content, metadata?, scope_path?,
       content_hash?, source_type?, source_ref?, confidence?, visibility?, user_id?}
-    Response payload: {id, tenant_id, cell_kind, content_hash, created_at, updated_at}
+    Response payload: {id, tenant_id, cell_kind, source_type, scope_path, content_hash, confidence, visibility, created_at, updated_at}
     """
     QueryCells: _aio.UnaryStreamMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """Query canonical BrainCells by text/scope/source/metadata.
     Request payload: {tenant_id?, query_text?, cell_kind?, source_type?, scope_path?,
       metadata_filter?, limit?, user_id?}
-    Response payload stream: {id, cell_kind, content, metadata, score?, source_ref, content_hash}
+    Response payload stream: {id, tenant_id, cell_kind, content, metadata, score?, source_type, source_ref, scope_path, content_hash, confidence, visibility}
     """
     GetCell: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """Get one BrainCell by id.
     Request payload: {tenant_id?, cell_id}
-    Response payload: {id, cell_kind, content, metadata, source_ref, content_hash, created_at, updated_at}
+    Response payload: {id, tenant_id, cell_kind, content, metadata, source_type, source_ref, scope_path, content_hash, confidence, visibility, created_at, updated_at}
     """
+    EnqueueCellEmbedding: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    """Durable asynchronous embedding enrichment. Payloads contain references
+    and status only; Brain keeps cell text/provider calls internal.
+    """
+    ClaimCellEmbeddingJobs: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    EmbedClaimedCell: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    FailCellEmbeddingJob: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    GetCellEmbeddingStatus: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    GetEmbeddingCapability: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    """Cheap gate/storage readiness preflight. Does not load or call the provider."""
     AddEpisode: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """=========================================
     Episodic & Entity Memory
@@ -365,7 +390,7 @@ class BrainServiceAsyncStub(BrainServiceStub):
     GetOldEpisodes: _aio.UnaryStreamMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """Get episodes older than N days (retention / synthesis)
     Request payload: {tenant_id, older_than_days?, limit?}
-    Response payload: {id, user_id, content, metadata, created_at}
+    Response payload: {id, user_id, content, metadata, created_at, source_hash?, graph_run_id?}
     """
     GetEpisodeStats: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """Get episode count and date range for a tenant
@@ -419,6 +444,11 @@ class BrainServiceAsyncStub(BrainServiceStub):
     """Read one or more records by UUID(s) — STRICTLY BATCHED
     Request payload: {ids: [UUID, ...]}
     Response payload: {records: [{id, content, metadata, scope_path, created_at}]}
+    """
+    PruneExpiredBlackboard: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    """Prune expired Blackboard records for one tenant.
+    Request payload: {tenant_id}
+    Response payload: {deleted_count, tenant_id}
     """
     RecordSynapse: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """=========================================
@@ -624,7 +654,7 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
         Upsert a canonical BrainCell over current knowledge storage.
         Request payload: {tenant_id?, cell_id?, cell_kind, content, metadata?, scope_path?,
           content_hash?, source_type?, source_ref?, confidence?, visibility?, user_id?}
-        Response payload: {id, tenant_id, cell_kind, content_hash, created_at, updated_at}
+        Response payload: {id, tenant_id, cell_kind, source_type, scope_path, content_hash, confidence, visibility, created_at, updated_at}
         """
 
     @_abc_1.abstractmethod
@@ -636,7 +666,7 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
         """Query canonical BrainCells by text/scope/source/metadata.
         Request payload: {tenant_id?, query_text?, cell_kind?, source_type?, scope_path?,
           metadata_filter?, limit?, user_id?}
-        Response payload stream: {id, cell_kind, content, metadata, score?, source_ref, content_hash}
+        Response payload stream: {id, tenant_id, cell_kind, content, metadata, score?, source_type, source_ref, scope_path, content_hash, confidence, visibility}
         """
 
     @_abc_1.abstractmethod
@@ -647,8 +677,50 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
     ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
         """Get one BrainCell by id.
         Request payload: {tenant_id?, cell_id}
-        Response payload: {id, cell_kind, content, metadata, source_ref, content_hash, created_at, updated_at}
+        Response payload: {id, tenant_id, cell_kind, content, metadata, source_type, source_ref, scope_path, content_hash, confidence, visibility, created_at, updated_at}
         """
+
+    @_abc_1.abstractmethod
+    def EnqueueCellEmbedding(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
+        """Durable asynchronous embedding enrichment. Payloads contain references
+        and status only; Brain keeps cell text/provider calls internal.
+        """
+
+    @_abc_1.abstractmethod
+    def ClaimCellEmbeddingJobs(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
+    @_abc_1.abstractmethod
+    def EmbedClaimedCell(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
+    @_abc_1.abstractmethod
+    def FailCellEmbeddingJob(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
+    @_abc_1.abstractmethod
+    def GetCellEmbeddingStatus(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
+    @_abc_1.abstractmethod
+    def GetEmbeddingCapability(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
+        """Cheap gate/storage readiness preflight. Does not load or call the provider."""
 
     @_abc_1.abstractmethod
     def AddEpisode(
@@ -683,7 +755,7 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
     ) -> _typing.Union[_abc.Iterator[_contextunit_pb2.ContextUnit], _abc.AsyncIterator[_contextunit_pb2.ContextUnit]]:
         """Get episodes older than N days (retention / synthesis)
         Request payload: {tenant_id, older_than_days?, limit?}
-        Response payload: {id, user_id, content, metadata, created_at}
+        Response payload: {id, user_id, content, metadata, created_at, source_hash?, graph_run_id?}
         """
 
     @_abc_1.abstractmethod
@@ -785,6 +857,17 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
         """Read one or more records by UUID(s) — STRICTLY BATCHED
         Request payload: {ids: [UUID, ...]}
         Response payload: {records: [{id, content, metadata, scope_path, created_at}]}
+        """
+
+    @_abc_1.abstractmethod
+    def PruneExpiredBlackboard(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
+        """Prune expired Blackboard records for one tenant.
+        Request payload: {tenant_id}
+        Response payload: {deleted_count, tenant_id}
         """
 
     @_abc_1.abstractmethod

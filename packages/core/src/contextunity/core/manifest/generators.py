@@ -12,10 +12,11 @@ and pass the result via resolved_secrets parameter.
 from __future__ import annotations
 
 from contextunity.core.logging import get_contextunit_logger
-from contextunity.core.types import WireValue, is_object_dict
+from contextunity.core.types import WireValue, is_json_dict, is_object_dict
 
 from .helpers import parse_tool_ref
 from .models import ContextUnityProject, RouterRegistrationBundle, WorkerBindingsBundle
+from .router import RouterConfigSection, RouterGraphConfig
 from .tenants import apply_allowed_tenants_to_bundle, resolve_project_allowed_tenants, validate_tenant_subset
 
 logger = get_contextunit_logger(__name__)
@@ -33,20 +34,18 @@ def _deep_merge_wire(base: dict[str, WireValue], override: dict[str, WireValue])
     return merged
 
 
-def _router_service_config(router_config: object) -> dict[str, WireValue]:
+def _router_service_config(router_config: RouterConfigSection) -> dict[str, WireValue]:
     """Return Router project-wide runtime domains projected into each graph config."""
-    if not router_config:
-        return {}
-    data = router_config.model_dump(exclude_none=True)
+    data: dict[str, object] = router_config.model_dump(exclude_none=True)
     memory = data.get("memory")
-    return {"memory": memory} if is_object_dict(memory) else {}
+    return {"memory": memory} if is_json_dict(memory) else {}
 
 
-def _graph_typed_config(graph_config: object) -> dict[str, WireValue]:
+def _graph_typed_config(graph_config: RouterGraphConfig | None) -> dict[str, WireValue]:
     if not graph_config:
         return {}
-    data = graph_config.model_dump(exclude_none=True)
-    return dict(data) if is_object_dict(data) else {}
+    data: dict[str, object] = graph_config.model_dump(exclude_none=True)
+    return dict(data) if is_json_dict(data) else {}
 
 
 def _graph_runtime_config(runtime: object) -> dict[str, WireValue]:
@@ -158,11 +157,9 @@ class ArtifactGenerator:
                             if kind == "federated" and tool_name:
                                 federated_tool_names.add(tool_name)
 
-            resolved_tools = graph_config.get("federated_tool_map")
-            if is_object_dict(resolved_tools):
-                for mapped_name in resolved_tools.values():
-                    if isinstance(mapped_name, str) and mapped_name:
-                        federated_tool_names.add(mapped_name)
+            for mapped_name in graph_model.federated_tool_map.values():
+                if mapped_name:
+                    federated_tool_names.add(mapped_name)
 
             for tool_name in sorted(federated_tool_names):
                 graph_federated_tools.append(
@@ -183,6 +180,8 @@ class ArtifactGenerator:
                 graph_config["node_tool_bindings"] = node_tool_bindings
             if graph_federated_tools:
                 graph_config["federated_tools"] = graph_federated_tools
+            if graph_model.federated_tool_map:
+                graph_config["federated_tool_map"] = graph_model.federated_tool_map
 
             # Serialize via Pydantic — strict, no None leaks
             entry = graph_model.model_dump(exclude_none=True, by_alias=True)
@@ -211,12 +210,17 @@ class ArtifactGenerator:
         if router.policy and router.policy.models:
             policy["models"] = router.policy.models.model_dump(exclude_none=True)
 
+        conductor: dict[str, WireValue] = {}
+        if router.config.conductor is not None:
+            conductor = router.config.conductor.model_dump(exclude_none=True)
+
         bundle = RouterRegistrationBundle(
             project_id=self.manifest.project.id,
             default_graph=router.default_graph,
             graph=graphs_dict,
             services=self.manifest.services.model_dump(exclude_none=True),
             policy=policy,
+            conductor=conductor,
             secrets=None,
         )
         apply_allowed_tenants_to_bundle(bundle, self.manifest.project)
