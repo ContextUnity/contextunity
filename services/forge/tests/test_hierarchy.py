@@ -9,7 +9,7 @@ def test_build_agent_hierarchy_from_provenance() -> None:
     events = [
         {
             "agent_id": "router:parent",
-            "tenant_id": "nszu",
+            "tenant_id": "sample_project",
             "metadata": {"provenance": ["router:parent", "router:subagent:child"]},
         },
         {

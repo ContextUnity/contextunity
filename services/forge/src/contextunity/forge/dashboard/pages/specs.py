@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 
-from contextunity.core.narrowing import as_int, as_str
+from contextunity.core.narrowing import as_int, as_json_dict, as_str
 from contextunity.core.types import is_json_dict, is_object_list
 from grid_view_spec.search.facets import apply_faceted_options, compute_row_facets
 from grid_view_spec.types.actions import GridViewLinkAction
@@ -700,6 +700,7 @@ def build_memory_stats_spec(ctx: MemoryStatsContext) -> GridViewSpec:
     header_id = "memory_header"
     cards_id = "memory_kpis"
     nodes_id = "memory_nodes"
+    source_types_id = "memory_source_types"
     events_id = "memory_recent"
 
     layer_stats = ctx["layer_stats"]
@@ -711,6 +712,7 @@ def build_memory_stats_spec(ctx: MemoryStatsContext) -> GridViewSpec:
         episodic_total = as_int(episodic.get("total_items"))
     if is_json_dict(knowledge):
         knowledge_total = as_int(knowledge.get("total_items"))
+    source_types = as_json_dict(knowledge.get("by_source_type")) if is_json_dict(knowledge) else {}
     cards = (
         GridViewCard(
             id="episodic",
@@ -720,7 +722,7 @@ def build_memory_stats_spec(ctx: MemoryStatsContext) -> GridViewSpec:
         ),
         GridViewCard(
             id="knowledge",
-            title="Knowledge Nodes",
+            title="BrainCells",
             value=str(knowledge_total),
             icon="🧠",
         ),
@@ -734,7 +736,22 @@ def build_memory_stats_spec(ctx: MemoryStatsContext) -> GridViewSpec:
             GridViewColumn(id="tenant_id", label="Tenant", field="tenant_id"),
         ),
         rows=tuple(cell_rows(ctx["cells"])),
-        empty_message="No knowledge nodes.",
+        empty_message="No BrainCells.",
+        striped=True,
+    )
+    source_rows = tuple(
+        json_object_row(source_type=to_json_value(source_type), count=to_json_value(count))
+        for source_type, count in sorted(source_types.items())
+    )
+    source_table = GridViewTable(
+        id=source_types_id,
+        backend="simple",
+        columns=(
+            GridViewColumn(id="source_type", label="Source type", field="source_type"),
+            GridViewColumn(id="count", label="Count", field="count"),
+        ),
+        rows=source_rows,
+        empty_message="No BrainCell source types.",
         striped=True,
     )
     recent_rows: list[JsonObject] = []
@@ -763,9 +780,10 @@ def build_memory_stats_spec(ctx: MemoryStatsContext) -> GridViewSpec:
     return GridViewSpec(
         id="forge_memory",
         blocks=(
-            _header(header_id, "Memory", subtitle="Knowledge graph and episodic layer statistics"),
+            _header(header_id, "Memory", subtitle="BrainCell and episodic layer statistics"),
             GridViewCards(id=cards_id, cards=cards, presentation="panel"),
             nodes_table,
+            source_table,
             events_table,
         ),
         layout=GridViewLayout(
@@ -775,6 +793,9 @@ def build_memory_stats_spec(ctx: MemoryStatsContext) -> GridViewSpec:
                 blocks=(header_id, cards_id),
                 areas=(
                     GridViewArea(id="nodes_card", type="table-card", blocks=(nodes_id,)),
+                    GridViewArea(
+                        id="source_types_card", type="table-card", blocks=(source_types_id,)
+                    ),
                     GridViewArea(id="events_card", type="table-card", blocks=(events_id,)),
                 ),
             ),

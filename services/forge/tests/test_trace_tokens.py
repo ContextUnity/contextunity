@@ -39,7 +39,7 @@ def test_resolve_tokens_from_group_cumulative() -> None:
 def test_enrich_trace_for_display_sets_tokens_display() -> None:
     trace = {
         "id": "t1",
-        "agent_id": "nszu",
+        "agent_id": "sample_project",
         "tool_calls": [],
         "timing_ms": 1000,
         "token_usage": {"input_tokens": 0, "output_tokens": 0},

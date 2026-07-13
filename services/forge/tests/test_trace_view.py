@@ -233,13 +233,13 @@ def test_langfuse_url_extracted() -> None:
 def test_raw_metadata_keeps_view_detail_contract() -> None:
     trace = _make_trace()
     trace["metadata"]["project_config"] = {"graph": {"planner": {"nodes": ["planner"]}}}
-    trace["metadata"]["tenant_id"] = "nszu"
+    trace["metadata"]["tenant_id"] = "sample_project"
 
     ctx = build_trace_detail_context(trace, "trace-abc-123")
     raw = ctx["trace"]["raw_metadata"]
 
     assert raw["project_config"] == {"graph": {"planner": {"nodes": ["planner"]}}}
-    assert raw["tenant_id"] == "nszu"
+    assert raw["tenant_id"] == "sample_project"
     assert "steps" not in raw
     assert "model_key" not in raw
 

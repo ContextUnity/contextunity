@@ -17,9 +17,11 @@ from contextunity.cli.command_contracts import list_command_contracts, render_co
 from contextunity.cli.commands.agent import agent_app
 from contextunity.cli.commands.auth import auth_app
 from contextunity.cli.commands.config import config_app
+from contextunity.cli.commands.docs import docs_app
 from contextunity.cli.commands.forge import forge_app
 from contextunity.cli.commands.local_auth import local_auth_app
 from contextunity.cli.commands.memory import memory_app
+from contextunity.cli.commands.router import router_app
 from contextunity.cli.commands.tenant import tenant_app
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
@@ -135,7 +137,7 @@ def local_init_command(
         typer.Option("--skip-auth", help="Skip operator login (not recommended)."),
     ] = False,
 ) -> None:
-    """Bootstrap local development: config skeleton + operator login."""
+    """Bootstrap local development: config skeleton and operator login."""
     from contextunity.cli.commands.config import config_init
     from contextunity.cli.commands.local_auth import run_local_auth_login
     from contextunity.core.exceptions import ConfigurationError
@@ -202,7 +204,7 @@ def local_brain_export(
     output: Annotated[
         str,
         typer.Option("--output", "-o", help="Output directory for the portable archive."),
-    ] = "./brain-export-v1",
+    ] = "./brain-export",
     tenant: Annotated[
         list[str] | None,
         typer.Option("--tenant", "-t", help="Tenant IDs to export (repeatable)."),
@@ -212,7 +214,7 @@ def local_brain_export(
         typer.Option("--db-path", help="Path to local SQLite brain database."),
     ] = "~/.contextunity/brain_local.sqlite3",
 ) -> None:
-    """Export local Brain data to a portable archive (v1)."""
+    """Export local Brain data to the current portable archive format."""
     import asyncio
     from pathlib import Path
 
@@ -260,7 +262,6 @@ def local_brain_validate(
 
     console.print("[green]✓ Archive is valid[/green]")
     if reader.manifest:
-        console.print(f"  Format: {reader.manifest.format}")
         console.print(f"  Tenants: {reader.manifest.tenants}")
         console.print(f"  Records: {reader.manifest.record_counts}")
 
@@ -432,6 +433,8 @@ app.add_typer(config_app, name="config")
 # --- Auth + Forge (operator surface) ---
 app.add_typer(auth_app, name="auth")
 app.add_typer(forge_app, name="forge")
+app.add_typer(docs_app, name="docs")
+app.add_typer(router_app, name="router")
 
 # --- Platform surface: tenant/agent/memory admin commands ---
 app.add_typer(tenant_app, name="tenant")

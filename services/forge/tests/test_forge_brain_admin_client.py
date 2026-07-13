@@ -22,7 +22,7 @@ def _make_admin_token() -> ContextToken:
     return ContextToken(
         token_id="forge-admin-test",
         permissions=(Permissions.ADMIN_READ,),
-        allowed_tenants=("nszu",),
+        allowed_tenants=("sample_project",),
     )
 
 
@@ -131,24 +131,24 @@ class TestBrainAdminClientCalls:
         from contextunity.forge.data.brain_admin_client import BrainAdminClient
 
         self.mock_stub.ListTenants = self._make_rpc_mock(
-            {"tenants": [{"id": "nszu", "trace_count": 5}]}
+            {"tenants": [{"id": "sample_project", "trace_count": 5}]}
         )
         client = BrainAdminClient(host="localhost:50051")
         result = await client.list_tenants()
 
         assert self.mock_stub.ListTenants.called
         assert isinstance(result, list)
-        assert result[0]["id"] == "nszu"
+        assert result[0]["id"] == "sample_project"
 
     @pytest.mark.asyncio
     async def test_admin_search_traces_passes_tenant_id(self):
         from contextunity.forge.data.brain_admin_client import BrainAdminClient
 
         self.mock_stub.AdminSearchTraces = self._make_rpc_mock(
-            {"traces": [{"id": "t1", "tenant_id": "nszu"}], "total": 1}
+            {"traces": [{"id": "t1", "tenant_id": "sample_project"}], "total": 1}
         )
         client = BrainAdminClient(host="localhost:50051")
-        result = await client.admin_search_traces(tenant_id="nszu", limit=10)
+        result = await client.admin_search_traces(tenant_id="sample_project", limit=10)
 
         assert self.mock_stub.AdminSearchTraces.called
         call_args = self.mock_stub.AdminSearchTraces.call_args
@@ -162,7 +162,7 @@ class TestBrainAdminClientCalls:
         from contextunity.forge.data.brain_admin_client import BrainAdminClient
 
         self.mock_stub.AdminGetTraceDetails = self._make_rpc_mock(
-            {"trace": {"id": "abc123", "tenant_id": "nszu"}}
+            {"trace": {"id": "abc123", "tenant_id": "sample_project"}}
         )
         client = BrainAdminClient(host="localhost:50051")
         result = await client.admin_get_trace_details("abc123")
@@ -183,7 +183,7 @@ class TestBrainAdminClientCalls:
             {"analytics": analytics_payload}
         )
         client = BrainAdminClient(host="localhost:50051")
-        result = await client.admin_get_system_analytics(tenant_id="nszu", hours=24)
+        result = await client.admin_get_system_analytics(tenant_id="sample_project", hours=24)
 
         assert self.mock_stub.AdminGetSystemAnalytics.called
         assert result["total_traces"] == 42
@@ -193,13 +193,13 @@ class TestBrainAdminClientCalls:
         from contextunity.forge.data.brain_admin_client import BrainAdminClient
 
         self.mock_stub.AdminGetMemoryLayerStats = self._make_rpc_mock(
-            {"layer_stats": {"episodes": {"count": 100}}}
+            {"layer_stats": {"episodic_events": {"count": 100}}}
         )
         client = BrainAdminClient(host="localhost:50051")
-        result = await client.admin_get_memory_layer_stats(tenant_id="nszu")
+        result = await client.admin_get_memory_layer_stats(tenant_id="sample_project")
 
         assert self.mock_stub.AdminGetMemoryLayerStats.called
-        assert result["episodes"]["count"] == 100
+        assert result["episodic_events"]["count"] == 100
 
     @pytest.mark.asyncio
     async def test_admin_get_trace_details_not_found_returns_none(self):

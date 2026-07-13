@@ -150,7 +150,7 @@
             <div
                 style="padding:0.75rem 1rem; margin-bottom:0.5rem; background:var(--cm-surface-elevated); border-radius:10px; border-left:3px solid var(--cm-accent)">
                 <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.35rem; flex-wrap:wrap">
-                    <span class="cu-badge cu-badge-slate">{{node.node_kind}}</span>
+                    <span class="cu-badge cu-badge-slate">{{node.cell_kind}}</span>
                     <strong style="font-size:0.78rem">{{node.title|default("Untitled")}}</strong>
                     <span
                         style="font-size:0.65rem; color:var(--cm-muted); margin-left:auto">{{node.created_at|human_date}}</span>
@@ -162,7 +162,7 @@
             {% endfor %}
             {% else %}
             <div style="padding:2rem; text-align:center; color:var(--cm-muted); font-size:0.8rem">
-                No related knowledge nodes found in this tenant
+                No related BrainCells found in this tenant
             </div>
             {% endif %}
         </div>

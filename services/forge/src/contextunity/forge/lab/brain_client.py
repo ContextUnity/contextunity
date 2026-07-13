@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from contextunity.core import BrainClient, get_contextunit_logger
+from typing import override
+
+from contextunity.core import BrainClient, ContextToken, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.sdk.types import GrpcMetadata
 
 from contextunity.forge.auth.operator_bearer import (
     resolve_context_token_from_bearer,
@@ -12,6 +15,18 @@ from contextunity.forge.auth.operator_bearer import (
 from contextunity.forge.config import get_config
 
 logger = get_contextunit_logger(__name__)
+
+
+class OperatorBrainClient(BrainClient):
+    """Brain SDK client that forwards an already verified operator bearer."""
+
+    def __init__(self, *, host: str, token: ContextToken, bearer: str) -> None:
+        super().__init__(host=host, token=token)
+        self._operator_bearer = bearer
+
+    @override
+    def _get_metadata(self) -> GrpcMetadata:
+        return (("authorization", f"Bearer {self._operator_bearer}"),)
 
 
 def brain_client_from_operator_bearer(*, label: str = "forge") -> BrainClient:
@@ -30,8 +45,11 @@ def brain_client_from_operator_bearer(*, label: str = "forge") -> BrainClient:
             code="CONFIGURATION_ERROR",
         )
     logger.info("BrainClient (%s) → %s", label, config.brain_url or "localhost:50051")
-    return BrainClient(
-        tenant_id=None,
+    return OperatorBrainClient(
         host=config.brain_url,
         token=token,
+        bearer=bearer,
     )
+
+
+__all__ = ["OperatorBrainClient", "brain_client_from_operator_bearer"]

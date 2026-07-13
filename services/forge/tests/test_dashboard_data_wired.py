@@ -62,7 +62,7 @@ class FakeBrainAdminClient:
             "traces_per_hour": [{"hour": "2026-06-11T10:00:00", "count": 4}],
         }
         self._memory = memory or {
-            "episodes": {"count": 10},
+            "episodic_events": {"count": 10},
             "cells": {"count": 20},
         }
         self._traces = (
@@ -274,7 +274,7 @@ async def test_index_traces_per_hour_json(tmp_path: Path) -> None:
 
 async def test_index_memory_counts(tmp_path: Path) -> None:
     store = _make_store(tmp_path)
-    memory = {"episodes": {"count": 55}, "cells": {"count": 99}}
+    memory = {"episodic_events": {"count": 55}, "cells": {"count": 99}}
     fake = FakeBrainAdminClient(memory=memory)
     ctx = await index_context(client=fake, store=store)
 
@@ -509,7 +509,7 @@ async def test_event_detail_has_metadata_field() -> None:
 
 
 async def test_memory_stats_layer_stats_totals() -> None:
-    memory = {"episodes": {"count": 77}, "cells": {"count": 33}}
+    memory = {"episodic_events": {"count": 77}, "cells": {"count": 33}}
     fake = FakeBrainAdminClient(memory=memory)
     ctx = await memory_stats_context(client=fake)
 

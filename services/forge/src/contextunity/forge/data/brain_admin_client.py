@@ -21,6 +21,7 @@ from contextunity.core.grpc_client_errors import wrap_client_error
 from contextunity.core.grpc_utils import create_channel
 from contextunity.core.narrowing import as_json_dict, as_json_dict_list
 from contextunity.core.sdk.contextunit import ContextUnit
+from contextunity.core.sdk.responses import MemoryLayerName
 from contextunity.core.sdk.types import GrpcMetadata
 from contextunity.core.types import ContextUnitPayload, JsonDict
 
@@ -170,7 +171,7 @@ class BrainAdminClient:
         self,
         *,
         tenant_id: str | None = None,
-        layer: str | None = None,
+        layer: MemoryLayerName | None = None,
     ) -> JsonDict:
         """Cross-tenant memory layer stats.
 
@@ -286,7 +287,7 @@ class BrainAdminClient:
 
         Args:
             tenant_id: Required unless session token has ``admin:all``.
-            kind: Optional node_kind filter.
+            kind: Optional cell_kind filter.
             limit: Max results (1–500, default 50).
 
         Returns:

@@ -9,8 +9,33 @@ from __future__ import annotations
 from contextunity.core import get_contextunit_logger
 from contextunity.core.types import ContextUnitPayload, JsonDict
 from fastmcp import FastMCP
+from pydantic import BaseModel, ConfigDict, Field
 
 logger = get_contextunit_logger(__name__)
+
+
+class _MemoryLayerCount(BaseModel):
+    """A count returned by Brain's memory-layer admin RPC."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    count: int = Field(ge=0)
+
+
+class _MemoryLayerCells(_MemoryLayerCount):
+    """Cell count grouped by its ingestion source."""
+
+    by_source_type: dict[str, int] = Field(default_factory=dict)
+
+
+class MemoryLayerStats(BaseModel):
+    """Stable, non-recursive MCP schema for memory-layer statistics."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    episodic_events: _MemoryLayerCount
+    cells: _MemoryLayerCells
+    embedding_jobs: dict[str, int] = Field(default_factory=dict)
 
 
 async def search_traces(
@@ -91,12 +116,13 @@ async def get_cells(
         return await client.get_cells(tenant_id=tenant_id, kind=kind, limit=limit)
 
 
-async def get_memory_layer_stats(tenant_id: str | None = None) -> JsonDict:
+async def get_memory_layer_stats(tenant_id: str | None = None) -> MemoryLayerStats:
     """Memory layer statistics (AdminGetMemoryLayerStats)."""
     from contextunity.forge.data.brain_admin_client import BrainAdminClient
 
     async with BrainAdminClient() as client:
-        return await client.admin_get_memory_layer_stats(tenant_id=tenant_id)
+        result = await client.admin_get_memory_layer_stats(tenant_id=tenant_id)
+    return MemoryLayerStats.model_validate(result)
 
 
 async def search_episodes(
@@ -158,6 +184,7 @@ __all__ = [
     "get_system_analytics",
     "get_trace_details",
     "list_tenants",
+    "MemoryLayerStats",
     "register",
     "search_episodes",
     "search_traces",

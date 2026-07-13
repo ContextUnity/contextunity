@@ -314,7 +314,7 @@ class AgentStore:
                 "WHERE tenant_id IS NOT NULL ORDER BY tenant_id"
             )
             rows = cursor.fetchall()
-            return [row[0] for row in rows]
+            return [str(row["tenant_id"]) for row in rows]
 
     def close(self) -> None:
         """Close the database connection."""

@@ -246,7 +246,7 @@ async def index_context(
             )
 
             mem = await c.admin_get_memory_layer_stats(tenant_id=tenant_id or None)
-            ctx["total_episodes"] = as_int(as_json_dict(mem.get("episodes")).get("count"))
+            ctx["total_episodes"] = as_int(as_json_dict(mem.get("episodic_events")).get("count"))
             ctx["total_cells"] = as_int(as_json_dict(mem.get("cells")).get("count"))
         finally:
             if owns:
@@ -669,9 +669,15 @@ async def memory_stats_context(
             nodes = await c.get_cells(limit=50)
             eps = await c.search_episodes(limit=30)
 
+            cells_stats = as_json_dict(mem.get("cells"))
             ctx["layer_stats"] = {
-                "episodic": {"total_items": as_int(as_json_dict(mem.get("episodes")).get("count"))},
-                "knowledge": {"total_items": as_int(as_json_dict(mem.get("cells")).get("count"))},
+                "episodic": {
+                    "total_items": as_int(as_json_dict(mem.get("episodic_events")).get("count"))
+                },
+                "knowledge": {
+                    "total_items": as_int(cells_stats.get("count")),
+                    "by_source_type": as_json_dict(cells_stats.get("by_source_type")),
+                },
             }
             ctx["cells"] = nodes
 

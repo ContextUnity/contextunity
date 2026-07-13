@@ -17,18 +17,21 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TypedDict
 
-from contextunity.brain.docs_ingest import (
+from contextunity.core import BrainClient
+from contextunity.core.documentation import (
     DEFAULT_LIFECYCLE,
     DEFAULT_VISIBILITY,
     DOCUMENTATION_CELL_KIND,
     content_hash_of,
 )
-from contextunity.core import BrainClient
 from contextunity.core.logging import get_contextunit_logger
 from contextunity.core.narrowing import as_str
+from contextunity.core.tenant_policy import resolve_documentation_tenant
 from contextunity.core.types import JsonDict, is_json_dict
 from fastmcp import FastMCP
 
@@ -194,25 +197,43 @@ def _chunk_markdown(text: str) -> list[dict[str, str]]:
     return merged
 
 
-_brain_client: BrainClient | None = None
-
-
-def _get_brain() -> BrainClient:
-    """Get or create BrainClient singleton using operator bearer."""
-    global _brain_client
-    if _brain_client is None:
-        _brain_client = brain_client_from_operator_bearer(label="ingestion")
-    return _brain_client
+@asynccontextmanager
+async def _open_brain() -> AsyncGenerator[BrainClient]:
+    """Open a Brain client bound to the bearer of this MCP tool call."""
+    client = brain_client_from_operator_bearer(label="ingestion")
+    try:
+        yield client
+    finally:
+        await client.close()
 
 
 def _tenant() -> str:
     """Return the configured doc tenant (ForgeConfig.brain_tenant, defaults to ``_doc``)."""
-    return get_config().brain_tenant
+    configured = get_config().brain_tenant
+    resolved = resolve_documentation_tenant(configured)
+    if resolved != configured:
+        logger.warning(
+            "Unsupported documentation tenant %r; using safe fallback %r",
+            configured,
+            resolved,
+        )
+    return resolved
 
 
 async def refresh_docs(
     service: str | None = None,
     force: bool = False,
+) -> RefreshStats:
+    """Smart scan and re-index changed documentation for this MCP request."""
+    async with _open_brain() as brain:
+        return await _refresh_docs(service=service, force=force, brain=brain)
+
+
+async def _refresh_docs(
+    *,
+    service: str | None,
+    force: bool,
+    brain: BrainClient,
 ) -> RefreshStats:
     """Smart scan & re-index changed documentation.
 
@@ -227,7 +248,6 @@ async def refresh_docs(
         Dict with scanned, unchanged, updated, errors counts
         and details per doc.
     """
-    brain = _get_brain()
     docs = _discover_docs(service)
     stats: RefreshStats = {
         "scanned": 0,
@@ -338,21 +358,23 @@ async def check_staleness() -> list[JsonDict]:
     Returns:
         List of stale documents with source_path, reason.
     """
-    return await _check_staleness_impl()
+    async with _open_brain() as brain:
+        return await _check_staleness_impl(brain)
 
 
 async def cleanup_stale(dry_run: bool = True) -> JsonDict:
-    """Remove vectors from Brain for deleted or moved source files.
+    """Report stale docs and reject destructive cleanup until Brain authorizes deletion.
 
     First runs check_staleness, then deletes matching vectors.
 
     Args:
-        dry_run: Preview only — do not delete (default: True).
+        dry_run: Must remain true until the Brain delete contract exists.
 
     Returns:
         Dict with stale items and deleted/would_delete count.
     """
-    stale_items = await _check_staleness_impl()
+    async with _open_brain() as brain:
+        stale_items = await _check_staleness_impl(brain)
 
     if dry_run:
         return {
@@ -361,21 +383,12 @@ async def cleanup_stale(dry_run: bool = True) -> JsonDict:
             "stale": list(stale_items),
         }
 
-    # For now, we can't delete individual vectors through
-    # the BrainClient SDK — log what needs manual cleanup
-    logger.warning(
-        "cleanup_stale: %d stale items found but bulk delete not yet available in BrainClient SDK",
-        len(stale_items),
+    from contextunity.core.exceptions import ConfigurationError
+
+    raise ConfigurationError(
+        "cleanup_stale requires a Brain delete contract; run with dry_run=true until that "
+        "separately authorized destructive surface is implemented"
     )
-    return {
-        "dry_run": False,
-        "stale_count": len(stale_items),
-        "stale": list(stale_items),
-        "note": (
-            "Bulk vector delete not yet available in BrainClient SDK. "
-            "Stale items logged for manual cleanup."
-        ),
-    }
 
 
 def register(mcp: FastMCP) -> None:
@@ -385,18 +398,29 @@ def register(mcp: FastMCP) -> None:
     mcp.tool(name="cleanup_stale", tags={"docs", "maintenance"})(cleanup_stale)
 
 
-async def _check_staleness_impl() -> list[JsonDict]:
+async def _check_staleness_impl(brain: BrainClient) -> list[JsonDict]:
     """Shared implementation for staleness detection.
 
     Called by both ``check_staleness`` (MCP tool) and ``cleanup_stale``.
     """
     config = get_config()
-    brain = _get_brain()
+    monorepo_root = config.monorepo_path.resolve()
     stale: list[JsonDict] = []
     indexed = await _get_all_indexed(brain)
 
     for rel_path, stored_hash in indexed.items():
-        full_path = config.monorepo_path / rel_path
+        full_path = (monorepo_root / rel_path).resolve()
+        try:
+            full_path.relative_to(monorepo_root)
+        except ValueError:
+            stale.append(
+                {
+                    "source_path": rel_path,
+                    "reason": "invalid_source_path",
+                    "stored_hash": stored_hash[:12],
+                }
+            )
+            continue
         if not full_path.is_file():
             stale.append(
                 {
@@ -458,10 +482,10 @@ async def _get_all_indexed(
     Returns dict {source_path: file_hash}.
     """
     try:
-        cells = await brain.query_cells(
+        cells = await brain.query_all_cells(
             tenant_id=_tenant(),
             source_type=SOURCE_TYPE,
-            limit=500,
+            max_items=10_000,
         )
         indexed: dict[str, str] = {}
         for cell in cells:

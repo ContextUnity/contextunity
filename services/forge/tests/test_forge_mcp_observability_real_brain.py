@@ -88,6 +88,18 @@ async def _seed_one_tenant(brain_grpc_addr: str) -> str:
     try:
         tenant_id = "forge-mcp-live-tenant"
         await brain.log_trace(tenant_id=tenant_id, agent_id="mcp-e2e-agent")
+        await brain.upsert_cell(
+            tenant_id=tenant_id,
+            cell_kind="fact",
+            content="A live auto-extracted fact",
+            source_type="auto_extract",
+        )
+        await brain.upsert_cell(
+            tenant_id=tenant_id,
+            cell_kind="documentation",
+            content="A live documentation cell",
+            source_type="documentation",
+        )
         return tenant_id
     finally:
         await brain.close()
@@ -129,6 +141,63 @@ async def test_get_system_analytics_returns_live_data(
     summary = await observability.get_system_analytics(tenant_id=tenant_id)
 
     assert isinstance(summary, dict)
+
+
+@pytest.mark.asyncio
+async def test_cells_and_memory_stats_return_live_phase_three_data(
+    brain_grpc_addr: str, admin_bearer: str
+) -> None:
+    from contextunity.forge.mcp.tools import observability
+
+    tenant_id = await _seed_one_tenant(brain_grpc_addr)
+
+    cells = await observability.get_cells(tenant_id=tenant_id, limit=10)
+    stats = await observability.get_memory_layer_stats(tenant_id=tenant_id)
+
+    assert any(cell.get("tenant_id") == tenant_id for cell in cells)
+    assert stats.cells.count >= 2
+    assert stats.cells.by_source_type == {
+        "auto_extract": 1,
+        "documentation": 1,
+    }
+
+
+@pytest.mark.asyncio
+async def test_docs_mcp_reads_documentation_cell_from_live_brain(
+    brain_grpc_addr: str, admin_bearer: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from contextunity.core.permissions import Permissions
+    from contextunity.core.sdk import BrainClient
+    from contextunity.core.signing import HmacBackend, set_signing_backend
+    from contextunity.core.tokens import TokenBuilder
+
+    from contextunity.forge.lab.mcp.tools import docs
+
+    set_signing_backend(HmacBackend(PROJECT_ID, PROJECT_SECRET))
+    token = TokenBuilder().mint_root(
+        user_ctx={}, permissions=(Permissions.ADMIN_ALL,), ttl_s=3600.0, agent_id="docs-mcp-seeder"
+    )
+    brain = BrainClient(host=brain_grpc_addr, token=token)
+    source_path = "services/router/router.yaml.example"
+    try:
+        await brain.upsert_cell(
+            tenant_id="_doc",
+            cell_kind="documentation",
+            content="Router configuration reference",
+            source_type="documentation",
+            metadata={"source_path": source_path, "doc_type": "config_ref"},
+        )
+        monkeypatch.setattr(docs, "brain_client_from_operator_bearer", lambda **_: brain)
+        monkeypatch.setattr(docs, "get_config", lambda: SimpleNamespace(brain_tenant="_doc"))
+
+        result = await docs.get_doc(source_path)
+
+        assert result.chunk_count == 1
+        assert result.chunks[0].content == "Router configuration reference"
+    finally:
+        await brain.close()
 
 
 @pytest.mark.asyncio

@@ -23,7 +23,7 @@ The CLI package orchestrates core services (Brain, Router, Worker, Forge) for lo
 | Command | Description |
 |---------|-------------|
 | `contextunity local up` | Start Brain + Router + Worker (gRPC) + Forge (HTTP dashboard) |
-| `contextunity local brain-export` | Export local Brain data to Portable Archive v1 |
+| `contextunity local brain-export` | Export local Brain data to the current Portable Archive format |
 | `contextunity local brain-validate` | Validate a portable archive before import |
 
 Forge MCP is **not** a separate CLI flag — enable it in config (`forge.mcp_enabled: true`).
@@ -31,7 +31,7 @@ Forge MCP is **not** a separate CLI flag — enable it in config (`forge.mcp_ena
 #### `brain-export` options
 
 ```
---output, -o    Output directory (default: ./brain-export-v1)
+--output, -o    Output directory (default: ./brain-export)
 --tenant, -t    Tenant IDs to export, repeatable (default: ["default"])
 --db-path       Path to SQLite brain database (default: ~/.contextunity/brain_local.sqlite3)
 ```
@@ -109,6 +109,18 @@ Quick start:
 contextunity local init          # config + local auth login
 contextunity local auth login    # profile=local, admin:all, 24h TTL
 contextunity local up            # requires local credentials
+```
+
+Embedding enrichment is optional in PATH L. To enable local BrainCell vectors,
+install the local vector extra, enable the Brain/Worker embedding gates, then run
+the stack. The pinned ONNX model downloads lazily on the first accepted embedding job.
+
+```bash
+uv sync --package contextunity-cli --extra local-vectors
+export CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED=true
+export WORKER_EMBEDDING_ENRICHMENT_ENABLED=true
+export WORKER_TENANTS=<project-tenant>,_doc
+contextunity local up
 ```
 
 ### DEV_MODE (hot-reload only)

@@ -30,7 +30,7 @@ def _mock_client() -> MagicMock:
     client.admin_get_system_analytics = AsyncMock(return_value=FAKE_ANALYTICS)
     client.get_cells = AsyncMock(return_value=[{"id": "kn-1"}])
     client.admin_get_memory_layer_stats = AsyncMock(
-        return_value={"episodes": {"count": 0}, "cells": {"count": 0}}
+        return_value={"episodic_events": {"count": 0}, "cells": {"count": 0}}
     )
     client.search_episodes = AsyncMock(return_value={"events": [], "total": 0})
     return client

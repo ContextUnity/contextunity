@@ -62,16 +62,16 @@ class TestGetFilterOptions:
         canned = {
             "filter_options": {
                 "agent_ids": ["agent-1"],
-                "tenant_ids": ["nszu"],
+                "tenant_ids": ["sample_project"],
                 "graph_names": ["my_graph"],
                 "user_ids": ["u1"],
             }
         }
         client = BrainAdminClient.__new__(BrainAdminClient)
         client._call = _make_async_call(canned)
-        result = await client.get_filter_options(tenant_id="nszu")
+        result = await client.get_filter_options(tenant_id="sample_project")
         assert result["agent_ids"] == ["agent-1"]
-        assert result["tenant_ids"] == ["nszu"]
+        assert result["tenant_ids"] == ["sample_project"]
         assert result["graph_names"] == ["my_graph"]
         assert result["user_ids"] == ["u1"]
 
@@ -92,13 +92,13 @@ class TestGetSessionTraces:
 
         canned = {
             "traces": [
-                {"id": "t1", "session_id": "sess-1", "tenant_id": "nszu"},
-                {"id": "t2", "session_id": "sess-1", "tenant_id": "nszu"},
+                {"id": "t1", "session_id": "sess-1", "tenant_id": "sample_project"},
+                {"id": "t2", "session_id": "sess-1", "tenant_id": "sample_project"},
             ]
         }
         client = BrainAdminClient.__new__(BrainAdminClient)
         client._call = _make_async_call(canned)
-        result = await client.get_session_traces("sess-1", tenant_id="nszu")
+        result = await client.get_session_traces("sess-1", tenant_id="sample_project")
         assert len(result) == 2
         assert result[0]["id"] == "t1"
 
@@ -119,7 +119,7 @@ class TestGetRelatedEpisodes:
 
         canned = {
             "episodes": [
-                {"id": "ep1", "content": "hello", "tenant_id": "nszu"},
+                {"id": "ep1", "content": "hello", "tenant_id": "sample_project"},
             ]
         }
         client = BrainAdminClient.__new__(BrainAdminClient)
@@ -158,7 +158,7 @@ class TestSearchEpisodes:
         }
         client = BrainAdminClient.__new__(BrainAdminClient)
         client._call = _make_async_call(canned)
-        result = await client.search_episodes(tenant_id="nszu", limit=10)
+        result = await client.search_episodes(tenant_id="sample_project", limit=10)
         assert result["total"] == 42
         assert len(result["events"]) == 1
         assert result["events"][0]["id"] == "e1"
@@ -177,14 +177,14 @@ class TestSearchEpisodes:
         client = BrainAdminClient.__new__(BrainAdminClient)
         client._call = _capture
         await client.search_episodes(
-            tenant_id="nszu",
+            tenant_id="sample_project",
             user_id="u1",
             session_id="s1",
             hours=24,
             limit=50,
             offset=5,
         )
-        assert captured["tenant_id"] == "nszu"
+        assert captured["tenant_id"] == "sample_project"
         assert captured["user_id"] == "u1"
         assert captured["session_id"] == "s1"
         assert captured["hours"] == 24
@@ -201,15 +201,15 @@ class TestGetKnowledgeNodes:
             "nodes": [
                 {
                     "id": "n1",
-                    "node_kind": "concept",
+                    "cell_kind": "concept",
                     "title": "Test",
-                    "tenant_id": "nszu",
+                    "tenant_id": "sample_project",
                 }
             ]
         }
         client = BrainAdminClient.__new__(BrainAdminClient)
         client._call = _make_async_call(canned)
-        result = await client.get_cells(tenant_id="nszu", kind="concept")
+        result = await client.get_cells(tenant_id="sample_project", kind="concept")
         assert len(result) == 1
         assert result[0]["id"] == "n1"
 
@@ -251,7 +251,7 @@ class TestGetAnalyticsSummary:
         canned = {"analytics": analytics_payload}
         client = BrainAdminClient.__new__(BrainAdminClient)
         client._call = _make_async_call(canned)
-        result = await client.get_analytics_summary(tenant_id="nszu", hours=48)
+        result = await client.get_analytics_summary(tenant_id="sample_project", hours=48)
         assert result["total_traces"] == 100
         assert result["traces_24h"] == 20
         assert result["total_tokens"] == 80000
