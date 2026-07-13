@@ -1,0 +1,37 @@
+[
+  {
+    "messages": [
+      {"role": "user", "content": "For future replies, I prefer concise answers with bullet points."},
+      {"role": "assistant", "content": "Understood."}
+    ],
+    "expected": [["prefer", "concise", "bullet"]]
+  },
+  {
+    "messages": [
+      {"role": "user", "content": "Our production deployments run in the eu-west-1 region."},
+      {"role": "assistant", "content": "I can use that context later."}
+    ],
+    "expected": [["production", "eu-west-1"]]
+  },
+  {
+    "messages": [
+      {"role": "user", "content": "My primary programming language is Python."},
+      {"role": "assistant", "content": "Noted."}
+    ],
+    "expected": [["primary", "python"]]
+  },
+  {
+    "messages": [
+      {"role": "user", "content": "Hello, how are you?"},
+      {"role": "assistant", "content": "I am ready to help."}
+    ],
+    "expected": []
+  },
+  {
+    "messages": [
+      {"role": "user", "content": "Explain what a database index is, but do not remember this request."},
+      {"role": "assistant", "content": "A database index accelerates lookups."}
+    ],
+    "expected": []
+  }
+]

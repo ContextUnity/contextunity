@@ -11,7 +11,11 @@ import grpc
 import pytest
 from contextunity.core import ContextToken, TokenBuilder
 
-BRAIN_TEST_DSN = os.environ.get("BRAIN_TEST_DSN")
+
+def _brain_test_dsn() -> str | None:
+    """Live Postgres DSN (re-read each call — hooks/root conftest may set it late)."""
+    value = (os.environ.get("BRAIN_TEST_DSN") or os.environ.get("POSTGRES_DSN") or "").strip()
+    return value or None
 
 
 @pytest.fixture(autouse=True)
@@ -205,7 +209,8 @@ async def brain_grpc_addr_postgres() -> AsyncIterator[str]:
     ``services/brain/tests/unit/test_storage_parity.py``'s ``postgres_store``
     gating convention.
     """
-    if not BRAIN_TEST_DSN:
+    dsn = _brain_test_dsn()
+    if not dsn:
         pytest.skip("BRAIN_TEST_DSN not set — skipping live-Postgres RLS test")
 
     from contextunity.brain.service.brain_service import BrainService
@@ -213,7 +218,7 @@ async def brain_grpc_addr_postgres() -> AsyncIterator[str]:
     from contextunity.brain.storage.postgres import PostgresBrainStore
     from contextunity.core import brain_pb2_grpc
 
-    storage = PostgresBrainStore(dsn=BRAIN_TEST_DSN)
+    storage = PostgresBrainStore(dsn=dsn)
     await storage.ensure_schema()
     servicer = BrainService(storage=storage)
     server = grpc.aio.server(interceptors=[BrainPermissionInterceptor(shield_url="")])

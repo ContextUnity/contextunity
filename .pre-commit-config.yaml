@@ -1,6 +1,12 @@
 repos:
   - repo: local
     hooks:
+      - id: staged-python
+        name: Check staged Python formatting and lint
+        entry: bash scripts/hooks/staged-python.sh
+        language: system
+        pass_filenames: false
+
       - id: check-protos-compiled
         name: Check if ContextUnit protobufs are compiled
         entry: bash -c 'cd packages/core && ./compile_protos.sh && git diff --quiet protos/'

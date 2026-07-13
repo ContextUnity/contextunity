@@ -35,9 +35,11 @@ from contextunity.core import TokenBuilder
 pytestmark = pytest.mark.inproc
 
 
-def _port_is_free(port: int) -> bool:
+def _ephemeral_port() -> int:
+    """Bind an ephemeral loopback port so smoke coexists with Compose Brain :50051."""
     with contextlib.closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as sock:
-        return sock.connect_ex(("127.0.0.1", port)) != 0
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
 @pytest.mark.asyncio
@@ -48,10 +50,8 @@ async def test_create_local_brain_serves_real_blackboard_write_read(tmp_path, mo
 
     brain_config = get_brain_config()
     monkeypatch.setattr(brain_config, "shield_url", "")
-    port = brain_config.port
-
-    if not _port_is_free(port):
-        pytest.skip(f"port {port} (Brain's local-mode default) already in use — skipping to avoid a flaky failure")
+    port = _ephemeral_port()
+    monkeypatch.setattr(brain_config, "port", port)
 
     from contextunity.brain.service.local import create_local_brain
 
@@ -95,10 +95,8 @@ async def test_local_brain_prunes_expired_blackboard_records_in_process(tmp_path
     brain_config = get_brain_config()
     monkeypatch.setattr(brain_config, "shield_url", "")
     monkeypatch.setattr(brain_config, "blackboard_prune_interval_seconds", 0.05)
-    port = brain_config.port
-
-    if not _port_is_free(port):
-        pytest.skip(f"port {port} (Brain's local-mode default) already in use — skipping to avoid a flaky failure")
+    port = _ephemeral_port()
+    monkeypatch.setattr(brain_config, "port", port)
 
     from contextunity.brain.service.local import create_local_brain
 

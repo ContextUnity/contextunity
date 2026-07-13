@@ -7,6 +7,7 @@ HOOKS_DIR="$REPO_ROOT/.git/hooks"
 SRC_DIR="$REPO_ROOT/scripts/hooks"
 
 chmod +x \
+  "$SRC_DIR/staged-python.sh" \
   "$SRC_DIR/pytest-staged.sh" \
   "$SRC_DIR/pre-push" \
   "$SRC_DIR/run-pytest-gate.sh" \

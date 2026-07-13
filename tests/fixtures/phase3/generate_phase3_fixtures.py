@@ -142,6 +142,12 @@ def generate_embedding_enrichment(
             "cell_id": _deterministic_uuid(f"{tenant_id}.cell", i % cells_per_tenant),
             "tenant_id": tenant_id,
             "embedding_status": status,
+            "content_hash": _content_hash(f"embedding:{tenant_id}:{i}"),
+            "profile": "default",
+            "attempt": 0 if status == "pending" else 1,
+            "lease_id": None,
+            "idempotency_key": f"{tenant_id}:{_deterministic_uuid(f'{tenant_id}.cell', i % cells_per_tenant)}:default",
+            "terminal_event_id": f"{_deterministic_uuid('emb', i)}:failed" if status == "failed" else None,
             "metadata": {
                 "phase": 3,
                 "seed": SEED,
@@ -247,7 +253,7 @@ def generate_faults() -> list[JsonDict]:
         {
             "fault": "model_budget_exceeded",
             "tenant_id": "commerce-pim",
-            "source_ref": "models.yml#premium",
+            "source_ref": "models.yml#mock/premium",
             "expected_event": "model_selection_failed",
         },
         {
@@ -286,7 +292,7 @@ def generate_faults() -> list[JsonDict]:
 def generate_models_yml() -> str:
     return """version: 1
 models:
-  - id: cheap-fast
+  - id: mock/cheap-fast
     provider: mock
     input_cost_per_1k: 0.0001
     output_cost_per_1k: 0.0002
@@ -297,7 +303,7 @@ models:
     allowed_features: ["*"]
     capabilities: ["extract", "summarize"]
     policy_class: standard
-  - id: balanced
+  - id: mock/balanced
     provider: mock
     input_cost_per_1k: 0.001
     output_cost_per_1k: 0.002
@@ -308,7 +314,7 @@ models:
     allowed_features: ["*"]
     capabilities: ["extract", "summarize", "reason"]
     policy_class: standard
-  - id: premium
+  - id: mock/premium
     provider: mock
     input_cost_per_1k: 0.01
     output_cost_per_1k: 0.03

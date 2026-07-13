@@ -125,7 +125,10 @@ async def test_missing_token_denied(brain_grpc_addr_postgres: str):
     from contextunity.core.sdk import BrainClient
 
     client = BrainClient(host=brain_grpc_addr_postgres, token=None)
-    with pytest.raises(PermissionError, match="no ContextToken available"):
+    with pytest.raises(
+        PermissionError,
+        match="no ContextToken or client-owned AuthBackend available",
+    ):
         await client.query_synapses(min_q=0.0)
     await client.channel.close()
 

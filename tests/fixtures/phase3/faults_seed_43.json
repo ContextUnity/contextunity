@@ -14,7 +14,7 @@
   {
     "expected_event": "model_selection_failed",
     "fault": "model_budget_exceeded",
-    "source_ref": "models.yml#premium",
+    "source_ref": "models.yml#mock/premium",
     "tenant_id": "commerce-pim"
   },
   {

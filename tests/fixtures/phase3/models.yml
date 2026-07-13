@@ -1,6 +1,6 @@
 version: 1
 models:
-  - id: cheap-fast
+  - id: mock/cheap-fast
     provider: mock
     input_cost_per_1k: 0.0001
     output_cost_per_1k: 0.0002
@@ -11,7 +11,7 @@ models:
     allowed_features: ["*"]
     capabilities: ["extract", "summarize"]
     policy_class: standard
-  - id: balanced
+  - id: mock/balanced
     provider: mock
     input_cost_per_1k: 0.001
     output_cost_per_1k: 0.002
@@ -22,7 +22,7 @@ models:
     allowed_features: ["*"]
     capabilities: ["extract", "summarize", "reason"]
     policy_class: standard
-  - id: premium
+  - id: mock/premium
     provider: mock
     input_cost_per_1k: 0.01
     output_cost_per_1k: 0.03

@@ -14,7 +14,9 @@ is the Postgres-backed equivalent, proving the following validation matrix:
 | Brain app  | contextmed    | commerce-pim          | read denied / empty  |
 | Brain app  | contextmed    | missing token         | denied               |
 
-Requires ``BRAIN_TEST_DSN`` — skipped otherwise (see ``brain_grpc_addr_postgres``
+Requires live Postgres via ``BRAIN_TEST_DSN`` (auto-exported by root
+``conftest.py`` / ``scripts/hooks/run-pytest-gate.sh`` when Compose Postgres
+is up). Skipped only when no DSN is available (see ``brain_grpc_addr_postgres``
 in conftest.py). Run directly against the live ``cu-postgres`` container:
 
     BRAIN_TEST_DSN=postgresql://contextunity:contextunity_dev@localhost:5432/contextunity \\
@@ -110,6 +112,9 @@ async def test_missing_token_denied(brain_grpc_addr_postgres: str):
     from contextunity.core.sdk import BrainClient
 
     client = BrainClient(host=brain_grpc_addr_postgres, token=None)
-    with pytest.raises(PermissionError, match="no ContextToken available"):
+    with pytest.raises(
+        PermissionError,
+        match="no ContextToken or client-owned AuthBackend available",
+    ):
         await client.read_blackboard(ids=["00000000-0000-0000-0000-000000000000"], tenant_id="contextmed")
     await client.channel.close()
