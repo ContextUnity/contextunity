@@ -43,8 +43,33 @@ Every delegation MUST define:
 ## 3. Verification Before Completion (MANDATORY)
 **NEVER mark a task as done without verification.**
 
+**Architecture DoD (mandatory):** follow [`planner/roadmap/TASK_DEFINITION_OF_DONE.md`](../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md) and [code-quality.md §0](../../docs/architecture/code-quality.md).
+**Anti-goal:** closing a milestone/issue without a runtime path. Green unit tests alone are not done.
+
+### Architecture DoD checklist (before status: done)
+1. **Runtime path** — production caller + gate exist (not schema-only / pure-only)
+2. **Config wired** — every new yml/env/L1 field is read by resolve/runtime
+3. **Fail paths tested** — gate-off, reject, missing evidence, security rejects as applicable
+4. **Security seams** — path allowlist/size, tenant/token, event redaction when relevant
+5. **No fake compat** — no wrappers whose only job is avoiding the real call site
+6. **Planner honesty** — task blockers empty; milestone claim matches code reality
+
+### ACDD gate (new features / product flows)
+
+If the task was **new behavior** or a **logical flow change** (not a one-line bugfix / pure rename / docs-only):
+
+1. **Skill/workflow used** — `acdd-feature-development` / `/acdd` (or explicit waiver in the task journal)
+2. **Coverage analysis** — exists / gap / reuse-vs-new recorded (task or agent-run)
+3. **Golden scenario** — success + gate-off/fail-closed named
+4. **Surfaces** — gRPC/CLI listed; **MCP only if a real consumer** needs it
+5. **Human/operator notes** — enough to use the feature without reverse-engineering
+
+Do **not** mark planner `status: done` if ACDD sections are empty while the task claims a product capability.
+
+Authority: [TASK_DEFINITION_OF_DONE.md](../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md) §2 + §4 ACDD; template [TASK_ACDD_TEMPLATE.md](../../../planner/roadmap/TASK_ACDD_TEMPLATE.md).
+
 ### Verification Checklist
-1. **Tests pass** — `uv run pytest` for affected services
+1. **Tests pass** — `uv run pytest` for affected services (prefer `./scripts/hooks/pre-push` / skill `test-suite` for full gate)
 2. **Linting clean** — `uv run ruff check .` shows no errors
 3. **Typing** — if `packages/core` or boundary types touched: `uv run basedpyright packages/core/src --warnings`
 4. **Contract boundaries** — if types/payloads/JSON seams touched: follow `/contract-boundaries` workflow and `contract-boundaries` skill
@@ -56,6 +81,8 @@ Every delegation MUST define:
 6. **Diff review** — review the aggregate diff for consistency
 7. **Architecture conformance** — `uv run pytest tests/test_architecture_conformance.py` if touching imports, protos, or parsing
 8. **No regressions** — verify adjacent functionality still works (service start if applicable)
+9. **Architecture DoD** — all items in the Architecture DoD checklist above pass
+10. **ACDD gate** — all items in the ACDD gate above pass (or waiver documented)
 
 ### If verification fails
 - Fix the issue immediately

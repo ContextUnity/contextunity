@@ -15,21 +15,27 @@ def main():
         client = chromadb.PersistentClient(path=palace_dir)
         collection = client.get_or_create_collection("mempalace_drawers")
 
-        all_metadata = collection.get(include=["metadatas"])
-        if not all_metadata or not all_metadata.get("ids"):
+        total = collection.count()
+        if total == 0:
             print("MemPalace is currently empty.")
             return
 
-        ids = all_metadata["ids"]
-        metadatas = all_metadata["metadatas"]
-
         obsolete_ids = []
         obsolete_paths = set()
-
-        for doc_id, meta in zip(ids, metadatas):
-            src = meta.get("source_file")
-            if src and src.startswith("/"):
-                if not os.path.exists(src):
+        page_size = 500
+        for offset in range(0, total, page_size):
+            page = collection.get(
+                include=["metadatas"],
+                limit=page_size,
+                offset=offset,
+            )
+            ids = page.get("ids") or []
+            metadatas = page.get("metadatas") or []
+            for doc_id, meta in zip(ids, metadatas):
+                if meta is None:
+                    continue
+                src = meta.get("source_file")
+                if src and src.startswith("/") and not os.path.exists(src):
                     obsolete_ids.append(doc_id)
                     obsolete_paths.add(src)
 

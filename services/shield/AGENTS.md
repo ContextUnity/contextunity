@@ -25,12 +25,14 @@ gRPC metadata must accept `tuple`, `list`, and `grpc.aio.Metadata` (see `test_se
 
 | Trigger | Skill |
 |---------|-------|
+| New security feature / policy surface / auth flow | **`acdd-feature-development`** + **`security-implementation`** |
 | Typing, JSON/gRPC, secrets payloads, basedpyright | **`contract-boundaries`** (primary) → **`type-validation`** |
 | Interceptors, scopes, policy | **`security-implementation`** |
 | Core crypto / tokens | `core-contract-change` |
 | Bug / regression | `diagnose` |
+| Implementation loop (Red-Green after ACDD or small fix) | `tdd` |
 
-Workflow: [/contract-boundaries](../../.agents/workflows/contract-boundaries.md). Monorepo: [AGENTS.md](../../AGENTS.md).
+Workflows: [/acdd](../../.agents/workflows/acdd-feature-development.md), [/contract-boundaries](../../.agents/workflows/contract-boundaries.md). Monorepo: [AGENTS.md](../../AGENTS.md).
 
 ## Platform Invariants
 Follow `packages/core/AGENTS.md` for proto and exception rules. In this service:

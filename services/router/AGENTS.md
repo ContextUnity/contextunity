@@ -193,5 +193,6 @@ Router tenant scope requires matching `core.manifest.tenants` helpers — [proje
 
 | Command | Workflow |
 |---------|----------|
+| ACDD feature loop | [/acdd](../../.agents/workflows/acdd-feature-development.md) |
 | Connect project | [/connect-project-to-router](../../.agents/workflows/connect-project-to-router.md) |
 | Contract boundaries | [/contract-boundaries](../../.agents/workflows/contract-boundaries.md) |

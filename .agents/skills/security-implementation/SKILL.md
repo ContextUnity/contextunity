@@ -7,6 +7,18 @@ description: "Use this skill to implement, modify, and verify gRPC service autho
 
 Use this skill when implementing or modifying service authorization logic, handling credentials/tokens, or writing integrations with Shield. Follow the invariants defined in [security-model.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/security-model.md).
 
+## 0. Architecture DoD for security seams
+
+Per [TASK_DEFINITION_OF_DONE.md](../../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md): a feature that opens files, accepts paths, or emits events is **not done** until fail-closed security is in the **runtime path** (not “later”).
+
+Minimum for path/file/config catalogs:
+- Allowlist of roots (operator-controlled); reject traversal / out-of-root
+- Size / budget caps before full read
+- Tenant/token fail-closed where the feature is multi-tenant
+- Event/log payloads: no free-form user content without redaction
+
+Do not mark the task done if security is “known low risk” but unenforced.
+
 ## Steps
 
 1. **Verify Token & Capability Handling**:

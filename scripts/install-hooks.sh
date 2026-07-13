@@ -6,7 +6,13 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOKS_DIR="$REPO_ROOT/.git/hooks"
 SRC_DIR="$REPO_ROOT/scripts/hooks"
 
-chmod +x "$SRC_DIR/pytest-staged.sh" "$SRC_DIR/pre-push" "$SRC_DIR/quality-gate.sh" "$SRC_DIR/agent-hints.sh"
+chmod +x \
+  "$SRC_DIR/pytest-staged.sh" \
+  "$SRC_DIR/pre-push" \
+  "$SRC_DIR/run-pytest-gate.sh" \
+  "$SRC_DIR/quality-gate.sh" \
+  "$SRC_DIR/agent-hints.sh" \
+  "$SRC_DIR/lib-test-env.sh"
 
 cp "$SRC_DIR/pre-push" "$HOOKS_DIR/pre-push"
 chmod +x "$HOOKS_DIR/pre-push"
@@ -19,4 +25,4 @@ else
   exit 1
 fi
 
-echo "Installed: pre-commit (.pre-commit-config.yaml), pre-push (contract pytest gate)"
+echo "Installed: pre-commit (.pre-commit-config.yaml), pre-push (unit + live Postgres gate)"

@@ -2,14 +2,25 @@
 
 Every implementation phase in ContextUnity (Phase 1–8) MUST prove readiness before completion using the **Agentic Contract-Driven Development (ACDD)** methodology. This ensures no half-baked state is merged into the mainline, and that all features are immediately usable by both humans and AI agents.
 
+**Enforcement (implementation + tasks):**
+
+| Artifact | Path |
+|----------|------|
+| Task shape + DoD (incl. ACDD checkboxes) | `planner/roadmap/TASK_DEFINITION_OF_DONE.md` |
+| New task template | `planner/roadmap/TASK_ACDD_TEMPLATE.md` |
+| Open-task shape check | `python3 planner/roadmap/check_task_shape.py --strict` |
+| Agent skill | `contextunity/.agents/skills/acdd-feature-development/SKILL.md` |
+| Workflow | `contextunity/.agents/workflows/acdd-feature-development.md` (`/acdd`) |
+
 ## The ACDD Loop (Per Feature)
 
 Every feature developed in a phase must pass through the ACDD loop:
-1. **Golden Scenario First:** Observable success defined (via tests or explicit acceptance cases) before implementation.
-2. **Contract Documentation Second:** Goal, I/O, invariants, and failure behaviors documented for humans.
-3. **Interface Third:** The smallest usable surface (CLI, API, UI, or Config) defined.
-4. **Agent Skill Fourth:** A structured skill created in `.agents/skills/` so agents know how to use the feature.
-5. **Development Last:** Implementation proceeds only when the target is clear, tests pass, and the skill is executable.
+1. **Coverage analysis:** map existing gRPC/CLI/MCP/tests; prefer reuse over a second surface.
+2. **Golden Scenario First:** Observable success defined (via tests or explicit acceptance cases) before implementation; include gate-off / fail-closed.
+3. **Contract Documentation Second:** Goal, I/O, invariants, and failure behaviors documented for humans.
+4. **Interface Third:** Primary surface is **gRPC and/or CLI**; **MCP only as needed** (Forge/admin/docs consumers). Graph/Worker when execution is job-driven. Not “agent skill file only.”
+5. **Agent usability (optional layer):** coding-agent skill *or* MCP tool only when agents must operate the feature; not required for pure storage seams.
+6. **Development Last:** Implementation via TDD when the target is clear; full gate per `test-suite` skill when claiming done.
 
 ## Required System Proofs for Completion
 

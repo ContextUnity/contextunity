@@ -7,6 +7,17 @@ description: "Use this skill when finishing a coding task, preparing to end the 
 
 Use this skill at the end of every significant task or session before concluding.
 
+## 0. Honesty gate (before claiming done)
+
+Against [TASK_DEFINITION_OF_DONE.md](../../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md):
+
+- [ ] Runtime path + gate exist if the task claimed product behavior
+- [ ] Planner task blockers are empty **or** status stays open/`todo`
+- [ ] Do **not** write “milestone done” if architecture layers are missing
+- [ ] Prefer “open: missing X” over “done with optional follow-up that is actually required”
+
+If DoD fails, handoff must state **not done** and list blockers in the planner task file.
+
 ## 1. Write Handoff Summary
 Update `.agents/agent-run.md`:
 - Set `handoff` field with a concise summary of what was done, decisions made, and next actions.

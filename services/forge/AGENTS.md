@@ -109,14 +109,17 @@ Structural workstreams WS-1–WS-8 are **complete**. Phase 8 adds functional sur
 
 ## Primary Skill Routing
 
+- **New dashboard/MCP/CLI operator feature or flow** → **`acdd-feature-development`** → then `tdd` (MCP surface as needed)
 - **Scaffold / structural work** → `mempalace-files-changed`
 - **Typing, ContextUnit/gRPC seams, basedpyright** → `contract-boundaries` → `type-validation`
-- **Security review** → `security-review`
-- **Feature implementation** → `tdd`
+- **Security review** → `security-review` / `security-implementation`
+- **Implementation loop (Red-Green after ACDD or small fix)** → `tdd`
+- **Full suite / pre-push** → `test-suite`
 - **Debugging** → `diagnose`
 
 ## Workflow Routing Table (Slash Commands)
 
+- **ACDD feature loop** → [/acdd](../../.agents/workflows/acdd-feature-development.md)
 - **Contract boundaries** → [/contract-boundaries](../../.agents/workflows/contract-boundaries.md)
 - **Brain gRPC Client SDK** → [/brain-sdk](../../.agents/workflows/brain-sdk.md)
 - **Documentation Standards** → [/documentation-standard](../../.agents/workflows/documentation-standard.md)

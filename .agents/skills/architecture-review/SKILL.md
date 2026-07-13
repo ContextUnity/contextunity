@@ -9,6 +9,18 @@ Use this skill when refactoring codebase structures, checking file scale, adding
 
 If the refactor touches types, payloads, or JSON seams, use **`contract-boundaries`** as the primary skill first.
 
+## 0. Clean architecture DoD (mandatory)
+
+**Anti-goal:** “close milestone” without a production slice.
+
+Before approving a design or signing off a refactor, verify [TASK_DEFINITION_OF_DONE.md](../../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md) / [code-quality.md §0](../../../docs/architecture/code-quality.md):
+
+- [ ] Runtime **caller** exists (not pure helpers + unit tests alone)
+- [ ] Config **resolve** reads every new public field
+- [ ] No dead dual sources; no fake compat wrappers
+- [ ] Security for path/file/event seams if introduced
+- [ ] Task may not be marked done if any architecture layer is missing
+
 ## Steps
 
 1. **Verify Line Limits**:

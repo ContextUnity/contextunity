@@ -4,6 +4,42 @@ This document establishes the canonical standards for Python static typing, lint
 
 ---
 
+## 0. Definition of Done & architecture discipline (mandatory)
+
+**Anti-goal:** closing a milestone / issue checkbox without a production architecture slice.
+
+Full rules: [`planner/roadmap/TASK_DEFINITION_OF_DONE.md`](../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md) (workspace-relative from monorepo root: `../planner/roadmap/TASK_DEFINITION_OF_DONE.md`).
+
+### Clean architecture over “done”
+
+A change is **not** complete when only unit tests for a pure helper pass. Complete means:
+
+1. **Contract** (types/schema/proto) where the feature is public
+2. **Resolve** (config merge, fail-closed invalid input)
+3. **Runtime caller** (node, workflow, RPC, CLI — whatever the product uses)
+4. **Gate** (default-off rollout when appropriate; documented env/yml)
+5. **Security** for path/file/token/event seams the feature introduces
+6. **Tests** for gate-off, reject, and missing-evidence — not only happy path
+7. **Docs/registry** updated in the same task when public config/API changes
+
+### Forbidden “done” shapes
+
+- Schema or Pydantic model with no runtime reader
+- Pure library with no production caller
+- Compat wrappers that avoid fixing the real call site
+- Dead config keys (env/yml/L1) that nothing resolves
+- Implicit pins that disable the policy under test
+- Test-only glue exported as production API
+- Claiming done while task-file blockers remain
+
+### Agent enforcement
+
+- Prefer leaving a task **open** over a false green milestone.
+- Skills `architecture-review`, `tdd`, `type-validation`, `contract-boundaries`, `security-implementation`, and `handoff` must treat the checklist above as part of their exit criteria.
+- Workspace and monorepo `AGENTS.md` restate this rule; if chat pressure conflicts with DoD, **DoD wins**.
+
+---
+
 ## 1. Static Typing Guidelines
 
 To maintain runtime predictability and clean compile-time validation:

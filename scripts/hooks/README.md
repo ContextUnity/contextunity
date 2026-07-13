@@ -2,50 +2,47 @@
 
 | Event | Config | Checks |
 |-------|--------|--------|
-| **commit** | [`.pre-commit-config.yaml`](../../.pre-commit-config.yaml) | protos, **quality-gate** (ruff fix+format + basedpyright `--warnings` + pytest staged) |
-| **push** | [`pre-push`](pre-push) | root contracts, package/service suites, commerce Django contract guards |
+| **commit** | [`.pre-commit-config.yaml`](../../.pre-commit-config.yaml) | protos, **quality-gate** (ruff + basedpyright + staged pytest with Postgres env prep) |
+| **push** | [`pre-push`](pre-push) → [`run-pytest-gate.sh`](run-pytest-gate.sh) | full unit/inproc + prod-like Postgres + commerce |
 
 ```bash
 ./scripts/install-hooks.sh
 ```
 
+**Lane map (PATH L CLI vs Compose Postgres vs full gate):** agent skill
+[`.agents/skills/test-suite/SKILL.md`](../../.agents/skills/test-suite/SKILL.md).
+
+## Full gate entry
+
+```bash
+./scripts/hooks/pre-push
+# equivalent:
+bash scripts/hooks/run-pytest-gate.sh
+```
+
+[`lib-test-env.sh`](lib-test-env.sh) starts Compose **postgres** when needed, exports
+`BRAIN_TEST_DSN` for prod-like storage tests, falls back to
+`infrastructure/docker/pytest-network.sh` if host ports are blocked.
+
+No manual `export BRAIN_TEST_DSN=…` for the default gate.
+
+| Variable | Meaning |
+|----------|---------|
+| `CU_REQUIRE_LIVE=1` | default — fail if Postgres cannot be used |
+| `CU_REQUIRE_LIVE=0` | unit/inproc only (offline) |
+| `CU_DISABLE_AUTO_BRAIN_TEST_DSN=1` | disable root `conftest.py` auto-DSN |
+| `BRAIN_TEST_DSN` | optional override (must be reachable) |
+
 ## Quality gate (pre-commit)
 
-[`quality-gate.sh`](quality-gate.sh) auto-fixes with `ruff check --fix`, applies `ruff format`, runs `basedpyright --warnings` (0 errors, 0 warnings), and pytest for staged dirs.
+[`quality-gate.sh`](quality-gate.sh): ruff fix/format, basedpyright `--warnings`, staged pytest via [`pytest-staged.sh`](pytest-staged.sh).
 
-On failure, [`agent-hints.sh`](agent-hints.sh) prints hints by **combined exit code** (sum of bits):
+On failure, [`agent-hints.sh`](agent-hints.sh) uses combined exit bits: +1 ruff check, +2 format, +4 pyright, +8 pytest.
 
-| Bit | Code | Tool |
-|-----|------|------|
-| +1 | ruff check | fix remaining lint (hook already ran `--fix`) |
-| +2 | ruff format | re-run `ruff format .` and re-stage |
-| +4 | basedpyright | type-boundaries docs, no Any/cast/ignore |
-| +8 | pytest staged | re-run failed test dirs |
+## Pyright
 
-Example: exit `5` = ruff check (+1) + pyright (+4).
-
-## Pyright — один конфіг
-
-[`pyrightconfig.json`](../../pyrightconfig.json) — усі packages/services/extensions. Extends [`types/django/pyrightconfig.base.json`](../../types/django/pyrightconfig.base.json) (strict, Python 3.13, Django stubs via `stubPath`; без `report*`: `"none"` у конфігу).
-
-Канон: [docs/architecture/type-boundaries.md](../../docs/architecture/type-boundaries.md) · skill `contract-boundaries`.
-
-**Заборонено** без обґрунтування в diff: `Any`, `cast()`, `# type: ignore` / `# pyright: ignore`.
-На межах — `contextunity.core.narrowing`, `is_json_dict`, `sdk.payload.get_*`, `Protocol`.
+[`pyrightconfig.json`](../../pyrightconfig.json). Canon: [type-boundaries.md](../../docs/architecture/type-boundaries.md).
 
 ```bash
 uv run basedpyright --project pyrightconfig.json --warnings
 ```
-
-## pre-push
-
-CI-сумісний строгий gate:
-
-- `tests/` root contracts + in-process integration
-- `packages/*/tests/`
-- `services/*/tests/`
-- explicit Commerce Django contract guards with test settings
-
-Do not use a blanket `extensions/*/tests/` here: some extension suites require
-project-specific Django settings or external fixtures. Add reliable extension
-contract guards explicitly.

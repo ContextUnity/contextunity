@@ -11,6 +11,13 @@ This skill encodes the canonical L0–L4 boundary model and the lessons from the
 `packages/core` strict-typing sweep. Follow it for **all** typing, payload, and
 contract-boundary tasks — not only in core.
 
+## Architecture DoD note
+
+Typed contracts without a **runtime reader** are not a finished feature. After adding
+manifest/config/Pydantic models, confirm resolve + caller exist
+([TASK_DEFINITION_OF_DONE.md](../../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md)).
+Do not mark roadmap tasks done for schema-only PRs.
+
 ## When to Use (Mandatory Triggers)
 
 Use as **primary skill** when ANY of these apply:

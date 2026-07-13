@@ -9,6 +9,14 @@ description: "Use AFTER contract-boundaries design is applied — run ruff, base
 
 Use this skill to run the validation toolchain. Invariants: [type-boundaries.md](../../../docs/architecture/type-boundaries.md), [code-quality.md](../../../docs/architecture/code-quality.md).
 
+## 0. Do not greenwash incomplete architecture
+
+Passing ruff/pyright **does not** mean a milestone is done. Types on a pure helper with no runtime path still fail [TASK_DEFINITION_OF_DONE.md](../../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md). After toolchain green, confirm:
+
+- New public types/config models are **read** by resolve/runtime (not orphan schema)
+- No `cast` / `Any` / `# type: ignore` used to force “done”
+- Handoff does not claim feature complete based only on typecheck
+
 ## Steps
 
 1. **Self-Review** (against [type-boundaries.md](../../../docs/architecture/type-boundaries.md)):

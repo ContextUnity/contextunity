@@ -2,6 +2,10 @@
 
 This document establishes the canonical standards for writing, refactoring, and maintaining test suites within the ContextUnity monorepo.
 
+**Local / production placement:** contracts must stay identical across backends. See [local-prod-parity.md](local-prod-parity.md) for the matrix (storage, Worker PATH L vs PATH T, Shield posture, object stores). Worker PATH L tests must not require a Temporal process; Huey simulate-success is not valid evidence.
+
+**How to run tests:** TDD loop and verification widening — `.agents/skills/tdd/SKILL.md`. Full gate / lane map (**PATH L CLI local** vs **prod-like Compose Postgres** vs unit/inproc vs Compose E2E) — `.agents/skills/test-suite/SKILL.md` (entry: `./scripts/hooks/pre-push`). Do not document manual `export BRAIN_TEST_DSN=…` as the primary path.
+
 ---
 
 ## 1. Assertion Standards
