@@ -30,7 +30,7 @@ def _detect_monorepo_root() -> str:
         )
         return result.stdout.strip().decode()
     except (subprocess.CalledProcessError, FileNotFoundError):
-        return str(Path(__file__).resolve().parents[6])
+        return str(Path(__file__).resolve().parents[5])
 
 
 class ForgeConfig(ServiceConfig):

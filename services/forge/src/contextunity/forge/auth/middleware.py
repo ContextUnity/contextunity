@@ -16,6 +16,7 @@ from starlette.types import ASGIApp
 
 from contextunity.forge.auth.bootstrap import apply_env_bootstrap_session
 from contextunity.forge.auth.operator_bearer import (
+    reset_request_operator_bearer,
     resolve_context_token_from_bearer,
     resolve_operator_bearer_string,
     set_request_operator_bearer,
@@ -120,12 +121,12 @@ class ForgeAuthMiddleware(BaseHTTPMiddleware):
             )
             return _forbidden(required)
 
-        set_request_operator_bearer(bearer)
+        context_token = set_request_operator_bearer(bearer)
         request.state.forge_token = token
         try:
             return await call_next(request)
         finally:
-            set_request_operator_bearer(None)
+            reset_request_operator_bearer(context_token)
 
     def _resolve_token(
         self,

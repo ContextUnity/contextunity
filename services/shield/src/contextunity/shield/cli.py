@@ -72,6 +72,7 @@ class _PolicyUpdateKwargs(TypedDict, total=False):
     only_permissions: list[str]
     add_allow: list[str]
     remove_allow: list[str]
+    only_tenants: list[str]
 
 
 @app.command("project-create")
@@ -86,12 +87,10 @@ def project_create(
     db = _get_shield_db()
 
     from contextunity.core.cli.mint import generate_hmac_secret
+    from contextunity.core.permissions import service_session_permissions
 
     SERVICE_PERMISSIONS_MAP: dict[str, list[str]] = {
-        "brain": ["brain:read", "brain:write", "trace:read", "trace:write", "memory:read", "memory:write"],
-        "router": ["router:execute", "tools:register", "privacy:*"],
-        "worker": ["worker:execute", "worker:schedule"],
-        "shield": ["shield:secrets:read", "shield:secrets:write"],
+        service: list(service_session_permissions(service)) for service in ("brain", "router", "worker", "shield")
     }
 
     if hmac_secret:
@@ -213,6 +212,10 @@ def project_policy(
     ] = None,
     allow: Annotated[str | None, typer.Option(help="Permissions to add")] = None,
     deny: Annotated[str | None, typer.Option(help="Permissions to remove")] = None,
+    tenants: Annotated[
+        str | None,
+        typer.Option("--tenants", help="Comma-separated cross-tenant session ceiling"),
+    ] = None,
     admin_token: Annotated[str | None, typer.Option(help="Use remote RPC authenticated with admin token")] = None,
     revoke_token: Annotated[
         str | None,
@@ -282,6 +285,8 @@ def project_policy(
         kwargs["add_allow"] = allow.split(",") if allow else []
     if deny is not None:
         kwargs["remove_allow"] = deny.split(",") if deny else []
+    if tenants is not None:
+        kwargs["only_tenants"] = tenants.split(",") if tenants else []
 
     if admin_token:
         # Remote management via admin Client
@@ -291,24 +296,41 @@ def project_policy(
             client = AdminClient(admin_token=admin_token)
 
             if not kwargs:
-                policy = client.manage_policy(project_id, action="view_policy")
+                remote_policy = client.manage_policy(project_id, action="view_policy")
                 print(f"📋 Current policy for '{project_id}' (remote):")
             else:
+                remote_policy: dict[str, object] = {}
                 if "only_permissions" in kwargs:
-                    policy = client.manage_policy(
+                    remote_policy = client.manage_policy(
                         project_id, action="set_permissions", permissions=kwargs["only_permissions"]
                     )
-                    print(f"✅ Policy updated remotely for '{project_id}':")
-                else:
-                    print("❌ Error: Remote management currently only supports full override via --set.")
+                if "only_tenants" in kwargs:
+                    tenant_policy = client.manage_policy(
+                        project_id,
+                        action="set_tenants",
+                        allowed_tenants=kwargs["only_tenants"],
+                    )
+                    remote_policy.update(tenant_policy)
+                unsupported = set(kwargs) - {"only_permissions", "only_tenants"}
+                if unsupported:
+                    print(
+                        "❌ Error: Remote management supports --set and --tenants; "
+                        f"unsupported updates: {sorted(unsupported)}."
+                    )
                     raise typer.Exit(1)
+                print(f"✅ Policy updated remotely for '{project_id}':")
 
-            print(f"   Max TTL:         {policy.get('max_ttl_seconds', 'unknown')} seconds")
-            allowed_permissions = policy.get("allowed_permissions", [])
+            print(f"   Max TTL:         {remote_policy.get('max_ttl_seconds', 'unknown')} seconds")
+            allowed_permissions = remote_policy.get("allowed_permissions", [])
             allowed_display = ""
             if is_object_list(allowed_permissions):
                 allowed_display = ", ".join(str(item) for item in allowed_permissions if isinstance(item, str))
             print(f"   Allowed:         {allowed_display or '(none)'}")
+            allowed_tenants = remote_policy.get("allowed_tenants", [])
+            tenant_display = ""
+            if is_object_list(allowed_tenants):
+                tenant_display = ", ".join(str(item) for item in allowed_tenants if isinstance(item, str))
+            print(f"   Tenants:         {tenant_display or '(project only)'}")
 
         except Exception as e:
             print(f"❌ Error interacting with remote Shield: {e}")
@@ -321,17 +343,18 @@ def project_policy(
 
     try:
         if not kwargs:
-            policy = db.get_policy(project_id)
-            if not policy:
+            local_policy = db.get_policy(project_id)
+            if not local_policy:
                 print(f"❌ Project '{project_id}' not found.")
                 raise typer.Exit(1)
             print(f"📋 Current policy for '{project_id}':")
         else:
-            policy = db.update_policy(project_id, **kwargs)
+            local_policy = db.update_policy(project_id, **kwargs)
             print(f"✅ Policy updated locally for '{project_id}':")
 
-        print(f"   Max TTL:         {policy.max_ttl_seconds} seconds")
-        print(f"   Allowed:         {', '.join(policy.allowed_permissions) or '(none)'}")
+        print(f"   Max TTL:         {local_policy.max_ttl_seconds} seconds")
+        print(f"   Allowed:         {', '.join(local_policy.allowed_permissions) or '(none)'}")
+        print(f"   Tenants:         {', '.join(local_policy.allowed_tenants) or '(project only)'}")
     except ValueError as e:
         print(f"❌ Error: {e}")
         raise typer.Exit(1)

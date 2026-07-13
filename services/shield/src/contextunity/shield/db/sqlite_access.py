@@ -7,7 +7,7 @@ from typing import Protocol, runtime_checkable
 
 from contextunity.shield.exceptions import ShieldValidationError
 
-SqlRow = tuple[object, ...]
+SqlRow = dict[str, object]
 
 
 @runtime_checkable
@@ -27,11 +27,10 @@ class SqlCursorProtocol(Protocol):
 
 
 def _coerce_row(raw: object) -> SqlRow:
-    """Convert a sqlite3.Row to a plain tuple."""
+    """Convert a sqlite3.Row to a name-addressable typed mapping."""
     if not isinstance(raw, sqlite3.Row):
         raise ShieldValidationError("sqlite row must be sqlite3.Row")
-    values: list[object] = [raw[index] for index in range(len(raw))]
-    return tuple(values)
+    return {key: raw[key] for key in raw.keys()}
 
 
 def _cursor(conn: sqlite3.Connection, sql: str, params: tuple[object, ...]) -> SqlCursorProtocol:
@@ -66,50 +65,50 @@ def fetch_all(
     return [_coerce_row(row) for row in _cursor(conn, sql, params).fetchall()]
 
 
-def sql_text(row: SqlRow, index: int = 0) -> str:
+def sql_text(row: SqlRow, column: str) -> str:
     """Return a string column from a sqlite row."""
-    value = row[index]
+    value = row.get(column)
     if isinstance(value, str):
         return value
-    raise ShieldValidationError(f"expected str at column {index}, got {type(value).__name__}")
+    raise ShieldValidationError(f"expected str at column {column!r}, got {type(value).__name__}")
 
 
-def sql_optional_text(row: SqlRow, index: int = 0) -> str | None:
+def sql_optional_text(row: SqlRow, column: str) -> str | None:
     """Return an optional string column from a sqlite row."""
-    value = row[index]
+    value = row.get(column)
     if value is None:
         return None
     if isinstance(value, str):
         return value
-    raise ShieldValidationError(f"expected str|None at column {index}, got {type(value).__name__}")
+    raise ShieldValidationError(f"expected str|None at column {column!r}, got {type(value).__name__}")
 
 
-def sql_bytes(row: SqlRow, index: int = 0) -> bytes:
+def sql_bytes(row: SqlRow, column: str) -> bytes:
     """Return a bytes column from a sqlite row."""
-    value = row[index]
+    value = row.get(column)
     if isinstance(value, bytes):
         return value
     if isinstance(value, memoryview):
         return value.tobytes()
-    raise ShieldValidationError(f"expected bytes at column {index}, got {type(value).__name__}")
+    raise ShieldValidationError(f"expected bytes at column {column!r}, got {type(value).__name__}")
 
 
-def sql_int(row: SqlRow, index: int = 0) -> int:
+def sql_int(row: SqlRow, column: str) -> int:
     """Return an integer column from a sqlite row."""
-    value = row[index]
+    value = row.get(column)
     if isinstance(value, bool):
-        raise ShieldValidationError(f"expected int at column {index}, got bool")
+        raise ShieldValidationError(f"expected int at column {column!r}, got bool")
     if isinstance(value, int):
         return value
-    raise ShieldValidationError(f"expected int at column {index}, got {type(value).__name__}")
+    raise ShieldValidationError(f"expected int at column {column!r}, got {type(value).__name__}")
 
 
-def sql_float(row: SqlRow, index: int = 0) -> float:
+def sql_float(row: SqlRow, column: str) -> float:
     """Return a float column from a sqlite row."""
-    value = row[index]
+    value = row.get(column)
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
-    raise ShieldValidationError(f"expected float at column {index}, got {type(value).__name__}")
+    raise ShieldValidationError(f"expected float at column {column!r}, got {type(value).__name__}")
 
 
 __all__ = [

@@ -135,6 +135,11 @@ class TestBrainClientTokenCompliance:
                     continue
                 if not pattern.search(stripped):
                     continue
+                # Type declarations / Protocol methods are not call sites.
+                if stripped.startswith("class ") or "Protocol" in stripped:
+                    continue
+                if re.search(r"\bdef\s+\w+\(.*BrainClient\(", stripped):
+                    continue
 
                 # Collect multi-line call (up to 5 lines forward)
                 call_text = "\n".join(lines[line_num - 1 : line_num + 5])

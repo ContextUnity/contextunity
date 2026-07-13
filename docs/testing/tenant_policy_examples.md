@@ -33,7 +33,7 @@ Each scenario maps directly to the policies defined in `docs/tenant_policy.md` a
 | Scenario | Expected Result |
 |---|---|
 | A project tenant queries `_test` golden fixtures directly | Zero rows returned; `_test` is invisible to project RLS policies |
-| Dream Cycle consolidation sweep includes `_test` tenant records | `_test` records are filtered out; never appear in BrainEngram compilation input |
+| Consolidation Cycle consolidation sweep includes `_test` tenant records | `_test` records are filtered out; never appear in BrainEngram compilation input |
 | LoRA distillation pipeline queries BrainSynapse Q-values from `_test` | Zero rows returned; `_test` is excluded from training data |
 | Cross-tenant queries between `_test` and project tenants | Physically impossible by design |
 

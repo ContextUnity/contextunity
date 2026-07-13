@@ -44,17 +44,17 @@ class ShieldDBPolicyMixin(ShieldDBCore):
         if row is None:
             return None
 
-        raw_perms = sql_text(row, 2)
+        raw_perms = sql_text(row, "allowed_permissions")
         perms = self._parse_allowed_permissions(project_id, raw_perms)
-        tenants = self._parse_allowed_tenants(project_id, sql_text(row, 5))
+        tenants = self._parse_allowed_tenants(project_id, sql_text(row, "allowed_tenants"))
 
         return ProjectPolicy(
-            project_id=sql_text(row, 0),
-            max_ttl_seconds=sql_int(row, 1),
+            project_id=sql_text(row, "project_id"),
+            max_ttl_seconds=sql_int(row, "max_ttl_seconds"),
             allowed_permissions=perms,
             allowed_tenants=tenants,
-            created_at=sql_float(row, 3),
-            updated_at=sql_float(row, 4),
+            created_at=sql_float(row, "created_at"),
+            updated_at=sql_float(row, "updated_at"),
         )
 
     def _parse_allowed_permissions(self, project_id: str, raw_perms: str) -> tuple[str, ...]:

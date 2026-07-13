@@ -162,7 +162,11 @@ class ShieldDBPKIMixin(ShieldDBCore):
         )
         conn.close()
         if row is not None:
-            return sql_text(row, 0), sql_text(row, 1), sql_text(row, 2)
+            return (
+                sql_text(row, "public_key_b64"),
+                sql_text(row, "algorithm"),
+                sql_text(row, "kid"),
+            )
         return None
 
     def get_private_key(self, project_id: str) -> Ed25519PrivateKey | None:
@@ -184,7 +188,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
 
         if row is None:
             return None
-        return self._decrypt_key(sql_bytes(row, 0))
+        return self._decrypt_key(sql_bytes(row, "private_key_encrypted"))
 
     def rotate_key(self, project_id: str) -> ProjectKeyRecord:
         """Rotate Ed25519 keypair for a project.
@@ -207,7 +211,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
         if row is None:
             conn.close()
             raise ShieldNotFoundError(f"Project '{project_id}' not found")
-        rotation_count = sql_int(row, 0) + 1
+        rotation_count = sql_int(row, "rotation_count") + 1
 
         private_key = Ed25519PrivateKey.generate()
         public_key = private_key.public_key()
@@ -349,13 +353,13 @@ class ShieldDBPKIMixin(ShieldDBCore):
         for row in rows:
             records.append(
                 ProjectKeyRecord(
-                    project_id=sql_text(row, 0),
-                    kid=sql_text(row, 1),
-                    algorithm=sql_text(row, 2),
-                    public_key_b64=sql_text(row, 3),
-                    created_at=sql_float(row, 4),
-                    rotated_at=sql_float(row, 5),
-                    rotation_count=sql_int(row, 6),
+                    project_id=sql_text(row, "project_id"),
+                    kid=sql_text(row, "kid"),
+                    algorithm=sql_text(row, "algorithm"),
+                    public_key_b64=sql_text(row, "public_key_b64"),
+                    created_at=sql_float(row, "created_at"),
+                    rotated_at=sql_float(row, "rotated_at"),
+                    rotation_count=sql_int(row, "rotation_count"),
                 )
             )
         return records

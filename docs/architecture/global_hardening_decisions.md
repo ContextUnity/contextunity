@@ -24,8 +24,8 @@ This register records the irreversible security and architectural hardening deci
 ## 7. ContextUnit Provenance
 - **Constraint:** Every executed `ContextUnit` must carry an unforgeable cryptographic trace of the originating tenant and workflow.
 
-## 8. Dream Cycle Ownership
-- **Constraint:** Autonomous background tasks (Dream Cycles) must execute under dedicated, scope-restricted service accounts, never user accounts.
+## 8. Consolidation Cycle Ownership
+- **Constraint:** Autonomous background tasks (Consolidation Cycles) must execute under dedicated, scope-restricted service accounts, never user accounts.
 
 ## 9. LoRA Pipeline Deferral
 - **Constraint:** The Teacher-Student LoRA distillation pipeline is deferred to Phase 10. No shadow implementations are allowed earlier.

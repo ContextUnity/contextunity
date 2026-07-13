@@ -30,7 +30,7 @@ The platform reserves specific human-readable `tenant_id` strings for internal s
 - **Purpose**: Test fixtures, golden cases, and ACDD validation traces.
 - **Invariants**:
   - Strictly isolated for test execution runs.
-  - **Zero Training Exception**: Data within `_test` is explicitly excluded from all learning, distillation, and model training (Dream Cycles).
+  - **Zero Training Exception**: Data within `_test` is explicitly excluded from all learning, distillation, and model training (Consolidation Cycles).
   - Cross-tenant queries between `_test` and project tenants are physically impossible by design to prevent test pollution in production logic.
 
 ### `_audit`

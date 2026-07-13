@@ -79,13 +79,13 @@ class ShieldDBCore:
 
         existing_cols: set[str] = set()
         for pragma_row in fetch_all(conn, "PRAGMA table_info(project_keys)"):
-            existing_cols.add(sql_text(pragma_row, 1))
+            existing_cols.add(sql_text(pragma_row, "name"))
         if "admin_token_hash" not in existing_cols:
             _ = conn.execute("ALTER TABLE project_keys ADD COLUMN admin_token_hash TEXT")
 
         policy_cols: set[str] = set()
         for pragma_row in fetch_all(conn, "PRAGMA table_info(project_policies)"):
-            policy_cols.add(sql_text(pragma_row, 1))
+            policy_cols.add(sql_text(pragma_row, "name"))
         if "allowed_tenants" not in policy_cols:
             # Admin-provisioned tenant grant scope (v1alpha7 Phase E1). Default
             # '[]' means "no extra tenants granted" — issue_session_token still
@@ -134,7 +134,7 @@ class ShieldDBCore:
             )
             if row is None:
                 return None
-            return sql_bytes(row, 0), sql_optional_text(row, 1)
+            return sql_bytes(row, "private_key_encrypted"), sql_optional_text(row, "hmac_secret_encrypted")
         finally:
             conn.close()
 

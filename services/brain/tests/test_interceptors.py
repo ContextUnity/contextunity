@@ -60,6 +60,7 @@ class TestRpcPermissionMap:
         assert "GetRecentEpisodes" in RPC_PERMISSION_MAP
         assert "WriteBlackboard" in RPC_PERMISSION_MAP
         assert "ReadBlackboard" in RPC_PERMISSION_MAP
+        assert "PruneExpiredBlackboard" in RPC_PERMISSION_MAP
 
     def test_trace_rpcs_mapped(self):
         assert "LogTrace" in RPC_PERMISSION_MAP
@@ -85,6 +86,7 @@ class TestRpcPermissionMap:
             "Upsert",
             "AddEpisode",
             "WriteBlackboard",
+            "PruneExpiredBlackboard",
             "LogTrace",
         ]
         for rpc in write_rpcs:

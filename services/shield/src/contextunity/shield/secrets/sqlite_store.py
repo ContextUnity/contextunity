@@ -22,7 +22,7 @@ from pathlib import Path
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.types import is_json_dict
-from contextunity.shield.db.sqlite_access import fetch_all, fetch_one
+from contextunity.shield.db.sqlite_access import SqlRow, fetch_all, fetch_one, sql_int, sql_text
 from contextunity.shield.exceptions import ShieldValidationError
 from contextunity.shield.secrets.models import SecretMeta, SecretValue
 from cryptography.fernet import Fernet, InvalidToken
@@ -49,7 +49,6 @@ def _build_fernet(master_key: str, *, dev_mode: bool) -> Fernet | None:
     return None
 
 
-# Column order shared by every SELECT so positional row access stays stable.
 _COLS = (
     "path, version, tenant_id, value_encrypted, encryption_backend, "
     "created_by, tags, created_at, updated_at, expires_at"
@@ -159,19 +158,19 @@ class SqliteSecretStore:
                 "SqliteSecretStore: decryption failed — SHIELD_MASTER_KEY is invalid or was rotated."
             ) from exc
 
-    def _meta_from_row(self, row: tuple[object, ...]) -> SecretMeta:
-        tags_raw = row[6]
+    def _meta_from_row(self, row: SqlRow) -> SecretMeta:
+        tags_raw = row.get("tags")
         tags = _str_dict(json.loads(tags_raw)) if isinstance(tags_raw, str) and tags_raw else {}
         return SecretMeta(
-            path=str(row[0]),
-            version=int(row[1]) if isinstance(row[1], int) else 1,
-            tenant_id=str(row[2]),
-            encryption_backend=str(row[4]),
-            created_by=str(row[5]),
+            path=sql_text(row, "path"),
+            version=sql_int(row, "version"),
+            tenant_id=sql_text(row, "tenant_id"),
+            encryption_backend=sql_text(row, "encryption_backend"),
+            created_by=sql_text(row, "created_by"),
             tags=tags,
-            created_at=_to_dt(row[7]),
-            updated_at=_to_dt(row[8]),
-            expires_at=_opt_dt(row[9]),
+            created_at=_to_dt(row.get("created_at")),
+            updated_at=_to_dt(row.get("updated_at")),
+            expires_at=_opt_dt(row.get("expires_at")),
         )
 
     # ── SecretBackend Protocol ────────────────────────────────────────
@@ -201,13 +200,16 @@ class SqliteSecretStore:
         if row is None:
             return None
 
-        expires_at = _opt_dt(row[9])
+        expires_at = _opt_dt(row.get("expires_at"))
         if expires_at is not None and expires_at < datetime.now(timezone.utc):
             logger.warning("Secret '%s' expired", path)
             return None
 
         meta = self._meta_from_row(row)
-        value = self._decrypt(str(row[3]), str(row[4]))
+        value = self._decrypt(
+            sql_text(row, "value_encrypted"),
+            sql_text(row, "encryption_backend"),
+        )
         return SecretValue(**meta.model_dump(), value=value)
 
     async def put(
@@ -233,10 +235,11 @@ class SqliteSecretStore:
         try:
             max_row = fetch_one(
                 conn,
-                "SELECT MAX(version) FROM secrets WHERE path = ? AND tenant_id = ?",
+                "SELECT MAX(version) AS max_version FROM secrets WHERE path = ? AND tenant_id = ?",
                 (path, tenant_id),
             )
-            current_max = max_row[0] if max_row and isinstance(max_row[0], int) else 0
+            max_value = max_row.get("max_version") if max_row is not None else None
+            current_max = max_value if isinstance(max_value, int) else 0
             new_version = current_max + 1
 
             _ = conn.execute(
@@ -278,7 +281,7 @@ class SqliteSecretStore:
         seen: set[str] = set()
         results: list[SecretMeta] = []
         for row in rows:
-            path = str(row[0])
+            path = sql_text(row, "path")
             if path in seen:  # rows are version-desc, so the first per path is latest
                 continue
             seen.add(path)

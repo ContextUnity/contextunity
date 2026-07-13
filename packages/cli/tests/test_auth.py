@@ -124,13 +124,13 @@ def test_stage_a_mint_scoped_operator_token() -> None:
     bearer, token, _exp = mint_local_admin_token(
         project_id=PROJECT_ID,
         project_secret=PROJECT_SECRET,
-        allowed_tenants=("demo", "nszu"),
+        allowed_tenants=("demo", "sample_project"),
     )
     assert Permissions.ADMIN_READ in token.permissions
     assert Permissions.ADMIN_ALL not in token.permissions
-    assert token.allowed_tenants == ("demo", "nszu")
+    assert token.allowed_tenants == ("demo", "sample_project")
     verified = verify_stored_token(bearer)
-    assert verified.allowed_tenants == ("demo", "nszu")
+    assert verified.allowed_tenants == ("demo", "sample_project")
 
 
 def test_stage_a_save_and_load_profile(credentials_path: Path) -> None:
@@ -197,6 +197,16 @@ def test_cli_client_fail_closed_without_token(
     client = CLIClient()
     with pytest.raises(ConfigurationError, match="No operator token"):
         client._resolve_token_string()
+
+
+@pytest.mark.asyncio
+async def test_cli_client_forwards_explicit_bearer_without_resigning() -> None:
+    client = CLIClient(token="signed-wire-token", url="localhost:50051")
+    brain = client.brain()
+    try:
+        assert brain._get_metadata() == (("authorization", "Bearer signed-wire-token"),)
+    finally:
+        await brain.close()
 
 
 @pytest.mark.asyncio

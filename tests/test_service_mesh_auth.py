@@ -324,7 +324,7 @@ class TestCrossServiceScenarios:
         assert result != "handler_ok"
 
     @pytest.mark.asyncio
-    async def test_nszu_to_router_execute(self):
+    async def test_sample_project_to_router_execute(self):
         """TenantA → Router: router:execute allows ExecuteDispatcher."""
         from contextunity.router.service.interceptors import (
             RouterPermissionInterceptor,
@@ -340,7 +340,7 @@ class TestCrossServiceScenarios:
         continuation.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_nszu_to_router_register_manifest(self):
+    async def test_sample_project_to_router_register_manifest(self):
         """TenantA → Router: tools:register allows RegisterManifest."""
         from contextunity.router.service.interceptors import (
             RouterPermissionInterceptor,
@@ -409,11 +409,12 @@ class TestServiceTokenPermissions:
 
     def test_worker_brain_token_has_write_access(self):
         """Worker's brain token needs write access for batch jobs."""
-        from contextunity.worker.core.brain_token import get_brain_service_token
+        from contextunity.core.tokens import get_brain_service_token
 
-        token = get_brain_service_token()
+        token = get_brain_service_token("worker", allowed_tenants=("sample",))
         assert "brain:read" in token.permissions
         assert "brain:write" in token.permissions
+        assert "brain:embed" in token.permissions
         assert "trace:write" in token.permissions
 
     def test_commerce_brain_token_covers_sync(self):

@@ -18,6 +18,7 @@ from fastmcp.exceptions import ToolError
 
 from contextunity.forge.auth import mcp as mcp_auth
 from contextunity.forge.auth.mcp import ForgeMcpAuthMiddleware
+from contextunity.forge.auth.operator_bearer import resolve_operator_bearer_string
 
 
 class _FakeRequest:
@@ -68,6 +69,31 @@ async def test_http_valid_read_token_allows_read_tool(monkeypatch: pytest.Monkey
     monkeypatch.setattr(mcp_auth, "verify_mcp_bearer", lambda _b: _tok(Permissions.ADMIN_READ))
     mw = ForgeMcpAuthMiddleware()
     assert await mw.on_call_tool(_FakeContext("search_docs"), _call_next) == "OK"
+
+
+@pytest.mark.asyncio
+async def test_http_bearer_is_available_only_during_the_tool_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_http(monkeypatch, {"authorization": "Bearer scoped"})
+    monkeypatch.setattr(mcp_auth, "verify_mcp_bearer", lambda _b: _tok(Permissions.ADMIN_READ))
+    mw = ForgeMcpAuthMiddleware()
+
+    async def call_next(_context: object) -> str:
+        assert resolve_operator_bearer_string() == "scoped"
+        return "OK"
+
+    assert await mw.on_call_tool(_FakeContext("search_docs"), call_next) == "OK"
+    _patch_http(monkeypatch, None)
+    assert resolve_operator_bearer_string() == ""
+
+
+def test_mcp_request_bearer_is_used_after_task_context_is_split(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_http(monkeypatch, {"authorization": "Bearer request-scoped"})
+
+    assert resolve_operator_bearer_string() == "request-scoped"
 
 
 @pytest.mark.asyncio

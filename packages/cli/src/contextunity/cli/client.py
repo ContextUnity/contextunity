@@ -77,10 +77,13 @@ class CLIClient:
         return config.brain_url or "localhost:50051"
 
     def brain(self) -> BrainClient:
-        """Return a BrainClient carrying the resolved operator token."""
+        """Return a BrainClient forwarding the resolved operator bearer."""
         from contextunity.core.sdk import BrainClient
 
-        return BrainClient(host=self.resolve_brain_url(), token=self._resolve_token())
+        return BrainClient(
+            host=self.resolve_brain_url(),
+            token=lambda: self._resolve_token_string(),
+        )
 
     def resolve_router_url(self) -> str:
         if self.url:
@@ -92,10 +95,13 @@ class CLIClient:
         return config.router_url or "localhost:50050"
 
     def router(self) -> RouterClient:
-        """Return a RouterClient carrying the resolved operator token."""
+        """Return a RouterClient forwarding the resolved operator bearer."""
         from contextunity.core.sdk import RouterClient
 
-        return RouterClient(host=self.resolve_router_url(), token=self._resolve_token())
+        return RouterClient(
+            host=self.resolve_router_url(),
+            token=lambda: self._resolve_token_string(),
+        )
 
     def worker(self) -> None:
         raise NotImplementedError("CLIClient.worker() is not implemented yet.")

@@ -32,7 +32,7 @@ def _set_token(
     permissions: tuple[str, ...],
     tenants: tuple[str, ...] = ("tenant-a",),
     agent_id: str | None = None,
-    project_id: str = "nszu",
+    project_id: str = "sample_project",
 ) -> None:
     token = ContextToken(
         token_id="shield-test",
@@ -127,7 +127,7 @@ async def test_get_secret_denies_unlisted_tenant_even_with_path_scope(handler, m
 
 @pytest.mark.asyncio
 async def test_get_prompt_requires_project_node_identity(handler, mock_backend):
-    path = "nszu/prompts/planner"
+    path = "sample_project/prompts/planner"
     _set_token(permissions=("shield:secrets:read",), agent_id="node:other:planner")
     request = ContextUnit(payload={"path": path, "tenant_id": "tenant-a"})
 
@@ -139,10 +139,10 @@ async def test_get_prompt_requires_project_node_identity(handler, mock_backend):
 
 @pytest.mark.asyncio
 async def test_get_prompt_requires_verified_project_owner(handler, mock_backend):
-    path = "nszu/prompts/planner"
+    path = "sample_project/prompts/planner"
     _set_token(
         permissions=("shield:secrets:read",),
-        agent_id="node:nszu:planner",
+        agent_id="node:sample_project:planner",
         project_id="other",
     )
     request = ContextUnit(payload={"path": path, "tenant_id": "tenant-a"})
@@ -155,8 +155,8 @@ async def test_get_prompt_requires_verified_project_owner(handler, mock_backend)
 
 @pytest.mark.asyncio
 async def test_get_prompt_allows_project_node_identity_without_prompt_scope(handler, mock_backend):
-    path = "nszu/prompts/planner"
-    _set_token(permissions=("shield:secrets:read",), agent_id="node:nszu:planner")
+    path = "sample_project/prompts/planner"
+    _set_token(permissions=("shield:secrets:read",), agent_id="node:sample_project:planner")
     mock_backend.get.return_value = SecretValue(
         path=path,
         value="canonical prompt",
@@ -174,7 +174,7 @@ async def test_get_prompt_allows_project_node_identity_without_prompt_scope(hand
 
 @pytest.mark.asyncio
 async def test_put_secret_allows_coarse_write_scope(handler, mock_backend):
-    path = "nszu/prompts/planner"
+    path = "sample_project/prompts/planner"
     _set_token(permissions=("shield:secrets:write",))
     mock_backend.put.return_value = SecretMeta(path=path, tenant_id="tenant-a")
     request = ContextUnit(
@@ -198,7 +198,7 @@ async def test_put_secret_denies_unlisted_tenant(handler, mock_backend):
     _set_token(permissions=("shield:secrets:write",), tenants=("tenant-b",))
     request = ContextUnit(
         payload={
-            "path": "nszu/prompts/planner",
+            "path": "sample_project/prompts/planner",
             "value": "prompt",
             "tenant_id": "tenant-a",
             "tags": {"type": "node_prompt"},

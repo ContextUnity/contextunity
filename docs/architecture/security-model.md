@@ -2,6 +2,8 @@
 
 This document describes the design, architecture, and configuration of the ContextUnity security model, including per-project isolation, HMAC vs Shield signing, Shield secret access, and prompt integrity.
 
+**Local vs production posture:** local/bootstrap may use HMAC and weaker secret backends; production uses Shield Ed25519 and stronger backends — **same RPC shapes**, different authority. Placement matrix: [local-prod-parity.md](local-prod-parity.md) §2 and §4.4.
+
 ## Per-Project Signing (Always On)
 Security is **always enforced** across the ecosystem. There is no toggle to disable authentication or verification.
 
@@ -9,6 +11,20 @@ Security is **always enforced** across the ecosystem. There is no toggle to disa
 |------|---------------|---------|-------------|
 | **Open Source** | `CU_PROJECT_SECRET` | HMAC (stdlib) | Self-declared by project |
 | **Enterprise** | `services.shield.enabled` in manifest + `CU_SHIELD_GRPC_URL` | Ed25519 session tokens (Shield signs) | Shield policy controls |
+
+Autonomous Worker jobs use the same Shield bootstrap as Router registration:
+project identity from `CU_MANIFEST_PATH` and an HMAC bootstrap proof are
+exchanged through `IssueSessionToken` for a policy-bounded Ed25519 session.
+Per-call attenuation and refresh then use that parent Shield session. Missing
+manifest, bootstrap secret, Shield URL, tenant scope, policy, or Shield
+availability fails closed. Shield selection never comes from a parallel env
+mode flag.
+
+For the Compose stack, Shield authority data is stored at
+`/data/shield/shield.db` beside the persisted master key. Run administrative
+commands through `bash infrastructure/docker/shield-cli.sh ...`; the wrapper
+loads the same master key inside the container, so CLI and server cannot open
+the authority database with different encryption contexts.
 
 ### Generating HMAC Secret (Open Source Mode)
 To generate an HMAC secret for a project:

@@ -18,6 +18,11 @@ from contextunity.core.permissions import Permissions
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware
 
+from contextunity.forge.auth.operator_bearer import (
+    reset_request_operator_bearer,
+    set_request_operator_bearer,
+)
+
 if TYPE_CHECKING:
     from fastmcp.server.middleware import CallNext, MiddlewareContext
     from fastmcp.tools.base import ToolResult
@@ -132,6 +137,11 @@ class ForgeMcpAuthMiddleware(Middleware):
             if not allowed:
                 logger.warning("MCP HTTP: denied tool %r — %s", tool_name, reason)
                 raise ToolError(reason)
+            context_token = set_request_operator_bearer(bearer)
+            try:
+                return await call_next(context)
+            finally:
+                reset_request_operator_bearer(context_token)
         return await call_next(context)
 
 

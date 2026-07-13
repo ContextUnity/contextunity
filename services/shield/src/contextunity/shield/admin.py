@@ -110,6 +110,7 @@ class AdminClient:
         action: str,
         permissions: list[str] | None = None,
         *,
+        allowed_tenants: list[str] | None = None,
         revocation_id: str | None = None,
         ttl_seconds: int | None = None,
         hmac_secret: str | None = None,
@@ -132,6 +133,8 @@ class AdminClient:
         payload: dict[str, object] = {"project_id": project_id, "action": action}
         if permissions is not None:
             payload["permissions"] = list(permissions)
+        if allowed_tenants is not None:
+            payload["allowed_tenants"] = list(allowed_tenants)
         if revocation_id is not None:
             payload["revocation_id"] = revocation_id
         if hmac_secret is not None:

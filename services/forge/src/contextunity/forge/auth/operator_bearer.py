@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from typing import TYPE_CHECKING
 
 from contextunity.core.config import get_env
@@ -14,9 +14,29 @@ if TYPE_CHECKING:
 _operator_bearer: ContextVar[str | None] = ContextVar("forge_operator_bearer", default=None)
 
 
-def set_request_operator_bearer(bearer: str | None) -> None:
-    """Bind the active HTTP request bearer (middleware)."""
-    _operator_bearer.set(bearer.strip() if bearer and bearer.strip() else None)
+def set_request_operator_bearer(bearer: str | None) -> Token[str | None]:
+    """Bind the active request bearer and return its ContextVar reset token."""
+    return _operator_bearer.set(bearer.strip() if bearer and bearer.strip() else None)
+
+
+def reset_request_operator_bearer(token: Token[str | None]) -> None:
+    """Restore the bearer context that was active before a request."""
+    _operator_bearer.reset(token)
+
+
+def _fastmcp_request_bearer() -> str:
+    """Read the current FastMCP HTTP bearer when the tool runs in a child task."""
+    try:
+        from fastmcp.server.dependencies import get_http_request
+
+        request = get_http_request()
+    except RuntimeError:
+        return ""
+
+    authorization = request.headers.get("authorization", "").strip()
+    if authorization.lower().startswith("bearer "):
+        return authorization[7:].strip()
+    return authorization
 
 
 def resolve_operator_bearer_string() -> str:
@@ -24,6 +44,9 @@ def resolve_operator_bearer_string() -> str:
     ctx = _operator_bearer.get()
     if ctx:
         return ctx
+    request_bearer = _fastmcp_request_bearer()
+    if request_bearer:
+        return request_bearer
     for key in ("CU_FORGE_BOOTSTRAP_BEARER", "CU_FORGE_MCP_BEARER"):
         raw = (get_env(key) or "").strip()
         if raw:
@@ -85,5 +108,6 @@ __all__ = [
     "resolve_context_token_from_bearer",
     "resolve_operator_bearer_string",
     "resolve_operator_context_token",
+    "reset_request_operator_bearer",
     "set_request_operator_bearer",
 ]

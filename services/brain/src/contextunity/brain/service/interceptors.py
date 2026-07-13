@@ -29,6 +29,12 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "UpsertCell": Permissions.BRAIN_WRITE,
     "QueryCells": Permissions.BRAIN_READ,
     "GetCell": Permissions.BRAIN_READ,
+    "EnqueueCellEmbedding": Permissions.BRAIN_WRITE,
+    "ClaimCellEmbeddingJobs": Permissions.BRAIN_EMBED,
+    "EmbedClaimedCell": Permissions.BRAIN_EMBED,
+    "FailCellEmbeddingJob": Permissions.BRAIN_EMBED,
+    "GetCellEmbeddingStatus": Permissions.BRAIN_READ,
+    "GetEmbeddingCapability": Permissions.BRAIN_EMBED,
     "QueryMemory": Permissions.BRAIN_READ,
     "GetTaxonomy": Permissions.BRAIN_READ,
     # Memory
@@ -39,6 +45,7 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "GetEpisodeStats": Permissions.MEMORY_READ,
     "WriteBlackboard": Permissions.MEMORY_WRITE,
     "ReadBlackboard": Permissions.MEMORY_READ,
+    "PruneExpiredBlackboard": Permissions.MEMORY_WRITE,
     # BrainSynapse — memory:* family, same as Blackboard/episodes above.
     # UpdateSynapseQ may later warrant a dedicated review permission for
     # admin-verdict updates, but memory:write is correct for the general

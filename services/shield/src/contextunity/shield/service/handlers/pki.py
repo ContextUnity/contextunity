@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from contextunity.core import contextunit_pb2, get_contextunit_logger
 from contextunity.core.grpc_metadata import extract_bearer_token
+from contextunity.core.permissions import service_session_permissions
 from contextunity.core.tokens import ContextToken
 from contextunity.core.types import ContextUnitPayload, is_json_dict, is_object_list
 from contextunity.shield.db.sqlite_access import fetch_one, sql_optional_text
@@ -88,13 +89,14 @@ class PKIHandler:
         project_id: str,
         required_permission: str,
     ) -> tuple[ContextToken | None, ContextUnit | None]:
-        """Verify project-scoped HMAC bootstrap token for PKI operations.
+        """Verify a project bootstrap HMAC or renewable Shield session token.
 
         Args:
             context (Any): The request context payload.
             project_id (str): The identifier of the project.
             required_permission (str): The required permission parameter.
         """
+        from contextunity.core.ed25519 import Ed25519Backend
         from contextunity.core.permissions import expand_permissions
         from contextunity.core.signing import HmacBackend
         from contextunity.core.token_utils import verify_token_string
@@ -119,19 +121,33 @@ class PKIHandler:
         if row is None:
             return None, self._respond({"error": "unauthenticated", "message": "Project has no HMAC secret registered"})
 
-        encrypted_hmac = sql_optional_text(row, 0)
+        encrypted_hmac = sql_optional_text(row, "hmac_secret_encrypted")
         if not encrypted_hmac:
             return None, self._respond({"error": "unauthenticated", "message": "Project has no HMAC secret registered"})
 
         hmac_secret = self._db.decrypt_hmac_secret_text(encrypted_hmac)
         if not hmac_secret:
             return None, self._respond({"error": "unauthenticated", "message": "Project has no HMAC secret registered"})
-        hmac_backend = HmacBackend(project_id, hmac_secret)
+        token_kid = token_str.split(".", 1)[0]
+        if token_kid.startswith(f"{project_id}:") and "hmac" not in token_kid:
+            key_info = self._db.get_public_key(project_id)
+            if not key_info:
+                return None, self._respond(
+                    {"error": "unauthenticated", "message": "Project has no public key registered"}
+                )
+            public_key_b64, _algorithm, registered_kid = key_info
+            if token_kid != registered_kid:
+                return None, self._respond(
+                    {"error": "unauthenticated", "message": "Session token key id is not active"}
+                )
+            verifier = Ed25519Backend(public_key_b64=public_key_b64, kid=registered_kid)
+        else:
+            verifier = HmacBackend(project_id, hmac_secret)
 
-        verified_token = verify_token_string(token_str, hmac_backend)
+        verified_token = verify_token_string(token_str, verifier)
         if not verified_token:
             return None, self._respond(
-                {"error": "unauthenticated", "message": "Invalid HMAC bootstrap proof signature or format"}
+                {"error": "unauthenticated", "message": "Invalid project bootstrap or session token"}
             )
 
         effective_permissions = set(expand_permissions(verified_token.permissions))
@@ -156,10 +172,7 @@ class PKIHandler:
     # Predefined map of service → permissions. Same as Shield CLI project-create.
     # Only these permissions can be auto-provisioned via manifest services.
     _SERVICE_PERMISSIONS_MAP: dict[str, list[str]] = {
-        "brain": ["brain:read", "brain:write", "trace:read", "trace:write", "memory:read", "memory:write"],
-        "router": ["router:execute", "tool:*", "graph:*", "shield:secrets:read", "privacy:*"],
-        "worker": ["worker:execute", "worker:schedule"],
-        "shield": ["shield:secrets:read", "shield:secrets:write", "shield:session_token:issue"],
+        service: list(service_session_permissions(service)) for service in ("brain", "router", "worker", "shield")
     }
 
     @staticmethod
@@ -196,7 +209,7 @@ class PKIHandler:
         if not project_id:
             return self._respond({"error": "validation", "message": "Missing 'project_id'"})
 
-        from contextunity.core.permissions import Permissions
+        from contextunity.core.permissions import Permissions, expand_permissions
 
         _verified_token, error_response = self._verify_project_bootstrap_token(
             context,
@@ -205,6 +218,22 @@ class PKIHandler:
         )
         if error_response:
             return error_response
+        assert _verified_token is not None
+        parent_is_session = _verified_token.token_id.startswith("session:")
+
+        if parent_is_session:
+            try:
+                revocations = self._get_revocation_store()
+                if _verified_token.revocation_id and await revocations.get_reason(_verified_token.revocation_id):
+                    return self._respond({"error": "unauthenticated", "message": "Parent session token is revoked"})
+                epoch = await revocations.get_project_epoch(project_id)
+                if epoch is not None and (_verified_token.iat is None or _verified_token.iat < epoch):
+                    return self._respond(
+                        {"error": "unauthenticated", "message": "Parent session token predates project epoch"}
+                    )
+            except Exception:
+                logger.exception("Session renewal revocation check failed for project %s", project_id)
+                return self._respond({"error": "unavailable", "message": "Session revocation state is unavailable"})
 
         # Get project's private key for signing
         private_key = self._db.get_private_key(project_id)
@@ -258,6 +287,16 @@ class PKIHandler:
                         "message": f"Requested permissions exceed project policy: {sorted(denied)}",
                     }
                 )
+            if parent_is_session:
+                parent_permissions = set(expand_permissions(_verified_token.permissions))
+                denied_by_parent = [p for p in requested_permissions if p not in parent_permissions]
+                if denied_by_parent:
+                    return self._respond(
+                        {
+                            "error": "permission_denied",
+                            "message": f"Requested permissions exceed parent session: {sorted(denied_by_parent)}",
+                        }
+                    )
             permissions = requested_permissions
         else:
             permissions = list(policy_permissions)
@@ -311,6 +350,17 @@ class PKIHandler:
                         ),
                     }
                 )
+            if parent_is_session:
+                denied_by_parent = [
+                    tenant for tenant in requested_tenants if not _verified_token.can_access_tenant(tenant)
+                ]
+                if denied_by_parent:
+                    return self._respond(
+                        {
+                            "error": "permission_denied",
+                            "message": f"Requested tenant scope exceeds parent session: {sorted(denied_by_parent)}",
+                        }
+                    )
             allowed_tenants = requested_tenants
 
         # Build ContextToken-compatible payload and sign with project's Ed25519 key.
@@ -381,7 +431,7 @@ class PKIHandler:
         finally:
             conn.close()
 
-        stored_hash = sql_optional_text(row, 0) if row is not None else None
+        stored_hash = sql_optional_text(row, "admin_token_hash") if row is not None else None
         if not stored_hash:
             return "", self._respond({"error": "no_admin_token"})
 

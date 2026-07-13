@@ -21,6 +21,14 @@ class FakeContext:
         return self._metadata
 
 
+class AvailableRevocationStore:
+    async def get_reason(self, _revocation_id):
+        return None
+
+    async def get_project_epoch(self, _project_id):
+        return None
+
+
 def make_response(payload):
     return SimpleNamespace(payload=payload)
 
@@ -29,6 +37,12 @@ def make_request(payload_dict):
     s = Struct()
     s.update(payload_dict)
     return SimpleNamespace(payload=s)
+
+
+def test_worker_policy_uses_shared_service_permission_contract() -> None:
+    from contextunity.core.signing.service_auth import service_session_permissions
+
+    assert PKIHandler._SERVICE_PERMISSIONS_MAP["worker"] == list(service_session_permissions("worker"))
 
 
 @pytest.fixture
@@ -119,6 +133,82 @@ async def test_session_token_tenant_isolation(db, handler):
     assert verified_token.allowed_tenants == (project_id,)
     assert verified_token.can_access_tenant(project_id) is True
     assert verified_token.can_access_tenant("other-tenant") is False
+
+
+@pytest.mark.asyncio
+async def test_session_token_can_issue_attenuated_child_without_hmac(db, handler):
+    project_id = "renewable-proj"
+    permissions = [Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.BRAIN_READ]
+    record = db.create_project(project_id, hmac_secret="bootstrap-123", permissions=permissions)
+    bootstrap = HmacBackend(project_id, record.hmac_secret)
+    parent_response = await handler.issue_session_token(
+        make_request({"project_id": project_id}),
+        FakeContext(list(bootstrap.get_auth_metadata())),
+    )
+    parent = parent_response.payload["session_token"]
+    handler._revocation_store = AvailableRevocationStore()
+
+    child_response = await handler.issue_session_token(
+        make_request(
+            {
+                "project_id": project_id,
+                "requested_token": {
+                    "permissions": [Permissions.BRAIN_READ],
+                    "allowed_tenants": [project_id],
+                    "agent_id": "service:worker",
+                },
+            }
+        ),
+        FakeContext([("authorization", f"Bearer {parent}")]),
+    )
+
+    public_key, _, kid = db.get_public_key(project_id)
+    verifier = Ed25519Backend(public_key_b64=public_key, kid=kid)
+    parent_claims = verify_token_string(parent, verifier)
+    child = verify_token_string(child_response.payload["session_token"], verifier)
+    assert parent_claims is not None
+    assert child is not None
+    assert child.permissions == (Permissions.BRAIN_READ,)
+    assert child.allowed_tenants == (project_id,)
+    assert child.agent_id == "service:worker"
+    assert child.exp_unix is not None and parent_claims.exp_unix is not None
+    assert child.exp_unix > parent_claims.exp_unix
+
+
+@pytest.mark.asyncio
+async def test_session_token_cannot_escalate_child_permissions(db, handler):
+    project_id = "bounded-proj"
+    record = db.create_project(
+        project_id,
+        hmac_secret="bootstrap-123",
+        permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.BRAIN_READ],
+    )
+    bootstrap = HmacBackend(project_id, record.hmac_secret)
+    parent_response = await handler.issue_session_token(
+        make_request(
+            {
+                "project_id": project_id,
+                "requested_token": {
+                    "permissions": [Permissions.SHIELD_SESSION_TOKEN_ISSUE],
+                },
+            }
+        ),
+        FakeContext(list(bootstrap.get_auth_metadata())),
+    )
+    handler._revocation_store = AvailableRevocationStore()
+
+    denied = await handler.issue_session_token(
+        make_request(
+            {
+                "project_id": project_id,
+                "requested_token": {"permissions": [Permissions.BRAIN_READ]},
+            }
+        ),
+        FakeContext([("authorization", f"Bearer {parent_response.payload['session_token']}")]),
+    )
+
+    assert denied.payload["error"] == "permission_denied"
+    assert "parent session" in denied.payload["message"]
 
 
 @pytest.mark.asyncio

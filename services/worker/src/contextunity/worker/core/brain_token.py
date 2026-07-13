@@ -1,18 +1,94 @@
-"""Worker → Brain service token factory.
+"""Worker-owned Brain client factory for maintenance jobs.
 
-Thin wrapper over contextunity.core.tokens.get_brain_service_token().
+This module always mints the Worker service identity. A future request-scoped
+forwarded-token path must use a separately named factory and must not enter this
+maintenance boundary.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 
-from contextunity.core import ContextToken
+from contextunity.core.exceptions import ConfigurationError, SecurityError
+from contextunity.core.sdk import BrainClient
+from contextunity.core.signing.protocols import AuthBackend
 from contextunity.core.tokens import get_brain_service_token as _get_brain_service_token
+from contextunity.worker.core.tenant_gate import ordered_worker_tenants
 
-__all__ = ["get_brain_service_token"]
+__all__ = [
+    "ensure_brain_signing_backend",
+    "create_brain_client",
+    "reset_brain_signing_backend",
+]
+
+_worker_signing_backend: AuthBackend | None = None
 
 
-def get_brain_service_token(*, allowed_tenants: Iterable[str] = ()) -> ContextToken:
-    """Return a cached ContextToken for Worker → Brain calls."""
-    return _get_brain_service_token("worker", allowed_tenants=allowed_tenants)
+def _project_auth_from_manifest(manifest_path: str) -> tuple[str, bool]:
+    """Resolve project identity and Shield selection from the canonical manifest."""
+    if not manifest_path.strip():
+        return "contextworker", False
+
+    from contextunity.core.manifest.models import ContextUnityProject
+    from contextunity.core.sdk.bootstrap.manifest import load_manifest
+
+    raw = load_manifest(manifest_path)
+    if raw is None:
+        raise ConfigurationError(f"Worker manifest could not be loaded: {manifest_path}")
+    try:
+        manifest = ContextUnityProject.model_validate(raw)
+    except Exception as exc:
+        raise ConfigurationError(f"Worker manifest validation failed: {exc}") from exc
+    shield_enabled = bool(manifest.services.shield and manifest.services.shield.enabled)
+    return manifest.project.id, shield_enabled
+
+
+def ensure_brain_signing_backend() -> AuthBackend:
+    """Return the Worker-owned backend without consulting process-global auth."""
+    global _worker_signing_backend
+    if _worker_signing_backend is not None:
+        return _worker_signing_backend
+
+    from contextunity.core.signing import configure_service_signing_backend
+    from contextunity.worker.config import get_config
+
+    config = get_config()
+    tenants = tuple(ordered_worker_tenants(config.worker_tenants))
+    project_id, shield_enabled = _project_auth_from_manifest(config.manifest_path)
+    _worker_signing_backend = configure_service_signing_backend(
+        config.security,
+        project_id=project_id,
+        shield_enabled=shield_enabled,
+        shield_url=config.shield_url,
+        service_name="worker",
+        allowed_tenants=tenants,
+        register_global=False,
+    )
+    return _worker_signing_backend
+
+
+def reset_brain_signing_backend() -> None:
+    """Clear the Worker-owned backend cache for config reloads and tests."""
+    global _worker_signing_backend
+    _worker_signing_backend = None
+
+
+def _tenant_scope(allowed_tenants: Iterable[str]) -> tuple[str, ...]:
+    tenants = tuple(tenant.strip() for tenant in allowed_tenants if tenant.strip())
+    if not tenants:
+        raise SecurityError("Worker Brain access requires an explicit tenant scope")
+    return tenants
+
+
+def create_brain_client(*, host: str, allowed_tenants: Iterable[str]) -> BrainClient:
+    """Create a maintenance client with Worker identity and explicit tenant scope."""
+    tenants = _tenant_scope(allowed_tenants)
+    backend = ensure_brain_signing_backend()
+    # Shield already issued a policy-bounded Worker service session during
+    # backend bootstrap. Passing another ContextToken would exchange a nested
+    # session on every RPC. HMAC has no service session, so it still needs the
+    # locally signed tenant-scoped token.
+    token = (
+        None if backend.algorithm == "session_token" else _get_brain_service_token("worker", allowed_tenants=tenants)
+    )
+    return BrainClient(host=host, token=token, auth_backend=backend)
