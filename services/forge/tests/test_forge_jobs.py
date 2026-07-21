@@ -1,0 +1,551 @@
+"""Durability, fencing, deduplication, and subscription tests for Forge jobs."""
+
+from __future__ import annotations
+
+import asyncio
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from contextunity.forge.jobs.contracts import (
+    CODE_MAP_REFRESH_KIND,
+    DOCS_REFRESH_KIND,
+    ClaimedJob,
+)
+from contextunity.forge.jobs.errors import (
+    ForgeJobConflictError,
+    ForgeJobInvalidArgumentError,
+    ForgeJobStorageError,
+)
+from contextunity.forge.jobs.registry import ForgeJobRegistry
+from contextunity.forge.jobs.repository import ForgeJobRepository
+
+
+def _enqueue(repository: ForgeJobRepository, revision: str) -> str:
+    return repository.enqueue(
+        workspace_id="workspace-1",
+        kind=CODE_MAP_REFRESH_KIND,
+        resource_key="workspace-1",
+        revision=revision,
+        payload={},
+    )["job_id"]
+
+
+def test_repository_preserves_global_admission_order_when_wall_clock_moves_backward(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.jobs import repository_admission
+
+    now = [100.0]
+    monkeypatch.setattr(repository_admission.time, "time", lambda: now[0])
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    first = repository.enqueue(
+        workspace_id="workspace-1",
+        kind=DOCS_REFRESH_KIND,
+        resource_key="docs:first-request",
+        revision="revision-1",
+        payload={},
+    )
+    now[0] = 99.0
+    second = repository.enqueue(
+        workspace_id="workspace-1",
+        kind=DOCS_REFRESH_KIND,
+        resource_key="docs:second-request",
+        revision="revision-2",
+        payload={},
+    )
+
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1")
+
+    assert claim is not None
+    assert claim["job_id"] == first["job_id"]
+    assert claim["job_id"] != second["job_id"]
+    assert first["sequence"] == second["sequence"] == 1
+
+
+def test_repository_rejects_incomplete_owned_schema(tmp_path: Path) -> None:
+    incomplete = tmp_path / "incomplete.sqlite3"
+    with sqlite3.connect(incomplete) as connection:
+        connection.execute(
+            "CREATE TABLE forge_jobs("
+            "job_id TEXT PRIMARY KEY,workspace_id TEXT,kind TEXT,resource_key TEXT,"
+            "revision TEXT,sequence INTEGER,state TEXT,lease_epoch INTEGER,created_at REAL)"
+        )
+
+    with pytest.raises(ForgeJobStorageError, match="Incomplete|schema"):
+        ForgeJobRepository(incomplete)
+
+
+def test_repository_rejects_weakened_admission_index(tmp_path: Path) -> None:
+    database = tmp_path / "jobs.sqlite3"
+    ForgeJobRepository(database)
+    with sqlite3.connect(database) as connection:
+        connection.execute("DROP INDEX forge_jobs_admission")
+        connection.execute(
+            "CREATE INDEX forge_jobs_admission ON forge_jobs(workspace_id,admission_seq)"
+        )
+
+    with pytest.raises(ForgeJobStorageError, match="indexes"):
+        ForgeJobRepository(database)
+
+
+def test_repository_migrates_v3_rows_to_v4_admission_order(tmp_path: Path) -> None:
+    database = tmp_path / "jobs.sqlite3"
+    repository = ForgeJobRepository(database)
+    first = _enqueue(repository, "revision-1")
+    with sqlite3.connect(database) as connection:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(forge_jobs)")}
+        if "admission_seq" in columns:
+            connection.execute("DROP INDEX IF EXISTS forge_jobs_admission")
+            connection.execute("DROP INDEX IF EXISTS forge_jobs_claim")
+            connection.execute("ALTER TABLE forge_jobs DROP COLUMN admission_seq")
+            connection.execute(
+                "CREATE INDEX forge_jobs_claim "
+                "ON forge_jobs(workspace_id,state,created_at,sequence)"
+            )
+        connection.execute("PRAGMA user_version=3")
+
+    migrated = ForgeJobRepository(database)
+
+    with sqlite3.connect(database) as connection:
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(forge_jobs)")}
+        admission = connection.execute(
+            "SELECT admission_seq FROM forge_jobs WHERE job_id=?", (first,)
+        ).fetchone()
+    assert version == 4
+    assert "admission_seq" in columns
+    assert admission is not None and admission[0] == 1
+    assert migrated.status(workspace_id="workspace-1", job_id=first)["sequence"] == 1
+
+
+def test_repository_rejects_corrupt_foreign_and_future_schema(tmp_path: Path) -> None:
+    corrupt = tmp_path / "corrupt.sqlite3"
+    corrupt.write_bytes(b"not sqlite")
+    with pytest.raises(ForgeJobStorageError):
+        ForgeJobRepository(corrupt)
+
+    foreign = tmp_path / "foreign.sqlite3"
+    with sqlite3.connect(foreign) as connection:
+        connection.execute("CREATE TABLE unrelated(value TEXT)")
+    with pytest.raises(ForgeJobStorageError):
+        ForgeJobRepository(foreign)
+
+    future = tmp_path / "future.sqlite3"
+    with sqlite3.connect(future) as connection:
+        connection.execute("PRAGMA user_version=99")
+    with pytest.raises(ForgeJobStorageError):
+        ForgeJobRepository(future)
+
+
+def test_repository_rejects_symlinked_database(tmp_path: Path) -> None:
+    target = tmp_path / "target.sqlite3"
+    target.touch()
+    link = tmp_path / "jobs.sqlite3"
+    link.symlink_to(target)
+    with pytest.raises(ForgeJobStorageError):
+        ForgeJobRepository(link)
+
+
+def test_registry_is_closed_and_rejects_duplicate_handlers() -> None:
+    registry = ForgeJobRegistry()
+
+    async def handler(_claim: ClaimedJob) -> None:
+        return None
+
+    with pytest.raises(ForgeJobInvalidArgumentError):
+        registry.register("caller.selected.kind", handler)
+    registry.register(CODE_MAP_REFRESH_KIND, handler)
+    with pytest.raises(ForgeJobInvalidArgumentError):
+        registry.register(CODE_MAP_REFRESH_KIND, handler)
+
+
+def test_enqueue_deduplicates_exact_revision_and_supersedes_queued_successor(
+    tmp_path: Path,
+) -> None:
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+
+    first = _enqueue(repository, "revision-1")
+    duplicate = _enqueue(repository, "revision-1")
+    second = _enqueue(repository, "revision-2")
+
+    assert duplicate == first
+    assert repository.status(workspace_id="workspace-1", job_id=first)["state"] == "superseded"
+    assert repository.status(workspace_id="workspace-1", job_id=second)["state"] == "queued"
+
+
+def test_ordered_documentation_revisions_do_not_supersede_each_other(tmp_path: Path) -> None:
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    first = repository.enqueue(
+        workspace_id="workspace-1",
+        kind=DOCS_REFRESH_KIND,
+        resource_key="docs:request",
+        revision="revision-1",
+        payload={},
+    )
+    second = repository.enqueue(
+        workspace_id="workspace-1",
+        kind=DOCS_REFRESH_KIND,
+        resource_key="docs:request",
+        revision="revision-2",
+        payload={},
+    )
+
+    assert (
+        repository.status(workspace_id="workspace-1", job_id=first["job_id"])["state"] == "queued"
+    )
+    assert (
+        repository.status(workspace_id="workspace-1", job_id=second["job_id"])["state"] == "queued"
+    )
+
+
+def test_running_job_has_at_most_one_queued_successor(tmp_path: Path) -> None:
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    first = _enqueue(repository, "revision-1")
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1")
+    assert claim is not None and claim["job_id"] == first
+
+    second = _enqueue(repository, "revision-2")
+    third = _enqueue(repository, "revision-3")
+
+    assert repository.status(workspace_id="workspace-1", job_id=first)["state"] == "running"
+    assert repository.status(workspace_id="workspace-1", job_id=second)["state"] == "superseded"
+    assert repository.status(workspace_id="workspace-1", job_id=third)["state"] == "queued"
+
+
+def test_expired_lease_is_recovered_and_old_epoch_is_fenced(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.jobs import repository_claims
+
+    now = [100.0]
+    monkeypatch.setattr(repository_claims.time, "time", lambda: now[0])
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    _enqueue(repository, "revision-1")
+    stale = repository.claim(
+        workspace_id="workspace-1",
+        owner="worker-1",
+        lease_seconds=1.0,
+    )
+    assert stale is not None
+
+    now[0] = 102.0
+    with pytest.raises(ForgeJobConflictError):
+        repository.complete(stale, result_code="rebuilt")
+    with pytest.raises(ForgeJobConflictError):
+        repository.renew(stale, lease_seconds=1.0)
+    with pytest.raises(ForgeJobConflictError):
+        repository.update_progress(
+            stale,
+            items_total=0,
+            items_completed=0,
+            items_failed=0,
+        )
+    replacement = repository.claim(
+        workspace_id="workspace-1",
+        owner="worker-2",
+        lease_seconds=1.0,
+    )
+    assert replacement is not None
+    assert replacement["lease_epoch"] == stale["lease_epoch"] + 1
+    with pytest.raises(ForgeJobConflictError):
+        repository.complete(stale, result_code="rebuilt")
+    repository.complete(replacement, result_code="rebuilt")
+
+
+def test_subscription_replays_redacted_ordered_events_and_acknowledges(
+    tmp_path: Path,
+) -> None:
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    job_id = _enqueue(repository, "revision-1")
+    subscription = repository.subscribe(
+        workspace_id="workspace-1",
+        job_id=job_id,
+        consumer_key="session:test",
+    )
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1")
+    assert claim is not None
+    repository.complete(claim, result_code="rebuilt")
+
+    events = repository.read_events(
+        workspace_id="workspace-1",
+        subscription_id=subscription["subscription_id"],
+    )
+    assert [event["state"] for event in events] == ["queued", "running", "succeeded"]
+    assert all("resource_key" not in event for event in events)
+
+    cursor = events[-1]["event_seq"]
+    repository.acknowledge(
+        workspace_id="workspace-1",
+        subscription_id=subscription["subscription_id"],
+        cursor=cursor,
+    )
+    assert (
+        repository.read_events(
+            workspace_id="workspace-1",
+            subscription_id=subscription["subscription_id"],
+        )
+        == []
+    )
+
+
+def test_replace_with_successor_is_atomic_and_fenced(tmp_path: Path) -> None:
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    first = _enqueue(repository, "revision-1")
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1")
+    assert claim is not None
+    successor = repository.replace_with_successor(
+        claim,
+        revision="revision-2",
+        payload={},
+    )
+    assert repository.status(workspace_id="workspace-1", job_id=first)["state"] == "superseded"
+    assert (
+        repository.status(workspace_id="workspace-1", job_id=successor["job_id"])["state"]
+        == "queued"
+    )
+    with pytest.raises(ForgeJobConflictError):
+        repository.replace_with_successor(claim, revision="revision-3", payload={})
+
+
+def test_successor_replacement_prunes_terminal_history(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.jobs import repository_storage
+
+    monkeypatch.setattr(repository_storage, "MAX_TERMINAL_JOBS", 1)
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    _enqueue(repository, "revision-0")
+    for index in range(1, 6):
+        claim = repository.claim(workspace_id="workspace-1", owner=f"worker-{index}")
+        assert claim is not None
+        repository.replace_with_successor(
+            claim,
+            revision=f"revision-{index}",
+            payload={},
+        )
+
+    with sqlite3.connect(repository.database) as connection:
+        terminal_count = connection.execute(
+            "SELECT count(*) FROM forge_jobs WHERE state IN ('succeeded','failed','superseded')"
+        ).fetchone()[0]
+        event_count = connection.execute("SELECT count(*) FROM forge_job_events").fetchone()[0]
+    assert terminal_count <= 1
+    assert event_count <= 4
+
+
+def test_claim_quarantines_malformed_payload_and_continues(tmp_path: Path) -> None:
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    poison = _enqueue(repository, "revision-1")
+    valid = repository.enqueue(
+        workspace_id="workspace-1",
+        kind=CODE_MAP_REFRESH_KIND,
+        resource_key="workspace-2",
+        revision="revision-2",
+        payload={},
+    )["job_id"]
+    with sqlite3.connect(repository.database) as connection:
+        connection.execute(
+            "UPDATE forge_jobs SET payload_json='not-json' WHERE job_id=?",
+            (poison,),
+        )
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1")
+    assert claim is not None and claim["job_id"] == valid
+    poison_status = repository.status(workspace_id="workspace-1", job_id=poison)
+    assert poison_status["state"] == "failed"
+    assert poison_status["error_code"] == "malformed_payload"
+
+
+def test_runner_treats_invalid_job_contract_as_non_retryable(tmp_path: Path) -> None:
+    from contextunity.forge.jobs.runner import run_forge_job_once
+
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    job_id = _enqueue(repository, "revision-1")
+    registry = ForgeJobRegistry()
+
+    async def invalid(_claim: ClaimedJob) -> None:
+        raise ForgeJobInvalidArgumentError("invalid progress")
+
+    registry.register(CODE_MAP_REFRESH_KIND, invalid)
+    assert asyncio.run(run_forge_job_once(repository, "workspace-1", registry, owner="worker-1"))
+    status = repository.status(workspace_id="workspace-1", job_id=job_id)
+    assert status["state"] == "failed"
+    assert status["attempt"] == 1
+    assert status["error_code"] == "invalid_job_contract"
+
+
+def test_progress_bound_covers_documentation_discovery_limit(tmp_path: Path) -> None:
+    from contextunity.forge.jobs.repository import MAX_PROGRESS_ITEMS
+
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    _enqueue(repository, "revision-1")
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1")
+    assert claim is not None
+    repository.bind_plan(claim, plan_digest="a" * 64, items_total=4_160)
+    repository.update_progress(
+        claim,
+        items_total=4_160,
+        items_completed=4_160,
+        items_failed=0,
+    )
+    with pytest.raises(ForgeJobInvalidArgumentError):
+        repository.update_progress(
+            claim,
+            items_total=MAX_PROGRESS_ITEMS + 1,
+            items_completed=0,
+            items_failed=0,
+        )
+
+
+def test_runner_converts_unexpected_handler_error_to_retry_state(tmp_path: Path) -> None:
+    from contextunity.forge.jobs.runner import run_forge_job_once
+
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    job_id = _enqueue(repository, "revision-1")
+    registry = ForgeJobRegistry()
+
+    async def fail(_claim: ClaimedJob) -> None:
+        raise RuntimeError("secret detail")
+
+    registry.register(CODE_MAP_REFRESH_KIND, fail)
+    assert asyncio.run(run_forge_job_once(repository, "workspace-1", registry, owner="worker-1"))
+    status = repository.status(workspace_id="workspace-1", job_id=job_id)
+    assert status["state"] == "queued"
+    assert status["error_code"] == "handler_failed"
+
+
+@pytest.mark.asyncio
+async def test_runner_cancels_handler_immediately_when_lease_renewal_is_lost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextunity.forge.jobs import runner
+    from contextunity.forge.jobs.errors import ForgeJobConflictError
+
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    _enqueue(repository, "revision-1")
+    registry = ForgeJobRegistry()
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def blocked(_claim: ClaimedJob) -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    def lose_lease(_claim: ClaimedJob, *, lease_seconds: float = 60.0) -> None:
+        raise ForgeJobConflictError("lost")
+
+    registry.register(CODE_MAP_REFRESH_KIND, blocked)
+    monkeypatch.setattr(runner, "HEARTBEAT_INTERVAL_SECONDS", 0.01)
+    monkeypatch.setattr(repository, "renew", lose_lease)
+
+    assert await runner.run_forge_job_once(repository, "workspace-1", registry, owner="worker-1")
+    assert started.is_set()
+    assert cancelled.is_set()
+
+
+@pytest.mark.asyncio
+async def test_runner_cancels_handler_when_workspace_identity_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextunity.forge.jobs import runner
+
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    _enqueue(repository, "revision-1")
+    registry = ForgeJobRegistry()
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+    active = [True]
+
+    async def blocked(_claim: ClaimedJob) -> None:
+        started.set()
+        active[0] = False
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    registry.register(CODE_MAP_REFRESH_KIND, blocked)
+    monkeypatch.setattr(runner, "HEARTBEAT_INTERVAL_SECONDS", 0.01)
+
+    assert await runner.run_forge_job_once(
+        repository,
+        "workspace-1",
+        registry,
+        owner="worker-1",
+        active_guard=lambda: active[0],
+    )
+    assert started.is_set()
+    assert cancelled.is_set()
+
+
+def test_renewed_lease_prevents_takeover(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextunity.forge.jobs import repository_claims
+
+    now = [100.0]
+    monkeypatch.setattr(repository_claims.time, "time", lambda: now[0])
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    _enqueue(repository, "revision-1")
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1", lease_seconds=2.0)
+    assert claim is not None
+    now[0] = 101.0
+    repository.renew(claim, lease_seconds=2.0)
+    now[0] = 102.5
+    assert repository.claim(workspace_id="workspace-1", owner="worker-2") is None
+    repository.complete(claim, result_code="rebuilt")
+
+
+def test_terminal_retention_preserves_unexpired_subscription(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.jobs import repository_storage
+
+    monkeypatch.setattr(repository_storage, "MAX_TERMINAL_JOBS", 0)
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    job_id = _enqueue(repository, "revision-1")
+    subscription = repository.subscribe(
+        workspace_id="workspace-1",
+        job_id=job_id,
+        consumer_key="reader",
+    )
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1")
+    assert claim is not None
+    repository.complete(claim, result_code="rebuilt")
+    assert repository.status(workspace_id="workspace-1", job_id=job_id)["state"] == "succeeded"
+    assert repository.read_events(
+        workspace_id="workspace-1",
+        subscription_id=subscription["subscription_id"],
+    )
+
+
+def test_event_hard_cap_explicitly_expires_lagging_subscription(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.jobs import repository_storage
+    from contextunity.forge.jobs.errors import ForgeJobNotFoundError
+
+    monkeypatch.setattr(repository_storage, "MAX_EVENTS", 2)
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    job_id = _enqueue(repository, "revision-1")
+    subscription = repository.subscribe(
+        workspace_id="workspace-1",
+        job_id=job_id,
+        consumer_key="lagging-reader",
+    )
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1")
+    assert claim is not None
+    repository.complete(claim, result_code="rebuilt")
+
+    with pytest.raises(ForgeJobNotFoundError):
+        repository.read_events(
+            workspace_id="workspace-1",
+            subscription_id=subscription["subscription_id"],
+        )

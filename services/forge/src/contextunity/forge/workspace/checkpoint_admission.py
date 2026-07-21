@@ -1,0 +1,310 @@
+# pyright: reportPrivateUsage=false
+"""Bounded selection and durable admission helpers for session checkpoints."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from contextunity.core.types import is_object_dict
+
+from contextunity.forge.documentation.jobs import enqueue_doc_refresh_job as enqueue_doc_refresh
+from contextunity.forge.jobs.contracts import CODE_MAP_REFRESH_KIND
+
+from .checkpoint_support import (
+    _checkpoint_changed_set_fingerprint,
+    _checkpoint_job,
+    _checkpoint_queue_batches,
+    _failure_blocker,
+    _is_source_path,
+    _parse_git_status,
+    _workspace_doc_path,
+)
+from .code_map_service import _enqueue_code_map_refresh
+from .constants import (
+    _MAX_CHECKPOINT_EXPECTED_PATHS,
+    _MAX_CHECKPOINT_GIT_BYTES,
+    _MAX_CHECKPOINT_PATH_CHARS,
+)
+from .contracts import (
+    CheckpointCodeMap,
+    CheckpointDocumentation,
+    CheckpointJob,
+    _ChangedPath,
+    _DocumentationQueueOperation,
+)
+from .exceptions import (
+    LocalEvidenceError,
+    LocalEvidenceInvalidArgumentError,
+    LocalEvidenceInvariantError,
+)
+from .identity import LocalWorkspace, normalize_relative_path, run_git
+
+
+@dataclass(frozen=True)
+class CheckpointSelection:
+    changed: list[_ChangedPath]
+    changed_set_fingerprint: str
+    selected_paths: list[str]
+    unowned_paths: list[str]
+
+
+@dataclass(frozen=True)
+class DocumentationPlan:
+    paths: list[str]
+    deleted_source_paths: list[str]
+    operations: list[_DocumentationQueueOperation]
+
+
+def validate_expected_paths(expected_paths: list[str] | None) -> set[str]:
+    values = expected_paths or []
+    if len(values) > _MAX_CHECKPOINT_EXPECTED_PATHS or any(
+        len(path) > _MAX_CHECKPOINT_PATH_CHARS for path in values
+    ):
+        raise LocalEvidenceInvalidArgumentError(
+            "expected_paths exceeds the bounded checkpoint allowlist"
+        )
+    return {normalize_relative_path(path) for path in values}
+
+
+def collect_checkpoint_selection(
+    workspace: LocalWorkspace,
+    *,
+    expected: set[str],
+    include_untracked: bool,
+) -> CheckpointSelection:
+    status_args = [
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all" if include_untracked else "--untracked-files=no",
+    ]
+    changed_bytes = run_git(
+        workspace.root,
+        *status_args,
+        max_output_bytes=_MAX_CHECKPOINT_GIT_BYTES,
+    )
+    changed = _parse_git_status(changed_bytes)
+    fingerprint = _checkpoint_changed_set_fingerprint(workspace, changed_bytes, changed)
+    all_paths = sorted(
+        {
+            candidate
+            for change in changed
+            for candidate in (change.path, change.original_path)
+            if candidate is not None
+        }
+    )
+    return CheckpointSelection(
+        changed=changed,
+        changed_set_fingerprint=fingerprint,
+        selected_paths=[path for path in all_paths if not expected or path in expected],
+        unowned_paths=[path for path in all_paths if expected and path not in expected],
+    )
+
+
+def queue_checkpoint_code_map(
+    workspace: LocalWorkspace,
+    *,
+    selected_paths: list[str],
+    refresh_code_map: Literal["auto", "force", "skip"],
+    consumer_key: str,
+) -> tuple[CheckpointCodeMap, list[CheckpointJob], list[str]]:
+    source_changed = any(_is_source_path(path) for path in selected_paths)
+    if refresh_code_map == "skip" or (not source_changed and refresh_code_map == "auto"):
+        return CheckpointCodeMap(status="skipped"), [], []
+    try:
+        queued = _enqueue_code_map_refresh(workspace, force=refresh_code_map == "force")
+        job = _checkpoint_job(
+            workspace,
+            job_id=queued["job_id"],
+            kind=CODE_MAP_REFRESH_KIND,
+            state=queued["state"],
+            consumer_key=consumer_key,
+        )
+    except (
+        LocalEvidenceError,
+        KeyError,
+        OSError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+        sqlite3.Error,
+    ) as error:
+        return (
+            CheckpointCodeMap(status="blocked"),
+            [],
+            [_failure_blocker("Code Map refresh", error)],
+        )
+    return (
+        CheckpointCodeMap(
+            status="queued",
+            job_id=job.job_id,
+            subscription_id=job.subscription_id,
+        ),
+        [job],
+        [],
+    )
+
+
+def _plan_changed_document(
+    workspace: LocalWorkspace,
+    change: _ChangedPath,
+    selected: set[str],
+) -> tuple[str | None, tuple[str, ...], _DocumentationQueueOperation | None]:
+    path = change.path
+    is_current_doc = (
+        path in selected and path.startswith("docs/") and Path(path).suffix.lower() == ".md"
+    )
+    original_path = change.original_path
+    is_renamed_doc = (
+        "R" in change.status
+        and original_path is not None
+        and original_path in selected
+        and original_path.startswith("docs/")
+        and Path(original_path).suffix.lower() == ".md"
+    )
+    current_path: str | None = None
+    current_deleted = False
+    if is_current_doc:
+        current = workspace.root / path
+        if current.is_file() and not current.is_symlink():
+            current_path = _workspace_doc_path(workspace, path)
+        else:
+            current_deleted = True
+    deleted = (
+        *((path,) if current_deleted else ()),
+        *((original_path,) if is_renamed_doc and original_path is not None else ()),
+    )
+    if current_path is None and not deleted:
+        return None, (), None
+    return (
+        current_path,
+        deleted,
+        _DocumentationQueueOperation(
+            paths=(current_path,) if current_path is not None else (),
+            deleted_source_paths=deleted,
+        ),
+    )
+
+
+def plan_checkpoint_documentation(
+    workspace: LocalWorkspace,
+    *,
+    changed: list[_ChangedPath],
+    selected_paths: list[str],
+) -> DocumentationPlan:
+    paths: list[str] = []
+    deleted: list[str] = []
+    operations: list[_DocumentationQueueOperation] = []
+    selected = set(selected_paths)
+    for change in changed:
+        path, removed, operation = _plan_changed_document(workspace, change, selected)
+        if path is not None:
+            paths.append(path)
+        deleted.extend(removed)
+        if operation is not None:
+            operations.append(operation)
+    return DocumentationPlan(
+        paths=sorted(set(paths)),
+        deleted_source_paths=sorted(set(deleted)),
+        operations=operations,
+    )
+
+
+def _enqueue_documentation_batch(
+    *,
+    refresh_batch: list[str],
+    deletion_batch: list[str],
+) -> str:
+    queued: object = enqueue_doc_refresh(
+        paths=refresh_batch,
+        deleted_source_paths=deletion_batch,
+    )
+    if not is_object_dict(queued):
+        raise LocalEvidenceInvariantError("documentation queue returned a non-object result")
+    job_id = queued.get("job_id")
+    if not isinstance(job_id, str) or not job_id:
+        raise LocalEvidenceInvariantError("documentation queue returned an invalid job id")
+    if queued.get("status") != "queued":
+        raise LocalEvidenceInvariantError("documentation queue did not accept the refresh")
+    return job_id
+
+
+def queue_checkpoint_documentation(
+    workspace: LocalWorkspace,
+    *,
+    plan: DocumentationPlan,
+    refresh_docs: Literal["auto", "skip"],
+    consumer_key: str,
+) -> tuple[CheckpointDocumentation, list[CheckpointJob], list[str]]:
+    if refresh_docs == "skip" or (not plan.paths and not plan.deleted_source_paths):
+        return (
+            CheckpointDocumentation(
+                status="skipped",
+                paths=plan.paths,
+                deleted_source_paths=plan.deleted_source_paths,
+            ),
+            [],
+            [],
+        )
+    job_ids: list[str] = []
+    jobs: list[CheckpointJob] = []
+    for refresh_batch, deletion_batch in _checkpoint_queue_batches(plan.operations):
+        try:
+            job_id = _enqueue_documentation_batch(
+                refresh_batch=refresh_batch,
+                deletion_batch=deletion_batch,
+            )
+        except (
+            LocalEvidenceError,
+            OSError,
+            RuntimeError,
+            ValueError,
+            TypeError,
+            sqlite3.Error,
+        ) as error:
+            return (
+                CheckpointDocumentation(
+                    status="blocked",
+                    paths=plan.paths,
+                    deleted_source_paths=plan.deleted_source_paths,
+                    job_ids=job_ids,
+                ),
+                jobs,
+                [_failure_blocker("Documentation queue refresh", error)],
+            )
+        job_ids.append(job_id)
+        jobs.append(
+            _checkpoint_job(
+                workspace,
+                job_id=job_id,
+                kind="docs.refresh.v1",
+                state="queued",
+                consumer_key=consumer_key,
+            )
+        )
+    return (
+        CheckpointDocumentation(
+            status="queued",
+            paths=plan.paths,
+            deleted_source_paths=plan.deleted_source_paths,
+            job_ids=job_ids,
+            subscription_ids=[
+                job.subscription_id for job in jobs if job.subscription_id is not None
+            ],
+        ),
+        jobs,
+        [],
+    )
+
+
+__all__ = [
+    "CheckpointSelection",
+    "collect_checkpoint_selection",
+    "plan_checkpoint_documentation",
+    "queue_checkpoint_code_map",
+    "queue_checkpoint_documentation",
+    "validate_expected_paths",
+]

@@ -1,0 +1,291 @@
+# pyright: reportPrivateUsage=false
+"""Claim, fencing, progress, and terminal transition ownership."""
+
+from __future__ import annotations
+
+import json
+import time
+
+from contextunity.core.types import is_json_dict
+
+from .contracts import TERMINAL_JOB_STATES, ClaimedJob, JobState
+from .errors import ForgeJobConflictError, ForgeJobInvalidArgumentError
+from .repository_contract import MAX_LEASE_SECONDS, MAX_PROGRESS_ITEMS, _text
+from .repository_storage import RepositoryStorageMixin
+
+
+class RepositoryClaimsMixin(RepositoryStorageMixin):
+    def claim(
+        self,
+        *,
+        workspace_id: str,
+        owner: str,
+        lease_seconds: float = 60.0,
+    ) -> ClaimedJob | None:
+        workspace_id = _text(workspace_id, label="workspace ID", maximum=64)
+        owner = _text(owner, label="lease owner", maximum=128)
+        if lease_seconds <= 0 or lease_seconds > MAX_LEASE_SECONDS:
+            raise ForgeJobInvalidArgumentError("Invalid lease duration")
+        now = time.time()
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            expired = connection.execute(
+                "SELECT * FROM forge_jobs WHERE workspace_id=? AND state='running' "
+                "AND lease_expires_at <= ? ORDER BY admission_seq",
+                (workspace_id, now),
+            ).fetchall()
+            for row in expired:
+                if int(row["attempt"]) >= int(row["max_attempts"]):
+                    connection.execute(
+                        "UPDATE forge_jobs SET state='failed',lease_owner=NULL,"
+                        "lease_expires_at=NULL,error_code='lease_expired',updated_at=? "
+                        "WHERE job_id=?",
+                        (now, row["job_id"]),
+                    )
+                    self._event(connection, row, "failed", now, error_code="lease_expired")
+                else:
+                    connection.execute(
+                        "UPDATE forge_jobs SET state='queued',lease_owner=NULL,"
+                        "lease_expires_at=NULL,error_code='lease_recovered',updated_at=? "
+                        "WHERE job_id=?",
+                        (now, row["job_id"]),
+                    )
+                    self._event(connection, row, "queued", now, error_code="lease_recovered")
+            while True:
+                row = connection.execute(
+                    "SELECT * FROM forge_jobs WHERE workspace_id=? AND state='queued' "
+                    "ORDER BY admission_seq LIMIT 1",
+                    (workspace_id,),
+                ).fetchone()
+                if row is None:
+                    return None
+                try:
+                    payload_raw: object = json.loads(str(row["payload_json"]))
+                except (TypeError, json.JSONDecodeError):
+                    payload_raw = None
+                if is_json_dict(payload_raw):
+                    break
+                connection.execute(
+                    "UPDATE forge_jobs SET state='failed',error_code='malformed_payload',"
+                    "updated_at=? WHERE job_id=? AND state='queued'",
+                    (now, row["job_id"]),
+                )
+                self._event(connection, row, "failed", now, error_code="malformed_payload")
+            epoch = int(row["lease_epoch"]) + 1
+            attempt = int(row["attempt"]) + 1
+            connection.execute(
+                "UPDATE forge_jobs SET state='running',attempt=?,lease_epoch=?,lease_owner=?,"
+                "lease_expires_at=?,error_code=NULL,updated_at=? WHERE job_id=? AND state='queued'",
+                (attempt, epoch, owner, now + lease_seconds, now, row["job_id"]),
+            )
+            claimed = connection.execute(
+                "SELECT * FROM forge_jobs WHERE job_id=?",
+                (row["job_id"],),
+            ).fetchone()
+            assert claimed is not None
+            self._event(connection, claimed, "running", now)
+            return {
+                "job_id": str(claimed["job_id"]),
+                "workspace_id": str(claimed["workspace_id"]),
+                "kind": str(claimed["kind"]),
+                "resource_key": str(claimed["resource_key"]),
+                "revision": str(claimed["revision"]),
+                "sequence": int(claimed["sequence"]),
+                "payload": payload_raw,
+                "attempt": attempt,
+                "max_attempts": int(claimed["max_attempts"]),
+                "plan_digest": (
+                    str(claimed["plan_digest"]) if claimed["plan_digest"] is not None else None
+                ),
+                "items_total": int(claimed["items_total"]),
+                "items_completed": int(claimed["items_completed"]),
+                "items_failed": int(claimed["items_failed"]),
+                "lease_epoch": epoch,
+                "lease_owner": owner,
+            }
+
+    def _transition_claim(
+        self,
+        claim: ClaimedJob,
+        *,
+        state: JobState,
+        result_code: str | None = None,
+        error_code: str | None = None,
+    ) -> None:
+        if state not in TERMINAL_JOB_STATES and state != "queued":
+            raise ForgeJobInvalidArgumentError("Invalid claimed job transition")
+        if result_code is not None:
+            result_code = _text(result_code, label="result code", maximum=128)
+        if error_code is not None:
+            error_code = _text(error_code, label="error code", maximum=128)
+        now = time.time()
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM forge_jobs WHERE job_id=?",
+                (claim["job_id"],),
+            ).fetchone()
+            if (
+                row is None
+                or row["state"] != "running"
+                or row["lease_owner"] != claim["lease_owner"]
+                or int(row["lease_epoch"]) != claim["lease_epoch"]
+                or float(row["lease_expires_at"] or 0) <= now
+            ):
+                raise ForgeJobConflictError()
+            connection.execute(
+                "UPDATE forge_jobs SET state=?,lease_owner=NULL,lease_expires_at=NULL,"
+                "result_code=?,error_code=?,updated_at=? WHERE job_id=?",
+                (state, result_code, error_code, now, claim["job_id"]),
+            )
+            self._event(
+                connection,
+                row,
+                state,
+                now,
+                result_code=result_code,
+                error_code=error_code,
+            )
+            self._prune(connection, now)
+
+    def complete(self, claim: ClaimedJob, *, result_code: str) -> None:
+        self._transition_claim(claim, state="succeeded", result_code=result_code)
+
+    def supersede(self, claim: ClaimedJob, *, result_code: str = "newer_revision") -> None:
+        self._transition_claim(claim, state="superseded", result_code=result_code)
+
+    def renew(self, claim: ClaimedJob, *, lease_seconds: float = 60.0) -> None:
+        """Extend one still-owned fenced lease without changing its epoch."""
+        if lease_seconds <= 0 or lease_seconds > MAX_LEASE_SECONDS:
+            raise ForgeJobInvalidArgumentError("Invalid lease duration")
+        now = time.time()
+        with self._connect() as connection:
+            updated = connection.execute(
+                "UPDATE forge_jobs SET lease_expires_at=?,updated_at=? WHERE job_id=? "
+                "AND state='running' AND lease_owner=? AND lease_epoch=? "
+                "AND lease_expires_at>?",
+                (
+                    now + lease_seconds,
+                    now,
+                    claim["job_id"],
+                    claim["lease_owner"],
+                    claim["lease_epoch"],
+                    now,
+                ),
+            ).rowcount
+        if updated != 1:
+            raise ForgeJobConflictError()
+
+    def assert_claim_active(self, claim: ClaimedJob) -> None:
+        """Fail closed unless the claim still owns a live fenced lease."""
+        now = time.time()
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT state,lease_owner,lease_epoch,lease_expires_at "
+                "FROM forge_jobs WHERE job_id=?",
+                (claim["job_id"],),
+            ).fetchone()
+        if (
+            row is None
+            or row["state"] != "running"
+            or row["lease_owner"] != claim["lease_owner"]
+            or int(row["lease_epoch"]) != claim["lease_epoch"]
+            or float(row["lease_expires_at"] or 0) <= now
+        ):
+            raise ForgeJobConflictError()
+
+    def bind_plan(
+        self,
+        claim: ClaimedJob,
+        *,
+        plan_digest: str,
+        items_total: int,
+    ) -> None:
+        """Bind the first derived execution plan and reject retry-time drift."""
+        plan_digest = _text(plan_digest, label="plan digest", maximum=128)
+        if items_total < 0 or items_total > MAX_PROGRESS_ITEMS:
+            raise ForgeJobInvalidArgumentError("Invalid Forge job plan size")
+        now = time.time()
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM forge_jobs WHERE job_id=?",
+                (claim["job_id"],),
+            ).fetchone()
+            if (
+                row is None
+                or row["state"] != "running"
+                or row["lease_owner"] != claim["lease_owner"]
+                or int(row["lease_epoch"]) != claim["lease_epoch"]
+                or float(row["lease_expires_at"] or 0) <= now
+            ):
+                raise ForgeJobConflictError()
+            existing = row["plan_digest"]
+            if existing is not None and (
+                str(existing) != plan_digest or int(row["items_total"]) != items_total
+            ):
+                raise ForgeJobConflictError("Forge job execution plan changed")
+            if existing is None:
+                connection.execute(
+                    "UPDATE forge_jobs SET plan_digest=?,items_total=?,updated_at=? WHERE job_id=?",
+                    (plan_digest, items_total, now, claim["job_id"]),
+                )
+
+    def update_progress(
+        self,
+        claim: ClaimedJob,
+        *,
+        items_total: int,
+        items_completed: int,
+        items_failed: int,
+    ) -> None:
+        """Persist bounded monotonic progress under the active fenced lease."""
+        if (
+            items_total < 0
+            or items_total > MAX_PROGRESS_ITEMS
+            or items_completed < 0
+            or items_failed < 0
+            or items_completed + items_failed > items_total
+        ):
+            raise ForgeJobInvalidArgumentError("Invalid Forge job progress")
+        now = time.time()
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM forge_jobs WHERE job_id=?",
+                (claim["job_id"],),
+            ).fetchone()
+            if (
+                row is None
+                or row["state"] != "running"
+                or row["lease_owner"] != claim["lease_owner"]
+                or int(row["lease_epoch"]) != claim["lease_epoch"]
+                or float(row["lease_expires_at"] or 0) <= now
+                or items_total < int(row["items_total"])
+                or items_completed < int(row["items_completed"])
+                or items_failed < int(row["items_failed"])
+            ):
+                raise ForgeJobConflictError("Invalid Forge job progress transition")
+            updated = connection.execute(
+                "UPDATE forge_jobs SET items_total=?,items_completed=?,items_failed=?,updated_at=? "
+                "WHERE job_id=? AND state='running' AND lease_owner=? AND lease_epoch=? "
+                "AND lease_expires_at>?",
+                (
+                    items_total,
+                    items_completed,
+                    items_failed,
+                    now,
+                    claim["job_id"],
+                    claim["lease_owner"],
+                    claim["lease_epoch"],
+                    now,
+                ),
+            )
+            if updated.rowcount != 1:
+                raise ForgeJobConflictError("Invalid Forge job progress transition")
+
+    def fail(self, claim: ClaimedJob, *, error_code: str, retryable: bool) -> None:
+        if retryable and claim["attempt"] < claim["max_attempts"]:
+            self._transition_claim(claim, state="queued", error_code=error_code)
+        else:
+            self._transition_claim(claim, state="failed", error_code=error_code)

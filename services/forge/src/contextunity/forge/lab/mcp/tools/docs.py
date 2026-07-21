@@ -10,21 +10,70 @@ Token wiring: Brain token from ``resolve_operator_bearer_string()`` (env
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Annotated, TypedDict
 
 from contextunity.core import BrainClient, get_contextunit_logger
-from contextunity.core.sdk.payload import get_float, get_json_dict, get_str
+from contextunity.core.sdk.payload import get_int, get_json_dict, get_str
 from contextunity.core.tenant_policy import resolve_documentation_tenant
 from contextunity.core.types import ContextUnitPayload, JsonDict
 from fastmcp import FastMCP
 from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.forge.config import get_config
-from contextunity.forge.lab.brain_client import brain_client_from_operator_bearer
+from contextunity.forge.documentation.sources import deterministic_chunk_id
+from contextunity.forge.lab.brain_client import (
+    brain_client_from_operator_bearer,
+    require_system_operator,
+)
+from contextunity.forge.lab.core.exceptions import (
+    ForgeBrainDataError,
+    ForgeBrainQueryError,
+    ForgeBrainSearchError,
+    ForgeLabInvalidArgumentError,
+)
 
 logger = get_contextunit_logger(__name__)
 SOURCE_TYPE = "documentation"
+MAX_DOC_CHUNKS = 64
+DEFAULT_DOC_CHUNKS = 32
+MAX_PARALLEL_DOC_READS = 8
+MAX_PARALLEL_SEARCH_STATUS_READS = 8
+SEARCH_STATUS_TIMEOUT_SECONDS = 10.0
+MAX_DOC_OFFSET = 100_000
+MAX_DOC_CHUNK_CHARS = 4_096
+MAX_DOC_SECTION_CHARS = 512
+MAX_DOC_TYPE_CHARS = 128
+MAX_DOC_SERVICE_CHARS = 256
+MAX_DOC_SOURCE_PATH_CHARS = 4_096
+MAX_DOC_SEARCH_QUERY_CHARS = 4_096
+
+
+class DocSearchItem(TypedDict):
+    content: str
+    score: float
+    service: str
+    doc_type: str
+    section: str
+    source_path: str
+    index_status: str
+
+
+class DocListItem(TypedDict):
+    source_path: str
+    service: str
+    doc_type: str
+    chunk_count: int
+
+
+class DocStatsResult(TypedDict):
+    tenant: str
+    total_documents: int
+    total_chunks: int
+    by_service: dict[str, int]
+    by_type: dict[str, int]
 
 
 class DocumentChunk(BaseModel):
@@ -32,10 +81,11 @@ class DocumentChunk(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    section: str
-    content: str
-    doc_type: str
+    section: str = Field(max_length=MAX_DOC_SECTION_CHARS)
+    content: str = Field(max_length=MAX_DOC_CHUNK_CHARS)
+    doc_type: str = Field(max_length=MAX_DOC_TYPE_CHARS)
     index_status: str
+    chunk_index: int = Field(ge=0)
 
 
 class DocumentResponse(BaseModel):
@@ -43,20 +93,35 @@ class DocumentResponse(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    source_path: str
+    source_path: str = Field(max_length=MAX_DOC_SOURCE_PATH_CHARS)
     chunk_count: int = Field(ge=0)
+    chunk_limit: int = Field(ge=1, le=MAX_DOC_CHUNKS)
+    next_offset: int | None = Field(default=None, ge=0)
+    truncated: bool
     chunks: list[DocumentChunk] = Field(default_factory=list)
-    error: str | None = None
 
 
 @asynccontextmanager
 async def _open_brain() -> AsyncGenerator[BrainClient]:
     """Open a Brain client bound to the bearer of this MCP tool call."""
     client = brain_client_from_operator_bearer(label="docs")
+    require_system_operator(client)
     try:
         yield client
     finally:
         await client.close()
+
+
+def _bounded_index_text(
+    value: ContextUnitPayload | JsonDict,
+    field: str,
+    *,
+    max_chars: int,
+) -> str:
+    text = get_str(value, field)
+    if len(text) > max_chars:
+        raise ForgeBrainDataError()
+    return text
 
 
 def _tenant() -> str:
@@ -84,9 +149,19 @@ async def _index_status(brain: BrainClient, record: ContextUnitPayload) -> str:
     if not cell_id or not content_hash:
         return "missing"
     status = await brain.get_cell_embedding_status(
-        tenant_id=_tenant(), cell_id=cell_id, content_hash=content_hash
+        tenant_id=_tenant(),
+        cell_id=cell_id,
+        content_hash=content_hash,
     )
     return get_str(status, "status") or "missing"
+
+
+async def _search_index_status(brain: BrainClient, cell_id: str) -> str:
+    """Resolve embedding status for one typed semantic-search result."""
+    record = await brain.get_cell(tenant_id=_tenant(), cell_id=cell_id)
+    if record is None:
+        return "missing"
+    return await _index_status(brain, record)
 
 
 def _matches_filters(meta: JsonDict, *, service: str | None, doc_type: str | None) -> bool:
@@ -96,89 +171,205 @@ def _matches_filters(meta: JsonDict, *, service: str | None, doc_type: str | Non
 
 
 async def search_docs(
-    query: str,
-    service: str | None = None,
-    doc_type: str | None = None,
-    limit: int = 5,
-) -> list[JsonDict]:
-    """Search indexed documentation BrainCells through the canonical cell API."""
-    if limit < 1 or limit > 100:
-        raise ValueError("limit must be between 1 and 100")
+    query: Annotated[
+        str,
+        Field(
+            min_length=1,
+            max_length=MAX_DOC_SEARCH_QUERY_CHARS,
+            description="Semantic documentation query, maximum 4096 characters.",
+        ),
+    ],
+    service: Annotated[
+        str | None,
+        Field(
+            min_length=1,
+            max_length=MAX_DOC_SERVICE_CHARS,
+            description="Optional exact service metadata filter.",
+        ),
+    ] = None,
+    doc_type: Annotated[
+        str | None,
+        Field(
+            min_length=1,
+            max_length=MAX_DOC_TYPE_CHARS,
+            description="Optional exact documentation-type metadata filter.",
+        ),
+    ] = None,
+    limit: Annotated[int, Field(ge=1, le=100, description="Maximum results; default 5.")] = 5,
+) -> list[DocSearchItem]:
+    """Semantically search documentation through Brain's hybrid Search RPC."""
+    if (
+        not query
+        or len(query) > MAX_DOC_SEARCH_QUERY_CHARS
+        or (service is not None and (not service or len(service) > MAX_DOC_SERVICE_CHARS))
+        or (doc_type is not None and (not doc_type or len(doc_type) > MAX_DOC_TYPE_CHARS))
+        or limit < 1
+        or limit > 100
+    ):
+        raise ForgeLabInvalidArgumentError("Invalid documentation search bounds")
     async with _open_brain() as brain:
         try:
-            results = await brain.query_cells(
+            metadata_filter: JsonDict = {}
+            if service is not None:
+                metadata_filter["service"] = service
+            if doc_type is not None:
+                metadata_filter["doc_type"] = doc_type
+            results = await brain.search_cells(
                 tenant_id=_tenant(),
                 query_text=query,
-                source_type=SOURCE_TYPE,
-                limit=min(100, limit * 3),
+                source_types=[SOURCE_TYPE],
+                metadata_filter=metadata_filter,
+                limit=limit,
+            )
+            filtered_results = [
+                result
+                for result in results
+                if _matches_filters(result.metadata, service=service, doc_type=doc_type)
+            ][:limit]
+            for result in filtered_results:
+                if len(result.content) > MAX_DOC_CHUNK_CHARS:
+                    raise ForgeBrainDataError()
+                _bounded_index_text(result.metadata, "service", max_chars=MAX_DOC_SERVICE_CHARS)
+                _bounded_index_text(result.metadata, "doc_type", max_chars=MAX_DOC_TYPE_CHARS)
+                _bounded_index_text(result.metadata, "section", max_chars=MAX_DOC_SECTION_CHARS)
+                _bounded_index_text(
+                    result.metadata,
+                    "source_path",
+                    max_chars=MAX_DOC_SOURCE_PATH_CHARS,
+                )
+            status_slots = asyncio.Semaphore(MAX_PARALLEL_SEARCH_STATUS_READS)
+
+            async def bounded_status(cell_id: str) -> str:
+                async with status_slots:
+                    return await _search_index_status(brain, cell_id)
+
+            status_values = await asyncio.wait_for(
+                asyncio.gather(*(bounded_status(result.id) for result in filtered_results)),
+                timeout=SEARCH_STATUS_TIMEOUT_SECONDS,
             )
             statuses = {
-                get_str(record, "id"): await _index_status(brain, record) for record in results
+                result.id: status
+                for result, status in zip(filtered_results, status_values, strict=True)
             }
-        except Exception as e:
-            logger.error("search_docs failed: %s", e)
-            return [{"error": f"Brain search failed: {e}"}]
+        except ForgeBrainDataError:
+            raise
+        except Exception as exc:
+            logger.error("search_docs failed")
+            raise ForgeBrainSearchError() from exc
 
-    filtered: list[JsonDict] = []
-    for record in results:
-        meta = _metadata(record)
-        if not _matches_filters(meta, service=service, doc_type=doc_type):
-            continue
-        filtered.append(
-            {
-                "content": get_str(record, "content"),
-                "score": round(get_float(record, "score"), 4),
-                "service": get_str(meta, "service"),
-                "doc_type": get_str(meta, "doc_type"),
-                "section": get_str(meta, "section"),
-                "source_path": get_str(meta, "source_path"),
-                "index_status": statuses.get(get_str(record, "id"), "missing"),
-            }
+    return [
+        DocSearchItem(
+            content=result.content,
+            score=round(result.score, 4),
+            service=get_str(result.metadata, "service"),
+            doc_type=get_str(result.metadata, "doc_type"),
+            section=get_str(result.metadata, "section"),
+            source_path=get_str(result.metadata, "source_path"),
+            index_status=statuses.get(result.id, "missing"),
         )
-        if len(filtered) >= limit:
-            break
-
-    return filtered
+        for result in filtered_results
+    ]
 
 
-async def get_doc(source_path: str) -> DocumentResponse:
-    """Get all chunks for a doc by its source path."""
+async def get_doc(
+    source_path: Annotated[
+        str,
+        Field(
+            max_length=4_096,
+            description="Exact repository-relative source_path returned by search_docs.",
+        ),
+    ],
+    limit: Annotated[
+        int,
+        Field(
+            ge=1,
+            le=MAX_DOC_CHUNKS,
+            description="Maximum chunks in this page; default 32, maximum 64.",
+        ),
+    ] = DEFAULT_DOC_CHUNKS,
+    offset: Annotated[
+        int,
+        Field(
+            ge=0,
+            le=MAX_DOC_OFFSET,
+            description="Deterministic chunk offset for pagination; default 0.",
+        ),
+    ] = 0,
+) -> DocumentResponse:
+    """Get one deterministic, bounded page of chunks for an exact source path."""
+    if (
+        not source_path
+        or len(source_path) > MAX_DOC_SOURCE_PATH_CHARS
+        or limit < 1
+        or limit > MAX_DOC_CHUNKS
+        or offset < 0
+        or offset > MAX_DOC_OFFSET
+    ):
+        raise ForgeLabInvalidArgumentError("Invalid documentation page bounds")
     async with _open_brain() as brain:
         try:
-            results = await brain.query_all_cells(
-                tenant_id=_tenant(),
-                query_text=None,
-                source_type=SOURCE_TYPE,
-                metadata_filter={"source_path": source_path},
-                max_items=10_000,
-            )
-            statuses = {
-                get_str(record, "id"): await _index_status(brain, record) for record in results
-            }
-        except Exception as e:
-            logger.error("get_doc failed: %s", e)
-            return DocumentResponse(
-                source_path=source_path,
-                chunk_count=0,
-                error=f"Brain search failed: {e}",
-            )
-
-    chunks: list[DocumentChunk] = []
-    for record in results:
-        meta = _metadata(record)
-        if get_str(meta, "source_path") == source_path:
-            chunks.append(
-                DocumentChunk(
-                    section=get_str(meta, "section"),
-                    content=get_str(record, "content"),
-                    doc_type=get_str(meta, "doc_type"),
-                    index_status=statuses.get(get_str(record, "id"), "missing"),
+            indexes = list(range(offset, offset + limit + 1))
+            tenant = _tenant()
+            probe: list[ContextUnitPayload | None] = []
+            for batch_start in range(0, len(indexes), MAX_PARALLEL_DOC_READS):
+                batch = indexes[batch_start : batch_start + MAX_PARALLEL_DOC_READS]
+                probe.extend(
+                    await asyncio.gather(
+                        *(
+                            brain.get_cell(
+                                tenant_id=tenant,
+                                cell_id=deterministic_chunk_id(source_path, chunk_index),
+                            )
+                            for chunk_index in batch
+                        )
+                    )
                 )
-            )
+            matching: list[ContextUnitPayload] = []
+            for position, (chunk_index, record) in enumerate(zip(indexes, probe, strict=True)):
+                if record is None:
+                    if any(candidate is not None for candidate in probe[position + 1 :]):
+                        raise ForgeBrainDataError()
+                    break
+                metadata = _metadata(record)
+                if (
+                    get_str(metadata, "source_path") != source_path
+                    or metadata.get("chunk_index") != chunk_index
+                    or get_str(record, "source_type") != SOURCE_TYPE
+                ):
+                    raise ForgeBrainDataError()
+                matching.append(record)
+            page = matching[:limit]
+            for record in page:
+                _bounded_index_text(_metadata(record), "section", max_chars=MAX_DOC_SECTION_CHARS)
+                _bounded_index_text(record, "content", max_chars=MAX_DOC_CHUNK_CHARS)
+                _bounded_index_text(_metadata(record), "doc_type", max_chars=MAX_DOC_TYPE_CHARS)
+        except ForgeBrainDataError:
+            raise
+        except Exception as exc:
+            logger.exception("get_doc failed")
+            raise ForgeBrainQueryError() from exc
 
+    chunks = [
+        DocumentChunk(
+            section=_bounded_index_text(
+                _metadata(record), "section", max_chars=MAX_DOC_SECTION_CHARS
+            ),
+            content=_bounded_index_text(record, "content", max_chars=MAX_DOC_CHUNK_CHARS),
+            doc_type=_bounded_index_text(
+                _metadata(record), "doc_type", max_chars=MAX_DOC_TYPE_CHARS
+            ),
+            index_status="not_reported",
+            chunk_index=get_int(_metadata(record), "chunk_index"),
+        )
+        for record in page
+    ]
+    truncated = len(matching) > limit
     return DocumentResponse(
         source_path=source_path,
         chunk_count=len(chunks),
+        chunk_limit=limit,
+        next_offset=offset + len(chunks) if truncated else None,
+        truncated=truncated,
         chunks=chunks,
     )
 
@@ -186,7 +377,7 @@ async def get_doc(source_path: str) -> DocumentResponse:
 async def list_docs(
     service: str | None = None,
     doc_type: str | None = None,
-) -> list[JsonDict]:
+) -> list[DocListItem]:
     """List indexed documents grouped by source path."""
     async with _open_brain() as brain:
         try:
@@ -194,13 +385,13 @@ async def list_docs(
                 tenant_id=_tenant(),
                 query_text=None,
                 source_type=SOURCE_TYPE,
-                max_items=10_000,
+                max_items=100_000,
             )
-        except Exception as e:
-            logger.error("list_docs failed: %s", e)
-            return [{"error": f"Brain search failed: {e}"}]
+        except Exception as exc:
+            logger.exception("list_docs failed")
+            raise ForgeBrainQueryError() from exc
 
-    docs: dict[str, JsonDict] = {}
+    docs: dict[str, DocListItem] = {}
     for record in results:
         meta = _metadata(record)
         sp = get_str(meta, "source_path") or "unknown"
@@ -214,12 +405,12 @@ async def list_docs(
                 "chunk_count": 0,
             }
         count = docs[sp].get("chunk_count", 0)
-        docs[sp]["chunk_count"] = int(count) + 1 if isinstance(count, int) else 1
+        docs[sp]["chunk_count"] = count + 1
 
-    return sorted(docs.values(), key=lambda document: get_str(document, "source_path"))
+    return sorted(docs.values(), key=lambda document: document.get("source_path", ""))
 
 
-async def doc_stats() -> JsonDict:
+async def doc_stats() -> DocStatsResult:
     """Documentation index statistics."""
     async with _open_brain() as brain:
         try:
@@ -227,11 +418,11 @@ async def doc_stats() -> JsonDict:
                 tenant_id=_tenant(),
                 query_text=None,
                 source_type=SOURCE_TYPE,
-                max_items=10_000,
+                max_items=100_000,
             )
-        except Exception as e:
-            logger.error("doc_stats failed: %s", e)
-            return {"error": f"Brain search failed: {e}"}
+        except Exception as exc:
+            logger.exception("doc_stats failed")
+            raise ForgeBrainQueryError() from exc
 
     source_paths: set[str] = set()
     by_service: dict[str, int] = {}
@@ -247,18 +438,43 @@ async def doc_stats() -> JsonDict:
         by_service[svc] = by_service.get(svc, 0) + 1
         by_type[dt] = by_type.get(dt, 0) + 1
 
-    return {
-        "tenant": _tenant(),
-        "total_documents": len(source_paths),
-        "total_chunks": len(results),
-        "by_service": dict(sorted(by_service.items())),
-        "by_type": dict(sorted(by_type.items())),
-    }
+    return DocStatsResult(
+        tenant=_tenant(),
+        total_documents=len(source_paths),
+        total_chunks=len(results),
+        by_service=dict(sorted(by_service.items())),
+        by_type=dict(sorted(by_type.items())),
+    )
 
 
 def register(mcp: FastMCP) -> None:
     """Register documentation query tools on the MCP server."""
-    mcp.tool(name="search_docs", tags={"docs", "query"})(search_docs)
-    mcp.tool(name="get_doc", tags={"docs", "query"})(get_doc)
-    mcp.tool(name="list_docs", tags={"docs", "query"})(list_docs)
-    mcp.tool(name="doc_stats", tags={"docs", "query"})(doc_stats)
+    read_only = {
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": False,
+    }
+    mcp.tool(
+        name="search_docs",
+        title="Search ContextUnity Documentation",
+        description=(
+            "Search indexed ContextUnity documentation in Brain. Use this first to discover "
+            "an exact source_path; rely on non-zero scores with index_status='ready', then "
+            "call get_doc for the selected source."
+        ),
+        tags={"docs", "query"},
+        annotations={**read_only, "title": "Search ContextUnity Documentation"},
+    )(search_docs)
+    mcp.tool(
+        name="get_doc",
+        title="Get Indexed ContextUnity Document",
+        description=(
+            "Return one bounded, deterministic page of indexed chunks for an exact "
+            "source_path obtained from search_docs. Follow next_offset while truncated is "
+            "true; chunk embedding status is honestly not_reported rather than triggering "
+            "per-chunk RPCs. Reads only Brain's _doc index and never opens checkout files."
+        ),
+        tags={"docs", "query"},
+        annotations={**read_only, "title": "Get Indexed ContextUnity Document"},
+    )(get_doc)
