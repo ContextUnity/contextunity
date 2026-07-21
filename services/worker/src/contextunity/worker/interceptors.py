@@ -22,6 +22,9 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "GetTaskStatus": Permissions.WORKER_READ,
     "ExecuteCode": Permissions.WORKER_EXECUTE,
     "RegisterSchedules": Permissions.WORKER_EXECUTE,
+    "ArchiveExecutionTraceArtifact": Permissions.WORKER_TRACE_ARTIFACT_ARCHIVE,
+    "RestoreExecutionTraceArtifact": Permissions.WORKER_TRACE_ARTIFACT_ARCHIVE,
+    "PurgeExecutionTraceArtifactArchive": Permissions.WORKER_TRACE_ARTIFACT_ARCHIVE,
 }
 
 
@@ -44,6 +47,7 @@ class WorkerPermissionInterceptor(ServicePermissionInterceptor):
             service_name="Worker",
             shield_url=shield_url,
             config=config,
+            allow_local_platform_hmac=False,
         )
 
 

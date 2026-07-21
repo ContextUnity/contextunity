@@ -1,6 +1,6 @@
 """Removed legacy retention entrypoint.
 
-Episode synthesis and bounded cleanup are owned by ``run_memory_synthesis``.
+Conversation Record synthesis and bounded cleanup are owned by ``run_memory_synthesis``.
 Keeping this tombstone makes stale direct imports fail closed without minting a
 Brain service token or accepting an operator-supplied endpoint.
 """

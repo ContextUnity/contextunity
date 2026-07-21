@@ -64,6 +64,7 @@ src/contextunity/worker/
     ├── memory_synthesis.py  # Phase 3 MemorySynthesisWorkflow entrypoint
     ├── memory_synthesis_contracts.py
     ├── memory_synthesis_extract.py
+    ├── memory_synthesis_observer.py
     ├── memory_synthesis_runtime.py
     └── retention.py         # Fail-closed tombstone for the removed legacy job
 ```
@@ -83,11 +84,15 @@ src/contextunity/worker/
 | `WORKER_TENANTS` | `` | Required comma-separated tenant allowlist for embedding jobs and Memory Synthesis writes |
 | `WORKER_MEMORY_SYNTHESIS_ENABLED` | `false` | Enables fail-closed MemorySynthesisWorkflow batches; embedding enrichment must also be enabled |
 | `WORKER_MEMORY_SYNTHESIS_TRIGGER_MODE` | `admin` | Allowed synthesis trigger: `scheduled`, `threshold`, or `admin` |
-| `WORKER_MEMORY_SYNTHESIS_BATCH_SIZE` | `100` | Maximum old episodes per synthesis batch |
+| `WORKER_MEMORY_SYNTHESIS_BATCH_SIZE` | `100` | Maximum old conversation records per synthesis batch |
 | `WORKER_MEMORY_SYNTHESIS_SCHEDULE_CRON` | `0 * * * *` | Temporal schedule used by `scheduled` and `threshold` modes |
-| `WORKER_MEMORY_SYNTHESIS_THRESHOLD_EPISODES` | `1000` | Minimum episode backlog before a threshold run proceeds |
+| `WORKER_MEMORY_SYNTHESIS_THRESHOLD_CONVERSATION_RECORDS` | `1000` | Minimum Conversation History backlog before a threshold run proceeds |
 | `WORKER_MEMORY_SYNTHESIS_DLQ_PATH` | `.contextunity/dlq/memory_synthesis.jsonl` | Local DLQ-0 envelope path; runtime requests cannot override it |
 | `WORKER_MEMORY_SYNTHESIS_ENQUEUE_CONCURRENCY` | `4` | Maximum concurrent BrainCell upsert/enqueue operations in one synthesis batch |
+| `WORKER_MEMORY_SYNTHESIS_OBSERVABILITY_ENABLED` | `false` | Enables one bounded Brain Execution Trace per admitted synthesis run |
+| `WORKER_MEMORY_SYNTHESIS_UDB_ENABLED` | `false` | Reports only failed/degraded synthesis runs to UDB; requires observability |
+| `WORKER_MEMORY_SYNTHESIS_OBSERVER_MAX_ATTEMPTS` | `2` | Idempotent Trace/UDB delivery attempts, bounded to 1–3 |
+| `WORKER_MEMORY_SYNTHESIS_MAX_TRACE_STEPS` | `16` | Closed lifecycle-step ceiling, bounded to 9–16 |
 | `WORKER_EMBEDDING_ENRICHMENT_ENABLED` | `false` | Enables durable Brain embedding job consumption and is required by Memory Synthesis |
 | `LOG_LEVEL` | `INFO` | Log level |
 

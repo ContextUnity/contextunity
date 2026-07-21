@@ -78,13 +78,15 @@ class HueyEngine(BaseTaskEngine):
         **kwargs: object,
     ) -> ContextUnitPayload:
         """Dispatch to shared ``run_*``; return honest status."""
-        _ = kwargs
+        resource_prefix = kwargs.get("resource_prefix")
+        if not isinstance(resource_prefix, str) or not resource_prefix:
+            resource_prefix = f"{tenant_id}:platform:"
         from contextunity.worker.jobs.workflow_dispatch import (
             prepare_registered_workflow,
             run_prepared_workflow,
         )
 
-        workflow_id = f"{workflow_type}-{unit.unit_id}-{uuid.uuid4().hex[:8]}"
+        workflow_id = f"{resource_prefix}{workflow_type}-{unit.unit_id}-{uuid.uuid4().hex[:8]}"
         run_id = f"local-run-{uuid.uuid4().hex[:8]}"
         invocation = prepare_registered_workflow(
             workflow_type,

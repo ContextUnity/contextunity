@@ -18,6 +18,10 @@ class TestWorkerConfig:
         assert config.brain_url == "localhost:50051"
         assert config.memory_synthesis_enabled is False
         assert config.memory_synthesis_trigger_mode == "admin"
+        assert config.memory_synthesis_observability_enabled is False
+        assert config.memory_synthesis_udb_enabled is False
+        assert config.memory_synthesis_observer_max_attempts == 2
+        assert config.memory_synthesis_max_trace_steps == 16
 
     def test_custom_env_values(self, monkeypatch):
         """SharedConfig fields (temporal_host) loaded via load_service_config."""
@@ -46,6 +50,10 @@ class TestWorkerConfig:
         monkeypatch.setenv("WORKER_TENANTS", "tenant-a")
         monkeypatch.setenv("WORKER_MEMORY_SYNTHESIS_TRIGGER_MODE", "scheduled")
         monkeypatch.setenv("WORKER_MEMORY_SYNTHESIS_BATCH_SIZE", "25")
+        monkeypatch.setenv("WORKER_MEMORY_SYNTHESIS_OBSERVABILITY_ENABLED", "true")
+        monkeypatch.setenv("WORKER_MEMORY_SYNTHESIS_UDB_ENABLED", "true")
+        monkeypatch.setenv("WORKER_MEMORY_SYNTHESIS_OBSERVER_MAX_ATTEMPTS", "3")
+        monkeypatch.setenv("WORKER_MEMORY_SYNTHESIS_MAX_TRACE_STEPS", "12")
 
         config = get_config()
         assert config.brain_url == "brain.remote:50051"
@@ -53,6 +61,14 @@ class TestWorkerConfig:
         assert config.memory_synthesis_enabled is True
         assert config.memory_synthesis_trigger_mode == "scheduled"
         assert config.memory_synthesis_batch_size == 25
+        assert config.memory_synthesis_observability_enabled is True
+        assert config.memory_synthesis_udb_enabled is True
+        assert config.memory_synthesis_observer_max_attempts == 3
+        assert config.memory_synthesis_max_trace_steps == 12
+
+    def test_udb_requires_synthesis_observability(self):
+        with pytest.raises(ValidationError, match="UDB reporting requires observability"):
+            WorkerConfig(memory_synthesis_udb_enabled=True)
 
     def test_rejects_unknown_security_field(self):
         with pytest.raises(ValidationError, match="tls_require_client_authx"):

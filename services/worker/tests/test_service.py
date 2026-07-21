@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import grpc
 import pytest
+from contextunity.core.tokens import ProjectBound
 from contextunity.worker.service import WorkerService
 
 
@@ -99,6 +100,7 @@ class TestWorkerServiceTenantBinding:
         unit.trace_id = "trace-1"
         token = MagicMock()
         token.allowed_tenants = ("tenant-a",)
+        token.project_binding = ProjectBound("proj-a")
         context = MagicMock()
 
         with (
@@ -122,6 +124,7 @@ class TestWorkerServiceTenantBinding:
             tenant_id="tenant-a",
             task_queue="memory-synthesis",
             workflow_args=[workflow_payload],
+            resource_prefix="tenant-a:proj-a:",
         )
 
     @pytest.mark.asyncio
@@ -156,11 +159,11 @@ class TestWorkerServiceTenantBinding:
         service.engine.get_task_status = AsyncMock(return_value={"status": "running"})
 
         unit = MagicMock()
-        unit.payload = {"workflow_id": "wf-1", "tenant_id": "tenant-a"}
+        unit.payload = {"workflow_id": "tenant-a:proj-a:wf-1", "tenant_id": "tenant-a"}
         unit.security = None
         unit.trace_id = "trace-1"
 
-        token = MagicMock()
+        token = MagicMock(project_binding=ProjectBound("proj-a"))
         context = MagicMock()
 
         with (
@@ -180,6 +183,28 @@ class TestWorkerServiceTenantBinding:
         )
 
     @pytest.mark.asyncio
+    async def test_get_task_status_rejects_cross_project_before_engine(self):
+        service = WorkerService.__new__(WorkerService)
+        service.engine = MagicMock()
+        service.engine.get_task_status = AsyncMock()
+        unit = MagicMock(
+            payload={"workflow_id": "tenant-a:proj-b:wf-1", "tenant_id": "tenant-a"},
+            security=None,
+        )
+        context = _FakeServicerContext()
+        token = MagicMock(project_binding=ProjectBound("proj-a"))
+
+        with (
+            patch("contextunity.worker.service.parse_unit", return_value=unit),
+            patch("contextunity.worker.service._get_verified_token", return_value=token),
+            patch("contextunity.worker.service._authorize_worker"),
+        ):
+            await service.GetTaskStatus(object(), context)
+
+        assert context.code == grpc.StatusCode.PERMISSION_DENIED
+        service.engine.get_task_status.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_register_schedules_authorizes_with_tenant(self):
         service = WorkerService.__new__(WorkerService)
         service.engine = MagicMock()
@@ -193,7 +218,7 @@ class TestWorkerServiceTenantBinding:
         }
         unit.trace_id = "trace-1"
 
-        token = MagicMock()
+        token = MagicMock(project_binding=ProjectBound("proj-a"))
         context = MagicMock()
 
         with (

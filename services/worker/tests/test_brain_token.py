@@ -60,7 +60,7 @@ def test_worker_signing_bootstraps_once_without_registering_process_global(
 ) -> None:
     from contextunity.worker.core import brain_token
 
-    configured: list[tuple[object, str, bool, str, str, tuple[str, ...], bool]] = []
+    configured: list[tuple[object, str, bool, bool, str, str, tuple[str, ...], bool]] = []
     backend = object()
 
     config = type(
@@ -71,6 +71,7 @@ def test_worker_signing_bootstraps_once_without_registering_process_global(
             "shield_url": "shield:50054",
             "worker_tenants": "tenant-a,_doc",
             "manifest_path": "",
+            "local_mode": False,
         },
     )()
 
@@ -78,6 +79,7 @@ def test_worker_signing_bootstraps_once_without_registering_process_global(
         security: object,
         *,
         project_id: str,
+        local_mode: bool,
         shield_enabled: bool,
         shield_url: str,
         service_name: str,
@@ -88,6 +90,7 @@ def test_worker_signing_bootstraps_once_without_registering_process_global(
             (
                 security,
                 project_id,
+                local_mode,
                 shield_enabled,
                 shield_url,
                 service_name,
@@ -109,6 +112,7 @@ def test_worker_signing_bootstraps_once_without_registering_process_global(
         (
             config.security,
             "contextworker",
+            False,
             False,
             "shield:50054",
             "worker",
@@ -132,6 +136,7 @@ def test_worker_backend_reset_forces_fresh_bootstrap(monkeypatch: pytest.MonkeyP
                 "shield_url": "",
                 "worker_tenants": "tenant-a",
                 "manifest_path": "",
+                "local_mode": False,
             },
         )(),
     )
@@ -191,9 +196,14 @@ def test_hmac_maintenance_client_uses_tenant_scoped_token(
     monkeypatch.setattr(
         brain_token,
         "_get_brain_service_token",
-        lambda caller, *, allowed_tenants: (
+        lambda caller, *, allowed_tenants, project_binding: (
             scoped_token
-            if (caller, allowed_tenants) == ("worker", ("sample",))
+            if (
+                caller,
+                allowed_tenants,
+                getattr(project_binding, "project_id", ""),
+            )
+            == ("worker", ("sample",), "contextworker")
             else pytest.fail("unexpected token scope")
         ),
     )

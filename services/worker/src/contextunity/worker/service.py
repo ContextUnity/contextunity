@@ -2,27 +2,51 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from contextunity.core import (
     contextunit_pb2,
     get_contextunit_logger,
     worker_pb2_grpc,
 )
-from contextunity.core.exceptions import SecurityError
+from contextunity.core.exceptions import ConfigurationError, SecurityError
+from contextunity.core.permissions import Permissions
+from contextunity.core.sdk.execution_trace_artifacts import (
+    ExecutionTraceArtifactArchiveReceipt,
+    ProtectedExecutionTraceArtifactEnvelope,
+)
 from contextunity.core.sdk.payload import (
     get_dict_list,
     get_object_list,
     get_optional_str,
     get_required_str,
 )
-from contextunity.core.tokens import ContextToken
+from contextunity.core.tokens import ContextToken, PlatformBound, ProjectBound
 from contextunity.worker.decorators import grpc_error_handler
 from contextunity.worker.helpers import make_response, parse_unit
 from grpc.aio import ServicerContext
+from pydantic import BaseModel, ConfigDict, Field
 
 from .config import get_config
 from .engines.base import BaseTaskEngine
+from .trace_artifact_archive import S3TraceArtifactArchive
 
 logger = get_contextunit_logger(__name__)
+
+
+class _ArchiveArtifactPayload(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    offload_profile_id: str = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_-]*$")
+    source_revision: int = Field(ge=2)
+    envelope: ProtectedExecutionTraceArtifactEnvelope
+
+
+class _ArchiveReceiptPayload(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    receipt: ExecutionTraceArtifactArchiveReceipt
+
 
 ContextUnitProto = contextunit_pb2.ContextUnit
 
@@ -69,20 +93,12 @@ def _resolve_tenant_id(
     Returns:
         Canonical tenant_id string.
     """
-    allowed = tuple(getattr(token, "allowed_tenants", ()) or ())
+    from contextunity.core.authz import resolve_token_tenant
 
-    if payload_tenant_id:
-        if allowed and payload_tenant_id not in allowed:
-            raise SecurityError(
-                f"Payload tenant_id '{payload_tenant_id}' not in token allowed_tenants={allowed} (SPOT violation)",
-            )
-        return payload_tenant_id
-
-    if allowed:
-        return allowed[0]
-
-    raise SecurityError(
-        "Cannot resolve tenant_id: token has no allowed_tenants and payload did not supply one.",
+    return resolve_token_tenant(
+        token,
+        requested_tenant_id=payload_tenant_id,
+        boundary="Worker RPC",
     )
 
 
@@ -118,6 +134,41 @@ def _authorize_worker(
     )
     if decision.denied:
         raise SecurityError(decision.reason)
+
+
+def _artifact_archive(profile_id: str) -> S3TraceArtifactArchive:
+    for profile in get_config().trace_artifact_offload_profiles:
+        if profile.profile_id == profile_id:
+            return S3TraceArtifactArchive(profile)
+    raise ConfigurationError("trace artifact offload profile is unavailable")
+
+
+def _authorize_project(token: ContextToken, project_id: str) -> None:
+    """Require the token's project binding to own the target project."""
+    binding = token.project_binding
+    if isinstance(binding, PlatformBound):
+        return
+    if isinstance(binding, ProjectBound) and binding.project_id == project_id:
+        return
+    raise SecurityError("Worker project binding denied")
+
+
+def _workflow_resource_prefix(token: ContextToken, tenant_id: str) -> str:
+    binding = token.project_binding
+    if isinstance(binding, ProjectBound):
+        return f"{tenant_id}:{binding.project_id}:"
+    if isinstance(binding, PlatformBound):
+        return f"{tenant_id}:platform:"
+    raise SecurityError("Worker workflow requires project or platform binding")
+
+
+def _authorize_artifact_project(token: ContextToken, project_id: str) -> None:
+    binding = token.project_binding
+    if isinstance(binding, PlatformBound):
+        return
+    if isinstance(binding, ProjectBound) and binding.project_id == project_id:
+        return
+    raise SecurityError("trace artifact archive project binding denied")
 
 
 class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
@@ -207,6 +258,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             tenant_id=tenant_id,
             task_queue=task_queue,
             workflow_args=workflow_args,
+            resource_prefix=_workflow_resource_prefix(token, tenant_id),
         )
 
         return make_response(
@@ -243,6 +295,10 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             )
 
         workflow_id = get_required_str(unit.payload, "workflow_id")
+        binding = token.project_binding
+        expected_prefix = f"{tenant_id}:{binding.project_id}:" if isinstance(binding, ProjectBound) else f"{tenant_id}:"
+        if not workflow_id.startswith(expected_prefix):
+            raise SecurityError("Workflow does not belong to the authorized tenant/project")
         payload = await self.engine.get_task_status(workflow_id)
 
         return make_response(
@@ -274,6 +330,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
         )
 
         project_id = get_required_str(unit.payload, "project_id")
+        _authorize_project(token, project_id)
         schedules = get_dict_list(unit.payload, "schedules")
 
         registered_count = await self.engine.register_schedules(
@@ -287,6 +344,78 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                 "status": "ok",
                 "registered_count": registered_count,
             },
+            parent_unit=unit,
+        )
+
+    @grpc_error_handler
+    async def ArchiveExecutionTraceArtifact(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        """Persist opaque Shield ciphertext to one C0-selected offload profile."""
+        unit = parse_unit(request)
+        params = _ArchiveArtifactPayload.model_validate(unit.payload or {})
+        token = _get_verified_token(context)
+        tenant_id = _resolve_tenant_id(context, token, params.envelope.identity.tenant_id)
+        _authorize_worker(
+            context,
+            token,
+            permission=Permissions.WORKER_TRACE_ARTIFACT_ARCHIVE,
+            rpc_name="ArchiveExecutionTraceArtifact",
+            tenant_id=tenant_id,
+        )
+        _authorize_artifact_project(token, params.envelope.identity.project_id)
+        receipt = await _artifact_archive(params.offload_profile_id).archive(
+            params.envelope,
+            source_revision=params.source_revision,
+        )
+        return make_response(payload=receipt.model_dump(mode="json"), parent_unit=unit)
+
+    @grpc_error_handler
+    async def RestoreExecutionTraceArtifact(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        """Read and identity-verify one opaque archived envelope."""
+        unit = parse_unit(request)
+        params = _ArchiveReceiptPayload.model_validate(unit.payload or {})
+        token = _get_verified_token(context)
+        tenant_id = _resolve_tenant_id(context, token, params.receipt.identity.tenant_id)
+        _authorize_worker(
+            context,
+            token,
+            permission=Permissions.WORKER_TRACE_ARTIFACT_ARCHIVE,
+            rpc_name="RestoreExecutionTraceArtifact",
+            tenant_id=tenant_id,
+        )
+        _authorize_artifact_project(token, params.receipt.identity.project_id)
+        envelope = await _artifact_archive(params.receipt.offload_profile_id).restore(params.receipt)
+        return make_response(payload=envelope.model_dump(mode="json"), parent_unit=unit)
+
+    @grpc_error_handler
+    async def PurgeExecutionTraceArtifactArchive(
+        self,
+        request: ContextUnitProto,
+        context: ServicerContext[ContextUnitProto, ContextUnitProto],
+    ) -> ContextUnitProto:
+        """Delete one exact archived ciphertext object after Brain authorization."""
+        unit = parse_unit(request)
+        params = _ArchiveReceiptPayload.model_validate(unit.payload or {})
+        token = _get_verified_token(context)
+        tenant_id = _resolve_tenant_id(context, token, params.receipt.identity.tenant_id)
+        _authorize_worker(
+            context,
+            token,
+            permission=Permissions.WORKER_TRACE_ARTIFACT_ARCHIVE,
+            rpc_name="PurgeExecutionTraceArtifactArchive",
+            tenant_id=tenant_id,
+        )
+        _authorize_artifact_project(token, params.receipt.identity.project_id)
+        await _artifact_archive(params.receipt.offload_profile_id).purge(params.receipt)
+        return make_response(
+            payload={"artifact_id": str(params.receipt.artifact_id), "outcome": "purged"},
             parent_unit=unit,
         )
 

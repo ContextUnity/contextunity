@@ -68,3 +68,4 @@ class TestWorkerPermissionInterceptor:
         interceptor = WorkerPermissionInterceptor()
         assert interceptor._service_name == "Worker"
         assert interceptor._rpc_map == RPC_PERMISSION_MAP
+        assert interceptor._allow_local_platform_hmac is False

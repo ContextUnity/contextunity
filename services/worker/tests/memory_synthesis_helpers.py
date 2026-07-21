@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from uuid import NAMESPACE_URL, UUID, uuid5
+
 import pytest
 from contextunity.core.config import reset_core_config
+from contextunity.core.sdk.conversation import (
+    ConversationHistoryStats,
+    ConversationRecord,
+    ConversationRetentionReceipt,
+    conversation_content_hash,
+)
+from contextunity.core.sdk.responses import TraceFinalizationReceipt
+from contextunity.core.sdk.types import TerminalTraceWire
 from contextunity.core.types import ContextUnitPayload, JsonDict
+from contextunity.core.udb import DebugCase, FaultOccurrence
 from contextunity.worker.config import reset_config
 from contextunity.worker.jobs.memory_synthesis_runtime import reset_tenant_round_robin
-from contextunity.worker.schemas import EpisodeDict
 
 
 class FakeDlq:
@@ -25,27 +36,29 @@ class FakeBrain:
 
     def __init__(
         self,
-        episodes: list[EpisodeDict],
+        conversation_records: list[ConversationRecord],
         *,
         fail_upsert: bool = False,
         fail_get: bool = False,
         fail_q: bool = False,
         fail_cleanup: bool = False,
         fail_prune: bool = False,
-        episode_total: int | None = None,
+        conversation_record_total: int | None = None,
         fail_stats: bool = False,
         fail_enqueue: bool = False,
         embedding_capability_status: str = "ready",
         enqueue_accepted: bool = True,
         enqueue_status: str = "pending",
     ) -> None:
-        self.episodes = episodes
+        self.conversation_records = conversation_records
         self.fail_upsert = fail_upsert
         self.fail_get = fail_get
         self.fail_q = fail_q
         self.fail_cleanup = fail_cleanup
         self.fail_prune = fail_prune
-        self.episode_total = len(episodes) if episode_total is None else episode_total
+        self.conversation_record_total = (
+            len(conversation_records) if conversation_record_total is None else conversation_record_total
+        )
         self.fail_stats = fail_stats
         self.fail_enqueue = fail_enqueue
         self.embedding_capability_status = embedding_capability_status
@@ -54,7 +67,7 @@ class FakeBrain:
         self.upserts: list[ContextUnitPayload] = []
         self.embedding_enqueues: list[ContextUnitPayload] = []
         self.q_updates: list[ContextUnitPayload] = []
-        self.cleanup_episode_ids: list[str] = []
+        self.cleanup_conversation_record_ids: list[str] = []
         self.prune_calls = 0
         self.get_calls: list[str] = []
         self.capability_calls: list[str] = []
@@ -71,18 +84,23 @@ class FakeBrain:
             "dimension": 768,
         }
 
-    async def get_episode_stats(self, *, tenant_id: str = "default") -> ContextUnitPayload:
+    async def get_conversation_history_stats(self, *, tenant_id: str = "default") -> ConversationHistoryStats:
         if self.fail_stats:
-            raise ConnectionError("episode stats unavailable")
-        return {"tenant_id": tenant_id, "total": self.episode_total}
+            raise ConnectionError("conversation_record stats unavailable")
+        return ConversationHistoryStats(tenant_id=tenant_id, total=self.conversation_record_total)
 
-    async def get_old_episodes(
-        self, *, tenant_id: str, older_than_days: int = 30, limit: int = 100
-    ) -> list[EpisodeDict]:
+    async def query_conversation_history(
+        self,
+        *,
+        tenant_id: str,
+        projection: str,
+        older_than_days: int,
+        limit: int,
+    ) -> list[ConversationRecord]:
         self.get_calls.append(tenant_id)
         if self.fail_get:
             raise ConnectionError("brain unavailable")
-        return self.episodes[:limit]
+        return self.conversation_records[:limit]
 
     async def upsert_cell(
         self,
@@ -160,19 +178,37 @@ class FakeBrain:
         self.q_updates.append(payload)
         return payload
 
-    async def retention_cleanup(
-        self, *, tenant_id: str = "default", older_than_days: int = 30, episode_ids: list[str] | None = None
-    ) -> int:
+    async def apply_conversation_retention(
+        self,
+        *,
+        tenant_id: str = "default",
+        record_ids: list[UUID],
+        cutoff: datetime,
+        hold_evidence_hash: str,
+    ) -> ConversationRetentionReceipt:
         if self.fail_cleanup:
             raise ConnectionError("retention cleanup failed")
-        self.cleanup_episode_ids = list(episode_ids or [])
-        return len(self.cleanup_episode_ids)
+        self.cleanup_conversation_record_ids = [str(record_id) for record_id in record_ids]
+        return ConversationRetentionReceipt(
+            tenant_id=tenant_id,
+            deleted_count=len(record_ids),
+            policy_version="contextunity.conversation-retention/v1",
+            hold_evidence_hash=hold_evidence_hash,
+        )
 
     async def prune_expired_blackboard(self, *, tenant_id: str) -> int:
         if self.fail_prune:
             raise ConnectionError("prune failed")
         self.prune_calls += 1
         return 2
+
+    async def finalize_execution_trace(self, *, terminal_trace: TerminalTraceWire) -> TraceFinalizationReceipt:
+        _ = terminal_trace
+        raise AssertionError("unexpected synthesis Trace write while observer is disabled")
+
+    async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:
+        _ = occurrence
+        raise AssertionError("unexpected synthesis UDB write while observer is disabled")
 
 
 def configure_memory_synthesis_env(
@@ -197,31 +233,33 @@ def reset_memory_synthesis_env() -> None:
     reset_tenant_round_robin()
 
 
-def episode(
-    episode_id: str,
+def conversation_record(
+    conversation_record_id: str,
     *,
     user_id: str = "user-1",
     metadata: JsonDict | None = None,
     source_hash: str = "sha256:test",
-) -> EpisodeDict:
-    return {
-        "id": episode_id,
-        "tenant_id": "acme",
-        "user_id": user_id,
-        "content": "old episode",
-        "created_at": "2026-01-01T00:00:00Z",
-        "metadata": metadata or {},
-        "source_hash": source_hash,
-        "graph_run_id": f"run-{episode_id}",
-    }
+) -> ConversationRecord:
+    content = "old conversation record"
+    return ConversationRecord(
+        record_id=uuid5(NAMESPACE_URL, f"test:conversation:{conversation_record_id}"),
+        tenant_id="acme",
+        user_id=user_id,
+        session_id="session-test",
+        role="assistant",
+        kind="turn_summary",
+        content=content,
+        content_hash=conversation_content_hash(content),
+        source_hash=(
+            source_hash if source_hash.startswith("sha256:") and len(source_hash) == 71 else "sha256:" + "b" * 64
+        ),
+        graph_run_id=uuid5(NAMESPACE_URL, f"test:run:{conversation_record_id}"),
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        metadata_version=1,
+        idempotency_key=f"test:{conversation_record_id}",
+        metadata=metadata or {},
+    )
 
 
-def grpc_episode(episode_id: str, *, metadata: JsonDict) -> EpisodeDict:
-    return {
-        "id": episode_id,
-        "tenant_id": "acme",
-        "user_id": "user-1",
-        "content": "old episode",
-        "created_at": "2026-01-01T00:00:00Z",
-        "metadata": metadata,
-    }
+def grpc_conversation_record(conversation_record_id: str, *, metadata: JsonDict) -> ConversationRecord:
+    return conversation_record(conversation_record_id, metadata=metadata)

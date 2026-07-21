@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 from contextunity.worker.cli import app
+from contextunity.worker.config import reset_config
 from contextunity.worker.jobs.embedding_enrichment_contracts import (
     EmbeddingEnrichmentResult,
     EmbeddingEnrichmentWorkflowRequest,
@@ -45,3 +46,13 @@ def test_embedding_command_rejects_retry_policy_override() -> None:
     )
 
     assert result.exit_code != 0
+
+
+def test_embedding_command_requires_explicit_tenant_for_multi_tenant_worker(monkeypatch) -> None:
+    monkeypatch.setenv("WORKER_TENANTS", "tenant-a,tenant-b")
+    reset_config()
+
+    result = CliRunner().invoke(app, ["embedding-enrichment"])
+
+    assert result.exit_code != 0
+    assert "multiple entries" in result.output

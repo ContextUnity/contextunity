@@ -9,7 +9,7 @@ from contextunity.core.narrowing import as_float, as_str
 from contextunity.core.pii import contains_pii
 from contextunity.core.types import JsonDict, is_json_dict, is_object_list
 
-from .memory_synthesis_contracts import MemorySynthesisCandidate, SynthesisEpisode
+from .memory_synthesis_contracts import MemorySynthesisCandidate, SynthesisConversationRecord
 
 _NON_SYNTHESIS_FACT_KEYS = frozenset({"total_interactions", "session_count"})
 _HEURISTIC_CONFIDENCE = {
@@ -36,82 +36,64 @@ def _str_list(value: object) -> list[str]:
     return [item for item in (as_str(v) for v in value) if item]
 
 
-def _episode_metadata(episode: SynthesisEpisode) -> JsonDict:
-    metadata = episode.get("metadata")
-    return metadata if is_json_dict(metadata) else {}
+def _conversation_record_metadata(conversation_record: SynthesisConversationRecord) -> JsonDict:
+    return conversation_record.metadata
 
 
-def _episode_id_list(episodes: Iterable[SynthesisEpisode]) -> list[str]:
-    ids: list[str] = []
-    for episode in episodes:
-        episode_id = as_str(episode.get("id"))
-        if episode_id:
-            ids.append(episode_id)
-    return sorted(set(ids))
+def _conversation_record_id_list(
+    conversation_records: Iterable[SynthesisConversationRecord],
+) -> list[str]:
+    return sorted({str(record.record_id) for record in conversation_records})
 
 
-def _extract_episode_signals(episodes: Sequence[SynthesisEpisode]) -> dict[str, str]:
-    """Extract bounded non-semantic signals from one user's episode batch."""
-    facts: dict[str, str] = {"total_interactions": str(len(episodes))}
-    dates = [episode.get("created_at", "") for episode in episodes if episode.get("created_at")]
+def _extract_conversation_record_signals(
+    conversation_records: Sequence[SynthesisConversationRecord],
+) -> dict[str, str]:
+    """Extract bounded non-semantic signals from one user's conversation_record batch."""
+    facts: dict[str, str] = {"total_interactions": str(len(conversation_records))}
+    dates = [record.created_at.isoformat() for record in conversation_records]
     if dates:
         facts["first_interaction"] = min(dates)
         facts["last_interaction"] = max(dates)
 
-    sessions: set[object] = set()
-    for episode in episodes:
-        metadata = episode.get("metadata")
-        if isinstance(metadata, dict):
-            session_id = metadata.get("session_id")
-            if session_id is not None:
-                sessions.add(session_id)
+    sessions = {record.session_id for record in conversation_records if record.session_id}
     if sessions:
         facts["session_count"] = str(len(sessions))
     return facts
 
 
-def _source_hashes(episodes: Iterable[SynthesisEpisode]) -> list[str]:
-    hashes: list[str] = []
-    for episode in episodes:
-        metadata = _episode_metadata(episode)
-        source_hash = as_str(episode.get("source_hash")) or as_str(metadata.get("source_hash"))
-        if source_hash:
-            hashes.append(source_hash)
-    return sorted(set(hashes))
+def _source_hashes(conversation_records: Iterable[SynthesisConversationRecord]) -> list[str]:
+    return sorted({record.source_hash for record in conversation_records})
 
 
-def _graph_run_ids(episodes: Iterable[SynthesisEpisode]) -> list[str]:
-    run_ids: list[str] = []
-    for episode in episodes:
-        metadata = _episode_metadata(episode)
-        graph_run_id = as_str(episode.get("graph_run_id")) or as_str(metadata.get("graph_run_id"))
-        if graph_run_id:
-            run_ids.append(graph_run_id)
-    return sorted(set(run_ids))
+def _graph_run_ids(conversation_records: Iterable[SynthesisConversationRecord]) -> list[str]:
+    return sorted({str(record.graph_run_id) for record in conversation_records if record.graph_run_id})
 
 
-def _synapse_ids(episodes: Iterable[SynthesisEpisode]) -> list[str]:
+def _synapse_ids(conversation_records: Iterable[SynthesisConversationRecord]) -> list[str]:
     synapse_ids: list[str] = []
-    for episode in episodes:
-        metadata = _episode_metadata(episode)
+    for conversation_record in conversation_records:
+        metadata = _conversation_record_metadata(conversation_record)
         synapse_ids.extend(_str_list(metadata.get("synapse_ids")))
     return sorted(set(synapse_ids))
 
 
-def _metadata_candidates(episode: SynthesisEpisode, tenant_id: str) -> list[MemorySynthesisCandidate]:
-    metadata = _episode_metadata(episode)
+def _metadata_candidates(
+    conversation_record: SynthesisConversationRecord, tenant_id: str
+) -> list[MemorySynthesisCandidate]:
+    metadata = _conversation_record_metadata(conversation_record)
     raw_candidates = metadata.get("synthesis_candidates")
     if not is_object_list(raw_candidates):
         return []
     candidates: list[MemorySynthesisCandidate] = []
-    user_id = as_str(episode.get("user_id")) or "unknown"
-    episode_id = as_str(episode.get("id"))
-    source_hash = as_str(episode.get("source_hash")) or as_str(metadata.get("source_hash"))
-    graph_run_id = as_str(episode.get("graph_run_id")) or as_str(metadata.get("graph_run_id"))
+    user_id = conversation_record.user_id
+    conversation_record_id = str(conversation_record.record_id)
+    source_hash = conversation_record.source_hash
+    graph_run_id = str(conversation_record.graph_run_id) if conversation_record.graph_run_id else ""
     for raw in raw_candidates:
         if not is_json_dict(raw):
             continue
-        fact_key = as_str(raw.get("fact_key")) or "episode_candidate"
+        fact_key = as_str(raw.get("fact_key")) or "conversation_record_candidate"
         content = as_str(raw.get("content")).strip()
         if not content:
             continue
@@ -122,7 +104,7 @@ def _metadata_candidates(episode: SynthesisEpisode, tenant_id: str) -> list[Memo
                 fact_key=fact_key,
                 content=content,
                 confidence=as_float(raw.get("confidence")) or 0.55,
-                source_episode_ids=[episode_id] if episode_id else [],
+                source_conversation_record_ids=[conversation_record_id] if conversation_record_id else [],
                 source_hashes=[source_hash] if source_hash else [],
                 source_synapse_ids=_str_list(raw.get("synapse_ids")) or _str_list(metadata.get("synapse_ids")),
                 graph_run_ids=[graph_run_id] if graph_run_id else [],
@@ -132,16 +114,18 @@ def _metadata_candidates(episode: SynthesisEpisode, tenant_id: str) -> list[Memo
     return candidates
 
 
-def extract_candidate_cells(episodes: Sequence[SynthesisEpisode], *, tenant_id: str) -> list[MemorySynthesisCandidate]:
-    """Extract deterministic candidate BrainCells from old episodes."""
-    by_user: dict[str, list[SynthesisEpisode]] = {}
-    for episode in episodes:
-        user_id = as_str(episode.get("user_id")) or "unknown"
-        by_user.setdefault(user_id, []).append(episode)
+def extract_candidate_cells(
+    conversation_records: Sequence[SynthesisConversationRecord], *, tenant_id: str
+) -> list[MemorySynthesisCandidate]:
+    """Extract deterministic candidate BrainCells from old conversation_records."""
+    by_user: dict[str, list[SynthesisConversationRecord]] = {}
+    for conversation_record in conversation_records:
+        user_id = conversation_record.user_id
+        by_user.setdefault(user_id, []).append(conversation_record)
 
     candidates: list[MemorySynthesisCandidate] = []
-    for user_id, user_episodes in by_user.items():
-        facts = _extract_episode_signals(user_episodes)
+    for user_id, user_conversation_records in by_user.items():
+        facts = _extract_conversation_record_signals(user_conversation_records)
         for fact_key, fact_value in facts.items():
             if fact_key in _NON_SYNTHESIS_FACT_KEYS:
                 continue
@@ -155,10 +139,10 @@ def extract_candidate_cells(episodes: Sequence[SynthesisEpisode], *, tenant_id: 
                     fact_key=fact_key,
                     content=content,
                     confidence=_HEURISTIC_CONFIDENCE.get(fact_key, 0.55),
-                    source_episode_ids=_episode_id_list(user_episodes),
-                    source_hashes=_source_hashes(user_episodes),
-                    source_synapse_ids=_synapse_ids(user_episodes),
-                    graph_run_ids=_graph_run_ids(user_episodes),
+                    source_conversation_record_ids=_conversation_record_id_list(user_conversation_records),
+                    source_hashes=_source_hashes(user_conversation_records),
+                    source_synapse_ids=_synapse_ids(user_conversation_records),
+                    graph_run_ids=_graph_run_ids(user_conversation_records),
                     content_hash=candidate_hash(
                         tenant_id=tenant_id,
                         user_id=user_id,
@@ -167,8 +151,8 @@ def extract_candidate_cells(episodes: Sequence[SynthesisEpisode], *, tenant_id: 
                     ),
                 )
             )
-    for episode in episodes:
-        candidates.extend(_metadata_candidates(episode, tenant_id))
+    for conversation_record in conversation_records:
+        candidates.extend(_metadata_candidates(conversation_record, tenant_id))
     return candidates
 
 
@@ -192,7 +176,9 @@ def _merge_candidates(left: MemorySynthesisCandidate, right: MemorySynthesisCand
                 fact_key=fact_key,
                 content=content,
             ),
-            "source_episode_ids": sorted(set(left.source_episode_ids + right.source_episode_ids)),
+            "source_conversation_record_ids": sorted(
+                set(left.source_conversation_record_ids + right.source_conversation_record_ids)
+            ),
             "source_hashes": sorted(set(left.source_hashes + right.source_hashes)),
             "source_synapse_ids": sorted(set(left.source_synapse_ids + right.source_synapse_ids)),
             "graph_run_ids": sorted(set(left.graph_run_ids + right.graph_run_ids)),

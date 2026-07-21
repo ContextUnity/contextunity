@@ -24,13 +24,17 @@ log_level: INFO
 # memory_synthesis_enabled: false
 # memory_synthesis_trigger_mode: admin  # scheduled | threshold | admin
 # memory_synthesis_schedule_cron: "0 * * * *"
-# memory_synthesis_threshold_episodes: 1000
+# memory_synthesis_threshold_conversation_records: 1000
 # memory_synthesis_older_than_days: 30
 # memory_synthesis_batch_size: 100
 # memory_synthesis_dlq_path: .contextunity/dlq/memory_synthesis.jsonl
 # memory_synthesis_enqueue_concurrency: 4
+# memory_synthesis_observability_enabled: false
+# memory_synthesis_udb_enabled: false
+# memory_synthesis_observer_max_attempts: 2
+# memory_synthesis_max_trace_steps: 16
 # Memory Synthesis requires embedding_enrichment.enabled=true and performs a
-# Brain capability preflight before reading old episodes.
+# Brain capability preflight before reading old Conversation History records.
 
 # Durable Brain-backed embedding enrichment is opt-in. WORKER_TENANTS is
 # mandatory when enabled; reserved tenants are rejected by the runtime.

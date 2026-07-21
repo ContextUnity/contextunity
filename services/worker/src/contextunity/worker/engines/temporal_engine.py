@@ -55,27 +55,26 @@ class TemporalEngine(BaseTaskEngine):
         **kwargs: object,
     ) -> ContextUnitPayload:
         """Start a durable workflow in Temporal."""
-        _ = kwargs
-        from contextunity.worker.jobs.workflow_dispatch import (
-            prepare_registered_workflow,
-            registered_workflow_types,
-        )
+        resource_prefix = kwargs.get("resource_prefix")
+        if not isinstance(resource_prefix, str) or not resource_prefix:
+            resource_prefix = f"{tenant_id}:platform:"
+        from contextunity.worker.jobs.workflow_dispatch import prepare_registered_workflow
 
-        if workflow_type in registered_workflow_types():
-            invocation = prepare_registered_workflow(
-                workflow_type,
-                workflow_args,
-                tenant_id=tenant_id,
-            )
-            task_queue = invocation.task_queue
-            workflow_args = [invocation.request]
+        invocation = prepare_registered_workflow(
+            workflow_type,
+            workflow_args,
+            tenant_id=tenant_id,
+        )
+        workflow_type = invocation.workflow_type
+        task_queue = invocation.task_queue
+        workflow_args = [invocation.request]
         client = await self._get_client()
 
         logger.info("Starting workflow '%s' on queue '%s' via Temporal", workflow_type, task_queue)
         handle = await client.start_workflow(
             workflow_type,
             args=workflow_args,
-            id=f"{workflow_type}-{unit.unit_id}",
+            id=f"{resource_prefix}{workflow_type}-{unit.unit_id}",
             task_queue=task_queue,
         )
 
@@ -141,19 +140,27 @@ class TemporalEngine(BaseTaskEngine):
         """Register schedules in Temporal."""
         _ = project_id, tenant_id
         client = await self._get_client()
+        from contextunity.worker.jobs.workflow_dispatch import prepare_registered_workflow
         from contextunity.worker.schedules import create_schedule, schedule_config_from_wire
 
         registered_count = 0
         for sched_data in schedules:
             try:
                 config = schedule_config_from_wire(sched_data)
+                invocation = prepare_registered_workflow(
+                    config.workflow_name,
+                    list(config.args or []),
+                    tenant_id=tenant_id,
+                )
+                schedule_id = f"{tenant_id}:{project_id}:{config.schedule_id}"
                 _ = await create_schedule(
                     client,
-                    schedule_id=config.schedule_id,
-                    workflow=config.workflow_name,
-                    task_queue=config.task_queue,
+                    schedule_id=schedule_id,
+                    workflow=invocation.workflow_type,
+                    task_queue=invocation.task_queue,
                     cron=config.cron,
-                    args=config.args,
+                    args=[invocation.request.model_dump(mode="json")],
+                    workflow_id=f"{tenant_id}:{project_id}:{config.schedule_id}-scheduled",
                 )
                 registered_count += 1
             except Exception as exc:

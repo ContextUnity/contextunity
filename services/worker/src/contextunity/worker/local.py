@@ -41,25 +41,6 @@ async def create_local_worker() -> grpc.aio.Server:
     worker_service = WorkerService(engine_override=engine_override)
 
     _ = worker_pb2_grpc.add_WorkerServiceServicer_to_server(worker_service, server)
-    _ = server.add_insecure_port(f"[::]:{config.port}")
+    _ = server.add_insecure_port(f"127.0.0.1:{config.port}")
 
     return server
-
-
-if __name__ == "__main__":
-    import asyncio
-
-    from contextunity.core.logging import setup_logging
-
-    setup_logging()
-
-    async def _run() -> None:
-        server = await create_local_worker()
-        await server.start()
-        print("Worker gRPC listening (local)")
-        _ = await server.wait_for_termination()
-
-    try:
-        asyncio.run(_run())
-    except KeyboardInterrupt:
-        pass

@@ -8,7 +8,7 @@ from contextunity.core.types import JsonDict
 
 
 class RetentionStats(TypedDict):
-    """Result of an episodic memory retention cleanup job."""
+    """Result of an conversation history memory retention cleanup job."""
 
     tenant_id: str
     retention_days: int
@@ -20,8 +20,8 @@ class RetentionStats(TypedDict):
     timestamp: str
 
 
-class EpisodeDict(TypedDict, total=False):
-    """A single episode from Brain memory."""
+class ConversationRecordDict(TypedDict, total=False):
+    """A single conversation_record from Brain memory."""
 
     id: str
     user_id: str

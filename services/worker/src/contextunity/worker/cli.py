@@ -21,6 +21,31 @@ console = Console()
 logger = get_contextunit_logger(__name__)
 
 
+def _resolve_cli_tenant(explicit_tenant: str | None) -> str:
+    """Resolve an explicit CLI tenant or the sole configured Worker tenant."""
+    from contextunity.core.exceptions import SecurityError
+    from contextunity.core.tenant_policy import validate_tenant_id
+
+    if explicit_tenant is not None:
+        return validate_tenant_id(explicit_tenant, allow_reserved=True)
+
+    from .jobs.memory_synthesis_runtime import default_cli_tenant
+
+    try:
+        resolved = default_cli_tenant()
+    except SecurityError as exc:
+        raise typer.BadParameter(
+            "tenant is required when WORKER_TENANTS contains multiple entries; pass --tenant",
+            param_hint="--tenant",
+        ) from exc
+    if resolved is None:
+        raise typer.BadParameter(
+            "tenant is required when WORKER_TENANTS is empty; pass --tenant or set WORKER_TENANTS",
+            param_hint="--tenant",
+        )
+    return resolved
+
+
 def setup_logging(level: str = "INFO") -> None:
     """Setup logging configuration."""
     numeric = getattr(logging, level.upper(), None)
@@ -75,7 +100,7 @@ def run_temporal(
 def memory_synthesis(
     tenant: Annotated[
         str | None,
-        typer.Option("--tenant", help="Tenant ID (default: first WORKER_TENANTS entry)"),
+        typer.Option("--tenant", help="Tenant ID (required unless WORKER_TENANTS has exactly one entry)"),
     ] = None,
     older_than_days: Annotated[int, typer.Option("--older-than-days", min=1, max=3650)] = 30,
     batch_size: Annotated[int, typer.Option("--batch-size", min=1, max=1000)] = 100,
@@ -83,14 +108,8 @@ def memory_synthesis(
 ) -> None:
     """Run one on-demand Memory Synthesis batch."""
     from .jobs.memory_synthesis import MemorySynthesisRequest, run_memory_synthesis, run_to_wire
-    from .jobs.memory_synthesis_runtime import default_cli_tenant
 
-    resolved_tenant = tenant if tenant is not None else default_cli_tenant()
-    if resolved_tenant is None:
-        raise typer.BadParameter(
-            "tenant is required when WORKER_TENANTS is empty; pass --tenant or set WORKER_TENANTS",
-            param_hint="--tenant",
-        )
+    resolved_tenant = _resolve_cli_tenant(tenant)
 
     result = asyncio.run(
         run_memory_synthesis(
@@ -110,19 +129,13 @@ def memory_synthesis(
 def embedding_enrichment(
     tenant: Annotated[
         str | None,
-        typer.Option("--tenant", help="Tenant ID (default: first WORKER_TENANTS entry)"),
+        typer.Option("--tenant", help="Tenant ID (required unless WORKER_TENANTS has exactly one entry)"),
     ] = None,
 ) -> None:
     """Run one on-demand embedding enrichment sweep (PATH L; no Temporal)."""
     from .jobs.embedding_enrichment_runtime import run_embedding_enrichment, workflow_request_for_tenant
-    from .jobs.memory_synthesis_runtime import default_cli_tenant
 
-    resolved_tenant = tenant if tenant is not None else default_cli_tenant()
-    if resolved_tenant is None:
-        raise typer.BadParameter(
-            "tenant is required when WORKER_TENANTS is empty; pass --tenant or set WORKER_TENANTS",
-            param_hint="--tenant",
-        )
+    resolved_tenant = _resolve_cli_tenant(tenant)
 
     request = workflow_request_for_tenant(resolved_tenant)
     result = asyncio.run(run_embedding_enrichment(request))

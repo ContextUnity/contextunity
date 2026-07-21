@@ -22,7 +22,7 @@ from contextunity.worker.jobs.workflow_dispatch import (
 from memory_synthesis_helpers import (
     FakeBrain,
     configure_memory_synthesis_env,
-    episode,
+    conversation_record,
     reset_memory_synthesis_env,
 )
 
@@ -87,7 +87,8 @@ async def test_huey_memory_synthesis_executes_shared_runtime_side_effects(
         async def close(self) -> None:
             return None
 
-    brain = OwnedBrain([episode("ep-1", metadata={"synapse_ids": ["syn-1"]})])
+    record = conversation_record("record-1", metadata={"synapse_ids": ["syn-1"]})
+    brain = OwnedBrain([record])
     monkeypatch.setattr(
         "contextunity.worker.jobs.memory_synthesis_runtime.create_brain_client",
         lambda **_kwargs: brain,
@@ -110,7 +111,7 @@ async def test_huey_memory_synthesis_executes_shared_runtime_side_effects(
     assert domain_result["status"] == "completed"
     assert brain.upserts
     assert brain.q_updates
-    assert brain.cleanup_episode_ids == ["ep-1"]
+    assert brain.cleanup_conversation_record_ids == [str(record.record_id)]
     assert brain.prune_calls == 1
 
 

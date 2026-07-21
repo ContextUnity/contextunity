@@ -60,7 +60,7 @@ async def _persist_one(
                     "source": "memory_synthesis",
                     "fact_key": candidate.fact_key,
                     "synthesis_run_id": run_id,
-                    "source_episode_ids": str_list_as_json(candidate.source_episode_ids),
+                    "source_conversation_record_ids": str_list_as_json(candidate.source_conversation_record_ids),
                     "source_hashes": str_list_as_json(candidate.source_hashes),
                     "graph_run_ids": str_list_as_json(candidate.graph_run_ids),
                     "content_fingerprint": exact_content_fingerprint(
@@ -73,7 +73,7 @@ async def _persist_one(
                 scope_path=f"{tenant_id}.memory_synthesis.{candidate.user_id}",
                 content_hash=candidate.content_hash,
                 source_type="synthesis",
-                source_ref=",".join(candidate.source_episode_ids),
+                source_ref=",".join(candidate.source_conversation_record_ids),
                 confidence=candidate.confidence,
             )
         except Exception as exc:
@@ -149,7 +149,7 @@ async def persist_synthesis_candidates(
             content_hash=outcome.candidate.content_hash,
             metadata={
                 "fact_key": outcome.candidate.fact_key,
-                "source_episode_ids": str_list_as_json(outcome.candidate.source_episode_ids),
+                "source_conversation_record_ids": str_list_as_json(outcome.candidate.source_conversation_record_ids),
             },
         )
         dlq_events += 1

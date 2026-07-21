@@ -50,7 +50,7 @@ async def test_embedding_start_uses_operator_retry_policy_and_queue(
                 initial_backoff_seconds=1.0,
             )
         ],
-        id="EmbeddingEnrichmentSweepWorkflow-unit-1",
+        id="tenant-a:platform:EmbeddingEnrichmentSweepWorkflow-unit-1",
         task_queue="embedding-enrichment",
     )
 

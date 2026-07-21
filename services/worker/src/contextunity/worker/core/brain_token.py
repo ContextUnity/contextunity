@@ -58,6 +58,7 @@ def ensure_brain_signing_backend() -> AuthBackend:
     _worker_signing_backend = configure_service_signing_backend(
         config.security,
         project_id=project_id,
+        local_mode=config.local_mode,
         shield_enabled=shield_enabled,
         shield_url=config.shield_url,
         service_name="worker",
@@ -84,11 +85,21 @@ def create_brain_client(*, host: str, allowed_tenants: Iterable[str]) -> BrainCl
     """Create a maintenance client with Worker identity and explicit tenant scope."""
     tenants = _tenant_scope(allowed_tenants)
     backend = ensure_brain_signing_backend()
+    from contextunity.core.tokens import ProjectBound
+    from contextunity.worker.config import get_config
+
+    project_id, _shield_enabled = _project_auth_from_manifest(get_config().manifest_path)
     # Shield already issued a policy-bounded Worker service session during
     # backend bootstrap. Passing another ContextToken would exchange a nested
     # session on every RPC. HMAC has no service session, so it still needs the
     # locally signed tenant-scoped token.
     token = (
-        None if backend.algorithm == "session_token" else _get_brain_service_token("worker", allowed_tenants=tenants)
+        None
+        if backend.algorithm == "session_token"
+        else _get_brain_service_token(
+            "worker",
+            allowed_tenants=tenants,
+            project_binding=ProjectBound(project_id),
+        )
     )
     return BrainClient(host=host, token=token, auth_backend=backend)

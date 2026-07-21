@@ -9,7 +9,7 @@ import grpc
 # Fail-closed: service MUST NOT start without gRPC contracts.
 from contextunity.core import get_contextunit_logger, worker_pb2_grpc
 
-from .config import get_config
+from .config import get_config, resolve_runtime_endpoints, set_config
 
 logger = get_contextunit_logger(__name__)
 
@@ -34,7 +34,9 @@ async def serve() -> None:
         setup_logging,
     )
 
-    cfg = get_config()
+    # Pure config load, then one mesh resolution at process start.
+    cfg = resolve_runtime_endpoints(get_config())
+    set_config(cfg)
     setup_logging(config=cfg, service_name="contextunity.worker")
     svc_logger = get_contextunit_logger(__name__)
 
@@ -64,7 +66,7 @@ async def serve() -> None:
 
     from contextunity.core.grpc_utils import graceful_shutdown, start_grpc_server
 
-    heartbeat_task = await start_grpc_server(
+    runtime_handle = await start_grpc_server(
         server,
         "worker",
         port,
@@ -106,7 +108,7 @@ async def serve() -> None:
     await graceful_shutdown(
         server,
         "Worker",
-        heartbeat_task=heartbeat_task,
+        runtime_handle=runtime_handle,
         before_stop=_before_stop,
     )
 

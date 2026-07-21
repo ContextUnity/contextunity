@@ -3,26 +3,41 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Literal, Protocol
+from uuid import UUID
 
-from contextunity.core.sdk.responses import EpisodeRecord
+from contextunity.core.sdk.conversation import (
+    ConversationHistoryStats,
+    ConversationRecord,
+    ConversationRetentionReceipt,
+)
+from contextunity.core.sdk.responses import TraceFinalizationReceipt
+from contextunity.core.sdk.types import TerminalTraceWire
 from contextunity.core.types import ContextUnitPayload, JsonDict
-from contextunity.worker.schemas import EpisodeDict
+from contextunity.core.udb import DebugCase, FaultOccurrence
 from pydantic import BaseModel, ConfigDict, Field
 
 SynthesisStatus = Literal["skipped", "completed", "partial_failure", "failed", "rejected"]
 TriggerMode = Literal["scheduled", "threshold", "admin"]
-SynthesisEpisode = EpisodeDict | EpisodeRecord
+SynthesisStepStatus = Literal["succeeded", "failed"]
+SynthesisTraceOutcome = Literal["created", "duplicate", "unavailable"]
+SynthesisConversationRecord = ConversationRecord
 
 
 class BrainSynthesisClient(Protocol):
     """Brain SDK methods used by the synthesis activity."""
 
-    async def get_old_episodes(
-        self, *, tenant_id: str, older_than_days: int = 30, limit: int = 100
-    ) -> Sequence[SynthesisEpisode]: ...
+    async def query_conversation_history(
+        self,
+        *,
+        tenant_id: str,
+        projection: Literal["older_than"],
+        older_than_days: int,
+        limit: int,
+    ) -> Sequence[SynthesisConversationRecord]: ...
 
-    async def get_episode_stats(self, *, tenant_id: str = "default") -> ContextUnitPayload: ...
+    async def get_conversation_history_stats(self, *, tenant_id: str) -> ConversationHistoryStats: ...
 
     async def get_embedding_capability(self, *, tenant_id: str) -> ContextUnitPayload: ...
 
@@ -61,11 +76,20 @@ class BrainSynthesisClient(Protocol):
         event_id: str | None = None,
     ) -> ContextUnitPayload: ...
 
-    async def retention_cleanup(
-        self, *, tenant_id: str = "default", older_than_days: int = 30, episode_ids: list[str] | None = None
-    ) -> int: ...
+    async def apply_conversation_retention(
+        self,
+        *,
+        tenant_id: str,
+        record_ids: list[UUID],
+        cutoff: datetime,
+        hold_evidence_hash: str,
+    ) -> ConversationRetentionReceipt: ...
 
     async def prune_expired_blackboard(self, *, tenant_id: str) -> int: ...
+
+    async def finalize_execution_trace(self, *, terminal_trace: TerminalTraceWire) -> TraceFinalizationReceipt: ...
+
+    async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase: ...
 
 
 class MemorySynthesisRequest(BaseModel):
@@ -82,7 +106,7 @@ class MemorySynthesisRequest(BaseModel):
 
 
 class MemorySynthesisCandidate(BaseModel):
-    """Candidate BrainCell produced from old episodes before policy filtering."""
+    """Candidate BrainCell produced from old conversation_records before policy filtering."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -91,11 +115,53 @@ class MemorySynthesisCandidate(BaseModel):
     fact_key: str
     content: str
     confidence: float = Field(default=0.55, ge=0.0, le=1.0)
-    source_episode_ids: list[str] = Field(default_factory=list)
+    source_conversation_record_ids: list[str] = Field(default_factory=list)
     source_hashes: list[str] = Field(default_factory=list)
     source_synapse_ids: list[str] = Field(default_factory=list)
     graph_run_ids: list[str] = Field(default_factory=list)
     content_hash: str
+
+
+class MemorySynthesisRunRef(BaseModel):
+    """Immutable tenant/run/trace correlation for one synthesis invocation."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    tenant_id: str = Field(min_length=1, max_length=128)
+    run_id: UUID
+    trace_id: UUID
+
+
+class MemorySynthesisStepRef(BaseModel):
+    """Raw-content-free reference to one bounded synthesis lifecycle step."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    step_id: UUID
+    sequence: int = Field(ge=0, le=15)
+    name: str = Field(
+        min_length=1,
+        max_length=128,
+        pattern=r"^[a-z][a-z0-9-]*(?:[.][a-z0-9-]+)*$",
+    )
+    status: SynthesisStepStatus
+    error_code: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        pattern=r"^[a-z][a-z0-9_-]*(?:[.][a-z0-9_-]+)*$",
+    )
+
+
+class MemorySynthesisEvidenceRefs(BaseModel):
+    """Bounded terminal evidence returned identically by PATH L and PATH T."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    run: MemorySynthesisRunRef
+    steps: list[MemorySynthesisStepRef] = Field(max_length=16)
+    trace_outcome: SynthesisTraceOutcome
+    fault_occurrence_id: UUID | None = None
 
 
 class MemorySynthesisResult(BaseModel):
@@ -107,7 +173,7 @@ class MemorySynthesisResult(BaseModel):
     tenant_id: str
     run_id: str
     reason: str | None = None
-    episodes: int = 0
+    conversation_records: int = 0
     candidates: int = 0
     accepted_cells: int = 0
     rejected_candidates: int = 0
@@ -116,18 +182,24 @@ class MemorySynthesisResult(BaseModel):
     embedding_existing: int = 0
     embedding_failed: int = 0
     q_updates: int = 0
-    deleted_episodes: int = 0
+    deleted_conversation_records: int = 0
     pruned_blackboard: int = 0
     dlq_events: int = 0
     dry_run: bool = False
+    evidence: MemorySynthesisEvidenceRefs | None = None
 
 
 __all__ = [
     "BrainSynthesisClient",
+    "MemorySynthesisEvidenceRefs",
+    "MemorySynthesisRunRef",
     "MemorySynthesisCandidate",
     "MemorySynthesisRequest",
     "MemorySynthesisResult",
-    "SynthesisEpisode",
+    "MemorySynthesisStepRef",
+    "SynthesisConversationRecord",
     "SynthesisStatus",
+    "SynthesisStepStatus",
+    "SynthesisTraceOutcome",
     "TriggerMode",
 ]

@@ -27,7 +27,9 @@ def reset_tenant_round_robin() -> None:
 def _next_scheduled_tenant(tenants: list[str]) -> str:
     global _tenant_rr_index
     if not tenants:
-        return "default"
+        from contextunity.core.exceptions import ConfigurationError
+
+        raise ConfigurationError("Memory Synthesis scheduling requires at least one WORKER_TENANTS entry")
     tenant = tenants[_tenant_rr_index % len(tenants)]
     _tenant_rr_index += 1
     return tenant
@@ -62,11 +64,15 @@ def workflow_request_for_tenant(tenant_id: str) -> JsonDict:
 
 
 def default_cli_tenant() -> str | None:
-    """Return the first allowlisted Worker tenant."""
+    """Return the sole allowlisted Worker tenant, if configured."""
     from contextunity.worker.config import get_config
 
     tenants = ordered_worker_tenants(get_config().worker_tenants)
-    return tenants[0] if tenants else None
+    if not tenants:
+        return None
+    from contextunity.core.authz import resolve_single_tenant_scope
+
+    return resolve_single_tenant_scope(tenants, boundary="Worker CLI")
 
 
 def rejected_result(request: MemorySynthesisRequest, run_id: str, reason: str) -> MemorySynthesisResult:
