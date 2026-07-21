@@ -47,30 +47,6 @@ def _make_response_unit(payload: dict) -> MagicMock:
     return mock_pb, unit
 
 
-# ── BrainAdminClient import smoke ──────────────────────────────────────────
-
-
-def test_brain_admin_client_importable():
-    from contextunity.forge.data.brain_admin_client import BrainAdminClient
-
-    assert BrainAdminClient is not None
-
-
-def test_brain_admin_client_public_api():
-    from contextunity.forge.data.brain_admin_client import BrainAdminClient
-
-    methods = (
-        "list_tenants",
-        "admin_search_traces",
-        "admin_get_trace_details",
-        "admin_get_system_analytics",
-        "admin_get_memory_layer_stats",
-        "close",
-    )
-    for name in methods:
-        assert hasattr(BrainAdminClient, name), f"BrainAdminClient missing method {name}"
-
-
 # ── Integration-style tests with mocked Brain stub ────────────────────────
 
 
@@ -193,13 +169,13 @@ class TestBrainAdminClientCalls:
         from contextunity.forge.data.brain_admin_client import BrainAdminClient
 
         self.mock_stub.AdminGetMemoryLayerStats = self._make_rpc_mock(
-            {"layer_stats": {"episodic_events": {"count": 100}}}
+            {"layer_stats": {"conversation_records": {"count": 100}}}
         )
         client = BrainAdminClient(host="localhost:50051")
         result = await client.admin_get_memory_layer_stats(tenant_id="sample_project")
 
         assert self.mock_stub.AdminGetMemoryLayerStats.called
-        assert result["episodic_events"]["count"] == 100
+        assert result["conversation_records"]["count"] == 100
 
     @pytest.mark.asyncio
     async def test_admin_get_trace_details_not_found_returns_none(self):

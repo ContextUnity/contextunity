@@ -44,6 +44,13 @@
             h += '</div>';
             h += '<div style="flex:1; padding-bottom:' + (isLast ? '0' : '0.75rem') + '">';
             h += '<div style="font-size:0.72rem; font-weight:700; color:' + c.border + '; text-transform:uppercase; margin-bottom:0.2rem">' + msg.label + '</div>';
+            if (msg.prompt_ref || msg.prompt_version || msg.lookup_status) {
+                h += '<div class="mono" style="font-size:0.68rem; color:var(--cm-muted); margin-bottom:0.25rem">';
+                if (msg.prompt_ref) h += 'ref=' + escapeHtml(msg.prompt_ref) + ' ';
+                if (msg.prompt_version) h += 'version=' + escapeHtml(msg.prompt_version) + ' ';
+                if (msg.lookup_status) h += 'status=' + escapeHtml(msg.lookup_status);
+                h += '</div>';
+            }
             h += '<div style="font-size:0.8rem; color:var(--cm-text-secondary); line-height:1.5; padding:0.5rem 0.75rem; background:' + c.bg + '; border-radius:8px; border-left:3px solid ' + c.border + '">';
             h += '<pre class="mono" style="margin:0; white-space:pre-wrap; word-break:break-all; font-size:0.75rem">' + escapeHtml(msg.content) + '</pre>';
             h += '</div></div></div>';

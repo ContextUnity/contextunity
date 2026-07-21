@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from contextunity.cli.config import CliConfig, CliSection, get_cli_config, reset_cli_config
 from pydantic import ValidationError
+from typer.testing import CliRunner
 
 
 class TestCliSection:
@@ -41,7 +43,7 @@ class TestCliConfig:
         """CliConfig inherits platform fields from ServiceConfig."""
         config = CliConfig(local_mode=True)
         assert config.local_mode is True
-        assert config.shield_url == "localhost:50054"
+        assert config.shield_url == ""
 
     def test_extra_fields_ignored(self) -> None:
         """CliConfig ignores unknown service sections (brain:, router:, etc.)."""
@@ -53,6 +55,247 @@ class TestCliConfig:
         assert config.cli.default_target == "local"
         # Extra fields are silently ignored (ServiceConfig has extra="ignore")
         assert not hasattr(config, "brain")
+
+
+def test_local_service_commands_use_cli_owned_process_assembly() -> None:
+    from contextunity.cli.local.env import build_service_command
+
+    brain_command, _ = build_service_command("brain")
+    forge_command, _ = build_service_command("forge")
+
+    assert brain_command[-2:] == ["contextunity.cli.local.service_process", "brain"]
+    assert "contextunity.brain.service.local" not in brain_command
+    assert "contextunity.cli.local.forge_process" in forge_command
+    assert "contextunity.forge" not in forge_command
+
+
+def test_local_up_mcp_flag_forwards_runtime_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The CLI flag starts MCP without requiring a persistent config edit."""
+    from contextunity.cli import main
+
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(main, "_local_up", lambda *, profile, mcp: captured.update(profile=profile, mcp=mcp))
+
+    result = CliRunner().invoke(main.app, ["local", "up", "--mcp"])
+
+    assert result.exit_code == 0, result.stdout
+    assert captured == {"profile": None, "mcp": True}
+
+
+def test_mcp_runtime_override_wins_over_disabled_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`--mcp` enables the production subprocess path for this local run."""
+    from contextunity.cli.local import forge
+
+    monkeypatch.setattr(
+        "contextunity.cli.config.get_cli_config",
+        lambda: SimpleNamespace(forge=SimpleNamespace(mcp_enabled=False, mcp_port=8301)),
+    )
+    monkeypatch.setattr(
+        forge,
+        "_build_forge_env",
+        lambda **_: {"CU_FORGE_MCP_BEARER": "local-token"},
+    )
+    spawned: list[tuple[str, dict[str, str]]] = []
+    monkeypatch.setattr(
+        forge,
+        "_spawn_forge_subprocess",
+        lambda **kwargs: spawned.append((str(kwargs["name"]), kwargs["env"])),
+    )
+    monkeypatch.setattr(forge, "build_service_command", lambda _: (["forge-mcp"], None))
+
+    forge.start_forge_mcp_service(
+        mode="embedded",
+        env_overrides={},
+        subprocesses={},
+        reader_tasks={},
+        stream_output_fn=lambda *_: None,
+        enabled_override=True,
+    )
+
+    assert [name for name, _env in spawned] == ["forge-jobs-worker", "forge-mcp"]
+    assert spawned[1][1]["FORGE_MCP_INSECURE"] == "1"
+
+
+def test_mcp_runtime_override_rejects_missing_operator_bearer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit MCP launch must fail instead of reporting a skipped server."""
+    from contextunity.cli.local import forge
+    from contextunity.core.exceptions import ConfigurationError
+
+    monkeypatch.setattr(
+        "contextunity.cli.config.get_cli_config",
+        lambda: SimpleNamespace(forge=SimpleNamespace(mcp_enabled=False, mcp_port=8301)),
+    )
+    monkeypatch.setattr(forge, "_build_forge_env", lambda **_: {})
+
+    with pytest.raises(ConfigurationError, match="operator credentials"):
+        forge.start_forge_mcp_service(
+            mode="embedded",
+            env_overrides={},
+            subprocesses={},
+            reader_tasks={},
+            stream_output_fn=lambda *_: None,
+            enabled_override=True,
+        )
+
+
+def test_config_enabled_mcp_starts_generic_jobs_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The regular `local up` MCP path always owns a queue consumer."""
+    from contextunity.cli.local import forge
+
+    monkeypatch.setattr(
+        "contextunity.cli.config.get_cli_config",
+        lambda: SimpleNamespace(forge=SimpleNamespace(mcp_enabled=True, mcp_port=8301)),
+    )
+    monkeypatch.setattr(
+        forge,
+        "_build_forge_env",
+        lambda **_: {"CU_FORGE_MCP_BEARER": "local-token"},
+    )
+    spawned: list[str] = []
+    monkeypatch.setattr(
+        forge,
+        "_spawn_forge_subprocess",
+        lambda **kwargs: spawned.append(str(kwargs["name"])),
+    )
+    monkeypatch.setattr(forge, "build_service_command", lambda _: (["forge-mcp"], None))
+
+    forge.start_forge_mcp_service(
+        mode="embedded",
+        env_overrides={},
+        subprocesses={},
+        reader_tasks={},
+        stream_output_fn=lambda *_: None,
+    )
+
+    assert spawned == ["forge-jobs-worker", "forge-mcp"]
+
+
+def test_stdio_mcp_acquires_and_releases_shared_brain_lease(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Codex stdio launcher brackets Forge with one shared Brain lease."""
+    from contextunity.cli.local import mcp, mcp_brain_runtime
+
+    monkeypatch.setattr(
+        "contextunity.cli.config.get_cli_config",
+        lambda: SimpleNamespace(
+            dev_mode=False,
+            brain_url="localhost:50051",
+            shield=SimpleNamespace(enabled=False, url=""),
+            redis=SimpleNamespace(enabled=False, url=""),
+            security=SimpleNamespace(project_secret="", platform_secret=""),
+            forge=SimpleNamespace(
+                mcp_doc_embeddings_enabled=False,
+                mcp_brain_port=50151,
+                mcp_brain_runtime_dir=Path("/runtime/contextunity-test"),
+            ),
+        ),
+    )
+    released = False
+
+    class FakeLease:
+        def release(self) -> None:
+            nonlocal released
+            released = True
+
+    monkeypatch.setattr(
+        mcp_brain_runtime,
+        "acquire_brain_lease",
+        lambda endpoint, *, runtime_dir: (
+            FakeLease() if endpoint == "127.0.0.1:50151" and runtime_dir == Path("/runtime/contextunity-test") else None
+        ),
+    )
+    monkeypatch.setattr(
+        mcp,
+        "build_service_command",
+        lambda name: (["python", "-m", "contextunity.forge", "mcp", "--http"], None),
+    )
+    monkeypatch.setattr(
+        mcp,
+        "build_forge_subprocess_env",
+        lambda **_: {"CU_FORGE_BOOTSTRAP_BEARER": "operator-token"},
+    )
+    docs_worker = SimpleNamespace()
+    stopped_workers: list[object] = []
+    monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env: docs_worker)
+    monkeypatch.setattr(mcp, "_terminate_docs_worker", stopped_workers.append)
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(
+        mcp.subprocess,
+        "run",
+        lambda command, **_kwargs: captured.update(command=command) or SimpleNamespace(returncode=0),
+    )
+
+    assert mcp.run_local_mcp_stdio() == 0
+    assert captured["command"] == ["python", "-m", "contextunity.forge", "mcp"]
+    assert stopped_workers == [docs_worker]
+    assert released is True
+
+
+def test_stdio_mcp_releases_shared_brain_when_forge_exits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Forge exit releases the borrower without assuming process ownership."""
+    from contextunity.cli.local import mcp, mcp_brain_runtime
+
+    monkeypatch.setattr(
+        "contextunity.cli.config.get_cli_config",
+        lambda: SimpleNamespace(
+            dev_mode=False,
+            brain_url="localhost:50051",
+            shield=SimpleNamespace(enabled=False, url=""),
+            redis=SimpleNamespace(enabled=False, url=""),
+            security=SimpleNamespace(project_secret="", platform_secret=""),
+            forge=SimpleNamespace(
+                mcp_doc_embeddings_enabled=False,
+                mcp_brain_port=50151,
+                mcp_brain_runtime_dir=Path("/runtime/contextunity-test"),
+            ),
+        ),
+    )
+    commands: list[str] = []
+    monkeypatch.setattr(
+        mcp,
+        "build_service_command",
+        lambda name: ([name], None),
+    )
+    monkeypatch.setattr(
+        mcp,
+        "build_forge_subprocess_env",
+        lambda **_: {"CU_FORGE_BOOTSTRAP_BEARER": "operator-token"},
+    )
+    docs_worker = SimpleNamespace()
+    stopped_workers: list[object] = []
+    monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env: docs_worker)
+    monkeypatch.setattr(mcp, "_terminate_docs_worker", stopped_workers.append)
+    released = False
+
+    class FakeLease:
+        def release(self) -> None:
+            nonlocal released
+            released = True
+
+    monkeypatch.setattr(
+        mcp_brain_runtime,
+        "acquire_brain_lease",
+        lambda _endpoint, *, runtime_dir: FakeLease() if runtime_dir == Path("/runtime/contextunity-test") else None,
+    )
+    monkeypatch.setattr(
+        mcp.subprocess,
+        "run",
+        lambda command, **_kwargs: commands.append(command[0]) or SimpleNamespace(returncode=0),
+    )
+
+    assert mcp.run_local_mcp_stdio() == 0
+    assert commands == ["forge-mcp"]
+    assert stopped_workers == [docs_worker]
+    assert released is True
 
 
 class TestCliConfigFromYaml:
@@ -81,6 +324,26 @@ class TestCliConfigFromYaml:
         assert config.redis.enabled is False
 
         # Cleanup
+        reset_cli_config()
+
+    def test_mcp_runtime_base_dir_resolves_through_cli_config(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        (config_dir / "contextunity.yml").write_text("{}\n")
+        runtime_base = tmp_path / "runtime"
+        monkeypatch.setenv("CU_CONFIG_DIR", str(config_dir))
+        monkeypatch.setenv("CU_FORGE_MCP_RUNTIME_BASE_DIR", f"  {runtime_base}  ")
+        reset_cli_config()
+
+        config = get_cli_config()
+
+        assert config.forge.mcp_runtime_base_dir == runtime_base
+        assert config.forge.mcp_brain_runtime_dir.parent == runtime_base
+        assert config.forge.mcp_brain_runtime_dir.name.startswith("contextunity-")
         reset_cli_config()
 
     def test_load_custom_target(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -7,13 +7,13 @@ import importlib
 import os
 import signal
 import subprocess
-import sys
 import time
 from datetime import datetime
 from typing import Awaitable, Protocol
 
 from contextunity.cli.io_stdio import read_binary_line
 from contextunity.cli.local.env import (
+    FORGE_JOBS_WORKER_NAME,
     GRPC_SERVICE_SPECS,
     SERVICE_COLORS,
     SUPPRESSED_PATTERNS,
@@ -25,6 +25,12 @@ from contextunity.cli.local.env import (
     setup_cli_logging,
 )
 from contextunity.cli.local.forge import start_forge_mcp_service, start_forge_service
+from contextunity.cli.local.mcp_brain_runtime import BrainLease
+from contextunity.cli.local.mcp_supervisor import (
+    ensure_mcp_brain,
+    run_mcp_lifecycle,
+    start_forge_mcp,
+)
 from contextunity.cli.local.runtime_env import build_runtime_env_overrides
 from rich.console import Console
 
@@ -43,20 +49,22 @@ class LocalSupervisor:
     """Manages the lifecycle of gracefully degraded local services.
 
     Responsibilities:
-    - Sets environment variables (e.g. CU_LOCAL_MODE).
+    - Activates CLI-owned local service configuration.
     - Starts asyncio gRPC servers.
     - Spawns background processes (like Django runserver) and streams output.
     - Ensures graceful shutdown of all processes on Ctrl+C.
     - Optionally watches for file changes and restarts services (reload mode).
     """
 
-    def __init__(self, *, dev_mode: bool = False) -> None:
+    def __init__(self, *, dev_mode: bool = False, mcp_enabled: bool | None = None) -> None:
         self.dev_mode: bool = dev_mode
+        self.mcp_enabled: bool | None = mcp_enabled
         self.grpc_servers: list[ManagedGrpcServer] = []
         self.subprocesses: dict[str, subprocess.Popen[bytes]] = {}
-        self._shutdown_event: asyncio.Event = asyncio.Event()
+        self.shutdown_event: asyncio.Event = asyncio.Event()
         self._watcher_task: asyncio.Task[None] | None = None
-        self._reader_tasks: dict[str, asyncio.Task[None]] = {}
+        self.reader_tasks: dict[str, asyncio.Task[None]] = {}
+        self.mcp_brain_lease: BrainLease | None = None
         self._shutdown_started = False
 
         setup_cli_logging()
@@ -66,9 +74,14 @@ class LocalSupervisor:
 
     def _apply_runtime_env_from_cli(self) -> None:
         """Apply runtime overrides to current process (embedded mode)."""
-        from contextunity.cli.local.runtime_env import apply_runtime_env_overrides
+        from contextunity.cli.local.runtime_env import (
+            apply_mcp_runtime_env_overrides,
+            apply_runtime_env_overrides,
+        )
 
         apply_runtime_env_overrides()
+        if self.mcp_enabled is True:
+            apply_mcp_runtime_env_overrides()
         for reset_path, reset_fn in (
             ("contextunity.core.config", "reset_core_config"),
             ("contextunity.router.core.config.main", "reset_core_config"),
@@ -82,6 +95,9 @@ class LocalSupervisor:
                     _ = reset_callable()
             except Exception:
                 pass
+        from contextunity.cli.local.activation import activate_all_local_service_configs
+
+        activate_all_local_service_configs()
 
     # ── External services ─────────────────────────────────────
 
@@ -145,8 +161,9 @@ class LocalSupervisor:
     async def _start_grpc_as_subprocess(self) -> None:
         """Start gRPC services as separate subprocesses for reload mode."""
         console.print("[cyan]Starting gRPC services as subprocesses...[/cyan]")
-        for name, (module, _port) in GRPC_SERVICE_SPECS.items():
-            proc = self._start_service_subprocess(name, [sys.executable, "-m", module], cwd=None)
+        for name in GRPC_SERVICE_SPECS:
+            command, cwd = build_service_command(name)
+            proc = self.start_service_subprocess(name, command, cwd=cwd)
             self.subprocesses[name] = proc
 
         ports = {k: v[1] for k, v in GRPC_SERVICE_SPECS.items()}
@@ -162,7 +179,7 @@ class LocalSupervisor:
 
     # ── Subprocess management ─────────────────────────────────
 
-    def _start_service_subprocess(
+    def start_service_subprocess(
         self,
         name: str,
         cmd: list[str],
@@ -179,10 +196,10 @@ class LocalSupervisor:
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
-        self._reader_tasks[name] = asyncio.ensure_future(self._stream_output(name, proc))
+        self.reader_tasks[name] = asyncio.ensure_future(self.stream_output(name, proc))
         return proc
 
-    async def _stream_output(self, name: str, proc: subprocess.Popen[bytes]) -> None:
+    async def stream_output(self, name: str, proc: subprocess.Popen[bytes]) -> None:
         """Read subprocess stdout line-by-line and print with colored prefix."""
         stdout = proc.stdout
         if stdout is None:
@@ -216,16 +233,25 @@ class LocalSupervisor:
             mode=mode,
             env_overrides=build_runtime_env_overrides(),
             subprocesses=self.subprocesses,
-            reader_tasks=self._reader_tasks,
-            stream_output_fn=self._stream_output,
+            reader_tasks=self.reader_tasks,
+            stream_output_fn=self.stream_output,
         )
         start_forge_mcp_service(
             mode=mode,
             env_overrides=build_runtime_env_overrides(),
             subprocesses=self.subprocesses,
-            reader_tasks=self._reader_tasks,
-            stream_output_fn=self._stream_output,
+            reader_tasks=self.reader_tasks,
+            stream_output_fn=self.stream_output,
+            enabled_override=self.mcp_enabled,
         )
+
+    def start_forge_mcp(self, mode: str) -> None:
+        """Start only the Forge MCP process for the dedicated local MCP mode."""
+        start_forge_mcp(self, mode)
+
+    async def ensure_mcp_brain(self) -> bool:
+        """Acquire this supervisor's lease on the shared local MCP Brain."""
+        return await ensure_mcp_brain(self)
 
     # ── Run modes ─────────────────────────────────────────────
 
@@ -233,7 +259,7 @@ class LocalSupervisor:
         """Run all services until interrupted."""
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGINT, signal.SIGTERM):
-            loop.add_signal_handler(sig, self._shutdown_event.set)
+            loop.add_signal_handler(sig, self.shutdown_event.set)
 
         try:
             if self.dev_mode:
@@ -243,12 +269,16 @@ class LocalSupervisor:
         finally:
             await self.shutdown()
 
+    async def run_mcp_forever(self) -> None:
+        """Run the minimal local MCP slice: one Brain owner plus Forge MCP."""
+        await run_mcp_lifecycle(self)
+
     async def _run_embedded(self) -> None:
         self.print_external_services_status()
         await self.start_grpc_servers(mode="embedded")
         self._start_forge(mode="embedded")
         console.print("\n[bold green]ContextUnity Local Platform is running. Press Ctrl+C to stop.[/bold green]\n")
-        _ = await self._shutdown_event.wait()
+        _ = await self.shutdown_event.wait()
         console.print("\n[yellow]Shutdown signal received. Stopping services...[/yellow]")
 
     async def _run_with_reload(self) -> None:
@@ -263,7 +293,7 @@ class LocalSupervisor:
 
         self._watcher_task = asyncio.create_task(watch_and_reload(on_change=self._on_file_change))
         try:
-            _ = await self._shutdown_event.wait()
+            _ = await self.shutdown_event.wait()
         finally:
             if self._watcher_task:
                 _ = self._watcher_task.cancel()
@@ -284,6 +314,8 @@ class LocalSupervisor:
         elif service in {"forge", "forge-mcp"}:
             console.print(f"\n[yellow]🔄 [{ts}] {service} changed — restarting forge stack...[/yellow]")
             self._restart_service("forge")
+            if FORGE_JOBS_WORKER_NAME in self.subprocesses:
+                self._restart_service(FORGE_JOBS_WORKER_NAME)
             if "forge-mcp" in self.subprocesses:
                 self._restart_service("forge-mcp")
         else:
@@ -293,7 +325,7 @@ class LocalSupervisor:
     def _restart_service(self, name: str) -> None:
         if name not in self.subprocesses:
             return
-        old_reader = self._reader_tasks.pop(name, None)
+        old_reader = self.reader_tasks.pop(name, None)
         if old_reader and not old_reader.done():
             _ = old_reader.cancel()
 
@@ -303,7 +335,7 @@ class LocalSupervisor:
             time.sleep(0.5)
 
         cmd, cwd = build_service_command(name)
-        if name in {"forge", "forge-mcp"}:
+        if name in {"forge", "forge-mcp", FORGE_JOBS_WORKER_NAME}:
             from contextunity.cli.local.forge import build_forge_subprocess_env
 
             env = build_forge_subprocess_env()
@@ -318,7 +350,7 @@ class LocalSupervisor:
             start_new_session=True,
         )
         self.subprocesses[name] = new_proc
-        self._reader_tasks[name] = asyncio.ensure_future(self._stream_output(name, new_proc))
+        self.reader_tasks[name] = asyncio.ensure_future(self.stream_output(name, new_proc))
         console.print(f"[green]✓ {name} restarted[/green]")
 
     # ── Shutdown ──────────────────────────────────────────────
@@ -360,11 +392,11 @@ class LocalSupervisor:
             self._terminate_process(name, proc)
         self.subprocesses.clear()
 
-        for task in self._reader_tasks.values():
+        for task in self.reader_tasks.values():
             _ = task.cancel()
-        if self._reader_tasks:
-            _ = await asyncio.gather(*self._reader_tasks.values(), return_exceptions=True)
-        self._reader_tasks.clear()
+        if self.reader_tasks:
+            _ = await asyncio.gather(*self.reader_tasks.values(), return_exceptions=True)
+        self.reader_tasks.clear()
 
         if self.grpc_servers:
             _ = await asyncio.gather(*(srv.stop(grace=3) for srv in self.grpc_servers))

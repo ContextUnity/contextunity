@@ -80,3 +80,31 @@ def test_apply_resolved_does_not_write_zero_in_out_when_only_total_known() -> No
     tu = trace["token_usage"]
     assert tu.get("total_tokens") == 500
     assert "input_tokens" not in tu or as_int(tu.get("input_tokens")) == 0
+
+
+def test_execution_trace_never_derives_root_totals_from_steps() -> None:
+    trace = {
+        "trace_schema_version": "contextunity.execution-trace/v1",
+        "token_usage": {"input_tokens": 0, "output_tokens": 0},
+        "steps": [{"tokens_in": 55, "tokens_out": 34}],
+    }
+
+    assert resolve_trace_token_totals(trace) == (0, 0, 0)
+    apply_resolved_tokens_to_trace(trace)
+    assert as_int(trace["token_usage"].get("total_tokens")) == 0
+
+
+def test_execution_trace_list_uses_brain_cost_micros_without_estimation() -> None:
+    trace = {
+        "id": "trace-v1",
+        "trace_schema_version": "contextunity.execution-trace/v1",
+        "agent_id": "router:planner",
+        "graph_name": "project:planner",
+        "timing_ms": 1,
+        "token_usage": {"input_tokens": 12, "output_tokens": 5, "cost_micros": 321},
+        "metadata": {"model_key": "unpriced/model"},
+        "tool_calls": [],
+    }
+
+    assert _enrich_trace_for_display(trace, service="") is True
+    assert trace["cost_usd"] == "0.000321"

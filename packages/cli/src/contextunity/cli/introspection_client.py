@@ -180,9 +180,6 @@ def parse_introspection_project(raw: Mapping[str, object]) -> IntrospectionProje
         default_embeddings = policy_raw.get("default_embeddings")
         if isinstance(default_embeddings, str):
             policy["default_embeddings"] = default_embeddings
-        tracing = policy_raw.get("langfuse_tracing")
-        if isinstance(tracing, bool):
-            policy["langfuse_tracing"] = tracing
         if policy:
             result["policy"] = policy
 
@@ -219,9 +216,15 @@ def fetch_introspection_registrations(
     from contextunity.core.contextunit_pb2 import ContextUnit
     from contextunity.core.signing import get_signing_backend
     from contextunity.core.token_utils import create_grpc_metadata_with_token
+    from contextunity.core.tokens import PlatformBound
     from google.protobuf import struct_pb2
 
-    backend = get_signing_backend(project_id=project_id or "cli-introspect")
+    backend_project_id = (
+        "platform"
+        if isinstance(token, ContextToken) and isinstance(token.project_binding, PlatformBound)
+        else project_id or "cli-introspect"
+    )
+    backend = get_signing_backend(project_id=backend_project_id)
     metadata = create_grpc_metadata_with_token(token, backend=backend)
 
     payload = struct_pb2.Struct()

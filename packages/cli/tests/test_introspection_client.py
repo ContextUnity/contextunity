@@ -25,7 +25,6 @@ def test_parse_introspection_project_round_trip() -> None:
         "policy": {
             "default_llm": "gpt-test",
             "fallback_llms": ["gpt-backup"],
-            "langfuse_tracing": False,
         },
     }
     parsed = parse_introspection_project(wire)

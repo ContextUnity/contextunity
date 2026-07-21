@@ -5,7 +5,8 @@ Forwards the operator bearer from ``CU_FORGE_BOOTSTRAP_BEARER`` or the HTTP
 session — Brain verifies the token signature and scopes.
 
 Security contract (mirrors Brain interceptor):
-- All calls require ``admin:read`` (enforced by Brain's interceptor).
+- Admin RPCs require ``admin:read``; typed UDB reads require ``trace:read``
+  (an ``admin:all`` operator token inherits both).
 - ``AdminSearchTraces`` / analytics / memory-stats calls MUST supply
   ``tenant_id`` unless the session token has ``admin:all``.
 - The client never interprets empty ``allowed_tenants`` as "all tenants" —
@@ -21,9 +22,19 @@ from contextunity.core.grpc_client_errors import wrap_client_error
 from contextunity.core.grpc_utils import create_channel
 from contextunity.core.narrowing import as_json_dict, as_json_dict_list
 from contextunity.core.sdk.contextunit import ContextUnit
+from contextunity.core.sdk.conversation import (
+    ConversationProjection,
+    ConversationRecord,
+)
+from contextunity.core.sdk.payload import get_json_dict
 from contextunity.core.sdk.responses import MemoryLayerName
 from contextunity.core.sdk.types import GrpcMetadata
+from contextunity.core.trace_inspection import (
+    TraceTerminalStatus,
+    validate_trace_terminal_status,
+)
 from contextunity.core.types import ContextUnitPayload, JsonDict
+from contextunity.core.udb import DebugCase, DebugCaseDetail, DebugCaseQuery
 
 logger = get_contextunit_logger(__name__)
 
@@ -85,6 +96,23 @@ class BrainAdminClient:
 
         return ContextUnit.from_protobuf(response_pb).payload
 
+    async def _stream(self, rpc_name: str, payload: ContextUnitPayload) -> list[ContextUnitPayload]:
+        """Dispatch one bounded streaming Brain RPC with operator authority."""
+        from contextunity.core import contextunit_pb2
+
+        unit = ContextUnit(
+            payload=payload,
+            provenance=[f"sdk:brain_admin_client:{rpc_name.lower()}"],
+        )
+        rpc = getattr(self._stub, rpc_name)
+        responses: list[ContextUnitPayload] = []
+        with wrap_client_error("BrainAdmin", rpc_name):
+            async for response_pb in rpc(
+                unit.to_protobuf(contextunit_pb2), metadata=self._metadata()
+            ):
+                responses.append(ContextUnit.from_protobuf(response_pb).payload)
+        return responses
+
     # ── Public API ────────────────────────────────────────
 
     async def list_tenants(self) -> list[JsonDict]:
@@ -102,16 +130,16 @@ class BrainAdminClient:
         tenant_id: str | None = None,
         service: str | None = None,
         agent_id: str | None = None,
-        status: str | None = None,
+        status: TraceTerminalStatus | str | None = None,
         hours: int | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> ContextUnitPayload:
-        """Cross-tenant trace search.
+        """Cross-tenant trace search with only storage-backed filters.
 
         Args:
             tenant_id: Required unless session token has ``admin:all``.
-            service: Optional service filter.
+            service: Rejected; canonical Trace storage has no service column.
             agent_id: Optional agent filter.
             status: Optional status filter.
             hours: Optional time window (hours back from now).
@@ -121,15 +149,15 @@ class BrainAdminClient:
         Returns:
             ``{"traces": [...], "total": int}``
         """
+        if service is not None:
+            raise ValueError("service filter is unsupported by canonical Trace storage")
         payload: ContextUnitPayload = {"limit": limit, "offset": offset}
         if tenant_id is not None:
             payload["tenant_id"] = tenant_id
-        if service is not None:
-            payload["service"] = service
         if agent_id is not None:
             payload["agent_id"] = agent_id
         if status is not None:
-            payload["status"] = status
+            payload["status"] = validate_trace_terminal_status(status)
         if hours is not None:
             payload["hours"] = hours
         return await self._call("AdminSearchTraces", payload)
@@ -143,6 +171,24 @@ class BrainAdminClient:
         result = await self._call("AdminGetTraceDetails", {"trace_id": trace_id})
         trace = as_json_dict(result.get("trace"))
         return trace or None
+
+    async def get_execution_trace_artifact(
+        self,
+        *,
+        tenant_id: str,
+        project_id: str,
+        artifact_id: str,
+    ) -> JsonDict:
+        """Read one protected model-attempt detail through Brain authority."""
+        result = await self._call(
+            "GetExecutionTraceArtifact",
+            {
+                "tenant_id": tenant_id,
+                "project_id": project_id,
+                "artifact_id": artifact_id,
+            },
+        )
+        return as_json_dict(result)
 
     async def admin_get_system_analytics(
         self,
@@ -177,7 +223,7 @@ class BrainAdminClient:
 
         Args:
             tenant_id: Required unless session token has ``admin:all``.
-            layer: Optional layer filter (``"episodes"`` or ``"cells"``).
+            layer: Optional layer filter (``"conversation_records"`` or ``"cells"``).
 
         Returns:
             ``{"layer_stats": {...}}``
@@ -195,7 +241,7 @@ class BrainAdminClient:
         *,
         tenant_id: str | None = None,
     ) -> JsonDict:
-        """Distinct filter values from event_journal (for admin UI dropdowns).
+        """Distinct filter values from execution traces (for admin UI dropdowns).
 
         Args:
             tenant_id: Required unless session token has ``admin:all``.
@@ -230,51 +276,37 @@ class BrainAdminClient:
         result = await self._call("AdminGetSessionTraces", payload)
         return as_json_dict_list(result.get("traces"))
 
-    async def get_related_episodes(self, trace_id: str) -> list[JsonDict]:
-        """Fetch episodic_events related to a trace by trace_id (cross-tenant).
-
-        Args:
-            trace_id: Trace to look up related episodes for.
-
-        Returns:
-            List of episode dicts (empty if trace not found or access denied).
-        """
-        result = await self._call("AdminGetRelatedEpisodes", {"trace_id": trace_id})
-        return as_json_dict_list(result.get("episodes"))
-
-    async def search_episodes(
+    async def query_conversation_history(
         self,
         *,
-        tenant_id: str | None = None,
+        tenant_id: str,
+        projection: ConversationProjection,
         user_id: str | None = None,
         session_id: str | None = None,
-        hours: int | None = None,
+        graph_run_id: str | None = None,
+        older_than_days: int | None = None,
         limit: int = 100,
         offset: int = 0,
-    ) -> ContextUnitPayload:
-        """Cross-tenant episodic event search with pagination.
-
-        Args:
-            tenant_id: Required unless session token has ``admin:all``.
-            user_id: Optional user filter.
-            session_id: Optional session filter.
-            hours: Optional time window (hours back from now).
-            limit: Max results (1–1000, default 100).
-            offset: Pagination offset.
-
-        Returns:
-            ``{"events": [...], "total": int}``
-        """
-        payload: ContextUnitPayload = {"limit": limit, "offset": offset}
-        if tenant_id is not None:
-            payload["tenant_id"] = tenant_id
+    ) -> list[JsonDict]:
+        """Read one exact tenant-bound canonical Conversation History projection."""
+        payload: ContextUnitPayload = {
+            "tenant_id": tenant_id,
+            "projection": projection,
+            "limit": limit,
+            "offset": offset,
+        }
         if user_id is not None:
             payload["user_id"] = user_id
         if session_id is not None:
             payload["session_id"] = session_id
-        if hours is not None:
-            payload["hours"] = hours
-        return await self._call("AdminSearchEpisodes", payload)
+        if graph_run_id is not None:
+            payload["graph_run_id"] = graph_run_id
+        if older_than_days is not None:
+            payload["older_than_days"] = older_than_days
+        records = await self._stream("QueryConversationHistory", payload)
+        return [
+            ConversationRecord.model_validate(record).model_dump(mode="json") for record in records
+        ]
 
     async def get_cells(
         self,
@@ -329,6 +361,59 @@ class BrainAdminClient:
         return as_json_dict(result.get("analytics"))
 
     # ── Lifecycle ─────────────────────────────────────────
+
+    async def get_debug_case(self, *, tenant_id: str, case_id: str) -> DebugCase:
+        """Read one explicit tenant-scoped UDB case through Brain's typed RPC."""
+        payload = await self._call(
+            "GetDebugCase",
+            {"tenant_id": tenant_id, "case_id": case_id},
+        )
+        return DebugCase.model_validate(get_json_dict(payload, "case"))
+
+    async def get_debug_case_detail(
+        self,
+        *,
+        tenant_id: str,
+        case_id: str,
+        history_limit: int = 20,
+    ) -> DebugCaseDetail:
+        """Read bounded raw-content-free history for one explicit tenant case."""
+        payload = await self._call(
+            "GetDebugCase",
+            {
+                "tenant_id": tenant_id,
+                "case_id": case_id,
+                "include_history": True,
+                "history_limit": history_limit,
+            },
+        )
+        return DebugCaseDetail.model_validate(get_json_dict(payload, "detail"))
+
+    async def query_debug_cases(
+        self,
+        *,
+        tenant_id: str,
+        query: DebugCaseQuery,
+    ) -> list[DebugCase]:
+        """Return bounded tenant-scoped DebugCases through Brain streaming RPC."""
+        responses = await self._stream(
+            "QueryDebugCases",
+            {"tenant_id": tenant_id, "query": query.model_dump(mode="json")},
+        )
+        return [DebugCase.model_validate(get_json_dict(payload, "case")) for payload in responses]
+
+    async def query_recurring_faults(
+        self,
+        *,
+        tenant_id: str,
+        query: DebugCaseQuery,
+    ) -> list[DebugCase]:
+        """Return bounded recurring tenant faults through Brain authority."""
+        responses = await self._stream(
+            "QueryRecurringFaults",
+            {"tenant_id": tenant_id, "query": query.model_dump(mode="json")},
+        )
+        return [DebugCase.model_validate(get_json_dict(payload, "case")) for payload in responses]
 
     async def close(self) -> None:
         """Close the underlying gRPC channel."""

@@ -55,7 +55,7 @@ class FakeBrainAdminClient:
             "traces_per_hour": [],
         }
         self._memory = memory or {
-            "episodic_events": {"count": 10},
+            "conversation_records": {"count": 10},
             "cells": {"count": 20},
         }
         self._traces = (
@@ -97,14 +97,11 @@ class FakeBrainAdminClient:
     async def get_filter_options(self, **_: object) -> dict:
         return {}
 
-    async def get_related_episodes(self, trace_id: str) -> list[dict]:
-        return []
-
     async def get_session_traces(self, session_id: str, **_: object) -> list[dict]:
         return []
 
-    async def search_episodes(self, **_: object) -> dict:
-        return {"events": [], "total": 0}
+    async def query_conversation_history(self, **_: object) -> list[dict]:
+        return []
 
     async def get_cells(self, **_: object) -> list[dict]:
         return []
@@ -149,7 +146,7 @@ async def test_index_maps_real_data(tmp_path: Path) -> None:
     assert ctx["unique_users"] == 3
     assert ctx["total_tokens"] == 1500
     assert ctx["tokens_24h_total"] == 1500
-    assert ctx["total_episodes"] == 10
+    assert ctx["total_conversation_records"] == 10
     assert ctx["total_cells"] == 20
     store.close()
 
@@ -242,12 +239,12 @@ async def test_trace_detail_none_when_not_found() -> None:
 
 
 async def test_memory_stats_maps_client() -> None:
-    memory = {"episodic_events": {"count": 55}, "cells": {"count": 99}}
+    memory = {"conversation_records": {"count": 55}, "cells": {"count": 99}}
     fake = FakeBrainAdminClient(memory=memory)
     ctx = await memory_stats_context(client=fake)
 
     # builder builds structured layer_stats from memory counts
-    assert ctx["layer_stats"]["episodic"]["total_items"] == 55
+    assert ctx["layer_stats"]["conversation_history"]["total_items"] == 55
     assert ctx["layer_stats"]["knowledge"]["total_items"] == 99
 
 

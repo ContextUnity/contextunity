@@ -1,0 +1,169 @@
+"""Cross-process local MCP Brain lifecycle contracts."""
+
+from __future__ import annotations
+
+import multiprocessing
+import signal
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Protocol
+from unittest.mock import patch
+
+import pytest
+
+
+class _FakeProcess:
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+        self.returncode: int | None = None
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def terminate(self) -> None:
+        self.returncode = 0
+
+    def kill(self) -> None:
+        self.returncode = -9
+
+    def wait(self, timeout: float | None = None) -> int:
+        _ = timeout
+        assert self.returncode is not None
+        return self.returncode
+
+
+class _Event(Protocol):
+    def set(self) -> None: ...
+
+    def wait(self, timeout: float | None = None) -> bool: ...
+
+
+def _run_forked_borrowers_scenario(tmp_path: Path) -> None:
+    """Exercise forked borrowers from a fresh, single-threaded interpreter."""
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    context = multiprocessing.get_context("fork")
+    endpoint_marker = tmp_path / "reachable"
+    starts = tmp_path / "starts"
+    stops = tmp_path / "stops"
+    original_identity = runtime._process_identity
+
+    def process_identity(pid: int) -> str | None:
+        return "proc-7101" if pid == 7101 else original_identity(pid)
+
+    def probe(_endpoint: str) -> tuple[bool, str]:
+        return endpoint_marker.exists(), "probe"
+
+    def start(_log_path: Path) -> _FakeProcess:
+        starts.write_text("start\n")
+        endpoint_marker.touch()
+        return _FakeProcess(7101)
+
+    def stop(_pid: int, _identity: str) -> None:
+        stops.write_text("stop\n")
+        endpoint_marker.unlink(missing_ok=True)
+
+    with (
+        patch.object(runtime, "check_endpoint_reachable", probe),
+        patch.object(runtime, "_runtime_fingerprint", lambda: "current"),
+        patch.object(runtime, "_process_identity", process_identity),
+        patch.object(runtime, "_start_brain", start),
+        patch.object(runtime, "_stop_managed_process", stop),
+    ):
+        first_ready, second_ready = context.Event(), context.Event()
+        first_release, second_release = context.Event(), context.Event()
+
+        def borrower(ready: _Event, release: _Event) -> None:
+            lease = runtime.acquire_brain_lease("127.0.0.1:50151", runtime_dir=tmp_path)
+            ready.set()
+            if not release.wait(timeout=5):
+                raise RuntimeError("test borrower release timed out")
+            lease.release()
+
+        first = context.Process(target=borrower, args=(first_ready, first_release))
+        second = context.Process(target=borrower, args=(second_ready, second_release))
+        first.start()
+        assert first_ready.wait(timeout=5)
+        second.start()
+        assert second_ready.wait(timeout=5)
+        assert starts.read_text().splitlines() == ["start"]
+
+        first_release.set()
+        first.join(timeout=5)
+        assert first.exitcode == 0
+        assert not stops.exists()
+        assert second.is_alive()
+
+        second_release.set()
+        second.join(timeout=5)
+        assert second.exitcode == 0
+        assert stops.read_text().splitlines() == ["stop"]
+
+
+def test_forked_borrowers_coordinate_process_lifecycle(tmp_path: Path) -> None:
+    """Forked borrowers run outside pytest's multi-threaded process."""
+    result = subprocess.run(
+        [sys.executable, __file__, str(tmp_path)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_sigterm_releases_final_brain_lease(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SIGTERM must unwind the MCP launcher instead of orphaning its Brain."""
+    from contextunity.cli import config as cli_config
+    from contextunity.cli.local import mcp, mcp_brain_runtime, runtime_env
+    from contextunity.worker import config as worker_config
+
+    released = tmp_path / "released"
+    worker_stopped = tmp_path / "worker-stopped"
+
+    class _Lease:
+        def release(self) -> None:
+            released.write_text("released\n")
+
+    def terminate_during_forge_run(*_args: object, **_kwargs: object) -> None:
+        signal.raise_signal(signal.SIGTERM)
+        raise AssertionError("SIGTERM handler returned")
+
+    monkeypatch.setattr(
+        cli_config,
+        "get_cli_config",
+        lambda: SimpleNamespace(
+            forge=SimpleNamespace(mcp_brain_runtime_dir=tmp_path, mcp_doc_embeddings_enabled=False)
+        ),
+    )
+    monkeypatch.setattr(runtime_env, "local_mcp_brain_url", lambda: "127.0.0.1:50151")
+    monkeypatch.setattr(worker_config, "reset_config", lambda: None)
+    monkeypatch.setattr(mcp_brain_runtime, "acquire_brain_lease", lambda *_args, **_kwargs: _Lease())
+    monkeypatch.setattr(mcp, "build_service_command", lambda _service: (["forge-mcp"], tmp_path))
+    monkeypatch.setattr(
+        mcp,
+        "build_forge_subprocess_env",
+        lambda **_kwargs: {"CU_FORGE_BOOTSTRAP_BEARER": "operator-token"},
+    )
+    docs_worker = SimpleNamespace()
+    monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env: docs_worker)
+    monkeypatch.setattr(
+        mcp,
+        "_terminate_docs_worker",
+        lambda worker: worker_stopped.write_text("stopped\n") if worker is docs_worker else None,
+    )
+    monkeypatch.setattr(mcp.subprocess, "run", terminate_during_forge_run)
+
+    assert mcp._run_local_mcp_stdio() == 128 + signal.SIGTERM
+    assert released.read_text() == "released\n"
+    assert worker_stopped.read_text() == "stopped\n"
+
+
+if __name__ == "__main__":
+    _run_forked_borrowers_scenario(Path(sys.argv[1]))

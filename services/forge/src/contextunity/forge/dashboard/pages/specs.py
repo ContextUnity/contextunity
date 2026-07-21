@@ -15,7 +15,6 @@ from grid_view_spec.types.content import (
     GridViewCards,
     GridViewChart,
     GridViewCharts,
-    GridViewContent,
     GridViewTemplate,
 )
 from grid_view_spec.types.filters_v2 import (
@@ -35,10 +34,7 @@ from contextunity.forge.dashboard.context_types import (
     AgentDetailContext,
     AgentHierarchyContext,
     AgentsListContext,
-    EventDetailContext,
-    EventsSearchContext,
     IndexContext,
-    MemoryEventsContext,
     MemoryStatsContext,
     TraceDetailContext,
     TracesSearchContext,
@@ -46,8 +42,6 @@ from contextunity.forge.dashboard.context_types import (
 from contextunity.forge.dashboard.json_convert import json_object_row, to_json_object, to_json_value
 from contextunity.forge.dashboard.pages.rows import (
     cell_rows,
-    events_rows,
-    memory_events_rows,
     tool_usage_rows,
 )
 
@@ -162,11 +156,11 @@ def build_index_spec(ctx: IndexContext) -> GridViewSpec:
             href="/traces/",
         ),
         GridViewCard(
-            id="episodes",
-            title="Episodes",
-            value=str(ctx.get("total_episodes", 0)),
+            id="conversation_history",
+            title="Conversation History",
+            value=str(ctx.get("total_conversation_records", 0)),
             icon="⚡",
-            href="/events/",
+            href="/memory/",
         ),
         GridViewCard(
             id="knowledge",
@@ -601,123 +595,27 @@ def build_traces_spec(ctx: TracesSearchContext) -> GridViewSpec:
     )
 
 
-def build_events_spec(ctx: EventsSearchContext) -> GridViewSpec:
-    header_id = "events_header"
-    toolbar_id = "events_toolbar"
-    table_id = "events_table"
-    toolbar = GridViewToolbar(
-        id=toolbar_id,
-        target=table_id,
-        search=GridViewSearch(param="q", backend="client", bind=table_id, compact=True),
-        counters=(
-            GridViewCounter(
-                id="events_count",
-                label="Events",
-                value=ctx["total_events"],
-            ),
-        ),
-    )
-    combined = events_rows(ctx["agent_events"] + ctx["memory_events"])
-    table = GridViewTable(
-        id=table_id,
-        backend="simple",
-        columns=(
-            GridViewColumn(id="event_type", label="Type", field="event_type"),
-            GridViewColumn(id="agent_id", label="Agent", field="agent_id"),
-            GridViewColumn(id="trace_id", label="Trace", field="trace_id"),
-            GridViewColumn(id="session_id", label="Session", field="session_id"),
-            GridViewColumn(id="created_at", label="Time", field="created_at", type="datetime"),
-            GridViewColumn(id="content", label="Content", field="content"),
-        ),
-        rows=tuple(combined),
-        row_action=GridViewLinkAction(id=f"{table_id}_row", label="", href="/events/{id}"),
-        empty_message="No events found.",
-        striped=True,
-    )
-    ctx_rows_note = GridViewContent(
-        id="events_note",
-        role="info",
-        body=f"Showing {len(combined)} episodic events (agent + memory).",
-    )
-    return GridViewSpec(
-        id="forge_events",
-        blocks=(
-            _header(header_id, "Events", subtitle="Episodic agent and memory events"),
-            ctx_rows_note,
-            toolbar,
-            table,
-        ),
-        layout=GridViewLayout(
-            root=GridViewArea(
-                id="root",
-                type="stack",
-                blocks=(header_id, "events_note"),
-                areas=(
-                    GridViewArea(
-                        id="events_card",
-                        type="table-card",
-                        blocks=(toolbar_id, table_id),
-                    ),
-                ),
-            ),
-        ),
-    )
-
-
-def build_event_detail_spec(ctx: EventDetailContext) -> GridViewSpec:
-    header_id = "event_detail_header"
-    body_id = "event_detail_body"
-    event = ctx["event"]
-    if event is None:
-        body = GridViewContent(
-            id=body_id,
-            role="empty",
-            body="Event not found.",
-        )
-        title = f"Event {ctx['event_id']}"
-    else:
-        lines = [
-            f"Type: {as_str(event.get('event_type'))}",
-            f"Agent: {as_str(event.get('agent_id'))}",
-            f"Trace: {as_str(event.get('trace_id'))}",
-            f"Session: {as_str(event.get('session_id'))}",
-            f"Created: {as_str(event.get('created_at'))}",
-            "",
-            as_str(event.get("content")),
-        ]
-        body = GridViewContent(id=body_id, role="text", body="\n".join(lines))
-        title = as_str(event.get("event_type"), default="Event")
-    return GridViewSpec(
-        id="forge_event_detail",
-        blocks=(_header(header_id, title, subtitle=as_str(ctx["event_id"])), body),
-        layout=GridViewLayout(
-            root=GridViewArea(id="root", type="stack", blocks=(header_id, body_id)),
-        ),
-    )
-
-
 def build_memory_stats_spec(ctx: MemoryStatsContext) -> GridViewSpec:
     header_id = "memory_header"
     cards_id = "memory_kpis"
     nodes_id = "memory_nodes"
     source_types_id = "memory_source_types"
-    events_id = "memory_recent"
 
     layer_stats = ctx["layer_stats"]
-    episodic = layer_stats.get("episodic")
+    conversation_history = layer_stats.get("conversation_history")
     knowledge = layer_stats.get("knowledge")
-    episodic_total = 0
+    conversation_total = 0
     knowledge_total = 0
-    if is_json_dict(episodic):
-        episodic_total = as_int(episodic.get("total_items"))
+    if is_json_dict(conversation_history):
+        conversation_total = as_int(conversation_history.get("total_items"))
     if is_json_dict(knowledge):
         knowledge_total = as_int(knowledge.get("total_items"))
     source_types = as_json_dict(knowledge.get("by_source_type")) if is_json_dict(knowledge) else {}
     cards = (
         GridViewCard(
-            id="episodic",
-            title="Episodic",
-            value=str(episodic_total),
+            id="conversation_history",
+            title="Conversation History",
+            value=str(conversation_total),
             icon="⚡",
         ),
         GridViewCard(
@@ -754,37 +652,13 @@ def build_memory_stats_spec(ctx: MemoryStatsContext) -> GridViewSpec:
         empty_message="No BrainCell source types.",
         striped=True,
     )
-    recent_rows: list[JsonObject] = []
-    for ev in ctx["recent_events"]:
-        recent_rows.append(
-            json_object_row(
-                event_type=to_json_value(ev.get("event_type")),
-                user_id=to_json_value(ev.get("user_id")),
-                created_at=to_json_value(ev.get("created_at")),
-                content=as_str(ev.get("content"))[:120],
-            )
-        )
-    events_table = GridViewTable(
-        id=events_id,
-        backend="simple",
-        columns=(
-            GridViewColumn(id="event_type", label="Type", field="event_type"),
-            GridViewColumn(id="user_id", label="User", field="user_id"),
-            GridViewColumn(id="created_at", label="Time", field="created_at", type="datetime"),
-            GridViewColumn(id="content", label="Content", field="content"),
-        ),
-        rows=tuple(recent_rows),
-        empty_message="No recent events.",
-        striped=True,
-    )
     return GridViewSpec(
         id="forge_memory",
         blocks=(
-            _header(header_id, "Memory", subtitle="BrainCell and episodic layer statistics"),
+            _header(header_id, "Memory", subtitle="BrainCell and Conversation History statistics"),
             GridViewCards(id=cards_id, cards=cards, presentation="panel"),
             nodes_table,
             source_table,
-            events_table,
         ),
         layout=GridViewLayout(
             root=GridViewArea(
@@ -796,39 +670,7 @@ def build_memory_stats_spec(ctx: MemoryStatsContext) -> GridViewSpec:
                     GridViewArea(
                         id="source_types_card", type="table-card", blocks=(source_types_id,)
                     ),
-                    GridViewArea(id="events_card", type="table-card", blocks=(events_id,)),
                 ),
-            ),
-        ),
-    )
-
-
-def build_memory_events_spec(ctx: MemoryEventsContext) -> GridViewSpec:
-    header_id = "memory_events_header"
-    table_id = "memory_events_table"
-    table = GridViewTable(
-        id=table_id,
-        backend="simple",
-        columns=(
-            GridViewColumn(id="data_type", label="Type", field="data_type"),
-            GridViewColumn(id="user_id", label="User", field="user_id"),
-            GridViewColumn(id="tenant_id", label="Tenant", field="tenant_id"),
-            GridViewColumn(id="created_at", label="Time", field="created_at", type="datetime"),
-            GridViewColumn(id="content", label="Content", field="content"),
-        ),
-        rows=tuple(memory_events_rows(ctx["events"])),
-        empty_message="No memory events.",
-        striped=True,
-    )
-    return GridViewSpec(
-        id="forge_memory_events",
-        blocks=(_header(header_id, "Memory Events"), table),
-        layout=GridViewLayout(
-            root=GridViewArea(
-                id="root",
-                type="stack",
-                blocks=(header_id,),
-                areas=(GridViewArea(id="card", type="table-card", blocks=(table_id,)),),
             ),
         ),
     )
@@ -885,10 +727,7 @@ __all__ = [
     "build_agent_detail_spec",
     "build_agent_hierarchy_spec",
     "build_agents_spec",
-    "build_event_detail_spec",
-    "build_events_spec",
     "build_index_spec",
-    "build_memory_events_spec",
     "build_memory_stats_spec",
     "build_trace_detail_spec",
     "build_traces_spec",

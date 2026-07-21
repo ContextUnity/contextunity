@@ -14,11 +14,8 @@ __all__ = [
     "AgentStats",
     "AgentsListContext",
     "ChartDataPayload",
-    "EventDetailContext",
-    "EventsSearchContext",
     "ExecutionRow",
     "IndexContext",
-    "MemoryEventsContext",
     "MemoryStatsContext",
     "TraceDetailContext",
     "TracesSearchContext",
@@ -50,7 +47,7 @@ class IndexContext(TypedDict):
     total_traces: int
     traces_24h: int
     traces_1h: int
-    total_episodes: int
+    total_conversation_records: int
     total_cells: int
     tokens_24h_total: int
     total_tokens: int
@@ -118,32 +115,11 @@ class TraceDetailContext(TypedDict):
     cost_usd: float
     session_traces: list[JsonDict]
     journey_steps: list[JsonDict]
-    related_episodes: list[JsonDict]
+    related_conversation_records: list[JsonDict]
     related_cells: list[JsonDict]
     redis_state: JsonDict
-    langfuse_url: str
     graph_info_json: str
     messages_flow_json: str
-
-
-class EventsSearchContext(TypedDict):
-    active_nav: str
-    event_type: str
-    agent_id: str
-    trace_id: str
-    session_id: str
-    tenant_id: str
-    search_query: str
-    time_range: str
-    agent_events: list[JsonDict]
-    memory_events: list[JsonDict]
-    total_events: int
-
-
-class EventDetailContext(TypedDict):
-    active_nav: str
-    event_id: str
-    event: JsonDict | None
 
 
 class MemoryStatsContext(TypedDict):
@@ -154,15 +130,6 @@ class MemoryStatsContext(TypedDict):
     layer_stats: JsonDict
     cells: list[JsonDict]
     knowledge_stats: JsonDict
-    recent_events: list[JsonDict]
-
-
-class MemoryEventsContext(TypedDict):
-    active_nav: str
-    events: list[JsonDict]
-    tenant_id: str
-    data_type: str
-    subagent_id: str
 
 
 class ChartDataPayload(TypedDict):

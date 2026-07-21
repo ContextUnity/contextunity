@@ -8,11 +8,23 @@ context — catching Django-filter / missing-context regressions.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Callable
+from typing import TypeVar
+
 import pytest
+import pytest_asyncio
+from httpx2 import ASGITransport, AsyncClient
 from starlette.applications import Starlette
-from starlette.testclient import TestClient
 
 from contextunity.forge.dashboard.routes import routes
+
+pytestmark = [
+    pytest.mark.asyncio,
+    pytest.mark.usefixtures("inline_dashboard_rendering"),
+    pytest.mark.usefixtures("offline_dashboard_clients"),
+]
+
+_T = TypeVar("_T")
 
 _PATHS = [
     "/",
@@ -20,26 +32,38 @@ _PATHS = [
     "/agents/1/",
     "/agents/hierarchy/",
     "/agents/hierarchy/t123/",
-    "/events/",
-    "/events/e1/",
     "/memory/",
-    "/memory/events/",
     "/traces/",
     "/traces/tr1/",
     "/api/chart-data/",
 ]
 
 
+async def _run_inline(func: Callable[[], _T]) -> _T:
+    return func()
+
+
 @pytest.fixture
-def client() -> TestClient:
+def inline_dashboard_rendering(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep render assertions independent from the runtime's thread executor."""
+    monkeypatch.setattr(
+        "contextunity.forge.dashboard.render.run_in_threadpool",
+        _run_inline,
+    )
+
+
+@pytest_asyncio.fixture
+async def client() -> AsyncIterator[AsyncClient]:
     # No auth middleware → handlers run and templates render.
     app = Starlette(routes=routes)
-    return TestClient(app, raise_server_exceptions=False)
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as test_client:
+        yield test_client
 
 
 @pytest.mark.parametrize("path", _PATHS)
-def test_route_renders_without_server_error(client: TestClient, path: str) -> None:
-    resp = client.get(path)
+async def test_route_renders_without_server_error(client: AsyncClient, path: str) -> None:
+    resp = await client.get(path)
     assert resp.status_code == 200, f"{path} → {resp.status_code} (template/handler error)"
 
 
@@ -47,16 +71,16 @@ def test_route_renders_without_server_error(client: TestClient, path: str) -> No
     "path",
     [p for p in _PATHS if p != "/api/chart-data/"],
 )
-def test_route_renders_grid_view_spec(client: TestClient, path: str) -> None:
+async def test_route_renders_grid_view_spec(client: AsyncClient, path: str) -> None:
     """HTML dashboard routes must embed a validated GridViewSpec render."""
-    resp = client.get(path)
+    resp = await client.get(path)
     assert resp.status_code == 200
     assert "data-cm-grid-view-spec" in resp.text or "cm-grid-view-spec" in resp.text
 
 
-def test_index_renders_kpi_card_values(client: TestClient) -> None:
+async def test_index_renders_kpi_card_values(client: AsyncClient) -> None:
     """Overview KPI cards must SSR values (not title-only stubs)."""
-    resp = client.get("/")
+    resp = await client.get("/")
     assert resp.status_code == 200
     html = resp.text
     assert "cm-card-value" in html
@@ -66,9 +90,9 @@ def test_index_renders_kpi_card_values(client: TestClient) -> None:
     assert "cm-dashboard-page cm-page-table-layout" not in html
 
 
-def test_traces_page_renders_table_rows(client: TestClient) -> None:
+async def test_traces_page_renders_table_rows(client: AsyncClient) -> None:
     """Traces list must include SSR table rows when Brain returns data."""
-    resp = client.get("/traces/?range=all")
+    resp = await client.get("/traces/?range=all")
     assert resp.status_code == 200
     assert "traces_table" in resp.text
     assert "cm-page-table-layout" in resp.text

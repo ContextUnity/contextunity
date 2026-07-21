@@ -1,0 +1,223 @@
+"""Filesystem and ownership regressions for the local MCP Brain runtime."""
+
+from __future__ import annotations
+
+import stat
+from pathlib import Path
+
+import pytest
+
+
+class _OwnedProcess:
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+        self.returncode: int | None = None
+        self.terminated = False
+        self.waited = False
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def terminate(self) -> None:
+        self.terminated = True
+
+    def kill(self) -> None:
+        raise AssertionError("graceful termination should be sufficient")
+
+    def wait(self, timeout: float | None = None) -> int:
+        assert timeout == 5.0
+        self.waited = True
+        self.returncode = 0
+        return 0
+
+
+def test_secure_runtime_directory_rejects_symlink_and_enforces_private_mode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    private_dir = tmp_path / "private"
+    private_dir.mkdir(mode=0o755)
+    runtime._ensure_secure_runtime_dir(private_dir)
+
+    assert stat.S_IMODE(private_dir.stat().st_mode) == 0o700
+
+    target = tmp_path / "target"
+    target.mkdir(mode=0o700)
+    symlink = tmp_path / "runtime-link"
+    symlink.symlink_to(target, target_is_directory=True)
+
+    with pytest.raises(RuntimeError, match="not a real directory"):
+        runtime._ensure_secure_runtime_dir(symlink)
+
+    monkeypatch.setattr(runtime.os, "getuid", lambda: private_dir.stat().st_uid + 1)
+    with pytest.raises(RuntimeError, match="not owned by the current user"):
+        runtime._ensure_secure_runtime_dir(private_dir)
+
+
+def test_runtime_lock_is_private_and_does_not_follow_symlinks(tmp_path: Path) -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    runtime_dir = tmp_path / "runtime"
+    lock_path = runtime_dir / "brain.lock"
+    with runtime._RuntimeLock(lock_path):
+        assert stat.S_IMODE(lock_path.stat().st_mode) == 0o600
+
+    victim = tmp_path / "victim.lock"
+    victim.write_text("unchanged")
+    symlink = runtime_dir / "linked.lock"
+    symlink.symlink_to(victim)
+
+    with pytest.raises(OSError):
+        with runtime._RuntimeLock(symlink):
+            raise AssertionError("symlink-backed lock must not open")
+
+    assert victim.read_text() == "unchanged"
+
+
+def test_runtime_log_is_private_and_does_not_follow_symlinks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    process = _OwnedProcess(7201)
+    monkeypatch.setattr(runtime, "build_service_command", lambda _service: (["brain"], tmp_path))
+    monkeypatch.setattr(runtime, "build_service_env", lambda: {})
+    monkeypatch.setattr(runtime.subprocess, "Popen", lambda *_args, **_kwargs: process)
+
+    runtime_dir = tmp_path / "runtime"
+    log_path = runtime_dir / "brain.log"
+    assert runtime._start_brain(log_path) is process
+    assert stat.S_IMODE(log_path.stat().st_mode) == 0o600
+
+    victim = tmp_path / "victim.log"
+    victim.write_text("unchanged")
+    symlink = runtime_dir / "linked.log"
+    symlink.symlink_to(victim)
+
+    with pytest.raises(OSError):
+        runtime._start_brain(symlink)
+
+    assert victim.read_text() == "unchanged"
+
+
+def test_runtime_state_is_private_and_replaces_symlink_without_following_it(tmp_path: Path) -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    runtime_dir = tmp_path / "runtime"
+    runtime_dir.mkdir(mode=0o700)
+    victim = tmp_path / "victim.json"
+    victim.write_text("unchanged")
+    state_path = runtime_dir / "brain.json"
+    state_path.symlink_to(victim)
+    state = runtime._RuntimeState(
+        schema=1,
+        endpoint="127.0.0.1:50151",
+        fingerprint="current",
+        pid=7201,
+        process_identity="proc-7201",
+        leases={},
+    )
+
+    runtime._write_state(state_path, state)
+
+    assert not state_path.is_symlink()
+    assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
+    assert victim.read_text() == "unchanged"
+
+
+@pytest.mark.parametrize("state_payload", [None, "not-json"])
+def test_final_owner_reaps_exact_process_when_state_is_missing_or_corrupt(
+    tmp_path: Path,
+    state_payload: str | None,
+) -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    endpoint = "127.0.0.1:50151"
+    process = _OwnedProcess(7202)
+    state_path = runtime.runtime_state_path(endpoint, runtime_dir=tmp_path)
+    if state_payload is not None:
+        tmp_path.mkdir(mode=0o700, exist_ok=True)
+        state_path.write_text(state_payload)
+        state_path.chmod(0o600)
+    lease = runtime.BrainLease(
+        endpoint=endpoint,
+        lease_id="owner",
+        runtime_dir=tmp_path,
+        started=True,
+        _owned_process=process,
+    )
+
+    lease.release()
+
+    assert process.terminated
+    assert process.waited
+
+
+def test_transient_unreachable_managed_brain_with_live_leases_is_not_replaced(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    endpoint = "127.0.0.1:50151"
+    state_path = runtime.runtime_state_path(endpoint, runtime_dir=tmp_path)
+    state = runtime._RuntimeState(
+        schema=1,
+        endpoint=endpoint,
+        fingerprint="current",
+        pid=7203,
+        process_identity="proc-7203",
+        leases={"live": {"pid": 7204, "process_identity": "proc-7204"}},
+    )
+    runtime._write_state(state_path, state)
+    stops: list[int] = []
+    monkeypatch.setattr(runtime, "_runtime_fingerprint", lambda: "current")
+    monkeypatch.setattr(runtime, "_process_identity", lambda pid: f"proc-{pid}")
+    monkeypatch.setattr(runtime, "check_endpoint_reachable", lambda _endpoint: (False, "down"))
+    monkeypatch.setattr(runtime, "_stop_managed_process", lambda pid, _identity: stops.append(pid))
+
+    def reject_start(_log_path: Path) -> _OwnedProcess:
+        raise AssertionError("an unreachable managed Brain with live leases must not be replaced")
+
+    monkeypatch.setattr(runtime, "_start_brain", reject_start)
+
+    with pytest.raises(RuntimeError, match="temporarily unreachable.*active borrowers"):
+        runtime.acquire_brain_lease(endpoint, runtime_dir=tmp_path)
+
+    assert stops == []
+    assert runtime._read_state(state_path) == state
+
+
+def test_non_linux_runtime_fails_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    monkeypatch.setattr(runtime.sys, "platform", "darwin")
+
+    with pytest.raises(RuntimeError, match="supported only on Linux"):
+        runtime.acquire_brain_lease("127.0.0.1:50151", runtime_dir=tmp_path)
+
+
+def test_cli_config_uses_stable_temp_runtime_dir_when_xdg_differs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli import config as cli_config
+
+    runtime_base = tmp_path / "xdg-runtime"
+    runtime_base.mkdir(mode=0o700)
+    shared_base = tmp_path / "shared-temp"
+    shared_base.mkdir()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime_base))
+    monkeypatch.delenv("CU_FORGE_MCP_RUNTIME_BASE_DIR", raising=False)
+    monkeypatch.setattr(cli_config.tempfile, "gettempdir", lambda: str(shared_base))
+
+    config = cli_config.CliConfig()
+
+    assert config.forge.mcp_runtime_base_dir == shared_base
+    assert config.forge.mcp_brain_runtime_dir.parent == shared_base

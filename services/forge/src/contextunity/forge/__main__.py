@@ -8,7 +8,19 @@ from contextunity.core.config import get_env
 
 from .config import get_config, validate_http_runtime_security
 
-_CLI_SUBCOMMANDS = frozenset({"status", "traces", "memory", "events"})
+_CLI_SUBCOMMANDS = frozenset(
+    {
+        "status",
+        "traces",
+        "debug-case",
+        "fault-spool-status",
+        "fault-spool-records",
+        "memory",
+        "conversations",
+        "jobs",
+        "docs",
+    }
+)
 
 
 def _run_http() -> None:

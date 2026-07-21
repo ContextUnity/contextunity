@@ -21,11 +21,13 @@ class CLIClient:
         profile: str | None = None,
         tenant: str | None = None,
         url: str | None = None,
+        router_url: str | None = None,
         token: str | None = None,
     ) -> None:
         self.profile = profile if profile is not None else resolve_operator_profile(default="local")
         self.tenant = tenant
         self.url = url
+        self.router_url = router_url
         self._token_override = token
 
     def _resolve_token_string(self) -> str:
@@ -86,8 +88,8 @@ class CLIClient:
         )
 
     def resolve_router_url(self) -> str:
-        if self.url:
-            raw = self.url.strip()
+        if self.router_url:
+            raw = self.router_url.strip()
             if raw.startswith("remote:"):
                 return raw.removeprefix("remote:")
             return raw

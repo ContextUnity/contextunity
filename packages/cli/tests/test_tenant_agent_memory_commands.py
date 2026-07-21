@@ -13,10 +13,14 @@ real gRPC round trip.
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
 import threading
 from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import UUID, uuid4
 
 import grpc
 import pytest
@@ -35,6 +39,7 @@ def brain_grpc_addr(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     from contextunity.brain.core.config import reset_core_config as reset_brain_config
 
     monkeypatch.setenv("CU_BRAIN_SYNAPSES_ENABLED", "true")
+    monkeypatch.setenv("CU_BRAIN_UDB_ENABLED", "true")
     reset_brain_config()
 
     server_port: list[int] = []
@@ -136,11 +141,13 @@ def signed_local_token(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
 
     project_id = "contextunity-local"
     secret = "cli-platform-secret"
-    monkeypatch.setenv("CU_PROJECT_SECRET", secret)
+    monkeypatch.setenv("CU_PLATFORM_SECRET", secret)
+    monkeypatch.setenv("CU_PROJECT_SECRET", "")
+    monkeypatch.setenv("CU_SHIELD_GRPC_URL", "")
     monkeypatch.setattr(ServicePermissionInterceptor, "_is_token_revoked", _async_false, raising=True)
     reset_core_config()
     set_signing_backend(HmacBackend(project_id, secret))
-    bearer, _token, _exp = mint_local_operator_token(project_id=project_id, project_secret=secret)
+    bearer, _token, _exp = mint_local_operator_token(platform_secret=secret)
     yield bearer
     reset_signing_backend()
     reset_core_config()
@@ -237,6 +244,192 @@ class TestAgentCommands:
         assert result.exit_code == 0, result.output
         payload = json.loads(result.output)
         assert "traces" in payload
+
+
+class TestDebugCommands:
+    def test_debug_commands_import_no_storage_redis_or_exporter_fallback(self) -> None:
+        from contextunity.cli.commands import debug
+
+        source = Path(debug.__file__).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        imported = {
+            node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module is not None
+        }
+        forbidden_prefixes = (
+            "contextunity.brain.storage",
+            "redis",
+            "opentelemetry",
+            "langfuse",
+        )
+        assert not {module for module in imported if module.startswith(forbidden_prefixes)}
+
+    def test_debug_cases_and_detail_use_real_brain_contract(
+        self,
+        brain_grpc_addr: str,
+        signed_local_token: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from contextunity.cli.client import CLIClient
+        from contextunity.cli.main import app
+        from contextunity.core.udb import FaultOccurrence, UdbComparisonKey
+
+        bearer = _scoped_bearer(
+            permissions=("trace:read", "trace:write", "admin:read"),
+            allowed_tenants=("cli-platform",),
+        )
+
+        async def _seed() -> tuple[str, str]:
+            client = CLIClient(
+                tenant="cli-platform",
+                url=brain_grpc_addr,
+                token=bearer,
+            ).brain()
+            try:
+                stored_trace_id = await client.log_trace(
+                    tenant_id="cli-platform",
+                    agent_id="debug-cli",
+                    session_id="debug-cli-session",
+                    graph_name="debug-cli-graph",
+                    tool_calls=[{"arguments": "must-not-render"}],
+                    security_flags={"private": "must-not-render"},
+                    metadata={"secret": "must-not-render"},
+                    timing_ms=7,
+                )
+                trace_id = UUID(stored_trace_id)
+                case = await client.report_fault_occurrence(
+                    FaultOccurrence(
+                        occurrence_id=uuid4(),
+                        tenant_id="cli-platform",
+                        producer_id="cli:test",
+                        idempotency_key=f"cli:{uuid4()}",
+                        fingerprint_version="contextunity.udb-fingerprint/v1",
+                        fingerprint="c" * 64,
+                        fault_class="upstream_fault",
+                        operation_kind="brain_search",
+                        fault_code="brain.search.unavailable",
+                        comparison_key=UdbComparisonKey(
+                            tenant_id="cli-platform",
+                            operation_kind="brain_search",
+                            capability_class="brain:search",
+                        ),
+                        trace_id=trace_id,
+                        occurred_at=datetime(2026, 7, 20, 10, 15, tzinfo=UTC),
+                    )
+                )
+                return str(case.case_id), str(trace_id)
+            finally:
+                await client.channel.close()
+
+        case_id, trace_ref = asyncio.run(_seed())
+        monkeypatch.setenv("CU_TOKEN", bearer)
+
+        listed = runner.invoke(
+            app,
+            [
+                "debug",
+                "cases",
+                "--tenant",
+                "cli-platform",
+                "--url",
+                brain_grpc_addr,
+                "--trace-id",
+                trace_ref,
+                "--json",
+            ],
+        )
+        assert listed.exit_code == 0, listed.output
+        listed_payload = json.loads(listed.output)
+        assert [item["case_id"] for item in listed_payload["cases"]] == [case_id]
+
+        detailed = runner.invoke(
+            app,
+            [
+                "debug",
+                "case",
+                case_id,
+                "--tenant",
+                "cli-platform",
+                "--url",
+                brain_grpc_addr,
+                "--history-limit",
+                "10",
+                "--json",
+            ],
+        )
+        assert detailed.exit_code == 0, detailed.output
+        detail_payload = json.loads(detailed.output)
+        assert detail_payload["case"]["case_id"] == case_id
+        assert detail_payload["occurrences"][0]["trace_id"] == trace_ref
+
+        trace_list = runner.invoke(
+            app,
+            [
+                "agent",
+                "traces",
+                "--tenant",
+                "cli-platform",
+                "--url",
+                brain_grpc_addr,
+                "--json",
+            ],
+        )
+        assert trace_list.exit_code == 0, trace_list.output
+        trace_list_payload = json.loads(trace_list.output)
+        assert set(trace_list_payload["traces"][0]) == {
+            "id",
+            "tenant_id",
+            "agent_id",
+            "graph_name",
+            "graph_run_id",
+            "timing_ms",
+            "terminal_status",
+            "created_at",
+        }
+        assert "must-not-render" not in trace_list.output
+        assert "debug-cli-session" not in trace_list.output
+
+        trace = runner.invoke(
+            app,
+            [
+                "agent",
+                "trace",
+                trace_ref,
+                "--url",
+                brain_grpc_addr,
+                "--json",
+            ],
+        )
+        assert trace.exit_code == 0, trace.output
+        trace_payload = json.loads(trace.output)
+        assert trace_payload["id"] == trace_ref
+        assert trace_payload["tenant_id"] == "cli-platform"
+        assert set(trace_payload) == {
+            "id",
+            "tenant_id",
+            "agent_id",
+            "graph_name",
+            "graph_run_id",
+            "timing_ms",
+            "terminal_status",
+            "created_at",
+        }
+        assert "must-not-render" not in trace.output
+        assert "debug-cli-session" not in trace.output
+
+        denied = runner.invoke(
+            app,
+            [
+                "debug",
+                "cases",
+                "--tenant",
+                "other-tenant",
+                "--url",
+                brain_grpc_addr,
+                "--json",
+            ],
+        )
+        assert denied.exit_code != 0
+        assert case_id not in denied.output
 
 
 class TestMemorySynapseCommands:

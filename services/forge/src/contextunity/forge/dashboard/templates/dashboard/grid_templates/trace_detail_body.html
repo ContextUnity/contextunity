@@ -4,13 +4,9 @@
     <a href="{{ request.url_for('traces_search') }}" style="color:var(--cm-muted); font-size:0.85rem; text-decoration:none; margin-right:1.25rem; font-weight:500">← Back</a>
 
     <code style="font-size:0.95rem; font-weight:600; padding:0.3rem 0.6rem; background:rgba(255,255,255,0.05); border-radius:6px; color:var(--cm-text)">trace_id:{{trace_id}}</code>
-    
-    {% if trace.langfuse_enabled != False and langfuse_url %}
-    <a href="{{langfuse_url}}" target="_blank" class="cu-badge"
-        style="background:rgba(255,0,189,0.1); color:#ff00bd; border:1px solid #ff00bd; margin-left:1rem;">🛡️ Langfuse</a>
-    {% else %}
-    <span class="cu-badge"
-        style="background:rgba(128,128,128,0.1); color:#888; border:1px dashed #888; margin-left:1rem;">🛡️ Langfuse (Disabled)</span>
+    {% if trace and trace.tenant_id %}
+    <a href="{{ request.url_for('debug_cases') }}?tenant_id={{ trace.tenant_id | urlencode }}&trace_id={{ trace_id | urlencode }}"
+       style="margin-left:0.75rem; color:var(--cm-accent); text-decoration:none">Related DebugCases</a>
     {% endif %}
 
     <div style="margin-left:auto; font-size:0.85rem; display:flex; align-items:center; gap:0.4rem;">
@@ -84,7 +80,7 @@
                     {% elif trace.redis_encrypted %}
                     <span class="cu-badge cu-badge-sky" title="Redis — plain transport, data encrypted at rest (AES-256)">🔐 Redis (encrypted)</span>
                     {% else %}
-                    <span class="cu-badge cu-badge-amber" title="Redis — unencrypted transport and data (set REDIS_SECRET_KEY + rediss:// to secure)">📡 Redis (plain)</span>
+                    <span class="cu-badge cu-badge-amber" title="Redis — unencrypted transport (use rediss:// to enable TLS)">📡 Redis (plain)</span>
                     {% endif %}
                 {% else %}
                 <span class="cu-badge" style="background:rgba(128,128,128,0.08); color:#888; border:1px dashed rgba(128,128,128,0.3); padding:0.1rem 0.3rem; font-size:0.7rem" title="Ephemeral state — secrets and checkpoints stored unencrypted in process memory. Lost on restart.">💾 In-Memory (unencrypted)</span>

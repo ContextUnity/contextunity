@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
+from contextunity.core.udb import DebugCaseState
+from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -11,23 +15,24 @@ from contextunity.forge.dashboard.pages.builders import (
     agent_hierarchy_context,
     agents_list_context,
     chart_data_payload,
-    event_detail_context,
-    events_search_context,
     index_context,
-    memory_events_context,
     memory_stats_context,
     trace_detail_context,
     traces_search_context,
+)
+from contextunity.forge.dashboard.pages.debug_cases import (
+    build_debug_case_detail_spec,
+    build_debug_cases_spec,
+    debug_case_detail_context,
+    debug_case_rows,
+    debug_cases_context,
 )
 from contextunity.forge.dashboard.pages.rows import agents_rows, traces_rows
 from contextunity.forge.dashboard.pages.specs import (
     build_agent_detail_spec,
     build_agent_hierarchy_spec,
     build_agents_spec,
-    build_event_detail_spec,
-    build_events_spec,
     build_index_spec,
-    build_memory_events_spec,
     build_memory_stats_spec,
     build_trace_detail_spec,
     build_traces_spec,
@@ -98,34 +103,6 @@ async def agent_hierarchy(request: Request) -> JSONResponse | object:
     )
 
 
-async def events_search(request: Request) -> JSONResponse | object:
-    """Events search page — GET /events/"""
-    ctx = await events_search_context()
-    spec = build_events_spec(ctx)
-    return await render_dashboard_page(
-        request,
-        spec,
-        (),
-        page_title="Events",
-        active_nav="events",
-        page_layout="table",
-    )
-
-
-async def event_detail(request: Request) -> JSONResponse | object:
-    """Event detail page — GET /events/{event_id}/"""
-    event_id = request.path_params["event_id"]
-    ctx = await event_detail_context(event_id)
-    spec = build_event_detail_spec(ctx)
-    return await render_dashboard_page(
-        request,
-        spec,
-        (),
-        page_title="Event Detail",
-        active_nav="events",
-    )
-
-
 async def memory_stats(request: Request) -> JSONResponse | object:
     """Memory stats page — GET /memory/"""
     ctx = await memory_stats_context()
@@ -140,25 +117,14 @@ async def memory_stats(request: Request) -> JSONResponse | object:
     )
 
 
-async def memory_events(request: Request) -> JSONResponse | object:
-    """Memory events page — GET /memory/events/"""
-    ctx = await memory_events_context()
-    spec = build_memory_events_spec(ctx)
-    return await render_dashboard_page(
-        request,
-        spec,
-        (),
-        page_title="Memory Events",
-        active_nav="memory",
-        page_layout="table",
-    )
-
-
 async def traces_search(request: Request) -> JSONResponse | object:
     """Traces search page — GET /traces/"""
     from contextunity.forge.dashboard.pages.builders import DEFAULT_TRACE_TIME_RANGE
 
     qp = request.query_params
+    service = qp.get("service", "").strip()
+    if service:
+        raise HTTPException(400, detail="service filter is unsupported by canonical Trace storage")
     ctx = await traces_search_context(
         time_range=qp.get("range") or DEFAULT_TRACE_TIME_RANGE,
         tenant_id=qp.get("tenant_id", ""),
@@ -166,7 +132,7 @@ async def traces_search(request: Request) -> JSONResponse | object:
         graph_name=qp.get("graph_name", ""),
         user_id=qp.get("user_id", ""),
         session_id=qp.get("session_id", ""),
-        service=qp.get("service", ""),
+        service="",
     )
     spec = build_traces_spec(ctx)
     return await render_dashboard_page(
@@ -193,6 +159,107 @@ async def trace_detail(request: Request) -> JSONResponse | object:
     )
 
 
+def _bounded_query_int(
+    request: Request,
+    name: str,
+    *,
+    default: int,
+    minimum: int,
+    maximum: int,
+) -> int:
+    raw = request.query_params.get(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise HTTPException(400, detail=f"{name} must be an integer") from exc
+    if value < minimum or value > maximum:
+        raise HTTPException(400, detail=f"{name} must be between {minimum} and {maximum}")
+    return value
+
+
+def _strict_query_bool(raw: str | None, *, name: str) -> bool:
+    """Parse one documented boolean query value without widening malformed input."""
+    if raw is None:
+        return False
+    value = raw.strip().lower()
+    if value in {"0", "false", "no"}:
+        return False
+    if value in {"1", "true", "yes"}:
+        return True
+    raise HTTPException(400, detail=f"{name} must be true or false")
+
+
+def _strict_query_uuid(raw: str | None, *, name: str) -> str | None:
+    """Normalize one optional UUID query value or reject it at the HTTP boundary."""
+    if raw is None:
+        return None
+    value = raw.strip()
+    if not value:
+        raise HTTPException(400, detail=f"{name} must be a UUID")
+    try:
+        return str(UUID(value))
+    except ValueError as exc:
+        raise HTTPException(400, detail=f"{name} must be a UUID") from exc
+
+
+async def debug_cases(request: Request) -> JSONResponse | object:
+    """Distinct bounded UDB list — GET /debug-cases/."""
+    qp = request.query_params
+    tenant_id = qp.get("tenant_id", "").strip()
+    if not tenant_id:
+        raise HTTPException(400, detail="tenant_id is required")
+    state_raw = qp.get("state", "").strip()
+    state: DebugCaseState | None = None
+    if state_raw == "open":
+        state = "open"
+    elif state_raw == "resolved":
+        state = "resolved"
+    elif state_raw:
+        raise HTTPException(400, detail="state must be open or resolved")
+    ctx = await debug_cases_context(
+        tenant_id=tenant_id,
+        state=state,
+        minimum_fault_count=_bounded_query_int(
+            request, "minimum_fault_count", default=1, minimum=1, maximum=1_000_000
+        ),
+        trace_id=_strict_query_uuid(qp.get("trace_id"), name="trace_id"),
+        graph_run_id=_strict_query_uuid(qp.get("graph_run_id"), name="graph_run_id"),
+        recurring=_strict_query_bool(qp.get("recurring"), name="recurring"),
+        limit=_bounded_query_int(request, "limit", default=20, minimum=1, maximum=100),
+    )
+    return await render_dashboard_page(
+        request,
+        build_debug_cases_spec(ctx),
+        debug_case_rows(ctx["cases"]),
+        page_title="Debug Cases",
+        active_nav="debug-cases",
+        page_layout="table",
+    )
+
+
+async def debug_case_detail(request: Request) -> JSONResponse | object:
+    """Bounded UDB detail — GET /debug-cases/{case_id}/."""
+    tenant_id = request.query_params.get("tenant_id", "").strip()
+    if not tenant_id:
+        raise HTTPException(400, detail="tenant_id is required")
+    ctx = await debug_case_detail_context(
+        tenant_id=tenant_id,
+        case_id=str(request.path_params["case_id"]),
+        history_limit=_bounded_query_int(
+            request, "history_limit", default=20, minimum=1, maximum=100
+        ),
+    )
+    return await render_dashboard_page(
+        request,
+        build_debug_case_detail_spec(ctx),
+        (),
+        page_title="DebugCase Detail",
+        active_nav="debug-cases",
+    )
+
+
 async def chart_data(request: Request) -> JSONResponse:
     """/api/chart-data/ — JSON payload for frontend charts."""
     return JSONResponse(await chart_data_payload())
@@ -205,13 +272,12 @@ routes: list[Route] = [
     Route("/agents/{pk:int}/", agent_detail, name="agent_detail"),
     Route("/agents/hierarchy/", agent_hierarchy, name="agent_hierarchy"),
     Route("/agents/hierarchy/{trace_id}/", agent_hierarchy, name="agent_hierarchy_by_trace"),
-    Route("/events/", events_search, name="events_search"),
-    Route("/events/{event_id}/", event_detail, name="event_detail"),
     Route("/memory/", memory_stats, name="memory_stats"),
-    Route("/memory/events/", memory_events, name="memory_events"),
     Route("/traces/", traces_search, name="traces_search"),
     Route("/traces/{trace_id}", trace_detail, name="trace_detail_noslash"),
     Route("/traces/{trace_id}/", trace_detail, name="trace_detail"),
+    Route("/debug-cases/", debug_cases, name="debug_cases"),
+    Route("/debug-cases/{case_id}/", debug_case_detail, name="debug_case_detail"),
     Route("/api/chart-data/", chart_data, name="chart_data"),
 ]
 

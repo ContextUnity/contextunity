@@ -62,15 +62,30 @@ environments; never expose `0.0.0.0` in production.
    `CU_FORGE_BOOTSTRAP_BEARER` and forwards the same bearer to Brain gRPC.
    See [operator-auth.md](../../docs/reference/operator-auth.md) and `auth/operator_bearer.py`.
 
-2. **`CU_PROJECT_SECRET` on Forge is local verifier-only** — allowed only for `CU_LOCAL_MODE=1` local HMAC bearer verification. Forge must never mint operator tokens from it.
+2. **`CU_PLATFORM_SECRET` on Forge is local verifier-only** — allowed only when the CLI-owned local launcher activates Forge's local runtime. There is no environment switch. Forge must never mint operator tokens from it. `CU_PROJECT_SECRET` remains Shield bootstrap material only.
 
 3. **Brain reads via Brain Admin RPC** (`admin:read` token) — no direct SQL, no
    `brain_db` imports, no `SET LOCAL app.current_tenant = '*'`.
 
 4. **Lab doc-index tenant is `_doc`** (Phase 0 Decision #1) — `ForgeConfig.brain_tenant` default is `_doc`.
 
-5. **Subprocess tools** (`run_ruff`, `run_tests`) must never receive a Brain write token.
-   HTTP MCP defaults to read-only tool surface; `action` tier requires `admin:write` token.
+5. **Forge MCP documentation tools are `_doc`-scoped** — `search_docs` and
+   `get_doc` query Brain through gRPC. `enqueue_doc_refresh` and
+   `get_doc_job_status` touch only durable queue metadata. MCP never discovers,
+   opens, or ingests repository files and never runs a documentation worker.
+
+6. **Durable non-blocking Forge maintenance** — documentation and Code Map
+   requests return a job ID immediately. The generic `jobs worker` holds a
+   canonical workspace-cache OS process lock for its complete lifetime;
+   contenders wait for that lock and automatically take over
+   when its owner exits. Brain writes are strictly serialized without per-file
+   leases. Same-revision work coalesces, changed content creates ordered
+   successor work, and the exact source revision is checked before Brain opens.
+   Pending revisions replay every chunk; queue completion never relies on a
+   partial Brain write. Discovery, active jobs, terminal history, retries, and
+   diagnostics are bounded.
+   After a crashed worker releases its OS lock, the next owner atomically moves
+   interrupted discovery and file work back to queued and pending states.
 
 ## Platform Invariants
 
@@ -96,8 +111,8 @@ src/contextunity/forge/
 │   ├── login.py
 │   └── mcp.py
 ├── dashboard/           # Forge Mode — GridViewSpec pages
-├── lab/                 # Lab Mode — compiler, doc MCP, devtools
-├── cli/                 # contextunity-forge status/traces/memory/events
+├── lab/                 # Lab Mode — bounded _doc queries and ingestion internals
+├── cli/                 # operational commands, including docs maintenance
 ├── data/                # BrainAdminClient gRPC wrappers
 ├── mcp/                 # Unified FastMCP server
 └── store/               # Agent config SQLite
@@ -110,7 +125,7 @@ Structural workstreams WS-1–WS-8 are **complete**. Phase 8 adds functional sur
 ## Primary Skill Routing
 
 - **New dashboard/MCP/CLI operator feature or flow** → **`acdd-feature-development`** → then `tdd` (MCP surface as needed)
-- **Scaffold / structural work** → `mempalace-files-changed`
+- **Scaffold / structural work** → Code Map refresh/query; never sync Forge source into MemPalace
 - **Typing, ContextUnit/gRPC seams, basedpyright** → `contract-boundaries` → `type-validation`
 - **Security review** → `security-review` / `security-implementation`
 - **Implementation loop (Red-Green after ACDD or small fix)** → `tdd`

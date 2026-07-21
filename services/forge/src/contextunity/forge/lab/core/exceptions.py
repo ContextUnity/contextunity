@@ -28,3 +28,55 @@ class ForgeLabConnectorError(ContextForgeLabError):
 
     code: str = "FORGE_LAB_CONNECTOR_ERROR"
     message: str = "Brain service connection failed"
+    retryable = True
+    remedy = "Retry after the configured Brain service is ready."
+
+
+@register_error("FORGE_LAB_INVALID_ARGUMENT")
+class ForgeLabInvalidArgumentError(ContextForgeLabError):
+    """A Forge Lab request violated its closed input contract."""
+
+    code = "FORGE_LAB_INVALID_ARGUMENT"
+    message = "Invalid Forge Lab request"
+    retryable = False
+    remedy: str | None = None
+
+
+@register_error("FORGE_LAB_CAPACITY")
+class ForgeLabCapacityError(ContextForgeLabError):
+    """A bounded Forge Lab queue has reached its configured capacity."""
+
+    code = "FORGE_LAB_CAPACITY"
+    message = "Forge Lab queue capacity is exhausted"
+    retryable = True
+    remedy = "Retry after existing documentation jobs reach a terminal state."
+
+
+@register_error("FORGE_BRAIN_SEARCH_FAILED")
+class ForgeBrainSearchError(ContextForgeLabError):
+    """Brain documentation search failed without exposing upstream diagnostics."""
+
+    code = "FORGE_BRAIN_SEARCH_FAILED"
+    message = "Brain search failed"
+    retryable = True
+    remedy = "Retry after the configured Brain service is ready."
+
+
+@register_error("FORGE_BRAIN_QUERY_FAILED")
+class ForgeBrainQueryError(ContextForgeLabError):
+    """Brain documentation query failed without exposing upstream diagnostics."""
+
+    code = "FORGE_BRAIN_QUERY_FAILED"
+    message = "Brain query failed"
+    retryable = True
+    remedy = "Retry after the configured Brain service is ready."
+
+
+@register_error("FORGE_BRAIN_DATA_INVALID")
+class ForgeBrainDataError(ContextForgeLabError):
+    """Indexed Brain documentation violates the bounded public projection."""
+
+    code = "FORGE_BRAIN_DATA_INVALID"
+    message = "Indexed documentation is invalid"
+    retryable = False
+    remedy = "Refresh the affected documentation source before retrying."

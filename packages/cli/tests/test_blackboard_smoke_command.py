@@ -82,11 +82,9 @@ def signed_local_token(monkeypatch: pytest.MonkeyPatch) -> str:
     """A real, HMAC-signed local platform-admin operator token string.
 
     ``BrainClient._get_metadata()`` re-signs the decoded ``ContextToken`` via
-    the *global* signing backend when forwarding it as gRPC metadata (as
-    opposed to verification, which resolves the secret straight from
-    ``CU_PROJECT_SECRET`` independently) — so both need to be configured for
-    a CLI command that mints/verifies a token and then makes a real Brain
-    call with it.
+    the global signing backend when forwarding it as gRPC metadata, while
+    verification resolves the no-Shield root from ``CU_PLATFORM_SECRET``.
+    Both paths therefore use the same configured platform root.
 
     Also disables Brain's revocation check: ``mint_local_operator_token``
     mints a token carrying a ``revocation_id``, and the interceptor fails
@@ -102,13 +100,15 @@ def signed_local_token(monkeypatch: pytest.MonkeyPatch) -> str:
     from contextunity.core.security.interceptors import ServicePermissionInterceptor
     from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
 
-    project_id = "contextunity-local"
+    project_id = "platform"
     secret = "cli-smoke-secret"
-    monkeypatch.setenv("CU_PROJECT_SECRET", secret)
+    monkeypatch.setenv("CU_PLATFORM_SECRET", secret)
+    monkeypatch.setenv("CU_PROJECT_SECRET", "")
+    monkeypatch.setenv("CU_SHIELD_GRPC_URL", "")
     monkeypatch.setattr(ServicePermissionInterceptor, "_is_token_revoked", _async_false, raising=True)
     reset_core_config()
     set_signing_backend(HmacBackend(project_id, secret))
-    bearer, _token, _exp = mint_local_operator_token(project_id=project_id, project_secret=secret)
+    bearer, _token, _exp = mint_local_operator_token(platform_secret=secret)
     yield bearer
     reset_signing_backend()
     reset_core_config()

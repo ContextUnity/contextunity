@@ -2,11 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
+from uuid import uuid4
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.discovery import register_service
+from contextunity.core.grpc_utils import redis_register_host
+from contextunity.core.operator_credentials import is_loopback_host
+from contextunity.core.service_health import ServiceHealthTarget, ServiceRuntimeIdentity
+from contextunity.core.service_health.config import resolve_service_degradation_config
+from contextunity.core.service_health.publisher import ServiceDegradationPublisher
+from contextunity.core.service_health.redis import create_redis_degradation_store
+from contextunity.core.service_health.runtime import (
+    ServiceRuntimeHandle,
+    install_service_runtime_handle,
+    remove_service_runtime_handle,
+)
 from grid_view_spec.backends.starlette.static import grid_static_mount
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -31,7 +45,7 @@ async def healthz(request: Request) -> JSONResponse:
 
 @asynccontextmanager
 async def lifespan(_app: Starlette) -> AsyncGenerator[None, None]:
-    """Log Brain target; operator bearer comes from env (CLI local up or standalone)."""
+    """Own Forge's exact HTTP runtime registration for this ASGI lifespan."""
     cfg = get_config()
     from contextunity.forge.auth.operator_bearer import resolve_operator_bearer_string
 
@@ -42,7 +56,74 @@ async def lifespan(_app: Starlette) -> AsyncGenerator[None, None]:
             "No CU_FORGE_BOOTSTRAP_BEARER — dashboard requires login or "
             "`contextunity local auth login` + `contextunity local up`."
         )
-    yield
+    instance = getattr(cfg, "instance_name", "default") or "default"
+    projection = resolve_service_degradation_config(cfg)
+    identity = ServiceRuntimeIdentity(
+        environment=(
+            projection.environment
+            if projection is not None
+            else ("local" if cfg.local_mode else "default")
+        ),
+        service="forge",
+        instance=instance,
+        runtime_id=uuid4(),
+        target=ServiceHealthTarget(transport="http", health_path="/healthz"),
+    )
+    redis_url = cfg.redis.url if cfg.redis.enabled else None
+    heartbeat = await register_service(
+        service="forge",
+        instance=instance,
+        endpoint=f"{redis_register_host(cfg.host)}:{cfg.http_port}",
+        redis_url=redis_url,
+        metadata={"port": cfg.http_port},
+        identity=identity,
+    )
+    publisher = None
+    if projection is not None and heartbeat is not None:
+        try:
+            store = await create_redis_degradation_store(projection)
+            publisher = ServiceDegradationPublisher(
+                identity=identity,
+                store=store,
+                max_active_signals=projection.max_active_signals,
+            )
+            publisher.start(refresh_interval_seconds=projection.refresh_interval_seconds)
+        except Exception as exc:
+            logger.warning("Forge degradation projection disabled: %s", type(exc).__name__)
+    handle = ServiceRuntimeHandle(
+        identity=identity,
+        health=None,
+        heartbeat_task=heartbeat,
+        publisher=publisher,
+    )
+    install_service_runtime_handle(handle)
+    try:
+        yield
+    finally:
+        from contextunity.forge.auth.session_store import reset_forge_session_store
+
+        reset_forge_session_store()
+        try:
+            if publisher is not None:
+                try:
+                    await publisher.close()
+                except Exception as exc:
+                    logger.warning(
+                        "Forge degradation publisher cleanup failed: %s",
+                        type(exc).__name__,
+                    )
+            if heartbeat is not None:
+                _ = heartbeat.cancel()
+                try:
+                    with suppress(asyncio.CancelledError):
+                        await heartbeat
+                except Exception as exc:
+                    logger.warning(
+                        "Forge registry heartbeat cleanup failed: %s",
+                        type(exc).__name__,
+                    )
+        finally:
+            _ = remove_service_runtime_handle("forge", runtime_id=identity.runtime_id)
 
 
 cfg = get_config()
@@ -63,7 +144,12 @@ if _static_dir.is_dir() and any(_static_dir.iterdir()):
     all_routes.append(Mount("/static", StaticFiles(directory=str(_static_dir)), name="static"))
 
 middleware_stack = [
-    Middleware(SessionMiddleware, secret_key=cfg.session_signing_key),
+    Middleware(
+        SessionMiddleware,
+        secret_key=cfg.session_signing_key,
+        https_only=not is_loopback_host(cfg.host),
+        same_site="lax",
+    ),
     Middleware(ForgeAuthMiddleware),
 ]
 

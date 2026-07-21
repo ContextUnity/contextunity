@@ -1,0 +1,63 @@
+<div class="animate-in" style="margin-bottom:1rem">
+  <a href="{{ request.url_for('debug_cases') }}?tenant_id={{ tenant_id | urlencode }}"
+     style="color:var(--cm-muted); text-decoration:none">← Debug Cases</a>
+</div>
+
+{% set case = detail.case %}
+<div class="cu-card animate-in" style="margin-bottom:1rem">
+  <div class="cu-card-body">
+    <h3><code>{{ case.case_id }}</code></h3>
+    <p>
+      <strong>{{ case.state }}</strong> · {{ case.operation_kind }} ·
+      faults {{ case.fault_count }} · recoveries {{ case.success_count }} ·
+      q_error {{ case.q_error }}
+    </p>
+  </div>
+</div>
+
+<div class="cu-card animate-in" style="margin-bottom:1rem">
+  <div class="cu-card-body">
+    <h3>Occurrences</h3>
+    {% if detail.occurrences %}
+      <ul>
+      {% for occurrence in detail.occurrences %}
+        <li>
+          <code>{{ occurrence.fault_code }}</code> · {{ occurrence.occurred_at }}
+          {% if occurrence.trace_id %}
+            · <a href="{{ request.url_for('trace_detail', trace_id=occurrence.trace_id) }}">Trace {{ occurrence.trace_id }}</a>
+          {% endif %}
+          {% if occurrence.graph_run_id %} · run <code>{{ occurrence.graph_run_id }}</code>{% endif %}
+          {% if occurrence.node_id %} · node <code>{{ occurrence.node_id }}</code>{% endif %}
+        </li>
+      {% endfor %}
+      </ul>
+    {% else %}<p>No admitted occurrences in this bounded page.</p>{% endif %}
+  </div>
+</div>
+
+<div class="cu-card animate-in" style="margin-bottom:1rem">
+  <div class="cu-card-body">
+    <h3>Mitigations</h3>
+    {% if detail.mitigations %}<ul>{% for item in detail.mitigations %}
+      <li>{{ item.kind }} · revision {{ item.expected_case_revision }} · {{ item.attempted_at }}</li>
+    {% endfor %}</ul>{% else %}<p>No mitigation attempts in this bounded page.</p>{% endif %}
+  </div>
+</div>
+
+<div class="cu-card animate-in" style="margin-bottom:1rem">
+  <div class="cu-card-body">
+    <h3>Recoveries</h3>
+    {% if detail.recoveries %}<ul>{% for item in detail.recoveries %}
+      <li>{{ item.kind }} · <code>{{ item.exposure_id }}</code> · {{ item.verified_at }}</li>
+    {% endfor %}</ul>{% else %}<p>No recovery evidence in this bounded page.</p>{% endif %}
+  </div>
+</div>
+
+<div class="cu-card animate-in">
+  <div class="cu-card-body">
+    <h3>Resolution / reopen history</h3>
+    {% if detail.transitions %}<ul>{% for item in detail.transitions %}
+      <li>{{ item.transition_kind }} · revision {{ item.expected_case_revision }} · {{ item.transitioned_at }}</li>
+    {% endfor %}</ul>{% else %}<p>No transitions in this bounded page.</p>{% endif %}
+  </div>
+</div>

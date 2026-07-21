@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from time import time
 from urllib.parse import unquote
 
 from contextunity.core import get_contextunit_logger
@@ -12,7 +13,8 @@ from starlette.routing import Route
 
 from contextunity.forge.auth.bootstrap import apply_env_bootstrap_session
 from contextunity.forge.auth.operator_bearer import resolve_context_token_from_bearer
-from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_TOKEN_KEY
+from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_ID_KEY
+from contextunity.forge.auth.session_store import get_forge_session_store
 from contextunity.forge.config import get_config
 from contextunity.forge.dashboard.jinja_env import dashboard_templates
 
@@ -76,7 +78,11 @@ async def login_submit(request: Request) -> Response:
             status_code=401,
         )
 
-    request.session[SESSION_TOKEN_KEY] = token_raw
+    token_ttl = None if verified.exp_unix is None else verified.exp_unix - time()
+    request.session[SESSION_ID_KEY] = get_forge_session_store().create(
+        token_raw,
+        ttl_seconds=token_ttl,
+    )
     request.session[SESSION_AUTH_KEY] = True
     logger.info("Forge dashboard session opened via access token")
     return RedirectResponse(next_path, status_code=302)
@@ -84,8 +90,10 @@ async def login_submit(request: Request) -> Response:
 
 async def logout(request: Request) -> Response:
     """Clear the dashboard session."""
+    session_id = request.session.pop(SESSION_ID_KEY, None)
+    if isinstance(session_id, str):
+        get_forge_session_store().revoke(session_id)
     request.session.pop(SESSION_AUTH_KEY, None)
-    request.session.pop(SESSION_TOKEN_KEY, None)
     return RedirectResponse("/login/", status_code=302)
 
 
@@ -102,6 +110,6 @@ __all__ = [
     "LOGIN_ROUTE_NAME",
     "LOGOUT_ROUTE_NAME",
     "SESSION_AUTH_KEY",
-    "SESSION_TOKEN_KEY",
+    "SESSION_ID_KEY",
     "login_routes",
 ]

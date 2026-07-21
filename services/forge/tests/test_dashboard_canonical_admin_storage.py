@@ -14,12 +14,11 @@ from contextunity.forge.config import reset_config
 
 def test_dashboard_index_with_bootstrap_bearer(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "contextunity.core.config.factory._load_dotenv_chain",
+        "contextunity.core.config.factory.load_dotenv_chain",
         lambda **_kwargs: None,
     )
     bearer, _, _ = mint_local_operator_token(
-        project_id="contextforge",
-        project_secret="test-hmac-secret-for-forge-local",
+        platform_secret="test-hmac-secret-for-forge-local",
     )
     monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", bearer)
 

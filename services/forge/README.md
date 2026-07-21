@@ -1,6 +1,6 @@
 # ContextForge
 
-Consolidated **Forge Mode** (observability UI) and **Lab Mode** (compiler, MCP, devtools).
+Consolidated operator observability UI, operational CLI, and bounded documentation/local-evidence MCP.
 
 Authoritative plan (complete): [planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../../planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
 
@@ -29,7 +29,7 @@ See [docs/runbooks/forge-provisioning.md](../../docs/runbooks/forge-provisioning
 Build context: repo root (`.`). Image copies `packages/core` + `services/forge` only. Dependencies (`grid-view-spec[starlette]`, etc.) resolve from **PyPI** like a normal install — publish `grid-view-spec` before `docker compose build forge`.
 
 ```bash
-export CU_PROJECT_SECRET=...
+export CU_PLATFORM_SECRET=...
 export CU_FORGE_BOOTSTRAP_BEARER=...
 docker compose up -d forge
 ```

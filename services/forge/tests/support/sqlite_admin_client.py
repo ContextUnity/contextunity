@@ -78,29 +78,6 @@ class SqliteAdminStorageClient:
     ) -> list[JsonDict]:
         return await self._ops.get_session_traces(session_id=session_id, tenant_id=tenant_id)
 
-    async def get_related_episodes(self, trace_id: str) -> list[JsonDict]:
-        return await self._ops.get_related_episodes(trace_id)
-
-    async def search_episodes(
-        self,
-        *,
-        tenant_id: str | None = None,
-        user_id: str | None = None,
-        session_id: str | None = None,
-        hours: int | None = None,
-        limit: int = 100,
-        offset: int = 0,
-    ) -> ContextUnitPayload:
-        events, total = await self._ops.search_episodes(
-            tenant_id=tenant_id,
-            user_id=user_id,
-            session_id=session_id,
-            hours=hours,
-            limit=limit,
-            offset=offset,
-        )
-        return {"events": events, "total": total}
-
     async def get_cells(
         self,
         *,

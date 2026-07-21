@@ -18,8 +18,22 @@ brain_tenant: "_doc"
 # Runtime data directory for AgentStore and grid preferences.
 # data_dir: "~/.contextunity/forge"
 
-# Monorepo root for Lab/devtools.
+# Trusted stdio-only checkout evidence tools. HTTP/SSE never registers these.
+# local_evidence_enabled: true
+# local_evidence_cache_root: "~/.cache"
+
+# Monorepo root for documentation maintenance and stdio local evidence.
 # monorepo_root: "/path/to/contextunity"
+
+# Workspace root used to resolve bounded documentation sources.
+# workspace_root: "/path/to/ContextUnity"
+
+# Source roots are workspace-relative, operator-selected, and must resolve inside
+# the ContextUnity monorepo. Planner is indexed by MemPalace, not Forge `_doc`.
+# librarian_roots: ["contextunity/docs", "contextunity/website/src/content/docs"]
+
+# Maximum size of one Markdown source accepted by refresh_docs (2 MiB default).
+# librarian_max_file_bytes: 2097152
 
 # Optional Starlette session secret override.
 # session_secret: ""
@@ -31,5 +45,5 @@ brain_tenant: "_doc"
 #
 # Operator bearer for dashboard + Brain Admin:
 # CU_FORGE_BOOTSTRAP_BEARER=<token from `contextunity local auth login`>
-# CU_LOCAL_MODE=1
-# CU_PROJECT_SECRET=<local verifier secret>
+# Local posture is activated only by `contextunity local ...`; there is no env switch.
+# CU_PLATFORM_SECRET=<local platform verifier root>

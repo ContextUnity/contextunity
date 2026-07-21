@@ -30,7 +30,7 @@ Choose at most **1 primary skill** based on the target task:
 - **Python typing, config/CLI payloads, basedpyright** → **`contract-boundaries`** (primary) → **`type-validation`**
 - **Debugging, traceback analysis, & fixing bugs** → `diagnose`
 - **Configuration or env parsing** → `core-contract-change`
-- **File additions / structural updates** → `mempalace-files-changed`
+- **File additions / structural updates** → Architecture Index refresh/query; never sync source into MemPalace
 
 ## Workflow Routing Table (Slash Commands)
 

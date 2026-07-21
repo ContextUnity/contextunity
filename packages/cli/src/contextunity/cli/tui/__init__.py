@@ -1,12 +1,14 @@
-"""TUI package — Textual-based supervisor dashboard."""
+"""Standalone read-only Textual operations client."""
 
 from __future__ import annotations
 
-from contextunity.cli.tui.app import SupervisorTUI
+from contextunity.cli.local.tui_target import LocalTuiTarget
+from contextunity.cli.tui.app import LocalTuiApp
 
 
-def run_tui(*, dev_mode: bool = False) -> None:
-    SupervisorTUI(dev_mode=dev_mode).run()
+def run_tui(target: LocalTuiTarget) -> None:
+    """Run the TUI after the CLI has resolved its only allowed target."""
+    LocalTuiApp(target).run()
 
 
-__all__ = ["SupervisorTUI", "run_tui"]
+__all__ = ["LocalTuiApp", "run_tui"]

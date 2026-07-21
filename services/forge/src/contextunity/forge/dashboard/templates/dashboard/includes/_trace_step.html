@@ -16,6 +16,9 @@
         {% elif step.status == "skipped" %}<span class="cu-badge cu-badge-slate" style="font-size:0.55rem; padding:0.1rem 0.3rem">⊘ skip</span>
         {% elif step.status == "call" %}<span class="cu-badge cu-badge-amber" style="font-size:0.55rem; padding:0.1rem 0.3rem">→ call</span>
         {% endif %}
+        {% if step.artifact_id %}
+        <span class="cu-badge cu-badge-slate" style="font-size:0.55rem; padding:0.1rem 0.3rem" title="Protected model-I/O artifact {{ step.artifact_id }}">🔐 {{ step.artifact_capture_state }} / {{ step.artifact_storage_state }}</span>
+        {% endif %}
 
         {% if step.type != "chain" %}
         <div class="prov-chips" data-node="{{ step.display_name }}" style="display:flex; align-items:center; gap:0.3rem; margin-left:0.5rem; flex-wrap:wrap;"></div>
@@ -49,7 +52,16 @@
     </div>
 
     <div class="cu-tl-detail {% if step.children %}cu-tl-open{% endif %}" id="step-detail-{{ step.id|default(step_idx) }}">
-        {% if step.args_json and step.args_json != "{}" or step.result_json and step.result_json != "{}" %}
+        {% if step.model_io_detail %}
+        <div class="cu-tl-tabs">
+            <button class="cu-tl-tab cu-tab-active" onclick="switchStepTab('{{ step.id|default(step_idx) }}', 'req')">🔐 Protected Request</button>
+            <button class="cu-tl-tab" onclick="switchStepTab('{{ step.id|default(step_idx) }}', 'resp')">🔐 Visible Response</button>
+        </div>
+        <div class="cu-tl-content">
+            <pre id="step-req-{{ step.id|default(step_idx) }}">{{ step.model_io_request_json }}</pre>
+            <pre id="step-resp-{{ step.id|default(step_idx) }}" style="display:none">{{ step.model_io_response_json }}</pre>
+        </div>
+        {% elif step.args_json and step.args_json != "{}" or step.result_json and step.result_json != "{}" %}
         <div class="cu-tl-tabs">
             <button class="cu-tl-tab cu-tab-active" onclick="switchStepTab('{{ step.id|default(step_idx) }}', 'req')">📤 Request</button>
             {% if step.has_result and step.result_json and step.result_json != "{}" %}

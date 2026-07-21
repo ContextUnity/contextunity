@@ -18,10 +18,10 @@ from contextunity.forge.auth.bootstrap import apply_env_bootstrap_session
 from contextunity.forge.auth.operator_bearer import (
     reset_request_operator_bearer,
     resolve_context_token_from_bearer,
-    resolve_operator_bearer_string,
     set_request_operator_bearer,
 )
-from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_TOKEN_KEY
+from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_ID_KEY
+from contextunity.forge.auth.session_store import get_forge_session_store
 from contextunity.forge.config import get_config
 
 if TYPE_CHECKING:
@@ -81,7 +81,7 @@ def _login_redirect(request: Request) -> RedirectResponse:
 
 
 class ForgeAuthMiddleware(BaseHTTPMiddleware):
-    """Starlette middleware — operator bearer from env bootstrap or session."""
+    """Starlette middleware — request bearer or opaque browser session only."""
 
     def __init__(
         self,
@@ -135,18 +135,16 @@ class ForgeAuthMiddleware(BaseHTTPMiddleware):
     ) -> tuple[ContextToken | None, str]:
         session = request.session
         if session.get(SESSION_AUTH_KEY):
-            stored = session.get(SESSION_TOKEN_KEY)
-            if isinstance(stored, str) and stored.strip():
-                bearer = stored.strip()
-                token = resolve_context_token_from_bearer(bearer, config)
-                if token is not None:
-                    return token, bearer
-
-        env_bearer = resolve_operator_bearer_string()
-        if env_bearer:
-            token = resolve_context_token_from_bearer(env_bearer, config)
-            if token is not None:
-                return token, env_bearer
+            session_id = session.get(SESSION_ID_KEY)
+            if isinstance(session_id, str) and session_id:
+                bearer = get_forge_session_store().get(session_id)
+                if bearer:
+                    token = resolve_context_token_from_bearer(bearer, config)
+                    if token is not None:
+                        return token, bearer
+                get_forge_session_store().revoke(session_id)
+            session.pop(SESSION_AUTH_KEY, None)
+            session.pop(SESSION_ID_KEY, None)
 
         token = extract_and_verify_token_from_http_request(
             request,
@@ -154,7 +152,7 @@ class ForgeAuthMiddleware(BaseHTTPMiddleware):
             service_name="Forge",
             config=config,
         )
-        if token is not None:
+        if token is not None and not token.is_expired():
             auth = request.headers.get("authorization", "")
             bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else auth.strip()
             return token, bearer

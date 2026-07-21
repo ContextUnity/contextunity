@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextunity.core.narrowing import as_int, as_json_dict, as_json_dict_list
+from contextunity.core.narrowing import as_int, as_json_dict, as_json_dict_list, as_str
 from contextunity.core.types import JsonDict
 
 __all__ = [
@@ -67,6 +67,19 @@ def resolve_trace_token_totals(trace: JsonDict) -> tuple[int, int, int]:
     inp = as_int(tu.get("input_tokens"))
     out = as_int(tu.get("output_tokens"))
     total = inp + out
+
+    # Closed terminal Trace/v1 and v2 use root usage as Brain-authoritative
+    # totals, including valid zero values. Forge must not reconstruct them from
+    # display steps, which may have a different shape.
+    if as_str(trace.get("trace_schema_version")) in {
+        "contextunity.execution-trace/v1",
+        "contextunity.execution-trace/v2",
+        "contextunity.execution-trace/v3",
+        "contextunity.execution-trace/v4",
+        "contextunity.execution-trace/v5",
+    }:
+        return inp, out, total
+
     if total:
         return inp, out, total
 

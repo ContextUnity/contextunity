@@ -10,6 +10,9 @@ import pytest
 from starlette.testclient import TestClient
 
 from contextunity.forge.app import app
+from contextunity.forge.dashboard.routes import _strict_query_bool, _strict_query_uuid, routes
+
+pytestmark = pytest.mark.usefixtures("offline_dashboard_clients")
 
 
 @pytest.fixture
@@ -55,16 +58,10 @@ def test_agent_hierarchy_by_trace(client: TestClient) -> None:
     assert resp.status_code in (200, 401, 403)
 
 
-def test_events_search(client: TestClient) -> None:
-    """GET /events/ — should return 200 or 401/403."""
-    resp = client.get("/events/")
-    assert resp.status_code in (200, 401, 403)
-
-
-def test_event_detail(client: TestClient) -> None:
-    """GET /events/{event_id}/ — should return 200 or 401/403."""
-    resp = client.get("/events/event-uuid-here/")
-    assert resp.status_code in (200, 401, 403)
+def test_legacy_generic_event_routes_are_absent() -> None:
+    paths = {route.path for route in routes}
+    assert "/events/" not in paths
+    assert "/events/{event_id}/" not in paths
 
 
 def test_memory_stats(client: TestClient) -> None:
@@ -73,10 +70,8 @@ def test_memory_stats(client: TestClient) -> None:
     assert resp.status_code in (200, 401, 403)
 
 
-def test_memory_events(client: TestClient) -> None:
-    """GET /memory/events/ — should return 200 or 401/403."""
-    resp = client.get("/memory/events/")
-    assert resp.status_code in (200, 401, 403)
+def test_legacy_memory_event_route_is_absent() -> None:
+    assert "/memory/events/" not in {route.path for route in routes}
 
 
 def test_traces_search(client: TestClient) -> None:
@@ -89,6 +84,33 @@ def test_trace_detail(client: TestClient) -> None:
     """GET /traces/{trace_id}/ — should return 200 or 401/403."""
     resp = client.get("/traces/trace-uuid-here/")
     assert resp.status_code in (200, 401, 403)
+
+
+def test_debug_case_query_types_fail_closed() -> None:
+    from starlette.exceptions import HTTPException
+
+    assert _strict_query_bool("true", name="recurring") is True
+    assert _strict_query_bool("0", name="recurring") is False
+    assert _strict_query_uuid("550e8400-e29b-41d4-a716-446655440000", name="trace_id") == (
+        "550e8400-e29b-41d4-a716-446655440000"
+    )
+    for raw in ("", "   ", "sometimes"):
+        with pytest.raises(HTTPException) as malformed_bool:
+            _strict_query_bool(raw, name="recurring")
+        assert malformed_bool.value.status_code == 400
+    for raw in ("", "   ", "not-a-uuid"):
+        with pytest.raises(HTTPException) as malformed_uuid:
+            _strict_query_uuid(raw, name="trace_id")
+        assert malformed_uuid.value.status_code == 400
+    assert _strict_query_bool(None, name="recurring") is False
+    assert _strict_query_uuid(None, name="trace_id") is None
+
+
+def test_debug_case_routes_are_distinct_from_traces_and_generic_events() -> None:
+    paths = {route.path for route in routes}
+    assert "/debug-cases/" in paths
+    assert "/debug-cases/{case_id}/" in paths
+    assert "/events/" not in paths
 
 
 def test_trace_detail_without_trailing_slash_no_redirect(client: TestClient) -> None:

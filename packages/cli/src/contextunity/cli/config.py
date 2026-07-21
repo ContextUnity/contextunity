@@ -13,15 +13,27 @@ CLI search chain (when ``CU_CONFIG_DIR`` is not set)::
 
 from __future__ import annotations
 
+import os
+import sys
+import tempfile
 from pathlib import Path
 from typing import ClassVar
 
 from contextunity.core.config import default_operator_fallback_dirs, load_service_config
 from contextunity.core.config.models import ServiceConfig
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Singleton for project root
 _project_root: Path | None = None
+
+
+def _default_mcp_runtime_base_dir() -> Path:
+    """Use one user-stable base regardless of the MCP client's environment."""
+    # Codex and Grok may have different or missing XDG_RUNTIME_DIR values while
+    # sharing one uid and local MCP Brain. The lease directory itself is
+    # ownership-checked and chmodded to 0700, so the system temp root keeps the
+    # manifest discoverable without weakening its private boundary.
+    return Path(tempfile.gettempdir())
 
 
 # CLI fallback dirs — searched when CU_CONFIG_DIR is not set.
@@ -113,10 +125,41 @@ class ForgeSection(BaseModel):
 
     http_port: int = Field(default=8300, ge=1, le=65535, description="Starlette dashboard port")
     mcp_port: int = Field(default=8301, ge=1, le=65535, description="FastMCP HTTP port")
+    mcp_brain_port: int = Field(
+        default=50151,
+        ge=1,
+        le=65535,
+        description="Dedicated loopback Brain port for local MCP launchers",
+    )
+    mcp_runtime_base_dir: Path = Field(
+        default_factory=_default_mcp_runtime_base_dir,
+        description="Base directory for cross-process local MCP runtime state",
+    )
     mcp_enabled: bool = Field(
         default=False,
         description="When true, ``local up`` also starts Forge MCP (HTTP on mcp_port)",
     )
+    mcp_doc_embeddings_enabled: bool = Field(
+        default=True,
+        description="Enable Brain-owned `_doc` embeddings in dedicated local MCP modes",
+    )
+
+    @field_validator("mcp_runtime_base_dir", mode="before")
+    @classmethod
+    def _normalize_mcp_runtime_base_dir(cls, value: object) -> Path:
+        if isinstance(value, Path):
+            return value
+        if isinstance(value, str):
+            stripped = value.strip()
+            return Path(stripped) if stripped else Path(tempfile.gettempdir())
+        raise ValueError("forge.mcp_runtime_base_dir must be a filesystem path")
+
+    @property
+    def mcp_brain_runtime_dir(self) -> Path:
+        """Return the per-user directory for local MCP Brain leases."""
+        if sys.platform != "linux":
+            raise RuntimeError("The local MCP Brain lease runtime is supported only on Linux")
+        return self.mcp_runtime_base_dir / f"contextunity-{os.getuid()}"
 
 
 class CliConfig(ServiceConfig):
@@ -149,6 +192,7 @@ def get_cli_config() -> CliConfig:
         _cli_config = load_service_config(
             CliConfig,
             "contextunity",
+            env_mappings={"CU_FORGE_MCP_RUNTIME_BASE_DIR": "forge.mcp_runtime_base_dir"},
             fallback_dirs=cli_fallback_dirs(),
         )
     return _cli_config

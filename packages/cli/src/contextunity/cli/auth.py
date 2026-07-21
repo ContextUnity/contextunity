@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from contextunity.core.config import get_core_config, resolve_credentials_path
@@ -62,13 +63,31 @@ def verify_stored_token(token_str: str) -> ContextToken:
     )
     if backend is None:
         raise ConfigurationError(
-            "Cannot verify operator token — configure CU_PROJECT_SECRET or Shield URL.",
+            "Cannot verify operator token — configure CU_PLATFORM_SECRET or Shield URL.",
             code="CONFIGURATION_ERROR",
         )
     token = verify_token_string(token_str.strip(), backend)
     if token is None:
         raise SecurityError("Stored operator token failed verification", code="INVALID_TOKEN")
-    return token
+    kid = token_str.strip().removeprefix("Bearer ").rsplit(".", 2)[0]
+    verifier_project_id, _, key_version = kid.partition(":")
+    from contextunity.core.auth_posture import (
+        LEGACY_PROJECT_BINDING_MIGRATION_ENABLED,
+        VerifierAuthority,
+        resolve_verified_project_binding,
+    )
+
+    authority = VerifierAuthority.SHIELD_PROJECT if "session" in key_version else VerifierAuthority.PLATFORM_HMAC
+    try:
+        binding = resolve_verified_project_binding(
+            token,
+            authority=authority,
+            verifier_project_id=verifier_project_id,
+            allow_legacy_project=LEGACY_PROJECT_BINDING_MIGRATION_ENABLED,
+        )
+    except PermissionError as exc:
+        raise SecurityError(str(exc), code="INVALID_TOKEN") from exc
+    return replace(token, project_binding=binding)
 
 
 async def mint_shield_session_token(

@@ -14,16 +14,25 @@ console = Console()
 
 
 async def _status_impl(*, tenant: str | None, hours: int, as_json: bool) -> None:
+    from contextunity.core.service_health.reader import ServiceHealthReader
+
+    from contextunity.forge.config import get_config
     from contextunity.forge.data.brain_admin_client import BrainAdminClient
 
     async with BrainAdminClient() as client:
         tenants = await client.list_tenants()
         analytics = await client.get_analytics_summary(tenant_id=tenant, hours=hours)
+    service_health = await ServiceHealthReader(get_config()).read()
 
     if as_json:
         console.print(
             json.dumps(
-                {"tenants": tenants, "analytics": analytics, "tenant_filter": tenant},
+                {
+                    "tenants": tenants,
+                    "analytics": analytics,
+                    "tenant_filter": tenant,
+                    "service_health": [view.model_dump(mode="json") for view in service_health],
+                },
                 indent=2,
                 default=str,
             )
@@ -38,6 +47,13 @@ async def _status_impl(*, tenant: str | None, hours: int, as_json: bool) -> None
     trace_count = analytics.get("total_traces", analytics.get("traces_24h", "—"))
     table.add_row("Traces (window)", str(trace_count))
     table.add_row("MCP", "stdio ready")
+    for view in service_health:
+        identity = view.identity
+        if identity is not None:
+            table.add_row(
+                f"{identity.service}/{identity.instance}",
+                f"liveness={view.liveness}; degradation={view.degradation}",
+            )
     console.print(table)
 
     if tenants:

@@ -2,15 +2,15 @@
 
 When the MCP server runs in ``streamable-http`` or ``sse`` mode, inbound
 tool calls MUST carry a valid ContextToken with at least ``admin:read``.
-Action-tier tools (``run_ruff``, ``run_tests``) additionally require
-``admin:write`` and are denied over HTTP unless the token carries that
-permission.
+The metadata-only ``enqueue_doc_refresh`` tool additionally requires
+``admin:write`` over HTTP.
 
 stdio transport trusts the OS user and does NOT call this gate.
 """
 
 from __future__ import annotations
 
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
@@ -30,14 +30,16 @@ if TYPE_CHECKING:
 
 logger = get_contextunit_logger(__name__)
 
-# Tools that require admin:write when accessed over HTTP transport.
-# These are subprocess/mutation tools that MUST NOT be exposed read-only.
-HTTP_WRITE_TOOLS: frozenset[str] = frozenset(
+# Closed HTTP authorization registry. New tools are denied until their required
+# permission is explicitly declared here; stdio tools are intentionally absent.
+HTTP_TOOL_PERMISSIONS = MappingProxyType(
     {
-        "run_ruff",
-        "run_tests",
-        "refresh_docs",
-        "cleanup_stale",
+        "search_docs": Permissions.ADMIN_READ,
+        "get_doc": Permissions.ADMIN_READ,
+        "get_doc_job_status": Permissions.ADMIN_READ,
+        "enqueue_doc_delete": Permissions.ADMIN_WRITE,
+        "enqueue_doc_refresh": Permissions.ADMIN_WRITE,
+        "enqueue_doc_rename": Permissions.ADMIN_WRITE,
     }
 )
 
@@ -70,58 +72,47 @@ def check_mcp_tool_access(
         ``(allowed, reason)`` — if ``allowed`` is False, ``reason`` explains
         why (missing auth, insufficient permission, etc.).
     """
-    token = verify_mcp_bearer(bearer)
+    required_permission = HTTP_TOOL_PERMISSIONS.get(tool_name)
+    if required_permission is None:
+        return False, f"Tool '{tool_name}' is not authorized for HTTP transport"
 
+    token = verify_mcp_bearer(bearer)
     if token is None:
         return False, "Authentication required — provide a ContextToken with admin:read"
 
     # Use has_permission (not raw membership) so the permission hierarchy is
-    # honoured: admin:all implies admin:read AND admin:write; admin:write implies
-    # admin:read. A raw ``in token.permissions`` check would wrongly deny an
-    # ``admin:all`` token that never lists ``admin:read`` explicitly.
+    # honoured: admin:all implies both admin:read and admin:write.
     has_permission = getattr(token, "has_permission", None)
     if not callable(has_permission):
         return False, "Invalid token — cannot evaluate permissions"
-
-    if not has_permission(Permissions.ADMIN_READ):
-        return False, f"Insufficient permissions — {Permissions.ADMIN_READ} required"
-
-    if tool_name in HTTP_WRITE_TOOLS and not has_permission(Permissions.ADMIN_WRITE):
+    if not has_permission(required_permission):
         return (
             False,
-            f"Tool '{tool_name}' requires {Permissions.ADMIN_WRITE} over HTTP transport. "
-            "Use stdio transport for read-only tokens.",
+            f"Tool '{tool_name}' requires {required_permission} over HTTP transport.",
         )
-
     return True, ""
 
 
-def _http_bearer() -> tuple[bool, str | None]:
-    """Return ``(is_http, bearer)`` for the in-flight request.
-
-    ``get_http_request`` raises ``RuntimeError`` when there is no HTTP request
-    (i.e. the stdio transport); we report ``is_http=False`` there so the caller
-    can skip the gate and trust the OS user.
-    """
+def _http_bearer() -> str | None:
+    """Return a strict Bearer credential or fail closed without HTTP context."""
     from fastmcp.server.dependencies import get_http_request
 
     try:
         request = get_http_request()
-    except RuntimeError:
-        return False, None
+    except RuntimeError as error:
+        raise ToolError("Authentication context unavailable") from error
     auth = request.headers.get("authorization") or request.headers.get("Authorization") or ""
-    if auth.lower().startswith("bearer "):
-        return True, (auth[7:].strip() or None)
-    return True, (auth.strip() or None)
+    if not auth.lower().startswith("bearer "):
+        return None
+    return auth[7:].strip() or None
 
 
 class ForgeMcpAuthMiddleware(Middleware):
     """Enforce :func:`check_mcp_tool_access` on every HTTP tool call.
 
-    stdio transport carries no HTTP request, so the gate is skipped there (the
-    OS user is trusted). Over HTTP every ``tools/call`` must present a valid
-    ContextToken bearer with at least ``admin:read``; action-tier tools also
-    require ``admin:write``.
+    This middleware is installed only on authenticated HTTP/SSE servers. stdio
+    uses a separate server instance and never installs this middleware. Missing
+    HTTP request context therefore fails closed instead of being inferred as stdio.
     """
 
     async def on_call_tool(
@@ -129,24 +120,21 @@ class ForgeMcpAuthMiddleware(Middleware):
         context: MiddlewareContext[CallToolRequestParams],
         call_next: CallNext[CallToolRequestParams, ToolResult],
     ) -> ToolResult:
-        is_http, bearer = _http_bearer()
-        # stdio (no HTTP request) → trust OS user, do not gate.
-        if is_http:
-            tool_name = getattr(context.message, "name", "") or ""
-            allowed, reason = check_mcp_tool_access(bearer, tool_name)
-            if not allowed:
-                logger.warning("MCP HTTP: denied tool %r — %s", tool_name, reason)
-                raise ToolError(reason)
-            context_token = set_request_operator_bearer(bearer)
-            try:
-                return await call_next(context)
-            finally:
-                reset_request_operator_bearer(context_token)
-        return await call_next(context)
+        bearer = _http_bearer()
+        tool_name = getattr(context.message, "name", "") or ""
+        allowed, reason = check_mcp_tool_access(bearer, tool_name)
+        if not allowed:
+            logger.warning("MCP HTTP: denied tool %r — %s", tool_name, reason)
+            raise ToolError(reason)
+        context_token = set_request_operator_bearer(bearer)
+        try:
+            return await call_next(context)
+        finally:
+            reset_request_operator_bearer(context_token)
 
 
 __all__ = [
-    "HTTP_WRITE_TOOLS",
+    "HTTP_TOOL_PERMISSIONS",
     "ForgeMcpAuthMiddleware",
     "check_mcp_tool_access",
     "verify_mcp_bearer",

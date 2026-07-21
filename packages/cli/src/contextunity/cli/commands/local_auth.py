@@ -25,6 +25,7 @@ from contextunity.core.operator_credentials import (
     KIND_LOCAL_PLATFORM_ADMIN,
     KIND_LOCAL_SCOPED,
     TARGET_LOCAL,
+    brain_url_is_local,
     credential_is_expired,
     normalize_service_url,
 )
@@ -52,20 +53,20 @@ def run_local_auth_login(
 ) -> CredentialProfile:
     """Mint and persist a local operator credential profile."""
     cli_cfg = get_cli_config()
-    project_id = cli_cfg.project_id
-    project_secret = cli_cfg.security.project_secret
+    platform_secret = cli_cfg.security.platform_secret
     brain_url = normalize_service_url(cli_cfg.brain_url or "localhost:50051")
+    if not brain_url_is_local(brain_url):
+        raise ConfigurationError("Local operator mint requires a loopback Brain target")
 
     bearer, token, exp_unix = mint_local_operator_token(
-        project_id=project_id,
-        project_secret=project_secret,
+        platform_secret=platform_secret,
         allowed_tenants=tenants if tenants else None,
     )
     kind = KIND_LOCAL_SCOPED if tenants else KIND_LOCAL_PLATFORM_ADMIN
     entry: CredentialProfile = {
         "token": bearer,
         "kind": kind,
-        "project_id": project_id,
+        "binding": "platform",
         "target": TARGET_LOCAL,
         "brain_url": brain_url,
         "exp_unix": exp_unix,
@@ -136,19 +137,24 @@ def local_auth_status(
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Show stored local operator credential status."""
+    from contextunity.cli.local.activation import activate_local_core_config
+
+    activate_local_core_config()
+    cred_path = resolve_credentials_path()
     entry = load_profile(profile)
     if entry is None:
         console.print(f"[yellow]No credentials for profile '{profile}'.[/yellow]")
+        console.print(f"[dim]Checked: {cred_path}[/dim]")
         console.print("Run [bold]contextunity local auth login[/bold] first.")
         raise typer.Exit(1)
 
     payload: dict[str, object] = {
         "profile": profile,
         "posture": "local HMAC seam — not production security",
-        "path": str(resolve_credentials_path()),
+        "path": str(cred_path),
         "kind": entry["kind"],
         "target": entry.get("target", TARGET_LOCAL),
-        "project_id": entry["project_id"],
+        "binding": entry.get("binding", "legacy-project"),
         "brain_url": entry.get("brain_url", ""),
         "expires": _format_expires(entry["exp_unix"]),
         "exp_unix": entry["exp_unix"],
@@ -165,7 +171,7 @@ def local_auth_status(
         payload["permissions"] = list(verified.permissions)
         payload["allowed_tenants"] = list(verified.allowed_tenants)
     except ConfigurationError:
-        payload["verify"] = "failed — configure CU_PROJECT_SECRET"
+        payload["verify"] = "failed — configure CU_PLATFORM_SECRET"
 
     if as_json:
         console.print(json.dumps(payload, indent=2), soft_wrap=True)
@@ -175,7 +181,7 @@ def local_auth_status(
     console.print(f"[bold]Profile:[/bold] {profile}")
     console.print(f"[bold]Kind:[/bold] {payload['kind']}")
     console.print(f"[bold]Target:[/bold] {payload['target']}")
-    console.print(f"[bold]Project:[/bold] {payload['project_id']}")
+    console.print(f"[bold]Binding:[/bold] {payload['binding']}")
     if payload.get("brain_url"):
         console.print(f"[bold]Brain URL:[/bold] {payload['brain_url']}")
     if payload.get("tenants"):

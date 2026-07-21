@@ -23,12 +23,21 @@ MANAGED_SERVICES = ["router", "brain", "worker", "forge"]
 # Single source of truth for subprocess module + gRPC ports.
 # (Services themselves still bind fixed ports internally; this keeps CLI/TUI behavior/logs consistent.)
 GRPC_SERVICE_SPECS: dict[str, tuple[str, int]] = {
-    "router": ("contextunity.router.service.local", 50050),
-    "brain": ("contextunity.brain.service.local", 50051),
-    "worker": ("contextunity.worker.local", 50052),
+    "router": ("contextunity.cli.local.service_process", 50050),
+    "brain": ("contextunity.cli.local.service_process", 50051),
+    "worker": ("contextunity.cli.local.service_process", 50052),
 }
 
 FORGE_PORT = 8300
+FORGE_JOBS_WORKER_NAME = "forge-jobs-worker"
+FORGE_JOBS_WORKER_COMMAND = [
+    sys.executable,
+    "-m",
+    "contextunity.cli.local.forge_jobs_worker",
+]
+# Deprecated source-compatibility aliases; both identify the canonical generic worker.
+FORGE_DOCS_WORKER_NAME = FORGE_JOBS_WORKER_NAME
+FORGE_DOCS_WORKER_COMMAND = FORGE_JOBS_WORKER_COMMAND
 
 # Per-service log colors (Rich markup)
 SERVICE_COLORS: dict[str, str] = {
@@ -73,25 +82,33 @@ def build_service_command(name: str) -> tuple[list[str], str | None]:
     """Return (cmd, cwd) for launching a managed service as a subprocess.
 
     Single source of truth for every service launch command.
-    Used by both LocalSupervisor and SupervisorTUI.
+    Used by the foreground LocalSupervisor.
     """
     if name == "forge":
         forge_cwd = Path.cwd() / "services" / "forge"
         cwd = str(forge_cwd) if forge_cwd.exists() else None
-        return [sys.executable, "-m", "contextunity.forge"], cwd
+        return [sys.executable, "-m", "contextunity.cli.local.forge_process"], cwd
     if name == "forge-mcp":
         forge_cwd = Path.cwd() / "services" / "forge"
         cwd = str(forge_cwd) if forge_cwd.exists() else None
-        return [sys.executable, "-m", "contextunity.forge", "mcp", "--http"], cwd
+        return [
+            sys.executable,
+            "-m",
+            "contextunity.cli.local.forge_process",
+            "mcp",
+            "--http",
+        ], cwd
+    if name == FORGE_JOBS_WORKER_NAME:
+        return list(FORGE_JOBS_WORKER_COMMAND), None
 
     module = GRPC_SERVICE_SPECS[name][0]
-    return [sys.executable, "-m", module], None
+    return [sys.executable, "-m", module, name], None
 
 
 def build_service_env() -> dict[str, str]:
     """Build canonical subprocess environment for managed services.
 
-    Single source of truth — used by both LocalSupervisor and SupervisorTUI.
+    Single source of truth for the foreground LocalSupervisor.
     """
     from contextunity.cli.local.runtime_env import build_runtime_env_overrides
 

@@ -4,13 +4,9 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from contextunity.cli.introspection_client import (
-    fetch_introspection_registrations,
-)
+from contextunity.cli.introspection_client import fetch_introspection_registrations
+from contextunity.cli.local.tui_target import LocalTuiTarget
 from contextunity.core import get_contextunit_logger
-from contextunity.core.config import get_core_config
-from contextunity.core.permissions import Permissions
-from contextunity.core.tokens import mint_service_token
 from contextunity.router.service.introspection_contract import (
     IntrospectionGraphWire,
     IntrospectionProjectWire,
@@ -20,22 +16,12 @@ from textual.widgets import Static
 logger = get_contextunit_logger(__name__)
 
 
-def introspect_registrations() -> list[IntrospectionProjectWire]:
-    """Call IntrospectRegistrations on the local Router via gRPC."""
-    config = get_core_config()
-    router_url = config.router_url or "localhost:50050"
-
-    token = mint_service_token(
-        "tui-introspect",
-        permissions=(Permissions.ROUTER_INTROSPECT, Permissions.ADMIN_ALL),
-        allowed_tenants=("*",),
-        ttl_s=60,
-    )
-
+def introspect_registrations(target: LocalTuiTarget) -> list[IntrospectionProjectWire]:
+    """Call IntrospectRegistrations with the CLI-resolved stored credential."""
     try:
         return fetch_introspection_registrations(
-            router_url=router_url,
-            token=token,
+            router_url=target.router_url,
+            token=target.token,
             timeout_s=3,
         )
     except Exception as exc:
@@ -151,11 +137,6 @@ def _render_policy(lines: list[str], data: IntrospectionProjectWire) -> None:
     default_embeddings = policy.get("default_embeddings")
     if default_embeddings:
         lines.append(f"  default embeddings: [green]{default_embeddings}[/green]")
-    if "langfuse_tracing" in policy:
-        tracing = policy["langfuse_tracing"]
-        color = "green" if tracing else "dim"
-        status = "on" if tracing else "off"
-        lines.append(f"  langfuse tracing: [{color}]{status}[/{color}]")
 
 
 def render_project_content(project_id: str, data: IntrospectionProjectWire) -> str:

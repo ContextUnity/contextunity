@@ -38,10 +38,6 @@
                     class="cu-nav-link {{ 'active' if active_nav == 'traces' else '' }}">
                     Traces
                 </a>
-                <a href="{{ request.url_for('events_search') }}"
-                    class="cu-nav-link {{ 'active' if active_nav == 'events' else '' }}">
-                    Events
-                </a>
                 <a href="{{ request.url_for('memory_stats') }}"
                     class="cu-nav-link {{ 'active' if active_nav == 'memory' else '' }}">
                     Memory

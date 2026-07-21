@@ -1,9 +1,9 @@
-"""ContextForge unified MCP server — Documentation, DevTools, and Forge read tools.
+"""ContextForge MCP server for the Brain-backed ``_doc`` tenant.
 
-Registers tools from two surfaces:
-- **Lab tools** (from forge/lab/): docs, devtools, ingestion — folded from workshop.
-- **Forge observability tools** (WS-3): traces, tenants, analytics, memory, episodes —
-  admin:read via operator bearer.
+The public MCP surface is deliberately narrow: semantic document reads plus
+durable refresh, delete, rename enqueue/status metadata. Filesystem discovery, ingestion,
+subprocess devtools, full-corpus diagnostics, and observability remain CLI
+operations so an MCP request never owns a long-running task.
 
 Transport:
     stdio:            Default, for Cursor / Claude Desktop (trust OS user).
@@ -12,10 +12,8 @@ Transport:
                       ``admin:read``. Bind 127.0.0.1 by default.
 
 Security:
-    - Devtools (``run_ruff``, ``run_tests``) tagged ``action`` — subprocess only, no Brain token.
-    - Ingestion tools require write bearer via ``CU_FORGE_MCP_BEARER``.
-    - Brain read tools use the same operator bearer (``BrainAdminClient`` / ``BrainClient``).
-    - NO ``mint_service_token`` / ``get_brain_service_token`` calls anywhere in this file.
+    - Refresh enqueue requires the write bearer over HTTP.
+    - Document reads use the operator bearer and the fixed documentation tenant.
 
 Port wiring (audit S6): ``ForgeConfig.mcp_port`` passed into ``mcp.run(port=...)``.
 """
@@ -29,6 +27,9 @@ from contextlib import asynccontextmanager
 
 from contextunity.core.logging import get_contextunit_logger
 from fastmcp import FastMCP
+
+from contextunity.forge.config import get_config as _get_forge_config
+from contextunity.forge.lab.mcp.tools import doc_job_tools, docs
 
 logger = get_contextunit_logger(__name__)
 
@@ -83,63 +84,70 @@ async def _monitor_brain_loop() -> None:
 
 @asynccontextmanager
 async def _server_lifespan(_server: FastMCP) -> AsyncGenerator[None, None]:
-    """Manage background tasks for the MCP server."""
+    """Run bounded Brain monitoring without owning documentation writes."""
     monitor_task = asyncio.create_task(_monitor_brain_loop())
-    yield
-    _ = monitor_task.cancel()
     try:
-        await monitor_task
-    except asyncio.CancelledError:
-        pass
+        yield
+    finally:
+        _ = monitor_task.cancel()
+        await asyncio.gather(monitor_task, return_exceptions=True)
 
 
-mcp = FastMCP(
-    "contextunity.forge",
-    lifespan=_server_lifespan,
-    instructions=(
-        "contextunity.forge — Unified MCP server for ContextForge.\n\n"
-        "## Lab Tools (folded from workshop)\n\n"
-        "### DevTools (tag: devtools, action)\n"
-        "- `run_ruff` — Run ruff linter on a service (local subprocess, no Brain token)\n"
-        "- `run_tests` — Run pytest on a service (local subprocess, no Brain token)\n"
-        "- `list_services` — List all ContextUnity services\n"
-        "- `get_service_structure` — Directory tree of a service\n"
-        "- `get_service_fulldoc` — Read the fulldoc for a service\n\n"
-        "### Documentation (tag: docs) — requires Brain\n"
+def _create_mcp(*, include_workspace_tools: bool) -> FastMCP:
+    """Create one transport-specific Forge MCP registration set.
+
+    HTTP/SSE receives only Brain-backed documentation tools. The stdio-only
+    instance additionally receives local checkout tools, so they are absent from
+    remote discovery rather than merely denied after registration.
+    """
+    instructions = (
+        "contextunity.forge — bounded `_doc` tenant tools.\n\n"
         "- `search_docs` — Semantic search across indexed documentation\n"
-        "- `get_doc` — Get a document by source path\n"
-        "- `list_docs` — List indexed documents\n"
-        "- `doc_stats` — Documentation index statistics\n\n"
-        "### Ingestion (tag: ingestion) — requires Brain write token\n"
-        "- `refresh_docs` — Smart scan & re-index changed docs\n"
-        "- `check_staleness` — Detect stale documentation\n"
-        "- `cleanup_stale` — Remove vectors for deleted files\n\n"
-        "## Forge Observability Tools (tag: observability, admin:read)\n"
-        "- `search_traces` — Cross-tenant trace search (AdminSearchTraces)\n"
-        "- `get_trace_details` — Full trace by ID (AdminGetTraceDetails)\n"
-        "- `list_tenants` — Tenants visible to admin token (ListTenants)\n"
-        "- `get_filter_options` — Distinct filter values (AdminGetFilterOptions)\n"
-        "- `get_analytics_summary` — Rich analytics summary (AdminGetAnalyticsSummary)\n"
-        "- `get_system_analytics` — Cheap aggregates (AdminGetSystemAnalytics)\n"
-        "- `get_cells` — BrainCell listing (AdminGetCells)\n"
-        "- `get_memory_layer_stats` — Memory layer stats (AdminGetMemoryLayerStats)\n"
-        "- `search_episodes` — Episodic event search (AdminSearchEpisodes)\n"
-    ),
-)
+        "- `get_doc` — Read indexed chunks by source path\n"
+        "- `enqueue_doc_refresh` — Queue refresh/cleanup metadata and return a job id\n"
+        "- `enqueue_doc_delete` / `enqueue_doc_rename` — Queue exact docs cleanup metadata\n"
+        "- `get_doc_job_status` — Poll bounded durable job metadata\n"
+    )
+    if include_workspace_tools:
+        instructions += (
+            "- `code_map_build` / `code_map_query` — Local source graph\n"
+            "- `ast_grep_search` — Bounded structural source search\n"
+            "- `session_checkpoint` — Enqueue graph/docs jobs with resumable subscriptions\n"
+            "- `get_workspace_job_status` — Read bounded local maintenance status\n"
+            "- `subscribe_workspace_job` / `read_workspace_job_events` — Pull redacted events\n"
+            "- `acknowledge_workspace_job_events` — Advance a scoped local cursor\n"
+        )
+    server = FastMCP(
+        "contextunity.forge",
+        lifespan=_server_lifespan,
+        instructions=instructions,
+        mask_error_details=True,
+    )
+    from contextunity.forge.mcp.errors import ContextUnityMcpErrorMiddleware
 
-# ── Lab tools ──────────────────────────────────────────────────────────────────
-from contextunity.forge.lab.mcp.tools import devtools, docs, ingestion  # noqa: E402
+    server.add_middleware(ContextUnityMcpErrorMiddleware())
+    docs.register(server)
+    doc_job_tools.register(server)
+    if include_workspace_tools:
+        from contextunity.forge.lab.mcp.tools.workspace import register as register_workspace_tools
 
-devtools.register(mcp)
-docs.register(mcp)
-ingestion.register(mcp)
+        register_workspace_tools(server)
+    return server
 
-# ── Forge observability tools (WS-3) ───────────────────────────────────────────
-from contextunity.forge.mcp.tools import observability  # noqa: E402
 
-observability.register(mcp)
+mcp = _create_mcp(include_workspace_tools=False)
 
-__all__ = ["mcp"]
+
+def create_local_mcp() -> FastMCP:
+    """Create the trusted stdio server from the resolved C0 local-evidence gate."""
+    return _create_mcp(include_workspace_tools=_get_forge_config().workspace_tools_enabled)
+
+
+# HTTP/SSE always uses ``mcp`` above, so no environment value can register
+# checkout tools remotely.
+local_mcp = create_local_mcp()
+
+__all__ = ["create_local_mcp", "local_mcp", "mcp", "run"]
 
 
 def run(transport: str = "stdio", *, port: int | None = None, host: str | None = None) -> None:
@@ -156,16 +164,20 @@ def run(transport: str = "stdio", *, port: int | None = None, host: str | None =
 
     from contextunity.forge.config import get_config
 
+    if transport not in {"stdio", "http", "sse"}:
+        raise ValueError(f"Unsupported MCP transport: {transport!r}")
+
     config = get_config()
     effective_port = port if port is not None else config.mcp_port
 
+    server = local_mcp if transport == "stdio" else mcp
     if transport in ("http", "sse"):
         insecure = (get_env("FORGE_MCP_INSECURE") or "").strip().lower() in ("1", "true", "yes")
         effective_host = host or get_env("FASTMCP_HOST") or "127.0.0.1"
 
         # Refuse a non-loopback bind unless the operator explicitly opts in. The
-        # MCP surface includes Brain-backed read tools and subprocess action
-        # tools, so it must not be network-exposed by default.
+        # MCP surface includes Brain-backed `_doc` reads and refresh enqueue,
+        # so it must not be network-exposed by default.
         if effective_host not in ("127.0.0.1", "localhost", "::1") and not insecure:
             raise RuntimeError(
                 f"Refusing to bind Forge MCP HTTP to non-loopback host {effective_host!r} "
@@ -183,17 +195,17 @@ def run(transport: str = "stdio", *, port: int | None = None, host: str | None =
                 "Run `contextunity local up` or set CU_FORGE_MCP_BEARER."
             )
 
-        # Wire the per-request auth gate (WS-7): every HTTP tool call must carry
-        # a valid ContextToken bearer with admin:read (admin:write for action
-        # tools). stdio carries no HTTP request, so the middleware no-ops there.
+        # Development mode may relax bind/startup configuration, never per-request
+        # authorization. HTTP/SSE always installs the closed ContextToken gate;
+        # stdio trust is owned by the separate local_mcp server above.
         from contextunity.forge.auth.mcp import ForgeMcpAuthMiddleware
 
-        mcp.add_middleware(ForgeMcpAuthMiddleware())
+        server.add_middleware(ForgeMcpAuthMiddleware())
 
         logger.info(
             "Starting Forge MCP server (%s) on %s:%d", transport, effective_host, effective_port
         )
-        mcp.run(
+        server.run(
             transport,
             host=effective_host,
             port=effective_port,
@@ -201,4 +213,4 @@ def run(transport: str = "stdio", *, port: int | None = None, host: str | None =
         )
     else:
         logger.info("Starting Forge MCP server (stdio)")
-        mcp.run("stdio", show_banner=False)
+        server.run("stdio", show_banner=False)

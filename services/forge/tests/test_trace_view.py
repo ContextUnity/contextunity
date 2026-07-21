@@ -4,8 +4,21 @@ from __future__ import annotations
 
 import json
 
+import pytest
+from contextunity.core.sdk.agentic_guidance import (
+    AGENTIC_GUIDANCE_POLICY_V1_DIGEST,
+    trusted_agentic_guidance_artifact_v1,
+)
+from contextunity.core.sdk.types import USER_PROMPT_REDACTED_PREVIEW
+
 from contextunity.forge.dashboard.pages.builders import trace_detail_context
 from contextunity.forge.dashboard.pages.trace_view import build_trace_detail_context
+from contextunity.forge.data.prompt_owner_client import PromptLookupResult
+
+_GUIDANCE_RELEASE_ID = "2026.07.1"
+_GUIDANCE_ARTIFACT_VERSION, _GUIDANCE_CONTENT_DIGEST = trusted_agentic_guidance_artifact_v1(
+    _GUIDANCE_RELEASE_ID
+)
 
 # ---------------------------------------------------------------------------
 # Fixtures / helpers
@@ -37,7 +50,6 @@ def _make_trace() -> dict:
         ],
         "metadata": {
             "model_key": "anthropic/claude-4.5-sonnet",
-            "langfuse_trace_url": "http://lf/x",
             "iterations": 2,
             "message_count": 4,
             "steps": [
@@ -68,16 +80,86 @@ def _make_trace() -> dict:
     }
 
 
+def _make_execution_trace() -> dict:
+    return {
+        "id": "trace-v1",
+        "tenant_id": "tenant-a",
+        "project_id": "project-1",
+        "trace_schema_version": "contextunity.execution-trace/v3",
+        "agent_id": "router:planner",
+        "graph_name": "project:project-1:planner",
+        "timing_ms": 40,
+        "token_usage": {
+            "input_tokens": 12,
+            "output_tokens": 5,
+            "cost_micros": 321,
+        },
+        "steps": [
+            {
+                "sequence": 0,
+                "attempt_id": "10000000-0000-4000-8000-000000000001",
+                "kind": "model",
+                "name": "planner",
+                "status": "succeeded",
+                "duration_ms": 20,
+                "usage": {
+                    "input_tokens": 12,
+                    "output_tokens": 5,
+                    "cost_micros": 321,
+                    "provider_details": {
+                        "schema_id": "openai.responses.usage/v1",
+                        "values": {"openai.cached_input_tokens": 7},
+                    },
+                },
+                "guidance_evidence": {
+                    "origin": "graph_llm_node",
+                    "purpose": "agentic_reasoning",
+                    "mode": "required",
+                    "outcome": "applied_once",
+                    "policy_version": "v1",
+                    "policy_digest": AGENTIC_GUIDANCE_POLICY_V1_DIGEST,
+                    "descriptor": {
+                        "artifact_id": "core.agentic-ethos",
+                        "artifact_version": _GUIDANCE_ARTIFACT_VERSION,
+                        "content_digest": _GUIDANCE_CONTENT_DIGEST,
+                        "release_id": _GUIDANCE_RELEASE_ID,
+                    },
+                },
+            }
+        ],
+        "prompt_evidence": [
+            {
+                "role": "user",
+                "redacted_preview": USER_PROMPT_REDACTED_PREVIEW,
+                "redaction_policy_version": "contextunity.redaction/v1",
+            },
+            {
+                "role": "system",
+                "prompt_ref": "prompts/planner.yaml",
+                "prompt_version": "sha256:abc",
+                "redacted_preview": "registered system prompt",
+                "redaction_policy_version": "contextunity.redaction/v1",
+            },
+        ],
+        "metadata": {
+            "steps": [{"tool_args": {"prompt": "forbidden raw prompt"}}],
+            "user_query": "forbidden metadata prompt",
+        },
+        "security_flags": {},
+    }
+
+
 class FakeClient:
     """Minimal fake BrainAdminClient that returns a fixed trace dict."""
 
     def __init__(self, trace: dict) -> None:
         self._trace = trace
+        self.artifact_calls: list[tuple[str, str, str]] = []
 
     async def admin_get_trace_details(self, trace_id: str) -> dict:
         return self._trace
 
-    async def get_related_episodes(self, trace_id: str) -> list[dict]:
+    async def query_conversation_history(self, **_: object) -> list[dict]:
         return []
 
     async def get_session_traces(self, session_id: str, **_: object) -> list[dict]:
@@ -86,8 +168,38 @@ class FakeClient:
     async def get_cells(self, **_: object) -> list[dict]:
         return []
 
+    async def get_execution_trace_artifact(
+        self,
+        *,
+        tenant_id: str,
+        project_id: str,
+        artifact_id: str,
+    ) -> dict:
+        self.artifact_calls.append((tenant_id, project_id, artifact_id))
+        return {"artifact_id": artifact_id, "storage_state": "hot"}
+
     async def close(self) -> None:
         pass
+
+
+class FakePromptOwner:
+    def __init__(self, result: PromptLookupResult, *, raises: bool = False) -> None:
+        self.result = result
+        self.raises = raises
+        self.calls: list[tuple[str, str, str, str]] = []
+
+    async def lookup_system_prompt(
+        self,
+        *,
+        tenant_id: str,
+        project_id: str,
+        prompt_ref: str,
+        prompt_version: str,
+    ) -> PromptLookupResult:
+        self.calls.append((tenant_id, project_id, prompt_ref, prompt_version))
+        if self.raises:
+            raise RuntimeError("router unavailable")
+        return self.result
 
 
 # ---------------------------------------------------------------------------
@@ -185,22 +297,18 @@ def test_none_trace_returns_empty_shell() -> None:
     assert ctx["trace"] is None
 
 
-def test_episode_enrichment() -> None:
+def test_conversation_records_remain_canonical() -> None:
     trace = _make_trace()
-    episodes = [
+    records = [
         {
-            "id": "ep1",
-            "metadata": {
-                "tool_calls": [{"tool": "sql"}],
-            },
+            "record_id": "11111111-1111-4111-8111-111111111111",
+            "role": "user",
+            "kind": "message",
+            "content": "hello",
         }
     ]
-    ctx = build_trace_detail_context(trace, "trace-abc-123", related_episodes=episodes)
-    enriched = ctx["related_episodes"]
-    assert len(enriched) == 1
-    ep = enriched[0]
-    assert "sql" in ep["tool_names"], f"expected 'sql' in tool_names, got {ep['tool_names']!r}"
-    assert ep["event_type"] == "episode"
+    ctx = build_trace_detail_context(trace, "trace-abc-123", related_conversation_records=records)
+    assert ctx["related_conversation_records"] == records
 
 
 def test_duration_class_amber() -> None:
@@ -224,12 +332,6 @@ def test_duration_class_emerald() -> None:
     assert ctx["trace"]["duration_class"] == "cu-badge-emerald"
 
 
-def test_langfuse_url_extracted() -> None:
-    trace = _make_trace()
-    ctx = build_trace_detail_context(trace, "trace-abc-123")
-    assert ctx["langfuse_url"] == "http://lf/x"
-
-
 def test_raw_metadata_keeps_view_detail_contract() -> None:
     trace = _make_trace()
     trace["metadata"]["project_config"] = {"graph": {"planner": {"nodes": ["planner"]}}}
@@ -242,6 +344,126 @@ def test_raw_metadata_keeps_view_detail_contract() -> None:
     assert raw["tenant_id"] == "sample_project"
     assert "steps" not in raw
     assert "model_key" not in raw
+
+
+def test_execution_trace_uses_authoritative_usage_without_estimation() -> None:
+    trace = _make_execution_trace()
+    steps = trace["steps"]
+    assert isinstance(steps, list)
+    steps[0]["usage"] = {
+        "input_tokens": 99,
+        "output_tokens": 88,
+        "cost_micros": 999_999,
+        "provider_details": {
+            "schema_id": "openai.responses.usage/v1",
+            "values": {"openai.cached_input_tokens": 7},
+        },
+    }
+
+    ctx = build_trace_detail_context(trace, "trace-v1")
+
+    assert ctx["cost_usd"] == 0.000321
+    assert ctx["trace"]["cost_usd"] == 0.000321
+    assert ctx["trace"]["total_tokens"] == 17
+    assert ctx["trace"]["total_usd"] == 0.000321
+    rendered_steps = ctx["trace"]["nested_steps"]
+    assert rendered_steps[0]["tokens_in"] == 99
+    assert rendered_steps[0]["tokens_out"] == 88
+    assert rendered_steps[0]["cost_usd"] == 0.999999
+    assert rendered_steps[0]["provider_usage_details"] == {
+        "schema_id": "openai.responses.usage/v1",
+        "values": {"openai.cached_input_tokens": 7},
+    }
+    guidance = rendered_steps[0]["guidance_evidence"]
+    assert guidance["outcome"] == "applied_once"
+    assert "content" not in guidance
+
+
+def test_trace_v5_renders_router_censor_control_step_without_payload_content() -> None:
+    trace = _make_execution_trace()
+    trace["trace_schema_version"] = "contextunity.execution-trace/v5"
+    trace["token_usage"] = {"input_tokens": 0, "output_tokens": 0, "cost_micros": 0}
+    trace["steps"] = [
+        {
+            "sequence": 0,
+            "attempt_id": "10000000-0000-4000-8000-000000000009",
+            "kind": "control",
+            "name": "router_censor",
+            "status": "succeeded",
+            "duration_ms": 0,
+            "usage": {"input_tokens": 0, "output_tokens": 0, "cost_micros": 0},
+            "control_action": "request_replan",
+            "control_reason": "stagnation_low_q_repeated_fault",
+            "evidence_refs": ["policy:" + "a" * 64, "verifier:node:verifier"],
+            "replan_request": {
+                "run_id": "20000000-0000-4000-8000-000000000001",
+                "reason": "stagnation_low_q_repeated_fault",
+                "verifier_ref": "node:verifier",
+                "policy_digest": "a" * 64,
+                "stalled_task_ids": ["worker"],
+                "remaining_node_attempts": 2,
+                "fault_refs": ["30000000-0000-4000-8000-000000000001"],
+            },
+        }
+    ]
+
+    ctx = build_trace_detail_context(trace, "trace-v5")
+
+    step = ctx["trace"]["nested_steps"][0]
+    assert step["type"] == "control"
+    assert step["control_action"] == "request_replan"
+    assert step["control_reason"] == "stagnation_low_q_repeated_fault"
+    assert step["replan_request"]["stalled_task_ids"] == ["worker"]
+    assert "payload" not in step["replan_request"]
+    assert "prompt" not in step
+    assert ctx["cost_usd"] == 0.0
+
+
+def test_execution_trace_uses_only_bounded_prompt_evidence() -> None:
+    ctx = build_trace_detail_context(_make_execution_trace(), "trace-v1")
+    flow = json.loads(ctx["messages_flow_json"])
+
+    assert ctx["trace"]["user_prompt"] == USER_PROMPT_REDACTED_PREVIEW
+    assert ctx["trace"]["raw_metadata"] == {}
+    assert all("forbidden" not in item["content"] for item in flow)
+    assert flow[1]["prompt_ref"] == "prompts/planner.yaml"
+    assert flow[1]["prompt_version"] == "sha256:abc"
+    assert flow[1]["lookup_status"] == "lookup_required"
+
+
+@pytest.mark.parametrize(
+    "unsafe_preview",
+    [
+        "Patient Oleksii lives at 10 Main Street and has HIV.",
+        "Call +380 67 123 45 67",
+        "arbitrary free-form user content",
+    ],
+)
+def test_execution_trace_fail_closes_untrusted_user_preview(unsafe_preview: str) -> None:
+    trace = _make_execution_trace()
+    prompt_evidence = trace["prompt_evidence"]
+    assert isinstance(prompt_evidence, list)
+    first = prompt_evidence[0]
+    assert isinstance(first, dict)
+    first["redacted_preview"] = unsafe_preview
+
+    ctx = build_trace_detail_context(trace, "trace-v1")
+    flow = json.loads(ctx["messages_flow_json"])
+
+    assert ctx["trace"]["user_prompt"] == USER_PROMPT_REDACTED_PREVIEW
+    assert flow[0]["content"] == USER_PROMPT_REDACTED_PREVIEW
+    assert unsafe_preview not in json.dumps(ctx)
+
+
+def test_execution_trace_does_not_fall_back_to_tool_args_for_prompt() -> None:
+    trace = _make_execution_trace()
+    trace["prompt_evidence"] = []
+
+    ctx = build_trace_detail_context(trace, "trace-v1")
+    flow = json.loads(ctx["messages_flow_json"])
+
+    assert ctx["trace"]["user_prompt"] == ""
+    assert "forbidden raw prompt" not in json.dumps(flow)
 
 
 # ---------------------------------------------------------------------------
@@ -261,3 +483,136 @@ async def test_builders_trace_detail_with_fake_client() -> None:
     assert "duration_class" in ctx["trace"], "trace not enriched — duration_class missing"
     # cost must be computed
     assert ctx["cost_usd"] > 0
+
+
+async def test_system_prompt_authorized_lookup_shows_exact_owner_content() -> None:
+    trace = _make_execution_trace()
+    owner = FakePromptOwner(
+        PromptLookupResult(
+            "resolved",
+            "prompts/planner.yaml",
+            "sha256:abc",
+            "full registered system prompt",
+        )
+    )
+
+    ctx = await trace_detail_context("trace-v1", client=FakeClient(trace), prompt_owner=owner)
+    flow = json.loads(ctx["messages_flow_json"])
+
+    assert owner.calls == [("tenant-a", "project-1", "prompts/planner.yaml", "sha256:abc")]
+    assert flow[1]["lookup_status"] == "resolved"
+    assert flow[1]["content"] == "full registered system prompt"
+
+
+async def test_system_prompt_denial_keeps_bounded_preview() -> None:
+    trace = _make_execution_trace()
+    owner = FakePromptOwner(
+        PromptLookupResult("unauthorized", "prompts/planner.yaml", "sha256:abc")
+    )
+
+    ctx = await trace_detail_context("trace-v1", client=FakeClient(trace), prompt_owner=owner)
+    flow = json.loads(ctx["messages_flow_json"])
+
+    assert flow[1]["lookup_status"] == "unauthorized"
+    assert flow[1]["content"] == "registered system prompt"
+
+
+async def test_system_prompt_unavailable_keeps_bounded_preview() -> None:
+    trace = _make_execution_trace()
+    owner = FakePromptOwner(
+        PromptLookupResult("unavailable", "prompts/planner.yaml", "sha256:abc"),
+        raises=True,
+    )
+
+    ctx = await trace_detail_context("trace-v1", client=FakeClient(trace), prompt_owner=owner)
+    flow = json.loads(ctx["messages_flow_json"])
+
+    assert flow[1]["lookup_status"] == "unavailable"
+    assert flow[1]["content"] == "registered system prompt"
+
+
+async def test_system_prompt_version_mismatch_keeps_bounded_preview() -> None:
+    trace = _make_execution_trace()
+    owner = FakePromptOwner(
+        PromptLookupResult("version_mismatch", "prompts/planner.yaml", "sha256:abc")
+    )
+
+    ctx = await trace_detail_context("trace-v1", client=FakeClient(trace), prompt_owner=owner)
+    flow = json.loads(ctx["messages_flow_json"])
+
+    assert flow[1]["lookup_status"] == "version_mismatch"
+    assert flow[1]["content"] == "registered system prompt"
+    assert "forbidden raw prompt" not in json.dumps(flow)
+
+
+def test_trace_v4_projects_authorized_model_io_detail_without_storage_metadata() -> None:
+    trace = _make_execution_trace()
+    trace["trace_schema_version"] = "contextunity.execution-trace/v4"
+    artifact_id = "77777777-7777-4777-8777-777777777777"
+    trace["steps"][0]["artifact_ref"] = {
+        "artifact_id": artifact_id,
+        "capture_state": "captured",
+        "storage_state": "hot",
+    }
+    detail = {
+        "artifact_id": artifact_id,
+        "storage_state": "hot",
+        "content": {
+            "content_schema": "contextunity.model-io-content/v1",
+            "request_parts": [{"channel": "user", "content": "hello"}],
+            "response_parts": [{"channel": "assistant", "content": "world"}],
+            "provider_status": "succeeded",
+        },
+    }
+
+    ctx = build_trace_detail_context(
+        trace,
+        "trace-v1",
+        artifact_details={artifact_id: detail},
+    )
+    nested = ctx["trace"]["nested_steps"]
+
+    assert nested[0]["artifact_capture_state"] == "captured"
+    assert nested[0]["model_io_detail"]["request_parts"][0]["content"] == "hello"
+    assert "hello" in nested[0]["model_io_request_json"]
+    assert "world" in nested[0]["model_io_response_json"]
+    assert "protected_envelope" not in json.dumps(ctx)
+    assert "object_uri" not in json.dumps(ctx)
+
+
+async def test_trace_detail_reads_artifact_with_ref_identity_without_project_metadata() -> None:
+    trace = _make_execution_trace()
+    trace.pop("project_id")
+    trace["metadata"].pop("project_id", None)
+    artifact_id = "40000000-0000-4000-8000-000000000004"
+    trace["steps"][0]["artifact_ref"] = {
+        "artifact_id": artifact_id,
+        "identity": {
+            "tenant_id": "tenant-a",
+            "project_id": "project-1",
+        },
+    }
+    client = FakeClient(trace)
+
+    await trace_detail_context("trace-v1", client=client)
+
+    assert client.artifact_calls == [("tenant-a", "project-1", artifact_id)]
+
+
+async def test_trace_detail_rejects_artifact_ref_project_mismatch_without_read() -> None:
+    trace = _make_execution_trace()
+    artifact_id = "40000000-0000-4000-8000-000000000004"
+    trace["steps"][0]["artifact_ref"] = {
+        "artifact_id": artifact_id,
+        "identity": {
+            "tenant_id": "tenant-a",
+            "project_id": "project-other",
+        },
+    }
+    client = FakeClient(trace)
+
+    context = await trace_detail_context("trace-v1", client=client)
+
+    assert client.artifact_calls == []
+    step = context["trace"]["nested_steps"][0]
+    assert "model_io_detail" not in step

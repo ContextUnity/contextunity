@@ -10,25 +10,21 @@ from contextunity.forge.dashboard.pages.specs import (
     build_agent_detail_spec,
     build_agent_hierarchy_spec,
     build_agents_spec,
-    build_event_detail_spec,
-    build_events_spec,
     build_index_spec,
-    build_memory_events_spec,
     build_memory_stats_spec,
     build_trace_detail_spec,
     build_traces_spec,
 )
 from contextunity.forge.dashboard.routes import routes
 
+pytestmark = pytest.mark.usefixtures("offline_dashboard_clients")
+
 _HTML_ROUTES: list[tuple[str, str, set[str]]] = [
     ("/", "forge_index", {"header", "cards"}),
     ("/agents/", "forge_agents", {"header", "filters", "toolbar", "table"}),
     ("/agents/1/", "forge_agent_detail", {"header", "cards", "table"}),
     ("/agents/hierarchy/", "forge_agent_hierarchy", {"header", "template"}),
-    ("/events/", "forge_events", {"header", "content", "toolbar", "table"}),
-    ("/events/e1/", "forge_event_detail", {"header", "content"}),
     ("/memory/", "forge_memory", {"header", "cards", "table"}),
-    ("/memory/events/", "forge_memory_events", {"header", "table"}),
     ("/traces/", "forge_traces", {"header", "filters", "toolbar", "table"}),
     ("/traces/t1/", "forge_trace_detail", {"header", "template"}),
 ]
@@ -41,10 +37,7 @@ _SPEC_BUILDERS = [
         build_agent_hierarchy_spec,
         {"trace_id": None, "hierarchy": {"tree": [], "nodes": []}, "hierarchy_json": "{}"},
     ),
-    (build_events_spec, {"agent_events": [], "memory_events": [], "total_events": 0}),
-    (build_event_detail_spec, {"event_id": "e1", "event": None}),
-    (build_memory_stats_spec, {"layer_stats": {}, "cells": [], "recent_events": []}),
-    (build_memory_events_spec, {"events": []}),
+    (build_memory_stats_spec, {"layer_stats": {}, "cells": []}),
     (build_traces_spec, {"traces": [], "total_traces": 0, "agent_ids": []}),
     (build_trace_detail_spec, {"trace_id": "t1", "trace": None}),
 ]
@@ -53,6 +46,14 @@ _SPEC_BUILDERS = [
 @pytest.fixture
 def client() -> TestClient:
     return TestClient(Starlette(routes=routes), raise_server_exceptions=False)
+
+
+def test_conversation_history_route_inventory_is_explicit() -> None:
+    paths = {route.path for route in routes}
+    assert "/memory/" in paths
+    assert "/events/" not in paths
+    assert "/events/{event_id}/" not in paths
+    assert "/memory/events/" not in paths
 
 
 @pytest.mark.parametrize(("path", "spec_id", "block_types"), _HTML_ROUTES)

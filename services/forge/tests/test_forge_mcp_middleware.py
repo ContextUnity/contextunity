@@ -1,12 +1,7 @@
-"""WS-7 — ForgeMcpAuthMiddleware enforces the auth gate on live tool calls.
+"""Fail-closed authorization tests for HTTP/SSE Forge MCP tool calls.
 
-The gate function ``check_mcp_tool_access`` was previously never wired into the
-running server (only unit-tested in isolation). These tests exercise the actual
-``on_call_tool`` middleware hook to prove that:
-
-- over HTTP, a tool call without a valid bearer is denied;
-- over HTTP, an ``admin:read`` token may call read tools but NOT action tools;
-- over stdio (no HTTP request), the gate is skipped (OS-user trust).
+stdio uses a separate server and never installs this middleware. Consequently,
+missing HTTP request context here is an authentication failure, not stdio.
 """
 
 from __future__ import annotations
@@ -41,11 +36,11 @@ def _tok(*perms: str) -> ContextToken:
 
 
 def _patch_http(monkeypatch: pytest.MonkeyPatch, headers: dict[str, str] | None) -> None:
-    """Patch ``get_http_request``: dict → HTTP request; None → stdio (RuntimeError)."""
+    """Patch ``get_http_request``; None simulates missing HTTP request context."""
 
     def fake_get() -> _FakeRequest:
         if headers is None:
-            raise RuntimeError("no active HTTP request (stdio)")
+            raise RuntimeError("no active HTTP request context")
         return _FakeRequest(headers)
 
     monkeypatch.setattr("fastmcp.server.dependencies.get_http_request", fake_get)
@@ -101,8 +96,8 @@ async def test_http_read_token_denied_for_action_tool(monkeypatch: pytest.Monkey
     _patch_http(monkeypatch, {"authorization": "Bearer abc"})
     monkeypatch.setattr(mcp_auth, "verify_mcp_bearer", lambda _b: _tok(Permissions.ADMIN_READ))
     mw = ForgeMcpAuthMiddleware()
-    with pytest.raises(ToolError, match="run_tests"):
-        await mw.on_call_tool(_FakeContext("run_tests"), _call_next)
+    with pytest.raises(ToolError, match="enqueue_doc_refresh"):
+        await mw.on_call_tool(_FakeContext("enqueue_doc_refresh"), _call_next)
 
 
 @pytest.mark.asyncio
@@ -114,13 +109,36 @@ async def test_http_write_token_allows_action_tool(monkeypatch: pytest.MonkeyPat
         lambda _b: _tok(Permissions.ADMIN_READ, Permissions.ADMIN_WRITE),
     )
     mw = ForgeMcpAuthMiddleware()
-    assert await mw.on_call_tool(_FakeContext("run_tests"), _call_next) == "OK"
+    assert await mw.on_call_tool(_FakeContext("enqueue_doc_refresh"), _call_next) == "OK"
 
 
 @pytest.mark.asyncio
-async def test_stdio_is_not_gated(monkeypatch: pytest.MonkeyPatch) -> None:
-    _patch_http(monkeypatch, None)  # stdio → no HTTP request
-    # No bearer and no token verification configured — must still pass through,
-    # because stdio trusts the OS user.
+async def test_missing_http_request_context_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_http(monkeypatch, None)
     mw = ForgeMcpAuthMiddleware()
-    assert await mw.on_call_tool(_FakeContext("run_tests"), _call_next) == "OK"
+
+    with pytest.raises(ToolError, match="Authentication context unavailable"):
+        await mw.on_call_tool(_FakeContext("search_docs"), _call_next)
+
+
+@pytest.mark.asyncio
+async def test_http_unknown_tool_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_http(monkeypatch, {"authorization": "Bearer abc"})
+    monkeypatch.setattr(mcp_auth, "verify_mcp_bearer", lambda _b: _tok(Permissions.ADMIN_ALL))
+    mw = ForgeMcpAuthMiddleware()
+
+    with pytest.raises(ToolError, match="not authorized"):
+        await mw.on_call_tool(_FakeContext("future_mutating_tool"), _call_next)
+
+
+@pytest.mark.asyncio
+async def test_http_rejects_non_bearer_authorization_scheme(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_http(monkeypatch, {"authorization": "Basic abc"})
+    mw = ForgeMcpAuthMiddleware()
+
+    with pytest.raises(ToolError, match="Authentication required"):
+        await mw.on_call_tool(_FakeContext("search_docs"), _call_next)

@@ -149,45 +149,45 @@ async def _forge_memory_impl(
     console.print(json.dumps(stats, indent=2, default=str), soft_wrap=True)
 
 
-@forge_app.command("events")
-def forge_events(
+@forge_app.command("conversations")
+def forge_conversations(
+    tenant: Annotated[str, typer.Option("--tenant", "-t")],
+    user: Annotated[str, typer.Option("--user", "-u")],
     profile: Annotated[str, typer.Option("--profile")] = "default",
-    tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
-    session: Annotated[str | None, typer.Option("--session", "-s")] = None,
-    hours: Annotated[int, typer.Option("--hours")] = 24,
     limit: Annotated[int, typer.Option("--limit")] = 50,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
-    """Search episodic events."""
-    asyncio.run(_forge_events_impl(profile, tenant, url, token, session, hours, limit, as_json))
+    """Read recent tenant/user-scoped Conversation History."""
+    asyncio.run(_forge_conversations_impl(profile, tenant, user, url, token, limit, as_json))
 
 
-async def _forge_events_impl(
+async def _forge_conversations_impl(
     profile: str,
-    tenant: str | None,
+    tenant: str,
+    user: str,
     url: str | None,
     token: str | None,
-    session: str | None,
-    hours: int,
     limit: int,
     as_json: bool,
 ) -> None:
     client = _client(profile=profile, tenant=tenant, url=url, token=token)
     brain = client.brain()
     try:
-        result = await brain.search_episodes(
+        records = await brain.query_conversation_history(
             tenant_id=tenant,
-            session_id=session,
-            hours=hours,
+            projection="recent",
+            user_id=user,
             limit=limit,
         )
     finally:
         await brain.close()
 
     if as_json:
-        console.print(json.dumps(dict(result), indent=2, default=str), soft_wrap=True)
+        console.print(
+            json.dumps([record.model_dump(mode="json") for record in records], indent=2),
+            soft_wrap=True,
+        )
         return
-    events = as_json_dict_list(result.get("events"))
-    console.print(f"Events: {len(events)}")
+    console.print(f"Conversation records: {len(records)}")

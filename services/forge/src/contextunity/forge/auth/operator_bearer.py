@@ -58,7 +58,7 @@ def _verify_cli_local_hmac_bearer(bearer: str, config: ForgeConfig) -> ContextTo
     """Verify a CLI-passed local HMAC bearer using the local stack secret."""
     if not config.local_mode:
         return None
-    secret = config.security.project_secret.strip()
+    secret = config.security.platform_secret.strip()
     if not secret:
         return None
 
@@ -69,7 +69,7 @@ def _verify_cli_local_hmac_bearer(bearer: str, config: ForgeConfig) -> ContextTo
     if ":" not in kid:
         return None
     project_id, key_version = kid.split(":", 1)
-    if key_version != "hmac-001":
+    if project_id != "platform" or key_version != "hmac-001":
         return None
 
     from contextunity.core.signing import HmacBackend
@@ -92,8 +92,9 @@ def resolve_context_token_from_bearer(bearer: str, config: ForgeConfig) -> Conte
         config=config,
     )
     if verified is not None:
-        return verified
-    return _verify_cli_local_hmac_bearer(bearer, config)
+        return None if verified.is_expired() else verified
+    local_token = _verify_cli_local_hmac_bearer(bearer, config)
+    return None if local_token is None or local_token.is_expired() else local_token
 
 
 def resolve_operator_context_token(config: ForgeConfig) -> ContextToken | None:

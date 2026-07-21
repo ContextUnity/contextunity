@@ -52,4 +52,16 @@ def brain_client_from_operator_bearer(*, label: str = "forge") -> BrainClient:
     )
 
 
-__all__ = ["OperatorBrainClient", "brain_client_from_operator_bearer"]
+def require_system_operator(brain: BrainClient) -> None:
+    """Reject user-bound credentials for the shared documentation tenant."""
+    token = getattr(brain, "token", None)
+    user_id = getattr(token, "user_id", None)
+    if isinstance(user_id, str) and user_id:
+        raise ConfigurationError(
+            "Shared documentation tools require a system operator token without user_id; "
+            "run `contextunity local auth login` for local development",
+            code="CONFIGURATION_ERROR",
+        )
+
+
+__all__ = ["OperatorBrainClient", "brain_client_from_operator_bearer", "require_system_operator"]

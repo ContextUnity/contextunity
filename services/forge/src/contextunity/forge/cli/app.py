@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import typer
 
-from . import events, memory, status, traces
+from . import conversations, debug_case, docs, fault_spool, jobs, memory, status, traces
 
 app = typer.Typer(
     name="contextunity-forge",
@@ -16,8 +16,12 @@ app = typer.Typer(
 _FORGE_COMMANDS = (
     status.register(app),
     traces.register(app),
+    debug_case.register(app),
+    fault_spool.register(app),
     memory.register(app),
-    events.register(app),
+    conversations.register(app),
+    jobs.register(app),
+    docs.register(app),
 )
 
 __all__ = ["app"]

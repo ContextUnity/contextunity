@@ -7,10 +7,29 @@ import os
 import subprocess
 from collections.abc import Awaitable, Callable
 
-from contextunity.cli.local.env import FORGE_PORT, build_service_command
+from contextunity.cli.local.env import (
+    FORGE_JOBS_WORKER_COMMAND,
+    FORGE_JOBS_WORKER_NAME,
+    FORGE_PORT,
+    build_service_command,
+)
+from contextunity.core.exceptions import ConfigurationError
 from rich.console import Console
 
 console = Console()
+
+# Deprecated source-compatibility aliases; values identify the generic worker.
+FORGE_DOCS_WORKER_NAME = FORGE_JOBS_WORKER_NAME
+FORGE_DOCS_WORKER_COMMAND = FORGE_JOBS_WORKER_COMMAND
+
+
+def require_forge_operator_bearer(env: dict[str, str], *, purpose: str) -> None:
+    """Fail before spawning a Forge process that must authenticate to Brain."""
+    if any(env.get(key, "").strip() for key in ("CU_FORGE_BOOTSTRAP_BEARER", "CU_FORGE_MCP_BEARER")):
+        return
+    raise ConfigurationError(
+        f"{purpose} requires local operator credentials; run `contextunity local auth login` first"
+    )
 
 
 def build_forge_subprocess_env(
@@ -100,19 +119,30 @@ def start_forge_mcp_service(
     subprocesses: dict[str, subprocess.Popen[bytes]],
     reader_tasks: dict[str, asyncio.Task[None]],
     stream_output_fn: Callable[[str, subprocess.Popen[bytes]], Awaitable[None]],
+    enabled_override: bool | None = None,
 ) -> None:
-    """Spawn Forge MCP (HTTP on loopback) when ``forge.mcp_enabled`` is true."""
+    """Spawn Forge MCP on loopback when config or the CLI runtime override enables it."""
     from contextunity.cli.config import get_cli_config
 
     cli_config = get_cli_config()
-    if not cli_config.forge.mcp_enabled:
+    enabled = cli_config.forge.mcp_enabled if enabled_override is None else enabled_override
+    if not enabled:
         return
 
     env = _build_forge_env(mode=mode, env_overrides=env_overrides)
-    if not env.get("CU_FORGE_MCP_BEARER", "").strip():
-        console.print("[yellow]Forge MCP skipped: run `contextunity local auth login` first[/yellow]")
-        return
+    require_forge_operator_bearer(env, purpose="Forge MCP")
+    # The CLI owns the already-created local credential and starts MCP only on
+    # loopback. Clients need no second bearer exchange; Forge still forwards
+    # the CLI bearer to Brain and never mints one itself.
+    env["FORGE_MCP_INSECURE"] = "1"
 
+    start_forge_jobs_worker_service(
+        mode="subprocess",
+        env_overrides=env_overrides,
+        subprocesses=subprocesses,
+        reader_tasks=reader_tasks,
+        stream_output_fn=stream_output_fn,
+    )
     console.print(f"[cyan]Starting ContextForge MCP (HTTP) on 127.0.0.1:{cli_config.forge.mcp_port}...[/cyan]")
     cmd, cwd = build_service_command("forge-mcp")
     _spawn_forge_subprocess(
@@ -125,3 +155,31 @@ def start_forge_mcp_service(
         stream_output_fn=stream_output_fn,
     )
     console.print(f"[green]✓ ContextForge MCP started on port {cli_config.forge.mcp_port}[/green]")
+
+
+def start_forge_jobs_worker_service(
+    *,
+    mode: str,
+    env_overrides: dict[str, str],
+    subprocesses: dict[str, subprocess.Popen[bytes]],
+    reader_tasks: dict[str, asyncio.Task[None]],
+    stream_output_fn: Callable[[str, subprocess.Popen[bytes]], Awaitable[None]],
+) -> None:
+    """Spawn the queue consumer owned by this local MCP supervisor."""
+    env = _build_forge_env(mode=mode, env_overrides=env_overrides)
+    require_forge_operator_bearer(env, purpose="Forge jobs worker")
+    console.print("[cyan]Starting ContextForge maintenance jobs worker...[/cyan]")
+    _spawn_forge_subprocess(
+        name=FORGE_JOBS_WORKER_NAME,
+        cmd=list(FORGE_JOBS_WORKER_COMMAND),
+        cwd=None,
+        env=env,
+        subprocesses=subprocesses,
+        reader_tasks=reader_tasks,
+        stream_output_fn=stream_output_fn,
+    )
+    console.print("[green]✓ ContextForge maintenance jobs worker started[/green]")
+
+
+# Deprecated source-compatibility alias for older launcher callers.
+start_forge_docs_worker_service = start_forge_jobs_worker_service

@@ -38,20 +38,34 @@ def test_admin_read_allows_read_tool(monkeypatch: pytest.MonkeyPatch) -> None:
     assert allowed is True, reason
 
 
-def test_admin_read_denied_for_write_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    "tool_name",
+    ["enqueue_doc_refresh", "enqueue_doc_delete", "enqueue_doc_rename"],
+)
+def test_admin_read_denied_for_write_tool(
+    monkeypatch: pytest.MonkeyPatch,
+    tool_name: str,
+) -> None:
     monkeypatch.setattr(mcp_auth, "verify_mcp_bearer", lambda _b: _tok(Permissions.ADMIN_READ))
-    allowed, reason = mcp_auth.check_mcp_tool_access("bearer", "run_tests")
+    allowed, reason = mcp_auth.check_mcp_tool_access("bearer", tool_name)
     assert allowed is False
-    assert "run_tests" in reason
+    assert tool_name in reason
 
 
-def test_admin_write_token_allows_write_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    "tool_name",
+    ["enqueue_doc_refresh", "enqueue_doc_delete", "enqueue_doc_rename"],
+)
+def test_admin_write_token_allows_write_tool(
+    monkeypatch: pytest.MonkeyPatch,
+    tool_name: str,
+) -> None:
     monkeypatch.setattr(
         mcp_auth,
         "verify_mcp_bearer",
         lambda _b: _tok(Permissions.ADMIN_READ, Permissions.ADMIN_WRITE),
     )
-    allowed, reason = mcp_auth.check_mcp_tool_access("bearer", "run_tests")
+    allowed, reason = mcp_auth.check_mcp_tool_access("bearer", tool_name)
     assert allowed is True, reason
 
 
@@ -59,7 +73,7 @@ def test_admin_all_satisfies_read_and_write(monkeypatch: pytest.MonkeyPatch) -> 
     """Regression: admin:all must pass via has_permission, not raw membership."""
     monkeypatch.setattr(mcp_auth, "verify_mcp_bearer", lambda _b: _tok(Permissions.ADMIN_ALL))
     assert mcp_auth.check_mcp_tool_access("bearer", "search_docs")[0] is True
-    assert mcp_auth.check_mcp_tool_access("bearer", "run_tests")[0] is True
+    assert mcp_auth.check_mcp_tool_access("bearer", "enqueue_doc_refresh")[0] is True
 
 
 # ── run() startup hardening ─────────────────────────────────────────────────
@@ -101,9 +115,39 @@ def test_http_insecure_flag_allows_non_loopback(monkeypatch: pytest.MonkeyPatch)
     assert captured["host"] == "0.0.0.0"
 
 
+def test_local_insecure_loopback_still_installs_client_auth_middleware(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Development bind policy never disables per-request HTTP authorization."""
+    monkeypatch.setenv("CU_FORGE_MCP_BEARER", "cli-owned-token")
+    monkeypatch.setenv("FORGE_MCP_INSECURE", "1")
+    installed: list[object] = []
+    monkeypatch.setattr(mcp_server.mcp, "add_middleware", installed.append)
+    monkeypatch.setattr(mcp_server.mcp, "run", lambda *_a, **_k: None)
+
+    mcp_server.run("http", host="127.0.0.1")
+
+    assert len(installed) == 1
+    assert installed[0].__class__.__name__ == "ForgeMcpAuthMiddleware"
+
+
+def test_unknown_transport_is_rejected_before_server_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: dict[str, bool] = {}
+    monkeypatch.setattr(
+        mcp_server.local_mcp, "run", lambda *_args, **_kwargs: ran.setdefault("ran", True)
+    )
+
+    with pytest.raises(ValueError, match="Unsupported MCP transport"):
+        mcp_server.run("websocket")
+
+    assert "ran" not in ran
+
+
 def test_stdio_needs_no_auth_config(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CU_FORGE_MCP_BEARER", raising=False)
     captured: dict[str, object] = {}
-    monkeypatch.setattr(mcp_server.mcp, "run", lambda *a, **k: captured.update(args=a, kwargs=k))
+    monkeypatch.setattr(
+        mcp_server.local_mcp, "run", lambda *a, **k: captured.update(args=a, kwargs=k)
+    )
     mcp_server.run("stdio")
     assert captured["args"] == ("stdio",)

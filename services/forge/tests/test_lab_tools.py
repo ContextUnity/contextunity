@@ -1,21 +1,16 @@
-"""Tests for Forge Lab tools — parity with workshop tool tests.
-
-Tests ingestion chunking/discovery logic and devtools path resolution,
-all importing from contextunity.forge.lab.* (not contextunity.workshop.*).
-"""
+"""Tests for active Forge documentation and MCP contracts."""
 
 from __future__ import annotations
 
-from contextunity.forge.lab.mcp.tools.devtools import (
-    _SERVICE_ROOT_MAP,
-    KNOWN_SERVICES,
-    _service_path,
-)
-from contextunity.forge.lab.mcp.tools.ingestion import (
-    _chunk_markdown,
-    _discover_docs,
-    _sha256,
-)
+from types import SimpleNamespace
+
+import pytest
+
+from contextunity.forge.lab.mcp.tools.docs_sources import chunk_markdown, sha256_text
+from contextunity.forge.lab.mcp.tools.ingestion import discover_docs_for_refresh
+
+_chunk_markdown = chunk_markdown
+_sha256 = sha256_text
 
 # ── SHA-256 helpers ────────────────────────────────────────────────────────────
 
@@ -93,6 +88,14 @@ Sub two content.
         for chunk in chunks:
             assert chunk["section"].startswith("Big Section")
 
+    def test_oversized_single_paragraph_is_split_without_loss(self) -> None:
+        paragraph = "x" * 4_200
+        chunks = _chunk_markdown(paragraph)
+
+        assert chunks
+        assert all(len(chunk["content"]) <= 4_096 for chunk in chunks)
+        assert "".join(chunk["content"] for chunk in chunks) == paragraph
+
     def test_preserves_code_blocks(self) -> None:
         text = """## Code Example
 
@@ -125,53 +128,178 @@ Some content here.
 class TestDiscoverDocs:
     def test_discovers_agents_md(self) -> None:
         """Should find at least some AGENTS.md in the real monorepo."""
-        docs = _discover_docs()
+        from contextunity.forge.config import get_config
+
+        config = get_config()
+        agents_path = (config.monorepo_path / "AGENTS.md").relative_to(config.workspace_path)
+        docs = discover_docs_for_refresh(paths=[agents_path.as_posix()])
         assert len(docs) >= 1, f"Expected >=1 docs, got {len(docs)}: {docs}"
 
-        services_found = {d["service"] for d in docs}
-        # core and brain are canonical services that should have AGENTS.md
-        assert "contextunity.core" in services_found or "contextunity.brain" in services_found
+        assert docs[0]["doc_type"] == "agents_md"
 
     def test_filter_by_service(self) -> None:
-        docs = _discover_docs("contextunity.core")
+        docs = discover_docs_for_refresh("contextunity.core")
         if docs:
             assert len(docs) == 1
             assert docs[0]["service"] == "contextunity.core"
             assert "AGENTS.md" in docs[0]["rel_path"]
 
     def test_nonexistent_service(self) -> None:
-        docs = _discover_docs("nonexistent")
+        docs = discover_docs_for_refresh("nonexistent")
         assert docs == []
 
+    def test_discovers_platform_docs_and_rejects_planner(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Forge indexes platform docs while Planner remains MemPalace-owned."""
+        from contextunity.forge.lab.mcp.tools import ingestion
 
-# ── Devtools: service path map (audit S5) ─────────────────────────────────────
+        monorepo = tmp_path / "contextunity"
+        planner = tmp_path / "planner"
+        (monorepo / "docs" / "reference" / "api").mkdir(parents=True)
+        (monorepo / "docs" / "architecture").mkdir(parents=True)
+        (planner / "roadmap").mkdir(parents=True)
+        (planner / ".hidden").mkdir(parents=True)
+        (planner / "web" / "node_modules" / "dependency").mkdir(parents=True)
+        (monorepo / "AGENTS.md").write_text("root rules")
+        (monorepo / "docs" / "architecture" / "brain.md").write_text("brain docs")
+        (monorepo / "docs" / "reference" / "api" / "services-brain.md").write_text("brain api")
+        (planner / "AGENTS.md").write_text("planner rules")
+        (planner / "roadmap" / "00_OVERVIEW.md").write_text("roadmap")
+        (planner / ".hidden" / "internal.md").write_text("hidden")
+        (planner / "web" / "node_modules" / "dependency" / "README.md").write_text("vendor")
+
+        monkeypatch.setattr(
+            ingestion,
+            "get_config",
+            lambda: SimpleNamespace(
+                monorepo_path=monorepo,
+                workspace_path=tmp_path,
+                librarian_roots=(),
+            ),
+        )
+
+        discovered = ingestion.discover_docs_for_refresh(
+            paths=[
+                "contextunity/AGENTS.md",
+                "contextunity/docs",
+                "planner/AGENTS.md",
+                "planner/roadmap",
+            ]
+        )
+        by_path = {doc["rel_path"]: doc for doc in discovered}
+
+        assert by_path["AGENTS.md"]["doc_type"] == "agents_md"
+        assert by_path["docs/architecture/brain.md"]["doc_type"] == "documentation"
+        assert by_path["docs/reference/api/services-brain.md"]["doc_type"] == "api_reference"
+        assert "planner/AGENTS.md" not in by_path
+        assert "planner/roadmap/00_OVERVIEW.md" not in by_path
+        assert not any("node_modules" in path for path in by_path)
+        assert not any(".hidden" in path for path in by_path)
+
+        assert ingestion.list_doc_sources(paths=["planner/roadmap"]) == []
+
+    def test_shared_docs_reject_user_bound_operator(self) -> None:
+        """Shared `_doc` data must never be written into a user namespace."""
+        brain = SimpleNamespace(token=SimpleNamespace(user_id="local-operator"))
+        from contextunity.core.exceptions import ConfigurationError
+
+        from contextunity.forge.lab.brain_client import require_system_operator
+
+        with pytest.raises(ConfigurationError, match="without user_id"):
+            require_system_operator(brain)
+
+    def test_discovery_rejects_secret_like_markdown(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from contextunity.forge.lab.mcp.tools import ingestion
+
+        monorepo = tmp_path / "contextunity"
+        secret_dir = monorepo / "docs" / "secrets"
+        secret_dir.mkdir(parents=True)
+        (secret_dir / "credentials.md").write_text(
+            "-----BEGIN PRIVATE KEY-----\nsecret\n-----END PRIVATE KEY-----",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(
+            ingestion,
+            "get_config",
+            lambda: SimpleNamespace(
+                monorepo_path=monorepo,
+                workspace_path=tmp_path,
+                librarian_roots=(),
+            ),
+        )
+
+        assert ingestion.discover_docs_for_refresh(paths=["contextunity/docs"]) == []
+
+    def test_discovery_bounds_non_markdown_traversal(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from contextunity.forge.documentation import sources
+        from contextunity.forge.lab.mcp.tools import ingestion
+
+        monorepo = tmp_path / "contextunity"
+        docs = monorepo / "docs"
+        docs.mkdir(parents=True)
+        for index in range(6):
+            (docs / f"entry-{index}.txt").write_text("not markdown", encoding="utf-8")
+        monkeypatch.setattr(sources, "MAX_DISCOVERY_ENTRIES", 5)
+        monkeypatch.setattr(
+            ingestion,
+            "get_config",
+            lambda: SimpleNamespace(
+                monorepo_path=monorepo,
+                workspace_path=tmp_path,
+                librarian_roots=(),
+            ),
+        )
+
+        with pytest.raises(ValueError, match="entry budget"):
+            ingestion.discover_docs_for_refresh(paths=["contextunity/docs"])
+
+    def test_discovery_rejects_symlinks(self, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Documentation discovery must not follow a symlink outside an allowlisted root."""
+        from contextunity.forge.lab.mcp.tools import ingestion
+
+        monorepo = tmp_path / "contextunity"
+        planner = tmp_path / "planner"
+        (monorepo / "docs").mkdir(parents=True)
+        planner.mkdir()
+        outside = tmp_path / "secret.md"
+        outside.write_text("secret")
+        (monorepo / "docs" / "linked.md").symlink_to(outside)
+        monkeypatch.setattr(
+            ingestion,
+            "get_config",
+            lambda: SimpleNamespace(
+                monorepo_path=monorepo,
+                workspace_path=tmp_path,
+                librarian_roots=(),
+            ),
+        )
+
+        assert ingestion.discover_docs_for_refresh(paths=["contextunity/docs/linked.md"]) == []
 
 
-class TestServicePathMap:
-    def test_corrected_monorepo_map(self) -> None:
-        """Verify corrected monorepo layout map (audit S5)."""
-        assert _SERVICE_ROOT_MAP["contextunity.brain"] == "services/brain"
-        assert _SERVICE_ROOT_MAP["contextunity.core"] == "packages/core"
-        assert _SERVICE_ROOT_MAP["contextunity.commerce"] == "extensions/commerce"
+@pytest.mark.asyncio
+async def test_unified_mcp_exposes_only_doc_tenant_document_tools() -> None:
+    """MCP excludes filesystem/subprocess work and exposes durable queue metadata."""
+    from fastmcp import Client
 
-    def test_forge_in_map(self) -> None:
-        """forge itself should be mapped."""
-        assert _SERVICE_ROOT_MAP["contextunity.forge"] == "services/forge"
+    from contextunity.forge.auth.mcp import HTTP_TOOL_PERMISSIONS
+    from contextunity.forge.mcp.server import mcp
 
-    def test_known_services_list(self) -> None:
-        """KNOWN_SERVICES should include canonical services."""
-        assert "contextunity.brain" in KNOWN_SERVICES
-        assert "contextunity.core" in KNOWN_SERVICES
-        assert "contextunity.forge" in KNOWN_SERVICES
+    async with Client(mcp) as client:
+        tools = await client.list_tools()
 
-    def test_service_path_forge_resolves(self) -> None:
-        """forge service path must resolve to a real dir."""
-        path = _service_path("contextunity.forge")
-        assert path.is_dir(), f"Expected forge service path to exist, got: {path}"
-
-    def test_service_path_unknown_raises(self) -> None:
-        """Unknown service raises ValueError."""
-        import pytest
-
-        with pytest.raises(ValueError, match="not found"):
-            _service_path("nonexistent.service")
+    names = {tool.name for tool in tools}
+    assert names == {
+        "search_docs",
+        "get_doc",
+        "enqueue_doc_delete",
+        "enqueue_doc_refresh",
+        "enqueue_doc_rename",
+        "get_doc_job_status",
+    }
+    assert set(HTTP_TOOL_PERMISSIONS) == names

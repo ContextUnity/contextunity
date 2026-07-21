@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Annotated
+from datetime import datetime, timezone
+from typing import Annotated, Literal
 
 import typer
 from contextunity.cli.client import CLIClient
+from contextunity.core.narrowing import as_str_list
 from contextunity.core.types import JsonDict
 from rich.console import Console
 from rich.table import Table
@@ -22,7 +24,13 @@ synapses_app = typer.Typer(
     help="BrainSynapse record/query/update-q commands.",
     no_args_is_help=True,
 )
+outcomes_app = typer.Typer(
+    name="outcomes",
+    help="Authenticated delayed outcome observations.",
+    no_args_is_help=True,
+)
 memory_app.add_typer(synapses_app, name="synapses")
+memory_app.add_typer(outcomes_app, name="outcomes")
 console = Console()
 
 
@@ -230,6 +238,83 @@ async def _synapses_update_q_impl(
         return
 
     console.print(f"Updated Synapse: {result.get('id')} -> q_composite={result.get('q_composite')}")
+
+
+@outcomes_app.command("report")
+def outcomes_report(
+    trace_id: Annotated[str, typer.Option(..., "--trace-id")],
+    graph_run_id: Annotated[str, typer.Option(..., "--graph-run-id")],
+    verdict_digest: Annotated[str, typer.Option(..., "--verdict-digest")],
+    observation_kind: Annotated[str, typer.Option(..., "--kind")],
+    review_id: Annotated[str, typer.Option(..., "--review-id")],
+    idempotency_key: Annotated[str, typer.Option(..., "--idempotency-key")],
+    profile: Annotated[str, typer.Option("--profile")] = "default",
+    occurred_at: Annotated[str | None, typer.Option("--occurred-at")] = None,
+    url: Annotated[str | None, typer.Option("--url")] = None,
+    token: Annotated[str | None, typer.Option("--token")] = None,
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Report one admin-authorized fact; Brain alone chooses learning updates."""
+    if observation_kind == "verified_success":
+        kind: Literal["verified_success", "verified_failure", "neutral"] = "verified_success"
+    elif observation_kind == "verified_failure":
+        kind = "verified_failure"
+    elif observation_kind == "neutral":
+        kind = "neutral"
+    else:
+        raise typer.BadParameter("--kind must be one of ['neutral', 'verified_failure', 'verified_success']")
+    occurred = datetime.fromisoformat(occurred_at.replace("Z", "+00:00")) if occurred_at else datetime.now(timezone.utc)
+    result = asyncio.run(
+        _outcomes_report_impl(
+            trace_id=trace_id,
+            graph_run_id=graph_run_id,
+            verdict_digest=verdict_digest,
+            observation_kind=kind,
+            review_id=review_id,
+            idempotency_key=idempotency_key,
+            profile=profile,
+            occurred_at=occurred,
+            url=url,
+            token=token,
+        )
+    )
+    if as_json:
+        console.print(json.dumps(dict(result), indent=2, default=str), soft_wrap=True)
+    else:
+        applied_count = len(as_str_list(result.get("applied_synapse_ids")))
+        console.print(
+            f"Outcome {result.get('observation_id')}: {result.get('decision')} ({applied_count} Synapse updates)"
+        )
+
+
+async def _outcomes_report_impl(
+    *,
+    trace_id: str,
+    graph_run_id: str,
+    verdict_digest: str,
+    observation_kind: Literal["verified_success", "verified_failure", "neutral"],
+    review_id: str,
+    idempotency_key: str,
+    profile: str,
+    occurred_at: datetime,
+    url: str | None,
+    token: str | None,
+) -> dict[str, object]:
+    client = _client(profile=profile, tenant=None, url=url, token=token)
+    brain = client.brain()
+    try:
+        result = await brain.report_outcome_observation(
+            trace_id=trace_id,
+            graph_run_id=graph_run_id,
+            verdict_digest=verdict_digest,
+            observation_kind=observation_kind,
+            source_ref=f"review:{review_id}",
+            occurred_at=occurred_at,
+            idempotency_key=idempotency_key,
+        )
+        return dict(result)
+    finally:
+        await brain.close()
 
 
 __all__ = ["memory_app"]

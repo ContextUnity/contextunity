@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Sequence
 from functools import partial
 from typing import TypedDict
@@ -11,6 +10,7 @@ from grid_view_spec.backends.jinja2.renderer import render_html
 from grid_view_spec.i18n import get_js_i18n_catalog_json
 from grid_view_spec.types.json import RowDict
 from grid_view_spec.types.spec import GridViewSpec
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.templating import Jinja2Templates
@@ -44,11 +44,7 @@ async def render_dashboard_page(
 ) -> Response:
     """Build a base-wrapped HTML page from a GridViewSpec."""
     host = ForgeGridViewHost(request, jinja_env=_jinja_env)
-    loop = asyncio.get_running_loop()
-    grid_html = await loop.run_in_executor(
-        None,
-        partial(render_html, spec, rows, host=host),
-    )
+    grid_html = await run_in_threadpool(partial(render_html, spec, rows, host=host))
     flags = grid_asset_flags(spec)
     context: _GridShellContext = {
         "request": request,

@@ -62,8 +62,8 @@
     </div>
     <div class="cu-card-body">
         <div class="mem-tabs">
-            <button class="mem-tab active" onclick="switchMemTab(this, 'episodic')">
-                Episodic <span style="opacity:0.6">({{related_episodes|length}})</span>
+            <button class="mem-tab active" onclick="switchMemTab(this, 'conversation')">
+                Conversation History <span style="opacity:0.6">({{related_conversation_records|length}})</span>
             </button>
             <button class="mem-tab" onclick="switchMemTab(this, 'redis')">
                 Redis (State)
@@ -73,28 +73,28 @@
             </button>
         </div>
 
-        {# Pane: Episodic #}
-        <div id="mem-pane-episodic" class="mem-pane active">
-            {% if related_episodes %}
-            {% for ep in related_episodes %}
+        {# Pane: Conversation History #}
+        <div id="mem-pane-conversation" class="mem-pane active">
+            {% if related_conversation_records %}
+            {% for ep in related_conversation_records %}
             <div
                 style="padding:0.75rem 1rem; margin-bottom:0.5rem; background:var(--cm-surface-elevated); border-radius:10px; border-left:3px solid #a78bfa">
                 <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.35rem; flex-wrap:wrap">
-                    <span class="cu-badge cu-badge-violet">{{ep.event_type}}</span>
-                    {% if ep.agent_id %}<span class="cu-badge cu-badge-indigo"
-                        style="font-size:0.65rem">{{ep.agent_id}}</span>{% endif %}
+                    <span class="cu-badge cu-badge-violet">{{ep.kind}}</span>
+                    {% if ep.role %}<span class="cu-badge cu-badge-indigo"
+                        style="font-size:0.65rem">{{ep.role}}</span>{% endif %}
                     <span
                         style="font-size:0.65rem; color:var(--cm-muted); margin-left:auto">{{ep.created_at|human_date}}</span>
                 </div>
                 <div style="font-size:0.78rem; color:var(--cm-text-secondary); line-height:1.5">{{ep.content}}</div>
-                {% if ep.tool_names %}
-                <div style="font-size:0.68rem; color:var(--cm-muted); margin-top:0.35rem">🔧 {{ep.tool_names}}</div>
+                {% if ep.source_hash %}
+                <div style="font-size:0.68rem; color:var(--cm-muted); margin-top:0.35rem">🔧 {{ep.source_hash}}</div>
                 {% endif %}
             </div>
             {% endfor %}
             {% else %}
             <div style="padding:2rem; text-align:center; color:var(--cm-muted); font-size:0.8rem">
-                No episodic memory recorded for this context
+                No Conversation History records for this context
             </div>
             {% endif %}
         </div>

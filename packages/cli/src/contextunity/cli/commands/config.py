@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import secrets
 from pathlib import Path
 from typing import Annotated
 
@@ -15,6 +17,62 @@ config_app = typer.Typer(help="Manage ContextUnity configuration.")
 
 
 _SECRET_PATTERNS = ("secret", "key", "password", "token", "credential", "hmac")
+
+
+def _merge_local_env(path: Path, *, config_dir: Path, shield_enabled: bool) -> None:
+    """Merge local managed keys without conflating platform and project secrets.
+
+    A no-Shield local installation may promote the bounded legacy
+    ``CU_PROJECT_SECRET`` alias to the canonical ``CU_PLATFORM_SECRET`` using
+    the same bytes. In Shield posture that value remains project bootstrap
+    material, so local init generates an independent platform root instead.
+    """
+    original = path.read_text(encoding="utf-8") if path.is_file() else ""
+    lines = original.splitlines()
+    existing: dict[str, str] = {}
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, value = stripped.split("=", 1)
+        existing.setdefault(key.strip(), value)
+
+    platform_secret = existing.get("CU_PLATFORM_SECRET", "").strip()
+    if not platform_secret:
+        legacy_project_secret = existing.get("CU_PROJECT_SECRET", "").strip()
+        platform_secret = (
+            legacy_project_secret if legacy_project_secret and not shield_enabled else secrets.token_urlsafe(48)
+        )
+
+    managed = {
+        "CU_CONFIG_DIR": str(config_dir.absolute()),
+        "DEV_MODE": "true",
+        "CU_PLATFORM_SECRET": platform_secret,
+    }
+    replaced: set[str] = set()
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, value = stripped.split("=", 1)
+        normalized_key = key.strip()
+        if normalized_key in managed and not value.strip() and normalized_key not in replaced:
+            lines[index] = f"{normalized_key}={managed[normalized_key]}"
+            replaced.add(normalized_key)
+
+    missing = [key for key in managed if key not in existing]
+    if missing:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.append("# ContextUnity local managed values")
+        for key in missing:
+            lines.append(f"{key}={managed[key]}")
+
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.chmod(path, 0o600)
+    for key, value in managed.items():
+        if not os.environ.get(key):
+            os.environ[key] = value
 
 
 def _mask_secret_value(value: str) -> str:
@@ -93,6 +151,7 @@ def config_init(
         "forge": {
             "http_port": 8300,
             "mcp_port": 8301,
+            "mcp_brain_port": 50151,
             "mcp_enabled": False,
         },
         "shield": {
@@ -134,35 +193,30 @@ def config_init(
         else:
             console.print(f"[green]Created {config_file}[/green]")
 
-    # Also create a default .env in the current working directory (where the command is run)
+    # Merge the local bootstrap values into the current working directory .env.
     cwd_env = Path.cwd() / ".env"
     env_existed = cwd_env.exists()
-    write_env = True
-    if env_existed and not yes:
-        write_env = typer.confirm(
-            f"Env file already exists: {cwd_env}\nOverwrite .env file?",
-            default=True,
-        )
+    from contextunity.core.config import load_config_file
+    from contextunity.core.types import is_json_dict
 
-    if not env_existed or write_env:
-        with open(cwd_env, "w", encoding="utf-8") as f:
-            _ = f.write("# ContextUnity Local Environment Variables\n")
-            _ = f.write("# Automatically loaded by tools and services\n")
-            _ = f.write(f"CU_CONFIG_DIR={target_dir.absolute()}\n")
-            _ = f.write("CU_LOCAL_MODE=1\n")
-            _ = f.write("DEV_MODE=true\n")
-            _ = f.write("\n")
-            _ = f.write("# Redis encryption key for project secrets stored in Redis.\n")
-            _ = f.write(
-                '# Generate with: python -c "import secrets,base64; print(base64.b64encode(secrets.token_bytes(32)).decode())"\n'
-            )
-            _ = f.write("# REDIS_SECRET_KEY=\n")
-        if env_existed:
-            console.print(f"[green]Overwritten default .env: {cwd_env}[/green]")
-        else:
-            console.print(f"[green]Created default .env: {cwd_env}[/green]")
+    resolved_config = load_config_file(config_file)
+    shield_section = resolved_config.get("shield")
+    shield_enabled = is_json_dict(shield_section) and shield_section.get("enabled") is True
+    _merge_local_env(
+        cwd_env,
+        config_dir=target_dir,
+        shield_enabled=shield_enabled,
+    )
+    if env_existed:
+        console.print(f"[green]Merged local values into .env: {cwd_env}[/green]")
     else:
-        console.print(f"[yellow]Skipped existing .env: {cwd_env}[/yellow]")
+        console.print(f"[green]Created local .env: {cwd_env}[/green]")
+
+    from contextunity.cli.config import reset_cli_config
+    from contextunity.core.config import reset_core_config
+
+    reset_cli_config()
+    reset_core_config()
 
     console.print(
         "\n[bold cyan]Next step:[/bold cyan] Run [bold]contextunity local init[/bold] or [bold]contextunity local up[/bold]."

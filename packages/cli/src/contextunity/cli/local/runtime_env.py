@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Generator
+from contextlib import contextmanager
 
 
 def build_runtime_env_overrides() -> dict[str, str]:
@@ -14,18 +16,65 @@ def build_runtime_env_overrides() -> dict[str, str]:
     from contextunity.cli.local.dev_mode import dev_mode_enabled
 
     overrides: dict[str, str] = {
-        "CU_LOCAL_MODE": "1",
         "PYTHONUNBUFFERED": "1",
         "REDIS_ENABLED": "1" if cli_config.redis.enabled else "0",
         "REDIS_URL": cli_config.redis.url if cli_config.redis.enabled else "",
         "CU_SHIELD_GRPC_URL": shield_url,
     }
+    platform_secret = cli_config.security.platform_secret.strip()
+    if platform_secret:
+        overrides["CU_PLATFORM_SECRET"] = platform_secret
     project_secret = cli_config.security.project_secret.strip()
-    if project_secret:
+    if cli_config.shield.enabled and project_secret:
         overrides["CU_PROJECT_SECRET"] = project_secret
     if dev_mode_enabled():
         overrides["DEV_MODE"] = "1"
     return overrides
+
+
+def build_mcp_runtime_env_overrides() -> dict[str, str]:
+    """Resolve environment gates required by the dedicated local MCP slice."""
+    from contextunity.cli.config import get_cli_config
+
+    overrides = build_runtime_env_overrides()
+    overrides["REDIS_ENABLED"] = "0"
+    overrides["REDIS_URL"] = ""
+    brain_port = get_cli_config().forge.mcp_brain_port
+    overrides["BRAIN_PORT"] = str(brain_port)
+    overrides["CU_BRAIN_GRPC_URL"] = f"127.0.0.1:{brain_port}"
+    if get_cli_config().forge.mcp_doc_embeddings_enabled:
+        overrides["CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED"] = "1"
+        overrides["WORKER_EMBEDDING_ENRICHMENT_ENABLED"] = "1"
+        overrides["WORKER_TENANTS"] = "_doc"
+    return overrides
+
+
+def local_mcp_brain_url() -> str:
+    """Return the dedicated loopback Brain endpoint used by MCP launchers."""
+    from contextunity.cli.config import get_cli_config
+
+    return f"127.0.0.1:{get_cli_config().forge.mcp_brain_port}"
+
+
+def apply_mcp_runtime_env_overrides() -> None:
+    """Apply dedicated MCP gates before Brain and Worker config resolution."""
+    os.environ.update(build_mcp_runtime_env_overrides())
+
+
+@contextmanager
+def mcp_runtime_environment() -> Generator[None, None, None]:
+    """Apply MCP subprocess overrides for one blocking launcher lifecycle."""
+    overrides = build_mcp_runtime_env_overrides()
+    previous = {key: os.environ.get(key) for key in overrides}
+    os.environ.update(overrides)
+    try:
+        yield
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                _ = os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 def apply_runtime_env_overrides() -> None:

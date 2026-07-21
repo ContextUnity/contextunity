@@ -9,10 +9,10 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Annotated
+from uuid import UUID
 
 import typer
 from contextunity.cli.client import CLIClient
-from contextunity.core.narrowing import as_json_dict_list
 from contextunity.core.types import ContextUnitPayload
 from rich.console import Console
 from rich.table import Table
@@ -52,7 +52,7 @@ async def _agent_run_impl(
     token: str | None,
     as_json: bool,
 ) -> None:
-    client = _client(profile=profile, tenant=tenant, url=url, token=token)
+    client = CLIClient(profile=profile, tenant=tenant, router_url=url, token=token)
     router = client.router()
     try:
         payload: ContextUnitPayload | None = {"input": input_text} if input_text is not None else None
@@ -97,26 +97,65 @@ async def _agent_traces_impl(
     client = _client(profile=profile, tenant=tenant, url=url, token=token)
     brain = client.brain()
     try:
-        payload = dict(await brain.admin_search_traces(tenant_id=tenant, agent_id=agent_id, hours=hours, limit=limit))
+        page = await brain.search_trace_inspections(
+            tenant_id=tenant,
+            agent_id=agent_id,
+            hours=hours,
+            limit=limit,
+        )
     finally:
         await brain.close()
 
     if as_json:
-        console.print(json.dumps(payload, indent=2, default=str), soft_wrap=True)
+        console.print(json.dumps(page.model_dump(mode="json"), indent=2), soft_wrap=True)
         return
 
-    traces = as_json_dict_list(payload.get("traces"))
+    traces = page.traces
     table = Table(title="Agent Traces")
     table.add_column("Trace ID", style="cyan")
     table.add_column("Agent", style="magenta")
     table.add_column("Status", style="green")
     for trace in traces:
         table.add_row(
-            str(trace.get("trace_id", "—")),
-            str(trace.get("agent_id", "—")),
-            str(trace.get("status", "—")),
+            str(trace.id),
+            trace.agent_id,
+            trace.terminal_status or "—",
         )
     console.print(table)
+
+
+@agent_app.command("trace")
+def agent_trace(
+    trace_id: Annotated[UUID, typer.Argument()],
+    profile: Annotated[str, typer.Option("--profile")] = "default",
+    url: Annotated[str | None, typer.Option("--url")] = None,
+    token: Annotated[str | None, typer.Option("--token")] = None,
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Read one terminal Execution Trace through Brain admin authority."""
+    asyncio.run(_agent_trace_impl(trace_id, profile, url, token, as_json))
+
+
+async def _agent_trace_impl(
+    trace_id: UUID,
+    profile: str,
+    url: str | None,
+    token: str | None,
+    as_json: bool,
+) -> None:
+    brain = _client(profile=profile, tenant=None, url=url, token=token).brain()
+    try:
+        trace = await brain.get_trace_inspection(str(trace_id))
+    finally:
+        await brain.close()
+    if trace is None:
+        console.print("[red]Execution Trace not found or not visible.[/red]")
+        raise typer.Exit(1)
+    payload = trace.model_dump(mode="json")
+    if as_json:
+        console.print(json.dumps(payload, indent=2), soft_wrap=True)
+        return
+    console.print_json(json.dumps(payload))
 
 
 __all__ = ["agent_app"]

@@ -19,10 +19,7 @@ from contextunity.forge.dashboard.context_types import (
     AgentHierarchyContext,
     AgentsListContext,
     ChartDataPayload,
-    EventDetailContext,
-    EventsSearchContext,
     IndexContext,
-    MemoryEventsContext,
     MemoryStatsContext,
     TraceDetailContext,
     TracesSearchContext,
@@ -30,6 +27,7 @@ from contextunity.forge.dashboard.context_types import (
 
 if TYPE_CHECKING:
     from contextunity.forge.data.brain_admin_client import BrainAdminClient
+    from contextunity.forge.data.prompt_owner_client import PromptLookupResult, PromptOwnerLookup
     from contextunity.forge.store.agents import AgentStore
 
 logger = get_contextunit_logger(__name__)
@@ -121,11 +119,20 @@ def _enrich_trace_for_display(trace: JsonDict, service: str) -> bool:
     meta = as_json_dict(trace.get("metadata"))
     model_key = as_str(meta.get("model_key"))
 
-    cost = as_float(tu.get("total_cost"))
-    if cost <= 0:
-        from contextunity.forge.dashboard.pages.cost import estimate_trace_cost
+    if as_str(trace.get("trace_schema_version")) in {
+        "contextunity.execution-trace/v1",
+        "contextunity.execution-trace/v2",
+        "contextunity.execution-trace/v3",
+        "contextunity.execution-trace/v4",
+        "contextunity.execution-trace/v5",
+    }:
+        cost = as_int(tu.get("cost_micros")) / 1_000_000
+    else:
+        cost = as_float(tu.get("total_cost"))
+        if cost <= 0:
+            from contextunity.forge.dashboard.pages.cost import estimate_trace_cost
 
-        cost = estimate_trace_cost(trace)
+            cost = estimate_trace_cost(trace)
     trace["cost_usd"] = f"{cost:.6f}"
 
     trace["model_key"] = model_key
@@ -156,18 +163,6 @@ def _enrich_trace_for_display(trace: JsonDict, service: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Event-type helpers (ported from Django events.py)
-# ---------------------------------------------------------------------------
-
-_AGENT_EVENT_TYPES = frozenset({"agent_execution", "agent_event", "tool_call", "error"})
-
-
-def _episode_event_type(ep: JsonDict) -> str:
-    meta = as_json_dict(ep.get("metadata"))
-    return as_str(meta.get("event_type"), default="episode")
-
-
-# ---------------------------------------------------------------------------
 # index_context
 # ---------------------------------------------------------------------------
 
@@ -189,7 +184,7 @@ async def index_context(
         "total_traces": 0,
         "traces_24h": 0,
         "traces_1h": 0,
-        "total_episodes": 0,
+        "total_conversation_records": 0,
         "total_cells": 0,
         "tokens_24h_total": 0,
         "total_tokens": 0,
@@ -246,7 +241,8 @@ async def index_context(
             )
 
             mem = await c.admin_get_memory_layer_stats(tenant_id=tenant_id or None)
-            ctx["total_episodes"] = as_int(as_json_dict(mem.get("episodic_events")).get("count"))
+            conversation_stats = as_json_dict(mem.get("conversation_records"))
+            ctx["total_conversation_records"] = as_int(conversation_stats.get("count"))
             ctx["total_cells"] = as_int(as_json_dict(mem.get("cells")).get("count"))
         finally:
             if owns:
@@ -400,7 +396,9 @@ async def traces_search_context(
     session_id: str = "",
     service: str = "",
 ) -> TracesSearchContext:
-    """Traces search page context."""
+    """Traces search page context with only canonical storage-backed filters."""
+    if service:
+        raise ValueError("service filter is unsupported by canonical Trace storage")
     ctx: TracesSearchContext = {
         "active_nav": "traces",
         "traces": [],
@@ -467,10 +465,47 @@ async def traces_search_context(
 # ---------------------------------------------------------------------------
 
 
+async def _resolve_trace_prompt_lookups(
+    trace: JsonDict | None,
+    owner: "PromptOwnerLookup",
+) -> dict[tuple[str, str], "PromptLookupResult"]:
+    """Resolve system prompt evidence only through its registered owner."""
+    from contextunity.forge.data.prompt_owner_client import PromptLookupResult
+
+    results: dict[tuple[str, str], PromptLookupResult] = {}
+    if trace is None:
+        return results
+
+    tenant_id = as_str(trace.get("tenant_id"))
+    project_id = as_str(trace.get("project_id"))
+    for evidence in as_json_dict_list(trace.get("prompt_evidence")):
+        if as_str(evidence.get("role")) != "system":
+            continue
+        prompt_ref = as_str(evidence.get("prompt_ref"))
+        prompt_version = as_str(evidence.get("prompt_version"))
+        key = (prompt_ref, prompt_version)
+        if key in results:
+            continue
+        if not all((tenant_id, project_id, prompt_ref, prompt_version)):
+            results[key] = PromptLookupResult("unavailable", prompt_ref, prompt_version)
+            continue
+        try:
+            results[key] = await owner.lookup_system_prompt(
+                tenant_id=tenant_id,
+                project_id=project_id,
+                prompt_ref=prompt_ref,
+                prompt_version=prompt_version,
+            )
+        except Exception:
+            results[key] = PromptLookupResult("unavailable", prompt_ref, prompt_version)
+    return results
+
+
 async def trace_detail_context(
     trace_id: str,
     *,
     client: "BrainAdminClient | None" = None,  # noqa: F821
+    prompt_owner: "PromptOwnerLookup | None" = None,
 ) -> TraceDetailContext:
     """Trace detail page context."""
     ctx: TraceDetailContext = {
@@ -480,44 +515,100 @@ async def trace_detail_context(
         "cost_usd": 0.0,
         "session_traces": [],
         "journey_steps": [],
-        "related_episodes": [],
+        "related_conversation_records": [],
         "related_cells": [],
         "redis_state": {},
-        "langfuse_url": "",
         "graph_info_json": "{}",
         "messages_flow_json": "[]",
     }
     try:
         from contextunity.forge.data.brain_admin_client import BrainAdminClient
+        from contextunity.forge.data.prompt_owner_client import RouterPromptOwnerClient
 
         owns = client is None
         c: BrainAdminClient = client or BrainAdminClient()
         try:
             trace = await c.admin_get_trace_details(trace_id)
 
-            related_episodes: list[JsonDict] = []
+            related_conversation_records: list[JsonDict] = []
             related_cells: list[JsonDict] = []
             session_traces: list[JsonDict] = []
+            artifact_details: dict[str, JsonDict] = {}
 
             if trace is not None:
-                related_episodes = await c.get_related_episodes(trace_id)
                 tenant_id = as_str(trace.get("tenant_id")) or None
+                graph_run_id = as_str(trace.get("graph_run_id")) or None
+                if tenant_id and graph_run_id:
+                    related_conversation_records = await c.query_conversation_history(
+                        tenant_id=tenant_id,
+                        projection="trace_related",
+                        graph_run_id=graph_run_id,
+                        limit=100,
+                    )
                 related_cells = await c.get_cells(limit=10, tenant_id=tenant_id)
                 session_id = as_str(trace.get("session_id")) or None
                 if session_id:
                     session_traces = await c.get_session_traces(session_id, tenant_id=tenant_id)
+                trace_project_id = (
+                    as_str(trace.get("project_id"))
+                    or as_str(as_json_dict(trace.get("metadata")).get("project_id"))
+                    or None
+                )
+                for step in as_json_dict_list(trace.get("steps")):
+                    artifact_ref = as_json_dict(step.get("artifact_ref"))
+                    artifact_id = as_str(artifact_ref.get("artifact_id"))
+                    if not artifact_id or artifact_id in artifact_details:
+                        continue
+                    ref_identity = as_json_dict(artifact_ref.get("identity"))
+                    ref_tenant_id = as_str(ref_identity.get("tenant_id"))
+                    ref_project_id = as_str(ref_identity.get("project_id"))
+                    if (
+                        not ref_tenant_id
+                        or not ref_project_id
+                        or (tenant_id is not None and ref_tenant_id != tenant_id)
+                        or (trace_project_id is not None and ref_project_id != trace_project_id)
+                    ):
+                        artifact_details[artifact_id] = {
+                            "artifact_id": artifact_id,
+                            "read_status": "unavailable",
+                        }
+                        continue
+                    try:
+                        artifact_details[artifact_id] = await c.get_execution_trace_artifact(
+                            tenant_id=ref_tenant_id,
+                            project_id=ref_project_id,
+                            artifact_id=artifact_id,
+                        )
+                    except Exception:  # graceful-degrade: keep metadata-only Trace view
+                        artifact_details[artifact_id] = {
+                            "artifact_id": artifact_id,
+                            "read_status": "unavailable",
+                        }
         finally:
             if owns:
                 await c.close()
 
         from contextunity.forge.dashboard.pages.trace_view import build_trace_detail_context
 
+        owned_prompt_client: RouterPromptOwnerClient | None = None
+        owner = prompt_owner
+        if owner is None:
+            owned_prompt_client = RouterPromptOwnerClient()
+            owner = owned_prompt_client
+        try:
+            prompt_lookups = await _resolve_trace_prompt_lookups(trace, owner)
+        finally:
+            if owned_prompt_client is not None:
+                await owned_prompt_client.close()
+
         detail = build_trace_detail_context(
             trace,
             trace_id,
-            related_episodes=related_episodes,
+            related_conversation_records=related_conversation_records,
             related_cells=related_cells,
             session_traces=session_traces,
+            prompt_lookups=prompt_lookups,
+            artifact_details=artifact_details,
         )
         ctx = detail
     except Exception as exc:
@@ -526,119 +617,6 @@ async def trace_detail_context(
 
 
 # ---------------------------------------------------------------------------
-# events_search_context
-# ---------------------------------------------------------------------------
-
-
-async def events_search_context(
-    *,
-    client: "BrainAdminClient | None" = None,  # noqa: F821
-) -> EventsSearchContext:
-    """Events search page context."""
-    ctx: EventsSearchContext = {
-        "active_nav": "events",
-        "event_type": "",
-        "agent_id": "",
-        "trace_id": "",
-        "session_id": "",
-        "tenant_id": "",
-        "search_query": "",
-        "time_range": "24h",
-        "agent_events": [],
-        "memory_events": [],
-        "total_events": 0,
-    }
-    try:
-        from contextunity.forge.data.brain_admin_client import BrainAdminClient
-
-        owns = client is None
-        c: BrainAdminClient = client or BrainAdminClient()
-        try:
-            res = await c.search_episodes(limit=100)
-            raw_events: list[JsonDict] = as_json_dict_list(res.get("events"))
-
-            agent_events: list[JsonDict] = []
-            memory_events: list[JsonDict] = []
-
-            for ep in raw_events:
-                meta = as_json_dict(ep.get("metadata"))
-                ep_type = _episode_event_type(ep)
-                user_id = as_str(ep.get("user_id"))
-
-                item: JsonDict = {
-                    "id": ep.get("id"),
-                    "event_type": ep_type,
-                    "agent_id": user_id,
-                    "created_at": ep.get("created_at"),
-                    "content": ep.get("content"),
-                    "trace_id": as_str(meta.get("trace_id")),
-                    "session_id": ep.get("session_id"),
-                }
-
-                if ep_type in _AGENT_EVENT_TYPES:
-                    agent_events.append(item)
-                else:
-                    memory_events.append(item)
-
-            ctx["agent_events"] = agent_events
-            ctx["memory_events"] = memory_events
-            ctx["total_events"] = len(agent_events) + len(memory_events)
-        finally:
-            if owns:
-                await c.close()
-    except Exception as exc:
-        _log_builder_fallback("events_search_context:brain", exc)
-    return ctx
-
-
-# ---------------------------------------------------------------------------
-# event_detail_context
-# ---------------------------------------------------------------------------
-
-
-async def event_detail_context(
-    event_id: str,
-    *,
-    client: "BrainAdminClient | None" = None,  # noqa: F821
-) -> EventDetailContext:
-    """Event detail page context."""
-    ctx: EventDetailContext = {
-        "active_nav": "events",
-        "event_id": event_id,
-        "event": None,
-    }
-    try:
-        from contextunity.forge.data.brain_admin_client import BrainAdminClient
-
-        owns = client is None
-        c: BrainAdminClient = client or BrainAdminClient()
-        try:
-            res = await c.search_episodes(limit=500)
-            raw_events: list[JsonDict] = as_json_dict_list(res.get("events"))
-
-            for ep in raw_events:
-                if ep.get("id") != event_id:
-                    continue
-                meta = as_json_dict(ep.get("metadata"))
-                ctx["event"] = {
-                    "id": ep.get("id"),
-                    "event_type": _episode_event_type(ep),
-                    "agent_id": as_str(ep.get("user_id")),
-                    "trace_id": as_str(meta.get("trace_id")),
-                    "session_id": ep.get("session_id"),
-                    "created_at": ep.get("created_at"),
-                    "content": ep.get("content"),
-                    "metadata": meta,
-                }
-                break
-        finally:
-            if owns:
-                await c.close()
-    except Exception as exc:
-        _log_builder_fallback("event_detail_context:brain", exc)
-    return ctx
-
-
 # ---------------------------------------------------------------------------
 # memory_stats_context
 # ---------------------------------------------------------------------------
@@ -657,7 +635,6 @@ async def memory_stats_context(
         "layer_stats": {},
         "cells": [],
         "knowledge_stats": {"total": 0},
-        "recent_events": [],
     }
     try:
         from contextunity.forge.data.brain_admin_client import BrainAdminClient
@@ -667,12 +644,12 @@ async def memory_stats_context(
         try:
             mem = await c.admin_get_memory_layer_stats()
             nodes = await c.get_cells(limit=50)
-            eps = await c.search_episodes(limit=30)
-
             cells_stats = as_json_dict(mem.get("cells"))
             ctx["layer_stats"] = {
-                "episodic": {
-                    "total_items": as_int(as_json_dict(mem.get("episodic_events")).get("count"))
+                "conversation_history": {
+                    "total_items": as_int(
+                        as_json_dict(mem.get("conversation_records")).get("count")
+                    )
                 },
                 "knowledge": {
                     "total_items": as_int(cells_stats.get("count")),
@@ -680,20 +657,6 @@ async def memory_stats_context(
                 },
             }
             ctx["cells"] = nodes
-
-            raw_events: list[JsonDict] = as_json_dict_list(eps.get("events"))
-            recent_events: list[JsonDict] = []
-            for ep in raw_events:
-                recent_events.append(
-                    {
-                        "event_type": _episode_event_type(ep),
-                        "user_id": as_str(ep.get("user_id")),
-                        "created_at": ep.get("created_at"),
-                        "content": ep.get("content"),
-                        "tenant_id": ep.get("tenant_id"),
-                    }
-                )
-            ctx["recent_events"] = recent_events
         finally:
             if owns:
                 await c.close()
@@ -703,51 +666,6 @@ async def memory_stats_context(
 
 
 # ---------------------------------------------------------------------------
-# memory_events_context
-# ---------------------------------------------------------------------------
-
-
-async def memory_events_context(
-    *,
-    client: "BrainAdminClient | None" = None,  # noqa: F821
-) -> MemoryEventsContext:
-    """Memory events page context."""
-    ctx: MemoryEventsContext = {
-        "active_nav": "memory",
-        "events": [],
-        "tenant_id": "",
-        "data_type": "",
-        "subagent_id": "",
-    }
-    try:
-        from contextunity.forge.data.brain_admin_client import BrainAdminClient
-
-        owns = client is None
-        c: BrainAdminClient = client or BrainAdminClient()
-        try:
-            eps = await c.search_episodes(limit=100)
-            raw_events: list[JsonDict] = as_json_dict_list(eps.get("events"))
-
-            events: list[JsonDict] = []
-            for ep in raw_events:
-                events.append(
-                    {
-                        "data_type": _episode_event_type(ep),
-                        "user_id": as_str(ep.get("user_id")),
-                        "tenant_id": ep.get("tenant_id"),
-                        "created_at": ep.get("created_at"),
-                        "content": ep.get("content"),
-                    }
-                )
-            ctx["events"] = events
-        finally:
-            if owns:
-                await c.close()
-    except Exception as exc:
-        _log_builder_fallback("memory_events_context:brain", exc)
-    return ctx
-
-
 # ---------------------------------------------------------------------------
 # chart_data_payload
 # ---------------------------------------------------------------------------

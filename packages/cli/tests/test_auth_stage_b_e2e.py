@@ -2,9 +2,9 @@
 
 Stage B session tokens (Shield ``IssueSessionToken``, Ed25519-signed) are
 distinct from Stage A local HMAC tokens (``local auth login``). This proves
-the full chain: a real Shield server issues a real session token, the CLI
-stores it under a profile, and a subsequent command uses that stored token
-against a real Brain server — no mocks anywhere in the chain.
+the Production-with-Shield chain: a real Shield server issues a project-bound
+session token, the CLI stores and forwards that bearer to a real protected
+Brain handler, while a project HMAC token is rejected on the same handler.
 """
 
 from __future__ import annotations
@@ -16,6 +16,8 @@ from collections.abc import Iterator
 
 import grpc
 import pytest
+from contextunity.shield.config import load_shield_config, reset_config
+from cryptography.fernet import Fernet
 from typer.testing import CliRunner
 
 runner = CliRunner()
@@ -62,8 +64,10 @@ def shield_grpc_addr(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]
     monkeypatch.setenv("SHIELD_DB_PATH", db_path)
     monkeypatch.setenv("SHIELD_ENCRYPTION_BACKEND", "plaintext")
 
-    from contextunity.shield.config import load_shield_config
-
+    # This is a production-mode Shield E2E test. Give its isolated database a
+    # fresh encryption key rather than relying on DEV_MODE/plaintext storage.
+    monkeypatch.setenv("SHIELD_MASTER_KEY", Fernet.generate_key().decode("ascii"))
+    reset_config()
     config = load_shield_config()
     _provision_shield_project(config.shield_db_path, config.shield_master_key, config.dev_mode)
 
@@ -101,6 +105,7 @@ def shield_grpc_addr(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]
     finally:
         stop_loop.set()
         thread.join(timeout=10)
+        reset_config()
 
 
 @pytest.fixture
@@ -145,12 +150,21 @@ def brain_grpc_addr(tmp_path, shield_grpc_addr: str) -> Iterator[str]:
 
 
 def test_auth_login_session_token_authorizes_real_brain_call(
-    shield_grpc_addr: str, brain_grpc_addr: str, monkeypatch: pytest.MonkeyPatch, tmp_path
+    shield_grpc_addr: str,
+    brain_grpc_addr: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+    request: pytest.FixtureRequest,
 ):
+    from contextunity.cli.config import reset_cli_config
     from contextunity.cli.main import app
     from contextunity.core.config import reset_core_config
+    from contextunity.core.exceptions import PlatformServiceError
+    from contextunity.core.permissions import Permissions
+    from contextunity.core.sdk import BrainClient
     from contextunity.core.security.interceptors import ServicePermissionInterceptor
-    from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
+    from contextunity.core.signing import HmacBackend
+    from contextunity.core.tokens import ContextToken, ProjectBound
 
     monkeypatch.setattr(ServicePermissionInterceptor, "_is_token_revoked", _async_false, raising=True)
     monkeypatch.setenv("CU_PROJECT_SECRET", PROJECT_SECRET)
@@ -158,6 +172,8 @@ def test_auth_login_session_token_authorizes_real_brain_call(
     monkeypatch.setenv("CU_BRAIN_GRPC_URL", brain_grpc_addr)
     monkeypatch.delenv("CU_TOKEN", raising=False)
     monkeypatch.setenv("CU_OPERATOR_CREDENTIALS", str(tmp_path / "credentials.json"))
+    reset_cli_config()
+    request.addfinalizer(reset_cli_config)
     reset_core_config()
 
     login_result = runner.invoke(app, ["auth", "login", "--profile", "e2e-remote", "--url", shield_grpc_addr])
@@ -170,16 +186,27 @@ def test_auth_login_session_token_authorizes_real_brain_call(
     assert status_payload["kind"] == "shield-session"
     assert "admin:read" in status_payload["permissions"]
 
-    # CLIClient decodes the stored bearer to a ContextToken and BrainClient
-    # re-signs it locally before forwarding — same convention as
-    # test_blackboard_smoke_command.py's signed_local_token fixture.
-    set_signing_backend(HmacBackend(PROJECT_ID, PROJECT_SECRET))
-    try:
-        tenant_result = runner.invoke(
-            app, ["tenant", "list", "--profile", "e2e-remote", "--url", brain_grpc_addr, "--json"]
-        )
-    finally:
-        reset_signing_backend()
+    tenant_result = runner.invoke(
+        app, ["tenant", "list", "--profile", "e2e-remote", "--url", brain_grpc_addr, "--json"]
+    )
     assert tenant_result.exit_code == 0, tenant_result.output
     tenant_payload = json.loads(tenant_result.output)
     assert "tenants" in tenant_payload
+
+    hmac_token = ContextToken(
+        token_id="project-hmac-cross-mode",
+        project_binding=ProjectBound(PROJECT_ID),
+        permissions=(Permissions.ADMIN_READ,),
+        allowed_tenants=(PROJECT_ID,),
+    )
+
+    async def _hmac_call() -> None:
+        async with BrainClient(
+            host=brain_grpc_addr,
+            token=hmac_token,
+            auth_backend=HmacBackend(PROJECT_ID, PROJECT_SECRET),
+        ) as client:
+            _ = await client.list_tenants()
+
+    with pytest.raises(PlatformServiceError, match="UNAUTHENTICATED"):
+        asyncio.run(_hmac_call())

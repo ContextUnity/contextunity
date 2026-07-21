@@ -102,7 +102,7 @@ def auth_status(
         "path": str(resolve_credentials_path()),
         "kind": entry["kind"],
         "target": entry.get("target", TARGET_REMOTE),
-        "project_id": entry["project_id"],
+        "project_id": entry.get("project_id", ""),
         "brain_url": entry.get("brain_url", ""),
         "expires": _format_expires(entry["exp_unix"]),
         "exp_unix": entry["exp_unix"],
