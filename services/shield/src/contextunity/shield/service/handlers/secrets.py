@@ -35,8 +35,16 @@ def _secret_permission(operation: str, path: str) -> str:
 
 def _prompt_path_parts(path: str) -> tuple[str, str] | None:
     parts = [segment for segment in path.split("/") if segment]
-    if len(parts) == 3 and parts[1] == "prompts":
-        return parts[0], parts[2]
+    if len(parts) in (3, 4) and parts[1] == "prompts":
+        return parts[0], parts[-1]
+    return None
+
+
+def _prompt_project_id(path: str) -> str | None:
+    """Return the owning project for a prompt path or namespace prefix."""
+    parts = [segment for segment in path.split("/") if segment]
+    if len(parts) >= 2 and parts[1] == "prompts":
+        return parts[0]
     return None
 
 
@@ -45,7 +53,7 @@ def _is_api_key_path(path: str) -> bool:
     return len(parts) >= 3 and parts[1] == "api_keys"
 
 
-def _validate_secret_path(path: str) -> None:
+def validate_secret_path(path: str) -> None:
     """Reject traversal and invalid path shapes before backend access."""
     if ".." in path:
         raise SecurityError(code="validation_failed", message="Invalid path: traversal detected.")
@@ -55,7 +63,7 @@ def _validate_secret_path(path: str) -> None:
         raise SecurityError(code="validation_failed", message="Path depth exceeds maximum allowed depth.")
 
 
-def _require_secret_access(path: str, tenant_id: str, *, operation: str) -> None:
+def require_secret_access(path: str, tenant_id: str, *, operation: str) -> None:
     """Enforce tenant and protected-namespace authorization for Shield secrets."""
     if not tenant_id:
         raise SecurityError("Shield secret access requires tenant_id")
@@ -65,6 +73,10 @@ def _require_secret_access(path: str, tenant_id: str, *, operation: str) -> None
     auth_ctx = get_auth_context()
     if auth_ctx is None:
         raise SecurityError("Shield secret access requires verified auth context")
+
+    prompt_project_id = _prompt_project_id(path)
+    if prompt_project_id is not None and auth_ctx.project_id != prompt_project_id:
+        raise SecurityError("Shield prompt access denied: caller project does not own prompt")
 
     if auth_ctx.has_permission("admin:all"):
         return
@@ -82,8 +94,6 @@ def _require_secret_access(path: str, tenant_id: str, *, operation: str) -> None
     prompt_parts = _prompt_path_parts(path)
     if prompt_parts is not None:
         project_id, node_name = prompt_parts
-        if auth_ctx.project_id != project_id:
-            raise SecurityError("Shield prompt access denied: caller project does not own prompt")
         expected_agent = f"node:{project_id}:{node_name}"
         if auth_ctx.token.agent_id != expected_agent:
             raise SecurityError("Shield prompt access denied: caller is not the owning project node")
@@ -125,8 +135,8 @@ class SecretsHandler:
         if not path:
             return protobuf_response({"error": "validation", "message": "Missing 'path'"})
 
-        _validate_secret_path(path)
-        _require_secret_access(path, tenant_id, operation="read")
+        validate_secret_path(path)
+        require_secret_access(path, tenant_id, operation="read")
 
         logger.info("GetSecret path=%s tenant=%s", path, tenant_id)
 
@@ -163,8 +173,8 @@ class SecretsHandler:
         if not value:
             return protobuf_response({"error": "validation", "message": "Missing 'value'"})
 
-        _validate_secret_path(path)
-        _require_secret_access(path, tenant_id, operation="write")
+        validate_secret_path(path)
+        require_secret_access(path, tenant_id, operation="write")
 
         logger.info(
             "PutSecret path=%s tenant=%s by=%s value=%s",
@@ -201,8 +211,8 @@ class SecretsHandler:
         tenant_id = get_str(payload, "tenant_id")
 
         if prefix:
-            _validate_secret_path(prefix)
-        _require_secret_access(prefix, tenant_id, operation="read")
+            validate_secret_path(prefix)
+        require_secret_access(prefix, tenant_id, operation="read")
 
         logger.info("ListSecrets prefix=%s tenant=%s", prefix, tenant_id)
 
@@ -235,8 +245,8 @@ class SecretsHandler:
         if not path or not new_value:
             return protobuf_response({"error": "validation", "message": "Missing 'path' or 'new_value'"})
 
-        _validate_secret_path(path)
-        _require_secret_access(path, tenant_id, operation="write")
+        validate_secret_path(path)
+        require_secret_access(path, tenant_id, operation="write")
 
         logger.info("RotateSecret path=%s tenant=%s", path, tenant_id)
 

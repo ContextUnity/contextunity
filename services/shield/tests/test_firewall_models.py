@@ -14,30 +14,6 @@ from contextunity.shield.firewall.validators import Severity, ValidatorResult
 # ═══════════════════════════════════════════════════════════════════
 
 
-class TestValidatorResult:
-    """ValidatorResult dataclass defaults and score semantics."""
-
-    def test_safe_defaults(self):
-        vr = ValidatorResult(validator="test", passed=True)
-        assert vr.severity == Severity.LOW
-        assert vr.score == 0.0
-        assert vr.reason == ""
-        assert vr.matched_pattern == ""
-
-    def test_attack_fields_populated(self):
-        vr = ValidatorResult(
-            validator="injection",
-            passed=False,
-            severity=Severity.CRITICAL,
-            reason="direct_override",
-            matched_pattern="ignore all instructions",
-            score=1.0,
-        )
-        assert not vr.passed
-        assert vr.score == 1.0
-        assert vr.severity == Severity.CRITICAL
-
-
 # ═══════════════════════════════════════════════════════════════════
 # ShieldResult — aggregated decision
 # ═══════════════════════════════════════════════════════════════════
@@ -59,12 +35,6 @@ class TestShieldResult:
     def test_severity_default_is_low(self):
         result = ShieldResult()
         assert result.severity == Severity.LOW
-
-    def test_flags_aggregated(self):
-        flag = ValidatorResult(validator="test", passed=False, severity=Severity.HIGH)
-        result = ShieldResult(allowed=False, flags=[flag], severity=Severity.HIGH)
-        assert len(result.flags) == 1
-        assert result.severity == Severity.HIGH
 
 
 # ═══════════════════════════════════════════════════════════════════

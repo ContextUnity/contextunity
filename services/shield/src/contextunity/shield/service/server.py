@@ -41,7 +41,7 @@ async def serve(port: int | None = None, max_workers: int = 10):
 
     from contextunity.core.grpc_utils import graceful_shutdown, start_grpc_server
 
-    heartbeat_task = await start_grpc_server(
+    runtime_handle = await start_grpc_server(
         server,
         "shield",
         port,
@@ -53,4 +53,4 @@ async def serve(port: int | None = None, max_workers: int = 10):
     logger.info("Secret Backend: %s", config.shield_secret_backend)
     logger.info("Encryption Backend: %s", config.shield_encryption_backend)
 
-    await graceful_shutdown(server, "Shield", heartbeat_task=heartbeat_task)
+    await graceful_shutdown(server, "Shield", runtime_handle=runtime_handle)

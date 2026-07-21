@@ -150,6 +150,29 @@ class PKIHandler:
                 {"error": "unauthenticated", "message": "Invalid project bootstrap or session token"}
             )
 
+        from contextunity.core.auth_posture import (
+            LEGACY_PROJECT_BINDING_MIGRATION_ENABLED,
+            VerifierAuthority,
+            resolve_verified_project_binding,
+        )
+        from contextunity.core.tokens import ProjectBound
+
+        try:
+            binding = resolve_verified_project_binding(
+                verified_token,
+                authority=(
+                    VerifierAuthority.SHIELD_PROJECT if "hmac" not in token_kid else VerifierAuthority.PLATFORM_HMAC
+                ),
+                verifier_project_id=project_id,
+                allow_legacy_project=LEGACY_PROJECT_BINDING_MIGRATION_ENABLED,
+            )
+        except PermissionError:
+            return None, self._respond({"error": "unauthenticated", "message": "Token project binding is invalid"})
+        if not isinstance(binding, ProjectBound) or binding.project_id != project_id:
+            return None, self._respond(
+                {"error": "permission_denied", "message": "Token is not bound to the requested project"}
+            )
+
         effective_permissions = set(expand_permissions(verified_token.permissions))
         if required_permission not in effective_permissions:
             return None, self._respond(
@@ -375,6 +398,7 @@ class PKIHandler:
         token_payload = json.dumps(
             {
                 "token_id": f"session:{project_id}:{int(now)}",
+                "project_binding": {"kind": "project", "project_id": project_id},
                 "permissions": permissions,
                 "allowed_tenants": allowed_tenants,
                 "exp_unix": expires_at,

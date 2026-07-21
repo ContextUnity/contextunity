@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextunity.core.permissions import Permissions
 from contextunity.shield.cli import app
 from contextunity.shield.db import ShieldDB
 from contextunity.shield.forge_provisioning import FORGE_DEFAULT_PERMISSIONS, FORGE_PROJECT_ID
@@ -26,6 +27,8 @@ def test_create_forge_registers_project(tmp_path, monkeypatch):
     policy = db.get_policy(FORGE_PROJECT_ID)
     assert policy is not None
     assert set(policy.allowed_permissions) == set(FORGE_DEFAULT_PERMISSIONS)
+    assert Permissions.TRACE_ARTIFACT_READ in policy.allowed_permissions
+    assert Permissions.TRACE_ARTIFACT_LIFECYCLE not in policy.allowed_permissions
 
 
 def test_create_view_delegates_to_create_forge(tmp_path, monkeypatch):

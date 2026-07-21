@@ -13,6 +13,22 @@ def _get_proto_rpc_names() -> set[str]:
 
 
 class TestShieldRpcPermissionMap:
+    def test_proto_exposes_only_live_rpc_contracts(self):
+        assert _get_proto_rpc_names() == {
+            "Scan",
+            "GetStats",
+            "GetSecret",
+            "PutSecret",
+            "ListSecrets",
+            "RotateSecret",
+            "Encrypt",
+            "Decrypt",
+            "SyncProjectPolicy",
+            "IssueSessionToken",
+            "GetProjectPublicKey",
+            "RotateProjectKey",
+        }
+
     def test_pki_rpcs_mapped(self):
         assert RPC_PERMISSION_MAP["IssueSessionToken"] == Permissions.SHIELD_SESSION_TOKEN_ISSUE
         assert RPC_PERMISSION_MAP["GetProjectPublicKey"] == Permissions.SHIELD_PROJECT_KEY_READ
@@ -27,3 +43,4 @@ class TestShieldPermissionInterceptor:
         interceptor = ShieldPermissionInterceptor()
         assert interceptor._service_name == "Shield"
         assert interceptor._rpc_map == RPC_PERMISSION_MAP
+        assert interceptor._allow_local_platform_hmac is False

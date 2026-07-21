@@ -48,7 +48,7 @@ async def test_resolve_tenant_id_uses_token_allowed_tenants_when_payload_omitted
     mock_ctx = MagicMock(spec=VerifiedAuthContext)
     mock_ctx.token = MagicMock()
     mock_ctx.token.allowed_tenants = ("project1",)
-    mock_ctx.token.can_access_tenant.return_value = True
+    mock_ctx.token.can_access_tenant.return_value = False
     set_auth_context(mock_ctx)
 
     ctx = MockContext()
@@ -62,7 +62,7 @@ async def test_resolve_tenant_id_rejects_ambiguous_multi_tenant_without_payload(
     mock_ctx = MagicMock(spec=VerifiedAuthContext)
     mock_ctx.token = MagicMock()
     mock_ctx.token.allowed_tenants = ("project1", "project2")
-    mock_ctx.token.can_access_tenant.return_value = True
+    mock_ctx.token.can_access_tenant.return_value = False
     set_auth_context(mock_ctx)
 
     ctx = MockContext()
@@ -92,12 +92,12 @@ async def test_resolve_tenant_id_rejects_payload_tenant_not_in_token():
     mock_ctx = MagicMock(spec=VerifiedAuthContext)
     mock_ctx.token = MagicMock()
     mock_ctx.token.allowed_tenants = ("project1",)
-    mock_ctx.token.can_access_tenant.return_value = True
+    mock_ctx.token.can_access_tenant.return_value = False
     mock_ctx.token.has_permission.return_value = False  # non-admin token
     set_auth_context(mock_ctx)
 
     ctx = MockContext()
-    with pytest.raises(grpc.RpcError, match="SPOT violation"):
+    with pytest.raises(grpc.RpcError, match="outside token scope"):
         await _resolve_tenant_id(ctx, "other-tenant")
 
     assert ctx.aborted
@@ -130,7 +130,7 @@ async def test_resolve_tenant_id_rejects_invalid_tenant_with_token():
     set_auth_context(mock_ctx)
 
     ctx = MockContext()
-    with pytest.raises(grpc.RpcError, match="Tenant access denied"):
+    with pytest.raises(grpc.RpcError, match="outside token scope"):
         await _resolve_tenant_id(ctx, "project1")
 
     assert ctx.aborted

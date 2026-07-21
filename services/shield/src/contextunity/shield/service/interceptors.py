@@ -33,8 +33,8 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "PutSecret": "shield:secrets:write",
     "ListSecrets": "shield:secrets:read",
     "RotateSecret": "shield:secrets:write",
-    "Encrypt": "shield:secrets:read",
-    "Decrypt": "shield:secrets:read",
+    "Encrypt": Permissions.SHIELD_TRACE_ARTIFACT_PROTECT,
+    "Decrypt": Permissions.SHIELD_TRACE_ARTIFACT_PROTECT,
     # Per-project PKI
     "IssueSessionToken": Permissions.SHIELD_SESSION_TOKEN_ISSUE,
     "GetProjectPublicKey": Permissions.SHIELD_PROJECT_KEY_READ,
@@ -61,11 +61,22 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
 
     def __init__(self, *, shield_url: str = "", config: ShieldConfig | None = None) -> None:
         """Initialize a new instance of ShieldPermissionInterceptor."""
+        if config is None:
+            from contextunity.shield.config import load_shield_config
+
+            config = load_shield_config()
+        from contextunity.core.auth_posture import resolve_auth_runtime_posture
+
         super().__init__(
             RPC_PERMISSION_MAP,
             service_name="Shield",
             shield_url=shield_url,
             config=config,
+            posture=resolve_auth_runtime_posture(
+                local_mode=config.local_mode,
+                shield_enabled=True,
+            ),
+            allow_local_platform_hmac=False,
         )
 
         # Keep a lazy db connection
@@ -98,18 +109,9 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
         if ":" not in kid:
             return None
 
-        project_id, key_version = kid.split(":", 1)
+        project_id, _key_version = kid.split(":", 1)
 
         db = self._get_db()
-
-        if project_id == "system" and "hmac" in key_version:
-            from contextunity.core.signing import HmacBackend
-            from contextunity.shield.config import load_shield_config
-
-            master_key = getattr(load_shield_config(), "shield_master_key", "")
-            if master_key:
-                return HmacBackend(project_id="system", project_secret=master_key)
-            return None
 
         key_info = db.get_public_key(project_id)
         if not key_info:

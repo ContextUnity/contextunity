@@ -9,6 +9,11 @@ import grpc
 from contextunity.core import contextunit_pb2, get_contextunit_logger, shield_pb2_grpc
 from contextunity.core.authz.context import get_auth_context
 from contextunity.core.grpc_errors import grpc_error_handler
+from contextunity.core.sdk.execution_trace_artifacts import (
+    ProtectExecutionTraceArtifactRequest,
+    UnprotectExecutionTraceArtifactRequest,
+)
+from contextunity.core.tokens import ProjectBound
 from contextunity.core.types import ContextUnitPayload
 from contextunity.shield.config import ShieldConfig
 from contextunity.shield.db import ShieldDB
@@ -22,7 +27,12 @@ from contextunity.shield.helpers import (
 )
 from contextunity.shield.secrets.factory import create_secret_backend
 from contextunity.shield.service.handlers.pki import PKIHandler
-from contextunity.shield.service.handlers.secrets import SecretsHandler
+from contextunity.shield.service.handlers.secrets import (
+    SecretsHandler,
+    require_secret_access,
+    validate_secret_path,
+)
+from contextunity.shield.trace_artifact_protector import TraceArtifactProtector
 from grpc.aio import ServicerContext
 
 logger = get_contextunit_logger(__name__)
@@ -43,69 +53,23 @@ async def _resolve_tenant_id(context: ShieldServicerContext, payload_tenant_id: 
             "Missing or invalid ContextToken.",
         )
 
-    allowed = tuple(getattr(token, "allowed_tenants", ()) or ())
+    from contextunity.core.authz import resolve_token_tenant
+    from contextunity.core.exceptions import ConfigurationError, SecurityError
 
-    if payload_tenant_id:
-        # admin:all is a cross-tenant grant — it overrides the allowed_tenants
-        # membership check (consistent with ContextToken.can_access_tenant, which
-        # short-circuits on admin:all). The final can_access_tenant() below still
-        # gates non-admin tokens.
-        if allowed and payload_tenant_id not in allowed and not token.has_permission("admin:all"):
-            await context.abort(
-                grpc.StatusCode.PERMISSION_DENIED,
-                f"Payload tenant_id '{payload_tenant_id}' not in token allowed_tenants={allowed} (SPOT violation)",
-            )
-        tenant_id = payload_tenant_id
-    elif len(allowed) == 1:
-        tenant_id = allowed[0]
-    elif allowed:
+    try:
+        return resolve_token_tenant(
+            token,
+            requested_tenant_id=payload_tenant_id,
+            boundary="Shield RPC",
+        )
+    except (ConfigurationError, SecurityError) as exc:
         await context.abort(
             grpc.StatusCode.PERMISSION_DENIED,
-            "Cannot resolve tenant_id: token has multiple allowed_tenants; payload tenant_id is required.",
+            str(exc),
         )
-    else:
-        await context.abort(
-            grpc.StatusCode.PERMISSION_DENIED,
-            "Cannot resolve tenant_id: token has no allowed_tenants.",
-        )
-
-    if hasattr(token, "can_access_tenant") and not token.can_access_tenant(tenant_id):
-        await context.abort(
-            grpc.StatusCode.PERMISSION_DENIED,
-            f"Tenant access denied: {tenant_id}",
-        )
-
-    return tenant_id
 
 
 _validate_tenant_access = _resolve_tenant_id
-
-
-async def _validate_secret_path_access(context: ShieldServicerContext, requested_path: str) -> None:
-    """Validate if token has path-restricted access to this exact secret."""
-    auth_ctx = get_auth_context()
-    token = auth_ctx.token if auth_ctx else None
-
-    if not token or not requested_path:
-        return
-
-    permissions: tuple[str, ...] = token.permissions
-
-    narrowed_paths = [
-        perm.replace("shield:secrets:read:", "") for perm in permissions if perm.startswith("shield:secrets:read:")
-    ]
-
-    if narrowed_paths and requested_path not in narrowed_paths:
-        logger.warning(
-            "Token provenance %s attempted to read '%s' but is restricted to %s",
-            getattr(token, "provenance", []),
-            requested_path,
-            narrowed_paths,
-        )
-        await context.abort(
-            grpc.StatusCode.PERMISSION_DENIED,
-            f"Token scope restricts reading secret: {requested_path}",
-        )
 
 
 def make_response(payload: Mapping[str, object]) -> ContextUnit:
@@ -127,6 +91,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
     secrets: SecretsHandler
     _shield_db: ShieldDB
     _pki: PKIHandler
+    _trace_artifact_protector: TraceArtifactProtector | None
 
     def __init__(self, config: ShieldConfig) -> None:
         """Initialize ShieldService from configuration."""
@@ -159,6 +124,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
 
         self._shield_db = ShieldDB(db_path, master_key=master_key, dev_mode=config.dev_mode)
         self._pki = PKIHandler(self._shield_db, make_response, redis_url=config.redis.url)
+        self._trace_artifact_protector = TraceArtifactProtector(master_key) if master_key else None
 
         logger.info(
             "Shield Service initialized (secret_backend=%s, db=%s)",
@@ -224,7 +190,8 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         if not path:
             return make_response({"error": "validation", "message": "Missing 'path'"})
 
-        await _validate_secret_path_access(context, path)
+        validate_secret_path(path)
+        require_secret_access(path, tenant_id, operation="read")
 
         secret = await self.secrets.backend.get(path, version=version, tenant_id=tenant_id)
         if secret is None:
@@ -331,17 +298,63 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             }
         )
 
+    async def _authorize_trace_artifact_binding(
+        self,
+        *,
+        tenant_id: str,
+        project_id: str,
+        context: ShieldServicerContext,
+    ) -> None:
+        """Bind artifact cryptography to the verified tenant and project token."""
+        resolved_tenant = await _resolve_tenant_id(context, tenant_id)
+        auth_ctx = get_auth_context()
+        token = auth_ctx.token if auth_ctx else None
+        if (
+            token is None
+            or resolved_tenant != tenant_id
+            or not isinstance(token.project_binding, ProjectBound)
+            or token.project_binding.project_id != project_id
+        ):
+            await context.abort(
+                grpc.StatusCode.PERMISSION_DENIED,
+                "Trace artifact protection binding denied.",
+            )
+
     @grpc_error_handler
     async def Encrypt(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
-        """Encrypt RPC (unimplemented)."""
-        _ = request
-        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Encrypt RPC is not implemented")
+        """Protect one closed identity-bound Execution Trace artifact payload."""
+        protector = self._trace_artifact_protector
+        if protector is None:
+            await context.abort(
+                grpc.StatusCode.FAILED_PRECONDITION,
+                "Trace artifact protector is unavailable.",
+            )
+        params = ProtectExecutionTraceArtifactRequest.model_validate(request_payload(request))
+        await self._authorize_trace_artifact_binding(
+            tenant_id=params.identity.tenant_id,
+            project_id=params.identity.project_id,
+            context=context,
+        )
+        envelope = protector.protect(params)
+        return make_response(envelope.model_dump(mode="json"))
 
     @grpc_error_handler
     async def Decrypt(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
-        """Decrypt RPC (unimplemented)."""
-        _ = request
-        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Decrypt RPC is not implemented")
+        """Unprotect one artifact only after exact identity authorization."""
+        protector = self._trace_artifact_protector
+        if protector is None:
+            await context.abort(
+                grpc.StatusCode.FAILED_PRECONDITION,
+                "Trace artifact protector is unavailable.",
+            )
+        params = UnprotectExecutionTraceArtifactRequest.model_validate(request_payload(request))
+        await self._authorize_trace_artifact_binding(
+            tenant_id=params.envelope.identity.tenant_id,
+            project_id=params.envelope.identity.project_id,
+            context=context,
+        )
+        plaintext = protector.unprotect(params)
+        return make_response(plaintext.model_dump(mode="json"))
 
     @grpc_error_handler
     async def GetStats(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:

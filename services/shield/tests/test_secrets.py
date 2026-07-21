@@ -41,7 +41,9 @@ def _set_token(
         permissions=permissions,
         allowed_tenants=tenants,
     )
-    set_auth_context(VerifiedAuthContext.from_token(token, "raw-token", project_id=project_id))
+    from contextunity.core.tokens import ProjectBound
+
+    set_auth_context(VerifiedAuthContext.from_token(token, "raw-token", project_binding=ProjectBound(project_id)))
 
 
 @pytest.mark.asyncio
@@ -154,6 +156,22 @@ async def test_get_prompt_requires_verified_project_owner(handler, mock_backend)
 
 
 @pytest.mark.asyncio
+async def test_get_graph_scoped_prompt_requires_verified_project_owner(handler, mock_backend):
+    path = "sample_project/prompts/default/planner"
+    _set_token(
+        permissions=("shield:secrets:read",),
+        agent_id="node:sample_project:planner",
+        project_id="other",
+    )
+    request = ContextUnit(payload={"path": path, "tenant_id": "tenant-a"})
+
+    with pytest.raises(ContextUnityError, match="caller project"):
+        await handler.get_secret(request)
+
+    mock_backend.get.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_get_prompt_allows_project_node_identity_without_prompt_scope(handler, mock_backend):
     path = "sample_project/prompts/planner"
     _set_token(permissions=("shield:secrets:read",), agent_id="node:sample_project:planner")
@@ -191,6 +209,29 @@ async def test_put_secret_allows_coarse_write_scope(handler, mock_backend):
     payload = ContextUnit.from_protobuf(response).payload
     assert payload["status"] == "ok"
     mock_backend.put.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_put_prompt_rejects_foreign_project_with_shared_tenant_even_for_admin(handler, mock_backend):
+    path = "victim/prompts/default/planner"
+    _set_token(
+        permissions=("admin:all", "shield:secrets:write"),
+        tenants=("shared-tenant",),
+        project_id="attacker",
+    )
+    request = ContextUnit(
+        payload={
+            "path": path,
+            "value": "poisoned prompt",
+            "tenant_id": "shared-tenant",
+            "tags": {"type": "node_prompt"},
+        }
+    )
+
+    with pytest.raises(ContextUnityError, match="caller project"):
+        await handler.put_secret(request)
+
+    mock_backend.put.assert_not_awaited()
 
 
 @pytest.mark.asyncio
