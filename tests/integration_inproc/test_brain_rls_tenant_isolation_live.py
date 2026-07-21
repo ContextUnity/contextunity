@@ -72,6 +72,36 @@ async def test_same_tenant_read_allowed(brain_grpc_addr_postgres: str, contextme
 
 
 @pytest.mark.asyncio
+async def test_live_postgres_fixture_uses_an_ephemeral_canonical_schema(
+    brain_grpc_addr_postgres: str,
+    brain_postgres_dsn: str,
+    brain_postgres_schema: str,
+) -> None:
+    """The live service proof must never reuse the persistent ``brain`` schema."""
+    del brain_grpc_addr_postgres  # Resolve and start the fixture before inspecting its schema.
+    from psycopg import AsyncConnection
+
+    assert brain_postgres_schema.startswith("inproc_brain_")
+    connection = await AsyncConnection.connect(brain_postgres_dsn, autocommit=True)
+    try:
+        result = await connection.execute(
+            """
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_schema = %s
+              AND table_name IN ('conversation_records', 'episodic_events')
+            ORDER BY table_name
+            """,
+            (brain_postgres_schema,),
+        )
+        rows = await result.fetchall()
+    finally:
+        await connection.close()
+
+    assert rows == [("conversation_records",)]
+
+
+@pytest.mark.asyncio
 async def test_cross_tenant_read_returns_empty_via_rls(
     brain_grpc_addr_postgres: str,
     contextmed_token: ContextToken,

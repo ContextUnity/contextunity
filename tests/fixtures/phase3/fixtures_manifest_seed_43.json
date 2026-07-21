@@ -1,9 +1,9 @@
 {
   "counts": {
     "braincells_total": 200,
+    "conversation_records_total": 48,
     "conversations_total": 80,
     "embedding_enrichment_total": 20,
-    "episodes_total": 48,
     "faults_total": 8,
     "federated_bindings_total": 2,
     "tenants": 5
@@ -13,6 +13,10 @@
       "bytes": 100620,
       "sha256": "sha256:9fc064b62d408f77b11a4c0bf48d67f17410c9d7cbb13185890369d8cde41aa4"
     },
+    "conversation_records_seed_43.json": {
+      "bytes": 38502,
+      "sha256": "sha256:94a4c668c4ee3846c080e651f12d74fd21298206be96534bba89990146484e9f"
+    },
     "conversations_seed_43.json": {
       "bytes": 45602,
       "sha256": "sha256:b2d7fc7015df8c644898860043a148c776a3d2bd31d9e65d2fa188211033c9d4"
@@ -21,17 +25,13 @@
       "bytes": 13838,
       "sha256": "sha256:e005493d986cc5aee5afa0cee38eca1ff478d69b43b60959c50d01728b20d6b1"
     },
-    "episodes_seed_43.json": {
-      "bytes": 21634,
-      "sha256": "sha256:7804e3ba8f496d2f6dc80b234617baa438ff71493761b829bbce27c37de8fde3"
-    },
     "faults_seed_43.json": {
       "bytes": 1362,
       "sha256": "sha256:56872986df259c918c4f16732fd33424101d20f92e7a61bfee141cf422fdb2c7"
     },
     "federated_bindings_seed_43.json": {
-      "bytes": 1088,
-      "sha256": "sha256:f00a2757227c97879f84e3b2a7a0cd3896783ad0d6602dd7f524069be3e0a89a"
+      "bytes": 1112,
+      "sha256": "sha256:d037eec7f32fa4481eb88e57ce947993b57ed6d56fa0f71d5653289971fc87a6"
     },
     "models.yml": {
       "bytes": 951,

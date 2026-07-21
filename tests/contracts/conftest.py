@@ -24,10 +24,13 @@ def auth_env(monkeypatch):
     from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
 
     reset_core_config()
-    monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret-1234")
+    monkeypatch.setenv("CU_PLATFORM_SECRET", "test-secret-1234")
+    monkeypatch.setenv("CU_PROJECT_SECRET", "")
+    monkeypatch.setenv("CU_SHIELD_GRPC_URL", "")
 
     config = get_core_config()
-    monkeypatch.setattr(config.security, "project_secret", "test-secret-1234")
+    monkeypatch.setattr(config.security, "platform_secret", "test-secret-1234")
+    monkeypatch.setattr(config.security, "project_secret", "")
     monkeypatch.setattr(config, "shield_url", "")
 
     set_project_identity(project_id="test-project", allowed_tenants=("test-project",))

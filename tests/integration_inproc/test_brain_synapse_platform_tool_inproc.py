@@ -14,6 +14,30 @@ from contextunity.core import ContextToken
 pytestmark = pytest.mark.inproc
 
 
+@pytest.fixture(autouse=True)
+def _bind_platform_brain_client(
+    brain_grpc_addr: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.core.sdk import BrainClient
+    from contextunity.core.signing import HmacBackend
+    from contextunity.router.cortex.compiler.platform_tools.brain import (
+        executors,
+        read_synapse,
+    )
+
+    def brain_client(tenant_id: str, access_token: ContextToken) -> BrainClient:
+        return BrainClient(
+            host=brain_grpc_addr,
+            token=access_token,
+            tenant_id=tenant_id,
+            auth_backend=HmacBackend("test-project", "test-secret-1234"),
+        )
+
+    monkeypatch.setattr(executors, "_get_brain_client", brain_client)
+    monkeypatch.setattr(read_synapse, "_get_brain_client", brain_client)
+
+
 def _query_node_spec(*, min_q: float = 0.0, limit: int = 10, state_output_key: str = "final_output") -> dict:
     return {
         "name": "synapse_query",

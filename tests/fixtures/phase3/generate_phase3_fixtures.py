@@ -7,7 +7,7 @@ Produces a synthetic fixture set for Phase 3 M00:
 - embedding_enrichment (states + DLQ-0 for failed)
 - federated_bindings
 - models.yml (minimal test catalog for M05 CheapestViable)
-- episodes, tenants, faults
+- conversation_records, tenants, faults
 
 Every value derived from seeded random + uuid5 for reproducibility.
 Run as script to regenerate/check the committed golden set or generated
@@ -27,7 +27,7 @@ import json
 import random
 import sys
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from contextunity.core.parsing import json_loads
@@ -58,7 +58,7 @@ DATA_FILE_NAMES = (
     "braincells_seed_43.json",
     "embedding_enrichment_seed_43.json",
     "federated_bindings_seed_43.json",
-    "episodes_seed_43.json",
+    "conversation_records_seed_43.json",
     "tenants_seed_43.json",
     "faults_seed_43.json",
     "models.yml",
@@ -167,7 +167,7 @@ def generate_federated_bindings() -> list[JsonDict]:
     return [
         {
             "conversation_id": _deterministic_uuid("commerce-pim.conv", 1),
-            "episode_id": _deterministic_uuid("commerce-pim.episode", 1),
+            "conversation_record_id": _deterministic_uuid("commerce-pim.conversation_record", 1),
             "graph_id": "commerce_enrichment",
             "graph_run_id": _deterministic_uuid("commerce-pim.run", 1),
             "node_id": "export_products",
@@ -179,7 +179,7 @@ def generate_federated_bindings() -> list[JsonDict]:
         },
         {
             "conversation_id": _deterministic_uuid("contextmed.conv", 2),
-            "episode_id": _deterministic_uuid("contextmed.episode", 2),
+            "conversation_record_id": _deterministic_uuid("contextmed.conversation_record", 2),
             "graph_id": "clinical_retrieval",
             "graph_run_id": _deterministic_uuid("contextmed.run", 2),
             "node_id": "medical_sql",
@@ -198,23 +198,32 @@ def generate_federated_bindings() -> list[JsonDict]:
     ]
 
 
-def generate_episodes(tenant_id: str, count: int = 12) -> list[JsonDict]:
-    episodes = []
+def generate_conversation_records(tenant_id: str, count: int = 12) -> list[JsonDict]:
+    conversation_records = []
     for i in range(count):
         old = i >= count // 2
-        episodes.append(
+        content = f"{'Old' if old else 'Recent'} conversation record {i} for {tenant_id}"
+        idempotency_key = f"phase3:{tenant_id}:{i}"
+        conversation_records.append(
             {
-                "id": _deterministic_uuid(f"{tenant_id}.episode", i),
+                "record_id": _deterministic_uuid(f"{tenant_id}.conversation_record", i),
                 "tenant_id": tenant_id,
                 "user_id": f"user-{i % 3}",
+                "session_id": _deterministic_uuid(f"{tenant_id}.session", i % 4),
+                "role": "user" if i % 2 == 0 else "assistant",
+                "kind": "message",
                 "graph_run_id": _deterministic_uuid(f"{tenant_id}.run", i),
                 "age_bucket": "old" if old else "recent",
-                "source_hash": _content_hash(f"episode:{tenant_id}:{i}"),
-                "content": f"{'Old' if old else 'Recent'} episode {i} for {tenant_id}",
+                "source_hash": _content_hash(f"conversation_record:{tenant_id}:{i}"),
+                "content": content,
+                "content_hash": _content_hash(content),
+                "metadata_version": 1,
+                "idempotency_key": idempotency_key,
                 "metadata": {"phase": 3, "seed": SEED, "index": i},
+                "created_at": (BASE_TIMESTAMP - timedelta(days=60 if old else 1)).isoformat(),
             }
         )
-    return episodes
+    return conversation_records
 
 
 def generate_tenants() -> list[JsonDict]:
@@ -344,7 +353,7 @@ def build_phase3_fixture_set(
 
     conversations: dict[str, JsonValue] = {}
     braincells: dict[str, JsonValue] = {}
-    episodes: dict[str, JsonValue] = {}
+    conversation_records: dict[str, JsonValue] = {}
     data: JsonDict = {
         "seed": seed,
         "profile": profile or ("golden" if small else "scale"),
@@ -355,7 +364,7 @@ def build_phase3_fixture_set(
         "embedding_enrichment": generate_embedding_enrichment(cells_per_tenant=cell_count),
         "federated_bindings": generate_federated_bindings(),
         "models_yml": generate_models_yml(),
-        "episodes": episodes,
+        "conversation_records": conversation_records,
         "tenants": generate_tenants(),
         "faults": generate_faults(),
     }
@@ -363,7 +372,7 @@ def build_phase3_fixture_set(
     for tenant in TENANTS:
         conversations[tenant] = generate_conversations(tenant, conv_count, rng)
         braincells[tenant] = generate_braincells(tenant, cell_count, rng)
-        episodes[tenant] = generate_episodes(tenant)
+        conversation_records[tenant] = generate_conversation_records(tenant)
 
     return data
 
@@ -391,15 +400,19 @@ def _sha256_text(value: str) -> str:
 def _counts(data: JsonDict) -> JsonDict:
     conversations = data["conversations"]
     braincells = data["braincells"]
-    episodes = data["episodes"]
+    conversation_records = data["conversation_records"]
     tenants = data["tenants"]
-    if not isinstance(conversations, dict) or not isinstance(braincells, dict) or not isinstance(episodes, dict):
+    if (
+        not isinstance(conversations, dict)
+        or not isinstance(braincells, dict)
+        or not isinstance(conversation_records, dict)
+    ):
         raise ValueError("Phase 3 generated fixture shape is invalid")
     return {
         "tenants": len(tenants) if isinstance(tenants, list) else 0,
         "conversations_total": sum(len(v) for v in conversations.values() if isinstance(v, list)),
         "braincells_total": sum(len(v) for v in braincells.values() if isinstance(v, list)),
-        "episodes_total": sum(len(v) for v in episodes.values() if isinstance(v, list)),
+        "conversation_records_total": sum(len(v) for v in conversation_records.values() if isinstance(v, list)),
         "embedding_enrichment_total": len(data["embedding_enrichment"])
         if isinstance(data["embedding_enrichment"], list)
         else 0,
@@ -451,7 +464,7 @@ def _expected_file_texts(data: JsonDict, *, committed: bool) -> dict[str, str]:
         "braincells_seed_43.json": _json_text(data["braincells"], committed=committed),
         "embedding_enrichment_seed_43.json": _json_text(data["embedding_enrichment"], committed=committed),
         "federated_bindings_seed_43.json": _json_text(data["federated_bindings"], committed=committed),
-        "episodes_seed_43.json": _json_text(data["episodes"], committed=committed),
+        "conversation_records_seed_43.json": _json_text(data["conversation_records"], committed=committed),
         "tenants_seed_43.json": _json_text(data["tenants"], committed=committed),
         "faults_seed_43.json": _json_text(data["faults"], committed=committed),
     }
@@ -477,7 +490,9 @@ def write_phase3_fixture_profile(profile: str) -> Path:
     (output_dir / "federated_bindings_seed_43.json").write_text(
         _json_text(out["federated_bindings"], committed=committed)
     )
-    (output_dir / "episodes_seed_43.json").write_text(_json_text(out["episodes"], committed=committed))
+    (output_dir / "conversation_records_seed_43.json").write_text(
+        _json_text(out["conversation_records"], committed=committed)
+    )
     (output_dir / "tenants_seed_43.json").write_text(_json_text(out["tenants"], committed=committed))
     (output_dir / "faults_seed_43.json").write_text(_json_text(out["faults"], committed=committed))
 

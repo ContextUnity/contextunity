@@ -51,7 +51,7 @@ def load_phase3_fixtures(profile: str = "golden", *, ensure: bool = False) -> Js
     braincells = _load_json_value(root / "braincells_seed_43.json")
     emb = _load_json_value(root / "embedding_enrichment_seed_43.json")
     fed = _load_json_value(root / "federated_bindings_seed_43.json")
-    episodes = _load_json_value(root / "episodes_seed_43.json")
+    conversation_records = _load_json_value(root / "conversation_records_seed_43.json")
     tenants = _load_json_value(root / "tenants_seed_43.json")
     faults = _load_json_value(root / "faults_seed_43.json")
     models = (root / "models.yml").read_text()
@@ -68,7 +68,7 @@ def load_phase3_fixtures(profile: str = "golden", *, ensure: bool = False) -> Js
         "braincells": braincells,
         "embedding_enrichment": emb,
         "federated_bindings": fed,
-        "episodes": episodes,
+        "conversation_records": conversation_records,
         "tenants": tenants,
         "faults": faults,
         "models_yml": models,

@@ -2,7 +2,7 @@
   {
     "binding": "federated:search",
     "conversation_id": "a573b1f0-f0da-593c-b7c0-12aba99d6430",
-    "episode_id": "2e7196cc-7c18-5c39-80f6-3ac8b9e9262b",
+    "conversation_record_id": "831ea0dc-b586-5a0c-ad30-c0b72f97fe7e",
     "graph_id": "commerce_enrichment",
     "graph_run_id": "ef688e2c-6d3f-5508-8011-e74437323817",
     "graph_scoped": true,
@@ -20,7 +20,7 @@
   {
     "binding": "federated:tool",
     "conversation_id": "35764422-92b4-576a-aa1d-8ae269d884c5",
-    "episode_id": "592ab5ca-6cf7-5ddd-9838-0d549ebca8db",
+    "conversation_record_id": "2457cea4-47d6-5ae5-80db-f221498a1515",
     "fault": "federated_fault",
     "graph_id": "clinical_retrieval",
     "graph_run_id": "120a3ab6-6693-55ed-9cf6-f95516ea150d",

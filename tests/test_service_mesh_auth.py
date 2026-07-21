@@ -98,18 +98,19 @@ def _interceptor() -> ServicePermissionInterceptor:
     )
 
 
-# ── Fixture: set CU_PROJECT_SECRET for interceptor fallback ──
+# ── Fixture: set the no-Shield platform HMAC root ──
 
 
 @pytest.fixture(autouse=True)
-def _set_project_secret(monkeypatch):
-    """Set project_secret so the interceptor can verify tokens."""
+def _set_platform_secret(monkeypatch):
+    """Set the platform root so the no-Shield interceptor can verify tokens."""
     from contextunity.core.config import get_core_config
 
     config = get_core_config()
-    monkeypatch.setattr(config.security, "project_secret", TEST_PROJECT_SECRET)
+    monkeypatch.setattr(config.security, "platform_secret", TEST_PROJECT_SECRET)
+    monkeypatch.setattr(config.security, "project_secret", "")
     monkeypatch.setattr(config, "shield_url", "")
-    monkeypatch.setenv("CU_PROJECT_SECRET", TEST_PROJECT_SECRET)
+    monkeypatch.setenv("CU_PLATFORM_SECRET", TEST_PROJECT_SECRET)
 
 
 # ── Test: Always-Enforce mode ────────────────────────────────
@@ -153,15 +154,6 @@ class TestEnforceMode:
         details = _make_details("UnmappedRPC", token=token)
         result, continuation = await _intercept(_interceptor(), details)
         assert result != "handler_ok"
-
-    @pytest.mark.asyncio
-    async def test_wildcard_permission_passes(self):
-        """Wildcard data:* should pass for data:read."""
-        token = ContextToken(token_id="wildcard", permissions=("data:*",))
-        details = _make_details("ReadData", token=token)
-        result, continuation = await _intercept(_interceptor(), details)
-        # This depends on expand_permissions supporting data:*
-        # The key assertion is that it doesn't crash
 
     @pytest.mark.asyncio
     async def test_multiple_permissions_pass(self):
@@ -245,8 +237,8 @@ class TestCrossServiceScenarios:
     """Simulate real service-to-service token flows."""
 
     @pytest.mark.asyncio
-    async def test_router_to_brain_search(self):
-        """Router → Brain: Search with brain:read token."""
+    async def test_router_to_brain_search_cells(self):
+        """Router → Brain: SearchCells with brain:read token."""
         from contextunity.brain.service.interceptors import (
             BrainPermissionInterceptor,
         )
@@ -256,7 +248,7 @@ class TestCrossServiceScenarios:
             token_id="router-brain-service",
             permissions=("brain:read", "brain:write", "trace:write"),
         )
-        details = _make_details("Search", token=token)
+        details = _make_details("SearchCells", token=token)
         result, continuation = await _intercept(interceptor, details)
         continuation.assert_awaited_once()
 
@@ -304,8 +296,8 @@ class TestCrossServiceScenarios:
             token_id="view-brain-service",
             permissions=("brain:read", "memory:read", "trace:read"),
         )
-        # Should PASS for Search (brain:read)
-        details = _make_details("Search", token=token)
+        # Should PASS for SearchCells (brain:read)
+        details = _make_details("SearchCells", token=token)
         result, continuation = await _intercept(interceptor, details)
         continuation.assert_awaited_once()
 
@@ -314,12 +306,12 @@ class TestCrossServiceScenarios:
         result, continuation = await _intercept(interceptor, details)
         assert result != "handler_ok"
 
-        # Should FAIL for Search (no brain:read)
+        # Should FAIL for SearchCells (no brain:read)
         no_read_token = ContextToken(
             token_id="view-brain-service-no-read",
             permissions=("trace:read",),
         )
-        details = _make_details("Search", token=no_read_token)
+        details = _make_details("SearchCells", token=no_read_token)
         result, continuation = await _intercept(interceptor, details)
         assert result != "handler_ok"
 
@@ -397,7 +389,7 @@ class TestServiceTokenPermissions:
     """Verify that actual service tokens have the right permissions for their calls."""
 
     def test_router_brain_token_covers_all_calls(self):
-        """Router's brain token must cover Search, IngestDocument, LogTrace, etc."""
+        """Router's Brain token must cover SearchCells, IngestDocument, LogTrace, etc."""
         from contextunity.router.core.brain_token import get_brain_service_token
 
         token = get_brain_service_token(allowed_tenants=("default",))

@@ -60,11 +60,11 @@ def test_documentation_sources():
         assert any("proto" in k.lower() or "DOC" in str(v) for k, v in docs.items())
 
 
-def test_episodes_tenants_and_faults():
+def test_conversation_records_tenants_and_faults():
     data = load_phase3_fixtures()
-    episodes = data["episodes"]
-    assert episodes
-    for tenant_id, rows in episodes.items():
+    conversation_records = data["conversation_records"]
+    assert conversation_records
+    for tenant_id, rows in conversation_records.items():
         assert {row["age_bucket"] for row in rows} == {"recent", "old"}
         assert all(row["tenant_id"] == tenant_id for row in rows)
 
@@ -158,7 +158,7 @@ def test_committed_data_matches_generator():
     assert loaded["braincells"] == gen["braincells"]
     assert loaded["embedding_enrichment"] == gen["embedding_enrichment"]
     assert loaded["federated_bindings"] == gen["federated_bindings"]
-    assert loaded["episodes"] == gen["episodes"]
+    assert loaded["conversation_records"] == gen["conversation_records"]
     assert loaded["tenants"] == gen["tenants"]
     assert loaded["faults"] == gen["faults"]
     assert loaded["models_yml"] == gen["models_yml"]

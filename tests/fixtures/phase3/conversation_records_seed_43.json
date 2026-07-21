@@ -1,0 +1,1018 @@
+{
+  "_test": [
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 0 for _test",
+      "content_hash": "sha256:6381eb7535ad6830e99701b4dae5b5a6563541d95b0280a98618e95b6ec0f7c3",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "5e627963-2780-5450-9904-f1b4a4a309cd",
+      "idempotency_key": "phase3:_test:0",
+      "kind": "message",
+      "metadata": {
+        "index": 0,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "a57962a9-746b-5bfc-a155-eee2a2d2e8a2",
+      "role": "user",
+      "session_id": "c4a358a4-0537-530d-a9dd-43c24aa8d9a2",
+      "source_hash": "sha256:84fed62456dc025f1a18fd895b068f67d73d487962a21e5f39e62c5a94e77184",
+      "tenant_id": "_test",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 1 for _test",
+      "content_hash": "sha256:ed6c26f9dd788914943b8e3d9550035c3cf1461c783564b718c065d96c5c542b",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "3eb906f0-1131-5927-861b-13423839c253",
+      "idempotency_key": "phase3:_test:1",
+      "kind": "message",
+      "metadata": {
+        "index": 1,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "981a6467-65d7-51a2-8075-1595818f50fe",
+      "role": "assistant",
+      "session_id": "051cd449-68f6-56db-b951-4db5e507bbd0",
+      "source_hash": "sha256:3f0df09b738ea3247f15544fac52b270e5f172735b96f086d822336dde8204f2",
+      "tenant_id": "_test",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 2 for _test",
+      "content_hash": "sha256:a233088f583a94c212c59e3a527f23b9e34e9621b0fe5c5ee57c7f9dac76cebe",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "1311595c-93af-5829-a428-bce4af5e0046",
+      "idempotency_key": "phase3:_test:2",
+      "kind": "message",
+      "metadata": {
+        "index": 2,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "b3455e8f-cb15-5c28-bee9-918b9c626237",
+      "role": "user",
+      "session_id": "790f5e7e-ebfc-5a1a-bf09-1c01a562ada1",
+      "source_hash": "sha256:03f6e1c246bcc0cb31c09fcfbf105d63fa856ab020f69d8d8b607089a4b7ab08",
+      "tenant_id": "_test",
+      "user_id": "user-2"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 3 for _test",
+      "content_hash": "sha256:e9cba2f394a966e0dfa05e2c5fcdc9b380b1e5f447e978e7694c66883fbf4cd3",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "65a17d35-631d-580d-a473-c57656448a59",
+      "idempotency_key": "phase3:_test:3",
+      "kind": "message",
+      "metadata": {
+        "index": 3,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "5a4fcc71-00c6-55e0-a570-4f822e92f8b1",
+      "role": "assistant",
+      "session_id": "d3c01b5d-e6a9-5d8a-9e92-317e424bb7a8",
+      "source_hash": "sha256:e43ebb19068a1733581f178da3ff74cc0baf7c4bc1d6c63c53650356cbceb230",
+      "tenant_id": "_test",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 4 for _test",
+      "content_hash": "sha256:d8070e6aaaf588c1dbb24a479273725a1a0d0c4ed0812bb18a2903b11bba2345",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "2cd9ac81-e67b-51f2-bbbd-cb3afff6e6b3",
+      "idempotency_key": "phase3:_test:4",
+      "kind": "message",
+      "metadata": {
+        "index": 4,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "b03299e0-a412-5110-8011-19f1daed0bb2",
+      "role": "user",
+      "session_id": "c4a358a4-0537-530d-a9dd-43c24aa8d9a2",
+      "source_hash": "sha256:2a71d03120e0e252af7d1065514c8817619ea3679c76157a52e91f6ead1ac8fb",
+      "tenant_id": "_test",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 5 for _test",
+      "content_hash": "sha256:63f530b8d154c9db58c85d4ab861ed27fb20469ea7cf4192b00a2d962db88789",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "c8b81a05-8f2f-51dc-86b2-9181b97c3825",
+      "idempotency_key": "phase3:_test:5",
+      "kind": "message",
+      "metadata": {
+        "index": 5,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "4f96bc51-1979-5a04-b35b-30aa09a55408",
+      "role": "assistant",
+      "session_id": "051cd449-68f6-56db-b951-4db5e507bbd0",
+      "source_hash": "sha256:64207f6f0689390dac686f53ad1cad43da2769a2f2db6108659e970864211876",
+      "tenant_id": "_test",
+      "user_id": "user-2"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 6 for _test",
+      "content_hash": "sha256:9641ea9e833f22f8a1a250cbe007cd4940e0f853dc33264cccb36cdf3b32acae",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "5a7b1dd4-dc14-5744-a292-c37ccfbb680e",
+      "idempotency_key": "phase3:_test:6",
+      "kind": "message",
+      "metadata": {
+        "index": 6,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "73f48171-a425-5904-a719-0683c836094d",
+      "role": "user",
+      "session_id": "790f5e7e-ebfc-5a1a-bf09-1c01a562ada1",
+      "source_hash": "sha256:708e51b163fcb488aeda4859b4c85ee4370787c5537adb601639e5b88e651a20",
+      "tenant_id": "_test",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 7 for _test",
+      "content_hash": "sha256:e234f90d159dedf5b0d29c1efeb910a3851f942ac9135aa2e6e1631338fb1dc9",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "8abf218f-1f8d-5e09-8527-c569edd5870c",
+      "idempotency_key": "phase3:_test:7",
+      "kind": "message",
+      "metadata": {
+        "index": 7,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "0754476d-4a56-5d97-ab35-12354c66b971",
+      "role": "assistant",
+      "session_id": "d3c01b5d-e6a9-5d8a-9e92-317e424bb7a8",
+      "source_hash": "sha256:599ce35a21b2061275edb57c4fd83eb06a34609fa8fc134ebec8f72d80d39f3c",
+      "tenant_id": "_test",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 8 for _test",
+      "content_hash": "sha256:1af145c419bac14c4a4e6cef407075a46d3cf9717ebb449a21037e31ac720159",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "28a2391e-1470-5a4d-bf0e-2f562354e33b",
+      "idempotency_key": "phase3:_test:8",
+      "kind": "message",
+      "metadata": {
+        "index": 8,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "c4dc6fb6-8ff6-5134-aa2b-ce84aade60f3",
+      "role": "user",
+      "session_id": "c4a358a4-0537-530d-a9dd-43c24aa8d9a2",
+      "source_hash": "sha256:427530c219bca7f4ef578f38174c77f423e7782649a3b063d85b13b43b1218d1",
+      "tenant_id": "_test",
+      "user_id": "user-2"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 9 for _test",
+      "content_hash": "sha256:e1c2b50519bc24c9165e2ab3bffbdb7921dae659385fc5cc43e920f9fc10daf3",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "a944e92a-d951-54b3-a0dc-bc6331dc7ffc",
+      "idempotency_key": "phase3:_test:9",
+      "kind": "message",
+      "metadata": {
+        "index": 9,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "4a674d9b-8996-5250-9588-12f7f827ac4d",
+      "role": "assistant",
+      "session_id": "051cd449-68f6-56db-b951-4db5e507bbd0",
+      "source_hash": "sha256:9bb34d01e2b4748e046d04f2dbb7261f7f9739665132c981ba7deb065db00ea1",
+      "tenant_id": "_test",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 10 for _test",
+      "content_hash": "sha256:26681968e760f798f01b43640771588112395ef954da082feee4fd609636f106",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "a1b2ee09-afc5-54cd-bda9-5c8943ebd8ef",
+      "idempotency_key": "phase3:_test:10",
+      "kind": "message",
+      "metadata": {
+        "index": 10,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "68773465-56e3-5bfd-ac3e-48146752426b",
+      "role": "user",
+      "session_id": "790f5e7e-ebfc-5a1a-bf09-1c01a562ada1",
+      "source_hash": "sha256:5932866e17737aef7fde929c185301a721951eb826cb025a2353d38a8b3005c9",
+      "tenant_id": "_test",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 11 for _test",
+      "content_hash": "sha256:1503a887d2c40496dd93a87d3634cf08872676ee4128006a3b19b4c976b959de",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "5e5d716b-9865-5f33-af4b-1f165c3eed40",
+      "idempotency_key": "phase3:_test:11",
+      "kind": "message",
+      "metadata": {
+        "index": 11,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "66c5e701-43b1-524f-89d9-7683ae9d9187",
+      "role": "assistant",
+      "session_id": "d3c01b5d-e6a9-5d8a-9e92-317e424bb7a8",
+      "source_hash": "sha256:cd20e393e18f7b5fd0831fa38c7004e45104fea59c8e14f0d2f4202b8062369c",
+      "tenant_id": "_test",
+      "user_id": "user-2"
+    }
+  ],
+  "acme_backend": [
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 0 for acme_backend",
+      "content_hash": "sha256:3c4a1c3b9096788b7b483b50393482f8d6f034b2f386f9d70861e61f8e8cb652",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "dda3efcf-fa54-5277-9cc7-c352b69d3baa",
+      "idempotency_key": "phase3:acme_backend:0",
+      "kind": "message",
+      "metadata": {
+        "index": 0,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "89f602f7-db34-5e72-b59a-33454f51e2c0",
+      "role": "user",
+      "session_id": "dd0a9611-ad1e-5eee-b289-dbf5cb033b6b",
+      "source_hash": "sha256:b5dcf0e4c81a45bd1477b244544abdf41bb52dbc9ba4355b952214c9999eeb27",
+      "tenant_id": "acme_backend",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 1 for acme_backend",
+      "content_hash": "sha256:ad04cba83201378b37d8a0e57d1dc5280708bc8de3c27534d9c8a8e66d06467e",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "8e0cbbf4-6cb1-580f-b976-5c35e665efc4",
+      "idempotency_key": "phase3:acme_backend:1",
+      "kind": "message",
+      "metadata": {
+        "index": 1,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "30a7ff97-a061-5ee4-b92e-5650fd7585e8",
+      "role": "assistant",
+      "session_id": "b57f1bfc-1714-5a2f-bd3d-c3ddea12dae7",
+      "source_hash": "sha256:403d4e943c8ba6df54d06510236dbd13fe1867d81681e59d90b7656ccb14fc12",
+      "tenant_id": "acme_backend",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 2 for acme_backend",
+      "content_hash": "sha256:58a2286bedc2e8e0446678132ddbdcd3426ed36ca6a42b61dfb827daf3a1457c",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "fa485c4a-756d-5247-9576-b8526ed2b73c",
+      "idempotency_key": "phase3:acme_backend:2",
+      "kind": "message",
+      "metadata": {
+        "index": 2,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "2ff3492e-cab3-58e0-a935-98f7a1ebd70b",
+      "role": "user",
+      "session_id": "ec0643d5-2639-58eb-a98a-8add3baa3aeb",
+      "source_hash": "sha256:7f5be9941c47f05b4f49f7821bdde0780be5ce97596b25af34e1efd0fd3ef5df",
+      "tenant_id": "acme_backend",
+      "user_id": "user-2"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 3 for acme_backend",
+      "content_hash": "sha256:5d5c874b90875566e1c3927278ad657c56ae5ab801b79253d266f396a070c6ed",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "ef7e4afd-f06d-597d-86b0-3648498d38f7",
+      "idempotency_key": "phase3:acme_backend:3",
+      "kind": "message",
+      "metadata": {
+        "index": 3,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "8105b7a5-8a2c-55e3-b060-3b3dfe9c3ac0",
+      "role": "assistant",
+      "session_id": "0d778484-24c7-54c3-8181-316c69d8ff48",
+      "source_hash": "sha256:6fb6917f92e774537518aeabb2bf0ef680d41794c638f33284c05c6f9a4a9e1c",
+      "tenant_id": "acme_backend",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 4 for acme_backend",
+      "content_hash": "sha256:a038bf950023c03c90c1647d544141a2829f540e047c479c8b6fb22b23e90804",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "3ba14333-acca-54c3-9475-7c1fe7152038",
+      "idempotency_key": "phase3:acme_backend:4",
+      "kind": "message",
+      "metadata": {
+        "index": 4,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "75199ac8-df60-5342-8a6d-842622f5d01e",
+      "role": "user",
+      "session_id": "dd0a9611-ad1e-5eee-b289-dbf5cb033b6b",
+      "source_hash": "sha256:498621ee96414bc88a75ba365753ec6bc24c4dc7353e80a772811b8e3414fec0",
+      "tenant_id": "acme_backend",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 5 for acme_backend",
+      "content_hash": "sha256:bd6a2f83c7546c6425a7fad6711af9c7d1ea11ab8e746796cc72e8818d07560d",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "d9f179fa-1657-583c-ad08-2abe6fb7c166",
+      "idempotency_key": "phase3:acme_backend:5",
+      "kind": "message",
+      "metadata": {
+        "index": 5,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "63b603eb-5652-5db6-a78c-9b4d5cd2467a",
+      "role": "assistant",
+      "session_id": "b57f1bfc-1714-5a2f-bd3d-c3ddea12dae7",
+      "source_hash": "sha256:7e02e2d4ca8fe75ae2a98ceda06c083baeaa5baa12458ea8f43facbae6666dbf",
+      "tenant_id": "acme_backend",
+      "user_id": "user-2"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 6 for acme_backend",
+      "content_hash": "sha256:f3a81c45f0bf9d980416c998a62474d93f8889d8d41a970a1f502b75fde90919",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "749a120a-46da-5091-aa28-cb681c5e43ae",
+      "idempotency_key": "phase3:acme_backend:6",
+      "kind": "message",
+      "metadata": {
+        "index": 6,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "ddfd7ffe-a764-5059-8e9b-6d1ce13236f2",
+      "role": "user",
+      "session_id": "ec0643d5-2639-58eb-a98a-8add3baa3aeb",
+      "source_hash": "sha256:8739d1094c1796a566fe6e0165e4555cdedb746cbabc81aa2f72ce820848ad9e",
+      "tenant_id": "acme_backend",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 7 for acme_backend",
+      "content_hash": "sha256:0ef2c94432ce11c10977232a2c6bafaaa117bb58c78d021afae0ea0c727a8aa3",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "5c17776f-9c89-53ee-8635-1e1c4a17369f",
+      "idempotency_key": "phase3:acme_backend:7",
+      "kind": "message",
+      "metadata": {
+        "index": 7,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "966e32d3-297c-5a12-9c58-b976cdbf52d8",
+      "role": "assistant",
+      "session_id": "0d778484-24c7-54c3-8181-316c69d8ff48",
+      "source_hash": "sha256:98c14089e447658e633a8cb14c126158fb4957b205f46d3d685b94a62affc9ce",
+      "tenant_id": "acme_backend",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 8 for acme_backend",
+      "content_hash": "sha256:69616b54bf232e6eb81ad2ee526da37369aec7005941bfbf8b501a753baed251",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "e1fca27a-8373-5299-9ffa-8e3085a13e30",
+      "idempotency_key": "phase3:acme_backend:8",
+      "kind": "message",
+      "metadata": {
+        "index": 8,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "babac2ce-bb79-5292-ae07-cefe15de6e61",
+      "role": "user",
+      "session_id": "dd0a9611-ad1e-5eee-b289-dbf5cb033b6b",
+      "source_hash": "sha256:2d255d08e91a1e05059ed229b75353dbd0447295fa76c7b357b40fdc9394dd0e",
+      "tenant_id": "acme_backend",
+      "user_id": "user-2"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 9 for acme_backend",
+      "content_hash": "sha256:ea01efda54f390dda203fcc2c5ae3e35e5103c0e41ffad02971705ffcc783ed3",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "922e53c0-ad02-5e51-8e9d-52de4a092946",
+      "idempotency_key": "phase3:acme_backend:9",
+      "kind": "message",
+      "metadata": {
+        "index": 9,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "1adc1513-8649-5b8d-b20f-c989fdad8747",
+      "role": "assistant",
+      "session_id": "b57f1bfc-1714-5a2f-bd3d-c3ddea12dae7",
+      "source_hash": "sha256:36ee5dfc7816b08e4a1f02f16ca53e9a1d70669bab88b10f9be7471a967a4acf",
+      "tenant_id": "acme_backend",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 10 for acme_backend",
+      "content_hash": "sha256:086500b91a1f5a9e38d4bdd30e972d6d66f6d28ab81164fc6211b8116e0954f3",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "fa127d8e-05ef-5727-813a-776be8b2aee6",
+      "idempotency_key": "phase3:acme_backend:10",
+      "kind": "message",
+      "metadata": {
+        "index": 10,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "7f53f3d1-aaf9-5ee1-bf68-d79f5cc0b927",
+      "role": "user",
+      "session_id": "ec0643d5-2639-58eb-a98a-8add3baa3aeb",
+      "source_hash": "sha256:4c6a7db92be72433d30d596281d888da30ec7d53235ae25a6f3d366c9a2b6513",
+      "tenant_id": "acme_backend",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 11 for acme_backend",
+      "content_hash": "sha256:65870874cd583152b19cefb61135998b49c5e3ad14b9284f3f4f87693671664a",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "7869f106-aaa7-5ae9-af3b-4359c724718a",
+      "idempotency_key": "phase3:acme_backend:11",
+      "kind": "message",
+      "metadata": {
+        "index": 11,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "9fafa8d3-ba8b-5bd0-b913-22871a3b888b",
+      "role": "assistant",
+      "session_id": "0d778484-24c7-54c3-8181-316c69d8ff48",
+      "source_hash": "sha256:76070db777ee4f6774b210817e6782e0d2b71834ee719f4a08f4fc31ec844b57",
+      "tenant_id": "acme_backend",
+      "user_id": "user-2"
+    }
+  ],
+  "commerce-pim": [
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 0 for commerce-pim",
+      "content_hash": "sha256:5ea07651ae9696a1c385ce0a1e887cb662e57fba84fc70986cf7737020046cb3",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "57a812e7-fc99-590b-b711-36349af4f3f0",
+      "idempotency_key": "phase3:commerce-pim:0",
+      "kind": "message",
+      "metadata": {
+        "index": 0,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "e15548ca-0c3e-5e54-af2c-8028d96cfc67",
+      "role": "user",
+      "session_id": "7fe605db-d8e6-54e0-a9b2-ef6062d2ea1a",
+      "source_hash": "sha256:602d0bf528aab488cf42518ab9817e3d835eb783f8f6182b48f83ea6bc9c506d",
+      "tenant_id": "commerce-pim",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 1 for commerce-pim",
+      "content_hash": "sha256:7f35670146101757a3ebac0f7bdd89e9fb74b2e0fddef75efcaa929b268e76ca",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "ef688e2c-6d3f-5508-8011-e74437323817",
+      "idempotency_key": "phase3:commerce-pim:1",
+      "kind": "message",
+      "metadata": {
+        "index": 1,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "831ea0dc-b586-5a0c-ad30-c0b72f97fe7e",
+      "role": "assistant",
+      "session_id": "4a1a3475-4861-5e94-8fca-c6656f22b528",
+      "source_hash": "sha256:a85d14abd1824264812c95702ec5f6b4cbe03a759de0bed0c57def55c403c15b",
+      "tenant_id": "commerce-pim",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 2 for commerce-pim",
+      "content_hash": "sha256:32e90cc3e657ac81a0fb4639a88cfb338bd85eede134d4de20d26cf591722760",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "f827718c-c7c2-5da1-b481-9c317fc80ad2",
+      "idempotency_key": "phase3:commerce-pim:2",
+      "kind": "message",
+      "metadata": {
+        "index": 2,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "c05fb364-f4c4-5a5e-9caa-734e553d8a1f",
+      "role": "user",
+      "session_id": "6744ad3f-66e5-5457-ae94-8cb1bc02d7bd",
+      "source_hash": "sha256:aa1a08ff4f9edda5c69f44f3f4796ad335e6794b1c600ee68b4c356ef46d5934",
+      "tenant_id": "commerce-pim",
+      "user_id": "user-2"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 3 for commerce-pim",
+      "content_hash": "sha256:bed832435c8828ea67999ff8fd07619adc5c52706c659f393c37f445365ec096",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "bde265cd-6d3f-523b-b3ac-e34100693362",
+      "idempotency_key": "phase3:commerce-pim:3",
+      "kind": "message",
+      "metadata": {
+        "index": 3,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "d649e2bd-bb9f-58e5-95b0-9c22dec69383",
+      "role": "assistant",
+      "session_id": "99db8f34-f9b5-5319-a828-768e2e4ac388",
+      "source_hash": "sha256:fea62497f84e776c9ada30bf8e9ef0b61ab3c2ba997e5e9bf2c449538ef4638a",
+      "tenant_id": "commerce-pim",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 4 for commerce-pim",
+      "content_hash": "sha256:7573d41acf18c2140f30df932acf6ab1f06d0cf7e31ebea159c2afec2f280084",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "4ff63dc2-1fbe-518a-a05d-4f2d3471ead8",
+      "idempotency_key": "phase3:commerce-pim:4",
+      "kind": "message",
+      "metadata": {
+        "index": 4,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "fdc6daad-8dd2-5741-81f3-551d43408f25",
+      "role": "user",
+      "session_id": "7fe605db-d8e6-54e0-a9b2-ef6062d2ea1a",
+      "source_hash": "sha256:ad7decd0ab995702f9c67a5d7bdb70f8faa146df29efcd9e881f629b7120ee3b",
+      "tenant_id": "commerce-pim",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 5 for commerce-pim",
+      "content_hash": "sha256:edaceacb3def1b1d7056e568f56e4aaa6d67130f0e444c4616a7a3e9a2941948",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "ef6e2749-f3eb-58cf-9c09-521c22b5e59d",
+      "idempotency_key": "phase3:commerce-pim:5",
+      "kind": "message",
+      "metadata": {
+        "index": 5,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "de350441-33dd-5ae5-bb85-310b67f1185b",
+      "role": "assistant",
+      "session_id": "4a1a3475-4861-5e94-8fca-c6656f22b528",
+      "source_hash": "sha256:153e36d76f049a68235174eb47acf13a76926218b140f0fa9b1c70b51f0f4808",
+      "tenant_id": "commerce-pim",
+      "user_id": "user-2"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 6 for commerce-pim",
+      "content_hash": "sha256:0fd57e63d638c2229448f1517e03c260de3b348bed76ebd491edfcb149c6bd40",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "23188523-2faf-5370-874a-0313386af133",
+      "idempotency_key": "phase3:commerce-pim:6",
+      "kind": "message",
+      "metadata": {
+        "index": 6,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "6832262d-aa81-536f-bc66-a244da018e77",
+      "role": "user",
+      "session_id": "6744ad3f-66e5-5457-ae94-8cb1bc02d7bd",
+      "source_hash": "sha256:f30144ded6c0909ba9bf22e6fbcfb707ee6eb0403028aa1574dc7be37bf646dc",
+      "tenant_id": "commerce-pim",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 7 for commerce-pim",
+      "content_hash": "sha256:2cbfd3f820be8e351b193d1554372cf70b81e643a5dcacb9c393b8eb0e3c30f9",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "60a7e0a0-6bfb-51d2-92d2-46d314b79404",
+      "idempotency_key": "phase3:commerce-pim:7",
+      "kind": "message",
+      "metadata": {
+        "index": 7,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "f29a9ed9-18b5-587d-8993-fd1566318c99",
+      "role": "assistant",
+      "session_id": "99db8f34-f9b5-5319-a828-768e2e4ac388",
+      "source_hash": "sha256:32dc5da0f5dec63544c303f3ba2ee779d0f7cd3ee946c0a1d1fffe532281d9d6",
+      "tenant_id": "commerce-pim",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 8 for commerce-pim",
+      "content_hash": "sha256:850fa714369ef32b3321c1381bedc62ac8c054d3910f8e287a98a89474a77dab",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "82582ada-2267-5b6a-9107-44f8496a79fb",
+      "idempotency_key": "phase3:commerce-pim:8",
+      "kind": "message",
+      "metadata": {
+        "index": 8,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "6a1b2b22-974c-5cff-99d6-30949083a7f1",
+      "role": "user",
+      "session_id": "7fe605db-d8e6-54e0-a9b2-ef6062d2ea1a",
+      "source_hash": "sha256:214f7ad416fb29115dd7c79f6e7ddbb0e1536e55c0bb8e9316533e35a987871d",
+      "tenant_id": "commerce-pim",
+      "user_id": "user-2"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 9 for commerce-pim",
+      "content_hash": "sha256:01e03968954a4780e67277cb1df3cc4fd915965d38d4b7f39755df68aeae97c8",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "658744da-daee-5e0d-a348-da3a762c345a",
+      "idempotency_key": "phase3:commerce-pim:9",
+      "kind": "message",
+      "metadata": {
+        "index": 9,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "b1e5724f-1897-51d1-b13e-1c933e73137a",
+      "role": "assistant",
+      "session_id": "4a1a3475-4861-5e94-8fca-c6656f22b528",
+      "source_hash": "sha256:c13ab3c40f1be68fe2e4ca9cf634d18625d2bf23995c2bd733461eb3f367bb75",
+      "tenant_id": "commerce-pim",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 10 for commerce-pim",
+      "content_hash": "sha256:745b5a00b7030540980af7ea2fd02eb185a81429d9d74d5ca9afb6ed42c26325",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "0a3b729e-78d5-512e-b024-80c9ed617642",
+      "idempotency_key": "phase3:commerce-pim:10",
+      "kind": "message",
+      "metadata": {
+        "index": 10,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "c0149c5a-2d37-5db2-b71d-7b5a91b57703",
+      "role": "user",
+      "session_id": "6744ad3f-66e5-5457-ae94-8cb1bc02d7bd",
+      "source_hash": "sha256:170d8b7a1fe5086c09ff65a306ce94ab559516b3d19b65c0bbd34469432928df",
+      "tenant_id": "commerce-pim",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 11 for commerce-pim",
+      "content_hash": "sha256:76afc7f1dbc7e96362750097bc295ce22936d7292ff8d2521f861ef1696f4875",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "02247746-6a2b-526b-a8fa-17bd6ea0dc63",
+      "idempotency_key": "phase3:commerce-pim:11",
+      "kind": "message",
+      "metadata": {
+        "index": 11,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "011cbacc-4099-5a61-ae09-1ed3f13384da",
+      "role": "assistant",
+      "session_id": "99db8f34-f9b5-5319-a828-768e2e4ac388",
+      "source_hash": "sha256:0b57aebc23737eb79207aae84649ffdb50de764b4ddcb8877ee7d9fbb50e20bd",
+      "tenant_id": "commerce-pim",
+      "user_id": "user-2"
+    }
+  ],
+  "contextmed": [
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 0 for contextmed",
+      "content_hash": "sha256:bb1d96297636485c982679e4bba2ba2e9922c4b410b7b0542362847d985d3392",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "03467d31-c2fd-5c1b-bdcc-b025809ce0b8",
+      "idempotency_key": "phase3:contextmed:0",
+      "kind": "message",
+      "metadata": {
+        "index": 0,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "d49c2a92-081d-51e5-9ee1-0f1b79ccf098",
+      "role": "user",
+      "session_id": "1a0659fc-1b7d-5806-a901-caa023edb3a6",
+      "source_hash": "sha256:c60760276c84ba1d708f64897ebc3ae135b8b491dc5d1daf0264edeb1d4c2a0b",
+      "tenant_id": "contextmed",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 1 for contextmed",
+      "content_hash": "sha256:7260a9deeb9c52dd8a2018ed4ac430fbb4759b5682da8d820df9ffad52ec4acc",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "b6c8fe15-6712-5792-b20f-00f23de642c4",
+      "idempotency_key": "phase3:contextmed:1",
+      "kind": "message",
+      "metadata": {
+        "index": 1,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "70df305e-7171-56f7-a75a-c6af0f511740",
+      "role": "assistant",
+      "session_id": "6c080c8d-f871-5803-adbe-584e3d58b1ee",
+      "source_hash": "sha256:8f2f6f0694604c8fb65737cbff7e7d9a09fab74a9d72a11e8dc890536d3c871c",
+      "tenant_id": "contextmed",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 2 for contextmed",
+      "content_hash": "sha256:3f3b2dfbe99890204fae85bd16703950244b3af8d1b2cc719e45e9bae71abba9",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "120a3ab6-6693-55ed-9cf6-f95516ea150d",
+      "idempotency_key": "phase3:contextmed:2",
+      "kind": "message",
+      "metadata": {
+        "index": 2,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "2457cea4-47d6-5ae5-80db-f221498a1515",
+      "role": "user",
+      "session_id": "b117554e-b97b-5eee-a431-3d46d35d8aa0",
+      "source_hash": "sha256:f741616c5702e4390269c6d81f34b97e1f40fbea3054edbc4e979b7f26850c11",
+      "tenant_id": "contextmed",
+      "user_id": "user-2"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 3 for contextmed",
+      "content_hash": "sha256:d4d56b1650a9baef3fcba10583f9161fb3c94ecf3ea31f3ff265b4c52d43ddfa",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "ae5aaef5-4837-52fa-b2fc-b86c885226a1",
+      "idempotency_key": "phase3:contextmed:3",
+      "kind": "message",
+      "metadata": {
+        "index": 3,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "487bdab4-8357-5666-9134-78407d14dae5",
+      "role": "assistant",
+      "session_id": "5c1b10cc-193c-5bf9-8440-5d6f995a8485",
+      "source_hash": "sha256:5e24b25908aa04a019cc5bf36995702ddc151a61c9b6a9cd57f2d2ba00879538",
+      "tenant_id": "contextmed",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 4 for contextmed",
+      "content_hash": "sha256:94e4233ce92054da3610533bd515544d1d94dff48a6e8784c15f96fb2f600b60",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "75f21f0c-4122-5b21-8d4f-70c2b34fc4bc",
+      "idempotency_key": "phase3:contextmed:4",
+      "kind": "message",
+      "metadata": {
+        "index": 4,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "b2a0df01-6d39-5192-a2e3-97a1501b14d7",
+      "role": "user",
+      "session_id": "1a0659fc-1b7d-5806-a901-caa023edb3a6",
+      "source_hash": "sha256:b6a607b02c404cbb5688761caa5b64010278d968e40d89b6b3f00a515b6529ee",
+      "tenant_id": "contextmed",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "recent",
+      "content": "Recent conversation record 5 for contextmed",
+      "content_hash": "sha256:f963a7becbed34430937e4a361cbb39d7fb24af9c6403bbfef95df2992ad6a75",
+      "created_at": "2025-12-31T00:00:00+00:00",
+      "graph_run_id": "f9ad7234-a921-5302-9275-6292e46fe686",
+      "idempotency_key": "phase3:contextmed:5",
+      "kind": "message",
+      "metadata": {
+        "index": 5,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "4b2ba688-6dcd-559e-aa60-5b47a6553420",
+      "role": "assistant",
+      "session_id": "6c080c8d-f871-5803-adbe-584e3d58b1ee",
+      "source_hash": "sha256:5e11e46210216ba5986b327252884bdac928aebee1364586d60e66a7a26fd70e",
+      "tenant_id": "contextmed",
+      "user_id": "user-2"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 6 for contextmed",
+      "content_hash": "sha256:a15d7e4d39d1b4cd709c9aa46eb58ea9e3c5267757893ad497383a5bea8c6bc0",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "18fdf966-8867-5730-b2e1-65a1071dffec",
+      "idempotency_key": "phase3:contextmed:6",
+      "kind": "message",
+      "metadata": {
+        "index": 6,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "0d77058c-ea86-5a45-84fa-50fb2ec8d358",
+      "role": "user",
+      "session_id": "b117554e-b97b-5eee-a431-3d46d35d8aa0",
+      "source_hash": "sha256:ae87d43c378d8f0c1349bdd05ed588e71b3e2574a4c2437fa64eae64494f9314",
+      "tenant_id": "contextmed",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 7 for contextmed",
+      "content_hash": "sha256:b454b4563a6abd8ff73a70e6fe07c481c34b9de67eb0f328efa34df3995ed3df",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "465672c6-d56d-5866-a0d4-13bec8bd15ee",
+      "idempotency_key": "phase3:contextmed:7",
+      "kind": "message",
+      "metadata": {
+        "index": 7,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "7ebf7d56-e30d-545c-89c7-ec9cc8cc4def",
+      "role": "assistant",
+      "session_id": "5c1b10cc-193c-5bf9-8440-5d6f995a8485",
+      "source_hash": "sha256:9acc62c4ad6f2fc95391f1ac59a1ead6716bb05c392dc5303d050670842a0980",
+      "tenant_id": "contextmed",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 8 for contextmed",
+      "content_hash": "sha256:d50da10709522064c6052d0c7e917ae7c2052ae0a100afc618cf6a2b404e9f3d",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "37461469-3c47-5b50-8b72-ddc69a3d3477",
+      "idempotency_key": "phase3:contextmed:8",
+      "kind": "message",
+      "metadata": {
+        "index": 8,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "446bac2c-498f-55b3-a283-e21ad3e65e62",
+      "role": "user",
+      "session_id": "1a0659fc-1b7d-5806-a901-caa023edb3a6",
+      "source_hash": "sha256:07e7168330cd55e4f07bdca57a1274d00b26470ac6c80199e5297f1349d209a4",
+      "tenant_id": "contextmed",
+      "user_id": "user-2"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 9 for contextmed",
+      "content_hash": "sha256:2b773e5c2ef77fe2fab3949ab2aeab93d8e08b58f73178c4880e9723e7a7c82f",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "557d23a1-9c57-57bc-aa96-7ae5263ec97c",
+      "idempotency_key": "phase3:contextmed:9",
+      "kind": "message",
+      "metadata": {
+        "index": 9,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "161f13d3-5b35-5900-916a-21f334a0172f",
+      "role": "assistant",
+      "session_id": "6c080c8d-f871-5803-adbe-584e3d58b1ee",
+      "source_hash": "sha256:4946b82d5657304cbdb5a4b812cb13e513ab695c402e058e9cbc7067c4a7c79e",
+      "tenant_id": "contextmed",
+      "user_id": "user-0"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 10 for contextmed",
+      "content_hash": "sha256:fdb1a147abec0f5022936f300f705ba559f5b0942d55757f01b2310b1666abff",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "0fa2594f-344b-501a-9865-7eda35d15a48",
+      "idempotency_key": "phase3:contextmed:10",
+      "kind": "message",
+      "metadata": {
+        "index": 10,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "68fa1ad9-4cae-561d-b012-9fa2d5c9dbc2",
+      "role": "user",
+      "session_id": "b117554e-b97b-5eee-a431-3d46d35d8aa0",
+      "source_hash": "sha256:840ea05675bcb9ae6934812c11ee82d93f09cc493fb7c3a05ecb9010743b2ea7",
+      "tenant_id": "contextmed",
+      "user_id": "user-1"
+    },
+    {
+      "age_bucket": "old",
+      "content": "Old conversation record 11 for contextmed",
+      "content_hash": "sha256:106c623f57e208a2003d7c8fe7d8d5d4843312de1187a9193f28284c72935f23",
+      "created_at": "2025-11-02T00:00:00+00:00",
+      "graph_run_id": "7f423285-f0ac-5c13-bdd0-2fadf3199cd4",
+      "idempotency_key": "phase3:contextmed:11",
+      "kind": "message",
+      "metadata": {
+        "index": 11,
+        "phase": 3,
+        "seed": 43
+      },
+      "metadata_version": 1,
+      "record_id": "37db28f1-a884-5882-87ef-248c2ca684e9",
+      "role": "assistant",
+      "session_id": "5c1b10cc-193c-5bf9-8440-5d6f995a8485",
+      "source_hash": "sha256:29d22d613d0ee6c5afa2661046d59022140075b6fd68831cbd1b936d73c01618",
+      "tenant_id": "contextmed",
+      "user_id": "user-2"
+    }
+  ]
+}

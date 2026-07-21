@@ -42,7 +42,7 @@ async def test_brain_client_metadata_non_empty(test_token: ContextToken, test_tr
             "user_id": "u1",
             "tenant_id": "test-tenant",
             "session_id": "s1",
-            "content": "episode",
+            "content": "conversation record",
             "metadata": {},
         },
         trace_id=test_trace_id,

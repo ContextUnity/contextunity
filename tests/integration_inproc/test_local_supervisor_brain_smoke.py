@@ -16,7 +16,7 @@ touch the real host filesystem from a test run.
 
 Relies entirely on this directory's autouse ``inproc_auth_env`` fixture
 (``conftest.py``) for signing backend / project identity setup and teardown
-— it already configures exactly what's needed (``CU_PROJECT_SECRET``, an
+— it already configures exactly what's needed (``CU_PLATFORM_SECRET``, an
 HmacBackend, project identity). Duplicating that setup/teardown manually
 inside a single test risks racing the fixture's own lifecycle; every other
 test in this directory relies solely on the fixture, and this one does too.
@@ -28,11 +28,22 @@ import asyncio
 import contextlib
 import socket
 import sqlite3
+from collections.abc import Generator
 
 import pytest
 from contextunity.core import TokenBuilder
 
 pytestmark = pytest.mark.inproc
+
+
+@pytest.fixture(autouse=True)
+def _isolate_brain_config(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    """Prevent an earlier suite lane from leaking a cached SQLite path."""
+    from contextunity.brain.core.config import reset_core_config
+
+    reset_core_config()
+    yield
+    reset_core_config()
 
 
 def _ephemeral_port() -> int:
@@ -45,6 +56,8 @@ def _ephemeral_port() -> int:
 @pytest.mark.asyncio
 async def test_create_local_brain_serves_real_blackboard_write_read(tmp_path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    db_path = tmp_path / ".contextunity" / "brain_local.sqlite3"
+    monkeypatch.setenv("CU_BRAIN_SQLITE_PATH", str(db_path))
 
     from contextunity.brain.core.config import get_core_config as get_brain_config
 
@@ -81,7 +94,7 @@ async def test_create_local_brain_serves_real_blackboard_write_read(tmp_path, mo
 
         # The on-disk file this test is sandboxing against actually got used —
         # proves HOME redirection worked, not that the write silently no-op'd.
-        assert (tmp_path / ".contextunity" / "brain_local.sqlite3").exists()
+        assert db_path.exists()
     finally:
         await server.stop(grace=2)
 
@@ -89,6 +102,8 @@ async def test_create_local_brain_serves_real_blackboard_write_read(tmp_path, mo
 @pytest.mark.asyncio
 async def test_local_brain_prunes_expired_blackboard_records_in_process(tmp_path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    db_path = tmp_path / ".contextunity" / "brain_local.sqlite3"
+    monkeypatch.setenv("CU_BRAIN_SQLITE_PATH", str(db_path))
 
     from contextunity.brain.core.config import get_core_config as get_brain_config
 
@@ -120,7 +135,6 @@ async def test_local_brain_prunes_expired_blackboard_records_in_process(tmp_path
         )
         await client.channel.close()
 
-        db_path = tmp_path / ".contextunity" / "brain_local.sqlite3"
         with sqlite3.connect(db_path) as db:
             assert db.execute("SELECT COUNT(*) FROM blackboard").fetchone()[0] == 1
 

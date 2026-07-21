@@ -35,17 +35,21 @@ FIXTURE_PATH = Path(__file__).with_name("synapses_seed_42.json")
 
 class TestDeterminism:
     def test_same_seed_reproduces_byte_identical_output(self):
-        first = build_phase2_fixture_set(synapses_per_tenant=300, episodes_per_tenant=50, cells_per_tenant=20)
-        second = build_phase2_fixture_set(synapses_per_tenant=300, episodes_per_tenant=50, cells_per_tenant=20)
+        first = build_phase2_fixture_set(
+            synapses_per_tenant=300, conversation_records_per_tenant=50, cells_per_tenant=20
+        )
+        second = build_phase2_fixture_set(
+            synapses_per_tenant=300, conversation_records_per_tenant=50, cells_per_tenant=20
+        )
 
         assert json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
 
     def test_different_seed_changes_output(self):
         seed_42 = build_phase2_fixture_set(
-            seed=42, synapses_per_tenant=300, episodes_per_tenant=50, cells_per_tenant=20
+            seed=42, synapses_per_tenant=300, conversation_records_per_tenant=50, cells_per_tenant=20
         )
         seed_43 = build_phase2_fixture_set(
-            seed=43, synapses_per_tenant=300, episodes_per_tenant=50, cells_per_tenant=20
+            seed=43, synapses_per_tenant=300, conversation_records_per_tenant=50, cells_per_tenant=20
         )
 
         assert seed_42["synapses"] != seed_43["synapses"]
@@ -55,7 +59,7 @@ class TestDeterminism:
         committed = json.loads(FIXTURE_PATH.read_text())
         regenerated = build_phase2_fixture_set(
             synapses_per_tenant=committed["counts"]["synapses_per_tenant"],
-            episodes_per_tenant=committed["counts"]["episodes_per_tenant"],
+            conversation_records_per_tenant=committed["counts"]["conversation_records_per_tenant"],
             cells_per_tenant=committed["counts"]["cells_per_tenant"],
         )
         assert json.dumps(committed, sort_keys=True) == json.dumps(regenerated, sort_keys=True)
@@ -137,10 +141,10 @@ class TestCommittedFixtureStructure:
         assert test_rows
         assert all(row["metadata"]["fixture"] is True for row in test_rows)
 
-    def test_episodes_and_cells_cover_all_tenants(self):
-        episode_tenants = {row["tenant_id"] for row in self.data["episodes"]}
+    def test_conversation_records_and_cells_cover_all_tenants(self):
+        conversation_record_tenants = {row["tenant_id"] for row in self.data["conversation_records"]}
         cell_tenants = {row["tenant_id"] for row in self.data["cells"]}
-        assert episode_tenants == set(TENANTS)
+        assert conversation_record_tenants == set(TENANTS)
         assert cell_tenants == set(TENANTS)
 
 

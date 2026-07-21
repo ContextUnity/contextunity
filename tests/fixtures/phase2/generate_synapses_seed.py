@@ -1,6 +1,6 @@
 """Deterministic BrainSynapse fixture generator (seed 42).
 
-Produces a synthetic Synapse / episode / cell / PassByRef-reference fixture
+Produces a synthetic Synapse / conversation_record / cell / PassByRef-reference fixture
 set for tests to load against instead of hand-rolling data. Every value is
 derived from a single seeded ``random.Random`` instance walked in a fixed
 tenant/record order plus deterministic ``uuid5``-derived ids — re-running
@@ -19,7 +19,8 @@ import random
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+
+from contextunity.core.types import JsonDict
 
 SEED = 42
 
@@ -54,7 +55,7 @@ MIN_PER_FAULT_CLASS = 20
 # satisfies every structural minimum (>= 50 graph runs/tenant, >= 20
 # rows/fault-class, all node roles, all reference cases).
 COMMITTED_SYNAPSES_PER_TENANT = 300
-COMMITTED_EPISODES_PER_TENANT = 50
+COMMITTED_CONVERSATION_RECORDS_PER_TENANT = 50
 COMMITTED_CELLS_PER_TENANT = 20
 
 FIXTURE_PATH = Path(__file__).with_name("synapses_seed_42.json")
@@ -68,7 +69,7 @@ def _content_hash(content: str) -> str:
     return f"sha256:{hashlib.sha256(content.encode('utf-8')).hexdigest()}"
 
 
-def generate_synapses(tenant_id: str, count: int, rng: random.Random) -> list[dict[str, Any]]:
+def generate_synapses(tenant_id: str, count: int, rng: random.Random) -> list[JsonDict]:
     """Generate ``count`` deterministic Synapse rows for one tenant.
 
     Guarantees, per tenant: at least ``MIN_GRAPH_RUNS_PER_TENANT`` distinct
@@ -87,7 +88,7 @@ def generate_synapses(tenant_id: str, count: int, rng: random.Random) -> list[di
     run_ids = [_deterministic_uuid(f"{tenant_id}.run", i) for i in range(run_count)]
     run_outcomes = {run_id: rng.choice(("success", "failure")) for run_id in run_ids}
 
-    rows: list[dict[str, Any]] = []
+    rows: list[JsonDict] = []
     created_at = BASE_TIMESTAMP
 
     for i in range(count):
@@ -151,18 +152,26 @@ def generate_synapses(tenant_id: str, count: int, rng: random.Random) -> list[di
     return rows
 
 
-def generate_episodes(tenant_id: str, count: int, rng: random.Random) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
+def generate_conversation_records(tenant_id: str, count: int, rng: random.Random) -> list[JsonDict]:
+    rows: list[JsonDict] = []
     created_at = BASE_TIMESTAMP
     for i in range(count):
         created_at = created_at + timedelta(minutes=rng.randint(1, 15))
+        content = f"fixture conversation record {i} for {tenant_id}"
         rows.append(
             {
-                "id": _deterministic_uuid(f"{tenant_id}.episode", i),
+                "record_id": _deterministic_uuid(f"{tenant_id}.conversation_record", i),
                 "tenant_id": tenant_id,
                 "user_id": f"user-{i % 25}",
                 "session_id": _deterministic_uuid(f"{tenant_id}.session", i % 50),
-                "content": f"fixture episode {i} for {tenant_id}",
+                "role": "user" if i % 2 == 0 else "assistant",
+                "kind": "message",
+                "content": content,
+                "content_hash": _content_hash(content),
+                "source_hash": _content_hash(f"phase2:{tenant_id}:{i}"),
+                "graph_run_id": _deterministic_uuid(f"{tenant_id}.run", i % 50),
+                "metadata_version": 1,
+                "idempotency_key": f"phase2:{tenant_id}:{i}",
                 "metadata": {
                     "phase": 2,
                     "source": "phase2_fixture_generator",
@@ -175,8 +184,8 @@ def generate_episodes(tenant_id: str, count: int, rng: random.Random) -> list[di
     return rows
 
 
-def generate_cells(tenant_id: str, count: int, rng: random.Random) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
+def generate_cells(tenant_id: str, count: int, rng: random.Random) -> list[JsonDict]:
+    rows: list[JsonDict] = []
     for i in range(count):
         rows.append(
             {
@@ -197,7 +206,7 @@ def generate_cells(tenant_id: str, count: int, rng: random.Random) -> list[dict[
     return rows
 
 
-def generate_reference_fixtures(rng: random.Random) -> list[dict[str, Any]]:
+def generate_reference_fixtures(rng: random.Random) -> list[JsonDict]:
     """PassByRef envelopes covering the five resolution outcomes.
 
     Shape matches ``contextunity.core.passbyref.PassByRefEnvelope`` plus a
@@ -256,9 +265,9 @@ def build_phase2_fixture_set(
     *,
     seed: int = SEED,
     synapses_per_tenant: int = 10_000,
-    episodes_per_tenant: int = 500,
+    conversation_records_per_tenant: int = 500,
     cells_per_tenant: int = 100,
-) -> dict[str, Any]:
+) -> JsonDict:
     """Assemble the full deterministic Phase 2 fixture set.
 
     A single ``random.Random(seed)`` is threaded through every tenant/record
@@ -268,13 +277,13 @@ def build_phase2_fixture_set(
     """
     rng = random.Random(seed)
 
-    synapses: list[dict[str, Any]] = []
-    episodes: list[dict[str, Any]] = []
-    cells: list[dict[str, Any]] = []
+    synapses: list[JsonDict] = []
+    conversation_records: list[JsonDict] = []
+    cells: list[JsonDict] = []
 
     for tenant_id in TENANTS:
         synapses.extend(generate_synapses(tenant_id, synapses_per_tenant, rng))
-        episodes.extend(generate_episodes(tenant_id, episodes_per_tenant, rng))
+        conversation_records.extend(generate_conversation_records(tenant_id, conversation_records_per_tenant, rng))
         cells.extend(generate_cells(tenant_id, cells_per_tenant, rng))
 
     return {
@@ -283,11 +292,11 @@ def build_phase2_fixture_set(
         "tenants": list(TENANTS),
         "counts": {
             "synapses_per_tenant": synapses_per_tenant,
-            "episodes_per_tenant": episodes_per_tenant,
+            "conversation_records_per_tenant": conversation_records_per_tenant,
             "cells_per_tenant": cells_per_tenant,
         },
         "synapses": synapses,
-        "episodes": episodes,
+        "conversation_records": conversation_records,
         "cells": cells,
         "reference_fixtures": generate_reference_fixtures(rng),
     }
@@ -297,7 +306,7 @@ def write_fixture_file(path: Path = FIXTURE_PATH) -> Path:
     """Write the committed sample fixture (small scale, see module docstring)."""
     data = build_phase2_fixture_set(
         synapses_per_tenant=COMMITTED_SYNAPSES_PER_TENANT,
-        episodes_per_tenant=COMMITTED_EPISODES_PER_TENANT,
+        conversation_records_per_tenant=COMMITTED_CONVERSATION_RECORDS_PER_TENANT,
         cells_per_tenant=COMMITTED_CELLS_PER_TENANT,
     )
     path.write_text(json.dumps(data, separators=(",", ":")) + "\n")
