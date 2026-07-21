@@ -33,10 +33,4 @@ router:
     - "{{ llm | trim }}"
 {% endfor %}
 
-# Langfuse observability
-langfuse:
-  public_key: "{{ vault_langfuse_public_key | default('') }}"
-  host: "{{ langfuse_host | default('https://cloud.langfuse.com') }}"
-  project_id: "{{ vault_langfuse_project_id | default('') }}"
-  environment: "stage"
-  service_name: "cu.router"
+# External OTLP export is disabled unless C0 observability_export profiles are supplied.

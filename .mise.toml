@@ -14,17 +14,9 @@ run = "uv run --directory packages/core python -m contextunity.core.cli.mint hma
 description = "Generate a new SHIELD_MASTER_KEY for contextunity.shield Enterprise"
 run = "uv run --directory packages/core python -m contextunity.core.cli.mint shield"
 
-[tasks.mint-redis]
-description = "Generate a new REDIS_SECRET_KEY to encrypt project tokens in Redis"
-run = "uv run --directory packages/core python -m contextunity.core.cli.mint redis"
-
 [tasks.rotate-shield]
 description = "Re-encrypt the contextunity.shield database with a new SHIELD_MASTER_KEY"
 run = "uv run --directory services/shield python -m contextunity.shield.cli rotate-master-key"
-
-[tasks.rotate-redis]
-description = "Re-encrypt the Redis project secrets with a new REDIS_SECRET_KEY"
-run = "uv run --directory packages/core python -m contextunity.core.cli.mint rotate-redis-key"
 
 [tasks.validate-manifest]
 description = "Validate a project manifest and extract its required Shield permissions"

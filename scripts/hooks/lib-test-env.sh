@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
 # Shared test environment helpers (source from hooks; do not execute).
-# Ensures Compose Postgres/Redis for live gates and exports BRAIN_TEST_DSN.
+# Ensures Compose Postgres for live gates and exports BRAIN_TEST_DSN.
 #
 # Modes written to CU_TEST_POSTGRES_MODE:
-#   host    — host pytest can reach 127.0.0.1:POSTGRES_PORT
+#   host    — host pytest can reach 127.0.0.1:POSTGRES_PORT (protocol, not just TCP)
 #   network — host cannot reach published ports; use pytest-network.sh
 #   none    — Postgres unavailable (only allowed when CU_REQUIRE_LIVE=0)
+#
+# Architecture notes:
+# - Unit/inproc must not open Redis (root conftest sets REDIS_ENABLED=0 by default).
+# - Live Redis is opt-in per suite (REDIS_ENABLED=1 + reachable Redis).
+# - Do not start the full app mesh here: registered compose endpoints pollute
+#   discovery if Redis is accidentally enabled during unit runs.
+# - Protocol probes beat TCP probes: docker-proxy can accept then hang when
+#   Tailscale exit-node policy routes docker bridges (172.16/12) via table 52.
 
 cu_default_brain_test_dsn_host() {
   local user pass db port
@@ -22,6 +30,12 @@ cu_default_brain_test_dsn_network() {
   pass="${POSTGRES_PASSWORD:-contextunity_dev}"
   db="${POSTGRES_DB:-contextunity}"
   printf 'postgresql://%s:%s@cu-postgres:5432/%s' "$user" "$pass" "$db"
+}
+
+cu_default_redis_url_host() {
+  local port
+  port="${REDIS_PORT:-6379}"
+  printf 'redis://127.0.0.1:%s/0' "$port"
 }
 
 cu_tcp_probe() {
@@ -57,7 +71,7 @@ except ImportError:
     # TCP already proved the port; SQL probe optional when psycopg missing.
     raise SystemExit(0)
 try:
-    with psycopg.connect(dsn, connect_timeout=3) as conn:
+    with psycopg.connect(dsn, connect_timeout=2) as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT 1")
             cur.fetchone()
@@ -65,6 +79,43 @@ except Exception:
     raise SystemExit(1)
 raise SystemExit(0)
 PY
+}
+
+cu_redis_probe_url() {
+  local url="$1"
+  local py="${CU_TEST_PYTHON:-python3}"
+  if [[ -n "${REPO_ROOT:-}" && -x "${REPO_ROOT}/.venv/bin/python" ]]; then
+    py="${REPO_ROOT}/.venv/bin/python"
+  fi
+  "$py" - "$url" <<'PY'
+import sys
+
+url = sys.argv[1]
+try:
+    import redis
+except ImportError:
+    raise SystemExit(0)
+try:
+    client = redis.Redis.from_url(url, socket_connect_timeout=2, socket_timeout=2)
+    if client.ping() is not True:
+        raise SystemExit(1)
+except Exception:
+    raise SystemExit(1)
+raise SystemExit(0)
+PY
+}
+
+cu_print_half_open_hint() {
+  local what="$1"
+  cat >&2 <<EOF
+lib-test-env: $what looks half-open (TCP accept OK, protocol probe failed).
+  Common cause: Tailscale exit-node policy routing Docker bridges via table 52.
+  Check:  ip route get 172.25.0.1
+  If it shows 'dev tailscale0 table 52', fix with:
+    sudo ip rule add to 172.16.0.0/12 lookup main priority 5205
+  Or disable the exit node:  tailscale set --exit-node=
+  See docker-compose.yml Tailscale notes.
+EOF
 }
 
 cu_compose_postgres_ready() {
@@ -89,9 +140,8 @@ cu_ensure_compose_postgres() {
   fi
 
   if ! cu_compose_postgres_ready "$root"; then
-    # Postgres only — do not start redis/app services here. A live Redis mesh
-    # with registered compose Brain/Worker endpoints pollutes unit discovery
-    # (host resolution falls through to 172.x endpoints).
+    # Postgres only — not redis/app mesh. Unit isolation keeps REDIS_ENABLED=0;
+    # live Redis suites opt in explicitly.
     echo "▶ ensuring Compose postgres..."
     (
       cd "$root" || exit 1
@@ -120,9 +170,10 @@ cu_ensure_pytest_network_image() {
   bash "$root/infrastructure/docker/build-pytest-image.sh"
 }
 
-# Prepare env for a full (unit + live) pytest gate.
+# Prepare env for a full (unit + live Postgres) pytest gate.
 # Sets: BRAIN_TEST_DSN, POSTGRES_DSN, CU_TEST_POSTGRES_MODE
-# CU_REQUIRE_LIVE=1 (default for gates) fails when Postgres cannot be used.
+# CU_REQUIRE_LIVE=1 fails when Postgres cannot be used (opt-in for pre-push;
+# pre-commit staged pytest still defaults to live prep).
 cu_prepare_test_env() {
   local root="$1"
   REPO_ROOT="$root"
@@ -133,7 +184,7 @@ cu_prepare_test_env() {
   host_dsn="$(cu_default_brain_test_dsn_host)"
   network_dsn="$(cu_default_brain_test_dsn_network)"
 
-  # Honour explicit caller override (still verify reachability when requiring live).
+  # Honour explicit caller override (still verify protocol reachability).
   if [[ -n "${BRAIN_TEST_DSN:-}" ]]; then
     if cu_sql_probe_dsn "$BRAIN_TEST_DSN"; then
       export POSTGRES_DSN="${POSTGRES_DSN:-$BRAIN_TEST_DSN}"
@@ -141,7 +192,7 @@ cu_prepare_test_env() {
       echo "▶ BRAIN_TEST_DSN (caller override) OK"
       return 0
     fi
-    echo "lib-test-env: BRAIN_TEST_DSN is set but not reachable" >&2
+    echo "lib-test-env: BRAIN_TEST_DSN is set but not protocol-reachable" >&2
     if [[ "$require_live" == "1" ]]; then
       return 1
     fi
@@ -159,23 +210,33 @@ cu_prepare_test_env() {
   fi
 
   local port="${POSTGRES_PORT:-5432}"
-  if cu_tcp_probe "127.0.0.1" "$port" 2 && cu_sql_probe_dsn "$host_dsn"; then
+  local tcp_ok=0
+  local sql_ok=0
+  if cu_tcp_probe "127.0.0.1" "$port" 2; then
+    tcp_ok=1
+  fi
+  if cu_sql_probe_dsn "$host_dsn"; then
+    sql_ok=1
+  fi
+
+  if [[ "$tcp_ok" -eq 1 && "$sql_ok" -eq 1 ]]; then
     export BRAIN_TEST_DSN="$host_dsn"
     export POSTGRES_DSN="${POSTGRES_DSN:-$host_dsn}"
     export CU_TEST_POSTGRES_MODE=host
-    echo "▶ live Postgres: host DSN ready"
+    echo "▶ live Postgres: host DSN ready (protocol probe OK)"
     return 0
   fi
 
-  # Host path blocked (e.g. Tailscale/docker bridge). Network runner still works.
+  if [[ "$tcp_ok" -eq 1 && "$sql_ok" -eq 0 ]]; then
+    cu_print_half_open_hint "Postgres on 127.0.0.1:${port}"
+  fi
+
+  # Host path blocked — run suite inside Compose network when image is available.
   if cu_ensure_pytest_network_image "$root"; then
-    # Host process must NOT use the network hostname; clear host DSN and
-    # let run-pytest-gate invoke pytest-network.sh with its own default.
     unset BRAIN_TEST_DSN
     export POSTGRES_DSN="$network_dsn"
     export CU_TEST_POSTGRES_MODE=network
     echo "▶ live Postgres: host port blocked — will use pytest-network.sh"
-    echo "  (see docker-compose.yml Tailscale notes if this is unexpected)"
     return 0
   fi
 
@@ -187,4 +248,24 @@ cu_prepare_test_env() {
   fi
   echo "▶ live Postgres unavailable — unit/inproc only (CU_REQUIRE_LIVE=0)"
   return 0
+}
+
+# Optional helper for Redis-required suites (not part of default pre-push unit path).
+# Usage: cu_require_redis_host || exit 1
+cu_require_redis_host() {
+  local url port
+  url="$(cu_default_redis_url_host)"
+  port="${REDIS_PORT:-6379}"
+  if cu_redis_probe_url "$url"; then
+    export REDIS_URL="${REDIS_URL:-$url}"
+    export REDIS_ENABLED="${REDIS_ENABLED:-1}"
+    echo "▶ live Redis: host URL ready (PING OK)"
+    return 0
+  fi
+  if cu_tcp_probe "127.0.0.1" "$port" 2; then
+    cu_print_half_open_hint "Redis on 127.0.0.1:${port}"
+  else
+    echo "lib-test-env: Redis not reachable on 127.0.0.1:${port}" >&2
+  fi
+  return 1
 }

@@ -84,8 +84,6 @@ vim inventory/group_vars/all_secrets.yml
 #   postgres_password      — PostgreSQL superuser password
 #   brain_database_url     — Brain database connection string
 #   forge_project_secret   — ContextForge project HMAC (contextshield create-forge)
-#   vault_langfuse_public_key — Langfuse public key (ContextRouter observability)
-#   vault_langfuse_secret_key — Langfuse secret key (ContextRouter observability)
 
 # Encrypt secrets (recommended):
 ansible-vault encrypt inventory/group_vars/all_secrets.yml
@@ -180,8 +178,8 @@ The `cu_service` role generates `.env` files with correct host addresses:
 | Service | Connects To |
 |---------|------------|
 | Brain | PostgreSQL, Redis |
-| Router | **Brain**, Redis, **Langfuse** |
-| Worker | **Brain**, **Router**, Temporal, Redis |
+| Router | **Brain**, Redis, optional C0 OTLP endpoint |
+| Worker | **Brain**, **Router**, Temporal, Redis, optional C0 S3-compatible artifact archive |
 | View | **Brain**, **Router**, Redis |
 | Shield | (standalone, Redis optional) |
 
@@ -211,34 +209,19 @@ All services share **one Redis instance** on `cu-infra:6379` (DB 0) with isolate
 
 ---
 
-## Langfuse Observability (Router)
+## OTLP Observability (Router)
 
-Langfuse is configured for the Router service via `.env`:
+Brain's terminal Execution Trace remains required for every graph outcome.
+External export defaults to `disabled`; an operator may define a C0
+`ExporterProfile` with an HTTPS OTLP endpoint, credential environment reference,
+project allowlist, redaction ceiling, and bounded queue/retry settings. Projects
+can select only the profile id and may narrow sampling/content policy.
 
-```
-LANGFUSE_PUBLIC_KEY=pk-lf-...
-LANGFUSE_SECRET_KEY=sk-lf-...
-LANGFUSE_HOST=https://cloud.langfuse.com
-LANGFUSE_PROJECT_ID=...           # Router's own project (fallback)
-LANGFUSE_ENVIRONMENT=stage
-LANGFUSE_SERVICE_NAME=contextrouter
-```
-
-**Per-project tracing:** Router tracing is **disabled by default**. Projects opt-in
-by passing `langfuse_enabled: true` in request metadata. This ensures each project's
-traces are isolated — Router never traces without explicit project consent.
-
-Keys are stored in `all_secrets.yml` (vault-encrypted):
-- `vault_langfuse_public_key`
-- `vault_langfuse_secret_key`
-
-Langfuse is an **optional dependency** — installed via the `observability` extra:
-```yaml
-# inventory/group_vars/all.yml
-cu_service_extras:
-  router:
-    - observability  # includes langfuse
-```
+There is no Python vendor callback or SDK dependency. Rollback sets project
+`observability.tracing.transport: disabled` and does not affect Brain Trace,
+protected model-I/O artifacts, or UDB evidence. Store OTLP and object-store
+credentials in Vault/systemd credentials used by service C0 configuration, never
+in a project manifest.
 
 ---
 

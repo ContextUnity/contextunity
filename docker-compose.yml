@@ -43,23 +43,30 @@
 #     psql -U contextunity -d postgres -c 'CREATE DATABASE temporal_visibility'
 #   docker compose up -d temporal
 #
-# Troubleshooting: containers healthy but unreachable (connection
-# hangs/times out on published ports, e.g. localhost:5432), on a machine
-# running Tailscale
+# Troubleshooting: containers healthy but host published ports hang
+# (localhost:5432 / :6379 TCP accepts, SQL/PING times out) with Tailscale
 # ------------------------------------------------------------------------
-# Tailscale's iptables/nftables integration can end up blocking traffic to
-# Docker's bridge networks (containers ping/connect fine from inside the
-# host's own docker network, but nothing reaches them from outside it — ARP
-# for the container IP never resolves). Fix: enable LAN access from Tailscale
-# exit-node mode:
+# Symptom: docker-proxy accepts TCP on 127.0.0.1, but the protocol never
+# completes. Inside the compose network (docker compose exec / pytest-network)
+# everything works.
 #
-#   tailscale set --exit-node-allow-lan-access=true
+# Root cause (exit node): Tailscale policy routing (ip rule → table 52) sends
+# host→container bridge traffic (172.16.0.0/12) via tailscale0. Physical LAN
+# may already be excepted (`throw 192.168.x.0/24` after
+# `--exit-node-allow-lan-access=true`) while Docker bridges are not.
 #
-# If containers were started before applying the fix, recreate them so they
-# get a fresh bridge attachment: `docker compose down && docker compose up -d`.
-# `docker restart <container>` alone is not sufficient — it does not
-# reattach the bridge networking, only the fresh `down`+`up` (or a Docker
-# daemon restart) does.
+# Diagnose:
+#   ip route get 172.25.0.1
+#   # bad:  ... dev tailscale0 table 52
+#   # good: ... dev br-… src 172.25.0.1
+#
+# Fix (preferred while using an exit node):
+#   sudo ip rule add to 172.16.0.0/12 lookup main priority 5205
+# Or temporarily:  tailscale set --exit-node=
+#
+# Also keep:  tailscale set --exit-node-allow-lan-access=true
+# Recreate is only needed when bridge attachment itself is broken, not for
+# the table-52 path:  docker compose down && docker compose up -d
 
 services:
   # ── Infrastructure (prod-like backends) ─────────────────────
@@ -164,9 +171,10 @@ services:
       BRAIN_PORT: ${BRAIN_PORT:-50051}
       POSTGRES_DSN: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@postgres:5432/${POSTGRES_DB:-contextunity}
       CU_SHIELD_GRPC_URL: shield:50054
-      CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
+      CU_PLATFORM_SECRET: ${CU_PLATFORM_SECRET:-}
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
       CU_BRAIN_DEBUG: ${CU_BRAIN_DEBUG:-false}
+      CU_BRAIN_UDB_ENABLED: ${CU_BRAIN_UDB_ENABLED:-false}
       CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED: ${CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED:-false}
       CU_BRAIN_EMBEDDING_PROVIDER: ${CU_BRAIN_EMBEDDING_PROVIDER:-onnx}
       CU_BRAIN_EMBEDDING_PROFILE: ${CU_BRAIN_EMBEDDING_PROFILE:-embeddinggemma-300m-onnx-768-v1}
@@ -174,6 +182,9 @@ services:
       CU_BRAIN_EMBEDDING_DIMENSION: ${CU_BRAIN_EMBEDDING_DIMENSION:-768}
       CU_BRAIN_EMBEDDING_DEVICE: ${CU_BRAIN_EMBEDDING_DEVICE:-auto}
       CU_BRAIN_EMBEDDING_MODEL_CACHE_DIR: /var/cache/contextunity/huggingface
+      CU_BRAIN_ONNX_INTRA_OP_THREADS: ${CU_BRAIN_ONNX_INTRA_OP_THREADS:-2}
+      CU_BRAIN_ONNX_CPU_MEM_ARENA: ${CU_BRAIN_ONNX_CPU_MEM_ARENA:-false}
+      CU_BRAIN_ONNX_MEM_PATTERN: ${CU_BRAIN_ONNX_MEM_PATTERN:-false}
       CU_BRAIN_EMBEDDING_MAX_INPUT_CHARS: ${CU_BRAIN_EMBEDDING_MAX_INPUT_CHARS:-12000}
       CU_BRAIN_EMBEDDING_MAX_PENDING: ${CU_BRAIN_EMBEDDING_MAX_PENDING:-10000}
       CU_BRAIN_EMBEDDING_LEASE_SECONDS: ${CU_BRAIN_EMBEDDING_LEASE_SECONDS:-300}
@@ -200,7 +211,7 @@ services:
       CU_BRAIN_GRPC_URL: brain:50051
       CU_WORKER_GRPC_URL: worker:50052
       CU_SHIELD_GRPC_URL: shield:50054
-      CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
+      CU_PLATFORM_SECRET: ${CU_PLATFORM_SECRET:-}
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
       CU_ROUTER_MEMORY_AUTO_EXTRACT_ENABLED: ${CU_ROUTER_MEMORY_AUTO_EXTRACT_ENABLED:-false}
       CU_ROUTER_MEMORY_AUTO_EXTRACT_GRAPH_COMPLETION_ENABLED: ${CU_ROUTER_MEMORY_AUTO_EXTRACT_GRAPH_COMPLETION_ENABLED:-true}
@@ -228,6 +239,7 @@ services:
       WORKER_ENGINE: ${WORKER_ENGINE:-temporal}
       CU_BRAIN_GRPC_URL: brain:50051
       CU_SHIELD_GRPC_URL: shield:50054
+      CU_PLATFORM_SECRET: ${CU_PLATFORM_SECRET:-}
       CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
       TEMPORAL_HOST: temporal:7233
       TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
@@ -235,10 +247,14 @@ services:
       WORKER_MEMORY_SYNTHESIS_ENABLED: ${WORKER_MEMORY_SYNTHESIS_ENABLED:-false}
       WORKER_MEMORY_SYNTHESIS_TRIGGER_MODE: ${WORKER_MEMORY_SYNTHESIS_TRIGGER_MODE:-admin}
       WORKER_MEMORY_SYNTHESIS_SCHEDULE_CRON: "${WORKER_MEMORY_SYNTHESIS_SCHEDULE_CRON:-0 * * * *}"
-      WORKER_MEMORY_SYNTHESIS_THRESHOLD_EPISODES: ${WORKER_MEMORY_SYNTHESIS_THRESHOLD_EPISODES:-1000}
+      WORKER_MEMORY_SYNTHESIS_THRESHOLD_CONVERSATION_RECORDS: ${WORKER_MEMORY_SYNTHESIS_THRESHOLD_CONVERSATION_RECORDS:-1000}
       WORKER_MEMORY_SYNTHESIS_OLDER_THAN_DAYS: ${WORKER_MEMORY_SYNTHESIS_OLDER_THAN_DAYS:-30}
       WORKER_MEMORY_SYNTHESIS_BATCH_SIZE: ${WORKER_MEMORY_SYNTHESIS_BATCH_SIZE:-100}
       WORKER_MEMORY_SYNTHESIS_ENQUEUE_CONCURRENCY: ${WORKER_MEMORY_SYNTHESIS_ENQUEUE_CONCURRENCY:-4}
+      WORKER_MEMORY_SYNTHESIS_OBSERVABILITY_ENABLED: ${WORKER_MEMORY_SYNTHESIS_OBSERVABILITY_ENABLED:-false}
+      WORKER_MEMORY_SYNTHESIS_UDB_ENABLED: ${WORKER_MEMORY_SYNTHESIS_UDB_ENABLED:-false}
+      WORKER_MEMORY_SYNTHESIS_OBSERVER_MAX_ATTEMPTS: ${WORKER_MEMORY_SYNTHESIS_OBSERVER_MAX_ATTEMPTS:-2}
+      WORKER_MEMORY_SYNTHESIS_MAX_TRACE_STEPS: ${WORKER_MEMORY_SYNTHESIS_MAX_TRACE_STEPS:-16}
       WORKER_EMBEDDING_ENRICHMENT_ENABLED: ${WORKER_EMBEDDING_ENRICHMENT_ENABLED:-false}
       WORKER_EMBEDDING_BATCH_SIZE: ${WORKER_EMBEDDING_BATCH_SIZE:-10}
       WORKER_EMBEDDING_MAX_ATTEMPTS: ${WORKER_EMBEDDING_MAX_ATTEMPTS:-3}
@@ -300,8 +316,8 @@ services:
       CU_BRAIN_GRPC_URL: brain:50051
       CU_SHIELD_GRPC_URL: shield:50054
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      CU_PLATFORM_SECRET: ${CU_PLATFORM_SECRET:-}
       CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
-      CU_LOCAL_MODE: ${CU_LOCAL_MODE:-1}
       MONOREPO_ROOT: /app
       FORGE_DATA_DIR: /data/forge
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -330,18 +346,26 @@ services:
       CU_BRAIN_GRPC_URL: brain:50051
       CU_SHIELD_GRPC_URL: shield:50054
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      CU_PLATFORM_SECRET: ${CU_PLATFORM_SECRET:-}
       CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
-      CU_LOCAL_MODE: ${CU_LOCAL_MODE:-1}
       CU_FORGE_MCP_BEARER: ${CU_FORGE_MCP_BEARER:-}
       FASTMCP_HOST: 0.0.0.0
+      # Local-development MCP transport only. The published port remains bound
+      # to BIND_HOST=127.0.0.1 by default; never use this on an external bind.
       FORGE_MCP_INSECURE: "1"
-      MONOREPO_ROOT: /app
+      MONOREPO_ROOT: /workspace/contextunity
+      FORGE_WORKSPACE_ROOT: /workspace
+      FORGE_DOC_ROOTS: ${FORGE_DOC_ROOTS:-}
       FORGE_DATA_DIR: /data/forge
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "${BIND_HOST:-127.0.0.1}:${FORGE_MCP_PORT:-8301}:8301"
     volumes:
       - forge_data:/data/forge
+      # Read-only development sources consumed by refresh_docs. The planner is
+      # a sibling repository and therefore must be mounted separately.
+      - .:/workspace/contextunity:ro
+      - ../planner:/workspace/planner:ro
     depends_on:
       brain:
         condition: service_started

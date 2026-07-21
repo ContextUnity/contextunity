@@ -64,7 +64,7 @@ Services run from `services/brain`, `services/router`, etc. Project dir is `$PRO
 Application projects (e.g. in `cu-projects`) talk to Brain, Router, and Worker **only via gRPC** and env:
 
 - Install **contextunity.core** (PyPI or local wheel); it provides `BrainClient`, `WorkerClient`, and gRPC stubs.
-- Set in the project `.env` (or environment): `REDIS_URL` (e.g. `redis://localhost:6379`) and `REDIS_SECRET_KEY` (if encryption is enabled).
+- Set `REDIS_URL` (for example, `rediss://redis.example.com:6379`) in the project environment when using service discovery.
 - Use the SDK clients. They will automatically discover the correct gRPC endpoints via Redis. You do **not** need to hardcode `CU_BRAIN_GRPC_URL`, `CU_ROUTER_GRPC_URL`, etc. unless you explicitly want to bypass auto-discovery.
 
 The start script can write a project `.env` with these URLs when creating or updating project config.

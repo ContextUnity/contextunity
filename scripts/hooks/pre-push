@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Reproducible pre-push pytest gate: unit/inproc + live Postgres + commerce guards.
-# Single entry: scripts/hooks/run-pytest-gate.sh (auto-starts Compose postgres, sets DSN).
+# Pre-push pytest gate (default: unit/inproc + commerce, serial, no live Postgres).
+# Live Postgres opt-in when working on DB/RLS/storage:
+#   CU_REQUIRE_LIVE=1 git push
+#   CU_REQUIRE_LIVE=1 ./scripts/hooks/pre-push
+# Entry: scripts/hooks/run-pytest-gate.sh
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"

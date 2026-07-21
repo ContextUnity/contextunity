@@ -26,4 +26,4 @@ else
   exit 1
 fi
 
-echo "Installed: pre-commit (.pre-commit-config.yaml), pre-push (unit + live Postgres gate)"
+echo "Installed: pre-commit (.pre-commit-config.yaml), pre-push (unit/inproc gate; live: CU_REQUIRE_LIVE=1)"

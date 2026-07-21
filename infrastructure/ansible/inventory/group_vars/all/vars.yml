@@ -92,7 +92,6 @@ cu_service_config:
     credentials:
       - { name: openai_api_key, value: "{{ vault_openai_api_key }}" }
       - { name: inception_api_key, value: "{{ vault_inception_api_key | default('') }}" }
-      - { name: langfuse_secret_key, value: "{{ vault_langfuse_secret_key }}" }
       - { name: anthropic_api_key, value: "{{ vault_anthropic_api_key | default('') }}" }
       - { name: perplexity_api_key, value: "{{ vault_perplexity_api_key | default('') }}" }
       - { name: serper_api_key, value: "{{ vault_serper_api_key | default('') }}" }
@@ -101,7 +100,6 @@ cu_service_config:
       - { name: runpod_api_key, value: "{{ vault_runpod_api_key | default('') }}" }
       - { name: hf_token, value: "{{ vault_hf_token | default('') }}" }
       - { name: google_cse_api_key, value: "{{ vault_google_cse_api_key | default('') }}" }
-      - { name: langfuse_public_key, value: "{{ vault_langfuse_public_key | default('') }}" }
 
   worker:
     description: "ContextWorker -- Temporal Worker gRPC Service"

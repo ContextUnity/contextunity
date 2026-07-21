@@ -8,7 +8,7 @@ postgres_name="cu-pg-real-llm-evidence-$$"
 brain_name="cu-brain-real-llm-evidence-$$"
 
 required=(
-  CU_PROJECT_SECRET
+  CU_PLATFORM_SECRET
   CU_CP3_REAL_LLM
   CU_ROUTER_DEFAULT_LLM
   CU_ROUTER_MEMORY_AUTO_EXTRACT_MODEL
@@ -57,7 +57,7 @@ docker run -d --rm \
   --name "$brain_name" \
   -e BRAIN_PORT="$brain_port" \
   -e POSTGRES_DSN="$postgres_dsn" \
-  -e CU_PROJECT_SECRET \
+  -e CU_PLATFORM_SECRET \
   contextunity-brain >/dev/null
 
 for _ in $(seq 1 60); do

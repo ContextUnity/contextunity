@@ -37,8 +37,8 @@
   when: svc == "shield" and cu_rotate_shield_key | default(false) | bool
   tags: [rotate_keys]
 
-# NOTE: Project HMAC/session secrets are resolved from env (CU_PROJECT_SECRET)
-# or Shield; Router deploy no longer rotates Redis-backed project secrets.
+# NOTE: CU_PROJECT_SECRET is Shield bootstrap material. Ordinary protected
+# runtime uses Shield sessions; no-Shield HMAC uses CU_PLATFORM_SECRET.
 
 # -- Environment file (runtime-only: PYTHONPATH, PYTHONUNBUFFERED) --
 - name: "{{ svc }} - Deploy environment file"

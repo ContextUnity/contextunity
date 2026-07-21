@@ -29,6 +29,7 @@ docker_env=(
 
 for name in \
   CU_COMPOSE_E2E \
+  CU_PLATFORM_SECRET \
   CU_PROJECT_SECRET \
   CU_BRAIN_URL \
   CU_BRAIN_GRPC_URL \

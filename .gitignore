@@ -25,6 +25,8 @@ venv/
 htmlcov/
 .tox/
 .contextunity/
+docs/generated/code-map.sqlite
+docs/generated/.code-map.sqlite.*.tmp
 tests/fixtures/phase3/generated/
 
 # Environment
@@ -74,7 +76,6 @@ scratch.py
 .gremlins_cache/
 .coverage.nano.*
 .aider*
-.agents/agent-run.md
 
 # TLS material — private keys must never be committed
 infrastructure/certs/
