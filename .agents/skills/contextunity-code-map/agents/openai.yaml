@@ -1,0 +1,4 @@
+interface:
+  display_name: "ContextUnity Code Map"
+  short_description: "Navigate deterministic codebase evidence"
+  default_prompt: "Use $contextunity-code-map to trace a ContextUnity runtime contract and verify its source evidence."

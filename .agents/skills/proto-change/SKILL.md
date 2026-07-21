@@ -16,7 +16,7 @@ Use this skill immediately after modifying `.proto` files in the monorepo. Refer
 2. **Compile Protobufs**:
    - Regenerate the Python stubs by running:
      ```bash
-     uv run python scripts/build_protos.py
+     cd packages/core && bash compile_protos.sh
      ```
 
 3. **Verify Imports**:

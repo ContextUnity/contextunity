@@ -1,0 +1,202 @@
+apiVersion: pi-governed-workflow/workflow-v1
+id: contextunity-governed-development
+initial: g0
+terminal: [closed, blocked, cancelled]
+terminalKinds: { closed: successful, blocked: blocked, cancelled: cancelled }
+budgets:
+  maxTransitions: 24
+  maxVisitsPerState: 3
+  maxSameFailure: 2
+contextBudget:
+  searchTools: [grep, find, ctx_grep, ctx_search]
+  shellTools: [bash, ctx_shell]
+  maxResults: 20
+  maxContextLines: 3
+  maxRegexAlternatives: 3
+  maxInputBytes: 16384
+  requireSearchPath: true
+  genericTerms: [passed, success, failed, error, warning]
+  denyGenericSearchFromRoot: true
+  requireRedirectForBroadCommands: true
+closure:
+  requiredReceipts: [focused_green, parity, release_gate, review_terminal, handoff]
+receipts:
+  matrix_quality:
+    owner: contextunity-matrix-adapter
+    kind: matrix_quality
+    invalidatesOn: [workflow, instructions, task, cwd, changed-set]
+  focused_red:
+    owner: contextunity-test-adapter
+    invalidatesOn: [workflow, instructions, task, cwd, changed-set]
+  focused_green:
+    owner: contextunity-test-adapter
+    invalidatesOn: [workflow, instructions, task, cwd, changed-set]
+  parity:
+    owner: contextunity-parity-adapter
+    kind: parity
+    requiredDimensions: [behavior, failures, authorization, owner-paths, lifecycle]
+    invalidatesOn: [workflow, instructions, task, cwd, changed-set]
+  release_gate:
+    owner: contextunity-release-adapter
+    invalidatesOn: [workflow, instructions, task, cwd, changed-set]
+  review_terminal:
+    owner: pi-review-agents
+    invalidatesOn: [workflow, instructions, task, cwd, changed-set]
+  handoff:
+    owner: contextunity-session-checkpoint
+    invalidatesOn: [workflow, instructions, task, cwd, changed-set]
+states:
+  g0:
+    instructions:
+      beforeTurn: [{ skill: contextunity-governed-development, fragment: g0 }]
+    tools: [read, contextunity_code_map_build, contextunity_code_map_query, contextunity_search_docs, contextunity_get_doc, mempalace_mempalace_search, contextunity_ast_grep_search, contextunity_matrix_quality, workflow_status, workflow_complete, workflow_block]
+    transitions:
+      - to: red
+        when: { receipt: matrix_quality, status: pass, current: true }
+      - to: blocked
+        when: { receipt: matrix_quality, status: blocked, current: true }
+  red:
+    instructions:
+      beforeTurn: [{ skill: contextunity-governed-development, fragment: red }]
+    tools: [read, contextunity_gate_command, contextunity_gate_evidence, workflow_status, workflow_complete, workflow_block]
+    transitions:
+      - to: implement
+        when: { receipt: focused_red, status: expected_failure, current: true }
+  implement:
+    instructions:
+      beforeTurn: [{ skill: contextunity-governed-development, fragment: implement }]
+    tools: [read, grep, find, ls, edit, write, bash, workflow_status, workflow_complete, workflow_block]
+    transitions:
+      - to: focused
+        when: { blockersEmpty: true }
+  focused:
+    instructions:
+      beforeTurn: [{ skill: contextunity-governed-development, fragment: focused }]
+    tools: [read, contextunity_gate_command, contextunity_gate_evidence, workflow_status, workflow_complete, workflow_block]
+    transitions:
+      - to: parity
+        when: { receipt: focused_green, status: pass, current: true }
+  parity:
+    instructions:
+      beforeTurn: [{ skill: contextunity-governed-development, fragment: parity }]
+    tools: [read, grep, find, ls, contextunity_gate_command, contextunity_code_map_query, contextunity_ast_grep_search, contextunity_parity, workflow_status, workflow_complete, workflow_block]
+    transitions:
+      - to: release
+        when: { receipt: parity, status: pass, current: true }
+      - to: blocked
+        when: { receipt: parity, status: blocked, current: true }
+  release:
+    instructions:
+      beforeTurn: [{ skill: contextunity-governed-development, fragment: release }]
+    tools: [read, contextunity_gate_command, contextunity_gate_evidence, workflow_status, workflow_complete, workflow_block]
+    transitions:
+      - to: review
+        when: { receipt: release_gate, status: pass, current: true }
+  review:
+    instructions:
+      beforeTurn: [{ skill: contextunity-governed-development, fragment: review }]
+    tools: [read, grep, find, ls, edit, write, bash, pi_review_agents, workflow_status, workflow_complete, workflow_block]
+    transitions:
+      - to: post_review_focused
+        when: { receipt: review_terminal, status: pass, current: true }
+  post_review_focused:
+    instructions:
+      beforeTurn: [{ skill: contextunity-governed-development, fragment: focused }]
+    tools: [read, contextunity_gate_command, contextunity_gate_evidence, workflow_status, workflow_complete, workflow_block]
+    transitions:
+      - to: post_review_parity
+        when: { receipt: focused_green, status: pass, current: true }
+  post_review_parity:
+    instructions:
+      beforeTurn: [{ skill: contextunity-governed-development, fragment: parity }]
+    tools: [read, grep, find, ls, contextunity_gate_command, contextunity_code_map_query, contextunity_ast_grep_search, contextunity_parity, workflow_status, workflow_complete, workflow_block]
+    transitions:
+      - to: post_review_release
+        when: { receipt: parity, status: pass, current: true }
+  post_review_release:
+    instructions:
+      beforeTurn: [{ skill: contextunity-governed-development, fragment: release }]
+    tools: [read, contextunity_gate_command, contextunity_gate_evidence, workflow_status, workflow_complete, workflow_block]
+    transitions:
+      - to: handoff
+        when: { receipt: release_gate, status: pass, current: true }
+  handoff:
+    instructions:
+      beforeTurn: [{ skill: contextunity-governed-development, fragment: handoff }]
+    tools: [read, contextunity_session_checkpoint, contextunity_checkpoint_evidence, workflow_status, workflow_complete, workflow_block]
+    transitions:
+      - to: closed
+        when:
+          all:
+            - { receipt: handoff, status: pass, current: true }
+            - { blockersEmpty: true }
+  closed: { tools: [], transitions: [] }
+  blocked: { tools: [], transitions: [] }
+  cancelled: { tools: [], transitions: [] }
+toolReceipts:
+  - tool: contextunity_matrix_quality
+    receipt: matrix_quality
+    issuedIn: [g0]
+    status: pass
+    when: { detailPath: receipt.status, equals: pass }
+    evidenceDetailPath: receipt.evidence
+    evidenceRefDetailPaths: [receipt.refs]
+  - tool: contextunity_matrix_quality
+    receipt: matrix_quality
+    issuedIn: [g0]
+    status: blocked
+    when: { detailPath: receipt.status, equals: blocked }
+    evidenceDetailPath: receipt.evidence
+    evidenceRefDetailPaths: [receipt.refs]
+  - tool: contextunity_gate_evidence
+    receipt: focused_red
+    issuedIn: [red]
+    status: expected_failure
+    when: { detailPath: receipt.kind, equals: contextunity-red-gate }
+    evidenceRefDetailPaths: [receipt.refs]
+  - tool: contextunity_gate_evidence
+    receipt: focused_green
+    issuedIn: [focused, post_review_focused]
+    when: { detailPath: receipt.kind, equals: contextunity-focused-gate }
+    evidenceRefDetailPaths: [receipt.refs]
+  - tool: contextunity_parity
+    receipt: parity
+    issuedIn: [parity, post_review_parity]
+    status: pass
+    when: { detailPath: receipt.status, equals: pass }
+    evidenceDetailPath: receipt.evidence
+    evidenceRefDetailPaths: [receipt.refs]
+  - tool: contextunity_parity
+    receipt: parity
+    issuedIn: [parity, post_review_parity]
+    status: blocked
+    when: { detailPath: receipt.status, equals: blocked }
+    evidenceDetailPath: receipt.evidence
+    evidenceRefDetailPaths: [receipt.refs]
+  - tool: contextunity_gate_evidence
+    receipt: release_gate
+    issuedIn: [release, post_review_release]
+    when: { detailPath: receipt.kind, equals: contextunity-release-gate }
+    evidenceRefDetailPaths: [receipt.refs]
+  - tool: contextunity_checkpoint_evidence
+    receipt: handoff
+    issuedIn: [handoff]
+    when: { detailPath: receipt.kind, equals: contextunity-handoff }
+    evidenceRefDetailPaths: [receipt.refs]
+
+effects:
+  protected-git:
+    tool: bash
+    when: { inputPath: command, matches: "(?:^|[^A-Za-z0-9_])(?:\\S*/)?git(?:\\s|$)" }
+    requiresUserApproval: every-call
+    replay: never
+  deploy:
+    tool: bash
+    when: { inputPath: command, matches: "(?:^|[^A-Za-z0-9_])(?:deploy|kubectl\\s+apply|terraform\\s+apply)(?:\\s|$)" }
+    requiresUserApproval: every-call
+    replay: never
+  destructive-filesystem:
+    tool: bash
+    when: { inputPath: command, matches: "(?:^|[^A-Za-z0-9_])(?:\\S*/)?rm(?:\\s|$)" }
+    requiresUserApproval: every-call
+    replay: never

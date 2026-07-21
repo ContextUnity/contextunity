@@ -1,0 +1,4 @@
+interface:
+  display_name: "Forge MCP Development"
+  short_description: "Run and use ContextUnity Forge MCP for development"
+  default_prompt: "Use Forge MCP to register documentation roots, refresh the _doc index, and query ContextUnity development context."

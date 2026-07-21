@@ -105,6 +105,8 @@ Once raw products are loaded into `DealerProduct`, run classification:
 ## MemPalace Sync (Handoff)
 Before ending your task, ensure MemPalace is aware of the new configuration and module:
 ```bash
-python3 .agents/skills/mempalace-files-changed/scripts/mempalace_sync.py
+python3 .agents/skills/mempalace-files-changed/scripts/mempalace_sync.py --apply
 ```
-And register the new config with `mempalace_add_drawer`.
+Pass the generated arguments to the active `mempalace_sync` MCP tool. The
+incremental sync indexes the new configuration; do not start a daemon writer or
+register a duplicate drawer manually.

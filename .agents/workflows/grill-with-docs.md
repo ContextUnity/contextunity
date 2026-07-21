@@ -28,5 +28,6 @@ Use this workflow before starting any new feature design or large refactor to st
 ## Execution Protocol
 
 1.  **Draft the questions** in your thoughts or list them to the user.
-2.  **Document answers** directly in the implementation plan (`.agents/agent-run.md`).
+2.  **Document answers** in the authoritative planner task/plan, or keep them in
+    the current execution plan for non-roadmap work.
 3.  **Update documentation** if the design deviates from or extends current patterns.

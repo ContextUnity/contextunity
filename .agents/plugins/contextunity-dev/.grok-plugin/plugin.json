@@ -1,0 +1,25 @@
+{
+  "name": "contextunity-dev",
+  "version": "0.4.0",
+  "description": "Reliable ContextUnity development workflows, retrieval routing, queue-backed MCP tools, and verified handoff.",
+  "author": {
+    "name": "ContextUnity"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "ContextUnity Development",
+    "shortDescription": "Route evidence, verify closure, and hand off reliably",
+    "longDescription": "Adds ContextUnity-specific development orchestration, semantic documentation and durable memory MCP servers, non-blocking indexing queues, direct five-model review with recovery, provenance, targeted differential checks, and scorecards, and verified handoff.",
+    "developerName": "ContextUnity",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Use the ContextUnity workflow to investigate and implement this task with verified evidence",
+      "Use parallel Pi reviewers selectively after significant code stabilizes, then verify decisive findings before handoff"
+    ]
+  },
+  "mcpServers": "./.mcp.json"
+}

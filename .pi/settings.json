@@ -1,0 +1,15 @@
+{
+  "packages": [
+    "npm:pi-mcp-adapter",
+    "../../plugins/pi-review-agents",
+    "../../plugins/pi-governed-workflow",
+    "../.agents/plugins/contextunity-dev",
+    "../../planner/.agents/plugins/mempalace"
+  ],
+  "skills": [
+    "../../.agents/skills",
+    "../../planner/.agents/plugins/mempalace/skills",
+    "../../planner/.agents/skills",
+    "../.agents/plugins/contextunity-dev/skills"
+  ]
+}

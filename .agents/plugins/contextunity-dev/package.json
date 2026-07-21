@@ -1,0 +1,29 @@
+{
+  "name": "@contextunity/contextunity-dev",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
+  "description": "ContextUnity development orchestration skill and governed-workflow adapter package for Pi",
+  "pi": {
+    "extensions": ["./src/index.ts"],
+    "skills": ["./skills"]
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:extension": "tsx --test tests/extension-contract.test.ts"
+  },
+  "dependencies": {
+    "@contextunity/pi-governed-workflow": "file:../../../../plugins/pi-governed-workflow"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typebox": "^1.0.14",
+    "typescript": "^5.9.0"
+  }
+}

@@ -15,10 +15,13 @@ Collects and compiles ContextUnity docs into 3 large monolithic files. The outpu
 ./scripts/collect-llm-context.sh
 ```
 
-2. **MANDATORY**: Run MemPalace sync to ensure any moved or deleted documentation files (e.g. plans moved to done) are properly updated in the vector datastore:
+2. If source documentation changed, generate changed-set arguments after the
+   files stabilize, then call the active `mempalace_sync` MCP tool with them:
 ```bash
-python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py
+python3 .agents/skills/mempalace-files-changed/scripts/mempalace_sync.py --apply
 ```
+The script only prints arguments; the MCP call performs the write. Never start a
+competing daemon writer.
 
 ## Output
 
@@ -30,7 +33,7 @@ python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py
 The script generates exactly these 3 files:
 1. `01_docs.md` — All `.md` files in `docs/` (excluding `website/` and output directories).
 2. `02_website_docs.md` — All frontend website docs from `website/src/content/docs`.
-3. `03_rules_skills_agents.md` — Root `README.md`, `AGENTS.md`, active `rules/`, `.agent/skills/`, and service-specific `AGENTS.md`.
+3. `03_rules_skills_agents.md` — Root `README.md`, `AGENTS.md`, active `rules/`, `.agents/skills/`, and service-specific `AGENTS.md`.
 
 ## When to Use
 

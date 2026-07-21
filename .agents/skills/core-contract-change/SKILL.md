@@ -9,14 +9,24 @@ Use this skill when editing files in `packages/core` or modifying global config/
 
 ## Steps
 
-0. **Contract Boundaries (Mandatory)**:
+0. **Pre-code evidence gate (Mandatory):**
+   - Before a Core source, test, SDK, config, or proto edit, complete the gate in
+     [`contextunity-development` evidence routing](../../plugins/contextunity-dev/skills/contextunity-development/references/evidence-routing.md):
+     Code Map, ready Forge `_doc` documentation slice, verified Planner
+     MemPalace rationale, ast-grep, and live-source reconciliation.
+   - If these sources disagree, stop and run the scoped refresh/reinjection guard
+     before changing the Core contract. Load
+     [`working-memory`](../working-memory/SKILL.md) if a prior Core decision,
+     incident, or migration constraint may change this contract.
+
+1. **Contract Boundaries (Mandatory)**:
    - Read and follow `.agents/skills/contract-boundaries/SKILL.md` for any type, payload, parsing, or SDK client change.
 
-1. **Locate & Edit Contracts**:
+2. **Locate & Edit Contracts**:
    - Locate the target models, configuration definitions, or exception classes within `packages/core/src/contextunity/core/` (e.g. `exceptions.py`, `config.py`, `tokens.py`).
    - Implement your changes, ensuring custom exceptions inherit from `ContextUnityError` and configurations are central.
 
-2. **Run Core Tests**:
+3. **Run Core Tests**:
    - Run the dedicated core package unit tests:
      ```bash
      uv run pytest packages/core/tests/
@@ -27,16 +37,16 @@ Use this skill when editing files in `packages/core` or modifying global config/
      uv run pytest packages/core/tests/test_contract_boundaries.py packages/core/tests/test_security.py -q
      ```
 
-3. **Verify gRPC Protos**:
+4. **Verify gRPC Protos**:
    - If the changes impact protobuf definitions or `ContextUnit` serialization, run the compilation skill (`proto-change`).
 
-4. **Verify Conformance**:
+5. **Verify Conformance**:
    - Ensure the monorepo constraints are fully preserved:
      ```bash
      uv run pytest tests/test_architecture_conformance.py
      ```
 
-5. **Refresh Generated API Reference**:
+6. **Refresh Generated API Reference**:
    - If core public contracts, signatures, exceptions, or docstrings changed, run:
      ```bash
      python .agents/skills/griffe-api-docs/scripts/generate_api_docs.py

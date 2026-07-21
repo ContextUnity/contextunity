@@ -32,6 +32,12 @@ the repository hooks behave.
 ## 2. Design the commit series
 
 Split by architecture outcome, not file extension or arbitrary line count.
+For a decomposition-only commit, require behavior-preserving split evidence:
+unchanged old AST bodies/signatures/docstrings/comments, public-import parity,
+and unchanged test collection. Never label a commit mechanical or
+behavior-preserving when it also condenses conditions, renames locals, extracts
+new behavioral helpers, changes documentation, or otherwise rewrites old code.
+Move those changes to a separately authorized commit.
 Typical order for a cross-service ContextUnity change:
 
 1. workflow/build infrastructure required by later snapshots;
@@ -60,7 +66,56 @@ runtime or failure behavior it preserves. Do not repeat a file list.
 Use `feat`, `fix`, `refactor`, `test`, `build`, `docs`, or `chore` according to the
 observable change. Keep the subject concise; use the body for design context.
 
-## 3. Normalize the index safely
+## 3. Decide the end-of-session gate before creating commits
+
+Once implementation and focused verification are complete, but **before**
+staging or creating the commit series, decide whether the integrated worktree
+needs a pre-push gate. Present the recommended level and its cost/scope to the
+user, then ask for approval. Do not start either pre-push mode without that
+approval unless the user already explicitly requested the corresponding gate.
+
+Choose among these levels:
+
+| Level | Use when | Command |
+|-------|----------|---------|
+| **No pre-push** | Docs/Planner/generated-index-only changes; skill or prompt text; repository metadata; a narrowly isolated refactor/config edit already covered by focused tests and static checks; or the same integrated snapshot already has fresh green gate evidence | none |
+| **Standard pre-push** | Product source or tests changed across runtime/module boundaries; shared Core contracts; Router/Worker/Shield/Forge/CLI behavior; MCP/plugin executable code; test runners/hooks; or several independently tested slices are about to become one commit series | `./scripts/hooks/pre-push` |
+| **Live-Postgres pre-push** | Brain/Postgres persistence, SQL/migrations, RLS or tenant isolation, storage administration, SQLite/Postgres parity, or a task/PR explicitly claims prod-like Postgres evidence | `CU_REQUIRE_LIVE=1 ./scripts/hooks/pre-push` |
+
+These are decision boundaries, not filename shortcuts. A Markdown change that
+alters an executable agent workflow may need focused workflow tests; a YAML or
+config change read by production may need the standard gate. Conversely, a
+small implementation change with strong focused contract/integration evidence
+does not automatically require repository-wide pre-push. Explain the concrete
+risk covered by the recommended level.
+
+The standard gate runs the repository's unit/inproc suites plus Commerce guards
+and forcibly disables live Postgres even if Compose is already reachable. It
+includes in-process integration tests collected under the normal test roots,
+but it does not prove prod-like Postgres, live Redis, Temporal, or a full PATH T
+service mesh.
+
+The live mode runs the same gate with live Postgres enabled. It starts only
+Compose `postgres`, verifies protocol reachability, and uses either the host DSN
+or the Docker-network pytest fallback. It fails if Postgres cannot be used. Do
+not select it merely because Docker is available, and do not describe it as a
+full-stack or Compose E2E test.
+
+Live Redis, Temporal, provider calls, and full Compose E2E are separate,
+explicitly authorized evidence lanes. Run them only when the changed feature or
+task DoD claims that surface and the user agrees to the additional environment,
+cost, and time.
+
+Treat the approved gate as a barrier before staging and commit creation. If it
+fails, fix the integrated worktree first and fold those fixes into the planned
+thematic commits; do not create the series and append a final `fix` commit for
+failures the gate was intended to catch. Rerun the failed target. Before
+repeating the whole gate, ask again unless the user explicitly asked to take
+that gate to green. If the approved gate passes, preserve that evidence and do
+not repeat it during or after commit creation unless the source snapshot changes
+materially.
+
+## 4. Normalize the index safely
 
 - Prefer explicit `git add -- <paths>`; do not default to `git add .`.
 - If mixed staging must be rebuilt, first inspect both index and worktree. Use
@@ -80,7 +135,7 @@ observable change. Keep the subject concise; use the body for design context.
 
 Confirm no unrelated path entered the commit.
 
-## 4. Format only the staged Python scope
+## 5. Format only the staged Python scope
 
 Do not run a formatter blindly over the dirty repository. Format the staged Python
 paths, then restage only files that were already in the slice:
@@ -99,13 +154,17 @@ Restage the listed intersections explicitly, then rerun `git diff --cached
 Ruff `exclude`, and explicit staged-path commands must pass `--force-exclude`;
 otherwise formatting can silently corrupt fixture evidence.
 
-## 5. Understand the hooks before splitting history
+## 6. Understand the hooks before splitting history
 
 ContextUnity has two relevant checks:
 
 - the fast staged pre-commit checks (Ruff formatting/lint and protobuf freshness);
-- the repo-wide `quality-gate`, which runs strict typing and selected tests against
-  the visible snapshot and may invoke the Docker-mounted Postgres runner.
+- the pre-commit `quality-gate`, which runs repository-wide Ruff and strict typing
+  plus pytest for the staged areas. `pytest-staged.sh` defaults to
+  `CU_REQUIRE_LIVE=1`, so it may start Compose Postgres or use the Docker-network
+  runner. Staging `scripts/hooks/*`, `conftest.py`, or Docker test-runner files
+  deliberately widens its pytest selection and can make an otherwise small commit
+  expensive.
 
 Untracked future files remain visible to many tools even when tracked unstaged
 changes are temporarily hidden. This can make an intermediate commit see new tests
@@ -126,21 +185,25 @@ Before stashing, ensure the staged slice has no unstaged hunks that still belong
 it. Never pop an arbitrary pre-existing stash, and never finish the task with the
 temporary stash still holding the user's work.
 
-Sometimes historical intermediate snapshots cannot pass the repo-wide gate: for
-example, the old HEAD has type errors fixed by a later planned commit, or a new hook
-requires a runner introduced by a later build commit. Do not destroy meaningful
-commit boundaries merely to satisfy that artificial snapshot. Only after the full
-integrated worktree has already passed the complete gate, it is acceptable to use:
+Do not wait for a duplicate expensive `quality-gate` when the same integrated
+snapshot already has fresh relevant green evidence. This commonly applies when a
+commit-only request follows a completed test session, or when staging hook/runner
+files widens `pytest-staged.sh` far beyond the behavioral change. It also applies
+to historical intermediate snapshots that cannot pass until a later planned
+commit. Do not destroy meaningful commit boundaries merely to satisfy an
+artificial or already-proven snapshot. In those cases use:
 
 ```bash
 SKIP=quality-gate git commit ...
 ```
 
-This skips only the repo-wide hook; staged Ruff and protobuf checks still run. State
-the reason in the work log. The final committed snapshot must run the complete gate
-without `SKIP`. Never use `--no-verify` as the normal solution.
+This skips only `quality-gate`; staged Ruff and protobuf checks still run. State
+the existing evidence or scope-expansion reason in the work log. Do not require an
+unskipped duplicate gate merely to create the commit; follow the pre-commit
+session-gate decision in section 3. Never use `--no-verify` as the normal
+solution.
 
-## 6. Verify after every commit
+## 7. Verify after every commit
 
 After each commit:
 
@@ -153,34 +216,24 @@ Check that the intended paths were consumed and remaining paths still map to the
 planned series. If a hook formats files, stage only those belonging to the current
 slice and retry; do not absorb unrelated formatter drift.
 
-## 7. Final integrated gate
+## 8. Planner repository checks
 
-After the last `contextunity` commit, require a clean worktree and run:
-
-```bash
-git status --short
-uv run basedpyright --project pyrightconfig.json --warnings
-uv run ruff check .
-./scripts/hooks/pre-push
-```
-
-If the full gate finds a defect, fix the implementation and add a focused `fix(...)`
-commit; do not rewrite assertions or hide the failure. Re-run the failed target and
-then the full gate.
-
-For planner changes, run and commit separately:
+For Planner changes, validate and commit separately:
 
 ```bash
 python3 roadmap/check_drift.py
-python3 roadmap/check_terms.py
 python3 roadmap/check_task_shape.py --phase phase-XX --strict
 python3 .config/rebuild_index.py
 git status --short
 ```
 
-## 8. Handoff
+Run `roadmap/check_terms.py` only if that repository actually contains it; it is
+not present in every Planner checkout.
+
+## 9. Handoff
 
 Report commit hashes and subjects in order, the final validation counts, whether
 any intermediate commit used `SKIP=quality-gate` and why, and confirm both repository
-worktrees are clean. Do not claim completion while an exec session or temporary
-stash created by this workflow is still active.
+worktrees are clean. Also report which pre-commit session-gate level the user
+accepted or declined; do not silently run one. Do not claim completion while an
+exec session or temporary stash created by this workflow is still active.

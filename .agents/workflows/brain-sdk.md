@@ -25,7 +25,7 @@ client = BrainClient(host="brain.example.com:50051")
 
 # Async usage:
 async def example():
-    results = await client.search(
+    results = await client.search_cells(
         tenant_id="my_tenant",
         query_text="find me something",
         limit=10,
@@ -34,21 +34,23 @@ async def example():
 
 ## Full API Reference
 
-### Knowledge (search + upsert)
+### Knowledge (canonical search + explicit ingestion)
 ```python
-# Semantic search
-results: list[SearchResult] = await client.search(
+from contextunity.core.sdk.models import CellSearchResult
+
+# Canonical semantic/hybrid BrainCell search
+results: list[CellSearchResult] = await client.search_cells(
     tenant_id="tenant_123",
     query_text="query string",
     limit=10,
-    source_type="document",   # optional filter
+    source_types=["documentation"],  # optional filter
 )
 
-# Upsert knowledge
-item_id: str = await client.upsert(
+# Generic document enrichment and ingestion
+cell_id: str = await client.ingest_document(
     tenant_id="tenant_123",
     content="text content",
-    source_type="document",
+    source_type="documentation",
     metadata={"source": "my_project", "url": "..."},
 )
 
@@ -165,28 +167,22 @@ await client.upsert_dealer_product(
 ## Error Handling
 
 ```python
-import grpc
 from contextunity.core.exceptions import ContextUnityError
 
 try:
-    results = await client.search(tenant_id, query_text="...")
-except grpc.RpcError as e:
-    if e.code() == grpc.StatusCode.UNAVAILABLE:
-        logger.error("Brain service unavailable — retry or degrade gracefully")
-    elif e.code() == grpc.StatusCode.PERMISSION_DENIED:
-        logger.error("Token lacks brain:read permission")
-    elif e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
-        logger.error("Brain request timed out")
-    else:
-        raise
+    results = await client.search_cells(tenant_id=tenant_id, query_text="...")
+except ContextUnityError as error:
+    # SDK failures have stable ContextUnity codes and redacted messages.
+    logger.error("Brain request failed", extra={"error_code": error.code})
+    raise
 ```
 
 ## ❌ Common Mistakes
 
 | Mistake | Fix |
 |---------|-----|
-| `client.query_memory(unit)` | Use `client.search(tenant_id=..., query_text=...)` |
-| `client.upsert_taxonomy(unit)` | Use `client.upsert(tenant_id=..., content=..., source_type=...)` |
+| Legacy generic memory-query helper | Use `client.search_cells(tenant_id=..., query_text=...)` |
+| Legacy generic ingestion helper | Use `client.ingest_document(...)`; use `upsert_cell(...)` only for an explicit canonical cell |
 | Direct DB via psycopg | **Forbidden** — always use BrainClient |
 | `BrainClient(mode="local")` | Remove `mode=` — constructor only accepts `host=` |
 | Missing `tenant_id` | All methods require explicit `tenant_id` — never use empty string |

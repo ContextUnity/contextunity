@@ -7,6 +7,15 @@ description: "Use this skill to inspect, format, and improve Python docstrings t
 
 Use this skill when writing new code or refactoring existing code to ensure all Python docstrings adhere to the ContextUnity Google-style format.
 
+## 0. Decomposition boundary
+
+Do not rewrite, shorten, or standardize an existing docstring in a
+behavior-preserving file split. Move it verbatim with its function, method, or
+class. Docstring cleanup changes generated API documentation and review
+evidence, so it must be an explicitly scoped documentation change or a separate
+commit after split parity. This skill applies immediately only to genuinely new
+public interfaces.
+
 ## 1. General Guidelines
 - Always write docstrings for public classes, methods, functions, and modules.
 - Use triple double-quotes (`"""`).
