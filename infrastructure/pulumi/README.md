@@ -114,7 +114,7 @@ All settings in `Pulumi.dev.yaml`:
 | Key | Required | Default | Description |
 |-----|----------|---------|-------------|
 | `proxmox_node` | ✅ | — | Proxmox node name (e.g., `pve`) |
-| `template_url` | ✅ | — | Ubuntu cloud image URL |
+| `template_file_id` | ✅ | — | Existing Proxmox CT template file ID (for example `local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst`) |
 | `storage_id` | | `local-lvm` | Storage for container disks |
 | `template_storage_id` | | `local` | Storage for OS template |
 | `bridge` | | `vmbr0` | Network bridge |

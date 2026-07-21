@@ -26,8 +26,8 @@ config:
   # -- Proxmox Node --
   contextunity-infra:proxmox_node: pve
 
-  # -- OS Template --
-  contextunity-infra:template_url: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64-root.tar.xz"
+  # -- OS Template (must already exist on Proxmox storage) --
+  contextunity-infra:template_file_id: "local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst"
 
   # -- Storage --
   contextunity-infra:storage_id: local-lvm
