@@ -29,7 +29,7 @@ def _validate_stream_value(value: object, *, depth: int) -> None:
     raise ValueError(f"Unsupported stream result value type: {type(value).__name__}")
 
 
-def validate_stream_result(result: dict[str, object]) -> JsonDict:
+def validate_stream_result(result: object) -> JsonDict:
     """Validate and copy a project stream result before resolving a pending request."""
     if not is_json_dict(result):
         raise ValueError("Stream result must be a JSON object")

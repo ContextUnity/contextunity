@@ -20,7 +20,7 @@ from contextunity.router.core import (
     get_bool_env,
     get_core_config,
 )
-from contextunity.router.modules.observability import retrieval_span
+from contextunity.router.modules.observability.scoped_observation import observation_scope
 from contextunity.router.modules.retrieval.rag.models import RetrievedDoc
 
 logger = get_contextunit_logger(__name__)
@@ -188,9 +188,9 @@ class WebSearchConnector(BaseConnector):
                         logger.warning("CSE query failed for one domain: %s", e)
             return out
 
-        with retrieval_span(
+        with observation_scope(
             name="cse_search",
-            input_data={"query": self._query, "domains": self._allowed_domains},
+            attributes={"domain_count": len(self._allowed_domains)},
         ) as _span:
             t0 = time.perf_counter()
             raw = _run_all_domains(self._query, english_hint=False)

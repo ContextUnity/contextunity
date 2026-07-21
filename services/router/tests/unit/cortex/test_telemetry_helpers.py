@@ -8,14 +8,47 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from contextunity.router.cortex.compiler.node_executors.telemetry import (
     _resolve_llm_display_name,
     _resolve_prompt_version,
+    tool_telemetry,
 )
 
 # ═══════════════════════════════════════════════════════════════════
 # _resolve_llm_display_name
 # ═══════════════════════════════════════════════════════════════════
+
+
+@pytest.mark.asyncio
+async def test_tool_event_contains_only_bounded_digests_not_raw_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.router.cortex.compiler.node_executors import telemetry
+
+    events: list[object] = []
+    monkeypatch.setattr(
+        telemetry, "dispatch_custom_event", lambda _name, payload: events.append(payload)
+    )
+
+    async def execute() -> dict[str, str]:
+        return {"secret_result": "result-secret-sentinel"}
+
+    result = await tool_telemetry(
+        node_name="node-a",
+        tool_binding="platform:test",
+        tool_kind="platform",
+        node_meta={},
+        state={},
+        execute_fn=execute,
+        tool_args={"secret_arg": "arg-secret-sentinel"},
+    )
+    assert result == {"secret_result": "result-secret-sentinel"}
+    serialized = repr(events)
+    assert "arg-secret-sentinel" not in serialized
+    assert "result-secret-sentinel" not in serialized
+    assert "digest" in serialized
 
 
 class TestResolveLlmDisplayName:

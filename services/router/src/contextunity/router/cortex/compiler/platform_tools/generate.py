@@ -5,7 +5,7 @@ This keeps the direct-mode graph free of registry registration side effects.
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import Sequence
 from typing import ClassVar, Protocol
 
 from contextunity.core import get_contextunit_logger
@@ -24,7 +24,8 @@ from contextunity.router.cortex.types import GraphState, StateUpdate, extract_me
 from contextunity.router.cortex.utils.messages import format_conversation_history
 from contextunity.router.cortex.utils.pipeline import pipeline_log
 from contextunity.router.modules.models import model_registry
-from contextunity.router.modules.models.types import ModelRequest, ModelStreamEvent, TextPart
+from contextunity.router.modules.models.base import BaseLLM
+from contextunity.router.modules.models.types import ModelRequest, TextPart
 from contextunity.router.modules.retrieval.rag.models import RetrievedDoc
 
 from .no_results import no_results_response
@@ -177,22 +178,7 @@ def _last_nonempty_assistant_text(messages: list[BaseMessage]) -> str:
     return ""
 
 
-class SupportsStream(Protocol):
-    """Structural type for model instances that expose async streaming."""
-
-    def stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
-        """Yield model stream events for the given request.
-
-        Args:
-            request: Model request payload.
-
-        Returns:
-            Async iterator of stream events.
-        """
-        ...
-
-
-async def _run_generation(model_instance: SupportsStream, request: ModelRequest) -> str:
+async def _run_generation(model_instance: BaseLLM, request: ModelRequest) -> str:
     """Stream LLM output and accumulate into a complete response string.
 
     Handles ``text_delta``, ``final_text``, and ``error`` event types.
@@ -205,8 +191,17 @@ async def _run_generation(model_instance: SupportsStream, request: ModelRequest)
     Returns:
         Full generated text content.
     """
+    from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
+    from contextunity.router.modules.models.runtime_gateway import (
+        create_runtime_model_invocation_gateway,
+    )
+
     full_content = ""
-    async for event in model_instance.stream(request):
+    async for event in create_runtime_model_invocation_gateway().stream(
+        model_instance,
+        request,
+        context=ModelInvocationContext.platform_generation(),
+    ):
         event_type = getattr(event, "event_type", None)
         if event_type == "text_delta":
             delta_raw: object = getattr(event, "delta", "")

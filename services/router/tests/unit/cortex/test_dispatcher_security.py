@@ -20,6 +20,7 @@ import pytest
 from contextunity.core.tokens import ContextToken
 
 from contextunity.router.cortex.dispatcher_agent.nodes.security import security_guard_node
+from contextunity.router.cortex.dispatcher_agent.routing import should_execute_tools
 
 # ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -244,6 +245,29 @@ class TestSecurityGuardNode:
             result = await security_guard_node(state, {})
         assert "messages" in result
         assert any("unknown" in msg.content for msg in result["messages"])
+
+    @pytest.mark.asyncio
+    async def test_malformed_tool_arguments_are_blocked_before_toolnode(self):
+        """Invalid model args must not be repaired or routed to ToolNode."""
+        token = ContextToken(
+            token_id="test-guard",
+            user_id="user-1",
+            permissions=("tool:search", "tool:search:execute"),
+        )
+        state = _make_state(
+            [{"name": "search", "args": "not-an-object", "id": "call-malformed"}],
+            token=token,
+        )
+        state["iteration"] = 1
+        with patch(
+            "contextunity.router.modules.tools.discover_all_tools",
+            return_value=AVAILABLE_TOOLS,
+        ):
+            result = await security_guard_node(state, {})
+
+        assert any("arguments are malformed" in message.content for message in result["messages"])
+        assert any(flag["event"] == "malformed_tool_call" for flag in result["security_flags"])
+        assert should_execute_tools({**state, **result}) == "blocked"
 
     @pytest.mark.asyncio
     async def test_tool_call_uses_tool_key_fallback(self):

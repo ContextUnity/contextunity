@@ -14,7 +14,7 @@ Boundary layers (see ``docs/architecture/type-boundaries.md``):
 
 from __future__ import annotations
 
-from typing import TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from contextunity.core.types import is_object_dict, is_object_list
 
@@ -70,7 +70,6 @@ class IntrospectionPolicyWire(TypedDict, total=False):
     default_llm: str
     fallback_llms: list[str]
     default_embeddings: str
-    langfuse_tracing: bool
 
 
 class IntrospectionProjectWire(TypedDict, total=False):
@@ -116,6 +115,21 @@ class IntrospectionProjectJsonWire(TypedDict, total=False):
     tools: list[IntrospectionToolWire]
     graphs: dict[str, IntrospectionGraphJsonWire]
     policy: IntrospectionPolicyWire
+
+
+class PromptLookupWire(TypedDict):
+    """Exact registered-system-prompt owner lookup result."""
+
+    status: Literal["resolved", "not_found", "unavailable"]
+    prompt_ref: str
+    prompt_version: str
+    content: NotRequired[str]
+
+
+class PromptLookupPayloadWire(TypedDict):
+    """Response wrapper used by the existing introspection RPC."""
+
+    prompt_lookup: PromptLookupWire
 
 
 def _string_dict(value: object) -> dict[str, str]:
@@ -212,8 +226,10 @@ def sanitize_introspection_graph(
     return result
 
 
-def sanitize_introspection_policy(policy: dict[str, object]) -> IntrospectionPolicyWire:
-    """Strip secret refs from policy for introspection wire."""
+def sanitize_introspection_policy(
+    policy: dict[str, object],
+) -> IntrospectionPolicyWire:
+    """Strip policy and observability secret refs from introspection wire."""
     result: IntrospectionPolicyWire = {}
     models_raw = policy.get("models")
     if is_object_dict(models_raw):
@@ -232,11 +248,6 @@ def sanitize_introspection_policy(policy: dict[str, object]) -> IntrospectionPol
             default_embeddings = embeddings_raw.get("default")
             if isinstance(default_embeddings, str):
                 result["default_embeddings"] = default_embeddings
-    langfuse_raw = policy.get("langfuse")
-    if is_object_dict(langfuse_raw):
-        tracing_enabled = langfuse_raw.get("tracing_enabled", False)
-        if isinstance(tracing_enabled, bool):
-            result["langfuse_tracing"] = tracing_enabled
     return result
 
 
@@ -313,6 +324,8 @@ __all__ = [
     "IntrospectionProjectWire",
     "IntrospectionServiceWire",
     "IntrospectionToolWire",
+    "PromptLookupPayloadWire",
+    "PromptLookupWire",
     "build_introspection_project_json",
     "build_introspection_tools_from_config",
     "introspection_registrations_payload",

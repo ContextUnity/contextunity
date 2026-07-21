@@ -47,7 +47,7 @@ class TestResolveTenant:
         token_ref = set_current_access_token(_mint(["brain:read"], ["tenant_a"]))
         try:
             with patch("contextunity.core.authz.context.get_auth_context", return_value=None):
-                with pytest.raises(SecurityError, match="not allowed by the caller token"):
+                with pytest.raises(SecurityError, match="outside token scope"):
                     _resolve_tenant("tenant_b")
         finally:
             reset_current_access_token(token_ref)
@@ -56,7 +56,7 @@ class TestResolveTenant:
         token_ref = set_current_access_token(_mint(["brain:read"], []))
         try:
             with patch("contextunity.core.authz.context.get_auth_context", return_value=None):
-                with pytest.raises(SecurityError, match="grants no tenant access"):
+                with pytest.raises(SecurityError, match="outside token scope"):
                     _resolve_tenant("tenant_a")
         finally:
             reset_current_access_token(token_ref)
@@ -65,7 +65,7 @@ class TestResolveTenant:
         token_ref = set_current_access_token(_mint(["brain:read"], ["tenant_a", "tenant_b"]))
         try:
             with patch("contextunity.core.authz.context.get_auth_context", return_value=None):
-                with pytest.raises(SecurityError, match="tenant_id is required"):
+                with pytest.raises(SecurityError, match="multiple allowed_tenants"):
                     _resolve_tenant(None)
                 assert _resolve_tenant("tenant_b") == "tenant_b"
         finally:
@@ -76,7 +76,8 @@ class TestResolveTenant:
         try:
             with patch("contextunity.core.authz.context.get_auth_context", return_value=None):
                 assert _resolve_tenant("any_tenant") == "any_tenant"
-                assert _resolve_tenant(None) == "default"
+                with pytest.raises(SecurityError, match="explicit tenant_id"):
+                    _resolve_tenant(None)
         finally:
             reset_current_access_token(token_ref)
 
@@ -98,7 +99,7 @@ class TestStoreMemoryToolFailClosed:
         finally:
             reset_current_access_token(token_ref)
         assert result["success"] is False
-        assert "not allowed" in str(result.get("error", ""))
+        assert "outside token scope" in str(result.get("error", ""))
 
     @pytest.mark.asyncio
     async def test_store_without_any_token_refused(self):

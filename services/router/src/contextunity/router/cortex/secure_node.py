@@ -11,44 +11,56 @@ It intercepts node invocation to:
 
 from __future__ import annotations
 
-import functools
-import inspect
-from contextvars import Token
-from time import perf_counter
-from typing import NamedTuple
+import functools as functools
+import inspect as inspect
+from collections.abc import Set
+from time import perf_counter as perf_counter
 
 from contextunity.core import ContextToken, get_contextunit_logger
-from contextunity.core.exceptions import SecurityError
-from contextunity.core.tokens import TokenBuilder
-from contextunity.core.types import JsonDict, is_json_dict
+from contextunity.core.exceptions import SecurityError as SecurityError
+from contextunity.core.tokens import TokenBuilder as TokenBuilder
+from contextunity.core.types import is_json_dict as is_json_dict
 from langchain_core.callbacks import dispatch_custom_event
-from langchain_core.runnables import RunnableConfig
 
 from contextunity.router.core.context import (
-    append_provenance,
-    get_current_access_token,
-    reset_current_access_token,
-    set_current_access_token,
+    append_provenance as append_provenance,
 )
-from contextunity.router.cortex.compiler.state_routing import STATE_TOP_LEVEL_KEYS
+from contextunity.router.core.context import (
+    get_current_access_token as get_current_access_token,
+)
+from contextunity.router.core.context import (
+    reset_current_access_token as reset_current_access_token,
+)
+from contextunity.router.core.context import (
+    set_current_access_token as set_current_access_token,
+)
+from contextunity.router.cortex.compiler.state_routing import (
+    STATE_TOP_LEVEL_KEYS as STATE_TOP_LEVEL_KEYS,
+)
 from contextunity.router.cortex.compiler.types import CompilerNodeSpec
 from contextunity.router.cortex.config_resolution import (
-    active_graph_runtime_config,
-    get_node_attr,
-    get_node_config,
-    metadata_graph_key,
-    metadata_project_config,
+    active_graph_runtime_config as active_graph_runtime_config,
+)
+from contextunity.router.cortex.config_resolution import (
+    get_node_attr as get_node_attr,
+)
+from contextunity.router.cortex.config_resolution import (
+    get_node_config as get_node_config,
+)
+from contextunity.router.cortex.config_resolution import (
+    metadata_graph_key as metadata_graph_key,
+)
+from contextunity.router.cortex.config_resolution import (
+    metadata_project_config as metadata_project_config,
 )
 from contextunity.router.cortex.events import BrainEvent
-from contextunity.router.cortex.node_observation import build_node_execution_observation
+from contextunity.router.cortex.node_observation import (
+    NodeExecutionObservation,
+    build_node_execution_observation,
+)
 from contextunity.router.cortex.synapse_recorder import record_node_execution_observation
 from contextunity.router.cortex.tenant_scope import resolve_node_effective_tenants
-from contextunity.router.cortex.types import (
-    ExecutionMetadata,
-    GraphState,
-    NodeFunc,
-    StateUpdate,
-)
+from contextunity.router.cortex.types import GraphState, NodeFunc, StateUpdate
 
 logger = get_contextunit_logger(__name__)
 
@@ -62,32 +74,83 @@ def _record_tenant_attenuation(
     child_scope: tuple[str, ...],
     token_id: str,
 ) -> None:
-    """Append a tenant-narrowing event to the request's provenance accumulator.
+    from contextunity.router.cortex.secure_node_security import (
+        record_tenant_attenuation_impl,
+    )
 
-    Reuses the same sink ``make_secure_node``/``SecureTool`` already write
-    node and tool provenance to, so it flows into the Brain execution trace
-    for free (see ``log_execution_trace`` in
-    ``router/service/mixins/execution/helpers.py``). No-op when the scope
-    doesn't actually narrow — nothing to audit.
-    """
-    if set(child_scope) == set(parent_scope):
-        return
-    parent_str = ",".join(sorted(parent_scope)) or "-"
-    child_str = ",".join(sorted(child_scope)) or "-"
-    append_provenance(
-        f"attenuation:{node_name}:parent={parent_str}:child={child_str}:token={token_id}"
+    record_tenant_attenuation_impl(
+        node_name=node_name,
+        parent_scope=parent_scope,
+        child_scope=child_scope,
+        token_id=token_id,
     )
 
 
-class _ResolvedSecurity(NamedTuple):
-    """Result of scope + PII resolution for a secure node."""
+def record_tenant_attenuation_facade(
+    *,
+    node_name: str,
+    parent_scope: tuple[str, ...],
+    child_scope: tuple[str, ...],
+    token_id: str,
+) -> None:
+    _record_tenant_attenuation(
+        node_name=node_name,
+        parent_scope=parent_scope,
+        child_scope=child_scope,
+        token_id=token_id,
+    )
 
-    required_scopes: list[str]
-    """Token permissions this node needs."""
-    pii_masking: bool
-    """Whether PII anonymization is active for this node."""
-    effective_tenants: tuple[str, ...]
-    """Narrowed tenant scope for this node (attenuated into the context token)."""
+
+def valid_tool_binding_modes_facade() -> Set[str]:
+    return _VALID_TOOL_BINDING_MODES
+
+
+def _resolve_node_effective_tenants_proxy(
+    state: GraphState,
+    node_name: str,
+    *,
+    token: ContextToken,
+    node_spec: CompilerNodeSpec,
+) -> tuple[str, ...]:
+    return resolve_node_effective_tenants(
+        state,
+        node_name,
+        token=token,
+        node_spec=node_spec,
+    )
+
+
+def _dispatch_custom_event_proxy(event_name: str, event: dict[str, BrainEvent]) -> None:
+    dispatch_custom_event(event_name, event)
+
+
+def _build_node_execution_observation_proxy(
+    *,
+    node_name: str,
+    node_spec: CompilerNodeSpec,
+    state: GraphState,
+    token: ContextToken,
+    started_at: float,
+    result: StateUpdate | None,
+    error: BaseException | None,
+) -> NodeExecutionObservation:
+    return build_node_execution_observation(
+        node_name=node_name,
+        node_spec=node_spec,
+        state=state,
+        token=token,
+        started_at=started_at,
+        result=result,
+        error=error,
+    )
+
+
+async def _record_node_execution_observation_proxy(
+    observation: NodeExecutionObservation,
+    *,
+    access_token: ContextToken,
+) -> None:
+    await record_node_execution_observation(observation, access_token=access_token)
 
 
 def make_secure_node(
@@ -135,509 +198,36 @@ def make_secure_node(
     pii_masking: bool = bool(spec.get("pii_masking", True))
     model_secret_ref: str | None = spec.get("model_secret_ref")
 
-    def execute_with_token(
-        _state: GraphState,
-        required_scopes: list[str],
-        effective_tenants: tuple[str, ...],
-    ) -> tuple[Token[ContextToken | None], ContextToken]:
-        """Attenuate the current context token to the node's required scopes and tenant set.
-
-        This sets the attenuated token as the active access token in the current contextvar
-        context, enabling capability stripping for the duration of the node execution.
-
-        Args:
-            _state: The current LangGraph state dictionary.
-            required_scopes: A list of permission scopes required by the node.
-            effective_tenants: Narrowed tenant scope for this node (subset of project/graph).
-
-        Returns:
-            A tuple of (previous_tokenvar_token, new_attenuated_token).
-
-        Raises:
-            SecurityError: If the thread context lacks a valid active access token.
-        """
-        token = get_current_access_token()
-        if not token:
-            raise SecurityError(
-                message=(
-                    f"Node '{node_name}' cannot execute without an active ContextToken. "
-                    "This indicates broken security context propagation — "
-                    "the gRPC entry point must set the token before graph execution."
-                ),
-                node_name=node_name,
-            )
-
-        if pass_through_token:
-            logger.debug("Node '%s' capability pass-through: preserving original token", node_name)
-            return set_current_access_token(token), token
-
-        logger.debug(
-            "Node '%s' capability stripping: permissions=%s tenants=%s",
-            node_name,
-            required_scopes,
-            list(effective_tenants),
-        )
-
-        project_id_raw = metadata_project_config(_state).get("project_id")
-        project_id = project_id_raw if isinstance(project_id_raw, str) and project_id_raw else ""
-        agent_id = f"node:{project_id}:{node_name}" if project_id else f"node:{node_name}"
-
-        attenuated_token = TokenBuilder().attenuate(
-            token,
-            permissions=required_scopes,
-            allowed_tenants=effective_tenants,
-            agent_id=agent_id,
-        )
-
-        _record_tenant_attenuation(
-            node_name=node_name,
-            parent_scope=token.allowed_tenants,
-            child_scope=effective_tenants,
-            token_id=attenuated_token.token_id,
-        )
-
-        return set_current_access_token(attenuated_token), attenuated_token
-
-    def _resolve_scopes_and_pii(state: GraphState) -> _ResolvedSecurity:
-        """Resolve the final permission scopes and PII masking status for the node.
-
-        Combines static parameters with dynamic configurations defined in the project
-        manifest metadata. Standardizes tool execution permissions into `tool:{name}:execute`
-        and `tool:{name}` formats, and adds Shield secret read scopes for LLM access.
-
-        Args:
-            state: The current graph state containing metadata and project manifest.
-
-        Returns:
-            A named tuple containing the list of required scopes and a boolean indicating
-            if PII masking/anonymization is enabled.
-        """
-        required_scopes: list[str] = []
-
-        dynamic_secret_ref = None
-        dynamic_tool_scopes: list[str] = []
-        dynamic_pii_masking = None
-        actual_requires_llm = requires_llm
-        project_config = metadata_project_config(state)
-        graph_key = metadata_graph_key(state)
-
-        # Resolve node-level overrides from the active graph only.
-        node_cfg = get_node_config(project_config, node_name, graph_key=graph_key)
-        if node_cfg:
-            dynamic_secret_ref = node_cfg.get("model_secret_ref")
-            dynamic_pii_masking = node_cfg.get("pii_masking")
-            if "type" in node_cfg:
-                actual_requires_llm = node_cfg.get("type") in ("llm", "agent")
-
-        # Permissions stay canonical: tool:name:mode — never federated_tool: in permissions.
-        # The federated distinction is a provenance/observability concern only.
-        graph_runtime = active_graph_runtime_config(state)
-        node_tool_bindings_raw = graph_runtime.get("node_tool_bindings", {})
-        bindings_raw = (
-            node_tool_bindings_raw.get(node_name, {})
-            if is_json_dict(node_tool_bindings_raw)
-            else {}
-        )
-        node_tool_bindings: JsonDict = bindings_raw if is_json_dict(bindings_raw) else {}
-        if is_json_dict(node_tool_bindings):
-            for tool_name, mode in node_tool_bindings.items():
-                if not isinstance(mode, str) or mode not in _VALID_TOOL_BINDING_MODES:
-                    raise SecurityError(
-                        f"Invalid node_tool_bindings mode for tool '{tool_name}': {mode!r}"
-                    )
-                dynamic_tool_scopes.append(f"tool:{tool_name}:{mode}")
-
-        actual_secret_ref = dynamic_secret_ref or model_secret_ref
-
-        # Manifest overrides hardcoded default if provided
-        if dynamic_pii_masking is not None:
-            actual_pii_masking = bool(dynamic_pii_masking)
-        else:
-            actual_pii_masking = pii_masking
-
-        # Add execution tools explicitly from kwargs if present (used in built-in graphs)
-        if execute_tools:
-            for tool in execute_tools:
-                scope = f"tool:{tool}:execute"
-                if scope not in dynamic_tool_scopes:
-                    dynamic_tool_scopes.append(scope)
-
-        if service_scopes:
-            for scope in service_scopes:
-                if scope not in required_scopes:
-                    required_scopes.append(scope)
-
-        required_scopes.extend(dynamic_tool_scopes)
-        # Grant bare tool scope — SecureTool._enforce_permission expects tool:{name}
-        for scope in dynamic_tool_scopes:
-            parts = scope.split(":")
-            if len(parts) >= 3:
-                bare_scope = f"tool:{parts[1]}"
-                if bare_scope not in required_scopes:
-                    required_scopes.append(bare_scope)
-
-        token = get_current_access_token()
-        if token is None:
-            raise SecurityError(f"Node '{node_name}' requires a tenant-scoped token")
-
-        effective_tenants = resolve_node_effective_tenants(
-            state,
-            node_name,
-            token=token,
-            node_spec=spec,
-        )
-
-        if actual_requires_llm:
-            from contextunity.router.cortex.prompt_source import project_uses_shield_prompts
-
-            prompt_ref = node_cfg.get("prompt_ref") or spec.get("prompt_ref")
-            if (
-                project_uses_shield_prompts(project_config)
-                and isinstance(prompt_ref, str)
-                and prompt_ref.strip()
-                and "shield:secrets:read" not in required_scopes
-            ):
-                required_scopes.append("shield:secrets:read")
-
-            if actual_secret_ref:
-                # Per-node: Shield path = {tenant}/api_keys/{node_name}/model_secret_ref
-                shield_suffix = f"{node_name}/model_secret_ref"
-                required_scopes.append("shield:secrets:read")
-                for tenant_id in effective_tenants:
-                    required_scopes.append(
-                        f"shield:secrets:read:{tenant_id}/api_keys/{shield_suffix}"
-                    )
-            else:
-                # No per-node ref — but node needs LLM. Uses default/fallback model from policy.
-                policy_raw = project_config.get("policy", {}) or {}
-                policy = policy_raw if is_json_dict(policy_raw) else {}
-                models_raw = policy.get("models", {}) or {}
-                models_policy = models_raw if is_json_dict(models_raw) else {}
-                llm_raw = models_policy.get("llm", {}) or {}
-                llm_policy = llm_raw if is_json_dict(llm_raw) else {}
-                default_model = llm_policy.get("default")
-                fallback_raw = llm_policy.get("fallback")
-                for tenant_id in effective_tenants:
-                    if isinstance(default_model, str) and default_model:
-                        required_scopes.append("shield:secrets:read")
-                        required_scopes.append(
-                            f"shield:secrets:read:{tenant_id}/api_keys/{default_model}"
-                        )
-                    if isinstance(fallback_raw, list):
-                        for model in fallback_raw:
-                            if isinstance(model, str):
-                                required_scopes.append(
-                                    f"shield:secrets:read:{tenant_id}/api_keys/{model}"
-                                )
-
-        if actual_pii_masking:
-            required_scopes.extend(
-                [
-                    "privacy:anonymize",
-                    "privacy:deanonymize",
-                    "privacy:check_pii",
-                ]
-            )
-
-        return _ResolvedSecurity(required_scopes, actual_pii_masking, effective_tenants)
-
-    def _check_prompt_integrity(state: GraphState) -> None:
-        """Verify OSS prompt content against its registered signature.
-
-        Shield-backed prompts are fetched from Shield by the executor and checked
-        against ``prompt_version`` there; this function only performs local OSS HMAC
-        verification.
-
-        Args:
-            state: The current graph state containing the prompt text and signature.
-
-        Raises:
-            TamperDetectedError: If the computed signature does not match the expected signature.
-        """
-        project_config = metadata_project_config(state)
-        metadata: ExecutionMetadata = state.get("metadata", {})
-        graph_key = metadata_graph_key(state)
-
-        # Resolve the actual prompt text first from the **active graph only**.
-        # Cross-graph merge of ``{node}_prompt`` would verify the wrong signature
-        # when two graphs share a node name.
-        graph_runtime = active_graph_runtime_config(state)
-        node_prompts = graph_runtime.get("node_prompts")
-        prompt_text = node_prompts.get(node_name) if isinstance(node_prompts, dict) else None
-        if not isinstance(prompt_text, str) or not prompt_text:
-            return
-
-        project_id_raw = project_config.get("project_id")
-        project_id = (
-            project_id_raw
-            if isinstance(project_id_raw, str)
-            else str(metadata.get("tenant_id", ""))
-        )
-
-        # Shield mode: the runtime prompt is loaded by the executor from Shield
-        # using the attenuated node token and effective tenant. There is no local
-        # prompt/HMAC comparison here, because Shield is the prompt source.
-        from contextunity.router.cortex.prompt_source import project_uses_shield_prompts
-
-        if project_uses_shield_prompts(project_config):
-            return
-
-        # Open-source mode (no Shield): verify the HMAC signature against the
-        # shared ``CU_PROJECT_SECRET``. Signature must come from the same graph
-        # as the prompt text above.
-        actual_signature = get_node_attr(
-            project_config,
-            node_name,
-            "prompt_signature",
-            prompt_signature,
-            graph_key=graph_key,
-        )
-        # Fail closed (WS-9): a node that ships an LLM prompt MUST carry a
-        # signature. Treat a missing/stripped signature on a prompted node as
-        # tampering — never silently skip — so an attacker cannot bypass
-        # integrity verification simply by removing the signature from config.
-        if not actual_signature:
-            from contextunity.core.exceptions import TamperDetectedError
-
-            raise TamperDetectedError(
-                message=(
-                    f"Prompt integrity check failed on node '{node_name}': the node "
-                    "defines an LLM prompt but carries no integrity signature. A "
-                    "stripped or missing signature is treated as tampering (fail-closed)."
-                ),
-                node_name=node_name,
-            )
-
-        from contextunity.core.config import get_core_config
-
-        project_secret = get_core_config().security.project_secret
-
-        if not project_secret:
-            from contextunity.core.exceptions import TamperDetectedError
-
-            raise TamperDetectedError(
-                message=(
-                    f"Prompt integrity cannot be verified on node '{node_name}': "
-                    "CU_PROJECT_SECRET is unavailable."
-                ),
-                node_name=node_name,
-            )
-
-        from contextunity.core.sdk.prompt_integrity import verify_prompt
-        from contextunity.core.signing import HmacBackend
-
-        backend = HmacBackend(project_id, project_secret)
-        if not verify_prompt(str(prompt_text), str(actual_signature), backend):
-            from contextunity.core.exceptions import TamperDetectedError
-
-            raise TamperDetectedError(
-                message=(
-                    f"Prompt integrity violation on node '{node_name}': "
-                    "signature does not match stored prompt content. "
-                    "Possible infrastructure-level prompt injection."
-                ),
-                node_name=node_name,
-            )
-
-    def _prepare_execution(
-        state: GraphState,
-    ) -> tuple[Token[ContextToken | None], GraphState, bool]:
-        """Perform pre-execution validation, provenance tracking, and context setup.
-
-        Resolves node permissions, attenuates the context token, appends node execution and
-        secret-read actions to the token's provenance log, verifies OSS prompt integrity,
-        dispatches a telemetry start event, and injects the attenuated token into the state.
-
-        Args:
-            state: The current graph state.
-
-        Returns:
-            A tuple of (previous_context_token_ref, modified_state_with_attenuated_token, pii_masking_enabled).
-        """
-        required_scopes, actual_pii_masking, effective_tenants = _resolve_scopes_and_pii(state)
-        token_ref, attenuated = execute_with_token(state, required_scopes, effective_tenants)
-
-        from contextunity.router.core.context import append_provenance
-
-        # Record node execution step (flat string, not full token tuple)
-        append_provenance(f"node:{node_name}")
-
-        # Record infrastructural actions: Shield secret fetches and PII masking.
-        # Service provenance is determined by the PROJECT manifest, not the platform.
-        metadata = state.get("metadata", {})
-        project_cfg_raw = metadata.get("project_config", {})
-        project_cfg = dict(project_cfg_raw) if is_json_dict(project_cfg_raw) else {}
-        services_raw = project_cfg.get("services", {})
-        services = services_raw if is_json_dict(services_raw) else {}
-        shield_raw = services.get("shield")
-        shield_on = bool(is_json_dict(shield_raw) and shield_raw.get("enabled"))
-        for req in required_scopes:
-            if req.startswith("shield:secrets:read:") and req.count(":") >= 3:
-                if shield_on:
-                    append_provenance(req)
-            elif req == "privacy:anonymize":
-                append_provenance("privacy:pii_applied")
-
-        # Prompt integrity: OSS verifies HMAC; Shield mode loads prompt at execution.
-        _check_prompt_integrity(state)
-
-        try:
-            dispatch_custom_event(
-                "brain_event", {"event": BrainEvent(type="node_start", node=node_name)}
-            )
-        except RuntimeError:
-            pass
-
-        effective_state = state.copy()
-        effective_state["__token__"] = attenuated
-
-        return token_ref, effective_state, actual_pii_masking
-
-    async def _finalize_execution(
-        token_ref: Token[ContextToken | None],
-        *,
-        effective_state: GraphState,
-        recording_token: ContextToken | None,
-        started_at: float,
-        result: StateUpdate | None,
-        error: BaseException | None,
-    ) -> None:
-        """Perform post-execution cleanup, telemetry dispatch, and context restoration.
-
-        Dispatches a telemetry completion event for the node and restores the previous
-        unattenuated security context token in the contextvar.
-
-        Args:
-            token_ref: The contextvar token reference returned during context setup.
-        """
-        try:
-            dispatch_custom_event(
-                "brain_event", {"event": BrainEvent(type="node_end", node=node_name)}
-            )
-        except RuntimeError:
-            pass
-        reset_current_access_token(token_ref)
-        if recording_token is None:
-            return
-        from contextunity.router.core.config.main import get_core_config
-
-        if not get_core_config().memory.synapse_post_node_recording_enabled:
-            return
-        try:
-            observation = build_node_execution_observation(
-                node_name=node_name,
-                node_spec=spec,
-                state=effective_state,
-                token=recording_token,
-                started_at=started_at,
-                result=result,
-                error=error,
-            )
-        except Exception as exc:
-            # A failed record already writes DLQ-0 inside the recorder; a
-            # failed *build* must leave the same replayable trace, with
-            # whatever attribution is known at this point.
-            from contextunity.core.faults import fault_event
-
-            from contextunity.router.cortex.compiler.dlq0 import write_router_dlq_event
-
-            event = fault_event(
-                exc,
-                event_type="router.node.observation_build_failed",
-                error_code="synapse.observation_build_failed",
-                node_id=node_name,
-                retryable=False,
-                provenance=["router.secure_node"],
-                service="ContextRouter",
-                component="secure_node",
-                phase=2,
-                metadata={"source": "router.secure_node", "node_name": node_name},
-            )
-            await write_router_dlq_event(event)
-            logger.warning(
-                "Post-node observation build failed without masking node result: node=%s error=%s",
-                node_name,
-                exc.__class__.__name__,
-            )
-            return
-        try:
-            await record_node_execution_observation(observation, access_token=recording_token)
-        except Exception as exc:
-            # The recorder handles its own failures (including DLQ-0 fallback);
-            # reaching here means the DLQ path itself broke — log and move on,
-            # the node result must never be masked by observation plumbing.
-            logger.warning(
-                "Post-node observation failed without masking node result: node=%s error=%s",
-                node_name,
-                exc.__class__.__name__,
-            )
-
-    @functools.wraps(node_func)
-    async def secure_wrapper(
-        state: GraphState,
-        config: RunnableConfig,
-    ) -> StateUpdate:
-        """Execute the wrapped node within an isolated, capability-stripped context.
-
-        Args:
-            state: The incoming graph state.
-            config: Execution configuration dict for LangChain/LangGraph.
-
-        Returns:
-            The update dictionary or object returned by the wrapped node function.
-        """
-        recording_token = get_current_access_token()
-        started_at = perf_counter()
-        token_ref, effective_state, actual_pii = _prepare_execution(state)
-        result: StateUpdate | None = None
-        error: BaseException | None = None
-
-        try:
-            # ── Execute inner node ────────────────────────────────────
-            raw_result = node_func(effective_state, config)
-            result = await raw_result if inspect.isawaitable(raw_result) else raw_result
-
-            # ── PII bypass enforcement ────────────────────────────────
-            if actual_pii:
-                leaked_keys = (
-                    set(result.keys())
-                    - STATE_TOP_LEVEL_KEYS
-                    - {
-                        "dynamic",
-                        "_token_usage",
-                        "_start_ts",
-                        "_raw_output",
-                        "components",
-                        "structured_output",
-                        "__token__",
-                    }
-                )
-                if leaked_keys:
-                    logger.warning(
-                        (
-                            "PII_BYPASS Node '%s': keys %s written to root state, "
-                            "bypassing PII deanonymization. Use state_routing."
-                            "write_state_output() to write via dynamic bucket."
-                        ),
-                        node_name,
-                        leaked_keys,
-                    )
-
-            return result
-        except BaseException as exc:
-            error = exc
-            raise
-        finally:
-            await _finalize_execution(
-                token_ref,
-                effective_state=effective_state,
-                recording_token=recording_token,
-                started_at=started_at,
-                result=result,
-                error=error,
-            )
-
-    return secure_wrapper
+    from contextunity.router.cortex.secure_node_execution import build_secure_wrapper
+    from contextunity.router.cortex.secure_node_prompt import build_prompt_integrity_checker
+    from contextunity.router.cortex.secure_node_security import build_security_helpers
+
+    execute_with_token, resolve_scopes_and_pii = build_security_helpers(
+        node_name=node_name,
+        spec=spec,
+        requires_llm=requires_llm,
+        execute_tools=execute_tools,
+        service_scopes=service_scopes,
+        pii_masking=pii_masking,
+        model_secret_ref=model_secret_ref,
+        pass_through_token=pass_through_token,
+        resolve_node_effective_tenants=_resolve_node_effective_tenants_proxy,
+    )
+    check_prompt_integrity = build_prompt_integrity_checker(
+        node_name=node_name,
+        prompt_signature=prompt_signature,
+    )
+    return build_secure_wrapper(
+        node_name=node_name,
+        node_func=node_func,
+        spec=spec,
+        execute_with_token=execute_with_token,
+        resolve_scopes_and_pii=resolve_scopes_and_pii,
+        check_prompt_integrity=check_prompt_integrity,
+        dispatch_custom_event=_dispatch_custom_event_proxy,
+        build_node_execution_observation=_build_node_execution_observation_proxy,
+        record_node_execution_observation=_record_node_execution_observation_proxy,
+    )
 
 
 __all__ = ["make_secure_node"]

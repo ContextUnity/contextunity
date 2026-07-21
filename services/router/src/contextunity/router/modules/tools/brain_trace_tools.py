@@ -9,7 +9,7 @@ Key contract:
     * ``steps`` — **detailed** step-by-step timeline with per-step timing,
       request/result data, and token usage.  ContextForge renders this as the
       "Graph Journey" section and the "Conversation Flow" tab.
-    * The tool also records an **episodic memory** entry so the execution
+    * The tool also records an **conversation history memory** entry so the execution
       appears in the Memory Discovery section.
 
 Uses the same BrainClient singleton as brain_memory_tools.
@@ -19,17 +19,24 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from contextunity.core.types import ContextUnitPayload, JsonDict, JsonValue, is_json_dict
+from contextunity.core.types import JsonDict
 
 if TYPE_CHECKING:
     from contextunity.core.sdk import BrainClient
 
 from contextunity.core import get_contextunit_logger
 
+from contextunity.router.core.conversation_history import append_router_conversation_record
 from contextunity.router.langchain_boundaries import tool
 from contextunity.router.modules.tools import register_tool
+from contextunity.router.modules.tools.brain_trace_payloads import (
+    _conversation_record_metadata,
+    _token_usage_json,
+    _tool_calls_wire,
+    _trace_metadata,
+)
 from contextunity.router.modules.tools.schemas import (
-    EpisodeResult,
+    ConversationRecordResult,
     ToolCallSummary,
     TotalTokenUsage,
     TraceResult,
@@ -73,122 +80,14 @@ def _get_brain_client(tenant_id: str) -> BrainClient:
     return _brain_clients[tenant_id]
 
 
+def get_brain_trace_client(tenant_id: str) -> BrainClient:
+    """Return the authenticated tenant-scoped Brain trace client."""
+    return _get_brain_client(tenant_id)
+
+
 # ============================================================================
 # Tool: log_execution_trace
 # ============================================================================
-
-
-def _tool_calls_wire(calls: list[ToolCallSummary]) -> list[dict[str, object]]:
-    return [dict(tc) for tc in calls]
-
-
-def _steps_wire(steps: list[JsonDict] | None) -> list[dict[str, object]]:
-    """Serialize Graph Journey steps for Brain/view (UUID/datetime safe)."""
-    if not steps:
-        return []
-
-    from contextunity.core.types import is_object_dict, is_object_list
-
-    from contextunity.router.service.security import sanitize_for_struct
-
-    def _walk(span: object) -> dict[str, object] | None:
-        if not is_object_dict(span):
-            return None
-        out: dict[str, object] = {}
-        for key, value in span.items():
-            if key == "children" and is_object_list(value):
-                children = [child for item in value if (child := _walk(item)) is not None]
-                out[key] = children
-            else:
-                out[key] = sanitize_for_struct(value)
-        return out
-
-    wired: list[dict[str, object]] = []
-    for step in steps:
-        item = _walk(dict(step))
-        if item is not None:
-            wired.append(item)
-    return wired
-
-
-def _trace_metadata(
-    *,
-    metadata: JsonDict | None,
-    model_key: str,
-    platform: str,
-    iterations: int,
-    message_count: int,
-    steps: list[JsonDict] | None,
-) -> JsonDict:
-    from contextunity.core.types import is_json_value
-
-    from contextunity.router.service.security import sanitize_for_struct
-
-    wire: JsonDict = {}
-    if metadata:
-        for key, value in metadata.items():
-            # Steps are supplied from the tracer below; avoid caller-provided duplicates.
-            if key == "steps":
-                continue
-            sanitized = sanitize_for_struct(value)
-            if is_json_value(sanitized):
-                wire[key] = sanitized
-
-    if "model_key" not in wire:
-        wire["model_key"] = model_key
-    if "platform" not in wire:
-        wire["platform"] = platform
-    if "iterations" not in wire:
-        wire["iterations"] = iterations
-    if "message_count" not in wire:
-        wire["message_count"] = message_count
-
-    step_wire = _steps_wire(steps)
-    if step_wire:
-        steps_wire: list[JsonValue] = []
-        for step in step_wire:
-            if is_json_dict(step):
-                steps_wire.append(step)
-        if steps_wire:
-            wire["steps"] = steps_wire
-
-    return wire
-
-
-def _token_usage_json(usage: TotalTokenUsage) -> JsonDict:
-    raw = dict(usage)
-    return raw if is_json_dict(raw) else {}
-
-
-def _episode_metadata(
-    *,
-    agent_id: str,
-    trace_id: str,
-    user_query: str,
-    final_answer: str,
-    tool_calls: list[ToolCallSummary],
-    token_usage: TotalTokenUsage,
-    timing_ms: int,
-    platform: str,
-    iterations: int,
-) -> JsonDict:
-    tc = tool_calls or []
-    total_tokens = token_usage.get("input_tokens", 0) + token_usage.get("output_tokens", 0)
-    wire: ContextUnitPayload = {
-        "event_type": "agent_execution",
-        "agent_id": agent_id,
-        "trace_id": trace_id,
-        "status": "completed",
-        "user_query": user_query[:2000],
-        "final_answer": final_answer[:2000],
-        "tool_calls": _tool_calls_wire(tc),
-        "token_usage": _token_usage_json(token_usage),
-        "duration_ms": timing_ms,
-        "tokens_used": total_tokens,
-        "platform": platform,
-        "iterations": iterations,
-    }
-    return wire if is_json_dict(wire) else {}
 
 
 @tool
@@ -211,7 +110,7 @@ async def log_execution_trace(
     metadata: JsonDict | None = None,
     provenance: list[str] | None = None,
     security_flags: JsonDict | None = None,
-    record_episode: bool = True,
+    record_conversation: bool = True,
 ) -> TraceResult:
     """Log a full execution trace to contextunity.brain for observability.
 
@@ -241,7 +140,7 @@ async def log_execution_trace(
         metadata: Optional additional metadata.
         provenance: Optional provenance chain.
         security_flags: Optional security context.
-        record_episode: If True, also record an episodic memory entry.
+        record_conversation: If True, also record an conversation history memory entry.
 
     Returns:
         Dict with trace_id and success status.
@@ -284,8 +183,8 @@ async def log_execution_trace(
             len(tool_calls),
         )
 
-        # ── Episodic memory ──
-        if record_episode:
+        # ── Conversation History memory ──
+        if record_conversation and user_id is not None:
             try:
                 tc = tool_calls or []
                 task_summary = (user_query[:500] + "...") if len(user_query) > 500 else user_query
@@ -293,18 +192,21 @@ async def log_execution_trace(
                     (final_answer[:500] + "...") if len(final_answer) > 500 else final_answer
                 )
 
-                episode_content = (
+                conversation_record_content = (
                     f"User Task: {task_summary or 'No human query found'}\n\n"
                     f"Outcome: {outcome_summary or 'Agent completed with tool calls only'}\n\n"
                     f"Stats: {len(tc)} tool calls, {timing_ms}ms"
                 )
 
-                _ = await brain.add_episode(
+                _ = await append_router_conversation_record(
+                    brain,
                     tenant_id=tenant_id,
                     user_id=user_id,
-                    content=episode_content,
+                    content=conversation_record_content,
                     session_id=session_id,
-                    metadata=_episode_metadata(
+                    graph_run_id=trace_id,
+                    idempotency_key=f"router:trace:{trace_id}",
+                    metadata=_conversation_record_metadata(
                         agent_id=agent_id,
                         trace_id=trace_id,
                         user_query=user_query,
@@ -316,9 +218,9 @@ async def log_execution_trace(
                         iterations=iterations,
                     ),
                 )
-                logger.info("Recorded episode for trace %s", trace_id)
+                logger.info("Recorded conversation_record for trace %s", trace_id)
             except Exception as ep_err:
-                logger.warning("Episode recording failed: %s", ep_err)
+                logger.warning("Conversation Record recording failed: %s", ep_err)
 
         return {
             "success": True,
@@ -336,12 +238,12 @@ async def log_execution_trace(
 
 
 # ============================================================================
-# Tool: record_execution_episode
+# Tool: record_execution_conversation_record
 # ============================================================================
 
 
 @tool
-async def record_execution_episode(
+async def record_execution_conversation_record(
     tenant_id: str,
     user_id: str | None,
     session_id: str,
@@ -353,15 +255,15 @@ async def record_execution_episode(
     token_usage: TotalTokenUsage | None = None,
     timing_ms: int = 0,
     platform: str = "",
-) -> EpisodeResult:
-    """Record an execution episode in Brain's episodic memory.
+) -> ConversationRecordResult:
+    """Record an execution conversation_record in Brain's conversation history memory.
 
-    Creates a rich episodic memory entry summarizing the agent's execution.
+    Creates a rich conversation history memory entry summarizing the agent's execution.
     This feeds into ContextForge and can be recalled later.
 
-    Note: ``log_execution_trace`` already records an episode automatically
-    when ``record_episode=True`` (the default).  Use this tool only when
-    you need to record an episode WITHOUT a full trace.
+    Note: ``log_execution_trace`` already records an conversation_record automatically
+    when ``record_conversation=True`` (the default).  Use this tool only when
+    you need to record an conversation_record WITHOUT a full trace.
 
     Args:
         tenant_id: Tenant identifier.
@@ -377,26 +279,31 @@ async def record_execution_episode(
         platform: Platform identifier (e.g. "contextmed", "grpc").
 
     Returns:
-        Dict with episode_id and success status.
+        Dict with conversation_record_id and success status.
     """
     try:
+        if user_id is None:
+            return {"success": False, "error": "conversation history requires user_id"}
         brain = _get_brain_client(tenant_id)
         task_summary = (user_query[:500] + "...") if len(user_query) > 500 else user_query
         outcome_summary = (final_answer[:500] + "...") if len(final_answer) > 500 else final_answer
 
-        episode_content = (
+        conversation_record_content = (
             f"User Task: {task_summary or 'No human query found'}\n\n"
             f"Outcome: {outcome_summary or 'Agent completed with tool calls only'}\n\n"
             f"Stats: {len(tool_calls or [])} tool calls, {timing_ms}ms"
         )
 
         usage: TotalTokenUsage = token_usage or TotalTokenUsage()
-        episode_id = await brain.add_episode(
+        conversation_record_ref = await append_router_conversation_record(
+            brain,
             tenant_id=tenant_id,
             user_id=user_id,
-            content=episode_content,
+            content=conversation_record_content,
             session_id=session_id,
-            metadata=_episode_metadata(
+            graph_run_id=trace_id or None,
+            idempotency_key=f"router:execution:{trace_id or session_id}",
+            metadata=_conversation_record_metadata(
                 agent_id=agent_id,
                 trace_id=trace_id,
                 user_query=user_query,
@@ -409,17 +316,20 @@ async def record_execution_episode(
             ),
         )
 
-        logger.info("Recorded episode %s for session %s", episode_id, session_id)
+        conversation_record_id = str(conversation_record_ref.record_id)
+        logger.info(
+            "Recorded conversation_record %s for session %s", conversation_record_id, session_id
+        )
         return {
             "success": True,
-            "episode_id": episode_id,
+            "conversation_record_id": conversation_record_id,
         }
     except Exception as e:
         detail_attr = getattr(e, "details", None)
         detail = str(detail_attr() if callable(detail_attr) else (detail_attr or e))
         code_attr = getattr(e, "code", None)
         code = str(code_attr() if callable(code_attr) else (code_attr or type(e).__name__))
-        logger.error("Brain episode failed [%s]: %s", code, detail)
+        logger.error("Brain conversation_record failed [%s]: %s", code, detail)
         return {"success": False, "error": detail}
 
 
@@ -429,7 +339,7 @@ async def record_execution_episode(
 
 _TRACE_TOOLS = [
     log_execution_trace,
-    record_execution_episode,
+    record_execution_conversation_record,
 ]
 
 for _t in _TRACE_TOOLS:
@@ -439,5 +349,5 @@ logger.info("Registered %d Brain trace tools", len(_TRACE_TOOLS))
 
 __all__ = [
     "log_execution_trace",
-    "record_execution_episode",
+    "record_execution_conversation_record",
 ]

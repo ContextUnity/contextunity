@@ -18,7 +18,7 @@ class TestShieldVerifySecret:
             "contextunity.router.service.shield_client.shield_get_secret",
             lambda path, **kw: None,
         )
-        assert shield_verify_secret("path/key", "candidate") is False
+        assert shield_verify_secret("path/key", "candidate", tenant_id="acme") is False
 
     def test_matching_secret_returns_true(self, monkeypatch):
         """Stored secret matches candidate → True."""
@@ -26,7 +26,7 @@ class TestShieldVerifySecret:
             "contextunity.router.service.shield_client.shield_get_secret",
             lambda path, **kw: "correct-secret",
         )
-        assert shield_verify_secret("path/key", "correct-secret") is True
+        assert shield_verify_secret("path/key", "correct-secret", tenant_id="acme") is True
 
     def test_mismatched_secret_returns_false(self, monkeypatch):
         """Stored secret does not match candidate → False."""
@@ -34,4 +34,4 @@ class TestShieldVerifySecret:
             "contextunity.router.service.shield_client.shield_get_secret",
             lambda path, **kw: "correct-secret",
         )
-        assert shield_verify_secret("path/key", "wrong-secret") is False
+        assert shield_verify_secret("path/key", "wrong-secret", tenant_id="acme") is False

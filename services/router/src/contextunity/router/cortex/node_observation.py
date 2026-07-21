@@ -152,7 +152,7 @@ def build_node_execution_observation(
     error_type = error.__class__.__name__ if error is not None else None
     tenant_id = _resolve_tenant_id(state, token)
     graph_name = _metadata_str(state, "graph_name")
-    graph_run_id = _state_str(state, "trace_id") or _metadata_str(state, "langfuse_trace_id")
+    graph_run_id = _state_str(state, "trace_id")
     node_role = _resolve_node_role(node_name, node_spec)
     action_data: JsonDict = {
         "success": success,

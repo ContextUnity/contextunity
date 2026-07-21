@@ -1,8 +1,12 @@
+import grpc
 import pytest
-from contextunity.core import ContextUnit
+from contextunity.core import ContextToken, ContextUnit, ProjectBound, contextunit_pb2
 
+import contextunity.router.service.mixins.execution.node as node_module
+from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
 from contextunity.router.service.mixins.execution.node import NodeExecutionMixin
-from contextunity.router.service.payloads import ExecuteNodePayload
+from contextunity.router.service.mixins.execution.types import ResolvedGraph
+from contextunity.router.service.payloads import ExecuteAgentPayload, ExecuteNodePayload
 
 
 class MockNodeExecutor:
@@ -59,14 +63,32 @@ def mock_server():
     return MockServer()
 
 
-from contextunity.core import contextunit_pb2  # noqa: E402
-
-import contextunity.router.service.mixins.execution.node as node_module  # noqa: E402
-from contextunity.router.service.mixins.execution.types import ResolvedGraph  # noqa: E402
+async def dummy_log(**kwargs: object) -> None:
+    _ = kwargs
 
 
-async def dummy_log(*args, **kwargs):
-    pass
+def _project_token(project_id: str) -> ContextToken:
+    return ContextToken(
+        token_id=f"token:{project_id}",
+        user_id="user-123",
+        project_binding=ProjectBound(project_id),
+        allowed_tenants=("tenant-1", "org-tenant"),
+    )
+
+
+def _prepared_execution_context(
+    params: ExecuteAgentPayload,
+    *,
+    project_id: str,
+) -> tuple[object, dict[str, object], str, list[BrainAutoTracer], BrainAutoTracer]:
+    tracer = BrainAutoTracer()
+    return (
+        params.input,
+        {"project_config": {"project_id": project_id, "registration_hash": "a" * 64}},
+        "user-123",
+        [tracer],
+        tracer,
+    )
 
 
 @pytest.mark.asyncio
@@ -92,15 +114,17 @@ async def test_execute_node_callbacks_keyed_by_project_id_not_tenant(mock_server
     monkeypatch.setattr(
         node_module,
         "prepare_execution",
-        lambda params, tenant, token, configs: (params.input, {}, "user-123", [], None, None),
+        lambda params, tenant, token, configs: _prepared_execution_context(
+            params, project_id="acme-proj"
+        ),
     )
     monkeypatch.setattr(node_module, "_resolve_tenant_id", lambda token: "org-tenant")
     monkeypatch.setattr(node_module, "build_execution_token", lambda *args, **kwargs: args[0])
-    monkeypatch.setattr(node_module, "log_execution_trace", dummy_log)
+    monkeypatch.setattr(node_module, "finalize_runtime_evidence", dummy_log)
     monkeypatch.setattr(
         node_module,
         "validate_dispatcher_access",
-        lambda unit, context, permission=None, rpc_name=None: "fake-token",
+        lambda unit, context, permission=None, rpc_name=None: _project_token("acme-proj"),
     )
 
     payload = ExecuteNodePayload(
@@ -129,15 +153,17 @@ async def test_execute_node_success(mock_server, monkeypatch):
     monkeypatch.setattr(
         node_module,
         "prepare_execution",
-        lambda params, tenant, token, configs: (params.input, {}, "user-123", [], None, None),
+        lambda params, tenant, token, configs: _prepared_execution_context(
+            params, project_id="tenant-1"
+        ),
     )
     monkeypatch.setattr(node_module, "_resolve_tenant_id", lambda token: "tenant-1")
     monkeypatch.setattr(node_module, "build_execution_token", lambda *args, **kwargs: args[0])
-    monkeypatch.setattr(node_module, "log_execution_trace", dummy_log)
+    monkeypatch.setattr(node_module, "finalize_runtime_evidence", dummy_log)
     monkeypatch.setattr(
         node_module,
         "validate_dispatcher_access",
-        lambda unit, context, permission=None, rpc_name=None: "fake-token",
+        lambda unit, context, permission=None, rpc_name=None: _project_token("tenant-1"),
     )
 
     payload = ExecuteNodePayload(
@@ -178,10 +204,13 @@ async def test_execute_node_hidden_node_raises_security_error(mock_server, monke
     )
     unit = ContextUnit(payload=payload.model_dump())
 
-    # grpc_error_handler catches SecurityError, sets context code/details
+    # grpc_error_handler returns the bounded denial envelope, never node output.
     context = MockContext()
     response = await mock_server.ExecuteNode(unit.to_protobuf(contextunit_pb2), context)
-    assert context._details is not None or response is not None
+    assert context._code == grpc.StatusCode.PERMISSION_DENIED
+    assert context._details is not None and "SECURITY_ERROR" in context._details
+    assert response.payload["error_type"] == "permission_denied"
+    assert "output" not in response.payload
 
 
 @pytest.mark.asyncio
@@ -211,5 +240,8 @@ async def test_execute_node_no_callbacks_registered(mock_server, monkeypatch):
 
     context = MockContext()
     response = await mock_server.ExecuteNode(unit.to_protobuf(contextunit_pb2), context)
-    # Should be rejected — no callbacks registered means fail-closed
-    assert context._details is not None or response is not None
+    # No callbacks registered must be a bounded denial, never a normal node response.
+    assert context._code == grpc.StatusCode.PERMISSION_DENIED
+    assert context._details is not None and "SECURITY_ERROR" in context._details
+    assert response.payload["error_type"] == "permission_denied"
+    assert "output" not in response.payload

@@ -184,11 +184,14 @@ class TestSequentialFallback:
             await fb.generate(_text_request())
 
     @pytest.mark.anyio
-    async def test_exhausted_includes_last_error(self):
+    async def test_exhausted_redacts_last_error_detail(self, caplog: pytest.LogCaptureFixture):
+        caplog.set_level("WARNING")
         fail = StubModel(text="oops", fail=ModelTimeoutError)
         fb = _fallback([("slow", fail)])
-        with pytest.raises(ModelExhaustedError, match="Last error"):
+        with pytest.raises(ModelExhaustedError, match="Last error category") as error:
             await fb.generate(_text_request())
+        assert "oops" not in str(error.value)
+        assert "oops" not in caplog.text
 
 
 # ═════════════════════════════════════════════════════════════════════
@@ -299,6 +302,24 @@ class TestStreamingFallback:
         deltas = [e for e in events if isinstance(e, TextDeltaEvent)]
         assert len(deltas) == 1
         assert deltas[0].delta == "OK"
+
+    @pytest.mark.anyio
+    async def test_stream_fallback_on_initial_error_event(self):
+        class ErrorEventModel(StubModel):
+            async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
+                _ = request
+                yield ErrorEvent(error="raw provider stream error")
+
+        fail = ErrorEventModel(text="fail")
+        success = StubModel(text="OK")
+        fb = _fallback([("fail", fail), ("ok", success)])
+        events = []
+        async for event in fb.stream(_text_request()):
+            events.append(event)
+        deltas = [event for event in events if isinstance(event, TextDeltaEvent)]
+        assert len(deltas) == 1
+        assert deltas[0].delta == "OK"
+        assert not any(isinstance(event, ErrorEvent) for event in events)
 
     @pytest.mark.anyio
     async def test_stream_quota_exhausted_fallback(self):

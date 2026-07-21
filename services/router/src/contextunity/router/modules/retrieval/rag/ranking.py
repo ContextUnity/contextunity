@@ -67,7 +67,7 @@ async def rerank_documents(
     source_type: str | None = None,
 ) -> list[RetrievedDoc]:
     """Rerank documents using Vertex AI Ranking API (async)."""
-    from contextunity.router.modules.observability.langfuse import retrieval_span
+    from contextunity.router.modules.observability.scoped_observation import observation_scope
 
     if not _is_reranking_enabled():
         logger.debug("Reranking disabled, returning original documents")
@@ -92,9 +92,9 @@ async def rerank_documents(
         )
         docs_to_rank = docs_to_rank[:MAX_RANK_RECORDS]
 
-    with retrieval_span(
+    with observation_scope(
         name="rerank",
-        input_data={"query": query, "source_type": source_type, "doc_count": len(docs_to_rank)},
+        attributes={"source_type": source_type, "doc_count": len(docs_to_rank)},
     ) as span_ctx:
         try:
             cfg = get_core_config()

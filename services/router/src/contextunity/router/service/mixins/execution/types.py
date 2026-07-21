@@ -23,7 +23,6 @@ from contextunity.router.cortex.types import (
     RunnableGraph,
     StateUpdate,
 )
-from contextunity.router.modules.observability import LangfuseRequestCtx
 from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
 from contextunity.router.service.shield_check import ShieldCheckResult
 
@@ -137,7 +136,6 @@ class ExecutionContext(NamedTuple):
     effective_user_id: str | None
     callbacks: list[BaseCallbackHandler]
     auto_tracer: BrainAutoTracer
-    langfuse_ctx: LangfuseRequestCtx
 
 
 class ResolvedGraph(NamedTuple):

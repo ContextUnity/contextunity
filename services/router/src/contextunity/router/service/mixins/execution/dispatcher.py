@@ -38,6 +38,7 @@ from contextunity.router.service.shield_check import check_user_input
 
 from .helpers import (
     _intersect_tenant_with_project,
+    _require_project_binding,
     _resolve_tenant_id,
     get_registered_project_config,
 )
@@ -59,6 +60,10 @@ def _authorized_dispatcher_project_config(
     if project_id and not project_config:
         raise ConfigurationError(f"Unknown dispatcher project_id '{project_id}'")
     if project_config:
+        resolved_project_id = project_config.get("project_id")
+        if not isinstance(resolved_project_id, str) or not resolved_project_id:
+            raise ConfigurationError("Registered dispatcher project has no project_id")
+        _require_project_binding(token, resolved_project_id)
         tenant_id = _intersect_tenant_with_project(token, tenant_id, project_config)
     return project_config, tenant_id
 

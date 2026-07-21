@@ -50,10 +50,6 @@ def _optional_str(value: object) -> str | None:
     return str(value) if value is not None else None
 
 
-def _normalize_tenant_id(tenant_id: str | None) -> str:
-    return tenant_id or "default"
-
-
 def _resolve_tenant(requested: str | None) -> str:
     """Derive the effective tenant from the verified caller token.
 
@@ -61,27 +57,20 @@ def _resolve_tenant(requested: str | None) -> str:
     resolution fails closed without a token. Matches Brain handler semantics:
     empty allowed_tenants is never treated as cross-tenant access.
     """
-    from contextunity.core.exceptions import SecurityError
+    from contextunity.core.authz import resolve_token_tenant
 
     from contextunity.router.modules.tools.auth_context import resolve_tool_context_token
 
     token = resolve_tool_context_token()
-    if token.has_permission("admin:all"):
-        return _normalize_tenant_id(requested)
-    allowed = token.allowed_tenants
-    if not allowed:
-        raise SecurityError("Redis memory tool: token grants no tenant access")
-    if requested is None:
-        if len(allowed) == 1:
-            return allowed[0]
-        raise SecurityError(
-            "Redis memory tool: tenant_id is required when the token allows multiple tenants"
-        )
-    if requested not in allowed:
-        raise SecurityError(
-            f"Redis memory tool: tenant '{requested}' is not allowed by the caller token"
-        )
-    return requested
+    if token.has_permission("admin:all") and requested is None:
+        from contextunity.core.exceptions import SecurityError
+
+        raise SecurityError("Redis memory tool requires an explicit tenant_id for admin:all")
+    return resolve_token_tenant(
+        token,
+        requested_tenant_id=requested,
+        boundary="Redis memory tool",
+    )
 
 
 # ============================================================================
@@ -89,26 +78,20 @@ def _resolve_tenant(requested: str | None) -> str:
 # ============================================================================
 
 
-def _make_query_cache_key(query: str, tenant_id: str | None = None) -> str:
+def _make_query_cache_key(query: str, tenant_id: str) -> str:
     """Create cache key for query results."""
     query_hash = hashlib.sha256(query.encode()).hexdigest()[:16]
-    tenant_id = _normalize_tenant_id(tenant_id)
-    tenant_prefix = f"{tenant_id}:" if tenant_id else ""
-    return f"cache:query:{tenant_prefix}{query_hash}"
+    return f"cache:query:{tenant_id}:{query_hash}"
 
 
-def _make_session_key(session_id: str, tenant_id: str | None = None) -> str:
+def _make_session_key(session_id: str, tenant_id: str) -> str:
     """Create cache key for session data."""
-    tenant_id = _normalize_tenant_id(tenant_id)
-    tenant_prefix = f"{tenant_id}:" if tenant_id else ""
-    return f"session:{tenant_prefix}{session_id}"
+    return f"session:{tenant_id}:{session_id}"
 
 
-def _make_memory_key(key: str, session_id: str, tenant_id: str | None = None) -> str:
+def _make_memory_key(key: str, session_id: str, tenant_id: str) -> str:
     """Create cache key for memory entries."""
-    tenant_id = _normalize_tenant_id(tenant_id)
-    tenant_prefix = f"{tenant_id}:" if tenant_id else ""
-    return f"memory:{tenant_prefix}{session_id}:{key}"
+    return f"memory:{tenant_id}:{session_id}:{key}"
 
 
 @tool

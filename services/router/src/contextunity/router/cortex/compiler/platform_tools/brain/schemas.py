@@ -2,6 +2,7 @@
 
 from typing import ClassVar, Literal
 
+from contextunity.core.sdk.types import BrainReadDepth
 from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.cortex.types import JsonMetadata
@@ -26,7 +27,7 @@ class BrainMemoryReadConfig(BaseModel, frozen=True):
     Phase 3 M04: must accept every field the compiler emits on
     ``_memory_load``:
 
-    - ``include_facts`` / ``include_episodes`` / ``facts_limit`` / ``last_n``
+    - ``include_facts`` / ``include_conversation_history`` / ``facts_limit`` / ``last_n``
     - ``search_depth`` (depth tier label for telemetry / cache)
     - ``scope_path`` (BrainCell/fact filter only)
 
@@ -41,9 +42,9 @@ class BrainMemoryReadConfig(BaseModel, frozen=True):
     memory_scope: str = "default"
     user_id: str | None = None
     include_facts: bool = True
-    include_episodes: bool = True
+    include_conversation_history: bool = True
     # Emitted by memory_injection._make_memory_load_node for all depth tiers.
-    search_depth: Literal["shallow", "standard", "deep", "research"] | None = Field(
+    search_depth: BrainReadDepth | None = Field(
         default=None,
         description="Depth tier label from graph memory config (shallow/standard/deep/research).",
     )

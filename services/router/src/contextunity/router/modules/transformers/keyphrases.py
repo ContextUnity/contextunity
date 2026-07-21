@@ -163,7 +163,20 @@ TEXT:
         )
 
         try:
-            response = await llm.generate(request)
+            from contextunity.router.modules.models.invocation_gateway import (
+                ModelInvocationContext,
+            )
+            from contextunity.router.modules.models.runtime_gateway import (
+                create_runtime_model_invocation_gateway,
+            )
+
+            response = (
+                await create_runtime_model_invocation_gateway().generate(
+                    llm,
+                    request,
+                    context=ModelInvocationContext.keyphrase_extraction(),
+                )
+            ).response
             raw = (response.text or "").strip()
             if raw.startswith("```"):
                 lines = raw.split("\n")

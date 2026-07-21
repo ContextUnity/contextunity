@@ -54,6 +54,24 @@ class TestPlatformToolRegistryCore:
         assert registration.config_schema is SampleToolConfig
         assert registration.required_scopes == ["brain:read"]
         assert registration.service_prefix == "brain"
+        assert registration.effect_policy == "effectful"
+
+    def test_read_only_effect_policy_is_an_explicit_closed_declaration(self) -> None:
+        from contextunity.router.cortex.compiler.platform_registry import PlatformToolRegistry
+
+        registry = PlatformToolRegistry()
+
+        async def read_executor(state: dict, config: BaseModel) -> dict:
+            return {"result": "ok"}
+
+        registry.register(
+            binding="brain_search",
+            executor=read_executor,
+            config_schema=SampleToolConfig,
+            required_scopes=["brain:read"],
+            effect_policy="read_only",
+        )
+        assert registry.get("brain_search").effect_policy == "read_only"
 
     def test_get_unknown_binding_raises(self):
         from contextunity.router.cortex.compiler.platform_registry import (

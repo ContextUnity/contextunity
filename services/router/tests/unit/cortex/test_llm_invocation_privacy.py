@@ -10,6 +10,7 @@ from contextunity.core.tokens import TokenBuilder
 from contextunity.router.core.context import reset_current_access_token, set_current_access_token
 from contextunity.router.cortex.compiler.node_executors import llm_invocation
 from contextunity.router.modules.models.base import BaseLLM
+from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
 from contextunity.router.modules.models.types import (
     ModelRequest,
     ModelResponse,
@@ -54,6 +55,7 @@ async def test_generate_with_node_privacy_masks_provider_request(monkeypatch):
             cast(BaseLLM, object()),
             ModelRequest(parts=[TextPart(text="Лікар Іван Петренко, john@example.com")]),
             None,
+            invocation_context=ModelInvocationContext.graph_llm_node(),
             node_name="planner",
             state={"metadata": {"session_id": "test-session"}},
         )

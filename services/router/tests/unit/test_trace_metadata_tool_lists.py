@@ -6,8 +6,7 @@ showed empty for non-dispatcher executions. The propagation path is:
 
 1. ``prepare_execution`` in ``helpers.py`` lifts ``allowed_tools`` /
    ``denied_tools`` from ``execution_input`` into ``metadata``.
-2. ``_clean_for_trace`` preserves them (it only redacts
-   ``project_config`` and Langfuse keys).
+2. ``_clean_for_trace`` preserves them while redacting project configuration.
 3. ``_trace_metadata`` in ``brain_trace_tools`` passes everything
    through to the Brain wire payload.
 4. View dashboard ``traces/detail.py`` reads ``meta.get("allowed_tools")``
@@ -103,17 +102,3 @@ def test_metadata_drops_non_string_tool_entries() -> None:
     )
     # Only the two valid strings survive
     assert wire.get("allowed_tools") == ["valid", "also_valid"]
-
-
-def test_metadata_drops_request_controlled_langfuse_credentials() -> None:
-    meta = execution_metadata_from_payload(
-        {
-            "langfuse_secret_key": "attacker-secret",
-            "langfuse_public_key": "attacker-public",
-            "langfuse_host": "http://attacker.invalid",
-        }
-    )
-
-    assert "langfuse_secret_key" not in meta
-    assert "langfuse_public_key" not in meta
-    assert "langfuse_host" not in meta

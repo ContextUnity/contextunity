@@ -6,102 +6,31 @@ Selection, resolve, runtime, catalog, and LLM dispatch error paths.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
+from unit.conductor.conductor_fail_closed_support import (
+    CATALOG_PATH,
+    _entry,
+    _q,
+    _req,
+)
+from unit.conductor.conductor_fail_closed_support import (
+    _clear as _clear,
+)
+from unit.conductor.conductor_fail_closed_support import (
+    catalog as catalog,
+)
 
 from contextunity.router.conductor import (
     ModelCatalogEntry,
     ModelCatalogError,
-    ModelSelectionRequest,
-    clear_conductor_runtime_metrics,
-    clear_model_catalog_cache,
     conductor_runtime_metrics,
     load_model_catalog,
     select_cheapest_viable,
     select_model_runtime,
 )
 from contextunity.router.conductor.catalog import estimate_cost_usd
-from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
-
-_REPO_ROOT = Path(__file__).resolve().parents[5]
-FIXTURE_DIR = _REPO_ROOT / "tests" / "fixtures" / "phase3"
-CATALOG_PATH = FIXTURE_DIR / "models.yml"
-
-
-@pytest.fixture(autouse=True)
-def _clear() -> None:
-    clear_model_catalog_cache()
-    clear_conductor_runtime_metrics()
-    reset_core_config()
-    yield
-    clear_model_catalog_cache()
-    clear_conductor_runtime_metrics()
-    reset_core_config()
-
-
-@pytest.fixture
-def catalog() -> list[ModelCatalogEntry]:
-    return load_model_catalog(CATALOG_PATH)
-
-
-def _req(
-    *,
-    tenant_id: str = "acme_backend",
-    task_type: str = "memory_extract",
-    node_role: str = "worker",
-    quality_threshold: float = 0.7,
-    max_cost_usd: float | None = 0.01,
-    default_safe_model: str | None = "mock/balanced",
-    pinned_model: str | None = None,
-    input_tokens_estimate: int = 500,
-    output_tokens_estimate: int = 200,
-) -> ModelSelectionRequest:
-    return ModelSelectionRequest(
-        tenant_id=tenant_id,
-        task_type=task_type,
-        node_role=node_role,
-        quality_threshold=quality_threshold,
-        max_cost_usd=max_cost_usd,
-        default_safe_model=default_safe_model,
-        pinned_model=pinned_model,
-        input_tokens_estimate=input_tokens_estimate,
-        output_tokens_estimate=output_tokens_estimate,
-    )
-
-
-def _q(model_id: str, q: float) -> dict[str, object]:
-    return {
-        "id": f"syn-{model_id}-{q}",
-        "q_composite": q,
-        "action_data": {"model_id": model_id},
-        "metadata": {},
-    }
-
-
-def _entry(
-    model_id: str,
-    *,
-    input_cost: float = 0.001,
-    output_cost: float = 0.002,
-    context_limit: int = 8000,
-    quality_floor: float = 0.75,
-    tenants: frozenset[str] = frozenset({"*"}),
-) -> ModelCatalogEntry:
-    return ModelCatalogEntry(
-        model_id=model_id,
-        provider="mock",
-        input_cost_per_1k=input_cost,
-        output_cost_per_1k=output_cost,
-        latency_class="low",
-        context_limit=context_limit,
-        quality_floor=quality_floor,
-        allowed_tenants=tenants,
-        allowed_features=frozenset({"*"}),
-        capabilities=frozenset({"extract"}),
-        policy_class="standard",
-    )
+from contextunity.router.core.config import RouterConfig, set_core_config
 
 
 def test_pinned_model_context_exceeded_rejects(catalog: list[ModelCatalogEntry]) -> None:
@@ -182,7 +111,7 @@ async def test_explicit_policy_model_is_authoritative_at_runtime() -> None:
     assert result.reason == "manifest_pinned"
 
 
-def test_l1_string_bool_ignored_with_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_c1_string_bool_ignored_with_warning(monkeypatch: pytest.MonkeyPatch) -> None:
     import contextunity.router.conductor.resolve as resolve_mod
 
     warnings: list[object] = []
@@ -197,7 +126,7 @@ def test_l1_string_bool_ignored_with_warning(monkeypatch: pytest.MonkeyPatch) ->
     assert any("cost_aware_enabled" in str(w) for w in warnings)
 
 
-def test_l1_string_numeric_ignored_with_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_c1_string_numeric_ignored_with_warning(monkeypatch: pytest.MonkeyPatch) -> None:
     import contextunity.router.conductor.resolve as resolve_mod
 
     warnings: list[object] = []
@@ -219,7 +148,7 @@ def test_l1_string_numeric_ignored_with_warning(monkeypatch: pytest.MonkeyPatch)
     assert len(warnings) >= 2
 
 
-def test_l1_unknown_keys_silently_ignored() -> None:
+def test_c1_unknown_keys_silently_ignored() -> None:
     cfg = RouterConfig()
     cfg.conductor.quality_threshold = 0.6
     set_core_config(cfg)
@@ -234,7 +163,7 @@ def test_l1_unknown_keys_silently_ignored() -> None:
         }
     )
     assert merged.cost_aware_enabled is True
-    assert merged.quality_threshold == 0.6  # L0 unchanged
+    assert merged.quality_threshold == 0.6  # C0 unchanged
 
 
 @pytest.mark.asyncio
@@ -368,149 +297,3 @@ def test_zero_cost_model_selected_as_cheapest() -> None:
     assert result.estimated_cost_usd == 0.0
     assert result.reason == "cheapest_viable"
     assert estimate_cost_usd(free, input_tokens=500, output_tokens=200) == 0.0
-
-
-@pytest.mark.asyncio
-async def test_llm_dispatch_runtime_error_records_alarm(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """dispatch_custom_event raises → alarm, no crash, static model still used."""
-    from contextunity.core.tokens import TokenBuilder
-
-    from contextunity.router.cortex.compiler.node_executors.llm import make_llm_node
-    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
-
-    clear_conductor_runtime_metrics()
-    cfg = RouterConfig()
-    cfg.conductor.cost_aware_enabled = True
-    cfg.conductor.models_catalog_path = str(CATALOG_PATH)
-    set_core_config(cfg)
-
-    async def _fake_select(**kwargs: object) -> tuple[str, Any, Any]:
-        from contextunity.router.conductor.resolve import resolve_conductor_policy
-        from contextunity.router.conductor.types import ModelSelectionResult
-
-        res = ModelSelectionResult(
-            status="selected",
-            selected_model="mock/balanced",
-            estimated_cost_usd=0.001,
-            reason="cheapest_viable",
-            candidates=(),
-            q_value_evidence=(),
-            fallback_reason=None,
-            task_type="llm_prompt",
-            tenant_id="acme_backend",
-            node_role="worker",
-        )
-        return "mock/balanced", res, resolve_conductor_policy()
-
-    monkeypatch.setattr(
-        "contextunity.router.conductor.runtime.select_model_runtime",
-        _fake_select,
-    )
-    monkeypatch.setattr(
-        "contextunity.router.cortex.compiler.node_executors.llm.dispatch_custom_event",
-        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no callback manager")),
-    )
-
-    with patch(
-        "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
-    ) as mock_reg:
-        mock_model = AsyncMock()
-        mock_model.generate.return_value = ModelResponse(
-            text="ok",
-            raw_provider=ProviderInfo(
-                provider="mock", model_name="mock/balanced", model_key="mock/balanced"
-            ),
-        )
-        mock_reg.return_value.create_llm.return_value = mock_model
-
-        token = TokenBuilder().mint_root(
-            user_ctx={},
-            user_id="u1",
-            permissions=["brain:write"],
-            ttl_s=3600,
-            allowed_tenants=["acme_backend"],
-        )
-        state = {
-            "__token__": token,
-            "messages": [{"role": "user", "content": "hi"}],
-            "metadata": {"project_config": {}, "graph_name": "g"},
-        }
-        executor = make_llm_node(
-            {"name": "n1", "type": "llm", "model": "openai/gpt-4o", "config": {}},
-            {},
-        )
-        result = await executor(state, {})
-        assert result is not None
-        assert conductor_runtime_metrics().get("model_selection_event_dispatch_failed", 0) >= 1
-
-
-@pytest.mark.asyncio
-async def test_llm_dispatch_fires_on_catalog_missing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """catalog_missing dispatches event then fail-closes (no static fallback)."""
-    from contextunity.core.tokens import TokenBuilder
-
-    from contextunity.router.core.exceptions import RouterLLMError
-    from contextunity.router.cortex.compiler.node_executors.llm import make_llm_node
-
-    events: list[tuple[object, object]] = []
-
-    async def _fake_select(**kwargs: object) -> tuple[None, Any, Any]:
-        from contextunity.router.conductor.resolve import resolve_conductor_policy
-        from contextunity.router.conductor.types import ModelSelectionResult
-
-        res = ModelSelectionResult(
-            status="rejected",
-            selected_model=None,
-            estimated_cost_usd=None,
-            reason="catalog_missing",
-            candidates=(),
-            q_value_evidence=(),
-            fallback_reason="catalog_missing",
-            task_type="llm_prompt",
-            tenant_id="acme_backend",
-            node_role="worker",
-            event_type="router.model.rejected",
-        )
-        return None, res, resolve_conductor_policy()
-
-    monkeypatch.setattr(
-        "contextunity.router.conductor.runtime.select_model_runtime",
-        _fake_select,
-    )
-    monkeypatch.setattr(
-        "contextunity.router.cortex.compiler.node_executors.llm.dispatch_custom_event",
-        lambda name, payload, **k: events.append((name, payload)),
-    )
-
-    cfg = RouterConfig()
-    cfg.conductor.cost_aware_enabled = True
-    set_core_config(cfg)
-
-    token = TokenBuilder().mint_root(
-        user_ctx={},
-        user_id="u1",
-        permissions=["brain:write"],
-        ttl_s=3600,
-        allowed_tenants=["acme_backend"],
-    )
-    state = {
-        "__token__": token,
-        "messages": [{"role": "user", "content": "hi"}],
-        "metadata": {"project_config": {}, "graph_name": "g"},
-    }
-    executor = make_llm_node(
-        {"name": "n1", "type": "llm", "model": "openai/gpt-4o", "config": {}},
-        {},
-    )
-    with pytest.raises(RouterLLMError, match="cost-aware model selection rejected"):
-        await executor(state, {})
-    assert events, "dispatch_custom_event must fire for catalog_missing before reject"
-    assert any(
-        (isinstance(p, dict) and p.get("reason") == "catalog_missing")
-        or (isinstance(n, str) and "rejected" in n)
-        for n, p in events
-    )

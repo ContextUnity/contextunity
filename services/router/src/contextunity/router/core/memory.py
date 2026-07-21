@@ -1,4 +1,4 @@
-"""Memory manager — orchestrates Semantic, Episodic, and Entity memory layers.
+"""Memory manager — orchestrates Semantic, Conversation History, and Entity memory layers.
 
 Uses BrainClient SDK for all persistent memory operations.
 """
@@ -7,29 +7,37 @@ from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.sdk import BrainClient
-from contextunity.core.types import JsonDict, WireValue, is_json_dict
+from contextunity.core.types import JsonDict, WireValue
 
 from .config import RouterConfig
+from .conversation_history import append_router_conversation_record
 
 logger = get_contextunit_logger(__name__)
 
 
 class MemoryManager:
-    """Orchestrates Semantic, Episodic, and Entity memory layers.
+    """Orchestrates Semantic, Conversation History, and Entity memory layers.
 
     Builds context blocks for LLM nodes using real Brain data.
     """
 
-    def __init__(self, config: RouterConfig):
-        """Resolve the first configured tenant and create a ``BrainClient`` with a service token."""
+    def __init__(self, config: RouterConfig, *, tenant_id: str):
+        """Create a Brain client scoped to an explicitly authorized configured tenant."""
         self.config: RouterConfig = config
 
         from contextunity.router.core.brain_token import get_brain_service_token
 
-        tenant_scope = tuple(config.router.tenants or ("default",))
+        tenant_scope = tuple(config.router.tenants)
+        if tenant_id not in tenant_scope:
+            from contextunity.core.exceptions import SecurityError
+
+            raise SecurityError(
+                f"Router MemoryManager tenant {tenant_id!r} is outside configured scope"
+            )
+        self._tenant_id = tenant_id
         self.brain: BrainClient = BrainClient(
-            tenant_id=tenant_scope[0],
-            token=get_brain_service_token(allowed_tenants=tenant_scope),
+            tenant_id=tenant_id,
+            token=get_brain_service_token(allowed_tenants=(tenant_id,)),
         )
 
     async def compile_context(
@@ -37,7 +45,6 @@ class MemoryManager:
         user_id: str,
         query: str,
         session_id: str | None = None,
-        tenant_id: str = "default",
     ) -> str:
         """Assemble a system context block from multiple memory layers.
 
@@ -45,7 +52,6 @@ class MemoryManager:
             user_id: User identifier.
             query: Current user query (for semantic search).
             session_id: Optional session identifier (reserved for future use).
-            tenant_id: Tenant scope.
 
         Returns:
             Formatted context string for LLM system prompt.
@@ -55,8 +61,8 @@ class MemoryManager:
 
         # 1. Semantic Memory (RAG Chunks)
         try:
-            semantic_results = await self.brain.search(
-                tenant_id=tenant_id,
+            semantic_results = await self.brain.search_cells(
+                tenant_id=self._tenant_id,
                 query_text=query,
                 limit=5,
             )
@@ -64,68 +70,69 @@ class MemoryManager:
                 chunks = "\n".join([r.content for r in semantic_results if r.content])
                 if chunks:
                     context_parts.append(f"### Relevant Knowledge\n{chunks}")
-        except Exception as e:
-            logger.error("Failed to fetch semantic memory: %s", e)
+        except Exception:
+            logger.error("Failed to fetch semantic memory")
 
-        # 2. Episodic Memory (Recent conversation episodes)
+        # 2. Conversation History Memory (Recent conversation conversation_records)
         try:
-            episodes = await self.brain.get_recent_episodes(
-                tenant_id=tenant_id,
+            conversation_records = await self.brain.query_conversation_history(
+                tenant_id=self._tenant_id,
+                projection="recent",
                 user_id=user_id,
                 limit=5,
             )
-            if episodes:
-                episode_lines: list[str] = []
-                for ep in episodes:
-                    if not is_json_dict(ep):
-                        continue
-                    ts_obj = ep.get("created_at", "")
-                    ts = ts_obj if isinstance(ts_obj, str) else str(ts_obj)
-                    content_obj = ep.get("content", "")
-                    content = content_obj if isinstance(content_obj, str) else str(content_obj)
-                    if content:
-                        episode_lines.append(f"- [{ts}] {content}")
-                if episode_lines:
-                    context_parts.append("### Recent History\n" + "\n".join(episode_lines))
+            if conversation_records:
+                conversation_record_lines: list[str] = []
+                for record in conversation_records:
+                    conversation_record_lines.append(
+                        f"- [{record.created_at.isoformat()}] {record.content}"
+                    )
+                if conversation_record_lines:
+                    context_parts.append(
+                        "### Recent History\n" + "\n".join(conversation_record_lines)
+                    )
         except Exception as e:
-            logger.error("Failed to fetch episodic memory: %s", e)
+            logger.error("Failed to fetch conversation history memory: %s", e)
 
         # Entity facts live in canonical BrainCells (UpsertCell/QueryCells).
 
         return "\n\n".join(context_parts) if context_parts else ""
 
-    async def record_episode(
+    async def record_conversation(
         self,
         user_id: str,
         content: str,
         session_id: str,
         metadata: JsonDict | None = None,
-        tenant_id: str = "default",
     ) -> str:
-        """Persist a new interaction to episodic memory via Brain.
+        """Persist a new interaction to conversation history memory via Brain.
 
         Args:
             user_id: User identifier.
-            content: Episode content.
+            content: Conversation Record content.
             session_id: Session identifier.
             metadata: Additional metadata.
-            tenant_id: Tenant scope.
 
         Returns:
-            Episode ID.
+            Conversation Record ID.
         """
         try:
-            episode_id = await self.brain.add_episode(
-                tenant_id=tenant_id,
+            conversation_record_ref = await append_router_conversation_record(
+                self.brain,
+                tenant_id=self._tenant_id,
                 user_id=user_id,
                 content=content,
                 session_id=session_id,
+                kind="conversation_note",
                 metadata=metadata,
             )
-            logger.info("Recorded episode %s for user %s", episode_id, user_id)
-            return episode_id
+            conversation_record_id = str(conversation_record_ref.record_id)
+            logger.info(
+                "Recorded conversation_record %s for user %s", conversation_record_id, user_id
+            )
+            return conversation_record_id
         except Exception as e:
-            logger.error("Failed to record episode: %s", e)
+            logger.error("Failed to record conversation_record: %s", e)
             return ""
 
     async def upsert_fact(
@@ -134,7 +141,6 @@ class MemoryManager:
         key: str,
         value: WireValue,
         confidence: float = 1.0,
-        tenant_id: str = "default",
     ) -> None:
         """Store a persistent fact as canonical BrainCell (cell_kind='fact')."""
         try:
@@ -144,13 +150,13 @@ class MemoryManager:
                 "confidence": confidence,
             }
             await self.brain.upsert_cell(
-                tenant_id=tenant_id,
+                tenant_id=self._tenant_id,
                 user_id=user_id,
                 cell_kind="fact",
                 content=str(value),
                 metadata=fact_metadata,
                 source_type="memory",
             )
-            logger.info("Upserted fact cell %s=%s for user %s", key, value, user_id)
-        except Exception as e:
-            logger.error("Failed to upsert fact cell: %s", e)
+            logger.info("Upserted one fact cell")
+        except Exception:
+            logger.error("Failed to upsert fact cell")

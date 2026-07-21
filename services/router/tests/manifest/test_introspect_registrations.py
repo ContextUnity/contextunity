@@ -9,7 +9,8 @@ from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 import pytest
-from contextunity.core.exceptions import SecurityError
+from contextunity.core import compute_prompt_version
+from contextunity.core.exceptions import ConfigurationError, SecurityError, TamperDetectedError
 
 from contextunity.router.service.mixins.introspection import IntrospectionMixin
 
@@ -40,8 +41,8 @@ def populated_service() -> DummyIntrospectionService:
                     "fallback": ["inception/mercury-2"],
                 },
             },
-            "langfuse": {"tracing_enabled": True},
         },
+        "observability": {"tracing": {"transport": "disabled"}},
         "tools": [
             {"name": "execute_test_sql", "type": "sql", "description": "Execute SQL", "config": {}},
         ],
@@ -284,7 +285,7 @@ async def test_introspect_contains_policy(populated_service, introspect_token):
     policy = project["policy"]
     assert policy["default_llm"] == "openai/gpt-5-mini"
     assert "inception/mercury-2" in policy["fallback_llms"]
-    assert policy["langfuse_tracing"] is True
+    assert set(policy) == {"default_llm", "fallback_llms"}
 
 
 @pytest.mark.asyncio
@@ -360,3 +361,169 @@ async def test_introspect_contains_services(populated_service, introspect_token)
     assert services["router"]["enabled"] is True
     assert services["brain"]["enabled"] is True
     assert "zero" not in services
+
+
+def _register_shield_prompt(
+    service: DummyIntrospectionService,
+    *,
+    prompt_ref: str,
+    prompt_version: str,
+) -> None:
+    service._project_configs["test_project"]["services"]["shield"] = {"enabled": True}
+    service._project_configs["test_project"]["graph"]["analytics"]["nodes"][0].update(
+        {"prompt_ref": prompt_ref, "prompt_version": prompt_version}
+    )
+
+
+def _prompt_lookup_payload(*, prompt_ref: str, prompt_version: str) -> dict[str, str]:
+    return {
+        "tenant_id": "clinical-tenant-a",
+        "project_id": "test_project",
+        "prompt_ref": prompt_ref,
+        "prompt_version": prompt_version,
+    }
+
+
+@pytest.mark.asyncio
+async def test_prompt_lookup_resolves_exact_registered_shield_prompt(
+    populated_service, introspect_token
+):
+    """Exact authorized owner lookup returns only canonical Shield content."""
+    content = "Registered system prompt"
+    prompt_ref = "src/prompts.py::SYSTEM"
+    version = compute_prompt_version(content)
+    _register_shield_prompt(populated_service, prompt_ref=prompt_ref, prompt_version=version)
+
+    with (
+        _introspect_auth(
+            introspect_token,
+            _prompt_lookup_payload(prompt_ref=prompt_ref, prompt_version=version),
+        ),
+        patch(
+            "contextunity.router.service.shield_client.shield_get_secret",
+            return_value=content,
+        ) as get_secret,
+    ):
+        response = await populated_service.IntrospectRegistrations(
+            request=MagicMock(), context=MagicMock()
+        )
+
+    from google.protobuf.json_format import MessageToDict
+
+    assert MessageToDict(response.payload) == {
+        "prompt_lookup": {
+            "status": "resolved",
+            "prompt_ref": prompt_ref,
+            "prompt_version": version,
+            "content": content,
+        }
+    }
+    get_secret.assert_called_once_with(
+        "test_project/prompts/analytics/planner",
+        tenant_id="clinical-tenant-a",
+    )
+
+
+@pytest.mark.asyncio
+async def test_prompt_lookup_rejects_tenant_outside_token_scope(
+    populated_service, introspect_token
+):
+    payload = _prompt_lookup_payload(prompt_ref="src/prompts.py::SYSTEM", prompt_version="deadbeef")
+    payload["tenant_id"] = "other-tenant"
+    with _introspect_auth(introspect_token, payload):
+        with pytest.raises(SecurityError, match="denied for tenant"):
+            await populated_service.IntrospectRegistrations(
+                request=MagicMock(), context=MagicMock()
+            )
+
+
+@pytest.mark.asyncio
+async def test_prompt_lookup_rejects_registered_version_mismatch(
+    populated_service, introspect_token
+):
+    prompt_ref = "src/prompts.py::SYSTEM"
+    _register_shield_prompt(
+        populated_service,
+        prompt_ref=prompt_ref,
+        prompt_version="deadbeef",
+    )
+    with _introspect_auth(
+        introspect_token,
+        _prompt_lookup_payload(prompt_ref=prompt_ref, prompt_version="cafebabe"),
+    ):
+        with pytest.raises(TamperDetectedError, match="does not match"):
+            await populated_service.IntrospectRegistrations(
+                request=MagicMock(), context=MagicMock()
+            )
+
+
+@pytest.mark.asyncio
+async def test_prompt_lookup_rejects_canonical_shield_version_mismatch(
+    populated_service, introspect_token
+):
+    prompt_ref = "src/prompts.py::SYSTEM"
+    _register_shield_prompt(
+        populated_service,
+        prompt_ref=prompt_ref,
+        prompt_version="deadbeef",
+    )
+    with (
+        _introspect_auth(
+            introspect_token,
+            _prompt_lookup_payload(prompt_ref=prompt_ref, prompt_version="deadbeef"),
+        ),
+        patch(
+            "contextunity.router.service.shield_client.shield_get_secret",
+            return_value="changed content",
+        ),
+    ):
+        with pytest.raises(TamperDetectedError, match="version mismatch"):
+            await populated_service.IntrospectRegistrations(
+                request=MagicMock(), context=MagicMock()
+            )
+
+
+@pytest.mark.asyncio
+async def test_prompt_lookup_unavailable_has_no_fallback_content(
+    populated_service, introspect_token
+):
+    prompt_ref = "src/prompts.py::SYSTEM"
+    _register_shield_prompt(
+        populated_service,
+        prompt_ref=prompt_ref,
+        prompt_version="deadbeef",
+    )
+    with (
+        _introspect_auth(
+            introspect_token,
+            _prompt_lookup_payload(prompt_ref=prompt_ref, prompt_version="deadbeef"),
+        ),
+        patch(
+            "contextunity.router.service.shield_client.shield_get_secret",
+            return_value=None,
+        ),
+    ):
+        response = await populated_service.IntrospectRegistrations(
+            request=MagicMock(), context=MagicMock()
+        )
+
+    from google.protobuf.json_format import MessageToDict
+
+    lookup = MessageToDict(response.payload)["prompt_lookup"]
+    assert lookup == {
+        "status": "unavailable",
+        "prompt_ref": prompt_ref,
+        "prompt_version": "deadbeef",
+    }
+    assert "content" not in lookup
+
+
+@pytest.mark.asyncio
+async def test_prompt_lookup_requires_all_exact_identity_fields(
+    populated_service, introspect_token
+):
+    with _introspect_auth(introspect_token, {"project_id": "test_project", "prompt_ref": "x"}):
+        with pytest.raises(ConfigurationError, match="tenant_id"):
+            await populated_service.IntrospectRegistrations(
+                request=MagicMock(), context=MagicMock()
+            )

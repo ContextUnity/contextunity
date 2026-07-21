@@ -225,24 +225,31 @@ The `rlm/` model prefix activates the wrapper: `rlm/gpt-5-mini`, `rlm/claude-son
 **How Commerce uses RLM for product matching:**
 
 ```python
-# Inside commerce matcher node — direct API call
+# Inside commerce matcher node — resolve the model and invoke through Router's gateway
+from contextunity.router.modules.models.runtime_gateway import (
+    create_runtime_model_invocation_gateway,
+)
+
 model = model_registry.create_llm(
     "rlm/gpt-5-mini",
     config=config,
     environment="docker",
-)
-
-result = await model.generate(
-    ModelRequest(
-        system="You are a product matching expert...",
-        parts=[TextPart(text=matching_prompt)],
-        max_output_tokens=50000,
-    ),
     custom_tools={
-        "supplier_products": supplier_list,  # 50k items as Python variable
+        "supplier_products": supplier_list,  # 50k items as Python variables
         "site_products": site_list,          # 10k items — NOT in prompt
     },
 )
+
+result = (
+    await create_runtime_model_invocation_gateway().generate(
+        model,
+        ModelRequest(
+            system="You are a product matching expert...",
+            parts=[TextPart(text=matching_prompt)],
+            max_output_tokens=50000,
+        ),
+    )
+).response
 ```
 
 The same capability is available as a platform tool (`router_rlm_process`) in YAML templates — no Python required.

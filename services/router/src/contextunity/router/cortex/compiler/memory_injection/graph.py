@@ -1,231 +1,29 @@
-"""Memory Injection for the Graph Compiler (Brain Phase C / Phase 3 M04).
-
-Public contract is **only** ``config.memory.*`` (v1alpha8)::
-
-    config:
-      memory:
-        inject: true
-        depth: standard
-        synapse_lookup: {enabled: true}
-        auto_extract: { ... }
-
-No ``pipeline.*`` keys. Templates emit ``config.memory`` via
-``build_from_template``.
-
-Injection rewires edges::
-
-    __start__ → first_node  →  __start__ → _memory_load → first_node
-    last_node → __end__     →  last_node → _memory_save → __end__
-
-PII scanning is internal to ``brain_memory_write`` (via Zero).
-Depth tiers: shallow / standard / deep / research.
-"""
+"""Memory and Synapse graph-node injection."""
 
 from __future__ import annotations
 
 import copy
-from typing import ClassVar, Literal
 
 from contextunity.core.exceptions import ConfigurationError
-from contextunity.core.types import is_object_dict, is_object_list
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from contextunity.core.types import is_object_dict
 
-from contextunity.router.core.config.auto_extract import (
-    AutoExtractGraphCompletionConfig,
-    AutoExtractMemoryConfig,
-    AutoExtractUserMessageConfig,
+from contextunity.router.cortex.compiler.memory_injection.config import (
+    build_synapse_lookup_config,
+    get_retrieval_params,
+    resolve_graph_memory_settings,
 )
 from contextunity.router.cortex.compiler.node_config import NodeConfig
-from contextunity.router.cortex.compiler.state_routing import read_state_input
 from contextunity.router.cortex.compiler.types import (
     CompilerEdgeSpec,
     CompilerNodeSpec,
     ProjectManifest,
 )
-from contextunity.router.cortex.types import GraphState
-
-# ── Pydantic Config Models ───────────────────────────────────────
-
-# Valid depth tier literals
-DepthTier = Literal["shallow", "standard", "deep", "research"]
-type RetrievalParamValue = bool | int
-type RetrievalParams = dict[str, RetrievalParamValue]
-
-
-class SynapseLookupConfig(BaseModel, frozen=True):
-    """Per-graph override for BrainSynapse lookup rollout."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    enabled: bool | None = None
-
-
-class SynapseLookupNodeConfig(BaseModel, frozen=True):
-    """Bounded parameters controlling BrainSynapse lookup on LLM nodes."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    enabled: bool = False
-    min_q: float = Field(default=0.7, ge=0.0, le=1.0)
-    limit: int = Field(default=3, ge=1, le=100)
-
-
-class GraphMemoryConfig(BaseModel):
-    """Resolved ``config.memory`` settings for one graph (v1alpha8 public names).
-
-    Build via :func:`resolve_graph_memory_settings`. Field names match the
-    public manifest block: ``inject``, ``depth``, ``synapse_*``, …
-    """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    inject: bool = False
-    depth: DepthTier = "standard"
-    synapse_min_q: float | None = Field(default=None, ge=0.0, le=1.0)
-    synapse_node_role: str | None = None
-    synapse_action_type: str | None = None
-    synapse_scope_path: str | None = None
-    scope_path: str | None = None
-    synapse_lookup: SynapseLookupConfig | None = None
-    auto_extract: AutoExtractMemoryConfig | None = None
-
-    @field_validator("synapse_lookup", mode="before")
-    @classmethod
-    def _coerce_synapse_lookup(cls, value: object) -> object:
-        if isinstance(value, bool):
-            return {"enabled": value}
-        return value
-
-
-# ── Retrieval Depth Tiers ─────────────────────────────────────────
-
-_DEPTH_TIERS: dict[str, RetrievalParams] = {
-    "shallow": {
-        "include_facts": True,
-        "include_episodes": False,
-        "include_synapses": False,
-        "facts_limit": 10,
-    },
-    "standard": {
-        "include_facts": True,
-        "include_episodes": True,
-        "include_synapses": False,
-        "facts_limit": 20,
-        "episodes_limit": 5,
-    },
-    "deep": {
-        "include_facts": True,
-        "include_episodes": True,
-        "include_synapses": True,
-        "facts_limit": 50,
-        "episodes_limit": 10,
-        "synapses_limit": 10,
-        "multi_query_expansion": True,
-    },
-    "research": {
-        "include_facts": True,
-        "include_episodes": True,
-        "include_synapses": True,
-        "facts_limit": 100,
-        "episodes_limit": 50,
-        "synapses_limit": 25,
-        "multi_query_expansion": True,
-    },
-}
-
-
-def get_retrieval_params(depth: str | None) -> RetrievalParams:
-    """Get retrieval parameters for a given depth tier.
-
-    Args:
-        depth: One of 'shallow', 'standard', 'deep', 'research'.
-               None defaults to 'standard'.
-
-    Returns:
-        Dict of retrieval parameters for brain_memory_read / synapse injection.
-        Canonical keys: ``include_synapses``, ``synapses_limit``.
-
-    Raises:
-        ConfigurationError: If depth is not a valid tier.
-    """
-    tier = depth or "standard"
-    if tier not in _DEPTH_TIERS:
-        raise ConfigurationError(
-            message=(f"Invalid memory depth '{tier}'. Valid tiers: {sorted(_DEPTH_TIERS.keys())}"),
-        )
-    return dict(_DEPTH_TIERS[tier])
-
-
-# ── Synapse Lookup Config (node-level) ─────────────────────────────
-
-
-def build_synapse_lookup_config(config: dict[str, object]) -> dict[str, object]:
-    """Build Synapse lookup parameters from node config.
-
-    Canonical keys:
-        synapse_lookup: bool (default: False)
-        synapse_min_q: float (default: 0.7, range: [0.0, 1.0])
-        synapse_limit: int (default: 3, range: [1, 100])
-
-
-    Returns:
-        Dict with 'enabled', 'min_q', 'limit'.
-    """
-    enabled_raw = config.get("synapse_lookup", False)
-    enabled = enabled_raw if isinstance(enabled_raw, bool) else False
-    if not enabled:
-        return {"enabled": False}
-
-    min_q_raw = config.get("synapse_min_q", 0.7)
-    limit_raw = config.get("synapse_limit", 3)
-
-    validated = SynapseLookupNodeConfig(
-        enabled=True,
-        min_q=min_q_raw if isinstance(min_q_raw, (int, float)) else 0.7,
-        limit=limit_raw if isinstance(limit_raw, int) else 3,
-    )
-    return validated.model_dump()
-
-
-# ── Memory Node Injection ────────────────────────────────────────
-
-
-def _public_memory_block(graph_config: ProjectManifest) -> dict[str, object] | None:
-    """Extract public ``config.memory`` block when present."""
-    raw_config = graph_config.get("config", {})
-    if not is_object_dict(raw_config):
-        return None
-    raw_memory = raw_config.get("memory")
-    if is_object_dict(raw_memory):
-        return dict(raw_memory)
-    return None
-
-
-def resolve_graph_memory_settings(graph_config: ProjectManifest) -> GraphMemoryConfig:
-    """Resolve memory settings from public ``config.memory`` only (v1alpha8)."""
-    from pydantic import ValidationError
-
-    public = _public_memory_block(graph_config)
-    if public is None:
-        return GraphMemoryConfig()
-    try:
-        return GraphMemoryConfig.model_validate(public)
-    except ValidationError as exc:
-        depth_val = public.get("depth")
-        if depth_val is not None and depth_val not in _DEPTH_TIERS:
-            raise ConfigurationError(
-                message=(
-                    f"Invalid memory depth '{depth_val}'. "
-                    f"Valid tiers: {sorted(_DEPTH_TIERS.keys())}"
-                ),
-            ) from exc
-        raise ConfigurationError(message=f"Invalid memory config: {exc}") from exc
 
 
 def _make_memory_load_node(graph_config: ProjectManifest) -> CompilerNodeSpec:
     """Build a ``_memory_load`` platform node spec bound to ``brain_memory_read``.
 
-    Passes ``include_facts`` / ``include_episodes`` / ``last_n`` /
+    Passes ``include_facts`` / ``include_conversation_history`` / ``last_n`` /
     ``facts_limit`` / ``search_depth`` / ``scope_path`` from the resolved
     depth tier. The tier's ``synapses_limit`` is handled by the separate
     ``_memory_synapse_query`` node (BrainSynapse reads stay off this tool).
@@ -240,15 +38,17 @@ def _make_memory_load_node(graph_config: ProjectManifest) -> CompilerNodeSpec:
     retrieval_params = get_retrieval_params(settings.depth)
 
     include_facts = retrieval_params.get("include_facts", True)
-    include_episodes = retrieval_params.get("include_episodes", True)
-    episodes_limit = retrieval_params.get("episodes_limit", 5)
+    include_conversation_history = retrieval_params.get("include_conversation_history", True)
+    conversation_records_limit = retrieval_params.get("conversation_records_limit", 5)
     facts_limit = retrieval_params.get("facts_limit", 20)
     # BrainCell/fact scope only — never fall back to synapse_scope_path.
     scope_path = settings.scope_path
     tool_cfg: dict[str, object] = {
         "include_facts": include_facts if isinstance(include_facts, bool) else True,
-        "include_episodes": include_episodes if isinstance(include_episodes, bool) else True,
-        "last_n": episodes_limit if type(episodes_limit) is int else 5,
+        "include_conversation_history": include_conversation_history
+        if isinstance(include_conversation_history, bool)
+        else True,
+        "last_n": conversation_records_limit if type(conversation_records_limit) is int else 5,
         "facts_limit": facts_limit if type(facts_limit) is int else 20,
         "search_depth": settings.depth,
     }
@@ -364,7 +164,7 @@ def inject_memory_nodes(
 
     For depth tiers with ``include_synapses: True`` (``deep``/``research``),
     a ``_memory_synapse_query`` node is chained in between ``_memory_load``
-    and ``first_node`` — BrainCell/episode reads (``_memory_load``) and
+    and ``first_node`` — BrainCell/conversation_record reads (``_memory_load``) and
     BrainSynapse reads (``_memory_synapse_query``) stay on separate nodes and
     separate state keys (``memory`` vs. ``memory_synapses``) rather than one
     node conflating both.
@@ -530,125 +330,3 @@ def inject_synapse_query_nodes(
             )
 
     return new_nodes, new_edges
-
-
-# ── Prompt Context Formatting ──────────────────────────────────────
-
-_MAX_FACTS_IN_PROMPT = 10
-_MAX_EPISODES_IN_PROMPT = 5
-_MAX_SYNAPSES_IN_PROMPT = 10
-
-
-def _short_ref(value: object, *, max_len: int = 12) -> str | None:
-    if not isinstance(value, str) or not value:
-        return None
-    if len(value) <= max_len:
-        return value
-    return f"{value[: max_len - 1]}…"
-
-
-def _format_facts(facts: object) -> str | None:
-    if not is_object_dict(facts) or not facts:
-        return None
-    lines: list[str] = []
-    for key, value in list(facts.items())[:_MAX_FACTS_IN_PROMPT]:
-        # Keep "key: value" readable form; append short provenance for M04.
-        lines.append(f"- {key}: {value} [fact:{_short_ref(str(key)) or 'n/a'}]")
-    return "Known facts about the user:\n" + "\n".join(lines)
-
-
-def _format_episodes(episodes: object) -> str | None:
-    if not is_object_list(episodes) or not episodes:
-        return None
-    lines: list[str] = []
-    for episode in episodes[:_MAX_EPISODES_IN_PROMPT]:
-        if not is_object_dict(episode):
-            continue
-        content = episode.get("content")
-        if not isinstance(content, str) or not content:
-            continue
-        ep_id = _short_ref(episode.get("id"))
-        if ep_id:
-            lines.append(f"- {content} [episode:{ep_id}]")
-        else:
-            lines.append(f"- {content}")
-    if not lines:
-        return None
-    return "Recent conversation episodes:\n" + "\n".join(lines)
-
-
-def _format_synapses(synapses: object) -> str | None:
-    if not is_object_list(synapses) or not synapses:
-        return None
-    lines: list[str] = []
-    for synapse in synapses[:_MAX_SYNAPSES_IN_PROMPT]:
-        if not is_object_dict(synapse):
-            continue
-        summary = synapse.get("context_summary")
-        action_type = synapse.get("action_type")
-        q_composite = synapse.get("q_composite")
-        label = (
-            str(summary) if isinstance(summary, str) and summary else str(action_type or "action")
-        )
-        syn_id = _short_ref(synapse.get("id"))
-        provenance = f" [synapse:{syn_id}]" if syn_id else ""
-        if isinstance(q_composite, int | float):
-            lines.append(f"- {label} (quality {q_composite:.2f}){provenance}")
-        else:
-            lines.append(f"- {label}{provenance}")
-    if not lines:
-        return None
-    return "Relevant past experience (BrainSynapse):\n" + "\n".join(lines)
-
-
-def format_memory_context_for_prompt(state: GraphState) -> str | None:
-    """Build a bounded, labeled summary of injected memory for the system prompt.
-
-    Reads every source this module can produce: BrainCell facts/episodes
-    from ``_memory_load`` (``state["memory"]``), the depth-tier BrainSynapse
-    query (``state["memory_synapses"]``), and the per-node
-    ``synapse_lookup`` query (``state["dynamic"]["synapses"]``) — kept in
-    clearly labeled, separate sections rather than one blended blob, and
-    capped at a fixed item count regardless of how many the underlying
-    query actually fetched. Each line carries a short provenance tag.
-    Returns ``None`` when nothing was injected.
-    """
-    sections: list[str] = []
-
-    memory = state.get("memory")
-    if is_object_dict(memory):
-        facts_section = _format_facts(memory.get("facts"))
-        if facts_section:
-            sections.append(facts_section)
-        episodes_section = _format_episodes(memory.get("episodes"))
-        if episodes_section:
-            sections.append(episodes_section)
-
-    memory_synapses = state.get("memory_synapses")
-    synapses: object = memory_synapses.get("synapses") if is_object_dict(memory_synapses) else None
-    if not is_object_list(synapses):
-        synapses = read_state_input(state, "synapses")
-    synapses_section = _format_synapses(synapses)
-    if synapses_section:
-        sections.append(synapses_section)
-
-    return "\n\n".join(sections) if sections else None
-
-
-__all__ = [
-    "resolve_synapse_lookup_enabled",
-    "resolve_graph_memory_settings",
-    "inject_memory_nodes",
-    "inject_synapse_query_nodes",
-    "graph_requires_synapse_lookup",
-    "format_memory_context_for_prompt",
-    "get_retrieval_params",
-    "build_synapse_lookup_config",
-    "AutoExtractGraphCompletionConfig",
-    "AutoExtractMemoryConfig",
-    "AutoExtractUserMessageConfig",
-    "SynapseLookupConfig",
-    "SynapseLookupNodeConfig",
-    "GraphMemoryConfig",
-    "DepthTier",
-]

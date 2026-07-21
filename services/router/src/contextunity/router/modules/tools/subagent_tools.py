@@ -55,31 +55,22 @@ def _resolve_spawn_tenant(
 ) -> str | SubAgentResult:
     """Resolve tenant from caller token; never trust tool args alone."""
     requested = tenant_id.strip() if isinstance(tenant_id, str) and tenant_id.strip() else None
-    if current_token is None:
+    from contextunity.core.tokens import ContextToken
+
+    if not isinstance(current_token, ContextToken):
         return _tenant_denied("Spawn refused: missing caller token for tenant-scoped sub-agent")
 
-    has_permission = getattr(current_token, "has_permission", None)
-    if callable(has_permission) and has_permission("admin:all"):
-        return requested or "default"
+    from contextunity.core.authz import resolve_token_tenant
+    from contextunity.core.exceptions import SecurityError
 
-    allowed = tuple(str(t) for t in getattr(current_token, "allowed_tenants", ()) if str(t))
-    if requested:
-        can_access_tenant = getattr(current_token, "can_access_tenant", None)
-        if callable(can_access_tenant):
-            allowed_requested = bool(can_access_tenant(requested))
-        else:
-            allowed_requested = requested in allowed
-        if allowed_requested:
-            return requested
-        return _tenant_denied(f"Spawn refused: tenant {requested!r} is outside caller scope")
-
-    if len(allowed) == 1:
-        return allowed[0]
-    if not allowed:
-        return _tenant_denied("Spawn refused: caller token has no tenant scope")
-    return _tenant_denied(
-        "Spawn refused: tenant_id is required when caller token has multiple tenants"
-    )
+    try:
+        return resolve_token_tenant(
+            current_token,
+            requested_tenant_id=requested,
+            boundary="Sub-agent spawn",
+        )
+    except SecurityError as exc:
+        return _tenant_denied(f"Spawn refused: {exc}")
 
 
 @tool

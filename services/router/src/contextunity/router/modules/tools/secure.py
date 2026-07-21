@@ -20,7 +20,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Awaitable
 from contextvars import Token
-from typing import ClassVar, TypeGuard
+from typing import ClassVar, Literal, TypeGuard
 
 from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.exceptions import SecurityError
@@ -112,6 +112,9 @@ class SecureTool(BaseTool):
 
     required_permission: str = ""
     required_scope: str = "read"
+    # Authorization scope does not prove replay safety. External effects default
+    # fail-closed until their owner explicitly declares a read-only policy.
+    effect_policy: Literal["read_only", "effectful"] = "effectful"
 
     # The original tool being wrapped (None if SecureTool was subclassed directly).
     wrapped_tool: BaseTool | None = None
@@ -244,16 +247,15 @@ class SecureTool(BaseTool):
                 allowed_keys.update(_callable_param_names(func_obj))
 
         if "tenant_id" in allowed_keys:
-            allowed = token.allowed_tenants
             requested_raw = secure_kwargs.get("tenant_id")
-            if allowed:
-                allowed_set = set(allowed)
-                if isinstance(requested_raw, str) and requested_raw in allowed_set:
-                    secure_kwargs["tenant_id"] = requested_raw
-                else:
-                    secure_kwargs["tenant_id"] = sorted(allowed)[0]
-            else:
-                _ = secure_kwargs.pop("tenant_id", None)
+            requested = requested_raw if isinstance(requested_raw, str) and requested_raw else None
+            from contextunity.core.authz import resolve_token_tenant
+
+            secure_kwargs["tenant_id"] = resolve_token_tenant(
+                token,
+                requested_tenant_id=requested,
+                boundary=f"SecureTool {self.name!r}",
+            )
 
         if "user_id" in allowed_keys:
             user_id = getattr(token, "user_id", None)
@@ -440,6 +442,7 @@ class SecureTool(BaseTool):
         *,
         permission: str = "",
         scope: str = "read",
+        effect_policy: Literal["read_only", "effectful"] = "effectful",
         tenant: str = "",
         allowed_tenants: tuple[str, ...] = (),
     ) -> SecureTool:
@@ -453,7 +456,9 @@ class SecureTool(BaseTool):
         Args:
             tool: The original BaseTool to wrap.
             permission: Required permission (default: ``tool:{name}``).
-            scope: Required scope (default: ``read``).
+            scope: Required authorization scope (default: ``read``).
+            effect_policy: Explicit replay/effect declaration; defaults to
+                fail-closed ``effectful``.
             tenant: Bind tool to a specific tenant/project.  If set,
                 only tokens with this tenant in ``allowed_tenants``
                 can execute the tool.
@@ -464,6 +469,8 @@ class SecureTool(BaseTool):
         if isinstance(tool, SecureTool):
             if permission and not tool.required_permission:
                 tool.required_permission = permission
+            if tool.effect_policy == "effectful" and effect_policy == "read_only":
+                tool.effect_policy = effect_policy
             if allowed_tenants and not tool.bound_allowed_tenants:
                 tool.bound_allowed_tenants = allowed_tenants
             elif tenant and not tool.bound_tenant:
@@ -481,6 +488,7 @@ class SecureTool(BaseTool):
                 args_schema=tool_schema,
                 required_permission=effective_permission,
                 required_scope=scope,
+                effect_policy=effect_policy,
                 wrapped_tool=tool,
                 bound_allowed_tenants=allowed_tenants,
                 bound_tenant=tenant,
@@ -490,6 +498,7 @@ class SecureTool(BaseTool):
             description=tool_description or f"Wrapped tool: {tool.name}",
             required_permission=effective_permission,
             required_scope=scope,
+            effect_policy=effect_policy,
             wrapped_tool=tool,
             bound_allowed_tenants=allowed_tenants,
             bound_tenant=tenant,

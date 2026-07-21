@@ -9,6 +9,10 @@ from contextunity.core.exceptions import ConfigurationError, ContextUnityError
 from contextunity.core.manifest.tenants import resolve_bundle_allowed_tenants
 from contextunity.core.types import JsonDict, is_json_dict
 
+from contextunity.router.core import get_core_config
+from contextunity.router.modules.observability.external_telemetry import (
+    validate_oss_direct_registration_set,
+)
 from contextunity.router.service.mixins.execution.types import (
     ProjectConfigMap,
     ProjectGraphMap,
@@ -27,6 +31,16 @@ from contextunity.router.service.registration_tools import registered_federated_
 
 logger = get_contextunit_logger(__name__)
 _REGISTRATION_HASH_FIELD = "__registration_hash"
+
+
+def _validate_restored_project_set(project_ids: set[str]) -> None:
+    try:
+        validate_oss_direct_registration_set(
+            get_core_config().observability_export,
+            project_ids,
+        )
+    except ValueError as exc:
+        raise ConfigurationError("restored projects violate OSS-direct posture") from exc
 
 
 def _validate_graph_key_field_consistency(
@@ -268,6 +282,7 @@ class PersistenceMixin:
                         self._project_router_callbacks[project_id] = callbacks_map
                         graph_name = registered_graph_map.get("default")
 
+                        _validate_restored_project_set(set(self._project_configs) | {project_id})
                         self._project_configs[project_id] = (
                             registered_project_config_from_persisted(dict(payload), graph_map)
                         )
@@ -348,6 +363,7 @@ class PersistenceMixin:
 
             self._project_graphs[project_id] = registered_graph_map
             self._project_router_callbacks[project_id] = callbacks_map
+            _validate_restored_project_set(set(self._project_configs) | {project_id})
             self._project_configs[project_id] = registered_project_config_from_persisted(
                 dict(payload), graph_map
             )

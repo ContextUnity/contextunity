@@ -21,7 +21,7 @@ class EntityRule(BaseModel):
     """Rule for a single entity type.
 
     Attributes:
-        entity_type: Semantic type name (e.g. "doctor", "patient", "episode").
+        entity_type: Semantic type name (e.g. "doctor", "patient", "conversation_record").
         prefix: Token prefix (e.g. "DOC", "PAT", "EPI"). Max 5 uppercase chars.
         pattern: Optional regex to detect this entity in free text.
     """

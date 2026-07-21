@@ -77,7 +77,7 @@ These rules prevent **import cycles** between gRPC `service/`, cortex compiler, 
 | **`cortex.services` exports only `GraphService` / `get_graph_service`** | Do **not** re-export `DispatcherService` here. Import from `contextunity.router.cortex.services.dispatcher`. |
 | **No `__getattr__` lazy barrel on `cortex.services`** | That pattern hid a cycle: `service` → mixins → `dispatcher` → `cortex.services` while the package was still loading (e.g. `redis_saver` tests). |
 | **`langchain_boundaries.py` lives at router package root** | Tools/modules call LangChain without importing the gRPC `service` package barrel. |
-| **`import contextunity.router` may use `__getattr__`** | CLI/`--help` only — lazy `stream_agent`, `get_dispatcher_service`, Langfuse helpers. Different concern from `cortex.services`. |
+| **`import contextunity.router` may use `__getattr__`** | CLI/`--help` only — lazy `stream_agent` and `get_dispatcher_service`. Different concern from `cortex.services`. |
 | **Platform tools must not import domain packages** | No `commerce/`, etc. (invariant 7 below). |
 
 ---
@@ -132,10 +132,13 @@ Follow `packages/core/AGENTS.md` for proto, exceptions, and tokens. In this serv
 
 ## Stream execution & tracing
 
-- **StreamAgent** replays `graph.astream_events` v2 into `BrainAutoTracer` via `modules/observability/astream_tracer_replay.py` (callbacks alone are unreliable on the stream path).
-- **InvokeAgent** uses LangChain callbacks on the invoke path.
+- **Secured ExecuteAgent / StreamAgent / ExecuteNode** resolve one immutable execution identity at ingress. With the temporary typed C0 `runtime_evidence_v1` gate enabled, `runtime_evidence_setup.py` replaces the baseline callback with one `RuntimeRunRecorder`; gate-off preserves the characterized tracer path. The gate has no manifest, payload, per-caller, or environment-variable override.
+- **Run evidence ownership:** `RuntimeRunRecorder` is the sole gate-on mutable evidence owner and exposes bounded immutable control snapshots. `runtime_evidence_finalizer.py` is the only close/persistence authority and projects one terminal snapshot through the existing Brain `LogTrace` adapter. Do not add a second recorder, direct Brain trace writer, or incremental execution-trace write.
+- **External telemetry:** Brain persistence always precedes optional export. A project selects only a C0 allowlisted profile; every profile owns an immutable OTLP provider, bounded queue/retry/circuit and credential lifecycle. Never reconfigure a process-global provider, accept project endpoints in multi-tenant mode, add vendor callbacks, or export raw prompt/response/tool/error content. Optional model content is a separately admitted bounded redacted projection under both C0 and project ceilings. Provider usage details must be schema-admitted before Trace or OTLP.
+- **StreamAgent** replays `graph.astream_events` v2 into the selected trace callback via `modules/observability/astream_tracer_replay.py` (callbacks alone are unreliable on the stream path).
+- **ExecuteAgent** uses LangChain callbacks on the unary invoke path.
 - **Progress SSE** uses `sanitize_for_struct` like final results (`service/mixins/execution/agent.py`).
-- **StreamDispatcher / ExecuteDispatcher:** `BrainAutoTracer` appended in `DispatcherService._build_config` (`cortex/services/dispatcher.py`) with Langfuse callbacks; thread id = `session_id`.
+- **StreamDispatcher / ExecuteDispatcher:** `BrainAutoTracer` is the sole callback in `DispatcherService._build_config` (`cortex/services/dispatcher.py`); thread id = `session_id`.
 
 ---
 
@@ -171,6 +174,13 @@ Legacy file-based registration is not SSOT. Federated tools are graph-scoped; Re
 ## LLM providers & agent wrapper
 
 - **Providers:** subclass `BaseLLM`, `max_retries=0` on SDKs, map errors to `ModelRateLimitError` / `ModelQuotaExhaustedError`, register in `BUILTIN_LLMS`.
+- **Invocation boundary:** provider adapters are the only code allowed to call a
+  provider SDK or bound runnable. Every Router generate, stream, and tool-bound
+  call crosses `ModelInvocationGateway` with a named origin constructor. The
+  gateway derives purpose from the signed C0 Agentic Ethos registry, applies
+  guidance exactly once only to agentic calls, and records metadata-only
+  evidence. Callers cannot submit purpose/mode/content; providers/plugins do not
+  write Trace, UDB, callback, or exporter records directly.
 - **Reasoning models** (`gpt-5`, `o1`, `o3`): `temperature=1`, use `max_completion_tokens` not `max_tokens`.
 - **Node output:** partial state `dict` only; await async steps.
 - **`add_messages` nodes:** return **new** messages (delta), not full history — `node_executors/agent.py`, dispatcher `nodes/agent.py`.

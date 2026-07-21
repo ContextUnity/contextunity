@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from contextunity.core import ContextToken
+from contextunity.core import ContextToken, ProjectBound
 from contextunity.core.exceptions import ConfigurationError, SecurityError
 
 from contextunity.router.service.mixins.execution.dispatcher import (
@@ -17,10 +17,32 @@ def test_dispatcher_rejects_foreign_project_from_request_metadata() -> None:
             "allowed_tenants": ["victim-tenant"],
         }
     }
-    token = ContextToken(token_id="attacker", allowed_tenants=("attacker-tenant",))
+    token = ContextToken(
+        token_id="attacker",
+        project_binding=ProjectBound("attacker"),
+        allowed_tenants=("attacker-tenant",),
+    )
 
     with pytest.raises(SecurityError):
         _authorized_dispatcher_project_config(configs, token, "attacker-tenant", "victim")
+
+
+def test_dispatcher_rejects_foreign_project_with_shared_tenant() -> None:
+    configs = {
+        "victim": {
+            "project_id": "victim",
+            "allowed_tenants": ["shared-tenant"],
+        }
+    }
+    token = ContextToken(
+        token_id="attacker",
+        project_binding=ProjectBound("attacker"),
+        permissions=("admin:all",),
+        allowed_tenants=("shared-tenant",),
+    )
+
+    with pytest.raises(SecurityError, match="does not match execution project"):
+        _authorized_dispatcher_project_config(configs, token, "shared-tenant", "victim")
 
 
 def test_dispatcher_rejects_unknown_explicit_project() -> None:

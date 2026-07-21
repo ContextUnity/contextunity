@@ -1,10 +1,4 @@
-"""Test that ``log_execution_trace`` forwards ``record_episode=not stream``.
-
-Stream runs are incremental (one trace per progress tick) so they should
-skip the extra gRPC write to Brain's episodic store. Unary runs always
-record the episode. The previous behavior ignored the ``stream`` flag
-entirely, doing the extra work on every tick.
-"""
+"""Legacy rollback traces never write conversation conversation_records."""
 
 from __future__ import annotations
 
@@ -36,8 +30,8 @@ def _params() -> ExecuteAgentPayload:
 
 @pytest.mark.asyncio
 @patch("contextunity.router.modules.tools.brain_trace_tools._get_brain_client")
-async def test_unary_run_records_episode(mock_get_client: MagicMock) -> None:
-    """Default (non-stream) call must pass record_episode=True."""
+async def test_unary_run_does_not_record_conversation(mock_get_client: MagicMock) -> None:
+    """Conversation content remains outside both terminal and rollback traces."""
     mock_client = AsyncMock()
     mock_client.log_trace.return_value = "trace-1"
     mock_get_client.return_value = mock_client
@@ -59,14 +53,13 @@ async def test_unary_run_records_episode(mock_get_client: MagicMock) -> None:
     )
 
     mock_client.log_trace.assert_called_once()
-    # add_episode is invoked when record_episode=True (the default for unary).
-    mock_client.add_episode.assert_called_once()
+    mock_client.append_conversation_record.assert_not_called()
 
 
 @pytest.mark.asyncio
 @patch("contextunity.router.modules.tools.brain_trace_tools._get_brain_client")
-async def test_stream_run_skips_episode_recording(mock_get_client: MagicMock) -> None:
-    """stream=True must pass record_episode=False, skipping add_episode."""
+async def test_stream_run_skips_conversation_record_recording(mock_get_client: MagicMock) -> None:
+    """stream=True must pass record_conversation=False, skipping append_conversation_record."""
     mock_client = AsyncMock()
     mock_client.log_trace.return_value = "trace-2"
     mock_get_client.return_value = mock_client
@@ -88,5 +81,5 @@ async def test_stream_run_skips_episode_recording(mock_get_client: MagicMock) ->
     )
 
     mock_client.log_trace.assert_called_once()
-    # Stream runs must NOT record an episode per tick.
-    mock_client.add_episode.assert_not_called()
+    # Stream runs must NOT record an conversation_record per tick.
+    mock_client.append_conversation_record.assert_not_called()

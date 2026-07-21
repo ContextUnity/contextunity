@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+from typing import Literal
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.types import JsonDict, is_json_dict, is_object_sequence
@@ -140,29 +141,32 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
         bound_tenant = getattr(tool_instance, "bound_tenant", None)
         if bound_tenants:
             token_tenants: tuple[str, ...] = bound_tenants
-            brain_tenant: str = bound_tenants[0]
         elif isinstance(bound_tenant, str) and bound_tenant:
             token_tenants = (bound_tenant,)
-            brain_tenant = bound_tenant
         else:
             token_tenants = ("__global__",)
-            brain_tenant = "__global__"
 
         brain_endpoint = get_core_config().brain_url
         brain = BrainClient(
             host=brain_endpoint,
             token=get_brain_service_token(allowed_tenants=token_tenants),
         )
-        item_id = await brain.upsert(
-            tenant_id=brain_tenant,
-            content=content,
-            source_type="procedural",
-            metadata=metadata,
-        )
-        logger.debug("Indexed tool %s in Brain Procedural Memory (id: %s)", tool_name, item_id)
+        for brain_tenant in token_tenants:
+            item_id = await brain.ingest_document(
+                tenant_id=brain_tenant,
+                content=content,
+                source_type="procedural",
+                metadata=metadata,
+            )
+            logger.debug(
+                "Indexed tool %s in Brain Procedural Memory tenant=%s (id: %s)",
+                tool_name,
+                brain_tenant,
+                item_id,
+            )
 
-    except Exception as e:
-        logger.warning("Failed to index tool %s in Brain: %s", tool_instance.name, e, exc_info=True)
+    except Exception:
+        logger.warning("Failed to index tool %s in Brain", tool_instance.name)
 
 
 def register_tool(
@@ -170,6 +174,7 @@ def register_tool(
     *,
     permission: str = "",
     scope: str = "read",
+    effect_policy: Literal["read_only", "effectful"] = "effectful",
     tenant: str = "",
     allowed_tenants: tuple[str, ...] = (),
     project_id: str = "",
@@ -187,7 +192,8 @@ def register_tool(
     Args:
         tool_instance: Tool instance to register.
         permission: Required permission string (default: ``tool:{name}``).
-        scope: Required scope — ``read``, ``write``, or ``admin``.
+        scope: Required authorization scope — ``read``, ``write``, or ``admin``.
+        effect_policy: Explicit replay/effect declaration; defaults fail-closed.
         tenant: Legacy single-tenant binding.
         allowed_tenants: Full project tenant scope for multi-tenant projects.
         project_id: Optional project namespace. When set, the tool is
@@ -199,6 +205,7 @@ def register_tool(
             tool_instance,
             permission=permission,
             scope=scope,
+            effect_policy=effect_policy,
             tenant=tenant,
             allowed_tenants=allowed_tenants,
         )
@@ -322,19 +329,19 @@ def discover_all_tools() -> list[BaseTool]:
     except ImportError as e:
         logger.debug("Could not import Redis memory tools: %s", e)
 
-    # Discover Brain memory tools (persistent episodic + entity memory)
+    # Discover Brain memory tools (persistent conversation history + entity memory)
     try:
         from contextunity.router.modules.tools.brain_memory_tools import (
             learn_fact,
-            recall_episodes,
+            recall_conversation_history,
             recall_facts,
-            remember_episode,
+            remember_conversation,
         )
 
         tools.extend(
             [
-                remember_episode,
-                recall_episodes,
+                remember_conversation,
+                recall_conversation_history,
                 learn_fact,
                 recall_facts,
             ]

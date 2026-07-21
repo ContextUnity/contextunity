@@ -1,25 +1,25 @@
-"""Resolve effective RouterConductor policy: L0 ``router.yml`` ∪ L1 project manifest."""
+"""Resolve effective RouterConductor policy: C0 ``router.yml`` ∪ C1 project manifest."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.narrowing import as_int
-from contextunity.core.types import is_json_dict
+from contextunity.core.types import JsonDict, is_json_dict
 
 from contextunity.router.core.config.main import get_core_config
+from contextunity.router.cortex.types import RegisteredProjectConfig
 
 logger = get_contextunit_logger(__name__)
 
 
 @dataclass(frozen=True)
 class ResolvedConductorPolicy:
-    """Effective cost-aware selection settings after L0 ∪ L1 merge.
+    """Effective cost-aware selection settings after C0 ∪ C1 merge.
 
-    Merge rule: deeper/project (L1) overrides service (L0) when the field is set.
-    ``models_catalog_path`` is L0-only (operator); single catalog SoT.
+    Merge rule: deeper/project (C1) overrides service (C0) when the field is set.
+    ``models_catalog_path`` is C0-only (operator); single catalog SoT.
     """
 
     cost_aware_enabled: bool
@@ -55,16 +55,16 @@ def _optional_bool(value: object) -> bool | None:
     return None
 
 
-def _warn_invalid_l1(field: str, value: object, expected: str) -> None:
+def _warn_invalid_c1(field: str, value: object, expected: str) -> None:
     logger.warning(
-        "conductor: ignoring invalid L1 field %s=%r; expected %s",
+        "conductor: ignoring invalid C1 field %s=%r; expected %s",
         field,
         value,
         expected,
     )
 
 
-def _l1_conductor_block(project_config: Mapping[str, object] | None) -> Mapping[str, object] | None:
+def _c1_conductor_block(project_config: RegisteredProjectConfig | None) -> JsonDict | None:
     if project_config is None:
         return None
     raw = project_config.get("conductor")
@@ -73,7 +73,7 @@ def _l1_conductor_block(project_config: Mapping[str, object] | None) -> Mapping[
     return None
 
 
-def _l1_policy_pinned_model(project_config: Mapping[str, object] | None) -> str | None:
+def _c1_policy_pinned_model(project_config: RegisteredProjectConfig | None) -> str | None:
     """Read the canonical explicit pin from ``router.config.policy.models.llm``."""
     if project_config is None:
         return None
@@ -91,56 +91,56 @@ def _l1_policy_pinned_model(project_config: Mapping[str, object] | None) -> str 
 
 def resolve_conductor_policy(
     *,
-    project_config: Mapping[str, object] | None = None,
+    project_config: RegisteredProjectConfig | None = None,
 ) -> ResolvedConductorPolicy:
-    """Merge L0 ``ConductorSettings`` with L1 ``router.config.conductor`` (if registered)."""
-    l0 = get_core_config().conductor
-    l1 = _l1_conductor_block(project_config)
+    """Merge C0 ``ConductorSettings`` with C1 ``router.config.conductor`` (if registered)."""
+    c0 = get_core_config().conductor
+    c1 = _c1_conductor_block(project_config)
 
-    cost_aware = bool(l0.cost_aware_enabled)
-    catalog = _optional_str(l0.models_catalog_path)
-    quality = float(l0.quality_threshold)
-    max_cost = l0.max_cost_usd
-    default_safe = _optional_str(l0.default_safe_model)
-    pinned_model = _l1_policy_pinned_model(project_config)
-    in_tok = int(l0.input_tokens_estimate)
-    out_tok = int(l0.output_tokens_estimate)
+    cost_aware = bool(c0.cost_aware_enabled)
+    catalog = _optional_str(c0.models_catalog_path)
+    quality = float(c0.quality_threshold)
+    max_cost = c0.max_cost_usd
+    default_safe = _optional_str(c0.default_safe_model)
+    pinned_model = _c1_policy_pinned_model(project_config)
+    in_tok = int(c0.input_tokens_estimate)
+    out_tok = int(c0.output_tokens_estimate)
 
-    if l1 is not None:
-        if "cost_aware_enabled" in l1:
-            l1_cost_aware = _optional_bool(l1.get("cost_aware_enabled"))
-            if l1_cost_aware is None:
-                _warn_invalid_l1("cost_aware_enabled", l1.get("cost_aware_enabled"), "bool")
+    if c1 is not None:
+        if "cost_aware_enabled" in c1:
+            c1_cost_aware = _optional_bool(c1.get("cost_aware_enabled"))
+            if c1_cost_aware is None:
+                _warn_invalid_c1("cost_aware_enabled", c1.get("cost_aware_enabled"), "bool")
             else:
-                cost_aware = l1_cost_aware
-        # SEC: models_catalog_path is operator-only (L0). Ignore L1 path so a
+                cost_aware = c1_cost_aware
+        # SEC: models_catalog_path is operator-only (C0). Ignore C1 path so a
         # tenant-controlled project manifest cannot open arbitrary host files.
-        if "models_catalog_path" in l1 and _optional_str(l1.get("models_catalog_path")) is not None:
+        if "models_catalog_path" in c1 and _optional_str(c1.get("models_catalog_path")) is not None:
             logger.warning(
-                "conductor: ignoring L1 models_catalog_path=%r; catalog path is L0-only",
-                l1.get("models_catalog_path"),
+                "conductor: ignoring C1 models_catalog_path=%r; catalog path is C0-only",
+                c1.get("models_catalog_path"),
             )
-        if "quality_threshold" in l1:
-            l1_quality = _optional_float(l1.get("quality_threshold"))
-            if l1_quality is None or not 0.0 <= l1_quality <= 1.0:
-                _warn_invalid_l1("quality_threshold", l1.get("quality_threshold"), "float 0..1")
+        if "quality_threshold" in c1:
+            c1_quality = _optional_float(c1.get("quality_threshold"))
+            if c1_quality is None or not 0.0 <= c1_quality <= 1.0:
+                _warn_invalid_c1("quality_threshold", c1.get("quality_threshold"), "float 0..1")
             else:
-                quality = l1_quality
-        if "max_cost_usd" in l1:
-            mc = _optional_float(l1.get("max_cost_usd"))
+                quality = c1_quality
+        if "max_cost_usd" in c1:
+            mc = _optional_float(c1.get("max_cost_usd"))
             if mc is not None and mc > 0:
                 max_cost = mc
-            elif l1.get("max_cost_usd") is None:
+            elif c1.get("max_cost_usd") is None:
                 max_cost = None
             else:
-                _warn_invalid_l1("max_cost_usd", l1.get("max_cost_usd"), "positive float or null")
-        l1_safe = _optional_str(l1.get("default_safe_model"))
-        if l1_safe is not None:
-            default_safe = l1_safe
-        if "input_tokens_estimate" in l1:
-            in_tok = max(1, as_int(l1.get("input_tokens_estimate"), default=in_tok))
-        if "output_tokens_estimate" in l1:
-            out_tok = max(1, as_int(l1.get("output_tokens_estimate"), default=out_tok))
+                _warn_invalid_c1("max_cost_usd", c1.get("max_cost_usd"), "positive float or null")
+        c1_safe = _optional_str(c1.get("default_safe_model"))
+        if c1_safe is not None:
+            default_safe = c1_safe
+        if "input_tokens_estimate" in c1:
+            in_tok = max(1, as_int(c1.get("input_tokens_estimate"), default=in_tok))
+        if "output_tokens_estimate" in c1:
+            out_tok = max(1, as_int(c1.get("output_tokens_estimate"), default=out_tok))
 
     return ResolvedConductorPolicy(
         cost_aware_enabled=cost_aware,

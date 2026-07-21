@@ -168,6 +168,52 @@ class TestBuilderStructure:
 
 
 @pytest.mark.asyncio
+async def test_dispatcher_tools_execute_through_the_effect_gateway(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from langchain_core.tools import StructuredTool
+
+    from contextunity.router.cortex.dispatcher_agent.nodes import tools as tools_module
+
+    observed: list[tuple[str, object]] = []
+
+    class _Gateway:
+        async def invoke(self, **kwargs: object) -> SimpleNamespace:
+            observed.append((str(kwargs["tool_name"]), kwargs["policy"]))
+            operation = kwargs["operation"]
+            assert callable(operation)
+            result = await operation()
+            return SimpleNamespace(result=result)
+
+    tool = StructuredTool.from_function(
+        func=lambda query: {"result": query},
+        name="lookup",
+        description="Lookup a record.",
+    )
+    monkeypatch.setattr(
+        "contextunity.router.cortex.dispatcher_agent.tool_resolution.dispatcher_tools_for_state",
+        lambda _state: [tool],
+    )
+    monkeypatch.setattr(tools_module, "ToolInvocationGateway", _Gateway)
+
+    result = await tools_module.tools_executor_node(
+        {
+            "messages": [
+                AIMessage(
+                    content="",
+                    tool_calls=[{"name": "lookup", "args": {"query": "x"}, "id": "call-1"}],
+                )
+            ]
+        },
+        {},
+    )
+
+    assert observed and observed[0][0] == "lookup"
+    assert observed[0][1].success_effect_state == "committed"
+    assert result["messages"][0].tool_call_id == "call-1"
+
+
+@pytest.mark.asyncio
 async def test_dispatcher_agent_uses_token_tenant_for_model_registry():
     from contextunity.router.cortex.dispatcher_agent.nodes.agent import agent_node
 

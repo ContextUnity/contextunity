@@ -169,11 +169,13 @@ async def invoke_model(
     from contextunity.router.cortex.compiler.node_executors.telemetry import (
         model_telemetry,
     )
+    from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
 
     response = await model_telemetry(
         model,
         request,
         config,
+        invocation_context=ModelInvocationContext.platform_sql(),
         prompt_version=prompt_version,
         node_name=node_name,
         state=state,

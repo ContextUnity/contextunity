@@ -16,7 +16,7 @@ from contextunity.router.cortex.compiler.platform_tools.prompts import NO_RESULT
 from contextunity.router.cortex.config_resolution import get_node_manifest_config
 from contextunity.router.cortex.types import GraphState
 from contextunity.router.cortex.utils.json import strip_json_fence
-from contextunity.router.modules.observability.langfuse import retrieval_span
+from contextunity.router.modules.observability.scoped_observation import observation_scope
 
 
 class NoResultsConfig(BaseModel, frozen=True):
@@ -55,9 +55,9 @@ async def no_results_response(
     prompt_override: str = "",
 ) -> AIMessage:
     """Generate a verbose no-results response using an LLM."""
-    with retrieval_span(
+    with observation_scope(
         name="no_results_response",
-        input_data={"query": user_query[:200]},
+        attributes={"query": user_query[:200]},
     ) as span_ctx:
         try:
             from contextunity.router.modules.models.registry import model_registry
@@ -85,8 +85,19 @@ async def no_results_response(
                 max_output_tokens=512,
             )
 
+            from contextunity.router.modules.models.invocation_gateway import (
+                ModelInvocationContext,
+            )
+            from contextunity.router.modules.models.runtime_gateway import (
+                create_runtime_model_invocation_gateway,
+            )
+
             full_content = ""
-            async for event in llm.stream(request):
+            async for event in create_runtime_model_invocation_gateway().stream(
+                llm,
+                request,
+                context=ModelInvocationContext.platform_no_results(),
+            ):
                 event_type: object = getattr(event, "event_type", None)
                 if event_type == "text_delta":
                     delta: object = getattr(event, "delta", "")

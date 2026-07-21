@@ -1,0 +1,406 @@
+"""Brain-read control-plane concurrency, exactness and policy tests."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import replace
+
+import grpc
+import pytest
+from contextunity.core.grpc_errors import get_grpc_status_code
+from contextunity.core.tokens import ContextToken
+
+from contextunity.router.core.config import reset_core_config, set_core_config
+from contextunity.router.core.config.main import RouterConfig
+from contextunity.router.cortex.brain_reads import (
+    BrainReadAuthority,
+    BrainReadCoalescerFullError,
+    BrainReadControlPlane,
+    BrainReadDeadlineExceededError,
+    BrainReadQueueFullError,
+    CellSearchRead,
+    CellSearchResultSet,
+    get_brain_read_control_plane,
+    request_identity,
+)
+from contextunity.router.cortex.brain_reads.bulkhead import BrainReadBulkhead
+from contextunity.router.cortex.brain_reads.coalescer import ExactBrainReadCoalescer, _Inflight
+from contextunity.router.cortex.brain_reads.policy import (
+    BrainReadPressure,
+    RetrievalDegradationPolicy,
+)
+
+
+def authority(tenant: str) -> BrainReadAuthority:
+    token = ContextToken(
+        token_id=f"token-{tenant}",
+        permissions=("brain:read",),
+        allowed_tenants=(tenant,),
+        user_id=f"user-{tenant}",
+        agent_id="agent",
+    )
+    return BrainReadAuthority.from_token(
+        token=token,
+        tenant_id=tenant,
+        visibility_scope=f"user:user-{tenant}",
+    )
+
+
+def request(tenant: str, query: str = "q", limit: int = 20) -> CellSearchRead:
+    return CellSearchRead(
+        authority=authority(tenant),
+        query_text=query,
+        limit=limit,
+        source_types=("default",),
+        requested_depth="deep",
+        effective_depth="deep",
+        run_constraint="run:test",
+    )
+
+
+class _SaturatedPressureSource:
+    def snapshot(self, _tenant_id: str) -> BrainReadPressure:
+        return BrainReadPressure(
+            active_global=1,
+            active_tenant=1,
+            waiting_global=0,
+            waiting_tenant=0,
+            global_limit=1,
+            tenant_limit=1,
+            queue_limit=1,
+            tenant_queue_limit=1,
+        )
+
+
+def plane(
+    *,
+    deadline_ms: int = 500,
+    degradation: bool = False,
+    global_limit: int = 4,
+    saturated_pressure: bool = False,
+) -> BrainReadControlPlane:
+    return BrainReadControlPlane(
+        bulkhead=BrainReadBulkhead(
+            enabled=True,
+            global_limit=global_limit,
+            per_tenant_limit=2,
+            max_queue=100,
+            per_tenant_queue_limit=50,
+        ),
+        coalescer=ExactBrainReadCoalescer(
+            enabled=True,
+            max_inflight=100,
+            per_tenant_max_inflight=50,
+        ),
+        policy=RetrievalDegradationPolicy(
+            enabled=degradation,
+            pressure_threshold=0.5,
+            high_pressure_threshold=0.9,
+            max_steps=2,
+        ),
+        deadline_ms=deadline_ms,
+        pressure_source=_SaturatedPressureSource() if saturated_pressure else None,
+    )
+
+
+def test_exact_identity_separates_authority_version_depth_and_run() -> None:
+    base = request("a")
+    assert request_identity(base) == request_identity(base)
+    assert request_identity(base) != request_identity(replace(base, run_constraint="run:other"))
+    assert request_identity(base) != request_identity(
+        replace(base, request_schema_version="contextunity.brain-read.cell-search/v2")
+    )
+    assert request_identity(base) != request_identity(replace(base, effective_depth="standard"))
+    different_visibility = replace(
+        base,
+        authority=replace(base.authority, visibility_scope="tenant"),
+    )
+    assert request_identity(base) != request_identity(different_visibility)
+
+
+def test_brain_read_capacity_errors_preserve_canonical_grpc_status() -> None:
+    assert get_grpc_status_code(BrainReadQueueFullError()) is grpc.StatusCode.RESOURCE_EXHAUSTED
+    assert (
+        get_grpc_status_code(BrainReadDeadlineExceededError()) is grpc.StatusCode.DEADLINE_EXCEEDED
+    )
+    assert get_grpc_status_code(BrainReadCoalescerFullError()) is grpc.StatusCode.RESOURCE_EXHAUSTED
+
+
+def test_config_replacement_rebuilds_control_plane_singleton() -> None:
+    reset_core_config()
+    first = get_brain_read_control_plane()
+    config = RouterConfig.model_validate(
+        {
+            "memory": {
+                "udb": {"enabled": True, "fault_spool_enabled": True},
+                "brain_reads": {"coalescing": {"enabled": True}},
+            }
+        }
+    )
+    set_core_config(config)
+    second = get_brain_read_control_plane()
+    assert second is not first
+    assert second.coalescer.enabled is True
+    reset_core_config()
+
+
+@pytest.mark.asyncio
+async def test_exact_duplicates_share_one_owner_without_cross_tenant_join() -> None:
+    control = plane()
+    calls = 0
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def operation(resolved: object) -> CellSearchResultSet:
+        nonlocal calls
+        assert isinstance(resolved, CellSearchRead)
+        calls += 1
+        entered.set()
+        await release.wait()
+        return CellSearchResultSet(values=())
+
+    first = asyncio.create_task(control.execute(request("a"), operation))
+    await entered.wait()
+    second = asyncio.create_task(control.execute(request("a"), operation))
+    foreign = asyncio.create_task(control.execute(request("b"), operation))
+    await asyncio.sleep(0)
+    release.set()
+    results = await asyncio.gather(first, second, foreign)
+    assert calls == 2
+    assert {results[0][1].outcome, results[1][1].outcome} == {"executed", "coalesced"}
+    assert results[0][1].degraded is False
+    assert results[1][1].degraded is False
+    assert results[2][1].request.authority.tenant_id == "b"
+
+
+@pytest.mark.asyncio
+async def test_degradation_and_coalescing_are_recorded_independently() -> None:
+    control = plane(degradation=True, saturated_pressure=True)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def operation(resolved: object) -> CellSearchResultSet:
+        assert isinstance(resolved, CellSearchRead)
+        entered.set()
+        await release.wait()
+        return CellSearchResultSet(values=())
+
+    owner = asyncio.create_task(control.execute(request("a"), operation))
+    await entered.wait()
+    joiner = asyncio.create_task(control.execute(request("a"), operation))
+    await asyncio.sleep(0)
+    release.set()
+    results = await asyncio.gather(owner, joiner)
+
+    assert {item[1].outcome for item in results} == {"executed", "coalesced"}
+    assert all(item[1].degraded for item in results)
+
+
+@pytest.mark.asyncio
+async def test_completed_entry_is_not_reused_before_waiter_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    control = plane()
+    cleanup_entered = asyncio.Event()
+    second_operation_entered = asyncio.Event()
+    release_cleanup = asyncio.Event()
+    original_release = control.coalescer._release_waiter
+    calls = 0
+
+    async def delayed_release(key: str, entry: _Inflight) -> None:
+        cleanup_entered.set()
+        await release_cleanup.wait()
+        await original_release(key, entry)
+
+    monkeypatch.setattr(control.coalescer, "_release_waiter", delayed_release)
+
+    async def operation(resolved: object) -> CellSearchResultSet:
+        nonlocal calls
+        assert isinstance(resolved, CellSearchRead)
+        calls += 1
+        if calls == 2:
+            second_operation_entered.set()
+        return CellSearchResultSet(values=())
+
+    first = asyncio.create_task(control.execute(request("a"), operation))
+    await cleanup_entered.wait()
+    second = asyncio.create_task(control.execute(request("a"), operation))
+    await second_operation_entered.wait()
+
+    release_cleanup.set()
+    await asyncio.gather(first, second)
+    assert calls == 2
+
+
+@pytest.mark.asyncio
+async def test_coalescer_capacity_rejects_distinct_request() -> None:
+    control = plane()
+    control.coalescer = ExactBrainReadCoalescer(
+        enabled=True,
+        max_inflight=1,
+        per_tenant_max_inflight=1,
+    )
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def operation(resolved: object) -> CellSearchResultSet:
+        assert isinstance(resolved, CellSearchRead)
+        entered.set()
+        await release.wait()
+        return CellSearchResultSet(values=())
+
+    owner = asyncio.create_task(control.execute(request("a", query="one"), operation))
+    await entered.wait()
+    with pytest.raises(BrainReadCoalescerFullError):
+        await control.execute(request("a", query="two"), operation)
+    release.set()
+    await owner
+
+
+@pytest.mark.asyncio
+async def test_coalescer_per_tenant_capacity_preserves_capacity_for_other_tenant() -> None:
+    control = plane()
+    control.coalescer = ExactBrainReadCoalescer(
+        enabled=True,
+        max_inflight=2,
+        per_tenant_max_inflight=1,
+    )
+    entered_a = asyncio.Event()
+    entered_b = asyncio.Event()
+    release = asyncio.Event()
+
+    async def operation(resolved: object) -> CellSearchResultSet:
+        assert isinstance(resolved, CellSearchRead)
+        if resolved.authority.tenant_id == "a":
+            entered_a.set()
+        else:
+            entered_b.set()
+        await release.wait()
+        return CellSearchResultSet(values=())
+
+    tenant_a = asyncio.create_task(control.execute(request("a", query="one"), operation))
+    await entered_a.wait()
+    with pytest.raises(BrainReadCoalescerFullError):
+        await control.execute(request("a", query="two"), operation)
+    tenant_b = asyncio.create_task(control.execute(request("b", query="one"), operation))
+    await entered_b.wait()
+
+    release.set()
+    await asyncio.gather(tenant_a, tenant_b)
+
+
+@pytest.mark.asyncio
+async def test_joiner_cancellation_does_not_cancel_shared_owner() -> None:
+    control = plane()
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def operation(resolved: object) -> CellSearchResultSet:
+        assert isinstance(resolved, CellSearchRead)
+        entered.set()
+        await release.wait()
+        return CellSearchResultSet(values=())
+
+    owner = asyncio.create_task(control.execute(request("a"), operation))
+    await entered.wait()
+    joiner = asyncio.create_task(control.execute(request("a"), operation))
+    await asyncio.sleep(0)
+    joiner.cancel()
+    await asyncio.gather(joiner, return_exceptions=True)
+    assert not owner.done()
+    release.set()
+    await owner
+
+
+@pytest.mark.asyncio
+async def test_last_waiter_cancellation_clears_owner_for_retry() -> None:
+    control = plane()
+    entered = asyncio.Event()
+
+    async def blocked(resolved: object) -> CellSearchResultSet:
+        assert isinstance(resolved, CellSearchRead)
+        entered.set()
+        await asyncio.Event().wait()
+        return CellSearchResultSet(values=())
+
+    caller = asyncio.create_task(control.execute(request("a"), blocked))
+    await entered.wait()
+    caller.cancel()
+    await asyncio.gather(caller, return_exceptions=True)
+
+    async def succeeds(resolved: object) -> CellSearchResultSet:
+        assert isinstance(resolved, CellSearchRead)
+        return CellSearchResultSet(values=())
+
+    result, _ = await control.execute(request("a"), succeeds)
+    assert isinstance(result, CellSearchResultSet)
+
+
+@pytest.mark.asyncio
+async def test_one_deadline_includes_queue_wait() -> None:
+    control = plane(deadline_ms=25, global_limit=1)
+    async with control.bulkhead.acquire("blocker", deadline_at=time.monotonic() + 1):
+        started = time.monotonic()
+        with pytest.raises(BrainReadDeadlineExceededError):
+            await control.execute(
+                request("a"),
+                lambda resolved: asyncio.sleep(0, result=CellSearchResultSet(values=())),
+            )
+        assert time.monotonic() - started < 0.08
+
+
+@pytest.mark.asyncio
+async def test_degradation_changes_concrete_request_not_only_evidence() -> None:
+    control = plane(degradation=True, saturated_pressure=True)
+    seen: list[CellSearchRead] = []
+
+    async def operation(resolved: object) -> CellSearchResultSet:
+        assert isinstance(resolved, CellSearchRead)
+        seen.append(resolved)
+        return CellSearchResultSet(values=())
+
+    _, execution = await control.execute(request("a", limit=20), operation)
+    assert seen[0].effective_depth == "shallow"
+    assert seen[0].limit == 3
+    assert execution.outcome == "executed"
+    assert execution.degraded is True
+
+
+@pytest.mark.asyncio
+async def test_fifty_reads_preserve_tenant_results_and_limits() -> None:
+    control = plane(
+        deadline_ms=2_000,
+        degradation=True,
+        saturated_pressure=True,
+    )
+    active = {"a": 0, "b": 0}
+    maxima = {"a": 0, "b": 0}
+    latencies_ms: list[float] = []
+
+    async def run(tenant: str, index: int) -> tuple[str, int]:
+        started = time.perf_counter()
+
+        async def operation(resolved: object) -> CellSearchResultSet:
+            assert isinstance(resolved, CellSearchRead)
+            active[tenant] += 1
+            maxima[tenant] = max(maxima[tenant], active[tenant])
+            await asyncio.sleep(0.001)
+            active[tenant] -= 1
+            return CellSearchResultSet(values=())
+
+        _, execution = await control.execute(
+            request(tenant, query=str(index)),
+            operation,
+        )
+        latencies_ms.append((time.perf_counter() - started) * 1000.0)
+        return execution.request.authority.tenant_id, index
+
+    values = await asyncio.gather(
+        *(run("a", i) for i in range(25)),
+        *(run("b", i) for i in range(25)),
+    )
+    assert values == [("a", i) for i in range(25)] + [("b", i) for i in range(25)]
+    assert maxima == {"a": 2, "b": 2}
+    latencies_ms.sort()
+    assert latencies_ms[int(len(latencies_ms) * 0.95) - 1] <= 50.0

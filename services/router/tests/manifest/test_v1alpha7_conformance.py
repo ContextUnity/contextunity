@@ -233,7 +233,11 @@ def _auth_ctx(allowed_tenants: tuple[str, ...]) -> VerifiedAuthContext:
         permissions=(Permissions.register("sample_project"),),
         allowed_tenants=allowed_tenants,
     )
-    return VerifiedAuthContext.from_token(token, "raw-token", project_id="sample_project")
+    from contextunity.core.tokens import ProjectBound
+
+    return VerifiedAuthContext.from_token(
+        token, "raw-token", project_binding=ProjectBound("sample_project")
+    )
 
 
 @contextmanager
@@ -243,8 +247,14 @@ def _register_auth(auth_ctx: VerifiedAuthContext, bundle: dict[str, object]) -> 
     unit.trace_id = __import__("uuid").uuid4()
     unit.security = SecurityScopes(write=["tools:register:sample_project"])
 
-    async def _get_ctx(_context: object, *, project_id: str) -> VerifiedAuthContext:
+    async def _get_ctx(
+        _context: object,
+        *,
+        project_id: str,
+        shield_enabled: bool,
+    ) -> VerifiedAuthContext:
         _ = project_id
+        _ = shield_enabled
         return auth_ctx
 
     with (

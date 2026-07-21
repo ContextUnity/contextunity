@@ -13,6 +13,7 @@ Security by Construction:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
@@ -36,6 +37,7 @@ class ToolRegistration:
     config_schema: type[BaseModel]
     required_scopes: list[str]
     service_prefix: str
+    effect_policy: Literal["read_only", "effectful"]
 
 
 class PlatformToolRegistry:
@@ -55,6 +57,7 @@ class PlatformToolRegistry:
         executor: PlatformExecutor,
         config_schema: type[BaseModel],
         required_scopes: list[str],
+        effect_policy: Literal["read_only", "effectful"] = "effectful",
     ) -> None:
         """Register a platform tool.
 
@@ -63,6 +66,7 @@ class PlatformToolRegistry:
             executor: Async function(state, config) -> dict.
             config_schema: Pydantic model for config validation.
             required_scopes: Token scopes required to execute.
+            effect_policy: Closed replay/effect declaration; defaults fail-safe effectful.
 
         Raises:
             PlatformServiceError: If binding already registered or prefix unknown.
@@ -95,6 +99,7 @@ class PlatformToolRegistry:
             config_schema=config_schema,
             required_scopes=required_scopes,
             service_prefix=service_prefix,
+            effect_policy=effect_policy,
         )
 
         logger.info(

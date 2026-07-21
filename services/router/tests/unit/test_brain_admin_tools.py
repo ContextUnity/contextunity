@@ -40,7 +40,7 @@ class TestAdminResolveTenant:
         token_ref = set_current_access_token(_mint([Permissions.ADMIN_READ], []))
         try:
             with patch("contextunity.core.authz.context.get_auth_context", return_value=None):
-                with pytest.raises(SecurityError, match="grants no tenant access"):
+                with pytest.raises(SecurityError, match="outside token scope"):
                     _resolve_tenant("tenant_a")
         finally:
             reset_current_access_token(token_ref)
@@ -49,7 +49,7 @@ class TestAdminResolveTenant:
         token_ref = set_current_access_token(_mint([Permissions.ADMIN_READ], ["tenant_a"]))
         try:
             with patch("contextunity.core.authz.context.get_auth_context", return_value=None):
-                with pytest.raises(SecurityError, match="not allowed by the caller token"):
+                with pytest.raises(SecurityError, match="outside token scope"):
                     _resolve_tenant("tenant_b")
         finally:
             reset_current_access_token(token_ref)

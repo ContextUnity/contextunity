@@ -412,7 +412,20 @@ Return only valid JSON array, no markdown formatting."""
                 max_output_tokens=2048,
             )
 
-            response = await llm.generate(request)
+            from contextunity.router.modules.models.invocation_gateway import (
+                ModelInvocationContext,
+            )
+            from contextunity.router.modules.models.runtime_gateway import (
+                create_runtime_model_invocation_gateway,
+            )
+
+            response = (
+                await create_runtime_model_invocation_gateway().generate(
+                    llm,
+                    request,
+                    context=ModelInvocationContext.ner_extraction(),
+                )
+            ).response
             response_text = response.text.strip()
 
             # Remove markdown code fences if present

@@ -116,6 +116,12 @@ async def reflect_dispatcher(state: GraphState, config: RunnableConfig) -> State
     Captures a step-by-step timeline of every LLM call, tool invocation,
     and tool result so the dashboard can show the full execution story.
     """
+    from contextunity.router.service.mixins.execution.runtime_evidence_setup import (
+        get_active_run_recorder,
+    )
+
+    if get_active_run_recorder() is not None:
+        return {}
     _ = config
     from contextunity.router.modules.tools import get_tool
 
@@ -309,12 +315,9 @@ async def reflect_dispatcher(state: GraphState, config: RunnableConfig) -> State
                     "total_messages": len(all_messages),
                     "allowed_tools": list(state.get("allowed_tools", [])),
                     "denied_tools": list(state.get("denied_tools", [])),
-                    # Langfuse observability — injected by execution mixin
-                    "langfuse_trace_id": meta.get("langfuse_trace_id", ""),
-                    "langfuse_trace_url": meta.get("langfuse_trace_url", ""),
                 },
                 "security_flags": {"events": security_flags, **token_info},
-                "record_episode": True,
+                "record_conversation": True,
             },
         )
         logger.info(

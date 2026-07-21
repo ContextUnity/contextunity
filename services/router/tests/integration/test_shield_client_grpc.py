@@ -127,25 +127,27 @@ class TestShieldPutGetRoundTrip:
             "project/stream_token",
             "s3cr3t",
             shield_url=shield_server,
+            tenant_id="acme",
         )
         assert result["path"] == "project/stream_token"
 
         value = shield_get_secret(
             "project/stream_token",
             shield_url=shield_server,
+            tenant_id="acme",
         )
         assert value == "s3cr3t"
 
     def test_get_nonexistent_raises(self, shield_server):
         """GetSecret for missing path raises PlatformServiceError."""
         with pytest.raises(PlatformServiceError, match="not_found"):
-            shield_get_secret("no/such/path", shield_url=shield_server)
+            shield_get_secret("no/such/path", shield_url=shield_server, tenant_id="acme")
 
     def test_put_overwrites(self, shield_server):
         """PutSecret overwrites existing value."""
-        shield_put_secret("key", "v1", shield_url=shield_server)
-        shield_put_secret("key", "v2", shield_url=shield_server)
-        assert shield_get_secret("key", shield_url=shield_server) == "v2"
+        shield_put_secret("key", "v1", shield_url=shield_server, tenant_id="acme")
+        shield_put_secret("key", "v2", shield_url=shield_server, tenant_id="acme")
+        assert shield_get_secret("key", shield_url=shield_server, tenant_id="acme") == "v2"
 
 
 # ── Tests: shield_verify_secret with real gRPC ───────────────────────────
@@ -155,23 +157,25 @@ class TestShieldVerifySecretGrpc:
     """Verify secret comparison over real gRPC round-trip."""
 
     def test_verify_match(self, shield_server):
-        shield_put_secret("auth/token", "correct", shield_url=shield_server)
+        shield_put_secret("auth/token", "correct", shield_url=shield_server, tenant_id="acme")
         assert (
             shield_verify_secret(
                 "auth/token",
                 "correct",
                 shield_url=shield_server,
+                tenant_id="acme",
             )
             is True
         )
 
     def test_verify_mismatch(self, shield_server):
-        shield_put_secret("auth/token", "correct", shield_url=shield_server)
+        shield_put_secret("auth/token", "correct", shield_url=shield_server, tenant_id="acme")
         assert (
             shield_verify_secret(
                 "auth/token",
                 "wrong",
                 shield_url=shield_server,
+                tenant_id="acme",
             )
             is False
         )
@@ -183,6 +187,7 @@ class TestShieldVerifySecretGrpc:
                 "no/secret",
                 "candidate",
                 shield_url=shield_server,
+                tenant_id="acme",
             )
 
 
@@ -193,8 +198,8 @@ class TestShieldTenantIsolation:
     """Path-scoped secrets round-trip without in-band tenant_id."""
 
     def test_path_scoped_roundtrip(self, shield_server):
-        shield_put_secret("tenant/key", "val", shield_url=shield_server)
-        value = shield_get_secret("tenant/key", shield_url=shield_server)
+        shield_put_secret("tenant/key", "val", shield_url=shield_server, tenant_id="acme")
+        value = shield_get_secret("tenant/key", shield_url=shield_server, tenant_id="acme")
         assert value == "val"
 
 
@@ -239,4 +244,4 @@ class TestShieldConnectionFailure:
         )
 
         with pytest.raises((SecurityError, Exception)):
-            shield_get_secret("any/path", shield_url="127.0.0.1:1")
+            shield_get_secret("any/path", shield_url="127.0.0.1:1", tenant_id="acme")

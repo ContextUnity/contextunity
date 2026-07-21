@@ -1,7 +1,7 @@
 """Reflection node — post-interaction memory + trace persistence.
 
 Runs at the end of the graph flow to:
-1. Record the conversation episode in episodic memory
+1. Record the conversation conversation_record in conversation history memory
 2. Log an execution trace for observability
 
 Fact extraction is owned by Phase 3 auto-extract (``memory.auto_extract``),
@@ -14,7 +14,6 @@ import time
 from typing import ClassVar
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.sdk import BrainClient
 from contextunity.core.types import (
     ContextUnitPayload,
     JsonDict,
@@ -124,23 +123,22 @@ def _estimate_token_usage(state: GraphState) -> JsonDict:
 
 
 async def reflect_interaction(state: GraphState) -> StateUpdate:
-    """Analyze finished interaction: persist episode and log trace.
+    """Analyze finished interaction: persist conversation_record and log trace.
 
     This is the END node of the graph — it produces no new messages.
     """
     start_ts = time.monotonic()
     config = get_core_config()
-    manager = MemoryManager(config)
-
     metadata_raw: object = state.get("metadata")
     metadata = metadata_raw if is_object_dict(metadata_raw) else {}
     user_id_raw = metadata.get("user_id", "anonymous")
     user_id = user_id_raw if isinstance(user_id_raw, str) else "anonymous"
     tenant_id = resolve_tenant_from_state(state, binding="router_reflect")
+    manager = MemoryManager(config, tenant_id=tenant_id)
     session_id = state.get("session_id", "")
     platform = state.get("platform", "")
 
-    # ── 1. Record Episode ──────────────────────────────────────────
+    # ── 1. Record Conversation Record ──────────────────────────────────────────
     last_user_msg = ""
     last_ai_msg = ""
 
@@ -155,7 +153,7 @@ async def reflect_interaction(state: GraphState) -> StateUpdate:
     if last_user_msg:
         summary = f"User asked: {last_user_msg[:200]}... AI responded: {last_ai_msg[:200]}..."
         try:
-            _ = await manager.record_episode(
+            _ = await manager.record_conversation(
                 user_id=user_id,
                 content=summary,
                 session_id=session_id,
@@ -163,12 +161,18 @@ async def reflect_interaction(state: GraphState) -> StateUpdate:
                     "full_query": last_user_msg[:500],
                     "platform": platform,
                 },
-                tenant_id=tenant_id,
             )
         except Exception as e:  # graceful-degrade: tool failure returns empty result
-            logger.error("Failed to record episode: %s", e)
+            logger.error("Failed to record conversation_record: %s", e)
 
     # ── 2. Log Execution Trace ─────────────────────────────────────
+    from contextunity.router.service.mixins.execution.runtime_evidence_setup import (
+        get_active_run_recorder,
+    )
+
+    if get_active_run_recorder() is not None:
+        return {}
+
     timing_ms = int((time.monotonic() - start_ts) * 1000)
     tool_calls = _extract_tool_calls(state)
     token_usage = _estimate_token_usage(state)
@@ -177,26 +181,35 @@ async def reflect_interaction(state: GraphState) -> StateUpdate:
     graph_name = "rag_retrieval"  # Default; dispatcher will pass its own
 
     try:
-        from contextunity.core.config import get_core_config as _get_shared_config
+        from contextunity.router.langchain_boundaries import invoke_tool_arun
+        from contextunity.router.modules.tools import get_tool
 
-        brain_host = _get_shared_config().brain_url
-
-        from contextunity.router.core.brain_token import get_brain_service_token
-
-        brain = BrainClient(
-            host=brain_host,
-            token=get_brain_service_token(allowed_tenants=(tenant_id,)),
-        )
-        _ = await brain.log_trace(
-            tenant_id=tenant_id,
-            agent_id=f"router:{graph_name}",
-            session_id=session_id,
-            user_id=user_id,
-            graph_name=graph_name,
-            tool_calls=tool_calls,
-            token_usage=token_usage,
-            timing_ms=timing_ms,
-            metadata=_trace_metadata(state, platform=platform, last_user_msg=last_user_msg),
+        trace_tool = get_tool("log_execution_trace")
+        if trace_tool is None:
+            logger.warning("log_execution_trace tool not found, skipping trace")
+            return {}
+        _ = await invoke_tool_arun(
+            trace_tool,
+            {
+                "tenant_id": tenant_id,
+                "agent_id": f"router:{graph_name}",
+                "session_id": session_id,
+                "user_id": user_id,
+                "graph_name": graph_name,
+                "tool_calls": tool_calls,
+                "token_usage": token_usage,
+                "timing_ms": timing_ms,
+                "platform": platform,
+                "message_count": len(state.get("messages", [])),
+                "user_query": last_user_msg,
+                "final_answer": last_ai_msg,
+                "metadata": _trace_metadata(
+                    state,
+                    platform=platform,
+                    last_user_msg=last_user_msg,
+                ),
+                "record_conversation": False,
+            },
         )
         logger.info("Logged trace for session %s", session_id)
     except Exception as e:  # graceful-degrade: tool failure returns empty result

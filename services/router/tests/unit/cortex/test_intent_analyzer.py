@@ -1,4 +1,5 @@
-from unittest.mock import AsyncMock, patch
+from collections.abc import AsyncIterator
+from unittest.mock import patch
 
 import pytest
 from langchain_core.messages import HumanMessage
@@ -6,18 +7,43 @@ from langchain_core.messages import HumanMessage
 from contextunity.router.cortex.compiler.platform_tools.intent import (
     detect_intent,
 )
+from contextunity.router.modules.models.base import BaseLLM
+from contextunity.router.modules.models.types import (
+    FinalTextEvent,
+    ModelRequest,
+    ModelResponse,
+    ModelStreamEvent,
+    ProviderInfo,
+)
+
+
+class _StubLLM(BaseLLM):
+    def __init__(self, response_text: str) -> None:
+        super().__init__(provider="test", model_name="intent")
+        self.response_text = response_text
+        self.requests: list[ModelRequest] = []
+
+    async def _generate(self, request: ModelRequest) -> ModelResponse:
+        self.requests.append(request)
+        return ModelResponse(
+            text=self.response_text,
+            raw_provider=ProviderInfo(
+                provider="test",
+                model_name="intent",
+                model_key="test/intent",
+            ),
+        )
+
+    async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
+        _ = request
+        yield FinalTextEvent(text="")
 
 
 @pytest.mark.asyncio
 async def test_intent_analyzer_with_data_sources():
     """Given data_sources in manifest config, it includes them in prompt and selects them."""
     # Setup mock LLM
-    mock_llm = AsyncMock()
-    # Return JSON with selected_sources
-    mock_resp = type(
-        "MockResp", (), {"text": '{"intent": "rag", "selected_sources": ["wiki_vector"]}'}
-    )
-    mock_llm.generate.return_value = mock_resp
+    mock_llm = _StubLLM('{"intent": "rag", "selected_sources": ["wiki_vector"]}')
 
     state = {
         "messages": [HumanMessage(content="What is the company policy?")],
@@ -36,8 +62,9 @@ async def test_intent_analyzer_with_data_sources():
         result = await detect_intent(state)
 
     # Must invoke LLM
-    mock_llm.generate.assert_called_once()
-    prompt_used = mock_llm.generate.call_args[0][0].parts[0].text
+    assert len(mock_llm.requests) == 1
+    assert mock_llm.requests[0].system is None
+    prompt_used = mock_llm.requests[0].parts[0].text
 
     # Prompt must contain the data sources
     assert "wiki_vector" in prompt_used
@@ -54,9 +81,7 @@ async def test_intent_analyzer_with_data_sources():
 @pytest.mark.asyncio
 async def test_intent_analyzer_no_sources():
     """If no data_sources provided, returns empty selected_sources and keeps existing flow."""
-    mock_llm = AsyncMock()
-    mock_resp = type("MockResp", (), {"text": '{"intent": "rag"}'})
-    mock_llm.generate.return_value = mock_resp
+    mock_llm = _StubLLM('{"intent": "rag"}')
 
     state = {
         "messages": [HumanMessage(content="Hello world")],

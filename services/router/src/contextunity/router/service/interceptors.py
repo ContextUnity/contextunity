@@ -12,13 +12,18 @@ Convention:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING, TypeVar, override
 
+import grpc
 from contextunity.core.permissions import Permissions
 from contextunity.core.security import ServicePermissionInterceptor
 
 if TYPE_CHECKING:
     from contextunity.router.core.config.main import RouterConfig
+
+_RequestT = TypeVar("_RequestT")
+_ResponseT = TypeVar("_ResponseT")
 
 # ── RPC → Permission mapping ──────────────────────────────────
 
@@ -37,6 +42,13 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "ToolExecutorStream": "",
     # Introspection (read-only, sanitized)
     "IntrospectRegistrations": Permissions.ROUTER_INTROSPECT,
+    # Local Router FaultSpool operator surface. Read-only views and mutations
+    # use separate admin scopes; the handlers never accept a filesystem path.
+    "GetFaultSpoolStatus": Permissions.ADMIN_READ,
+    "ListFaultSpoolRecords": Permissions.ADMIN_READ,
+    "ReplayFaultSpool": Permissions.ADMIN_WRITE,
+    "DiscardFaultSpoolRecord": Permissions.ADMIN_WRITE,
+    "PurgeFaultSpoolTerminalRecords": Permissions.ADMIN_WRITE,
 }
 
 
@@ -59,7 +71,23 @@ class RouterPermissionInterceptor(ServicePermissionInterceptor):
             service_name="Router",
             shield_url=shield_url,
             config=config,
+            allow_local_platform_hmac=True,
         )
+
+    @override
+    async def intercept_service(
+        self,
+        continuation: Callable[
+            [grpc.HandlerCallDetails],
+            Awaitable[grpc.RpcMethodHandler[_RequestT, _ResponseT] | None],
+        ],
+        handler_call_details: grpc.HandlerCallDetails,
+    ) -> grpc.RpcMethodHandler[_RequestT, _ResponseT] | None:
+        """Leave RegisterManifest to its manifest-aware exact-project verifier."""
+        method = handler_call_details.method or ""
+        if method.endswith("/RegisterManifest"):
+            return await continuation(handler_call_details)
+        return await super().intercept_service(continuation, handler_call_details)
 
 
 __all__ = [

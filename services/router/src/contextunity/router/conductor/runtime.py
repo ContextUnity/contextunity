@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ContextUnityError
 from contextunity.core.types import JsonDict
+
+from contextunity.router.cortex.types import RegisteredProjectConfig
 
 from .catalog import ModelCatalogError, load_model_catalog
 from .evidence import SynapseQueryClient, load_model_q_evidence
@@ -105,7 +106,7 @@ async def select_model_runtime(
     tenant_id: str,
     task_type: str,
     node_role: str,
-    project_config: Mapping[str, object] | None = None,
+    project_config: RegisteredProjectConfig | None = None,
     brain_client: SynapseQueryClient | None = None,
     pinned_model: str | None = None,
     default_safe_model: str | None = None,
@@ -116,7 +117,7 @@ async def select_model_runtime(
     federated_binding: FederatedBindingContext | None = None,
     require_catalog_for_static: bool = False,
 ) -> tuple[str | None, ModelSelectionResult | None, ResolvedConductorPolicy]:
-    """Full runtime selection: gate + L0∪L1 + catalog + optional Brain Q.
+    """Full runtime selection: gate + C0∪C1 + catalog + optional Brain Q.
 
     When cost-aware is off, ordinary callers return ``default_safe_model``.
     Budget-sensitive callers set ``require_catalog_for_static`` so even a

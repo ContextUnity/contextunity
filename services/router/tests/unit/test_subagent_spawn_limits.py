@@ -13,6 +13,7 @@ import pytest
 from contextunity.core.tokens import ContextToken
 
 from contextunity.router.core.context import reset_current_access_token, set_current_access_token
+from contextunity.router.cortex.subagents.spawner import SubAgentSpawner
 from contextunity.router.modules.tools import subagent_tools
 
 
@@ -39,6 +40,28 @@ def _nested_token(depth: int) -> ContextToken:
         allowed_tenants=("tenant_a",),
         provenance=provenance,
     )
+
+
+@pytest.mark.asyncio
+async def test_spawner_uses_ambient_token_before_tenant_resolution() -> None:
+    spawner = object.__new__(SubAgentSpawner)
+    spawner.prompt_generator = AsyncMock()
+    spawner.prompt_generator.generate_manifest.return_value = "manifest"
+    send = AsyncMock()
+    token = _nested_token(0)
+    token_ref = set_current_access_token(token)
+    try:
+        with patch.object(spawner, "_send_to_worker", send):
+            await spawner.spawn_subagent(
+                "parent",
+                {"description": "x"},
+                tenant_id="tenant_a",
+            )
+    finally:
+        reset_current_access_token(token_ref)
+
+    assert send.await_args.kwargs["token"] is token
+    assert send.await_args.kwargs["isolation_context"].tenant_id == "tenant_a"
 
 
 @pytest.mark.asyncio

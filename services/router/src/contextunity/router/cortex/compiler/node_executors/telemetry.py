@@ -8,14 +8,17 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, TypeVar
+from hashlib import sha256
+from typing import TYPE_CHECKING, Literal, TypeVar
+from uuid import UUID
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import (
     ContextUnityError,
     PlatformServiceError,
 )
-from contextunity.core.types import is_object_dict, is_object_list
+from contextunity.core.parsing import json_dumps
+from contextunity.core.types import is_json_value, is_object_dict, is_object_list
 from langchain_core.callbacks import dispatch_custom_event
 
 from contextunity.router.core.exceptions import RouterToolTimeout
@@ -25,6 +28,7 @@ from contextunity.router.cortex.types import (
     ToolTelemetryPayload,
     is_registered_project_config,
 )
+from contextunity.router.modules.observability.tool_effects import ToolAdapterTerminalError
 
 from ...compiler.types import NodeMeta
 from ...events import BrainEvent
@@ -36,6 +40,7 @@ if TYPE_CHECKING:
     from langchain_core.runnables.config import RunnableConfig
 
     from contextunity.router.modules.models.base import BaseLLM
+    from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
     from contextunity.router.modules.models.types import ModelRequest, ModelResponse
 
 logger = get_contextunit_logger(__name__)
@@ -43,6 +48,18 @@ logger = get_contextunit_logger(__name__)
 T = TypeVar("T")
 
 # ── Tool telemetry ──────────────────────────────────────────────────
+
+
+def _bounded_tool_value(value: object) -> dict[str, str]:
+    """Project raw tool content into a type marker and canonical digest only."""
+
+    value_type = type(value)
+    type_name = f"{value_type.__module__}.{value_type.__qualname__}"[:128]
+    material = json_dumps(value, sort_keys=True) if is_json_value(value) else type_name
+    return {
+        "value_type": type_name,
+        "digest": sha256(material.encode("utf-8")).hexdigest(),
+    }
 
 
 async def tool_telemetry(
@@ -54,6 +71,9 @@ async def tool_telemetry(
     execute_fn: Callable[[], Awaitable[T]],
     *,
     tool_args: object = None,
+    operation_id: UUID | None = None,
+    idempotency_key: UUID | None = None,
+    effect_policy: Literal["read_only", "effectful"] = "effectful",
 ) -> T:
     """Wrap tool execution with BrainEvent telemetry and error classification.
 
@@ -95,8 +115,8 @@ async def tool_telemetry(
             "handler": handler,
             "source": source,
             "toolkit": toolkit,
-            "args": args,
-            "result": result,
+            "args": _bounded_tool_value(args),
+            "result": _bounded_tool_value(result),
             "error": error,
         }
         try:
@@ -108,7 +128,22 @@ async def tool_telemetry(
             pass
 
     try:
-        result = await execute_fn()
+        from contextunity.router.cortex.tool_gateway import ToolEffectPolicy, ToolInvocationGateway
+
+        policy_factory = (
+            ToolEffectPolicy.read_only if effect_policy == "read_only" else ToolEffectPolicy.unknown
+        )
+        outcome = await ToolInvocationGateway().invoke(
+            tool_name=tool_name,
+            policy=policy_factory(
+                adapter_id=f"{tool_kind}:{tool_binding}",
+                capability_id=f"router:{tool_kind}",
+            ),
+            operation=execute_fn,
+            operation_id=operation_id,
+            idempotency_key=idempotency_key,
+        )
+        result = outcome.result
         _emit("ok", result, None)
         return result
     except asyncio.TimeoutError:
@@ -133,30 +168,46 @@ async def tool_telemetry(
             },
         )
         raise
-    except PlatformServiceError as e:
+    except PlatformServiceError:
         _emit(
             "error",
             None,
             {
                 "code": "platform_service_error",
-                "message": getattr(e, "message", "A platform service error occurred."),
+                "message": "A platform service error occurred.",
                 "retryable": False,
             },
         )
         raise
-    except ContextUnityError as e:
+    except ContextUnityError:
         _emit(
             "error",
             None,
             {
-                "code": getattr(e, "code", "context_unity_error"),
-                "message": getattr(e, "message", "A context unity error occurred."),
+                "code": "context_unity_error",
+                "message": "A context unity error occurred.",
+                "retryable": False,
+            },
+        )
+        raise
+    except ToolAdapterTerminalError:
+        _emit(
+            "error",
+            None,
+            {
+                "code": "terminal_effect_receipt",
+                "message": "Tool adapter returned terminal effect evidence.",
                 "retryable": False,
             },
         )
         raise
     except Exception as exc:  # graceful-degrade: telemetry must not crash pipeline
-        logger.exception("Unhandled exception in tool %s on node %s", tool_binding, node_name)
+        logger.error(
+            "Unhandled tool exception: binding=%s node=%s type=%s",
+            tool_binding,
+            node_name,
+            f"{type(exc).__module__}.{type(exc).__qualname__}",
+        )
         _emit(
             "error",
             None,
@@ -237,11 +288,32 @@ def _resolve_prompt_version(node_name: str, state: GraphState) -> str | None:
     return str(val) if val is not None else None
 
 
+def _resolve_prompt_ref(node_name: str, state: GraphState) -> str | None:
+    """Resolve the registered prompt reference without reading prompt content."""
+    metadata = state.get("metadata")
+    if not is_object_dict(metadata):
+        return None
+    project_config_raw = metadata.get("project_config")
+    if not is_registered_project_config(project_config_raw):
+        return None
+
+    from contextunity.router.cortex.config_resolution import metadata_graph_key
+
+    value = get_node_attr(
+        project_config_raw,
+        node_name,
+        "prompt_ref",
+        graph_key=metadata_graph_key(state),
+    )
+    return value if isinstance(value, str) and value else None
+
+
 async def model_telemetry(
     llm: BaseLLM,
     request: ModelRequest,
     config: RunnableConfig | None,
     *,
+    invocation_context: ModelInvocationContext,
     prompt_version: str | None = None,
     node_name: str | None = None,
     state: GraphState | None = None,
@@ -249,130 +321,34 @@ async def model_telemetry(
     trace_messages: list[BaseMessage] | None = None,
     retry_policy: RetryPolicy | None = None,
 ) -> ModelResponse:
-    """Generate with automatic LangChain callback tracing.
+    """Route a traced graph invocation through the Router model gateway.
 
-    This is the **single entry point** for all traced LLM calls.
-    It wraps ``llm.generate()`` with proper ``on_chat_model_start``
-    and ``on_llm_end`` callbacks so the observability dashboard
-    displays model names, prompt versions, tokens and cost.
-
-    Args:
-        llm: The model instance (BaseLLM or FallbackModel).
-        request: The ModelRequest to send.
-        config: LangGraph RunnableConfig carrying callback handlers.
-        prompt_version: Optional prompt version hash for provenance.
-            If ``None`` and *node_name* + *state* are provided,
-            prompt_version is resolved automatically from manifest
-            project_config.
-        node_name: Logical node name (e.g. ``"planner"``) for
-            automatic prompt_version resolution.
-        state: Graph execution state (must contain ``metadata``
-            with ``project_config``) for automatic resolution.
-        fallback_model_name: Model name from manifest (used if model
-            doesn't expose a clean name, e.g. FallbackModel).
-        trace_messages: Optional pre-built LangChain messages for
-            trace display. If None, messages are reconstructed from
-            request.system and request.parts.
-        retry_policy: Retry policy forwarded to ``llm.generate()``.
-
-    Returns:
-        ModelResponse from the provider.
+    LangChain callbacks stay in the model-boundary compatibility adapter; the
+    gateway owns the normalized safe record that also drives callback usage
+    and cost projection.
     """
-    from langchain_core.runnables.config import RunnableConfig as _RC
-    from langchain_core.runnables.config import get_async_callback_manager_for_config
+    from contextunity.router.modules.models.langchain_gateway import (
+        create_langchain_model_invocation_gateway,
+    )
 
-    effective_config = config or _RC()
-    cb_manager = get_async_callback_manager_for_config(effective_config)
-
-    llm_name = _resolve_llm_display_name(llm, fallback_model_name)
-
-    # Auto-resolve prompt_version from manifest if not provided explicitly
     if prompt_version is None and node_name and state is not None:
         prompt_version = _resolve_prompt_version(node_name, state)
-
-    invocation_params = {"prompt_version": prompt_version} if prompt_version else None
-
-    # Build LangChain-format messages for trace display
-    if trace_messages is None:
-        from langchain_core.messages import HumanMessage, SystemMessage
-
-        trace_messages = []
-        if request.system:
-            trace_messages.append(SystemMessage(content=request.system))
-        # Concatenate all text parts into a single user message
-        from contextunity.router.modules.models.types import TextPart
-
-        user_parts = [p.text for p in request.parts if isinstance(p, TextPart) and p.text]
-        if user_parts:
-            trace_messages.append(HumanMessage(content="\n\n".join(user_parts)))
-
-    # ── on_chat_model_start ──────────────────────────────────────────
-    rms = await cb_manager.on_chat_model_start(
-        serialized={"name": llm_name},
-        messages=[trace_messages],
-        invocation_params=invocation_params,
+    prompt_ref = _resolve_prompt_ref(node_name, state) if node_name and state is not None else None
+    gateway = create_langchain_model_invocation_gateway(
+        config,
+        display_name=_resolve_llm_display_name(llm, fallback_model_name),
+        trace_messages=trace_messages,
     )
-    run_manager = rms[0] if rms else None
-
-    # ── llm.generate() ───────────────────────────────────────────────
-    try:
-        response = await llm.generate(request, retry_policy=retry_policy)
-    except Exception as e:  # graceful-degrade: telemetry must not crash pipeline
-        if run_manager:
-            try:
-                await run_manager.on_llm_error(e)
-            except Exception:  # graceful-degrade: telemetry must not crash pipeline
-                pass
-        raise
-
-    # ── on_llm_end ───────────────────────────────────────────────────
-    if run_manager:
-        try:
-            from langchain_core.messages import AIMessage
-            from langchain_core.outputs import ChatGeneration, LLMResult
-
-            usage_meta: dict[str, int] | None = None
-            if response.usage:
-                in_tok = response.usage.input_tokens or 0
-                out_tok = response.usage.output_tokens or 0
-                usage_meta = {
-                    "input_tokens": in_tok,
-                    "output_tokens": out_tok,
-                    "total_tokens": in_tok + out_tok,
-                }
-
-            gen = ChatGeneration(
-                message=AIMessage(
-                    content=response.text,
-                    usage_metadata=usage_meta,
-                ),
-                text=response.text,
-            )
-
-            llm_output: dict[str, str | dict[str, int | float]] = {}
-            if response.usage:
-                llm_output["token_usage"] = {
-                    "prompt_tokens": response.usage.input_tokens or 0,
-                    "completion_tokens": response.usage.output_tokens or 0,
-                    "total_tokens": (
-                        (response.usage.input_tokens or 0) + (response.usage.output_tokens or 0)
-                    ),
-                    "total_cost": response.usage.total_cost or 0.0,
-                }
-
-            # Attach actual model name from provider response
-            if response.raw_provider:
-                llm_output["model_name"] = response.raw_provider.model_name
-            else:
-                candidate_keys = getattr(llm, "_candidate_keys", None)
-                if candidate_keys:
-                    llm_output["model_name"] = candidate_keys[0]
-                else:
-                    llm_output["model_name"] = llm_name
-
-            res = LLMResult(generations=[[gen]], llm_output=llm_output)
-            await run_manager.on_llm_end(res)
-        except Exception as cb_err:  # graceful-degrade: telemetry must not crash pipeline
-            logger.warning("Failed to end LLM callback: %s", cb_err)
-
-    return response
+    context = invocation_context.model_copy(
+        update={
+            "prompt_ref": prompt_ref or invocation_context.prompt_ref,
+            "prompt_version": prompt_version or invocation_context.prompt_version,
+        }
+    )
+    result = await gateway.generate(
+        llm,
+        request,
+        context=context,
+        retry_policy=retry_policy,
+    )
+    return result.response

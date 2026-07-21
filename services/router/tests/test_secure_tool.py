@@ -552,8 +552,8 @@ class TestAuthoritativeContextInjection:
         raw.args_schema = schema
         return SecureTool.wrap(raw, permission="tool:raw_dummy")
 
-    def test_tenant_id_overwritten_from_token(self):
-        """LLM-injected tenant_id is replaced with token's allowed_tenants[0]."""
+    def test_spoofed_tenant_id_is_rejected(self):
+        """An LLM-supplied tenant outside token scope is rejected, not rewritten."""
         secure = self._make_tool_with_schema(["tenant_id", "query"])
         token = _make_token(
             permissions=("tool:raw_dummy",),
@@ -561,11 +561,23 @@ class TestAuthoritativeContextInjection:
         )
         ref = _set_token(token)
         try:
-            result = secure._inject_authoritative_context(
-                {"tenant_id": "spoofed_tenant", "query": "hello"}
-            )
-            assert result["tenant_id"] == "real_tenant"
-            assert result["query"] == "hello"
+            with pytest.raises(SecurityError, match="outside token scope"):
+                secure._inject_authoritative_context(
+                    {"tenant_id": "spoofed_tenant", "query": "hello"}
+                )
+        finally:
+            _reset_token(ref)
+
+    def test_missing_tenant_id_uses_only_unambiguous_scope(self):
+        secure = self._make_tool_with_schema(["tenant_id", "query"])
+        token = _make_token(
+            permissions=("tool:raw_dummy",),
+            allowed_tenants=("tenant-a", "tenant-b"),
+        )
+        ref = _set_token(token)
+        try:
+            with pytest.raises(SecurityError, match="multiple allowed_tenants"):
+                secure._inject_authoritative_context({"query": "hello"})
         finally:
             _reset_token(ref)
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.authz import resolve_token_tenant
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.types import ContextUnitPayload, JsonDict
 
@@ -36,18 +37,11 @@ def _resolve_tenant(requested: str | None) -> str | None:
     token = resolve_tool_context_token()
     if token.has_permission("admin:all"):
         return requested
-    allowed = token.allowed_tenants
-    if not allowed:
-        raise SecurityError("Admin tool: token grants no tenant access")
-    if requested is None:
-        if len(allowed) == 1:
-            return allowed[0]
-        raise SecurityError(
-            "Admin tool: tenant_id is required when the token allows multiple tenants"
-        )
-    if requested not in allowed:
-        raise SecurityError(f"Admin tool: tenant '{requested}' is not allowed by the caller token")
-    return requested
+    return resolve_token_tenant(
+        token,
+        requested_tenant_id=requested,
+        boundary="Brain admin tool",
+    )
 
 
 def _get_brain_client() -> BrainClient:

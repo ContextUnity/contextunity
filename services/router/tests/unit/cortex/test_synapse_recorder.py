@@ -127,7 +127,7 @@ class TestResolveTenantIdFailClosed:
 
         from contextunity.router.cortex.node_observation import _resolve_tenant_id
 
-        with pytest.raises(SecurityError, match="not granted"):
+        with pytest.raises(SecurityError, match="outside token scope"):
             _resolve_tenant_id(self._state("someone_else"), self._token("tenant_a", "tenant_b"))
 
     def test_missing_state_tenant_with_single_token_tenant_uses_it(self):
@@ -140,7 +140,7 @@ class TestResolveTenantIdFailClosed:
 
         from contextunity.router.cortex.node_observation import _resolve_tenant_id
 
-        with pytest.raises(SecurityError, match="ambiguous"):
+        with pytest.raises(SecurityError, match="multiple allowed_tenants"):
             _resolve_tenant_id(self._state(None), self._token("tenant_a", "tenant_b"))
 
     def test_missing_state_tenant_with_empty_token_tenants_is_refused_not_crash(self):
@@ -148,7 +148,7 @@ class TestResolveTenantIdFailClosed:
 
         from contextunity.router.cortex.node_observation import _resolve_tenant_id
 
-        with pytest.raises(SecurityError, match="ambiguous"):
+        with pytest.raises(SecurityError, match="no allowed_tenants"):
             _resolve_tenant_id(self._state(None), self._token())
 
     def test_admin_all_token_honors_state_tenant(self):

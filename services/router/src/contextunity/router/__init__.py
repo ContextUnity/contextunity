@@ -18,13 +18,6 @@ if TYPE_CHECKING:
         stream_dispatcher,
     )
     from contextunity.router.cortex.services.dispatcher import get_dispatcher_service
-    from contextunity.router.modules.observability import (
-        flush as langfuse_flush,
-    )
-    from contextunity.router.modules.observability import (
-        get_langfuse_callbacks,
-        trace_context,
-    )
 
 __all__ = [
     "__version__",
@@ -35,10 +28,6 @@ __all__ = [
     "invoke_dispatcher",
     "stream_dispatcher",
     "get_dispatcher_service",
-    # Telemetry
-    "get_langfuse_callbacks",
-    "trace_context",
-    "langfuse_flush",
 ]
 
 try:
@@ -74,16 +63,4 @@ def __getattr__(name: str) -> object:
         from contextunity.router.cortex.services.dispatcher import get_dispatcher_service
 
         return get_dispatcher_service
-    if name == "get_langfuse_callbacks":
-        from contextunity.router.modules.observability import get_langfuse_callbacks
-
-        return get_langfuse_callbacks
-    if name == "trace_context":
-        from contextunity.router.modules.observability import trace_context
-
-        return trace_context
-    if name == "langfuse_flush":
-        from contextunity.router.modules.observability import flush
-
-        return flush
     raise AttributeError(name)

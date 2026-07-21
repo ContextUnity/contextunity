@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.cortex.utils.json import strip_json_fence
 from contextunity.router.cortex.utils.pipeline import pipeline_log
-from contextunity.router.modules.observability import retrieval_span
+from contextunity.router.modules.observability.scoped_observation import observation_scope
 from contextunity.router.modules.retrieval.rag.models import RetrievedDoc
 
 
@@ -133,7 +133,7 @@ async def generate_search_suggestions(state: GraphState) -> StateUpdate:
 
     system_prompt = _fill(base_prompt, query=str(user_query), ctx=str(context or ""))
 
-    with retrieval_span(name="suggest", input_data={"query": user_query[:200]}):
+    with observation_scope(name="suggest", attributes={"query": user_query[:200]}):
         # Build prompt from system and user messages
         full_prompt = f"{system_prompt}\n\n{user_query}"
 
@@ -143,7 +143,18 @@ async def generate_search_suggestions(state: GraphState) -> StateUpdate:
             max_output_tokens=256,
         )
 
-        resp = await llm.generate(request)
+        from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
+        from contextunity.router.modules.models.runtime_gateway import (
+            create_runtime_model_invocation_gateway,
+        )
+
+        resp = (
+            await create_runtime_model_invocation_gateway().generate(
+                llm,
+                request,
+                context=ModelInvocationContext.platform_suggest(),
+            )
+        ).response
 
     text = resp.text
     raw = strip_json_fence(text)

@@ -22,7 +22,7 @@ Model Resolution:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal, NotRequired, TypedDict
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
@@ -40,6 +40,14 @@ if TYPE_CHECKING:
     from ..platform_registry import PlatformToolRegistry
 
 logger = get_contextunit_logger(__name__)
+
+
+class _RLMModelCreateKwargs(TypedDict):
+    """Exact RLM constructor kwargs; excludes registry-owned ``config``."""
+
+    environment: Literal["docker"]
+    reasoning_effort: NotRequired[Literal["low", "medium", "high"]]
+    custom_tools: NotRequired[dict[str, object]]
 
 
 # ── Config Schema ───────────────────────────────────────────────────
@@ -81,7 +89,7 @@ class RLMProcessConfig(BaseModel, frozen=True):
         default="rlm_data",
         description=(
             "State key holding dict of REPL variables (large data). "
-            "Passed as custom_tools to model.generate()."
+            "Passed to the RLM provider adapter during model resolution."
         ),
     )
     max_output_tokens: int = Field(
@@ -143,14 +151,12 @@ async def _router_rlm_process_executor(
         )
 
         reasoning = config.reasoning_effort
+        model_kwargs: _RLMModelCreateKwargs = {"environment": "docker"}
         if reasoning and reasoning != "none":
-            llm = model_registry.create_llm(
-                model_key,
-                reasoning_effort=reasoning,
-                environment="docker",
-            )
-        else:
-            llm = model_registry.create_llm(model_key, environment="docker")
+            model_kwargs["reasoning_effort"] = reasoning
+        if custom_tools is not None:
+            model_kwargs["custom_tools"] = custom_tools
+        llm = model_registry.create_llm(model_key, **model_kwargs)
 
         request = ModelRequest(
             system=system or None,
@@ -159,10 +165,18 @@ async def _router_rlm_process_executor(
             max_output_tokens=config.max_output_tokens,
         )
 
-        if custom_tools is not None:
-            response = await llm.generate(request, custom_tools=custom_tools)
-        else:
-            response = await llm.generate(request)
+        from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
+        from contextunity.router.modules.models.runtime_gateway import (
+            create_runtime_model_invocation_gateway,
+        )
+
+        response = (
+            await create_runtime_model_invocation_gateway().generate(
+                llm,
+                request,
+                context=ModelInvocationContext.platform_rlm(),
+            )
+        ).response
 
         usage = response.usage
         input_tokens = usage.input_tokens if usage and usage.input_tokens is not None else 0

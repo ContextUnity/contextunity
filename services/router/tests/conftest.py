@@ -24,22 +24,20 @@ def pytest_configure(config: pytest.Config) -> None:
     autouse runs, so setdefault here — not only in a function fixture.
     """
     os.environ.setdefault("CU_ROUTER_CONDUCTOR_CATALOG_ROOTS", str(_ROUTER_PACKAGE_ROOT))
-
-
-@pytest.fixture(autouse=True)
-def _disable_langfuse_telemetry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Globally disable Langfuse tracing during tests to avoid accidental reporting."""
-    import contextunity.router.modules.observability.langfuse as lf
-
-    monkeypatch.setattr(lf, "_enabled", lambda *args, **kwargs: False)
+    # Unit collection imports a few Router modules before function fixtures.
+    # Keep the live repository config from enabling a Redis-dependent runtime
+    # feature in the Redis-isolated unit lane; feature tests opt in explicitly.
+    os.environ.setdefault("CU_ROUTER_MEMORY_AUTO_EXTRACT_ENABLED", "0")
 
 
 @pytest.fixture(autouse=True)
 def _isolate_shared_security_config(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Give each Router test an explicit bootstrap secret and fresh shared config."""
+    """Give each Router test explicit auth roots and deterministic feature gates."""
     from contextunity.core.config import reset_core_config
 
+    monkeypatch.setenv("CU_PLATFORM_SECRET", "bootstrap-secret")
     monkeypatch.setenv("CU_PROJECT_SECRET", "bootstrap-secret")
+    monkeypatch.setenv("CU_ROUTER_MEMORY_AUTO_EXTRACT_ENABLED", "0")
     reset_core_config()
     yield
     reset_core_config()

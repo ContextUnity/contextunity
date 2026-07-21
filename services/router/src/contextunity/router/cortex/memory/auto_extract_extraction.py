@@ -6,6 +6,7 @@ from typing import Literal
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.parsing import json_loads
+from contextunity.core.sdk.conversation import ConversationRecordRef
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from contextunity.router.conductor import ModelSelectionResult
@@ -76,12 +77,13 @@ async def _llm_candidates(
     model_id: str,
     tenant_id: str,
     user_id: str,
-    episode_id: str,
+    conversation_record_ref: ConversationRecordRef,
     invocation_state: GraphState | None = None,
 ) -> list[ExtractedCellCandidate]:
     from contextunity.router.cortex.compiler.node_executors.llm_invocation import (
         generate_with_node_privacy,
     )
+    from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
     from contextunity.router.modules.models.registry import model_registry
 
     conversation = "\n".join(
@@ -95,6 +97,7 @@ async def _llm_candidates(
             response_format="json_object",
         ),
         None,
+        invocation_context=ModelInvocationContext.auto_extract(),
         node_name="auto_extract",
         state=invocation_state,
         fallback_model_name=model_id,
@@ -119,7 +122,7 @@ async def _llm_candidates(
                     cell_kind=fact.cell_kind,
                     content=content,
                 ),
-                source_episode_ids=[episode_id],
+                source_conversation_record_refs=[conversation_record_ref],
             )
         )
     return candidates
@@ -131,7 +134,7 @@ async def extract_candidates(
     model_id: str,
     tenant_id: str,
     user_id: str,
-    episode_id: str,
+    conversation_record_ref: ConversationRecordRef,
     extractor: CandidateExtractor | None = None,
     invocation_state: GraphState | None = None,
 ) -> list[ExtractedCellCandidate]:
@@ -143,7 +146,7 @@ async def extract_candidates(
         model_id=model_id,
         tenant_id=tenant_id,
         user_id=user_id,
-        episode_id=episode_id,
+        conversation_record_ref=conversation_record_ref,
         invocation_state=invocation_state,
     )
 

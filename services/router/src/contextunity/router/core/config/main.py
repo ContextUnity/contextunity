@@ -3,8 +3,14 @@
 from typing import ClassVar
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.config import ServiceConfig, SharedSecurityConfig, set_env_default
-from pydantic import ConfigDict, Field, model_validator
+from contextunity.core.config import (
+    ServiceConfig,
+    ServiceConfigRegistry,
+    SharedSecurityConfig,
+    set_env_default,
+)
+from contextunity.core.manifest.models import RouterControlAction
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .models import (
     ConductorSettings,
@@ -14,13 +20,13 @@ from .models import (
     PrivacyConfig,
     RouterSection,
 )
+from .observability import ObservabilityExportSettings
 from .providers import (
     AnthropicConfig,
     GoogleCSEConfig,
     GroqConfig,
     HuggingFaceHubConfig,
     InceptionConfig,
-    LangfuseConfig,
     LocalOpenAIConfig,
     OpenAIConfig,
     OpenRouterConfig,
@@ -34,6 +40,88 @@ from .providers import (
 from .security import SecurityConfig
 
 
+class FederatedDeliverySettings(BaseModel):
+    """C0 hard bounds for the mandatory federated delivery protocol."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    max_pending_per_project: int = Field(default=128, ge=1, le=4096)
+    max_message_bytes: int = Field(default=256 * 1024, ge=1024, le=4 * 1024 * 1024)
+    ack_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    resume_window_seconds: int = Field(default=300, ge=1, le=86_400)
+    max_resume_attempts: int = Field(default=1, ge=0, le=3)
+
+
+class TaskDagChronosSettings(BaseModel):
+    """C0 bounds resolved once by the secured Task-DAG runtime."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    max_wall_time_seconds: float = Field(default=60.0, gt=0, le=3600)
+    max_node_attempts: int = Field(default=64, ge=1, le=4096)
+    max_graph_cycles: int = Field(default=64, ge=1, le=64)
+
+
+class VerdictSettings(BaseModel):
+    """Operator-owned ceilings for the default-off RouterCensor runtime."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    mid_exec_enabled: bool = False
+    final_enabled: bool = False
+    max_provider_attempts: int = Field(default=8, ge=1, le=4_096)
+    max_node_attempts: int = Field(default=64, ge=1, le=4_096)
+    max_graph_cycles: int = Field(default=64, ge=1, le=4_096)
+    max_side_effect_attempts: int = Field(default=16, ge=1, le=4_096)
+    max_input_tokens: int = Field(default=1_000_000, ge=1, le=1_000_000_000)
+    max_output_tokens: int = Field(default=1_000_000, ge=1, le=1_000_000_000)
+    max_cost_micros: int = Field(default=100_000_000, ge=1, le=1_000_000_000_000)
+    max_wall_time_seconds: float = Field(default=60.0, gt=0, le=3_600)
+    stagnation_window: int = Field(default=3, ge=1, le=64)
+    low_q_threshold: float = Field(default=0.4, ge=0.0, le=1.0)
+    allowed_actions: frozenset[RouterControlAction] = frozenset(
+        {
+            "continue",
+            "degrade",
+            "retry",
+            "request_replan",
+            "abort_soft",
+            "abort_hard",
+            "request_human_review",
+        }
+    )
+
+    @model_validator(mode="after")
+    def validate_fail_closed_actions(self) -> "VerdictSettings":
+        if not self.allowed_actions or "abort_hard" not in self.allowed_actions:
+            raise ValueError("verdict allowed_actions must retain abort_hard")
+        if self.final_enabled and not self.mid_exec_enabled:
+            raise ValueError("final verdict requires mid-exec RouterCensor")
+        return self
+
+
+class AgenticGuidanceSettings(BaseModel):
+    """Select the trusted guidance bundle Router must verify before serving model calls.
+
+    Only operator-owned process configuration may choose a packaged release.
+    Unknown, unsigned, or tampered releases fail configuration loading; projects
+    and invocation payloads cannot override this selection.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    release_id: str = Field(default="2026.07.1", min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_trusted_release(self) -> "AgenticGuidanceSettings":
+        from contextunity.router.modules.models.agentic_guidance import (
+            resolve_agentic_guidance_release,
+        )
+
+        resolve_agentic_guidance_release(self.release_id)
+        return self
+
+
 class RouterConfig(ServiceConfig):
     """Main configuration class for contextunity.router."""
 
@@ -44,6 +132,15 @@ class RouterConfig(ServiceConfig):
     debug: bool = False
     debug_graph_messages: bool = False
     debug_tools_messages: bool = False
+    runtime_evidence_v1: bool = True
+    task_dag_lifecycle_v1: bool = False
+    task_dag_chronos: TaskDagChronosSettings = Field(default_factory=TaskDagChronosSettings)
+    verdict: VerdictSettings = Field(default_factory=VerdictSettings)
+    federated_delivery: FederatedDeliverySettings = Field(default_factory=FederatedDeliverySettings)
+    agentic_guidance: AgenticGuidanceSettings = Field(default_factory=AgenticGuidanceSettings)
+    observability_export: ObservabilityExportSettings = Field(
+        default_factory=ObservabilityExportSettings
+    )
 
     # Sub-configurations
     models: ModelsConfig = Field(default_factory=ModelsConfig)
@@ -68,7 +165,6 @@ class RouterConfig(ServiceConfig):
     hf_hub: HuggingFaceHubConfig = Field(default_factory=HuggingFaceHubConfig)
     local: LocalOpenAIConfig = Field(default_factory=LocalOpenAIConfig)
     google_cse: GoogleCSEConfig = Field(default_factory=GoogleCSEConfig)
-    langfuse: LangfuseConfig = Field(default_factory=LangfuseConfig)
 
     perplexity: PerplexityConfig = Field(default_factory=PerplexityConfig)
     serper: SerperConfig = Field(default_factory=SerperConfig)
@@ -88,11 +184,15 @@ class RouterConfig(ServiceConfig):
 # ---- Runtime endpoint resolution ----
 
 
-def _resolve_service_endpoints(config: RouterConfig) -> RouterConfig:
-    """Return a config copy with runtime service endpoints resolved.
+def resolve_runtime_endpoints(config: RouterConfig) -> RouterConfig:
+    """Resolve mesh endpoints via Redis discovery (service process only).
 
-    Uses SharedConfig.*_url fields as configured_host source.
-    Resolved endpoints are written back to the same *_url fields.
+    Config load/parse must stay pure (no Redis I/O) so unit tests and
+    ``get_core_config()`` never pay discovery latency or pick up Compose
+    bridge endpoints registered by a live stack.
+
+    Call this once at process start (``serve()``), then install the result
+    with ``set_core_config``.
     """
     from contextunity.core.discovery import resolve_service_endpoint
 
@@ -156,13 +256,65 @@ def load_config(config_path: str | None = None) -> RouterConfig:
         "DEBUG_GRAPH_MESSAGES": "debug_graph_messages",
         "DEBUG_TOOLS_MESSAGES": "debug_tools_messages",
         "CU_ROUTER_DEBUG": "debug",
+        "CU_ROUTER_TASK_DAG_LIFECYCLE_V1": "task_dag_lifecycle_v1",
+        "CU_ROUTER_TASK_DAG_CHRONOS_MAX_WALL_TIME_SECONDS": (
+            "task_dag_chronos.max_wall_time_seconds"
+        ),
+        "CU_ROUTER_TASK_DAG_CHRONOS_MAX_NODE_ATTEMPTS": "task_dag_chronos.max_node_attempts",
+        "CU_ROUTER_TASK_DAG_CHRONOS_MAX_GRAPH_CYCLES": "task_dag_chronos.max_graph_cycles",
+        "CU_ROUTER_VERDICT_MID_EXEC_ENABLED": "verdict.mid_exec_enabled",
+        "CU_ROUTER_VERDICT_FINAL_ENABLED": "verdict.final_enabled",
+        "CU_ROUTER_VERDICT_MAX_PROVIDER_ATTEMPTS": "verdict.max_provider_attempts",
+        "CU_ROUTER_VERDICT_MAX_NODE_ATTEMPTS": "verdict.max_node_attempts",
+        "CU_ROUTER_VERDICT_MAX_GRAPH_CYCLES": "verdict.max_graph_cycles",
+        "CU_ROUTER_VERDICT_MAX_SIDE_EFFECT_ATTEMPTS": "verdict.max_side_effect_attempts",
+        "CU_ROUTER_VERDICT_MAX_INPUT_TOKENS": "verdict.max_input_tokens",
+        "CU_ROUTER_VERDICT_MAX_OUTPUT_TOKENS": "verdict.max_output_tokens",
+        "CU_ROUTER_VERDICT_MAX_COST_MICROS": "verdict.max_cost_micros",
+        "CU_ROUTER_VERDICT_MAX_WALL_TIME_SECONDS": "verdict.max_wall_time_seconds",
+        "CU_ROUTER_VERDICT_STAGNATION_WINDOW": "verdict.stagnation_window",
+        "CU_ROUTER_VERDICT_LOW_Q_THRESHOLD": "verdict.low_q_threshold",
+        "CU_ROUTER_FEDERATED_DELIVERY_MAX_PENDING": "federated_delivery.max_pending_per_project",
+        "CU_ROUTER_FEDERATED_DELIVERY_MAX_MESSAGE_BYTES": "federated_delivery.max_message_bytes",
+        "CU_ROUTER_FEDERATED_DELIVERY_ACK_TIMEOUT_SECONDS": "federated_delivery.ack_timeout_seconds",
+        "CU_ROUTER_FEDERATED_DELIVERY_RESUME_WINDOW_SECONDS": "federated_delivery.resume_window_seconds",
+        "CU_ROUTER_FEDERATED_DELIVERY_MAX_RESUME_ATTEMPTS": "federated_delivery.max_resume_attempts",
+        "CU_ROUTER_AGENTIC_GUIDANCE_RELEASE_ID": "agentic_guidance.release_id",
         "CU_ROUTER_PII_ENCRYPTION_TTL_SEC": "privacy.pii_encryption_ttl_seconds",
         "CU_ROUTER_ALLOW_PLAINTEXT_PII": "privacy.allow_plaintext_pii",
         "CU_ROUTER_MEMORY_SYNAPSE_LOOKUP_ENABLED": "memory.synapse_lookup.enabled",
         "CU_ROUTER_MEMORY_SYNAPSE_POST_NODE_RECORDING_ENABLED": (
             "memory.synapse_post_node_recording_enabled"
         ),
+        "CU_ROUTER_BRAIN_READS_BULKHEAD_ENABLED": "memory.brain_reads.bulkhead.enabled",
+        "CU_ROUTER_BRAIN_READS_GLOBAL_LIMIT": "memory.brain_reads.bulkhead.global_limit",
+        "CU_ROUTER_BRAIN_READS_PER_TENANT_LIMIT": "memory.brain_reads.bulkhead.per_tenant_limit",
+        "CU_ROUTER_BRAIN_READS_DEADLINE_MS": "memory.brain_reads.bulkhead.deadline_ms",
+        "CU_ROUTER_BRAIN_READS_MAX_QUEUE": "memory.brain_reads.bulkhead.max_queue",
+        "CU_ROUTER_BRAIN_READS_PER_TENANT_QUEUE_LIMIT": (
+            "memory.brain_reads.bulkhead.per_tenant_queue_limit"
+        ),
+        "CU_ROUTER_BRAIN_READS_COALESCING_ENABLED": "memory.brain_reads.coalescing.enabled",
+        "CU_ROUTER_BRAIN_READS_MAX_INFLIGHT": "memory.brain_reads.coalescing.max_inflight",
+        "CU_ROUTER_BRAIN_READS_PER_TENANT_MAX_INFLIGHT": (
+            "memory.brain_reads.coalescing.per_tenant_max_inflight"
+        ),
+        "CU_ROUTER_BRAIN_READS_DEGRADATION_ENABLED": "memory.brain_reads.degradation.enabled",
+        "CU_ROUTER_BRAIN_READS_PRESSURE_THRESHOLD": (
+            "memory.brain_reads.degradation.pressure_threshold"
+        ),
+        "CU_ROUTER_BRAIN_READS_HIGH_PRESSURE_THRESHOLD": (
+            "memory.brain_reads.degradation.high_pressure_threshold"
+        ),
+        "CU_ROUTER_BRAIN_READS_MAX_DEGRADE_STEPS": "memory.brain_reads.degradation.max_steps",
         "CU_ROUTER_DLQ0_PATH": "memory.dlq0_path",
+        "CU_ROUTER_UDB_ENABLED": "memory.udb.enabled",
+        "CU_ROUTER_UDB_COMPARABLE_RETRY_ENABLED": "memory.udb.comparable_retry_enabled",
+        "CU_ROUTER_UDB_FAULT_SPOOL_ENABLED": "memory.udb.fault_spool_enabled",
+        "CU_ROUTER_UDB_FAULT_SPOOL_ROOT": "memory.udb.fault_spool.root",
+        "CU_ROUTER_UDB_FAULT_SPOOL_LEGACY_IMPORT_PATH": (
+            "memory.udb.fault_spool_legacy_import_path"
+        ),
         "CU_ROUTER_MEMORY_AUTO_EXTRACT_ENABLED": "memory.auto_extract.enabled",
         "CU_ROUTER_MEMORY_AUTO_EXTRACT_GRAPH_COMPLETION_ENABLED": (
             "memory.auto_extract.graph_completion.enabled"
@@ -186,7 +338,7 @@ def load_config(config_path: str | None = None) -> RouterConfig:
         "CU_ROUTER_MEMORY_AUTO_EXTRACT_COORDINATION_LEASE_SECONDS": (
             "memory.auto_extract.coordination_lease_seconds"
         ),
-        # Conductor / CheapestViable (Phase 3 M05) — catalog path is L0 conductor only
+        # Conductor / CheapestViable (Phase 3 M05) — catalog path is C0 conductor only
         "CU_ROUTER_CONDUCTOR_COST_AWARE_ENABLED": "conductor.cost_aware_enabled",
         "CU_ROUTER_CONDUCTOR_MODELS_CATALOG_PATH": "conductor.models_catalog_path",
         "CU_ROUTER_CONDUCTOR_QUALITY_THRESHOLD": "conductor.quality_threshold",
@@ -229,13 +381,6 @@ def load_config(config_path: str | None = None) -> RouterConfig:
         "GOOGLE_CSE_ENABLED": "google_cse.enabled",
         "GOOGLE_CSE_API_KEY": "google_cse.api_key",
         "GOOGLE_CSE_CX": "google_cse.search_engine_id",
-        # Langfuse
-        "LANGFUSE_SECRET_KEY": "langfuse.secret_key",
-        "LANGFUSE_PUBLIC_KEY": "langfuse.public_key",
-        "LANGFUSE_HOST": "langfuse.host",
-        "LANGFUSE_PROJECT_ID": "langfuse.project_id",
-        "LANGFUSE_ENVIRONMENT": "langfuse.environment",
-        "LANGFUSE_SERVICE_NAME": "langfuse.service_name",
     }
 
     config = load_service_config(
@@ -244,12 +389,11 @@ def load_config(config_path: str | None = None) -> RouterConfig:
         env_mappings=env_mappings,
         config_path=config_path,
     )
-    resolved = _resolve_service_endpoints(config)
-    _ensure_conductor_catalog_at_load(resolved)
-    return resolved
+    # Pure parse only — no Redis/mesh I/O here. Process entrypoints that need
+    # discovery call ``resolve_runtime_endpoints`` once (see router serve()).
+    _ensure_conductor_catalog_at_load(config)
+    return config
 
-
-from contextunity.core.config import ServiceConfigRegistry  # noqa: E402
 
 _registry = ServiceConfigRegistry(load_config)
 
@@ -257,11 +401,15 @@ get_core_config = _registry.get
 
 
 def _reset_config_derived_runtime() -> None:
+    from contextunity.router.cortex.brain_reads import reset_brain_read_control_plane
+    from contextunity.router.cortex.fault_spool import reset_router_fault_spool
     from contextunity.router.cortex.memory.auto_extract_coordination import (
         reset_auto_extract_coordinator,
     )
 
     reset_auto_extract_coordinator()
+    reset_brain_read_control_plane()
+    reset_router_fault_spool()
 
 
 def set_core_config(config: RouterConfig) -> None:

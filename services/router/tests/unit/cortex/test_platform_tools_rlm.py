@@ -9,6 +9,8 @@ Scope security: requires router:execute.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+
 import pytest
 from pydantic import ValidationError
 
@@ -69,24 +71,29 @@ class TestRLMProcessExecutor:
             RLMProcessConfig,
             _router_rlm_process_executor,
         )
+        from contextunity.router.modules.models.base import BaseLLM
         from contextunity.router.modules.models.types import (
+            FinalTextEvent,
             ModelCapabilities,
             ModelRequest,
             ModelResponse,
+            ModelStreamEvent,
             ProviderInfo,
             UsageStats,
         )
 
-        class _StubRLMLLM:
+        class _StubRLMLLM(BaseLLM):
+            def __init__(self) -> None:
+                super().__init__(provider="test", model_name="stub")
+
             @property
             def capabilities(self):
                 return ModelCapabilities(
                     supports_text=True, supports_image=False, supports_audio=False
                 )
 
-            async def generate(self, request: ModelRequest, **kwargs) -> ModelResponse:
+            async def _generate(self, request: ModelRequest) -> ModelResponse:
                 self._last_request = request
-                self._last_kwargs = kwargs
                 return ModelResponse(
                     text='{"matches": [1, 2]}',
                     raw_provider=ProviderInfo(
@@ -94,6 +101,10 @@ class TestRLMProcessExecutor:
                     ),
                     usage=UsageStats(input_tokens=500, output_tokens=1000, total_tokens=1500),
                 )
+
+            async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
+                _ = request
+                yield FinalTextEvent(text="")
 
         stub = _StubRLMLLM()
         create_kwargs = {}
@@ -119,8 +130,8 @@ class TestRLMProcessExecutor:
         assert result["rlm_usage"]["input_tokens"] == 500
         assert result["rlm_usage"]["output_tokens"] == 1000
         assert result["rlm_usage"]["total_tokens"] == 1500
-        # Custom tools passed through
-        assert stub._last_kwargs.get("custom_tools") == {"products": [{"id": 1}]}
+        # Custom tools are fixed at provider-adapter resolution, not passed around runtime calls.
+        assert create_kwargs["custom_tools"] == {"products": [{"id": 1}]}
         assert create_kwargs["environment"] == "docker"
 
     @pytest.mark.asyncio
@@ -130,17 +141,23 @@ class TestRLMProcessExecutor:
             RLMProcessConfig,
             _router_rlm_process_executor,
         )
+        from contextunity.router.modules.models.base import BaseLLM
         from contextunity.router.modules.models.types import (
+            FinalTextEvent,
             ModelRequest,
             ModelResponse,
+            ModelStreamEvent,
             ProviderInfo,
             UsageStats,
         )
 
         captured = {}
 
-        class _CaptureLLM:
-            async def generate(self, request: ModelRequest, **kwargs) -> ModelResponse:
+        class _CaptureLLM(BaseLLM):
+            def __init__(self) -> None:
+                super().__init__(provider="t", model_name="s")
+
+            async def _generate(self, request: ModelRequest) -> ModelResponse:
                 captured["system"] = request.system
                 captured["temperature"] = request.temperature
                 return ModelResponse(
@@ -148,6 +165,10 @@ class TestRLMProcessExecutor:
                     raw_provider=ProviderInfo(provider="t", model_name="s", model_key="rlm/s"),
                     usage=UsageStats(input_tokens=1, output_tokens=1, total_tokens=2),
                 )
+
+            async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
+                _ = request
+                yield FinalTextEvent(text="")
 
         monkeypatch.setattr(
             "contextunity.router.cortex.compiler.platform_tools.rlm.model_registry",
@@ -161,7 +182,11 @@ class TestRLMProcessExecutor:
         )
         await _router_rlm_process_executor({"rlm_prompt": "go", "rlm_data": {}}, config)
 
-        assert captured["system"] == "You are a matcher"
+        system = captured["system"]
+        assert isinstance(system, str)
+        assert system.startswith("Preserve the operator's declared intent")
+        assert system.endswith("You are a matcher")
+        assert system.count("Preserve the operator's declared intent") == 1
         assert captured["temperature"] == 0.1
 
     @pytest.mark.asyncio

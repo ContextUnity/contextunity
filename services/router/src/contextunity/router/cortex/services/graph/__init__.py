@@ -54,7 +54,7 @@ def get_graph_service(
     def _current_tenant_id() -> str:
         from contextunity.core.sdk.identity import get_tenant_id
 
-        return str(get_tenant_id() or "public")
+        return get_tenant_id()
 
     with _graph_lock:
         if _graph_service is None:

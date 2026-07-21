@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import AsyncIterator
+from contextlib import nullcontext
 from dataclasses import asdict, is_dataclass
 
 from contextunity.core import contextunit_pb2, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, SecurityError
-from contextunity.core.types import is_json_dict, is_object_dict, is_object_list
+from contextunity.core.types import is_json_dict as is_json_dict
+from contextunity.core.types import is_object_dict, is_object_list
 from grpc.aio import ServicerContext
 
 from contextunity.router.core.context import (
@@ -18,27 +21,23 @@ from contextunity.router.core.context import (
     reset_provenance_accumulator,
     set_current_access_token,
 )
-from contextunity.router.modules.observability import (
-    get_langfuse_trace_id,
-    get_langfuse_trace_url,
-    trace_context,
-)
 from contextunity.router.modules.observability.astream_tracer_replay import (
     replay_astream_event_to_tracer,
 )
-from contextunity.router.service.decorators import grpc_error_handler, grpc_stream_error_handler
+from contextunity.router.service.decorators import grpc_stream_error_handler
 from contextunity.router.service.helpers import make_response, parse_unit
 from contextunity.router.service.payloads import ExecuteAgentPayload
 from contextunity.router.service.security import sanitize_for_struct, validate_dispatcher_access
 from contextunity.router.service.shield_check import check_user_input
 
+from .agent_support import _destroy_pii_session, _payload_dict
+from .agent_unary import UnaryAgentExecutionMixin
 from .helpers import (
     _resolve_tenant_id,
     build_execution_token,
     build_run_config,
     extract_last_user_msg,
     extract_state_update_from_chain_output,
-    log_execution_trace,
     merge_graph_state_update,
     merge_token_usage,
     prepare_execution,
@@ -46,7 +45,8 @@ from .helpers import (
     resolve_recursion_limit,
     serialize_messages,
 )
-from .metadata_helpers import execution_metadata_for_trace
+from .runtime_evidence_finalizer import finalize_runtime_evidence
+from .runtime_evidence_setup import setup_runtime_evidence
 from .types import ExecutionMetadata, GraphResult, ProjectConfigMap, ProjectGraphMap
 
 logger = get_contextunit_logger(__name__)
@@ -54,202 +54,12 @@ logger = get_contextunit_logger(__name__)
 ContextUnit = contextunit_pb2.ContextUnit
 
 
-def _payload_dict(obj: object) -> dict[str, object]:
-    """Coerce an object into a ``dict[str, object]`` for protobuf."""
-    if is_json_dict(obj):
-        return dict(obj)
-    return {"output": obj}
-
-
-def _metadata_has_pii_masking(metadata: ExecutionMetadata) -> bool:
-    """Return True when any registered node enables PII masking."""
-    project_cfg = metadata.get("project_config")
-    if not is_json_dict(project_cfg):
-        return False
-    nodes_raw = project_cfg.get("nodes")
-    if not isinstance(nodes_raw, list):
-        return False
-    for node_cfg in nodes_raw:
-        if is_json_dict(node_cfg) and node_cfg.get("pii_masking") is True:
-            return True
-    return False
-
-
-async def _destroy_pii_session(metadata: ExecutionMetadata) -> None:
-    """Destroy ephemeral PII session keys when masking was active."""
-    if not _metadata_has_pii_masking(metadata):
-        return
-    from contextunity.router.cortex.utils.pii import PiiSession
-
-    session_id = str(metadata.get("session_id", "default"))
-    PiiSession(session_id).destroy()
-
-
-class AgentExecutionMixin:
+class AgentExecutionMixin(UnaryAgentExecutionMixin):
     """Mixin providing ``ExecuteAgent`` and ``StreamAgent`` gRPC handlers."""
 
     _project_graphs: ProjectGraphMap = {}
     _project_configs: ProjectConfigMap = {}
-
-    @grpc_error_handler
-    async def ExecuteAgent(
-        self, request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]
-    ) -> ContextUnit:
-        """Execute a specific named agent/graph (unary RPC).
-
-        Validates access, runs Shield input check, invokes the graph,
-        and returns the serialized result with trace metadata.
-
-        Raises:
-            ConfigurationError: If the payload or graph config is invalid.
-            SecurityError: If the token or Shield check fails.
-        """
-        unit = parse_unit(request)
-
-        try:
-            params = ExecuteAgentPayload.model_validate(unit.payload or {})
-        except Exception as e:  # graceful-degrade: execution cleanup must not mask primary error
-            raise ConfigurationError(f"Invalid agent payload: {e}") from e
-
-        token = validate_dispatcher_access(unit, context)
-        tenant_id = _resolve_tenant_id(token)
-
-        resolved = resolve_graph(params.agent_id, tenant_id, self._project_graphs)
-        graph_name, graph = resolved.name, resolved.graph
-
-        # Extract user input for Shield
-        last_user_msg = extract_last_user_msg(params.input)
-        guard_result = None
-        metadata: ExecutionMetadata = {}
-
-        if last_user_msg:
-            guard_result = await check_user_input(
-                last_user_msg,
-                request_id=str(unit.trace_id),
-                tenant=tenant_id,
-            )
-            if guard_result.blocked:
-                raise SecurityError(f"Shield blocked input: {guard_result.reason}")
-
-        execution_input, metadata, effective_user_id, callbacks, auto_tracer, langfuse_ctx = (
-            prepare_execution(
-                params,
-                tenant_id,
-                token,
-                self._project_configs,
-            )
-        )
-
-        langfuse_trace_id = ""
-        langfuse_trace_url = ""
-        t0 = time.monotonic()
-        result: GraphResult = {}
-        graph_error = ""
-
-        # Augment token with PII permissions and shield secrets so SecureTool checks pass
-        execution_token = build_execution_token(
-            token,
-            agent_id=params.agent_id,
-            platform=str(metadata.get("platform", "grpc")),
-        )
-        token_ref = set_current_access_token(execution_token)
-        accum_ref = init_provenance_accumulator()
-        final_accum = []
-        try:
-            with trace_context(
-                session_id=str(metadata.get("session_id", "")),
-                platform=str(metadata.get("platform", "grpc")),
-                name=f"agent:{graph_name}",
-                user_id=effective_user_id,
-                trace_id=str(unit.trace_id),
-                trace_input=execution_input,
-                trace_metadata=execution_metadata_for_trace(metadata),
-                tenant_id=tenant_id,
-                langfuse_ctx=langfuse_ctx,
-            ):
-                langfuse_trace_id = get_langfuse_trace_id()
-                langfuse_trace_url = get_langfuse_trace_url(langfuse_ctx=langfuse_ctx)
-
-                if langfuse_trace_id:
-                    metadata["langfuse_trace_id"] = langfuse_trace_id
-                    metadata["langfuse_trace_url"] = langfuse_trace_url
-
-                execution_input["metadata"] = metadata
-
-                run_config = build_run_config(
-                    params.graph_run_config,
-                    callbacks,
-                    default_recursion_limit=resolve_recursion_limit(
-                        metadata.get("project_config"), graph_name, graph
-                    ),
-                )
-                from contextunity.router.service.mixins.execution.helpers import invoke_graph
-
-                result_raw = await invoke_graph(
-                    graph,
-                    execution_input,
-                    run_config=run_config,
-                )
-                if is_json_dict(result_raw):
-                    normalized_result: GraphResult = dict(result_raw)
-                    result = serialize_messages(normalized_result)
-                else:
-                    result = {}
-
-            final_accum = get_accumulated_provenance()
-        except Exception as exc:  # graceful-degrade: execution cleanup must not mask primary error
-            final_accum = get_accumulated_provenance()
-            graph_error = str(exc)
-            logger.error_exc("Graph '%s' failed", graph_name)
-            raise
-        finally:
-            reset_current_access_token(token_ref)
-            reset_provenance_accumulator(accum_ref)
-
-            # PII Session cleanup: destroy ephemeral keys if pii_masking was active
-            try:
-                await _destroy_pii_session(metadata)
-            except (
-                Exception
-            ) as cleanup_e:  # graceful-degrade: execution cleanup must not mask primary error
-                logger.warning("Failed to destroy PII session in cleanup: %s", cleanup_e)
-
-            # Pass the aggregated inner provenances out to trace logger
-            metadata["_inner_provenance"] = final_accum
-
-            # Always log trace — even on error (partial trace is better than no trace)
-            wall_ms = int((time.monotonic() - t0) * 1000)
-            await log_execution_trace(
-                auto_tracer=auto_tracer,
-                result=result,
-                token=execution_token,
-                tenant_id=tenant_id,
-                params=params,
-                metadata=metadata,
-                effective_user_id=getattr(execution_token, "user_id", None) or effective_user_id,
-                graph_name=graph_name,
-                wall_ms=wall_ms,
-                last_user_msg=last_user_msg,
-                guard_result=guard_result,
-                execution_input=execution_input,
-                error=graph_error,
-            )
-            from contextunity.router.modules.observability import flush as langfuse_flush
-
-            langfuse_flush(langfuse_ctx)
-
-        wall_ms = int((time.monotonic() - t0) * 1000)
-
-        if langfuse_trace_id:
-            result["langfuse_trace_id"] = langfuse_trace_id
-            result["langfuse_trace_url"] = langfuse_trace_url
-        result["wall_ms"] = wall_ms
-
-        return make_response(
-            payload=_payload_dict(sanitize_for_struct(result)),
-            trace_id=str(unit.trace_id),
-            security=unit.security,
-        )
+    ExecuteAgent = UnaryAgentExecutionMixin.ExecuteAgent
 
     @grpc_stream_error_handler
     async def StreamAgent(
@@ -291,19 +101,18 @@ class AgentExecutionMixin:
             if guard_result.blocked:
                 raise SecurityError(f"Shield blocked input: {guard_result.reason}")
 
-        execution_input, metadata, effective_user_id, callbacks, auto_tracer, langfuse_ctx = (
-            prepare_execution(
-                params,
-                tenant_id,
-                token,
-                self._project_configs,
-            )
+        execution_input, metadata, effective_user_id, callbacks, auto_tracer = prepare_execution(
+            params,
+            tenant_id,
+            token,
+            self._project_configs,
         )
+        project_config = metadata.get("project_config")
+        if project_config is None:
+            raise SecurityError("Execution requires a trusted registered project config")
 
-        langfuse_trace_id = ""
-        langfuse_trace_url = ""
         t0 = time.monotonic()
-        graph_error = ""
+        execution_failure: BaseException | None = None
 
         # Augment token with PII permissions and shield secrets so SecureTool checks pass
         execution_token = build_execution_token(
@@ -311,29 +120,29 @@ class AgentExecutionMixin:
             agent_id=params.agent_id,
             platform=str(metadata.get("platform", "grpc")),
         )
-        token_ref = set_current_access_token(execution_token)
-        accum_ref = init_provenance_accumulator()
+        runtime_evidence = setup_runtime_evidence(
+            token=token,
+            tenant_id=tenant_id,
+            graph_id=graph_name,
+            trace_id=unit.trace_id,
+            project_config=project_config,
+            metadata=metadata,
+            callbacks=callbacks,
+            baseline_tracer=auto_tracer,
+        )
+        metadata = runtime_evidence.metadata
+        callbacks = runtime_evidence.callbacks
+        auto_tracer = runtime_evidence.auto_tracer
+        execution_input["metadata"] = metadata
+
+        token_ref = None
+        accum_ref = None
         final_state: GraphResult = {}
-        final_accum = []
+        final_accum: list[str | tuple[str, ...]] = []
         try:
-            with trace_context(
-                session_id=str(metadata.get("session_id", "")),
-                platform=str(metadata.get("platform", "grpc")),
-                name=f"agent:{graph_name}:stream",
-                user_id=effective_user_id,
-                trace_id=str(unit.trace_id),
-                trace_input=execution_input,
-                trace_metadata=execution_metadata_for_trace(metadata),
-                tenant_id=tenant_id,
-                langfuse_ctx=langfuse_ctx,
-            ):
-                langfuse_trace_id = get_langfuse_trace_id()
-                langfuse_trace_url = get_langfuse_trace_url(langfuse_ctx=langfuse_ctx)
-
-                if langfuse_trace_id:
-                    metadata["langfuse_trace_id"] = langfuse_trace_id
-                    metadata["langfuse_trace_url"] = langfuse_trace_url
-
+            token_ref = set_current_access_token(execution_token)
+            accum_ref = init_provenance_accumulator()
+            with nullcontext():
                 execution_input["metadata"] = metadata
 
                 run_config = build_run_config(
@@ -447,14 +256,30 @@ class AgentExecutionMixin:
                                         security=unit.security,
                                     )
             final_accum = get_accumulated_provenance()
+        except asyncio.CancelledError as exc:
+            final_accum = get_accumulated_provenance()
+            execution_failure = exc
+            raise
         except Exception as exc:  # graceful-degrade: execution cleanup must not mask primary error
             final_accum = get_accumulated_provenance()
-            graph_error = str(exc)
+            execution_failure = exc
             logger.error_exc("Stream graph '%s' failed", graph_name)
             raise
         finally:
-            reset_current_access_token(token_ref)
-            reset_provenance_accumulator(accum_ref)
+            context_cleanup_error: Exception | None = None
+            if token_ref is not None:
+                try:
+                    reset_current_access_token(token_ref)
+                except Exception as cleanup_error:
+                    context_cleanup_error = cleanup_error
+                    logger.warning("Failed to reset execution token context: %s", cleanup_error)
+            if accum_ref is not None:
+                try:
+                    reset_provenance_accumulator(accum_ref)
+                except Exception as cleanup_error:
+                    if context_cleanup_error is None:
+                        context_cleanup_error = cleanup_error
+                    logger.warning("Failed to reset provenance context: %s", cleanup_error)
 
             # PII Session cleanup: destroy ephemeral keys if pii_masking was active
             try:
@@ -468,8 +293,12 @@ class AgentExecutionMixin:
 
             # Always log trace — even on error
             wall_ms = int((time.monotonic() - t0) * 1000)
-            await log_execution_trace(
-                auto_tracer=auto_tracer,
+            terminal_failure = (
+                execution_failure if execution_failure is not None else context_cleanup_error
+            )
+            await finalize_runtime_evidence(
+                setup=runtime_evidence,
+                failure=terminal_failure,
                 result=final_state,
                 token=execution_token,
                 tenant_id=tenant_id,
@@ -482,17 +311,12 @@ class AgentExecutionMixin:
                 guard_result=guard_result,
                 execution_input=execution_input,
                 stream=True,
-                error=graph_error,
             )
-            from contextunity.router.modules.observability import flush as langfuse_flush
-
-            langfuse_flush(langfuse_ctx)
+            if execution_failure is None and context_cleanup_error is not None:
+                raise context_cleanup_error
 
         final_state = serialize_messages(final_state)
 
-        if langfuse_trace_id:
-            final_state["langfuse_trace_id"] = langfuse_trace_id
-            final_state["langfuse_trace_url"] = langfuse_trace_url
         final_state["wall_ms"] = wall_ms
         final_state["_token_usage"] = merge_token_usage(auto_tracer, final_state)
 

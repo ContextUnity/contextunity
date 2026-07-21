@@ -14,6 +14,10 @@ from contextunity.core.sdk.payload import get_str
 from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
 from grpc.aio import ServicerContext
 
+from contextunity.router.core import get_core_config
+from contextunity.router.modules.observability.external_telemetry import (
+    validate_oss_direct_registration_set,
+)
 from contextunity.router.service.decorators import grpc_error_handler
 from contextunity.router.service.graph_registration import (
     deregister_project_graphs,
@@ -80,6 +84,14 @@ def _strict_graph_map(bundle: ContextUnitPayload) -> JsonDict:
             message="RegisterManifest bundle missing non-empty 'graph' dictionary"
         )
     return graph_map
+
+
+def _registration_shield_enabled(bundle: ContextUnitPayload) -> bool:
+    services = bundle.get("services")
+    if not is_json_dict(services):
+        return False
+    shield = services.get("shield")
+    return is_json_dict(shield) and shield.get("enabled") is True
 
 
 def _validated_graph_entries(graph_map: JsonDict) -> dict[str, GraphEntry]:
@@ -195,7 +207,7 @@ class RegistrationMixin:
             raise SecurityError(
                 message=(
                     "RegisterManifest payload must NOT contain 'project_secret'. "
-                    "HMAC secrets are resolved from CU_PROJECT_SECRET env var. "
+                    "Signing material is resolved from the configured auth posture. "
                     "Update your contextunity.core SDK."
                 ),
             )
@@ -214,6 +226,7 @@ class RegistrationMixin:
         auth_ctx = await get_verified_registration_auth_context(
             context,
             project_id=project_id,
+            shield_enabled=_registration_shield_enabled(bundle),
         )
         require_token_covers_allowed_tenants(
             auth_ctx,
@@ -278,6 +291,14 @@ class RegistrationMixin:
 
         from contextunity.router.core.registry import graph_registry
 
+        try:
+            validate_oss_direct_registration_set(
+                get_core_config().observability_export,
+                set(self._project_configs) | {project_id},
+            )
+        except ValueError as exc:
+            raise SecurityError("project registration violates OSS-direct posture") from exc
+
         had_old_tools = project_id in self._project_tools
         had_old_graphs = project_id in self._project_graphs
         had_old_config = project_id in self._project_configs
@@ -324,7 +345,9 @@ class RegistrationMixin:
             self._project_graphs[project_id] = registered_graph_map
             self._project_router_callbacks[project_id] = callbacks_map
             self._project_configs[project_id] = registered_project_config_from_bundle(
-                bundle, graph_map
+                bundle,
+                graph_map,
+                registration_hash=server_manifest_hash,
             )
             graph_name = registered_graph_map["default"]
         except Exception:

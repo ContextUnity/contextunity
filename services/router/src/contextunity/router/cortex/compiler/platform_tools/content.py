@@ -29,6 +29,8 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
 from pydantic import BaseModel, ConfigDict, Field
 
+from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
+
 from .helpers.content import run_text_generation
 from .helpers.contracts import PlatformResult, PlatformState
 from .helpers.registration import ToolRegistrationSpec, register_tool_specs
@@ -149,6 +151,7 @@ async def _router_classify_executor(state: PlatformState, config: ClassifyConfig
             model_override=config.model,
             prompt=prompt,
             temperature=config.temperature,
+            invocation_context=ModelInvocationContext.platform_classify(),
         )
         return {config.output_key: generated}
     except PlatformServiceError:
@@ -180,6 +183,7 @@ async def _router_generate_content_executor(
             model_override=config.model,
             prompt=prompt,
             temperature=config.temperature,
+            invocation_context=ModelInvocationContext.platform_generate_content(),
             max_output_tokens=config.max_tokens,
         )
         return {config.output_key: generated}
@@ -217,6 +221,7 @@ async def _router_review_content_executor(
             model_override=config.model,
             prompt=prompt,
             temperature=config.temperature,
+            invocation_context=ModelInvocationContext.platform_review_content(),
         )
         return {config.output_key: generated}
     except PlatformServiceError:
@@ -251,6 +256,7 @@ async def _router_filter_content_executor(
             model_override=config.model,
             prompt=prompt,
             temperature=config.temperature,
+            invocation_context=ModelInvocationContext.platform_filter_content(),
         )
         return {config.output_key: generated}
     except PlatformServiceError:
@@ -287,6 +293,7 @@ async def _router_plan_content_executor(
             model_override=config.model,
             prompt=prompt,
             temperature=config.temperature,
+            invocation_context=ModelInvocationContext.platform_plan_content(),
         )
         return {config.output_key: generated}
     except PlatformServiceError:
@@ -325,6 +332,7 @@ async def _router_match_semantic_executor(
             model_override=config.model,
             prompt=prompt,
             temperature=config.temperature,
+            invocation_context=ModelInvocationContext.platform_match_semantic(),
         )
         return {config.output_key: generated}
     except PlatformServiceError:

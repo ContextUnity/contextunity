@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -26,18 +25,18 @@ from contextunity.router.service.mixins.execution.helpers import (
 class FakeGraph:
     """Fake LangGraph that yields astream_events v2 payloads."""
 
-    def __init__(self, nodes: dict[str, Any] | None = None) -> None:
+    def __init__(self, nodes: dict[str, object] | None = None) -> None:
         self.nodes = nodes or {"planner": MagicMock(), "__end__": MagicMock()}
         self._run_id = uuid.uuid4()
         self._planner_run_id = uuid.uuid4()
 
     async def astream_events(
         self,
-        input: dict[str, Any],
+        input: dict[str, object],
         config: RunnableConfig | None = None,
         *,
         version: str = "v2",
-    ) -> AsyncIterator[dict[str, Any]]:
+    ) -> AsyncIterator[dict[str, object]]:
         """Yield mock astream_events v2 payloads."""
         # on_chain_start for graph root
         yield {
@@ -147,24 +146,6 @@ def fake_token() -> ContextToken:
     )
 
 
-@pytest.fixture
-def mock_project_configs() -> dict[str, Any]:
-    """Mock project configurations."""
-    return {
-        "test-tenant": {
-            "project_id": "test-tenant",
-            "tenant_id": "test-tenant",
-            "graphs": {},
-        }
-    }
-
-
-@pytest.fixture
-def mock_project_graphs() -> dict[str, Any]:
-    """Mock project graphs mapping."""
-    return {"test-tenant": {"default": "test_graph"}}
-
-
 @pytest.mark.asyncio
 class TestStreamAgentTraceIntegration:
     """Test StreamAgent wires replay → BrainAutoTracer → non-empty steps."""
@@ -172,8 +153,6 @@ class TestStreamAgentTraceIntegration:
     async def test_stream_agent_replay_populates_tracer_steps(
         self,
         fake_token: ContextToken,
-        mock_project_configs: dict[str, Any],
-        mock_project_graphs: dict[str, Any],
     ) -> None:
         """Verify replay_astream_event_to_tracer feeds events into auto_tracer.
 
@@ -245,7 +224,7 @@ class TestStreamAgentTraceIntegration:
         run_config: RunnableConfig = {"callbacks": []}
 
         # Collect events
-        events: list[dict[str, Any]] = []
+        events: list[dict[str, object]] = []
         async for event in iter_graph_events(fake_graph, execution_input, run_config=run_config):
             events.append(event)
 
@@ -277,7 +256,9 @@ class TestStreamAgentTraceIntegration:
         # Setup mock Brain client
         mock_client = AsyncMock()
         mock_client.log_trace.return_value = "trace-123"
-        mock_client.add_episode.return_value = MagicMock(episode_id="ep-123")
+        mock_client.append_conversation_record.return_value = MagicMock(
+            conversation_record_id="ep-123"
+        )
         mock_get_client.return_value = mock_client
 
         # Create tracer with replayed events
@@ -404,10 +385,8 @@ class TestStreamAgentTraceIntegration:
             error="",
         )
 
-        # Verify the Brain client was called with steps embedded in metadata
+        # Gate-off rollback intentionally omits detailed steps from metadata.
         call_kwargs = mock_client.log_trace.call_args[1]
         assert "metadata" in call_kwargs
-        # Steps flow through BrainClient.log_trace as part of metadata (not a top-level kwarg)
         wire_steps = call_kwargs["metadata"].get("steps")
-        assert wire_steps is not None, "Expected non-empty steps in trace metadata"
-        assert len(wire_steps) > 0, "Expected non-empty steps in trace"
+        assert wire_steps is None

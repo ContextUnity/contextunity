@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextunity.core.authz import resolve_single_tenant_scope
 from contextunity.core.exceptions import PlatformServiceError, SecurityError, TamperDetectedError
 from contextunity.core.types import is_json_dict
 
@@ -145,7 +146,10 @@ def _select_prompt_tenant(
                 tenant_id=active_tenant_raw,
             )
         return active_tenant_raw
-    return effective_tenants[0]
+    return resolve_single_tenant_scope(
+        effective_tenants,
+        boundary=f"Shield prompt resolution on node {node_name!r}",
+    )
 
 
 def _validate_prompt_version(

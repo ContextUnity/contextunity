@@ -10,8 +10,12 @@ from contextunity.core.braincell_identity import exact_content_fingerprint
 from contextunity.core.exceptions import ConfigurationError, ContextUnityError, SecurityError
 from contextunity.core.faults import fault_event
 from contextunity.core.narrowing import as_int, as_str, str_list_as_json
+from contextunity.core.sdk.conversation import (
+    ConversationRecordRef,
+    conversation_record_ref_to_wire,
+)
 from contextunity.core.tenant_policy import is_project_tenant
-from contextunity.core.types import ContextUnitPayload, JsonDict
+from contextunity.core.types import ContextUnitPayload, JsonDict, JsonValue
 from langchain_core.callbacks import dispatch_custom_event
 from pydantic import ValidationError
 
@@ -86,7 +90,7 @@ async def _write_auto_extract_dlq(
     error_code: str,
     tenant_id: str,
     graph_run_id: str | None,
-    episode_id: str | None,
+    conversation_record_id: str | None,
     retryable: bool = True,
     metadata: JsonDict | None = None,
 ) -> None:
@@ -100,8 +104,8 @@ async def _write_auto_extract_dlq(
         component="auto_extract",
         phase=3,
         retryable=retryable,
-        ref_kind="episode" if episode_id else None,
-        ref_id=episode_id,
+        ref_kind="conversation_record" if conversation_record_id else None,
+        ref_id=conversation_record_id,
         metadata=metadata or {},
     )
     await _emit_auto_extract_event(event_type, event)
@@ -142,8 +146,8 @@ async def run_auto_extract(
             event_type="model_selection_failed",
             error_code="extract.model_selection_failed",
             tenant_id=job.tenant_id,
-            graph_run_id=job.graph_run_id,
-            episode_id=job.episode_id,
+            graph_run_id=job.graph_run_id_wire,
+            conversation_record_id=job.conversation_record_id,
             retryable=False,
             metadata={
                 "budget_usd": policy.max_cost_usd,
@@ -158,7 +162,7 @@ async def run_auto_extract(
             model_id=model_id,
             tenant_id=job.tenant_id,
             user_id=job.user_id,
-            episode_id=job.episode_id,
+            conversation_record_ref=job.conversation_record_ref,
             extractor=extractor,
             invocation_state=invocation_state,
         )
@@ -168,8 +172,8 @@ async def run_auto_extract(
             event_type="auto_extract_failed",
             error_code="extract.model_failed",
             tenant_id=job.tenant_id,
-            graph_run_id=job.graph_run_id,
-            episode_id=job.episode_id,
+            graph_run_id=job.graph_run_id_wire,
+            conversation_record_id=job.conversation_record_id,
         )
         return {"accepted": 0, "failed": True}
     accepted: list[ContextUnitPayload] = []
@@ -190,15 +194,40 @@ async def run_auto_extract(
                 event_type="policy_rejection",
                 error_code="extract.policy_rejected",
                 tenant_id=job.tenant_id,
-                graph_run_id=job.graph_run_id,
-                episode_id=job.episode_id,
+                graph_run_id=job.graph_run_id_wire,
+                conversation_record_id=job.conversation_record_id,
                 retryable=False,
                 metadata={"reason": verdict.reason or "policy_rejected"},
             )
             continue
+        source_refs = candidate.source_conversation_record_refs or [job.conversation_record_ref]
+        if any(ref.tenant_id != job.tenant_id for ref in source_refs):
+            await _write_auto_extract_dlq(
+                None,
+                event_type="policy_rejection",
+                error_code="extract.conversation_ref_tenant_mismatch",
+                tenant_id=job.tenant_id,
+                graph_run_id=job.graph_run_id_wire,
+                conversation_record_id=job.conversation_record_id,
+                retryable=False,
+            )
+            continue
+        conversation_evidence: list[JsonValue] = []
+        for ref in source_refs:
+            wire = conversation_record_ref_to_wire(ref)
+            conversation_evidence.append(
+                {
+                    "record_id": wire["record_id"],
+                    "tenant_id": wire["tenant_id"],
+                    "source_hash": wire["source_hash"],
+                    "graph_run_id": wire["graph_run_id"],
+                    "idempotency_key": wire["idempotency_key"],
+                }
+            )
         metadata: JsonDict = {
-            "graph_run_id": job.graph_run_id,
-            "evidence": str_list_as_json(candidate.source_episode_ids or [job.episode_id]),
+            "graph_run_id": job.graph_run_id_wire,
+            "evidence": str_list_as_json([str(ref.record_id) for ref in source_refs]),
+            "conversation_evidence": conversation_evidence,
             "synapse_evidence": str_list_as_json(
                 list(dict.fromkeys([*candidate.source_synapse_ids, *job.source_synapse_ids]))
             ),
@@ -219,7 +248,7 @@ async def run_auto_extract(
                 cell_kind=candidate.cell_kind,
                 content=candidate.content,
                 source_type="auto_extract",
-                source_ref=job.episode_id,
+                source_ref=job.conversation_record_id,
                 content_hash=candidate.content_hash,
                 confidence=candidate.confidence,
                 metadata=metadata,
@@ -231,8 +260,8 @@ async def run_auto_extract(
                 event_type="braincell_write_failed",
                 error_code="extract.brain_unavailable",
                 tenant_id=job.tenant_id,
-                graph_run_id=job.graph_run_id,
-                episode_id=job.episode_id,
+                graph_run_id=job.graph_run_id_wire,
+                conversation_record_id=job.conversation_record_id,
             )
             continue
         accepted.append(stored)
@@ -250,8 +279,8 @@ async def run_auto_extract(
                     event_type="embedding_enqueue_failed",
                     error_code="extract.embedding_enqueue_failed",
                     tenant_id=job.tenant_id,
-                    graph_run_id=job.graph_run_id,
-                    episode_id=job.episode_id,
+                    graph_run_id=job.graph_run_id_wire,
+                    conversation_record_id=job.conversation_record_id,
                 )
     try:
         await client.record_synapse(
@@ -263,7 +292,7 @@ async def run_auto_extract(
                 "accepted": len(accepted),
                 "conversation_hash": job.conversation_hash,
             },
-            graph_run_id=job.graph_run_id,
+            graph_run_id=job.graph_run_id_wire,
             node_id="auto_extract",
             node_name="auto_extract",
             node_role="worker",
@@ -290,7 +319,7 @@ async def run_auto_extract(
         }
     completed: JsonDict = {
         "tenant_id": job.tenant_id,
-        "graph_run_id": job.graph_run_id,
+        "graph_run_id": job.graph_run_id_wire,
         "accepted": len(accepted),
         "model_id": model_id,
     }
@@ -329,23 +358,64 @@ def _schedule_background(coro: Coroutine[object, object, object]) -> None:
     _track_background_task(loop.create_task(coro))
 
 
-def _synthetic_turn_episode_id(messages: list[ConversationMessage], conversation_hash: str) -> str:
-    return f"turn:{len(messages)}:{conversation_hash.removeprefix('sha256:')[:12]}"
-
-
 def maybe_schedule_auto_extract_on_user_turn(*, state: GraphState) -> None:
-    """Schedule extraction after an LLM user-turn completion."""
+    """Persist the user turn, then schedule extraction from its durable ref."""
     messages = messages_from_state(state)
-    if messages:
+    if not messages:
+        return
+
+    async def _append_and_schedule() -> None:
+        from contextunity.router.core.conversation_history import (
+            append_router_conversation_record,
+        )
+        from contextunity.router.cortex.compiler.platform_tools.helpers.base import (
+            resolve_tenant_and_token,
+        )
+
+        try:
+            tenant_id, access_token = resolve_tenant_and_token(state, binding="auto_extract")
+            if not access_token.user_id:
+                return
+            last_message = messages[-1]
+            ref = await append_router_conversation_record(
+                get_brain_client(tenant_id, access_token),
+                tenant_id=tenant_id,
+                user_id=access_token.user_id,
+                session_id=str(state.get("session_id") or "") or None,
+                content=last_message.content,
+                role="user",
+                kind="message",
+                graph_run_id=state.get("trace_id"),
+                idempotency_key=(
+                    "router:user-turn:"
+                    + compute_conversation_hash(messages).removeprefix("sha256:")
+                ),
+            )
+        except _EXTRACT_RECOVERABLE as exc:
+            tenant_id = as_str(state.get("tenant_id")) or "unknown"
+            await _write_auto_extract_dlq(
+                exc,
+                event_type="conversation_append_failed",
+                error_code="extract.conversation_append_failed",
+                tenant_id=tenant_id,
+                graph_run_id=as_str(state.get("trace_id")) or None,
+                conversation_record_id=None,
+            )
+            return
         maybe_schedule_auto_extract(
             state=state,
-            episode_id=_synthetic_turn_episode_id(messages, compute_conversation_hash(messages)),
+            conversation_record_ref=ref,
             trigger="user_message",
         )
 
+    _schedule_background(_append_and_schedule())
+
 
 def maybe_schedule_auto_extract(
-    *, state: GraphState, episode_id: str, trigger: AutoExtractTrigger = "graph_completion"
+    *,
+    state: GraphState,
+    conversation_record_ref: ConversationRecordRef,
+    trigger: AutoExtractTrigger = "graph_completion",
 ) -> None:
     """Validate state and schedule a non-blocking auto-extract run."""
     from contextunity.router.cortex.compiler.platform_tools.helpers.base import (
@@ -360,6 +430,23 @@ def maybe_schedule_auto_extract(
         return
     if not is_project_tenant(tenant_id):
         logger.debug("auto_extract: reserved tenant is not eligible for scheduling")
+        return
+    if conversation_record_ref.tenant_id != tenant_id:
+        _schedule_background(
+            _write_auto_extract_dlq(
+                None,
+                event_type="policy_rejection",
+                error_code="extract.conversation_ref_tenant_mismatch",
+                tenant_id=tenant_id,
+                graph_run_id=(
+                    str(conversation_record_ref.graph_run_id)
+                    if conversation_record_ref.graph_run_id
+                    else None
+                ),
+                conversation_record_id=str(conversation_record_ref.record_id),
+                retryable=False,
+            )
+        )
         return
     policy = resolve_auto_extract_policy(state=state)
     messages = messages_from_state(state)
@@ -385,8 +472,8 @@ def maybe_schedule_auto_extract(
         tenant_id=tenant_id,
         user_id=user_id,
         session_id=str(state.get("session_id") or ""),
-        graph_run_id=str(state.get("trace_id") or "") or None,
-        episode_id=episode_id,
+        graph_run_id=conversation_record_ref.graph_run_id,
+        conversation_record_ref=conversation_record_ref,
         messages=messages,
         conversation_hash=conversation_hash,
         source_synapse_ids=synapse_ids_from_state(state),
@@ -413,8 +500,8 @@ def maybe_schedule_auto_extract(
                 event_type="auto_extract_coordination_unavailable",
                 error_code="extract.coordination_unavailable",
                 tenant_id=tenant_id,
-                graph_run_id=job.graph_run_id,
-                episode_id=job.episode_id,
+                graph_run_id=job.graph_run_id_wire,
+                conversation_record_id=job.conversation_record_id,
             )
             return
         lease = decision.lease
@@ -433,8 +520,8 @@ def maybe_schedule_auto_extract(
             "router.memory.auto_extract.scheduled",
             {
                 "tenant_id": tenant_id,
-                "graph_run_id": job.graph_run_id,
-                "episode_id": episode_id,
+                "graph_run_id": job.graph_run_id_wire,
+                "conversation_record_id": str(conversation_record_ref.record_id),
                 "trigger": trigger,
             },
         )
@@ -456,8 +543,8 @@ def maybe_schedule_auto_extract(
                 event_type="auto_extract_failed",
                 error_code="extract.background_failed",
                 tenant_id=tenant_id,
-                graph_run_id=job.graph_run_id,
-                episode_id=job.episode_id,
+                graph_run_id=job.graph_run_id_wire,
+                conversation_record_id=job.conversation_record_id,
             )
         else:
             success = (
@@ -475,8 +562,8 @@ def maybe_schedule_auto_extract(
                 event_type="auto_extract_coordination_finalize_failed",
                 error_code="extract.coordination_finalize_failed",
                 tenant_id=tenant_id,
-                graph_run_id=job.graph_run_id,
-                episode_id=job.episode_id,
+                graph_run_id=job.graph_run_id_wire,
+                conversation_record_id=job.conversation_record_id,
             )
 
     _schedule_background(_runner())

@@ -42,4 +42,4 @@ async def test_local_router_passes_config_to_permission_interceptor(monkeypatch)
     assert isinstance(server, FakeServer)
     assert seen["shield_url"] == "shield.local:50054"
     assert seen["config"] is cfg
-    assert seen["endpoint"] == "[::]:55050"
+    assert seen["endpoint"] == "127.0.0.1:55050"

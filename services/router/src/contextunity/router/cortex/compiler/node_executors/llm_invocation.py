@@ -14,6 +14,7 @@ from langchain_core.runnables.config import RunnableConfig
 from contextunity.router.core.exceptions import RouterLLMError
 from contextunity.router.cortex.types import GraphState, extract_message_content
 from contextunity.router.modules.models.base import BaseLLM
+from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
 from contextunity.router.modules.models.types import ModelRequest, ModelResponse, TextPart
 
 from .telemetry import model_telemetry
@@ -62,6 +63,7 @@ async def generate_with_node_privacy(
     request: ModelRequest,
     config: RunnableConfig | None,
     *,
+    invocation_context: ModelInvocationContext,
     node_name: str | None,
     state: GraphState | None,
     prompt_version: str | None = None,
@@ -71,7 +73,8 @@ async def generate_with_node_privacy(
     """Run one LLM call using the old atomic privacy contract.
 
     Flow: anonymize prompt -> trace/provider sees masked prompt -> deanonymize
-    model response. Telemetry records the same request passed to the provider.
+    model response. The production caller must supply its owned origin context;
+    telemetry records that classification with the same masked provider request.
     """
     request_for_call = request
     pii_session = None
@@ -99,6 +102,7 @@ async def generate_with_node_privacy(
             llm,
             request_for_call,
             config,
+            invocation_context=invocation_context,
             prompt_version=prompt_version,
             node_name=node_name,
             state=state,
@@ -142,6 +146,7 @@ async def invoke_messages_with_node_privacy(
         llm,
         _build_request_from_messages(messages),
         config,
+        invocation_context=ModelInvocationContext.graph_llm_node(),
         prompt_version=prompt_version,
         node_name=node_name,
         state=state,

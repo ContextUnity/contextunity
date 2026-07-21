@@ -1,4 +1,4 @@
-"""Shared AutoExtract config models (router.yml L0 + graph config.memory L2).
+"""Shared AutoExtract config models (router.yml C0 + graph config.memory C2).
 
 Defaults live **once** here. Two public shapes:
 
@@ -16,7 +16,7 @@ from typing import ClassVar
 from contextunity.core.types import is_object_dict
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-# ── Single source of default values (no silent drift between L0 / L2) ──
+# ── Single source of default values (no silent drift between C0 / C2) ──
 
 AE_DEFAULT_ENABLED: bool = False
 AE_DEFAULT_MIN_MESSAGES: int = 4
@@ -47,7 +47,7 @@ def _reject_legacy_auto_extract_flat_fields(data: object) -> object:
     return data
 
 
-# ── Nested trigger blocks (L0 defaults) ───────────────────────────
+# ── Nested trigger blocks (C0 defaults) ───────────────────────────
 
 
 class AutoExtractGraphCompletionSettings(BaseModel):

@@ -178,19 +178,6 @@ class GoogleCSEConfig(BaseModel):
         self.search_engine_id = v
 
 
-class LangfuseConfig(BaseModel):
-    """Langfuse observability platform configuration."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
-
-    secret_key: str = ""
-    public_key: str = ""
-    host: str = "https://cloud.langfuse.com"
-    project_id: str = ""  # Default project ID for dashboard URL construction
-    environment: str = "development"
-    service_name: str = "contextunity.router"
-
-
 class PluginsConfig(BaseModel):
     """User plugin directories to scan eagerly (explicit opt-in)."""
 

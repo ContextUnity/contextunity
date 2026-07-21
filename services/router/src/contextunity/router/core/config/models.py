@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import ClassVar, Literal
 
 from contextunity.core.model_reference import validate_model_reference
@@ -17,6 +18,7 @@ from contextunity.router.core.config.auto_extract import (
 from contextunity.router.core.config.auto_extract import (
     AutoExtractUserMessageSettings as AutoExtractUserMessageSettings,
 )
+from contextunity.router.core.config.fault_spool import FaultSpoolConfig
 
 ModelSelectionStrategy = Literal["fallback", "parallel", "cost-priority"]
 
@@ -93,6 +95,117 @@ class SynapseLookupSettings(BaseModel):
     enabled: bool = False
 
 
+class BrainReadBulkheadSettings(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    global_limit: int = Field(default=32, ge=1, le=4096)
+    per_tenant_limit: int = Field(default=8, ge=1, le=1024)
+    deadline_ms: int = Field(default=2_000, ge=1, le=120_000)
+    max_queue: int = Field(default=64, ge=0, le=10_000)
+    per_tenant_queue_limit: int = Field(default=16, ge=0, le=1_000)
+
+    @model_validator(mode="after")
+    def _queue_bounds(self) -> BrainReadBulkheadSettings:
+        if self.per_tenant_queue_limit > self.max_queue:
+            raise ValueError("Brain-read per-tenant queue cannot exceed global queue")
+        return self
+
+
+class BrainReadCoalescingSettings(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    max_inflight: int = Field(default=256, ge=1, le=100_000)
+    per_tenant_max_inflight: int = Field(default=64, ge=1, le=10_000)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _resolve_omitted_tenant_bound(cls, data: object) -> object:
+        if not is_object_dict(data) or "per_tenant_max_inflight" in data:
+            return data
+        global_limit = data.get("max_inflight")
+        if isinstance(global_limit, int) and not isinstance(global_limit, bool):
+            data["per_tenant_max_inflight"] = min(64, global_limit)
+        return data
+
+    @model_validator(mode="after")
+    def _tenant_bound(self) -> BrainReadCoalescingSettings:
+        if self.per_tenant_max_inflight > self.max_inflight:
+            raise ValueError("Brain-read per-tenant inflight limit cannot exceed global limit")
+        return self
+
+
+class BrainReadDegradationSettings(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    pressure_threshold: float = Field(default=0.75, gt=0.0, le=1.0)
+    high_pressure_threshold: float = Field(default=0.90, gt=0.0, le=1.0)
+    max_steps: int = Field(default=2, ge=0, le=3)
+
+    @model_validator(mode="after")
+    def _threshold_order(self) -> BrainReadDegradationSettings:
+        if self.high_pressure_threshold < self.pressure_threshold:
+            raise ValueError("Brain-read high pressure threshold must be >= threshold")
+        return self
+
+
+class BrainReadsSettings(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    bulkhead: BrainReadBulkheadSettings = Field(default_factory=BrainReadBulkheadSettings)
+    coalescing: BrainReadCoalescingSettings = Field(default_factory=BrainReadCoalescingSettings)
+    degradation: BrainReadDegradationSettings = Field(default_factory=BrainReadDegradationSettings)
+
+
+class UdbProducerSettings(BaseModel):
+    """Operator-only Router UDB delivery, retry and local spool controls."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    comparable_retry_enabled: bool = False
+    fault_spool_enabled: bool = False
+    fault_spool: FaultSpoolConfig = Field(
+        default_factory=lambda: FaultSpoolConfig(root=Path(".contextunity/fault-spool"))
+    )
+    fault_spool_legacy_import_path: Path | None = None
+
+    @field_validator("fault_spool_legacy_import_path")
+    @classmethod
+    def _validate_legacy_import_path(cls, value: Path | None) -> Path | None:
+        """Allow C0 absolute files or only the project-local DLQ namespace."""
+        if value is None:
+            return None
+        raw = str(value)
+        if "\x00" in raw:
+            raise ValueError("fault spool legacy import path must not contain NUL")
+        parts = tuple(part for part in raw.replace("\\", "/").split("/") if part not in {"", "."})
+        if ".." in parts:
+            raise ValueError("fault spool legacy import path must not contain parent traversal")
+        if value.is_absolute():
+            return value
+        if parts[:1] != (".contextunity",):
+            raise ValueError(
+                "relative fault spool legacy import path must stay under .contextunity"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _require_durable_fallback_for_udb(self) -> "UdbProducerSettings":
+        """Never reopen the unrestricted mutable JSONL fallback when UDB is live."""
+        if self.enabled and not self.fault_spool_enabled:
+            raise ValueError("enabled Router UDB requires the local FaultSpool")
+        if self.comparable_retry_enabled and not self.enabled:
+            raise ValueError("comparable UDB retry requires Router UDB")
+        if self.fault_spool_legacy_import_path is not None and not (
+            self.enabled and self.fault_spool_enabled
+        ):
+            raise ValueError("legacy FaultSpool import requires enabled Router UDB and FaultSpool")
+        return self
+
+
 class MemoryConfig(BaseModel):
     """Router-side memory rollout gates."""
 
@@ -101,7 +214,9 @@ class MemoryConfig(BaseModel):
     synapse_lookup: SynapseLookupSettings = Field(default_factory=SynapseLookupSettings)
     synapse_post_node_recording_enabled: bool = False
     dlq0_path: str = ".contextunity/router-dlq0.jsonl"
+    udb: UdbProducerSettings = Field(default_factory=UdbProducerSettings)
     auto_extract: AutoExtractSettings = Field(default_factory=AutoExtractSettings)
+    brain_reads: BrainReadsSettings = Field(default_factory=BrainReadsSettings)
 
     @model_validator(mode="before")
     @classmethod
@@ -112,12 +227,21 @@ class MemoryConfig(BaseModel):
             data["synapse_lookup"] = {"enabled": data.pop("synapse_lookup_enabled")}
         return data
 
+    @model_validator(mode="after")
+    def _brain_read_control_requires_udb(self) -> MemoryConfig:
+        controls = self.brain_reads
+        if (
+            controls.bulkhead.enabled or controls.coalescing.enabled or controls.degradation.enabled
+        ) and not self.udb.enabled:
+            raise ValueError("enabled Brain-read controls require Router UDB + FaultSpool")
+        return self
+
 
 class ConductorSettings(BaseModel):
-    """L0 RouterConductor gates (``router.yml`` ``conductor.*``) — Phase 3 M05.
+    """C0 RouterConductor gates (``router.yml`` ``conductor.*``) — Phase 3 M05.
 
     Defaults off. Project-level pins remain under manifest ``router.config.policy``.
-    ``models_catalog_path`` is operator-only (L0); L1 project manifests cannot override it.
+    ``models_catalog_path`` is operator-only (C0); C1 project manifests cannot override it.
     Token estimate defaults match ``conductor.catalog.DEFAULT_*_TOKENS_ESTIMATE``.
     """
 

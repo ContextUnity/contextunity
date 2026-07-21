@@ -17,9 +17,6 @@ def execution_metadata_from_payload(
 ) -> ExecutionMetadata:
     """Narrow L2 ``JsonDict`` client metadata into ``ExecutionMetadata``."""
     result: ExecutionMetadata = {}
-    langfuse = meta.get("langfuse_enabled")
-    if isinstance(langfuse, (bool, str)):
-        result["langfuse_enabled"] = langfuse
     for field in (
         "agent_id",
         "graph_name",
@@ -61,17 +58,8 @@ def copy_execution_metadata(metadata: ExecutionMetadata) -> ExecutionMetadata:
     return copied
 
 
-def execution_metadata_for_trace(metadata: ExecutionMetadata) -> dict[str, object]:
-    """Widen typed execution metadata for Langfuse trace context."""
-    trace: dict[str, object] = {}
-    for key, value in metadata.items():
-        trace[key] = value
-    return trace
-
-
 __all__ = [
     "copy_execution_metadata",
-    "execution_metadata_for_trace",
     "execution_metadata_from_payload",
     "merge_json_metadata",
 ]

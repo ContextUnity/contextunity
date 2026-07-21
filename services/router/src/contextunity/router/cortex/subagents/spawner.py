@@ -25,12 +25,8 @@ class SubAgentSpawner:
     _worker_token: ContextToken | None
     prompt_generator: SubAgentPromptGenerator
 
-    def __init__(self, brain_endpoint: str = "brain.contextunity.ts.net:50051"):
-        """Initialize spawner.
-
-        Args:
-            brain_endpoint: Brain gRPC endpoint for prompt generation
-        """
+    def __init__(self, brain_endpoint: str | None = None):
+        """Initialize spawner using the configured Brain service endpoint."""
         self._worker_client = None
         self._worker_token = None
         self.prompt_generator = SubAgentPromptGenerator(brain_endpoint=brain_endpoint)
@@ -78,6 +74,18 @@ class SubAgentSpawner:
         Returns:
             Sub-agent ID
         """
+        from contextunity.core.authz import resolve_token_tenant
+
+        if token is None:
+            from contextunity.router.core.context import get_current_access_token
+
+            token = get_current_access_token()
+        tenant_id = resolve_token_tenant(
+            token,
+            requested_tenant_id=tenant_id,
+            boundary="Router sub-agent spawn",
+        )
+
         # Generate unique sub-agent ID
         subagent_id = f"{parent_agent_id}:{uuid.uuid4().hex[:8]}"
 
@@ -101,7 +109,7 @@ class SubAgentSpawner:
             manifest = await self.prompt_generator.generate_manifest(
                 task=task,
                 agent_type=agent_type,
-                tenant_id=tenant_id or "default",
+                tenant_id=tenant_id,
             )
             # Add manifest to config
             if config is None:

@@ -339,7 +339,20 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
         tools_for_bind: list[object] = list(selected_tools)
         llm_with_tools = llm.bind_tools(tools_for_bind, **bind_kwargs)
         tool_map = {tool.name: tool for tool in selected_tools}
-        response = await llm_with_tools.ainvoke(messages)
+        from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
+        from contextunity.router.modules.models.langchain_gateway import (
+            invoke_langchain_tool_bound_model,
+        )
+
+        response = await invoke_langchain_tool_bound_model(
+            llm_with_tools,
+            messages,
+            config=config,
+            model_key=model_name,
+            context=ModelInvocationContext.compiled_agent(
+                prompt_ref=prompt_ref if isinstance(prompt_ref, str) else None,
+            ),
+        )
         messages.append(response)
         new_messages.append(response)
 
@@ -383,11 +396,53 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
                     tool_call_count += 1
                     executed_this_pass += 1
                     continue
-                tool_args_raw = tool_call_obj.get("args")
-                tool_args = tool_args_raw if is_object_dict(tool_args_raw) else {}
+                # LangChain may omit ``args`` for a nullary tool.  Only that
+                # canonical omission becomes an empty object; malformed data
+                # never gets repaired into executable arguments.
+                tool_args_raw = tool_call_obj.get("args", {})
+                if not is_json_dict(tool_args_raw):
+                    err_msg = ToolMessage(
+                        tool_call_id=call_id,
+                        content="Error: malformed tool call arguments (expected JSON object).",
+                    )
+                    messages.append(err_msg)
+                    new_messages.append(err_msg)
+                    tool_call_count += 1
+                    executed_this_pass += 1
+                    continue
+                tool_args = tool_args_raw
+                from contextunity.router.cortex.tool_gateway import (
+                    ToolEffectPolicy,
+                    ToolInvocationGateway,
+                )
                 from contextunity.router.langchain_boundaries import invoke_tool_arun
+                from contextunity.router.modules.tools.secure import SecureTool
 
-                result = await invoke_tool_arun(tool_map[tool_name], tool_args, config=config)
+                selected_tool = tool_map[tool_name]
+                capability_id = (
+                    selected_tool.required_permission
+                    if isinstance(selected_tool, SecureTool) and selected_tool.required_permission
+                    else f"tool:{tool_name}"
+                )
+                policy = (
+                    ToolEffectPolicy.read_only(
+                        adapter_id=f"secure-tool:{tool_name}",
+                        capability_id=capability_id,
+                    )
+                    if isinstance(selected_tool, SecureTool)
+                    and selected_tool.effect_policy == "read_only"
+                    else ToolEffectPolicy.unknown(
+                        adapter_id=f"secure-tool:{tool_name}",
+                        capability_id=capability_id,
+                    )
+                )
+                outcome = await ToolInvocationGateway().invoke(
+                    tool_name=tool_name,
+                    policy=policy,
+                    operation=lambda: invoke_tool_arun(selected_tool, tool_args, config=config),
+                    callback_managed=True,
+                )
+                result = outcome.result
                 tool_msg = ToolMessage(
                     tool_call_id=call_id,
                     content=str(result),
@@ -402,7 +457,15 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
                 break
             if tool_call_count >= max_tool_calls:
                 break
-            response = await llm_with_tools.ainvoke(messages)
+            response = await invoke_langchain_tool_bound_model(
+                llm_with_tools,
+                messages,
+                config=config,
+                model_key=model_name,
+                context=ModelInvocationContext.compiled_agent(
+                    prompt_ref=prompt_ref if isinstance(prompt_ref, str) else None,
+                ),
+            )
             messages.append(response)
             new_messages.append(response)
             tool_calls = _tool_calls_from_message(response)

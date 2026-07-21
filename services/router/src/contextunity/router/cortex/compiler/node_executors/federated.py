@@ -6,9 +6,9 @@ via the BiDi stream_executor_manager. Output is tagged as untrusted.
 from __future__ import annotations
 
 import asyncio
+from uuid import uuid4
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.manifest.helpers import parse_tool_ref
 from contextunity.core.types import JsonDict, is_json_dict, is_object_dict
 from langchain_core.runnables import RunnableConfig
@@ -63,38 +63,6 @@ def _resolve_federated_project_id(state: GraphState) -> str:
 # Maximum allowed timeout for federated tools (seconds)
 _MAX_FEDERATED_TIMEOUT: int = 300
 
-# Connection retry: attempt a few times with delays before reporting failure.
-_CONN_RETRY_ATTEMPTS: int = 3
-_CONN_RETRY_DELAYS: tuple[float, ...] = (3.0, 5.0, 8.0)
-
-# Error messages that indicate a stream/connection-level failure
-# (as opposed to a data-level error like "invalid SQL syntax")
-_CONNECTION_ERROR_PATTERNS = (
-    "connection is closed",
-    "stream disconnected",
-    "stream not available",
-    "no active stream",
-    "connection reset",
-    "connection refused",
-    "broken pipe",
-)
-
-
-def _is_connection_error(error_msg: str) -> bool:
-    """Classify whether an error message indicates a connection-level failure.
-
-    Matches against known connection-failure patterns to distinguish
-    retryable transport errors from data-level errors (e.g., invalid SQL).
-
-    Args:
-        error_msg: Error text from the federated tool response.
-
-    Returns:
-        ``True`` if the error matches a known connection-failure pattern.
-    """
-    lower = error_msg.lower()
-    return any(p in lower for p in _CONNECTION_ERROR_PATTERNS)
-
 
 def _get_stream_executor_manager():
     """Lazy import to avoid circular dependencies at module level."""
@@ -112,7 +80,8 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
     1. Resolves tool binding from ``federated:<name>`` syntax.
     2. Extracts args from ``state_input_fields`` or ``state_input_key``.
     3. Skips execution if upstream set an ``error`` in state.
-    4. Retries connection-level failures up to ``_CONN_RETRY_ATTEMPTS``.
+    4. Emits one adapter-owned receipt; unknown external effects are never
+       retried implicitly.
     5. Tags output as ``__untrusted__`` — federated sources are
        outside the platform trust boundary.
 
@@ -126,7 +95,7 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
     Raises:
         RouterGraphBuilderError: If ``tool_binding`` is not a valid ``federated:`` ref.
         RouterToolTimeout: If the tool does not respond within deadline.
-        PlatformServiceError: If all connection retry attempts fail.
+        PlatformServiceError: If the remote project tool fails.
     """
     _ = config
     node_name = node_spec.get("name", "unnamed_federated")
@@ -150,8 +119,7 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
         tool_name = tool_name[len("platform:") :]
 
     node_config_raw = node_spec.get("config")
-    _cfg_dict = dict(node_config_raw) if is_json_dict(node_config_raw) else {}
-    nc = NodeConfig.model_validate(_cfg_dict)
+    nc = NodeConfig.model_validate(node_config_raw if is_json_dict(node_config_raw) else {})
 
     raw_timeout = nc.timeout if nc.timeout is not None else 60
     timeout = min(max(int(raw_timeout), 1), _MAX_FEDERATED_TIMEOUT)
@@ -160,7 +128,7 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
     state_output_key = nc.state_output_key or "final_output"
 
     async def federated_executor(state: GraphState, config: RunnableConfig) -> StateUpdate:
-        """Execute a federated tool call with retry and telemetry.
+        """Execute a federated tool call once with telemetry and receipt evidence.
 
         Args:
             state: Graph execution state (must include ``__token__``).
@@ -171,7 +139,7 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
 
         Raises:
             RouterToolTimeout: If execution exceeds the configured timeout.
-            PlatformServiceError: If all connection retry attempts are exhausted.
+            PlatformServiceError: If the remote project tool fails.
         """
         _ = config
         logger.debug(
@@ -238,60 +206,22 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
             tool_name,
         )
 
-        async def _execute():
-            # Retry loop for connection-level errors.
-            """Execute with connection-level retry loop.
+        operation_id = uuid4()
+        idempotency_key = operation_id
 
-            Raises:
-                PlatformServiceError: If all retry attempts are exhausted.
-            """
-            last_conn_error = ""
-            res: object = None
-            for attempt in range(_CONN_RETRY_ATTEMPTS):
-                conn_error = ""
-                try:
-                    res = await asyncio.wait_for(
-                        manager.execute(
-                            project_id=project_id,
-                            tool_name=tool_name,
-                            args=final_args,
-                            timeout=timeout,
-                        ),
-                        timeout=timeout,
-                    )
-                    # Check for connection-level error in result dict
-                    if is_object_dict(res) and "error" in res and not res.get("rows"):
-                        msg = str(res["error"])
-                        if _is_connection_error(msg):
-                            conn_error = msg
-                except (ConnectionError, PermissionError) as exc:
-                    conn_error = str(exc)
-
-                if not conn_error:
-                    return res
-
-                last_conn_error = conn_error
-                delay = _CONN_RETRY_DELAYS[min(attempt, len(_CONN_RETRY_DELAYS) - 1)]
-                logger.warning(
-                    "Federated %s: connection error (attempt %d/%d): %s — retrying in %.0fs",
-                    node_name,
-                    attempt + 1,
-                    _CONN_RETRY_ATTEMPTS,
-                    conn_error,
-                    delay,
-                )
-                await asyncio.sleep(delay)
-            else:
-                raise PlatformServiceError(
-                    message=(
-                        f"Database connection unavailable. "
-                        f"Tool '{tool_binding}' failed after "
-                        f"{_CONN_RETRY_ATTEMPTS} attempts: {last_conn_error}. "
-                        f"Please check the project connection and retry."
-                    ),
-                    node_name=node_name,
-                    tool_binding=tool_binding,
-                )
+        async def _execute() -> object:
+            """Run one closed delivery with Router-derived operation identity."""
+            return await asyncio.wait_for(
+                manager.execute(
+                    project_id=project_id,
+                    tool_name=tool_name,
+                    args=final_args,
+                    timeout=timeout,
+                    operation_id=operation_id,
+                    idempotency_key=idempotency_key,
+                ),
+                timeout=timeout,
+            )
 
         try:
             result = await tool_telemetry(
@@ -302,6 +232,8 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
                 state=state,
                 execute_fn=_execute,
                 tool_args=final_args,
+                operation_id=operation_id,
+                idempotency_key=idempotency_key,
             )
         except asyncio.TimeoutError as e:
             raise RouterToolTimeout(

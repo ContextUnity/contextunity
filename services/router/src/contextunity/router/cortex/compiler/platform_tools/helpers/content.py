@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextunity.core.exceptions import PlatformServiceError
 
 from contextunity.router.cortex.compiler.state_routing import read_state_input
+from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
 
 from .contracts import PlatformState
 
@@ -27,9 +28,10 @@ async def run_text_generation(
     model_override: str,
     prompt: str,
     temperature: float,
+    invocation_context: ModelInvocationContext,
     max_output_tokens: int | None = None,
 ) -> str:
-    """Run single text generation call through model registry."""
+    """Invoke one reviewed content-tool origin through the canonical gateway."""
     from contextunity.router.modules.models import model_registry
     from contextunity.router.modules.models.types import ModelRequest, TextPart
 
@@ -51,7 +53,17 @@ async def run_text_generation(
             temperature=temperature,
             max_output_tokens=max_output_tokens,
         )
-    response = await llm.generate(request)
+    from contextunity.router.modules.models.runtime_gateway import (
+        create_runtime_model_invocation_gateway,
+    )
+
+    response = (
+        await create_runtime_model_invocation_gateway().generate(
+            llm,
+            request,
+            context=invocation_context,
+        )
+    ).response
     return response.text
 
 

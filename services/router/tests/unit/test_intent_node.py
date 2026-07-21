@@ -1,42 +1,53 @@
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncIterator
 
-from contextunity.core.manifest.router import RetryPolicy
 from langchain_core.messages import HumanMessage
 
 from contextunity.router.cortex.compiler.platform_tools.intent import detect_intent
+from contextunity.router.modules.models.base import BaseLLM
 from contextunity.router.modules.models.types import (
-    ModelCapabilities,
+    FinalTextEvent,
     ModelRequest,
     ModelResponse,
+    ModelStreamEvent,
     ProviderInfo,
 )
 
 
-class _StubLLM:
+class _StubLLM(BaseLLM):
     def __init__(self, payload: dict[str, object]):
+        super().__init__(provider="test", model_name="stub")
         self._payload = payload
 
-    @property
-    def capabilities(self):
-        return ModelCapabilities(supports_text=True, supports_image=False, supports_audio=False)
-
-    async def generate(
-        self, request: ModelRequest, *, retry_policy: RetryPolicy | None = None, **kwargs: object
-    ) -> ModelResponse:
-        _ = request, retry_policy, kwargs
+    async def _generate(self, request: ModelRequest) -> ModelResponse:
+        _ = request
         return ModelResponse(
             text=json.dumps(self._payload),
             raw_provider=ProviderInfo(provider="test", model_name="stub", model_key="test/stub"),
         )
 
-    async def stream(self, request: ModelRequest, **kwargs: object):
-        _ = request, kwargs
-        raise NotImplementedError
+    async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
+        _ = request
+        yield FinalTextEvent(text="")
 
-    def get_token_count(self, text: str) -> int:
-        return max(1, len(text) // 4)
+
+class _TextLLM(BaseLLM):
+    def __init__(self, text: str) -> None:
+        super().__init__(provider="test", model_name="stub")
+        self._text = text
+
+    async def _generate(self, request: ModelRequest) -> ModelResponse:
+        _ = request
+        return ModelResponse(
+            text=self._text,
+            raw_provider=ProviderInfo(provider="test", model_name="stub", model_key="test/stub"),
+        )
+
+    async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
+        _ = request
+        yield FinalTextEvent(text="")
 
 
 def test_detect_intent_parses_llm_payload(monkeypatch) -> None:
@@ -73,36 +84,9 @@ def test_detect_intent_parses_llm_payload(monkeypatch) -> None:
 def test_detect_intent_handles_json_fenced_output(monkeypatch) -> None:
     fenced = "```json\n" + json.dumps({"intent": "identity"}) + "\n```"
 
-    class _FencedLLM:
-        @property
-        def capabilities(self):
-            return ModelCapabilities(supports_text=True, supports_image=False, supports_audio=False)
-
-        async def generate(
-            self,
-            request: ModelRequest,
-            *,
-            retry_policy: RetryPolicy | None = None,
-            **kwargs: object,
-        ) -> ModelResponse:
-            _ = request, retry_policy, kwargs
-            return ModelResponse(
-                text=fenced,
-                raw_provider=ProviderInfo(
-                    provider="test", model_name="stub", model_key="test/stub"
-                ),
-            )
-
-        async def stream(self, request: ModelRequest, **kwargs: object):
-            _ = request, kwargs
-            raise NotImplementedError
-
-        def get_token_count(self, text: str) -> int:
-            return max(1, len(text) // 4)
-
     monkeypatch.setattr(
         "contextunity.router.modules.models.registry.model_registry.create_llm",
-        lambda *_a, **_kw: _FencedLLM(),
+        lambda *_a, **_kw: _TextLLM(fenced),
     )
 
     state: dict = {"messages": [HumanMessage(content="Who are you?")]}
@@ -115,36 +99,9 @@ def test_detect_intent_handles_json_fenced_output(monkeypatch) -> None:
 def test_detect_intent_routes_to_sql_analytics(monkeypatch) -> None:
     fenced = "```json\n" + json.dumps({"intent": "sql"}) + "\n```"
 
-    class _SqlLLM:
-        @property
-        def capabilities(self):
-            return ModelCapabilities(supports_text=True, supports_image=False, supports_audio=False)
-
-        async def generate(
-            self,
-            request: ModelRequest,
-            *,
-            retry_policy: RetryPolicy | None = None,
-            **kwargs: object,
-        ) -> ModelResponse:
-            _ = request, retry_policy, kwargs
-            return ModelResponse(
-                text=fenced,
-                raw_provider=ProviderInfo(
-                    provider="test", model_name="stub", model_key="test/stub"
-                ),
-            )
-
-        async def stream(self, request: ModelRequest, **kwargs: object):
-            _ = request, kwargs
-            raise NotImplementedError
-
-        def get_token_count(self, text: str) -> int:
-            return max(1, len(text) // 4)
-
     monkeypatch.setattr(
         "contextunity.router.modules.models.registry.model_registry.create_llm",
-        lambda *_a, **_kw: _SqlLLM(),
+        lambda *_a, **_kw: _TextLLM(fenced),
     )
 
     state: dict = {

@@ -36,8 +36,8 @@ def _sample_registration_payload() -> dict[str, object]:
             "models": {
                 "llm": {"default": "openai/gpt-5-mini", "fallback": ["inception/mercury-2"]},
             },
-            "langfuse": {"tracing_enabled": True},
         },
+        "observability": {"tracing": {"transport": "disabled"}},
         "services": {"router": {"enabled": True}, "brain": {"enabled": True}},
         "graph": {
             "analytics": {

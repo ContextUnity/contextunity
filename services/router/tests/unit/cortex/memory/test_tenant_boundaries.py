@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from uuid import NAMESPACE_URL, uuid5
+
 import pytest
 from contextunity.core import ContextToken
+from contextunity.core.sdk.conversation import (
+    ConversationRecordRef,
+    conversation_source_hash,
+)
 
 from contextunity.router.cortex.memory.auto_extract import (
     AutoExtractJob,
@@ -11,6 +17,15 @@ from contextunity.router.cortex.memory.auto_extract import (
     ResolvedAutoExtractPolicy,
     run_auto_extract,
 )
+
+
+def _conversation_ref(identity: str, *, tenant_id: str) -> ConversationRecordRef:
+    return ConversationRecordRef(
+        record_id=uuid5(NAMESPACE_URL, f"test:conversation:{tenant_id}:{identity}"),
+        tenant_id=tenant_id,
+        source_hash=conversation_source_hash(f"test:{tenant_id}:{identity}"),
+        idempotency_key=f"test:{identity}",
+    )
 
 
 @pytest.mark.asyncio
@@ -21,7 +36,7 @@ async def test_reserved_scope_is_skipped_before_model_or_storage_access(tenant_i
         user_id="fixture-user",
         session_id="session",
         graph_run_id=None,
-        episode_id="episode",
+        conversation_record_ref=_conversation_ref("conversation_record", tenant_id=tenant_id),
         messages=[ConversationMessage(role="user", content="fixture")],
         conversation_hash="sha256:fixture",
     )

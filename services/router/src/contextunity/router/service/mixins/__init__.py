@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from contextunity.router.service.mixins.execution import ExecutionMixin
+    from contextunity.router.service.mixins.fault_spool import FaultSpoolMixin
     from contextunity.router.service.mixins.introspection import IntrospectionMixin
     from contextunity.router.service.mixins.persistence import PersistenceMixin
     from contextunity.router.service.mixins.registration import RegistrationMixin
@@ -18,6 +19,10 @@ def __getattr__(name: str) -> object:
         from contextunity.router.service.mixins.execution import ExecutionMixin
 
         return ExecutionMixin
+    if name == "FaultSpoolMixin":
+        from contextunity.router.service.mixins.fault_spool import FaultSpoolMixin
+
+        return FaultSpoolMixin
     if name == "IntrospectionMixin":
         from contextunity.router.service.mixins.introspection import IntrospectionMixin
 
@@ -39,6 +44,7 @@ def __getattr__(name: str) -> object:
 
 __all__ = [
     "ExecutionMixin",
+    "FaultSpoolMixin",
     "IntrospectionMixin",
     "PersistenceMixin",
     "RegistrationMixin",

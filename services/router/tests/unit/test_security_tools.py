@@ -92,3 +92,9 @@ class TestSecurityResult:
             latency_ms=3.14,
         )
         assert result["latency_ms"] == 3.14
+
+
+def test_dispatcher_registers_only_live_shield_rpc_tools() -> None:
+    from contextunity.router.modules.tools.security_tools import _SECURITY_TOOLS
+
+    assert [tool.name for tool in _SECURITY_TOOLS] == ["shield_scan"]

@@ -6,8 +6,10 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 from typing import Literal, NotRequired, Protocol, TypedDict
+from uuid import UUID
 
 from contextunity.core.braincell_identity import source_owned_content_hash
+from contextunity.core.sdk.conversation import ConversationRecordRef
 
 AutoExtractTrigger = Literal["graph_completion", "user_message"]
 
@@ -57,7 +59,7 @@ class ExtractedCellCandidate:
     content: str
     confidence: float
     content_hash: str
-    source_episode_ids: list[str] = field(default_factory=list)
+    source_conversation_record_refs: list[ConversationRecordRef] = field(default_factory=list)
     source_synapse_ids: list[str] = field(default_factory=list)
     source_tenant_id: str | None = None
 
@@ -69,11 +71,21 @@ class AutoExtractJob:
     tenant_id: str
     user_id: str
     session_id: str
-    graph_run_id: str | None
-    episode_id: str
+    graph_run_id: UUID | None
+    conversation_record_ref: ConversationRecordRef
     messages: list[ConversationMessage]
     conversation_hash: str
     source_synapse_ids: list[str] = field(default_factory=list)
+
+    @property
+    def conversation_record_id(self) -> str:
+        """Return the durable owner identity for wire/storage seams."""
+        return str(self.conversation_record_ref.record_id)
+
+    @property
+    def graph_run_id_wire(self) -> str | None:
+        """Return JSON/gRPC-safe graph correlation."""
+        return str(self.graph_run_id) if self.graph_run_id else None
 
 
 class CandidateExtractor(Protocol):

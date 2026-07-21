@@ -18,6 +18,7 @@ from contextunity.core.permissions import Permissions
 
 from contextunity.router.service.interceptors import (
     RPC_PERMISSION_MAP,
+    RouterPermissionInterceptor,
 )
 
 
@@ -32,6 +33,11 @@ class TestRPCPermissionMap:
             ("ExecuteDispatcher", Permissions.ROUTER_EXECUTE),
             ("StreamDispatcher", Permissions.ROUTER_EXECUTE),
             ("ToolExecutorStream", ""),
+            ("GetFaultSpoolStatus", Permissions.ADMIN_READ),
+            ("ListFaultSpoolRecords", Permissions.ADMIN_READ),
+            ("ReplayFaultSpool", Permissions.ADMIN_WRITE),
+            ("DiscardFaultSpoolRecord", Permissions.ADMIN_WRITE),
+            ("PurgeFaultSpoolTerminalRecords", Permissions.ADMIN_WRITE),
         ],
     )
     def test_rpc_mapped_to_permission(self, rpc, expected):
@@ -48,6 +54,11 @@ class TestRPCPermissionMap:
             "IntrospectRegistrations",
             "RegisterManifest",
             "ToolExecutorStream",
+            "GetFaultSpoolStatus",
+            "ListFaultSpoolRecords",
+            "ReplayFaultSpool",
+            "DiscardFaultSpoolRecord",
+            "PurgeFaultSpoolTerminalRecords",
         }
         assert set(RPC_PERMISSION_MAP.keys()) == expected_rpcs
 
@@ -123,3 +134,9 @@ class TestProtoPermissionCoverage:
 
 
 # ── Interceptor ─────────────────────────────────────────────────
+
+
+def test_router_explicitly_admits_local_platform_operator() -> None:
+    interceptor = RouterPermissionInterceptor()
+
+    assert interceptor._allow_local_platform_hmac is True

@@ -7,6 +7,7 @@ imports and enforces a standard contract pattern (e.g. ``BaseToolResult``).
 
 from __future__ import annotations
 
+from contextunity.core.sdk.conversation import ConversationRecordWire
 from contextunity.core.types import JsonDict, JsonValue
 from typing_extensions import NotRequired, TypedDict
 
@@ -70,10 +71,10 @@ class TraceResult(BaseToolResult):
     graph_name: NotRequired[str]
 
 
-class EpisodeResult(BaseToolResult):
-    """Result of recording an episodic memory."""
+class ConversationRecordResult(BaseToolResult):
+    """Result of recording an conversation history memory."""
 
-    episode_id: NotRequired[str]
+    conversation_record_id: NotRequired[str]
 
 
 # ============================================================================
@@ -87,14 +88,14 @@ class MemoryStoreResult(BaseToolResult):
     ids: NotRequired[list[str]]
     keys: NotRequired[list[str]]
     knowledge_id: NotRequired[str]
-    episode_id: NotRequired[str]
-    episodes: NotRequired[list[JsonDict]]
+    conversation_record_id: NotRequired[str]
+    conversation_records: NotRequired[list[ConversationRecordWire]]
     count: NotRequired[int]
     user_id: NotRequired[str]
 
 
 class MemoryRecord(TypedDict, total=False):
-    """A single memory record returned from semantic/episodic recall."""
+    """A single memory record returned from semantic/conversation history recall."""
 
     id: str
     content: str
@@ -104,7 +105,7 @@ class MemoryRecord(TypedDict, total=False):
 
 
 class MemoryRecallResult(BaseToolResult):
-    """Result of fetching semantic/episodic memory."""
+    """Result of fetching semantic/conversation history memory."""
 
     memories: NotRequired[list[MemoryRecord]]
     content: NotRequired[str]
@@ -163,12 +164,12 @@ class SQLResult(BaseToolResult):
 
 
 # ============================================================================
-# Security (shield_scan, check_policy, check_compliance)
+# Security (shield_scan)
 # ============================================================================
 
 
 class SecurityResult(BaseToolResult):
-    """Result of security operations (shield scan, policy check, compliance)."""
+    """Result of a Shield scan operation."""
 
     # shield_scan fields
     allowed: NotRequired[bool]
@@ -177,17 +178,6 @@ class SecurityResult(BaseToolResult):
     risk_score: NotRequired[float]
     severity: NotRequired[str]
     latency_ms: NotRequired[float]
-
-    # check_policy fields
-    reason: NotRequired[str]
-    matched_policy: NotRequired[str]
-    evaluation_ms: NotRequired[float]
-
-    # check_compliance fields
-    compliant: NotRequired[bool]
-    score: NotRequired[int | float]
-    findings: NotRequired[list[dict[str, str]]]
-    summary: NotRequired[str]
 
 
 # ============================================================================

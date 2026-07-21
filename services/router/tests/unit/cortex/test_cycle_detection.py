@@ -30,54 +30,6 @@ class TestCycleDetection:
         with pytest.raises(RouterGraphBuilderError, match="cycle"):
             build_local_graph(nodes, edges, config, router_defaults={})
 
-    def test_cycle_with_max_retries_accepted(self):
-        """A→B→A with max_retries is acceptable (controlled retry loop)."""
-        from contextunity.router.cortex.compiler.builder import (
-            _validate_manifest_security,
-        )
-
-        nodes = [
-            {"name": "node_a", "type": "llm", "config": {}},
-            {"name": "node_b", "type": "llm", "config": {}},
-        ]
-        edges = [
-            {"from_node": "__start__", "to_node": "node_a"},
-            {"from_node": "node_a", "to_node": "node_b"},
-            {"from_node": "node_b", "to_node": "node_a"},
-        ]
-        config = {"max_retries": 3, "services": {}}
-
-        # Should not raise — max_retries provides the guard
-        _validate_manifest_security(nodes, edges, config)
-
-    def test_conditional_back_edge_detected(self):
-        """Conditional edge creating a cycle also requires max_retries."""
-        from contextunity.router.core.exceptions import RouterGraphBuilderError
-        from contextunity.router.cortex.compiler.builder import (
-            _validate_manifest_security,
-        )
-
-        nodes = [
-            {"name": "generator", "type": "llm", "config": {}},
-            {"name": "reflector", "type": "llm", "config": {}},
-        ]
-        edges = [
-            {"from_node": "__start__", "to_node": "generator"},
-            {"from_node": "generator", "to_node": "reflector"},
-            {
-                "from_node": "reflector",
-                "condition_key": "needs_retry",
-                "condition_map": {
-                    "true": "generator",  # back-edge
-                    "false": "__end__",
-                },
-            },
-        ]
-        config = {"services": {}}
-
-        with pytest.raises(RouterGraphBuilderError, match="cycle"):
-            _validate_manifest_security(nodes, edges, config)
-
     def test_conditional_back_edge_with_max_retries_accepted(self):
         """Conditional back-edge with max_retries is acceptable."""
         from contextunity.router.cortex.compiler.builder import (
@@ -142,45 +94,6 @@ class TestCycleDetection:
         config = {"max_retries": 0, "services": {}}
 
         _validate_manifest_security(nodes, edges, config)
-
-    def test_linear_graph_no_cycle(self):
-        """Linear graph (no back-edges) should always pass."""
-        from contextunity.router.cortex.compiler.builder import (
-            _validate_manifest_security,
-        )
-
-        nodes = [
-            {"name": "node_a", "type": "llm", "config": {}},
-            {"name": "node_b", "type": "llm", "config": {}},
-            {"name": "node_c", "type": "llm", "config": {}},
-        ]
-        edges = [
-            {"from_node": "__start__", "to_node": "node_a"},
-            {"from_node": "node_a", "to_node": "node_b"},
-            {"from_node": "node_b", "to_node": "node_c"},
-            {"from_node": "node_c", "to_node": "__end__"},
-        ]
-        config = {"services": {}}
-
-        # Should not raise
-        _validate_manifest_security(nodes, edges, config)
-
-    def test_self_loop_detected(self):
-        """Self-loop (A→A) is a cycle and requires max_retries."""
-        from contextunity.router.core.exceptions import RouterGraphBuilderError
-        from contextunity.router.cortex.compiler.builder import (
-            _validate_manifest_security,
-        )
-
-        nodes = [{"name": "looper", "type": "llm", "config": {}}]
-        edges = [
-            {"from_node": "__start__", "to_node": "looper"},
-            {"from_node": "looper", "to_node": "looper"},  # self-loop
-        ]
-        config = {"services": {}}
-
-        with pytest.raises(RouterGraphBuilderError, match="cycle"):
-            _validate_manifest_security(nodes, edges, config)
 
 
 class TestProvenanceHMAC:

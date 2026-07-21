@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.permissions import ToolRisk, ToolScope, check_tool_scope, has_tool_access
-from contextunity.core.types import is_object_dict, is_object_list
+from contextunity.core.types import is_json_dict, is_object_dict, is_object_list
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableConfig
 
@@ -79,6 +79,11 @@ def _blocked_tool_messages(blocked_calls: list[BlockedToolCall]) -> list[ToolMes
                 f"Security Violation: Tool '{tool_name}' requires human confirmation, "
                 "but HITL confirmation is unavailable."
             )
+        elif reason == "malformed_tool_call":
+            error_msg = (
+                f"Security Violation: Tool '{tool_name}' call arguments are malformed. "
+                "A JSON object is required."
+            )
         else:
             error_msg = (
                 f"Security Violation: Access to tool '{tool_name}' is denied. "
@@ -124,6 +129,17 @@ async def security_guard_node(state: GraphState, config: RunnableConfig) -> Stat
     for tool_call in tool_calls:
         tool_name = _tool_name(tool_call)
         tool_call_id = _tool_call_id(tool_call)
+        if not is_json_dict(tool_call):
+            blocked_calls.append(
+                {
+                    "tool": tool_name or "unknown",
+                    "reason": "malformed_tool_call",
+                    "tool_call_id": tool_call_id,
+                }
+            )
+            security_flags.append({"event": "malformed_tool_call", "tool": tool_name or "unknown"})
+            logger.warning("Security: Tool call contains non-JSON data")
+            continue
         if tool_name is None:
             blocked_calls.append(
                 {
@@ -134,6 +150,20 @@ async def security_guard_node(state: GraphState, config: RunnableConfig) -> Stat
             )
             security_flags.append({"event": "tool_not_found", "tool": "unknown"})
             logger.warning("Security: Tool call missing name/tool field")
+            continue
+
+        # LangChain omits ``args`` for nullary tools.  Treat only that canonical
+        # omission as empty input; never coerce malformed model data.
+        if not is_json_dict(tool_call.get("args", {})):
+            blocked_calls.append(
+                {
+                    "tool": tool_name,
+                    "reason": "malformed_tool_call",
+                    "tool_call_id": tool_call_id,
+                }
+            )
+            security_flags.append({"event": "malformed_tool_call", "tool": tool_name})
+            logger.warning("Security: Tool '%s' has malformed arguments", tool_name)
             continue
 
         if tool_name not in available_tool_names:

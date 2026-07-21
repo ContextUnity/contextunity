@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol, TypeGuard
+from typing import Literal, Protocol, TypeGuard
 
 from pydantic import BaseModel
 
@@ -22,6 +22,7 @@ class ToolRegistrationSpec:
     executor: object
     config_schema: type[BaseModel]
     required_scopes: list[str]
+    effect_policy: Literal["read_only", "effectful"] = "effectful"
 
 
 class PlatformRegistry(Protocol):
@@ -33,6 +34,7 @@ class PlatformRegistry(Protocol):
         executor: PlatformExecutor,
         config_schema: type[BaseModel],
         required_scopes: list[str],
+        effect_policy: Literal["read_only", "effectful"] = "effectful",
     ) -> None:
         """Register a platform tool entry."""
 
@@ -49,6 +51,7 @@ def register_tool_specs(registry: PlatformRegistry, specs: list[ToolRegistration
             executor=executor,
             config_schema=spec.config_schema,
             required_scopes=spec.required_scopes,
+            effect_policy=spec.effect_policy,
         )
 
 

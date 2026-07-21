@@ -55,7 +55,11 @@ def generate(
         reset_current_access_token,
         set_current_access_token,
     )
+    from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
     from contextunity.router.modules.models.registry import model_registry
+    from contextunity.router.modules.models.runtime_gateway import (
+        create_runtime_model_invocation_gateway,
+    )
     from contextunity.router.modules.models.types import (
         FinalTextEvent,
         ModelRequest,
@@ -86,13 +90,24 @@ def generate(
 
         token_ref = set_current_access_token(test_token)
         try:
+            gateway = create_runtime_model_invocation_gateway()
             if not stream:
                 console.print("\n[bold green]=== Generating ===[/bold green]")
-                resp = await llm.generate(req)
+                resp = (
+                    await gateway.generate(
+                        llm,
+                        req,
+                        context=ModelInvocationContext.cli_model_probe(),
+                    )
+                ).response
                 console.print(resp.text)
             else:
                 console.print("\n[bold green]=== Streaming ===[/bold green]")
-                async for ev in llm.stream(req):
+                async for ev in gateway.stream(
+                    llm,
+                    req,
+                    context=ModelInvocationContext.cli_model_probe(),
+                ):
                     if isinstance(ev, TextDeltaEvent):
                         print(ev.delta, end="", flush=True)
                     elif isinstance(ev, FinalTextEvent):
@@ -138,7 +153,13 @@ def test_multimodal(
                 reset_current_access_token,
                 set_current_access_token,
             )
+            from contextunity.router.modules.models.invocation_gateway import (
+                ModelInvocationContext,
+            )
             from contextunity.router.modules.models.registry import model_registry
+            from contextunity.router.modules.models.runtime_gateway import (
+                create_runtime_model_invocation_gateway,
+            )
             from contextunity.router.modules.models.types import (
                 ImagePart,
                 ModelRequest,
@@ -163,11 +184,18 @@ def test_multimodal(
 
             token_ref = set_current_access_token(test_token)
             try:
+                gateway = create_runtime_model_invocation_gateway()
                 for t in tests:
                     try:
                         if t == "text":
                             req = ModelRequest(parts=[TextPart(text="Say OK.")])
-                            resp = await llm.generate(req)
+                            resp = (
+                                await gateway.generate(
+                                    llm,
+                                    req,
+                                    context=ModelInvocationContext.cli_model_probe(),
+                                )
+                            ).response
                             console.print(f"  [green]✓ Text:[/green] {resp.text.strip()}")
                         elif t == "image":
                             if not llm.capabilities.supports_image:
@@ -179,7 +207,13 @@ def test_multimodal(
                                     ImagePart(mime="image/png", data_b64=TINY_PNG_B64),
                                 ]
                             )
-                            resp = await llm.generate(req)
+                            resp = (
+                                await gateway.generate(
+                                    llm,
+                                    req,
+                                    context=ModelInvocationContext.cli_model_probe(),
+                                )
+                            ).response
                             console.print(f"  [green]✓ Image:[/green] {resp.text.strip()}")
                         elif t == "audio":
                             if not llm.capabilities.supports_audio:
@@ -194,7 +228,11 @@ def test_multimodal(
                         elif t == "stream":
                             req = ModelRequest(parts=[TextPart(text="Count 1 2 3")])
                             console.print("  [green]✓ Stream:[/green] ", end="")
-                            async for ev in llm.stream(req):
+                            async for ev in gateway.stream(
+                                llm,
+                                req,
+                                context=ModelInvocationContext.cli_model_probe(),
+                            ):
                                 if isinstance(ev, TextDeltaEvent):
                                     print(ev.delta, end="", flush=True)
                             print()

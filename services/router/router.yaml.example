@@ -54,10 +54,8 @@ router: {}
 #   synapse_lookup:
 #     enabled: false
 
-# otel_enabled: false
-# otel_endpoint: http://localhost:4317
-# langfuse_enabled: false
-# langfuse_host: https://cloud.langfuse.com
+# External OTLP export is disabled by default. Configure immutable
+# observability_export profiles in operator C0, never project endpoints/credentials.
 #
 # Phase 3 M02 — auto-extract (default off in code).
 # memory:
@@ -77,13 +75,13 @@ router: {}
 #     # uses models.default_llm. Never use logical aliases or test doubles here.
 #     extraction_model: vertex/gemini-2.5-flash
 #     coordination_lease_seconds: 300
-# Deployed Router instances coordinate through redis.url. Set local_mode: true
-# only for single-process CLI/tests; auto-extract fails closed outside local_mode
-# when Redis is disabled or unavailable.
+# Deployed Router instances coordinate through redis.url. Local posture is not
+# configurable here; only `contextunity local ...` activates the CLI-owned
+# single-process runtime. Auto-extract fails closed when deployed without Redis.
 #
 # Phase 3 M05 — model catalog and cost-aware selection (default off).
-# Catalog path is L0-only under conductor (not project manifest).
-# models_catalog_path is required when cost-aware selection or L0 auto-extract is enabled;
+# Catalog path is C0-only under conductor (not project manifest).
+# models_catalog_path is required when cost-aware selection or C0 auto-extract is enabled;
 # auto-extract uses it even with static selection to enforce max_cost_usd.
 # Required allowlist: CU_ROUTER_CONDUCTOR_CATALOG_ROOTS (pathsep-separated absolute
 # roots). Empty/unset → no catalog path is allowed (fail closed).

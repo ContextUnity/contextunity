@@ -49,10 +49,10 @@ class ToolBindingConfig(TypedDict, total=False):
     search_depth: str
     metadata_schema: dict[str, str]
     include_facts: bool
-    include_episodes: bool
+    include_conversation_history: bool
     include_synapses: bool
     facts_limit: int
-    episodes_limit: int
+    conversation_records_limit: int
     synapses_limit: int
     multi_query_expansion: bool
     pii_scan: bool

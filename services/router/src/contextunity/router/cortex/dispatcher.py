@@ -45,7 +45,7 @@ def _to_base_messages(
 
 async def invoke_dispatcher(
     messages: Sequence[BaseMessage] | list[MessageDict],
-    tenant_id: str = "default",
+    tenant_id: str | None = None,
     session_id: str = "default",
     platform: str = "api",
     metadata: ExecutionMetadata | None = None,
@@ -60,7 +60,7 @@ async def invoke_dispatcher(
     Args:
         messages: Sequence of conversation messages in LangChain BaseMessage format or
             standard MessageDict structures containing 'role' and 'content' keys.
-        tenant_id: Tenant identifier for multi-tenant data and policy isolation.
+        tenant_id: Explicit target tenant. Omit only for a single-tenant token.
         session_id: The session or conversation identifier for state persistence.
         platform: The client platform identifier (e.g. 'api', 'slack', 'telegram').
         metadata: Execution context metadata to seed into the initial dispatcher state.
@@ -103,7 +103,7 @@ async def invoke_dispatcher(
 
 async def stream_dispatcher(
     messages: Sequence[BaseMessage] | list[MessageDict],
-    tenant_id: str = "default",
+    tenant_id: str | None = None,
     session_id: str = "default",
     platform: str = "api",
     metadata: ExecutionMetadata | None = None,
@@ -118,7 +118,7 @@ async def stream_dispatcher(
     Args:
         messages: Sequence of conversation messages in LangChain BaseMessage format or
             standard MessageDict structures containing 'role' and 'content' keys.
-        tenant_id: Tenant identifier for multi-tenant data and policy isolation.
+        tenant_id: Explicit target tenant. Omit only for a single-tenant token.
         session_id: The session or conversation identifier for state persistence.
         platform: The client platform identifier (e.g. 'api', 'slack', 'telegram').
         metadata: Execution context metadata to seed into the initial dispatcher state.

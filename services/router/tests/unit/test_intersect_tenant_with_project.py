@@ -8,11 +8,12 @@ have distinct ``allowed_tenants`` in the manifest.
 from __future__ import annotations
 
 import pytest
-from contextunity.core import ContextToken
+from contextunity.core import ContextToken, ProjectBound
 from contextunity.core.exceptions import SecurityError
 
 from contextunity.router.service.mixins.execution.helpers import (
     _intersect_tenant_with_project,
+    _require_project_binding,
 )
 
 
@@ -34,13 +35,11 @@ def test_intersect_returns_tenant_id_when_member_of_project_tenants() -> None:
     )
 
 
-def test_intersect_returns_first_overlapping_tenant_when_initial_misses() -> None:
+def test_intersect_rejects_instead_of_switching_to_first_overlap() -> None:
     project_config: dict[str, object] = {"allowed_tenants": ["sample_project-staging"]}
     token = _parent_token("sample_project", "sample_project-staging")
-    assert (
+    with pytest.raises(SecurityError, match="rejected at execution ingress"):
         _intersect_tenant_with_project(token, "sample_project", project_config)
-        == "sample_project-staging"
-    )
 
 
 def test_intersect_raises_when_token_outside_project_scope() -> None:
@@ -71,3 +70,36 @@ def test_intersect_raises_on_token_without_tenants() -> None:
     )
     with pytest.raises(SecurityError, match="no allowed_tenants"):
         _intersect_tenant_with_project(token, "my-project", project_config)
+
+
+def test_project_binding_rejects_foreign_project_even_with_shared_tenant() -> None:
+    token = ContextToken(
+        token_id="project-a",
+        project_binding=ProjectBound("project-a"),
+        allowed_tenants=("shared-tenant",),
+    )
+
+    with pytest.raises(SecurityError, match="does not match execution project"):
+        _require_project_binding(token, "project-b")
+
+
+def test_project_binding_rejects_admin_all_bypass() -> None:
+    token = ContextToken(
+        token_id="project-a-admin",
+        project_binding=ProjectBound("project-a"),
+        permissions=("admin:all",),
+        allowed_tenants=("shared-tenant",),
+    )
+
+    with pytest.raises(SecurityError, match="does not match execution project"):
+        _require_project_binding(token, "project-b")
+
+
+def test_project_binding_accepts_exact_project() -> None:
+    token = ContextToken(
+        token_id="project-a",
+        project_binding=ProjectBound("project-a"),
+        allowed_tenants=("shared-tenant",),
+    )
+
+    _require_project_binding(token, "project-a")

@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict
 from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.cortex.utils.pipeline import pipeline_log
 from contextunity.router.modules.models.types import ModelRequest, TextPart
-from contextunity.router.modules.observability import retrieval_span
+from contextunity.router.modules.observability.scoped_observation import observation_scope
 
 logger = logging.getLogger(__name__)
 
@@ -35,9 +35,19 @@ async def synthesize_results(state: GraphState) -> StateUpdate:
     # We will look for them in intermediate_results['fanout_outputs'] or some expected key.
 
     # For now, a basic pass-through mock implementation.
-    intermediate_map = state.get("intermediate_results", {})
-    raw_results = intermediate_map.get("fanout_outputs", [])
-    results = [str(item) for item in raw_results] if is_object_list(raw_results) else []
+    coordination_frame = state.get("coordination_frame")
+    if coordination_frame is not None:
+        from contextunity.router.cortex.task_dag_runtime import resolve_complete_fan_in
+
+        resolved_payloads = await resolve_complete_fan_in(
+            state=state,
+            frame=coordination_frame,
+        )
+        results = [str(payload) for payload in resolved_payloads]
+    else:
+        intermediate_map = state.get("intermediate_results", {})
+        raw_results = intermediate_map.get("fanout_outputs", [])
+        results = [str(item) for item in raw_results] if is_object_list(raw_results) else []
 
     if not results:
         return {"intermediate_results": {"synthesizer": "No results to synthesize."}}
@@ -46,7 +56,7 @@ async def synthesize_results(state: GraphState) -> StateUpdate:
     model_key = node_config.get("model") or "vertex/gemini-2.5-flash-lite"
     model = model_registry.create_llm(model_key)
 
-    with retrieval_span(name="synthesizer", input_data={"count": len(results)}):
+    with observation_scope(name="synthesizer", attributes={"count": len(results)}):
         t0 = time.perf_counter()
 
         system_prompt = "You are an expert synthesizer. Combine the following data into a single coherent response."
@@ -56,7 +66,18 @@ async def synthesize_results(state: GraphState) -> StateUpdate:
 
         # Simple string prompt for our TDD
         request = ModelRequest(system=system_prompt, parts=[TextPart(text=user_prompt)])
-        response = await model.generate(request)
+        from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
+        from contextunity.router.modules.models.runtime_gateway import (
+            create_runtime_model_invocation_gateway,
+        )
+
+        response = (
+            await create_runtime_model_invocation_gateway().generate(
+                model,
+                request,
+                context=ModelInvocationContext.platform_synthesizer(),
+            )
+        ).response
         text = response.text
 
         pipeline_log("synthesizer.out", output_length=len(text), duration=time.perf_counter() - t0)

@@ -164,6 +164,7 @@ def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> 
                 node_meta=node_meta,
                 state=state,
                 execute_fn=_execute,
+                effect_policy=registration.effect_policy,
             )
         except asyncio.TimeoutError as exc:
             from contextunity.core.exceptions import PlatformServiceError

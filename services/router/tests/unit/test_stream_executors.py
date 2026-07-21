@@ -1,42 +1,42 @@
-"""Unit tests for StreamExecutorManager and bidi tool execution.
+"""Closed federated delivery manager and stream protocol tests."""
 
-Tests use real objects (no MagicMock for auth):
-  - Real ContextToken via set_current_access_token (no mock.patch)
-  - Real asyncio.Queue (no FakeQueue needed — Queue IS the real impl)
-  - Real StreamExecutorManager (not mocked)
-"""
+from __future__ import annotations
 
 import asyncio
+import time
+from hashlib import sha256
+from unittest.mock import MagicMock
+from uuid import UUID, uuid4
 
 import pytest
 from contextunity.core import ContextUnit, contextunit_pb2
-from contextunity.core.tokens import ContextToken
-
-from contextunity.router.core.context import (
-    reset_current_access_token,
-    set_current_access_token,
+from contextunity.core.authz.context import VerifiedAuthContext
+from contextunity.core.exceptions import SecurityError
+from contextunity.core.sdk.streaming.delivery import (
+    AcceptedAck,
+    DeliveryRequest,
+    DeliveryStatusRequest,
+    ExecutorHeartbeat,
+    ExecutorReady,
+    ExecutorRegistered,
+    FinalDeliveryReceipt,
+    parse_delivery_message,
 )
+from contextunity.core.tokens import ContextToken, ProjectBound
+
+from contextunity.router.core.context import reset_current_access_token, set_current_access_token
+from contextunity.router.modules.observability.tool_effects import ToolAdapterTerminalError
 from contextunity.router.service.mixins.stream import StreamMixin
-from contextunity.router.service.stream_executors import StreamExecutorManager
+from contextunity.router.service.stream_executors import DeliveryUnknownError, StreamExecutorManager
 
 
 @pytest.fixture
-def manager():
-    return StreamExecutorManager()
-
-
-@pytest.fixture
-def dummy_queue():
-    return asyncio.Queue()
-
-
-@pytest.fixture
-def _set_caller_token():
-    """Set a real ContextToken in contextvars — no MagicMock."""
+def caller_token():
     token = ContextToken(
-        token_id="stream-test",
-        user_id="test_user",
-        allowed_tenants=("test_tenant",),
+        token_id="delivery-test",
+        user_id="user-1",
+        project_binding=ProjectBound("project-1"),
+        allowed_tenants=("tenant-1",),
         permissions=("stream:executor",),
     )
     ref = set_current_access_token(token)
@@ -44,390 +44,505 @@ def _set_caller_token():
     reset_current_access_token(ref)
 
 
-@pytest.mark.asyncio
-class TestStreamExecutorRegistration:
-    async def test_register_executor(self, manager, dummy_queue):
-        """Register adds executor and makes it available."""
-        executor = manager.register("test_project", ["tool_A", "tool_B"], dummy_queue)
+def _receipt(
+    request: DeliveryRequest, instance_id: UUID, **changes: object
+) -> FinalDeliveryReceipt:
+    values: dict[str, object] = {
+        "delivery_id": request.delivery_id,
+        "operation_id": request.operation_id,
+        "idempotency_key": request.idempotency_key,
+        "executor_instance_id": instance_id,
+        "effect_state": "committed",
+        "replay_safe": False,
+        "result_digest": sha256(b'{"status": "ok"}').hexdigest(),
+        "outcome": "result",
+        "result": {"status": "ok"},
+    }
+    values.update(changes)
+    return FinalDeliveryReceipt.model_validate(values)
 
-        assert executor.project_id == "test_project"
-        assert "tool_A" in executor.tool_names
-        assert manager.is_available("test_project", "tool_A") is True
-        assert manager.is_available("test_project", "tool_C") is False
-        assert manager.is_available("other_project", "tool_A") is False
 
-    async def test_unregister_executor(self, manager, dummy_queue):
-        """Unregister removes executor AND cancels pending futures."""
-        manager.register("test_project", ["tool_A"], dummy_queue)
-        assert manager.is_available("test_project", "tool_A") is True
-
-        executor = manager._executors["test_project"]
-        loop = asyncio.get_running_loop()
-        future = loop.create_future()
-        executor.pending["req-123"] = type("PendingRequest", (), {"future": future})()
-
-        manager.unregister("test_project")
-
-        # Behavioral: tool no longer available
-        assert manager.is_available("test_project", "tool_A") is False
-        # Behavioral: pending future resolved with error
-        assert future.done() is True
-        with pytest.raises(ConnectionError):
-            future.result()
-
-    async def test_unregister_idempotent(self, manager):
-        """Unregistering a non-existent project does not raise."""
-        manager.unregister("nonexistent")  # no error
-        assert manager.is_available("nonexistent", "any") is False
-
-    async def test_register_replaces_previous(self, manager, dummy_queue):
-        """Re-registering same project replaces the previous executor."""
-        manager.register("proj", ["tool_A"], dummy_queue)
-        q2 = asyncio.Queue()
-        manager.register("proj", ["tool_B"], q2)
-
-        assert manager.is_available("proj", "tool_B") is True
-        assert manager.is_available("proj", "tool_A") is False
-        assert dummy_queue.get_nowait() is None
-
-    async def test_old_stream_cleanup_does_not_remove_replacement(self, manager):
-        old_queue = asyncio.Queue()
-        new_queue = asyncio.Queue()
-        manager.register("proj", ["old"], old_queue)
-        replacement = manager.register("proj", ["new"], new_queue)
-
-        assert manager.unregister("proj", send_queue=old_queue) is False
-        assert manager.get_executor("proj") is replacement
-        assert manager.is_available("proj", "new") is True
-
-    async def test_drain_all(self, manager, dummy_queue):
-        """Drain sends shutdown sentinels to all queues."""
-        manager.register("proj1", ["tool"], dummy_queue)
-        queue2 = asyncio.Queue()
-        manager.register("proj2", ["tool"], queue2)
-
-        await manager.drain_all()
-
-        assert dummy_queue.get_nowait() is None
-        assert queue2.get_nowait() is None
-
-    async def test_drain_all_tracks_unregistered_streams(self, manager):
-        """Shutdown drains raw streams even before they register an executor."""
-        queue = asyncio.Queue()
-        done = manager.track_stream(queue)
-
-        async def close_stream():
-            assert await queue.get() is None
-            manager.untrack_stream(queue, done)
-
-        closer = asyncio.create_task(close_stream())
-        await manager.drain_all()
-        await closer
-        assert done.is_set()
-
-    async def test_track_untrack_lifecycle(self, manager):
-        """track_stream → untrack_stream marks done and removes stream."""
-        q = asyncio.Queue()
-        done = manager.track_stream(q)
-
-        assert not done.is_set()
-        assert id(q) in manager._streams
-
-        manager.untrack_stream(q, done)
-
-        assert done.is_set()
-        assert id(q) not in manager._streams
+async def _take_request(queue: asyncio.Queue[dict[str, object] | None]) -> DeliveryRequest:
+    payload = await queue.get()
+    assert payload is not None
+    message = parse_delivery_message(payload)
+    assert isinstance(message, DeliveryRequest)
+    return message
 
 
 @pytest.mark.asyncio
-class TestStreamExecutorExecution:
-    async def test_execute_success(self, manager, dummy_queue, _set_caller_token):
-        """Full execute lifecycle: dispatch → resolve → verify result."""
-        manager.register("test_project", ["tool_A"], dummy_queue)
+async def test_delivery_requires_ack_and_returns_adapter_receipt(
+    caller_token: ContextToken,
+) -> None:
+    manager = StreamExecutorManager()
+    queue: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    instance_id = uuid4()
+    manager.register("project-1", instance_id, ["write"], queue)
+    task = asyncio.create_task(manager.execute("project-1", "write", {"value": 1}))
+    request = await _take_request(queue)
+    manager.resolve_ack(
+        "project-1",
+        AcceptedAck(
+            delivery_id=request.delivery_id,
+            operation_id=request.operation_id,
+            idempotency_key=request.idempotency_key,
+            executor_instance_id=instance_id,
+        ),
+    )
+    manager.resolve_receipt("project-1", _receipt(request, instance_id))
+    outcome = await task
+    assert outcome.result == {"status": "ok"}
+    assert outcome.effect_state == "committed"
+    assert outcome.replay_safe is False
 
-        async def mock_project_response():
-            msg = await dummy_queue.get()
-            # Behavioral: message has correct structure
-            assert msg["action"] == "execute"
-            assert msg["tool"] == "tool_A"
-            assert msg["args"] == {"param": 1}
-            assert msg["caller_tenant"] == "test_tenant"
-            assert msg["user_id"] == "test_user"
-            assert "request_id" in msg
-            manager.resolve_result(
-                "test_project", msg["request_id"], {"status": "ok", "data": "value"}
-            )
 
-        result, _ = await asyncio.gather(
-            manager.execute("test_project", "tool_A", {"param": 1}), mock_project_response()
-        )
+@pytest.mark.asyncio
+async def test_delivery_rejects_result_with_mismatched_receipt_digest(
+    caller_token: ContextToken,
+) -> None:
+    manager = StreamExecutorManager()
+    queue: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    instance_id = uuid4()
+    manager.register("project-1", instance_id, ["write"], queue)
+    task = asyncio.create_task(manager.execute("project-1", "write", {"value": 1}))
+    request = await _take_request(queue)
+    manager.resolve_ack(
+        "project-1",
+        AcceptedAck(
+            delivery_id=request.delivery_id,
+            operation_id=request.operation_id,
+            idempotency_key=request.idempotency_key,
+            executor_instance_id=instance_id,
+        ),
+    )
+    manager.resolve_receipt(
+        "project-1",
+        _receipt(request, instance_id, result_digest="0" * 64),
+    )
 
-        assert result == {"status": "ok", "data": "value"}
+    with pytest.raises(ValueError, match="result digest mismatch"):
+        await task
 
-    async def test_execute_cleans_pending_after_success(
-        self, manager, dummy_queue, _set_caller_token
-    ):
-        """After successful execution, request_id is removed from pending."""
-        manager.register("test_project", ["tool_A"], dummy_queue)
 
-        async def respond():
-            msg = await dummy_queue.get()
-            manager.resolve_result("test_project", msg["request_id"], {"ok": True})
+@pytest.mark.asyncio
+async def test_disconnect_same_executor_resumes_only_after_not_started_receipt(
+    caller_token: ContextToken,
+) -> None:
+    manager = StreamExecutorManager()
+    first: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    instance_id = uuid4()
+    manager.register("project-1", instance_id, ["read"], first)
+    task = asyncio.create_task(manager.execute("project-1", "read", {}))
+    request = await _take_request(first)
+    assert manager.unregister("project-1", send_queue=first)
 
-        await asyncio.gather(manager.execute("test_project", "tool_A", {}), respond())
+    replacement: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    manager.register("project-1", instance_id, ["read"], replacement)
+    status_payload = await replacement.get()
+    assert status_payload is not None
+    status = parse_delivery_message(status_payload)
+    assert isinstance(status, DeliveryStatusRequest)
+    manager.resolve_receipt(
+        "project-1",
+        _receipt(
+            request,
+            instance_id,
+            effect_state="not_started",
+            replay_safe=True,
+            outcome="status",
+            result=None,
+        ),
+    )
+    resent = await _take_request(replacement)
+    assert resent.delivery_id == request.delivery_id
+    manager.resolve_ack(
+        "project-1",
+        AcceptedAck(
+            delivery_id=request.delivery_id,
+            operation_id=request.operation_id,
+            idempotency_key=request.idempotency_key,
+            executor_instance_id=instance_id,
+        ),
+    )
+    manager.resolve_receipt("project-1", _receipt(request, instance_id))
+    assert (await task).result == {"status": "ok"}
 
-        executor = manager.get_executor("test_project")
-        assert len(executor.pending) == 0
 
-    async def test_execute_rejects_missing_tenant(self, manager, dummy_queue):
-        """Rejects execution if caller has no tenant (SecurityError, fail-closed)."""
-        manager.register("test_project", ["tool_A"], dummy_queue)
+def test_executor_advertisement_cannot_widen_c0_resume_window() -> None:
+    manager = StreamExecutorManager()
+    manager._resume_window_seconds = 7
+    queue: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    executor = manager.register(
+        "project-1",
+        uuid4(),
+        ["write"],
+        queue,
+        resume_window_seconds=300,
+    )
+    assert executor.resume_window_seconds == 7
 
-        # Set token with empty tenants
-        token = ContextToken(
-            token_id="no-tenant", user_id="user", allowed_tenants=(), permissions=()
-        )
-        ref = set_current_access_token(token)
-        try:
-            from contextunity.core.exceptions import SecurityError
 
-            with pytest.raises(SecurityError):
-                await manager.execute("test_project", "tool_A", {})
-        finally:
-            reset_current_access_token(ref)
+@pytest.mark.asyncio
+async def test_resume_window_expiry_fails_without_status_or_resend(
+    caller_token: ContextToken,
+) -> None:
+    manager = StreamExecutorManager()
+    first: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    instance_id = uuid4()
+    executor = manager.register(
+        "project-1",
+        instance_id,
+        ["write"],
+        first,
+        resume_window_seconds=1,
+    )
+    task = asyncio.create_task(manager.execute("project-1", "write", {}))
+    request = await _take_request(first)
+    pending = executor.pending[request.delivery_id]
+    pending.resume_deadline = time.monotonic() - 1
+    manager.unregister("project-1", send_queue=first)
 
-    async def test_execute_rejects_no_token(self, manager, dummy_queue):
-        """Rejects execution if no token is set at all (fail-closed)."""
-        manager.register("test_project", ["tool_A"], dummy_queue)
-        # No token set — fail-closed
-        from contextunity.core.exceptions import SecurityError
+    replacement: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    manager.register("project-1", instance_id, ["write"], replacement)
+    with pytest.raises(DeliveryUnknownError, match="window expired"):
+        await task
+    assert replacement.empty()
 
-        with pytest.raises(SecurityError):
-            await manager.execute("test_project", "tool_A", {})
 
-    async def test_execute_timeout(self, manager, dummy_queue, _set_caller_token):
-        """Raises TimeoutError if project doesn't respond in time."""
-        manager.register("test_project", ["tool_A"], dummy_queue)
+@pytest.mark.asyncio
+async def test_replacement_without_original_tool_cannot_resume(
+    caller_token: ContextToken,
+) -> None:
+    manager = StreamExecutorManager()
+    first: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    instance_id = uuid4()
+    manager.register("project-1", instance_id, ["write"], first)
+    task = asyncio.create_task(manager.execute("project-1", "write", {}))
+    request = await _take_request(first)
+    manager.unregister("project-1", send_queue=first)
 
-        with pytest.raises(TimeoutError):
-            await manager.execute("test_project", "tool_A", {"param": 1}, timeout=0.05)
+    replacement: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    manager.register("project-1", instance_id, ["read"], replacement)
+    _ = await replacement.get()  # status request is legal; replay is not
+    manager.resolve_receipt(
+        "project-1",
+        _receipt(
+            request,
+            instance_id,
+            effect_state="not_started",
+            replay_safe=True,
+            outcome="status",
+            result=None,
+        ),
+    )
+    with pytest.raises(DeliveryUnknownError, match="resume unavailable"):
+        await task
+    assert replacement.empty()
 
-    async def test_execute_not_available(self, manager):
-        """Raises ConnectionError if project or tool is not active."""
-        with pytest.raises(ConnectionError):
-            await manager.execute("unknown_project", "tool_A", {})
 
-    async def test_resolve_result_unknown_project(self, manager):
-        """Resolving for unknown project is a no-op (graceful)."""
-        manager.resolve_result("nonexistent", "req-1", {"data": "x"})  # no error
-        assert "nonexistent" not in manager._executors
+@pytest.mark.asyncio
+async def test_restart_unknown_never_replays(caller_token: ContextToken) -> None:
+    manager = StreamExecutorManager()
+    first: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    manager.register("project-1", uuid4(), ["write"], first)
+    task = asyncio.create_task(manager.execute("project-1", "write", {}))
+    request = await _take_request(first)
+    manager.unregister("project-1", send_queue=first)
+    replacement: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    new_instance = uuid4()
+    manager.register("project-1", new_instance, ["write"], replacement)
+    _ = await replacement.get()  # status request
+    manager.resolve_receipt(
+        "project-1",
+        _receipt(
+            request,
+            new_instance,
+            effect_state="unknown",
+            outcome="status",
+            result=None,
+        ),
+    )
+    with pytest.raises(ToolAdapterTerminalError) as raised:
+        await task
+    assert raised.value.evidence.effect_state == "unknown"
+    assert raised.value.evidence.receipt_id == request.delivery_id
+    assert replacement.empty()
 
-    async def test_resolve_result_unknown_request(self, manager, dummy_queue):
-        """Resolving for unknown request_id in known project is a no-op."""
-        manager.register("proj", ["tool"], dummy_queue)
-        manager.resolve_result("proj", "unknown-req", {"data": "x"})  # no error
-        assert not manager._executors["proj"].pending  # no leftover state
 
-    async def test_resolve_result_delivers_correct_payload(
-        self, manager, dummy_queue, _set_caller_token
-    ):
-        """resolve_result delivers the exact payload to the waiting future."""
-        manager.register("proj", ["tool"], dummy_queue)
+@pytest.mark.asyncio
+async def test_conflicting_receipt_rejects(caller_token: ContextToken) -> None:
+    manager = StreamExecutorManager()
+    queue: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    instance_id = uuid4()
+    manager.register("project-1", instance_id, ["write"], queue)
+    task = asyncio.create_task(manager.execute("project-1", "write", {}))
+    request = await _take_request(queue)
+    manager.resolve_receipt(
+        "project-1",
+        _receipt(request, instance_id, idempotency_key=uuid4()),
+    )
+    with pytest.raises(ValueError, match="conflicting"):
+        await task
 
-        async def respond():
-            msg = await dummy_queue.get()
-            manager.resolve_result(
-                "proj", msg["request_id"], {"key": "specific_value", "count": 42}
-            )
 
-        result, _ = await asyncio.gather(manager.execute("proj", "tool", {}), respond())
+@pytest.mark.asyncio
+async def test_observer_cancellation_removes_delivery_without_resume_or_resend(
+    caller_token: ContextToken,
+) -> None:
+    manager = StreamExecutorManager()
+    first: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    instance_id = uuid4()
+    manager.register("project-1", instance_id, ["write"], first)
+    task = asyncio.create_task(manager.execute("project-1", "write", {}))
+    _ = await _take_request(first)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert manager.unregister("project-1", send_queue=first)
+    replacement: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    manager.register("project-1", instance_id, ["write"], replacement)
+    assert replacement.empty()
 
-        assert result["key"] == "specific_value"
-        assert result["count"] == 42
 
-    async def test_resolve_result_rejects_invalid_payload(
-        self, manager, dummy_queue, _set_caller_token
-    ):
-        """Invalid stream payloads fail the waiting future instead of resolving."""
-        manager.register("proj", ["tool"], dummy_queue)
+@pytest.mark.asyncio
+async def test_ack_from_foreign_executor_instance_rejects(
+    caller_token: ContextToken,
+) -> None:
+    manager = StreamExecutorManager()
+    queue: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    instance_id = uuid4()
+    manager.register("project-1", instance_id, ["write"], queue)
+    task = asyncio.create_task(manager.execute("project-1", "write", {}))
+    request = await _take_request(queue)
+    manager.resolve_ack(
+        "project-1",
+        AcceptedAck(
+            delivery_id=request.delivery_id,
+            operation_id=request.operation_id,
+            idempotency_key=request.idempotency_key,
+            executor_instance_id=uuid4(),
+        ),
+    )
+    with pytest.raises(ValueError, match="conflicting"):
+        await task
 
-        async def respond_bad():
-            msg = await dummy_queue.get()
-            manager.resolve_result("proj", msg["request_id"], {"bad": object()})
 
-        with pytest.raises(ValueError, match="Invalid stream result"):
-            await asyncio.gather(manager.execute("proj", "tool", {}), respond_bad())
+@pytest.mark.asyncio
+async def test_cross_project_target_rejects_before_queueing() -> None:
+    token = ContextToken(
+        token_id="cross-project",
+        project_binding=ProjectBound("project-a"),
+        allowed_tenants=("tenant-1",),
+    )
+    ref = set_current_access_token(token)
+    try:
+        manager = StreamExecutorManager()
+        queue: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+        manager.register("project-b", uuid4(), ["write"], queue)
+        with pytest.raises(SecurityError, match="project binding"):
+            await manager.execute("project-b", "write", {})
+        assert queue.empty()
+    finally:
+        reset_current_access_token(ref)
+
+
+@pytest.mark.asyncio
+async def test_pending_budget_fails_closed(caller_token: ContextToken) -> None:
+    manager = StreamExecutorManager()
+    manager._max_pending = 1
+    queue: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    manager.register("project-1", uuid4(), ["write"], queue)
+    first = asyncio.create_task(manager.execute("project-1", "write", {}))
+    _ = await _take_request(queue)
+    with pytest.raises(ConnectionError, match="budget"):
+        await manager.execute("project-1", "write", {})
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
 
 
 class _AsyncIterator:
-    def __init__(self, messages):
-        self._messages = list(messages)
+    def __init__(self, messages: list[contextunit_pb2.ContextUnit]) -> None:
+        self._messages = messages
 
-    def __aiter__(self):
+    def __aiter__(self) -> _AsyncIterator:
         return self
 
-    async def __anext__(self):
+    async def __anext__(self) -> contextunit_pb2.ContextUnit:
         if not self._messages:
             raise StopAsyncIteration
         return self._messages.pop(0)
 
 
+def test_executor_ready_accepts_project_binding_with_distinct_tenant_scope() -> None:
+    binding = ProjectBound("project-1")
+    auth = VerifiedAuthContext.from_token(
+        ContextToken(
+            token_id="multitenant-executor",
+            project_binding=binding,
+            allowed_tenants=("tenant-a", "tenant-b"),
+            permissions=("stream:executor",),
+        ),
+        "token",
+        project_binding=binding,
+    )
+    StreamMixin._authorize_ready(
+        auth,
+        ExecutorReady(
+            project_id="project-1",
+            executor_instance_id=uuid4(),
+            tools=("tool-a",),
+            resume_window_seconds=300,
+        ),
+    )
+
+
 @pytest.mark.asyncio
-class TestToolExecutorStreamHandshake:
-    def _build_mixin(self):
-        mixin = StreamMixin.__new__(StreamMixin)
-        mixin._project_tools = {"proj-1": ["tool_A"]}
-        return mixin
+async def test_stream_reader_accepts_only_closed_ready() -> None:
+    mixin = StreamMixin.__new__(StreamMixin)
+    mixin._project_tools = {"project-1": ["tool-a"]}
+    instance_id = uuid4()
+    ready = ExecutorReady(
+        project_id="project-1",
+        executor_instance_id=instance_id,
+        tools=["tool-a"],
+        resume_window_seconds=300,
+    )
+    iterator = _AsyncIterator(
+        [ContextUnit(payload=ready.to_payload()).to_protobuf(contextunit_pb2)]
+    )
+    token = ContextToken(
+        token_id="stream",
+        project_binding=ProjectBound("project-1"),
+        allowed_tenants=("project-1",),
+        permissions=("stream:executor",),
+    )
+    auth = VerifiedAuthContext.from_token(token, "token", project_binding=ProjectBound("project-1"))
+    ctx = MagicMock()
 
-    def _auth_ctx(self, project_id="proj-1"):
-        from contextunity.core.authz.context import VerifiedAuthContext
-        from contextunity.core.tokens import ContextToken
+    async def abort(_code: object, details: str) -> None:
+        raise RuntimeError(details)
 
-        token = ContextToken(
-            token_id="stream-token",
-            permissions=("stream:executor", f"stream:executor:{project_id}"),
-            allowed_tenants=(project_id,),
-        )
-        return VerifiedAuthContext.from_token(token, "token", project_id=project_id)
+    ctx.abort.side_effect = abort
+    manager = StreamExecutorManager()
+    queue: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    await mixin.stream_reader(iterator, manager, queue, ctx, auth)
+    registered_payload = await queue.get()
+    assert registered_payload is not None
+    registered = parse_delivery_message(registered_payload)
+    assert isinstance(registered, ExecutorRegistered)
+    assert manager.is_available("project-1", "tool-a")
 
-    def _context(self):
-        """Real-enough gRPC context with abort that raises RuntimeError."""
-        from unittest.mock import MagicMock
 
-        context = MagicMock()
+@pytest.mark.asyncio
+async def test_stream_reader_rejects_oversized_receipt_before_resolution() -> None:
+    mixin = StreamMixin.__new__(StreamMixin)
+    mixin._project_tools = {"project-1": ["tool-a"]}
+    instance_id = uuid4()
+    ready = ExecutorReady(
+        project_id="project-1",
+        executor_instance_id=instance_id,
+        tools=["tool-a"],
+        resume_window_seconds=300,
+    )
+    oversized = FinalDeliveryReceipt(
+        delivery_id=uuid4(),
+        operation_id=uuid4(),
+        idempotency_key=uuid4(),
+        executor_instance_id=instance_id,
+        effect_state="committed",
+        replay_safe=False,
+        result_digest="d" * 64,
+        outcome="result",
+        result={"data": "secret" * 500},
+    )
+    iterator = _AsyncIterator(
+        [
+            ContextUnit(payload=ready.to_payload()).to_protobuf(contextunit_pb2),
+            ContextUnit(payload=oversized.to_payload()).to_protobuf(contextunit_pb2),
+        ]
+    )
+    token = ContextToken(
+        token_id="stream",
+        project_binding=ProjectBound("project-1"),
+        allowed_tenants=("project-1",),
+        permissions=("stream:executor",),
+    )
+    auth = VerifiedAuthContext.from_token(token, "token", project_binding=ProjectBound("project-1"))
+    ctx = MagicMock()
 
-        async def _abort(code, details):
-            raise RuntimeError(details)
+    async def abort(_code: object, details: str) -> None:
+        raise RuntimeError(details)
 
-        context.abort.side_effect = _abort
-        return context
+    ctx.abort.side_effect = abort
+    manager = StreamExecutorManager()
+    manager._max_message_bytes = 1024
+    with pytest.raises(RuntimeError, match="malformed"):
+        await mixin.stream_reader(iterator, manager, asyncio.Queue(), ctx, auth)
 
-    async def test_stream_reader_registers_project_on_valid_ready(self):
-        manager = StreamExecutorManager()
-        mixin = self._build_mixin()
-        send_queue = asyncio.Queue()
-        request_iterator = _AsyncIterator(
-            [
-                ContextUnit(
-                    payload={
-                        "action": "ready",
-                        "project_id": "proj-1",
-                        "tools": ["tool_A"],
-                    }
-                ).to_protobuf(contextunit_pb2)
-            ]
-        )
 
+@pytest.mark.asyncio
+async def test_stream_reader_rejects_foreign_executor_heartbeat() -> None:
+    mixin = StreamMixin.__new__(StreamMixin)
+    mixin._project_tools = {"project-1": ["tool-a"]}
+    instance_id = uuid4()
+    ready = ExecutorReady(
+        project_id="project-1",
+        executor_instance_id=instance_id,
+        tools=["tool-a"],
+        resume_window_seconds=300,
+    )
+    iterator = _AsyncIterator(
+        [
+            ContextUnit(payload=ready.to_payload()).to_protobuf(contextunit_pb2),
+            ContextUnit(
+                payload=ExecutorHeartbeat(executor_instance_id=uuid4()).to_payload()
+            ).to_protobuf(contextunit_pb2),
+        ]
+    )
+    token = ContextToken(
+        token_id="stream",
+        project_binding=ProjectBound("project-1"),
+        allowed_tenants=("project-1",),
+        permissions=("stream:executor",),
+    )
+    auth = VerifiedAuthContext.from_token(token, "token", project_binding=ProjectBound("project-1"))
+    ctx = MagicMock()
+
+    async def abort(_code: object, details: str) -> None:
+        raise RuntimeError(details)
+
+    ctx.abort.side_effect = abort
+    with pytest.raises(RuntimeError, match="instance mismatch"):
         await mixin.stream_reader(
-            request_iterator,
-            manager,
-            send_queue,
-            self._context(),
-            self._auth_ctx(),
+            iterator,
+            StreamExecutorManager(),
+            asyncio.Queue(),
+            ctx,
+            auth,
         )
 
-        executor = manager.get_executor("proj-1")
-        assert executor is not None
-        assert executor.tool_names == ["tool_A"]
-        assert await send_queue.get() == {"action": "_registered", "project_id": "proj-1"}
-        assert await send_queue.get() is None
 
-    async def test_stream_reader_rejects_unregistered_tool(self):
-        manager = StreamExecutorManager()
-        mixin = self._build_mixin()
-        send_queue = asyncio.Queue()
-        request_iterator = _AsyncIterator(
-            [
-                ContextUnit(
-                    payload={
-                        "action": "ready",
-                        "project_id": "proj-1",
-                        "tools": ["tool_B"],
-                    }
-                ).to_protobuf(contextunit_pb2)
-            ]
-        )
+@pytest.mark.asyncio
+async def test_stream_reader_rejects_legacy_action_map() -> None:
+    mixin = StreamMixin.__new__(StreamMixin)
+    mixin._project_tools = {"project-1": ["tool-a"]}
+    legacy = ContextUnit(payload={"action": "ready", "project_id": "project-1"}).to_protobuf(
+        contextunit_pb2
+    )
+    token = ContextToken(token_id="stream", allowed_tenants=("project-1",))
+    auth = VerifiedAuthContext.from_token(token, "token")
+    ctx = MagicMock()
 
+    async def abort(_code: object, details: str) -> None:
+        raise RuntimeError(details)
+
+    ctx.abort.side_effect = abort
+    with pytest.raises(RuntimeError, match="malformed"):
         await mixin.stream_reader(
-            request_iterator,
-            manager,
-            send_queue,
-            self._context(),
-            self._auth_ctx(),
+            _AsyncIterator([legacy]),
+            StreamExecutorManager(),
+            asyncio.Queue(),
+            ctx,
+            auth,
         )
-
-        assert manager.get_executor("proj-1") is None
-        message = await send_queue.get()
-        assert message["action"] == "error"
-        assert "tool_B" in message["error"]
-        assert await send_queue.get() is None
-
-
-class TestValidateStreamResult:
-    def test_valid_flat_dict(self):
-        from contextunity.router.service.stream_result import validate_stream_result
-
-        result = validate_stream_result({"answer": "hello", "count": 1})
-        assert result == {"answer": "hello", "count": 1}
-
-    def test_valid_nested_dict(self):
-        from contextunity.router.service.stream_result import validate_stream_result
-
-        result = validate_stream_result({"data": {"nested": {"value": True}}})
-        assert result["data"]["nested"]["value"] is True
-
-    def test_valid_list_value(self):
-        from contextunity.router.service.stream_result import validate_stream_result
-
-        result = validate_stream_result({"items": ["a", "b", 3]})
-        assert result["items"] == ["a", "b", 3]
-
-    def test_rejects_non_dict(self):
-        from contextunity.router.service.stream_result import validate_stream_result
-
-        with pytest.raises(ValueError, match="must be a JSON object"):
-            validate_stream_result(["not", "a", "dict"])  # type: ignore[arg-type]
-
-    def test_rejects_too_many_top_level_keys(self):
-        from contextunity.router.service.stream_result import validate_stream_result
-
-        oversized = {str(i): i for i in range(257)}
-        with pytest.raises(ValueError, match="exceeds maximum key count"):
-            validate_stream_result(oversized)
-
-    def test_rejects_nested_dict_too_large(self):
-        from contextunity.router.service.stream_result import validate_stream_result
-
-        big_nested = {str(i): i for i in range(257)}
-        with pytest.raises(ValueError, match="exceeds maximum"):
-            validate_stream_result({"data": big_nested})
-
-    def test_rejects_list_too_large(self):
-        from contextunity.router.service.stream_result import validate_stream_result
-
-        big_list = list(range(257))
-        with pytest.raises(ValueError, match="exceeds maximum"):
-            validate_stream_result({"items": big_list})
-
-    def test_rejects_excess_nesting_depth(self):
-        from contextunity.router.service.stream_result import validate_stream_result
-
-        deep: dict[str, object] = {"v": None}
-        for _ in range(10):
-            deep = {"nested": deep}
-        with pytest.raises(ValueError, match="maximum nesting depth"):
-            validate_stream_result(deep)
-
-    def test_rejects_unsupported_value_type(self):
-        from contextunity.router.service.stream_result import _validate_stream_value
-
-        with pytest.raises(ValueError, match="Unsupported stream result value type"):
-            _validate_stream_value(object(), depth=1)
-
-    def test_returns_copy(self):
-        from contextunity.router.service.stream_result import validate_stream_result
-
-        original = {"key": "value"}
-        result = validate_stream_result(original)
-        result["key"] = "mutated"
-        assert original["key"] == "value"

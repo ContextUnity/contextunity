@@ -22,7 +22,10 @@ from langgraph.graph import END, START, StateGraph
 from contextunity.router.core.exceptions import RouterGraphBuilderError
 from contextunity.router.cortex.compiler.node_config import NodeConfig
 from contextunity.router.cortex.compiler.node_factory import add_compiled_node
-from contextunity.router.cortex.compiler.state import create_condition
+from contextunity.router.cortex.compiler.state import (
+    compile_fanout_topology,
+    create_condition,
+)
 from contextunity.router.cortex.compiler.topology import (
     analyze_topology,
     auto_complete_entry_exit_edges,
@@ -178,7 +181,15 @@ def build_local_graph(
             }
             _ = graph.add_conditional_edges(
                 from_node,
-                create_condition(cond_key, mapped_cond_map),
+                create_condition(
+                    cond_key,
+                    mapped_cond_map,
+                    fanout_topology=compile_fanout_topology(
+                        condition_key=cond_key,
+                        cond_map=mapped_cond_map,
+                        manifest=config,
+                    ),
+                ),
                 path_map,
             )
         elif to_node:

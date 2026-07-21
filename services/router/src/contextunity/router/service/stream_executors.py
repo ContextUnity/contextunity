@@ -1,210 +1,168 @@
-"""Stream Executor Manager — manages bidi streams for project-side tool execution.
-Projects connect via ToolExecutorStream and register as remote executors
-for their tools. The manager dispatches execution requests to the
-appropriate project stream and awaits results.
-Usage:
-    manager = get_stream_executor_manager()
-    if manager.is_available("acme", "execute_analytics_sql"):
-        result = await manager.execute("acme", "execute_analytics_sql", {"sql": "SELECT ..."})
-"""
+"""Single Router owner for closed federated-tool delivery and active-run resume."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
-import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
+from hashlib import sha256
+from uuid import UUID, uuid4
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import SecurityError
-from contextunity.core.types import JsonDict
+from contextunity.core.parsing import json_dumps
+from contextunity.core.sdk.streaming.delivery import (
+    AcceptedAck,
+    DeliveryRequest,
+    DeliveryStatusRequest,
+    FinalDeliveryReceipt,
+)
+from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
 
+from contextunity.router.modules.observability.tool_effects import (
+    ToolAdapterOutcome,
+    ToolAdapterTerminalError,
+    ToolAdapterTerminalEvidence,
+)
 from contextunity.router.service.stream_result import validate_stream_result
 
 logger = get_contextunit_logger(__name__)
 
 
-@dataclass
+class DeliveryUnknownError(ConnectionError):
+    """Delivery outcome cannot be proven and therefore cannot be replayed."""
+
+
+@dataclass(slots=True)
 class PendingRequest:
-    """A pending tool execution request awaiting result from project."""
+    """One active GraphRun delivery retained across stream replacement."""
 
-    request_id: str
-    future: asyncio.Future[JsonDict]
+    request: DeliveryRequest
+    future: asyncio.Future[ToolAdapterOutcome[JsonDict]]
+    accepted: asyncio.Event = field(default_factory=asyncio.Event)
+    sent_executor_instance_id: UUID | None = None
+    resume_attempts: int = 0
     created_at: float = field(default_factory=time.monotonic)
+    resume_deadline: float = 0.0
 
 
-@dataclass
+@dataclass(slots=True)
 class StreamExecutor:
-    """Represents an active bidi stream connection from a project."""
+    """One authenticated project executor session."""
 
     project_id: str
-    tool_names: list[str]
-    send_queue: asyncio.Queue[dict[str, object] | None]  # Router → Project messages
-    pending: dict[str, PendingRequest] = field(default_factory=dict)
+    executor_instance_id: UUID
+    tool_names: frozenset[str]
+    resume_window_seconds: int
+    send_queue: asyncio.Queue[ContextUnitPayload | None]
+    pending: dict[UUID, PendingRequest] = field(default_factory=dict)
 
 
 class StreamExecutorManager:
-    """Manages bidi streams from projects for tool execution callback.
-
-    Thread-safe singleton that tracks active project streams and
-    dispatches execution requests to them.
-    """
+    """Bounded delivery, ACK, status and resume owner for active graph runs."""
 
     def __init__(self) -> None:
-        """Initialize empty executor and stream tracking maps."""
-        # project_id → StreamExecutor
+        from contextunity.router.core.config.main import get_core_config
+
+        cfg = get_core_config().federated_delivery
+        self._max_pending = cfg.max_pending_per_project
+        self._max_message_bytes = cfg.max_message_bytes
+        self._ack_timeout = cfg.ack_timeout_seconds
+        self._resume_window_seconds = cfg.resume_window_seconds
+        self._max_resume_attempts = cfg.max_resume_attempts
         self._executors: dict[str, StreamExecutor] = {}
-        # stream_id → (send_queue, done_event). Tracks every open bidi stream,
-        # including streams that have not sent a valid ready message yet.
-        self._streams: dict[int, tuple[asyncio.Queue[dict[str, object] | None], asyncio.Event]] = {}
+        self._suspended: dict[str, dict[UUID, PendingRequest]] = {}
+        self._streams: dict[
+            int, tuple[asyncio.Queue[ContextUnitPayload | None], asyncio.Event]
+        ] = {}
 
-    def track_stream(self, send_queue: asyncio.Queue[dict[str, object] | None]) -> asyncio.Event:
-        """Track a raw bidi stream for graceful shutdown draining.
-
-        Args:
-            send_queue: Outbound message queue for the stream.
-
-        Returns:
-            Done event — set when the stream closes.
-        """
+    def track_stream(self, send_queue: asyncio.Queue[ContextUnitPayload | None]) -> asyncio.Event:
         done = asyncio.Event()
         self._streams[id(send_queue)] = (send_queue, done)
         return done
 
     def untrack_stream(
-        self, send_queue: asyncio.Queue[dict[str, object] | None], done: asyncio.Event
+        self, send_queue: asyncio.Queue[ContextUnitPayload | None], done: asyncio.Event
     ) -> None:
-        """Mark a bidi stream as closed and signal its done event.
-
-        Args:
-            send_queue: Queue used to identify the stream.
-            done: Event to signal on closure.
-        """
         _ = self._streams.pop(id(send_queue), None)
         done.set()
 
     def register(
         self,
         project_id: str,
-        tool_names: list[str],
-        send_queue: asyncio.Queue[dict[str, object] | None],
+        executor_instance_id: UUID,
+        tool_names: Iterable[str],
+        send_queue: asyncio.Queue[ContextUnitPayload | None],
+        *,
+        resume_window_seconds: int = 300,
     ) -> StreamExecutor:
-        """Register an active bidi stream executor for a project.
-
-        Args:
-            project_id: Owning project identifier.
-            tool_names: Tools this stream can execute.
-            send_queue: Outbound message queue for dispatching requests.
-
-        Returns:
-            The registered ``StreamExecutor`` instance.
-        """
+        previous = self._executors.get(project_id)
+        pending = previous.pending if previous is not None else self._suspended.pop(project_id, {})
+        effective_resume_window = min(self._resume_window_seconds, resume_window_seconds)
         executor = StreamExecutor(
             project_id=project_id,
-            tool_names=tool_names,
+            executor_instance_id=executor_instance_id,
+            tool_names=frozenset(tool_names),
+            resume_window_seconds=effective_resume_window,
             send_queue=send_queue,
+            pending=pending,
         )
-        previous = self._executors.get(project_id)
         if previous is not None and previous.send_queue is not send_queue:
-            for request in previous.pending.values():
-                if not request.future.done():
-                    request.future.set_exception(
-                        ConnectionError(f"Stream replaced for project '{project_id}'")
-                    )
-            try:
+            with contextlib.suppress(asyncio.QueueFull):
                 previous.send_queue.put_nowait(None)
-            except asyncio.QueueFull:
-                pass
         self._executors[project_id] = executor
-        logger.info(
-            "Stream executor registered: project=%s tools=%s",
-            project_id,
-            tool_names,
-        )
+        now = time.monotonic()
+        for item in pending.values():
+            if item.future.done() or item.sent_executor_instance_id is None:
+                continue
+            item.resume_deadline = min(
+                item.resume_deadline,
+                item.created_at + effective_resume_window,
+            )
+            if now > item.resume_deadline:
+                self._fail(item, DeliveryUnknownError("delivery resume window expired"))
+                continue
+            status = DeliveryStatusRequest(
+                delivery_id=item.request.delivery_id,
+                operation_id=item.request.operation_id,
+                idempotency_key=item.request.idempotency_key,
+                previous_executor_instance_id=item.sent_executor_instance_id,
+            )
+            self._put_nowait(executor, status.to_payload())
+        logger.info("Stream executor registered: project=%s tools=%s", project_id, tool_names)
         return executor
 
     def unregister(
         self,
         project_id: str,
-        *,
-        send_queue: asyncio.Queue[dict[str, object] | None] | None = None,
+        send_queue: asyncio.Queue[ContextUnitPayload | None] | None = None,
     ) -> bool:
-        """Remove stream executor when project disconnects.
-
-        Args:
-            project_id (str): The identifier of the project.
-            send_queue: When provided, remove only if it is still the active stream.
-        """
         executor = self._executors.get(project_id)
         if executor is None:
             return False
         if send_queue is not None and executor.send_queue is not send_queue:
             return False
         _ = self._executors.pop(project_id, None)
-        if executor:
-            # Cancel any pending requests
-            for req in executor.pending.values():
-                if not req.future.done():
-                    req.future.set_exception(
-                        ConnectionError(f"Stream disconnected for project '{project_id}'")
-                    )
-            logger.info("Stream executor unregistered: project=%s", project_id)
-            return True
-        return False
+        if executor.pending:
+            self._suspended[project_id] = executor.pending
+        logger.info("Stream executor suspended: project=%s", project_id)
+        return True
 
     async def drain_all(self) -> None:
-        """Signal all active streams to shut down gracefully.
-
-        Called before server.stop() to allow streams to finish cleanly
-        instead of being force-cancelled by gRPC (which causes noisy
-        CancelledError tracebacks).
-        """
-        project_ids = list(self._executors.keys())
         streams = list(self._streams.values())
-        if not project_ids and not streams:
-            return
-
-        logger.debug(
-            "Draining %s registered executor(s), %s open stream(s): %s",
-            len(project_ids),
-            len(streams),
-            project_ids,
-        )
-        for project_id in project_ids:
-            executor = self._executors.get(project_id)
-            if executor:
-                # Signal the sender loop to exit (None = shutdown sentinel)
-                try:
-                    executor.send_queue.put_nowait(None)
-                except asyncio.QueueFull:
-                    pass
         for send_queue, _done in streams:
-            try:
+            with contextlib.suppress(asyncio.QueueFull):
                 send_queue.put_nowait(None)
-            except asyncio.QueueFull:
-                pass
-
-        done_events = [done.wait() for _queue, done in streams if not done.is_set()]
-        if done_events:
-            try:
-                _ = await asyncio.wait_for(asyncio.gather(*done_events), timeout=1.5)
-            except TimeoutError:
-                logger.debug("Timed out waiting for %s stream(s) to drain", len(done_events))
+        waits = [done.wait() for _queue, done in streams if not done.is_set()]
+        if waits:
+            with contextlib.suppress(TimeoutError):
+                _ = await asyncio.wait_for(asyncio.gather(*waits), timeout=1.5)
 
     def is_available(self, project_id: str, tool_name: str) -> bool:
-        """Check if a project has an active stream capable of executing a tool.
-
-        Args:
-            project_id: Project to check.
-            tool_name: Tool name to look up.
-
-        Returns:
-            ``True`` if the tool is available for remote execution.
-        """
         executor = self._executors.get(project_id)
-        if not executor:
-            return False
-        return tool_name in executor.tool_names
+        return executor is not None and tool_name in executor.tool_names
 
     async def execute(
         self,
@@ -212,160 +170,207 @@ class StreamExecutorManager:
         tool_name: str,
         args: dict[str, object],
         timeout: float = 30.0,
-    ) -> JsonDict:
-        """Send execution request to project via bidi stream and await result.
-
-        Args:
-            project_id: Target project ID
-            tool_name: Tool to execute
-            args: Tool arguments (e.g. {"sql": "SELECT ..."})
-            timeout: Max seconds to wait for result
-
-        Returns:
-            Result dict from project
-
-        Raises:
-            ConnectionError: If stream not available
-            TimeoutError: If project doesn't respond in time
-        """
+        *,
+        operation_id: UUID | None = None,
+        idempotency_key: UUID | None = None,
+    ) -> ToolAdapterOutcome[JsonDict]:
         executor = self._executors.get(project_id)
-        if not executor or tool_name not in executor.tool_names:
+        if executor is None or tool_name not in executor.tool_names:
             raise ConnectionError(f"No active stream for project '{project_id}' tool '{tool_name}'")
+        if len(executor.pending) >= self._max_pending:
+            raise ConnectionError("Federated delivery pending budget exhausted")
 
-        request_id = str(uuid.uuid4())[:8]
-        loop = asyncio.get_running_loop()
-        future: asyncio.Future[JsonDict] = loop.create_future()
-
-        pending = PendingRequest(request_id=request_id, future=future)
-        executor.pending[request_id] = pending
-
-        # Send execute request to project — include caller context for
-        # audit trail and project-side tenant filtering (VULN-7 fix).
-        # When security is enabled, caller_tenant is MANDATORY.
-        caller_tenant = ""
-        user_id = ""
-        try:
-            from contextunity.router.core.context import get_current_access_token
-
-            token = get_current_access_token()
-            if token:
-                caller_tenant = (getattr(token, "allowed_tenants", None) or ("",))[0]
-                user_id = getattr(token, "user_id", "") or ""
-        except ImportError:
-            raise SecurityError("contextunity.core module unavailable (fail-closed)")
-        except (AttributeError, TypeError, IndexError) as exc:
-            logger.debug(
-                "StreamExecutor: caller context extraction failed: %s",
-                exc,
-            )
-
-        # Fail-closed: if we can't resolve the caller, reject
-        # rather than forwarding with empty context.
-        if not caller_tenant:
-            raise SecurityError(
-                (
-                    f"Cannot forward execution to project '{project_id}': "
-                    f"no caller_tenant resolved. "
-                    f"Caller context is mandatory for stream execution."
-                )
-            )
-
-        message: dict[str, object] = {
-            "action": "execute",
-            "tool": tool_name,
-            "request_id": request_id,
-            "args": args,
-            "caller_tenant": caller_tenant,
-            "user_id": user_id,
-        }
-        await executor.send_queue.put(message)
-
-        logger.info(
-            "Sent execute request: project=%s tool=%s request_id=%s",
-            project_id,
-            tool_name,
-            request_id,
+        caller_tenant, user_id = self._resolve_caller(project_id)
+        op_id = operation_id or uuid4()
+        stable_key = idempotency_key or op_id
+        delivery_id = uuid4()
+        deadline_unix_ms = int((time.time() + timeout) * 1000)
+        if not is_json_dict(args):
+            raise ValueError("federated delivery arguments must be a JSON object")
+        digest = sha256(json_dumps(args, sort_keys=True).encode("utf-8")).hexdigest()
+        request = DeliveryRequest(
+            delivery_id=delivery_id,
+            operation_id=op_id,
+            idempotency_key=stable_key,
+            attempt_id=uuid4(),
+            project_id=project_id,
+            caller_tenant=caller_tenant,
+            user_id=user_id or None,
+            tool=tool_name,
+            deadline_unix_ms=deadline_unix_ms,
+            input_digest=digest,
+            args=args,
         )
-
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future[ToolAdapterOutcome[JsonDict]] = loop.create_future()
+        created_at = time.monotonic()
+        pending = PendingRequest(
+            request=request,
+            future=future,
+            sent_executor_instance_id=executor.executor_instance_id,
+            created_at=created_at,
+            resume_deadline=created_at + executor.resume_window_seconds,
+        )
+        executor.pending[delivery_id] = pending
+        self._put_nowait(executor, request.to_payload())
         try:
-            result = await asyncio.wait_for(future, timeout=timeout)
-            return result
-        except asyncio.TimeoutError:
-            raise TimeoutError(
-                (
-                    f"Tool execution timed out ({timeout}s): "
-                    f"project={project_id} tool={tool_name} request_id={request_id}"
-                )
-            )
+            await asyncio.wait_for(pending.accepted.wait(), timeout=min(timeout, self._ack_timeout))
+            remaining = max(0.001, deadline_unix_ms / 1000 - time.time())
+            return await asyncio.wait_for(asyncio.shield(future), timeout=remaining)
+        except asyncio.TimeoutError as exc:
+            raise DeliveryUnknownError(
+                f"Federated delivery outcome unknown: project={project_id} tool={tool_name}"
+            ) from exc
         finally:
-            _ = executor.pending.pop(request_id, None)
+            current = self._executors.get(project_id)
+            if current is not None:
+                _ = current.pending.pop(delivery_id, None)
+            suspended = self._suspended.get(project_id)
+            if suspended is not None:
+                _ = suspended.pop(delivery_id, None)
+                if not suspended:
+                    _ = self._suspended.pop(project_id, None)
 
-    def resolve_result(self, project_id: str, request_id: str, result: dict[str, object]) -> None:
-        """Resolve a pending execution request with the project's response.
+    def resolve_ack(self, project_id: str, ack: AcceptedAck) -> None:
+        pending = self._pending(project_id, ack.delivery_id)
+        if pending is None:
+            return
+        if (
+            ack.operation_id != pending.request.operation_id
+            or ack.idempotency_key != pending.request.idempotency_key
+            or ack.executor_instance_id != pending.sent_executor_instance_id
+        ):
+            self._fail(pending, ValueError("conflicting delivery acknowledgement"))
+            return
+        pending.accepted.set()
 
-        Args:
-            project_id: Project that returned the result.
-            request_id: Correlation ID matching the pending request.
-            result: Result payload from the project.
-        """
+    def resolve_receipt(self, project_id: str, receipt: FinalDeliveryReceipt) -> None:
+        pending = self._pending(project_id, receipt.delivery_id)
+        if pending is None:
+            return
         executor = self._executors.get(project_id)
-        if not executor:
-            logger.warning(
-                "Result for unknown project: project=%s request_id=%s",
-                project_id,
-                request_id,
-            )
+        expected_instance = (
+            executor.executor_instance_id
+            if receipt.outcome == "status" and executor is not None
+            else pending.sent_executor_instance_id
+        )
+        if (
+            receipt.operation_id != pending.request.operation_id
+            or receipt.idempotency_key != pending.request.idempotency_key
+            or receipt.executor_instance_id != expected_instance
+        ):
+            self._fail(pending, ValueError("conflicting final delivery receipt"))
             return
-
-        pending = executor.pending.get(request_id)
-        if not pending:
-            logger.warning(
-                "Result for unknown request: project=%s request_id=%s",
-                project_id,
-                request_id,
-            )
-            return
-
-        if not pending.future.done():
-            try:
-                validated = validate_stream_result(result)
-            except ValueError as exc:
-                logger.warning(
-                    "Invalid stream result: project=%s request_id=%s error=%s",
-                    project_id,
-                    request_id,
-                    exc,
-                )
-                pending.future.set_exception(ValueError(f"Invalid stream result: {exc}"))
+        # A correlated terminal/status receipt supersedes a lost AcceptedAck.
+        pending.accepted.set()
+        if receipt.effect_state == "not_started" and receipt.replay_safe:
+            if (
+                executor is None
+                or time.monotonic() > pending.resume_deadline
+                or pending.request.tool not in executor.tool_names
+                or pending.resume_attempts >= self._max_resume_attempts
+            ):
+                self._fail(pending, DeliveryUnknownError("safe delivery resume unavailable"))
                 return
-            pending.future.set_result(validated)
+            pending.resume_attempts += 1
+            pending.sent_executor_instance_id = executor.executor_instance_id
+            self._put_nowait(executor, pending.request.to_payload())
+            return
+        if receipt.outcome != "result" or receipt.result is None:
+            self._fail(
+                pending,
+                ToolAdapterTerminalError(
+                    ToolAdapterTerminalEvidence(
+                        receipt_id=receipt.delivery_id,
+                        operation_id=receipt.operation_id,
+                        idempotency_key=receipt.idempotency_key,
+                        effect_state=receipt.effect_state,
+                        replay_safe=receipt.replay_safe,
+                        effect_or_result_hash=receipt.result_digest,
+                    )
+                ),
+            )
+            return
+        try:
+            result = validate_stream_result(receipt.result)
+        except ValueError as exc:
+            self._fail(pending, ValueError(f"Invalid stream result: {exc}"))
+            return
+        result_digest = sha256(json_dumps(result, sort_keys=True).encode("utf-8")).hexdigest()
+        if receipt.result_digest != result_digest:
+            self._fail(pending, ValueError("final delivery receipt result digest mismatch"))
+            return
+        if not pending.future.done():
+            pending.future.set_result(
+                ToolAdapterOutcome(
+                    result=result,
+                    receipt_id=receipt.delivery_id,
+                    operation_id=receipt.operation_id,
+                    idempotency_key=receipt.idempotency_key,
+                    effect_state=receipt.effect_state,
+                    replay_safe=receipt.replay_safe,
+                    effect_or_result_hash=receipt.result_digest,
+                )
+            )
 
     def get_executor(self, project_id: str) -> StreamExecutor | None:
-        """Get the active executor for a project, if connected.
-
-        Args:
-            project_id: Project identifier.
-
-        Returns:
-            ``StreamExecutor`` or ``None`` if no stream is active.
-        """
         return self._executors.get(project_id)
 
+    def _pending(self, project_id: str, delivery_id: UUID) -> PendingRequest | None:
+        executor = self._executors.get(project_id)
+        if executor is not None:
+            item = executor.pending.get(delivery_id)
+            if item is not None:
+                return item
+        return self._suspended.get(project_id, {}).get(delivery_id)
 
-# Singleton instance
+    def validate_message_size(self, payload: object) -> None:
+        """Enforce the C0 wire budget in either stream direction."""
+        size = len(json_dumps(payload).encode("utf-8"))
+        if size > self._max_message_bytes:
+            raise ValueError("federated delivery message exceeds C0 byte budget")
+
+    def _put_nowait(self, executor: StreamExecutor, payload: ContextUnitPayload) -> None:
+        self.validate_message_size(payload)
+        executor.send_queue.put_nowait(payload)
+
+    @staticmethod
+    def _fail(pending: PendingRequest, exc: BaseException) -> None:
+        pending.accepted.set()
+        if not pending.future.done():
+            pending.future.set_exception(exc)
+
+    @staticmethod
+    def _resolve_caller(project_id: str) -> tuple[str, str]:
+        from contextunity.core.authz import resolve_token_tenant
+        from contextunity.core.tokens import ProjectBound
+
+        from contextunity.router.core.context import require_access_token
+
+        token = require_access_token()
+        tenant = resolve_token_tenant(token, boundary="Federated stream execution")
+        binding = token.project_binding
+        if not isinstance(binding, ProjectBound) or binding.project_id != project_id:
+            raise SecurityError("Federated delivery target does not match token project binding")
+        if not tenant:
+            raise SecurityError("Federated delivery requires a verified caller tenant")
+        return tenant, token.user_id or ""
+
+
 _manager: StreamExecutorManager | None = None
 
 
 def get_stream_executor_manager() -> StreamExecutorManager:
-    """Get or create the global ``StreamExecutorManager`` singleton.
-
-    Returns:
-        The singleton manager instance.
-    """
     global _manager
     if _manager is None:
         _manager = StreamExecutorManager()
     return _manager
 
 
-__all__ = ["StreamExecutorManager", "get_stream_executor_manager"]
+__all__ = [
+    "DeliveryUnknownError",
+    "PendingRequest",
+    "StreamExecutor",
+    "StreamExecutorManager",
+    "get_stream_executor_manager",
+]

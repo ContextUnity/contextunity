@@ -25,7 +25,7 @@ logger = get_contextunit_logger(__name__)
 class _RunnableToolBinding(Protocol):
     """Bound-tool runnable surface used by dispatcher."""
 
-    async def ainvoke(self, input: object, /, **kwargs: object) -> object: ...
+    async def ainvoke(self, input: list[BaseMessage]) -> BaseMessage: ...
 
 
 @runtime_checkable
@@ -140,7 +140,18 @@ async def agent_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
     system_prompt = _resolve_system_prompt(state)
     full_messages = [SystemMessage(content=system_prompt)] + list(state["messages"])
 
-    response = await llm_with_tools.ainvoke(full_messages)
+    from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
+    from contextunity.router.modules.models.langchain_gateway import (
+        invoke_langchain_tool_bound_model,
+    )
+
+    response = await invoke_langchain_tool_bound_model(
+        llm_with_tools,
+        full_messages,
+        config=config,
+        model_key=model_name,
+        context=ModelInvocationContext.dispatcher_agent(),
+    )
 
     return {
         **updates,

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import time
+from contextlib import nullcontext
 from typing import TypeGuard
 
 from contextunity.core import contextunit_pb2, get_contextunit_logger
@@ -20,11 +22,6 @@ from contextunity.router.core.context import (
     set_current_access_token,
 )
 from contextunity.router.cortex.types import GraphNodeExecutor
-from contextunity.router.modules.observability import (
-    get_langfuse_trace_id,
-    get_langfuse_trace_url,
-    trace_context,
-)
 from contextunity.router.service.decorators import grpc_error_handler
 from contextunity.router.service.helpers import make_response, parse_unit
 from contextunity.router.service.payloads import ExecuteAgentPayload, ExecuteNodePayload
@@ -35,7 +32,6 @@ from .helpers import (
     build_execution_token,
     build_run_config,
     get_registered_project_config,
-    log_execution_trace,
     prepare_execution,
     project_id_from_agent_id,
     resolve_execution_project_id,
@@ -43,7 +39,8 @@ from .helpers import (
     resolve_recursion_limit,
     serialize_messages,
 )
-from .metadata_helpers import execution_metadata_for_trace
+from .runtime_evidence_finalizer import finalize_runtime_evidence
+from .runtime_evidence_setup import setup_runtime_evidence
 from .types import (
     ExecutionMetadata,
     GraphResult,
@@ -190,48 +187,46 @@ class NodeExecutionMixin:
             config=params.config_overrides,
         )
 
-        execution_input, metadata, effective_user_id, callbacks, auto_tracer, langfuse_ctx = (
-            prepare_execution(
-                dummy_params,
-                tenant_id,
-                token,
-                self._project_configs,
-            )
+        execution_input, metadata, effective_user_id, callbacks, auto_tracer = prepare_execution(
+            dummy_params,
+            tenant_id,
+            token,
+            self._project_configs,
         )
+        project_config = metadata.get("project_config")
+        if project_config is None:
+            raise SecurityError("Execution requires a trusted registered project config")
 
-        langfuse_trace_id = ""
-        langfuse_trace_url = ""
         t0 = time.monotonic()
         result: GraphResult = {}
-        graph_error = ""
+        execution_failure: BaseException | None = None
 
         execution_token = build_execution_token(
             token,
             agent_id=params.graph_name,
             platform=str(metadata.get("platform", "grpc")),
         )
-        token_ref = set_current_access_token(execution_token)
-        accum_ref = init_provenance_accumulator()
+        runtime_evidence = setup_runtime_evidence(
+            token=token,
+            tenant_id=tenant_id,
+            graph_id=graph_name,
+            trace_id=unit.trace_id,
+            project_config=project_config,
+            metadata=metadata,
+            callbacks=callbacks,
+            baseline_tracer=auto_tracer,
+        )
+        metadata = runtime_evidence.metadata
+        callbacks = runtime_evidence.callbacks
+        execution_input["metadata"] = metadata
+
+        token_ref = None
+        accum_ref = None
         final_accum: list[str | tuple[str, ...]] = []
         try:
-            with trace_context(
-                session_id=str(metadata.get("session_id", "")),
-                platform=str(metadata.get("platform", "grpc")),
-                name=f"node_execute:{graph_name}:{params.node_name}",
-                user_id=effective_user_id,
-                trace_id=str(unit.trace_id),
-                trace_input=execution_input,
-                trace_metadata=execution_metadata_for_trace(metadata),
-                tenant_id=tenant_id,
-                langfuse_ctx=langfuse_ctx,
-            ):
-                langfuse_trace_id = get_langfuse_trace_id()
-                langfuse_trace_url = get_langfuse_trace_url(langfuse_ctx=langfuse_ctx)
-
-                if langfuse_trace_id:
-                    metadata["langfuse_trace_id"] = langfuse_trace_id
-                    metadata["langfuse_trace_url"] = langfuse_trace_url
-
+            token_ref = set_current_access_token(execution_token)
+            accum_ref = init_provenance_accumulator()
+            with nullcontext():
                 execution_input["metadata"] = metadata
 
                 project_config = get_registered_project_config(
@@ -257,14 +252,30 @@ class NodeExecutionMixin:
 
             result = serialize_messages(result)
             final_accum = get_accumulated_provenance()
+        except asyncio.CancelledError as exc:
+            final_accum = get_accumulated_provenance()
+            execution_failure = exc
+            raise
         except Exception as exc:  # graceful-degrade: node cleanup must not mask primary error
             final_accum = get_accumulated_provenance()
-            graph_error = str(exc)
-            logger.exception("ExecuteNode '%s' failed: %s", params.node_name, graph_error)
+            execution_failure = exc
+            logger.exception("ExecuteNode '%s' failed: %s", params.node_name, exc)
             raise
         finally:
-            reset_current_access_token(token_ref)
-            reset_provenance_accumulator(accum_ref)
+            context_cleanup_error: Exception | None = None
+            if token_ref is not None:
+                try:
+                    reset_current_access_token(token_ref)
+                except Exception as cleanup_error:
+                    context_cleanup_error = cleanup_error
+                    logger.warning("Failed to reset execution token context: %s", cleanup_error)
+            if accum_ref is not None:
+                try:
+                    reset_provenance_accumulator(accum_ref)
+                except Exception as cleanup_error:
+                    if context_cleanup_error is None:
+                        context_cleanup_error = cleanup_error
+                    logger.warning("Failed to reset provenance context: %s", cleanup_error)
 
             try:
                 if _node_has_pii_masking(metadata, params.node_name):
@@ -281,8 +292,12 @@ class NodeExecutionMixin:
             metadata["_inner_provenance"] = final_accum
 
             wall_ms = int((time.monotonic() - t0) * 1000)
-            await log_execution_trace(
-                auto_tracer=auto_tracer,
+            terminal_failure = (
+                execution_failure if execution_failure is not None else context_cleanup_error
+            )
+            await finalize_runtime_evidence(
+                setup=runtime_evidence,
+                failure=terminal_failure,
                 result=result,
                 token=execution_token,
                 tenant_id=tenant_id,
@@ -294,11 +309,9 @@ class NodeExecutionMixin:
                 last_user_msg="",
                 guard_result=None,
                 execution_input=execution_input,
-                error=graph_error,
             )
-            from contextunity.router.modules.observability import flush as langfuse_flush
-
-            langfuse_flush(langfuse_ctx)
+            if execution_failure is None and context_cleanup_error is not None:
+                raise context_cleanup_error
 
         wall_ms = int((time.monotonic() - t0) * 1000)
 
@@ -307,10 +320,6 @@ class NodeExecutionMixin:
             "node_name": params.node_name,
             "execution_ms": wall_ms,
         }
-
-        if langfuse_trace_id:
-            response_payload["langfuse_trace_id"] = langfuse_trace_id
-            response_payload["langfuse_trace_url"] = langfuse_trace_url
 
         return make_response(
             payload=response_payload,

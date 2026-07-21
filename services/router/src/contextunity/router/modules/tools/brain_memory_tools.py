@@ -1,45 +1,35 @@
 """Brain Memory Tools for Dispatcher Agent.
 
 Provides persistent memory operations backed by contextunity.brain via SDK.
-These tools expose episodic memory and entity (fact) storage to LLM agents.
+These tools expose conversation history memory and entity (fact) storage to LLM agents.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from contextunity.core.sdk import BrainClient
 
 from contextunity.core import ContextToken, get_contextunit_logger
-from contextunity.core.types import JsonDict, is_json_dict, is_json_value, is_object_dict
+from contextunity.core.sdk.conversation import (
+    ConversationRecord,
+    ConversationRecordWire,
+    conversation_record_to_wire,
+)
+from contextunity.core.types import JsonDict, is_json_dict
 
+from contextunity.router.core.conversation_history import append_router_conversation_record
 from contextunity.router.langchain_boundaries import tool
 from contextunity.router.modules.tools.schemas import MemoryRecallResult, MemoryStoreResult
 
 logger = get_contextunit_logger(__name__)
 
 
-def _episode_json_rows(episodes: Sequence[object]) -> list[JsonDict]:
-    rows: list[JsonDict] = []
-    for episode in episodes:
-        if is_json_dict(episode):
-            rows.append(episode)
-            continue
-        if not is_object_dict(episode):
-            continue
-        row: JsonDict = {}
-        valid = True
-        for key, value in episode.items():
-            if is_json_value(value):
-                row[str(key)] = value
-            else:
-                valid = False
-                break
-        if valid:
-            rows.append(row)
-    return rows
+def _conversation_record_json_rows(
+    conversation_records: list[ConversationRecord],
+) -> list[ConversationRecordWire]:
+    return [conversation_record_to_wire(record) for record in conversation_records]
 
 
 # Per-tenant BrainClient cache — each tenant gets a properly scoped client
@@ -81,64 +71,66 @@ def _get_brain_client(tenant_id: str) -> BrainClient:
 
 
 # ============================================================================
-# Episodic Memory Tools
+# Conversation History Memory Tools
 # ============================================================================
 
 
 @tool
-async def remember_episode(
+async def remember_conversation(
     content: str,
     user_id: str,
     session_id: str,
-    tenant_id: str = "default",
+    tenant_id: str,
     metadata: JsonDict | None = None,
 ) -> MemoryStoreResult:
-    """Store a conversation episode in long-term memory.
+    """Store a conversation conversation_record in long-term memory.
 
     Use this to persist important interaction moments that should be
-    remembered across sessions. Good candidates for episodes:
+    remembered across sessions. Good candidates for conversation_records:
     - Key decisions made by the user
     - Important questions and their answers
     - Completed tasks or milestones
     - User preferences expressed during conversation
 
     Args:
-        content: Episode summary (what happened)
+        content: Conversation Record summary (what happened)
         user_id: User identifier
         session_id: Current session identifier
         tenant_id: Tenant identifier for isolation
         metadata: Optional additional context
 
     Returns:
-        Dict with episode_id and success status
+        Dict with conversation_record_id and success status
     """
     try:
         brain = _get_brain_client(tenant_id)
-        episode_id = await brain.add_episode(
+        conversation_record_ref = await append_router_conversation_record(
+            brain,
             tenant_id=tenant_id,
             user_id=user_id,
             content=content,
             session_id=session_id,
             metadata=metadata,
         )
-        logger.info("Stored episode %s for user %s", episode_id, user_id)
+        conversation_record_id = str(conversation_record_ref.record_id)
+        logger.info("Stored conversation_record %s for user %s", conversation_record_id, user_id)
         return MemoryStoreResult(
             success=True,
-            episode_id=episode_id,
+            conversation_record_id=conversation_record_id,
             user_id=user_id,
         )
     except Exception as e:
-        logger.error("Failed to store episode: %s", e)
+        logger.error("Failed to store conversation_record: %s", e)
         return MemoryStoreResult(success=False, error=str(e))
 
 
 @tool
-async def recall_episodes(
+async def recall_conversation_history(
     user_id: str,
-    tenant_id: str = "default",
+    tenant_id: str,
     limit: int = 5,
 ) -> MemoryStoreResult:
-    """Recall recent conversation episodes from long-term memory.
+    """Recall recent conversation conversation_records from long-term memory.
 
     Use this to retrieve past interactions with a user, providing
     conversational continuity across sessions.
@@ -146,28 +138,31 @@ async def recall_episodes(
     Args:
         user_id: User identifier
         tenant_id: Tenant identifier for isolation
-        limit: Maximum number of episodes to retrieve (default: 5)
+        limit: Maximum number of conversation_records to retrieve (default: 5)
 
     Returns:
-        Dict with list of episodes (content, created_at, metadata)
+        Dict with list of conversation_records (content, created_at, metadata)
     """
     try:
         brain = _get_brain_client(tenant_id)
-        episodes = await brain.get_recent_episodes(
+        conversation_records = await brain.query_conversation_history(
             tenant_id=tenant_id,
+            projection="recent",
             user_id=user_id,
             limit=limit,
         )
-        logger.info("Retrieved %d episodes for user %s", len(episodes), user_id)
+        logger.info(
+            "Retrieved %d conversation_records for user %s", len(conversation_records), user_id
+        )
         return MemoryStoreResult(
             success=True,
-            episodes=_episode_json_rows(episodes),
-            count=len(episodes),
+            conversation_records=_conversation_record_json_rows(conversation_records),
+            count=len(conversation_records),
             user_id=user_id,
         )
     except Exception as e:
-        logger.error("Failed to recall episodes: %s", e)
-        return MemoryStoreResult(success=False, error=str(e), episodes=[])
+        logger.error("Failed to recall conversation_records: %s", e)
+        return MemoryStoreResult(success=False, error=str(e), conversation_records=[])
 
 
 # ============================================================================
@@ -180,7 +175,7 @@ async def learn_fact(
     user_id: str,
     key: str,
     value: str,
-    tenant_id: str = "default",
+    tenant_id: str,
     confidence: float = 1.0,
 ) -> MemoryRecallResult:
     """Store a persistent fact about the user.
@@ -230,7 +225,7 @@ async def learn_fact(
 @tool
 async def recall_facts(
     user_id: str,
-    tenant_id: str = "default",
+    tenant_id: str,
 ) -> MemoryRecallResult:
     """Recall all known facts about a user.
 
@@ -283,8 +278,8 @@ async def recall_facts(
 
 
 __all__ = [
-    "remember_episode",
-    "recall_episodes",
+    "remember_conversation",
+    "recall_conversation_history",
     "learn_fact",
     "recall_facts",
 ]

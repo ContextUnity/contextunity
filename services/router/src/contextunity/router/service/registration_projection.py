@@ -20,7 +20,21 @@ from contextunity.router.cortex.types import (
     RegisteredProjectConfig,
     RegisteredToolEntry,
 )
+from contextunity.router.modules.observability.run_evidence import EvidenceHash
 from contextunity.router.service.registration_tools import registered_federated_tool_entries
+
+_REGISTRATION_HASH_FIELD = "__registration_hash"
+
+
+def _validated_registration_hash(value: object) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ConfigurationError(message="Registration hash must be a SHA-256 digest")
+    try:
+        return EvidenceHash(value).value
+    except ValueError as exc:
+        raise ConfigurationError(message="Registration hash must be a SHA-256 digest") from exc
 
 
 def _tool_dict_to_registered(raw: JsonDict) -> RegisteredToolEntry | None:
@@ -88,6 +102,8 @@ def nodes_from_graph_map(graph_map: JsonDict) -> list[CompilerNodeSpec]:
 def registered_project_config_from_bundle(
     bundle: ContextUnitPayload,
     graph_map: JsonDict,
+    *,
+    registration_hash: str | None = None,
 ) -> RegisteredProjectConfig:
     """Project ``RegisterManifest`` bundle fields into the runtime store shape."""
     config: RegisteredProjectConfig = {}
@@ -95,11 +111,15 @@ def registered_project_config_from_bundle(
     project_id = project_id_raw if isinstance(project_id_raw, str) else ""
     if isinstance(project_id_raw, str) and project_id_raw:
         config["project_id"] = project_id_raw
+    validated_registration_hash = _validated_registration_hash(registration_hash)
+    if validated_registration_hash is not None:
+        config["registration_hash"] = validated_registration_hash
     allowed = parse_allowed_tenants_field(bundle.get("allowed_tenants"))
     if allowed:
         config["allowed_tenants"] = allowed
     config["policy"] = get_json_dict(bundle, "policy")
     config["conductor"] = get_json_dict(bundle, "conductor")
+    config["observability"] = get_json_dict(bundle, "observability")
     config["tools"] = tools_from_graph_federated_tools(bundle, project_id=project_id)
     config["services"] = get_json_dict(bundle, "services")
     config["graph"] = _graph_map_from_json(graph_map)
@@ -116,16 +136,21 @@ def registered_project_config_from_persisted(
     """Rebuild ``RegisteredProjectConfig`` from a Redis-persisted bundle payload."""
     policy_raw = payload.get("policy")
     conductor_raw = payload.get("conductor")
+    observability_raw = payload.get("observability")
     services_raw = payload.get("services")
     config: RegisteredProjectConfig = {}
     project_id_raw = payload.get("project_id")
     if isinstance(project_id_raw, str) and project_id_raw:
         config["project_id"] = project_id_raw
+    registration_hash = _validated_registration_hash(payload.get(_REGISTRATION_HASH_FIELD))
+    if registration_hash is not None:
+        config["registration_hash"] = registration_hash
     allowed = parse_allowed_tenants_field(payload.get("allowed_tenants"))
     if allowed:
         config["allowed_tenants"] = allowed
     config["policy"] = policy_raw if is_json_dict(policy_raw) else {}
     config["conductor"] = conductor_raw if is_json_dict(conductor_raw) else {}
+    config["observability"] = observability_raw if is_json_dict(observability_raw) else {}
     config["tools"] = (
         tools_from_graph_federated_tools(payload, project_id=project_id_raw)
         if isinstance(project_id_raw, str) and project_id_raw

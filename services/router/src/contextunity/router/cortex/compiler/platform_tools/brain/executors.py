@@ -1,19 +1,14 @@
 """Executor functions for Brain platform tools."""
 
-import json
-from typing import Any
-
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
-from contextunity.core.sdk.responses import EpisodeRecord
 from contextunity.core.types import (
     ContextUnitPayload,
     JsonDict,
     is_json_dict,
     is_json_value,
-    is_object_dict,
 )
-from langchain_core.callbacks import dispatch_custom_event
 
+from contextunity.router.core.conversation_history import append_router_conversation_record
 from contextunity.router.cortex.compiler.state_routing import read_state_input
 from contextunity.router.cortex.types import GraphState
 
@@ -21,57 +16,20 @@ from ..helpers.base import resolve_tenant_and_token
 from ..helpers.contracts import PlatformResult
 from ..helpers.state import get_last_message_text
 from .client import BrainKnowledgeGraphClient, get_brain_client
+from .read_memory import brain_memory_read_executor
+from .read_search import brain_search_executor
+from .read_synapse import brain_synapse_query_executor
 from .schemas import (
     BrainBlackboardReadConfig,
     BrainBlackboardWriteConfig,
     BrainKGQueryConfig,
-    BrainMemoryReadConfig,
     BrainMemoryWriteConfig,
-    BrainSearchConfig,
-    BrainSynapseQueryConfig,
     BrainSynapseRecordConfig,
     BrainSynapseUpdateQConfig,
     BrainUpsertConfig,
 )
 
 _get_brain_client = get_brain_client
-
-_MEMORY_FACT_CELL_KINDS = frozenset({"fact", "preference", "entity"})
-
-
-def _memory_fact_cell_kind(cell: ContextUnitPayload) -> str | None:
-    kind = cell.get("cell_kind")
-    if isinstance(kind, str) and kind:
-        return kind
-    meta = cell.get("metadata")
-    if is_json_dict(meta):
-        nested = meta.get("cell_kind")
-        if isinstance(nested, str) and nested:
-            return nested
-    return None
-
-
-def _cells_to_fact_map(cells: list[ContextUnitPayload]) -> JsonDict:
-    """Map BrainCell facts to the key/value dict consumed by memory injection."""
-    facts: JsonDict = {}
-    for index, cell in enumerate(cells):
-        kind = _memory_fact_cell_kind(cell)
-        if kind is not None and kind not in _MEMORY_FACT_CELL_KINDS:
-            continue
-        meta = cell.get("metadata")
-        if is_json_dict(meta):
-            key = meta.get("fact_key")
-            value = meta.get("fact_value")
-            if key is not None:
-                facts[str(key)] = str(value) if value is not None else ""
-                continue
-        content = cell.get("content")
-        if not isinstance(content, str) or not content.strip():
-            continue
-        cell_id = cell.get("id")
-        fallback_key = str(cell_id) if cell_id is not None else f"{kind or 'fact'}:{index}"
-        facts[fallback_key] = content.strip()
-    return facts
 
 
 def _synapse_q_update_requested(config: BrainSynapseUpdateQConfig) -> bool:
@@ -82,152 +40,10 @@ def _synapse_q_update_requested(config: BrainSynapseUpdateQConfig) -> bool:
     )
 
 
-async def _emit_memory_injection_failed(
-    exc: BaseException, *, tenant_id: str, component: str
-) -> None:
-    """Dispatch a typed ``memory_injection_failed`` event with the shared
-    DebugBus-ready envelope shape (``contextunity.core.faults.fault_event``)
-    and mirror it into Router DLQ-0 for replay while Event Journal is still
-    a later-phase target.
-    """
-    from contextunity.core.faults import fault_event
-
-    from contextunity.router.cortex.compiler.dlq0 import write_router_dlq_event
-
-    event = fault_event(
-        exc,
-        event_type="memory_injection_failed",
-        error_code="memory_injection.brain_call_failed",
-        tenant_id=tenant_id,
-        service="ContextRouter",
-        component=component,
-    )
-    try:
-        dispatch_custom_event("memory_injection_failed", event)
-    except RuntimeError:
-        pass
-    await write_router_dlq_event(event)
-
-
-async def brain_search_executor(state: GraphState, config: BrainSearchConfig) -> PlatformResult:
-    """Execute brain vector search."""
-    tenant_id, access_token = resolve_tenant_and_token(state, binding="brain_search")
-
-    client = _get_brain_client(tenant_id, access_token)
-
-    query_val = read_state_input(state, "query") or read_state_input(state, "search_query")
-    if isinstance(query_val, str) and query_val:
-        query = query_val
-    else:
-        query = get_last_message_text(state)
-
-    results = await client.search(
-        tenant_id=tenant_id,
-        query_text=query,
-        limit=config.top_k,
-        source_types=[config.collection] if config.collection else [],
-    )
-
-    return {"results": results, "query": query, "top_k": config.top_k}
-
-
-def _structured_cache_key(*parts: Any) -> str:
-    """Serialize cache-key parts as a JSON array (stable, separator-safe).
-
-    Prefer this over ``"|".join(...)`` so IDs/scopes that contain ``|``
-    (or values that stringify to ``"None"``) cannot collide.
-    """
-    return json.dumps(list(parts), separators=(",", ":"), sort_keys=False)
-
-
-def _memory_read_cache_key(tenant_id: str, user_id: str, config: BrainMemoryReadConfig) -> str:
-    return _structured_cache_key(
-        tenant_id,
-        user_id,
-        config.include_facts,
-        config.include_episodes,
-        config.last_n,
-        config.facts_limit,
-        config.search_depth,
-        config.scope_path,
-        config.memory_scope,
-    )
-
-
-async def brain_memory_read_executor(
-    state: GraphState, config: BrainMemoryReadConfig
-) -> PlatformResult:
-    """Read episodic memory and/or BrainCell facts, per include_* flags.
-
-    Uses a per-run cache at ``state["dynamic"]["_memory_read_cache"]`` for
-    identical parameter sets (Phase 3 M04).
-    """
-    tenant_id, access_token = resolve_tenant_and_token(state, binding="brain_memory_read")
-    user_id = access_token.user_id
-    if not user_id:
-        raise SecurityError("brain_memory_read requires a user-bound token")
-    if config.user_id is not None and config.user_id != user_id:
-        raise SecurityError("brain_memory_read user_id override must match the access token user")
-
-    cache_key = _memory_read_cache_key(tenant_id, user_id, config)
-    # Cache lives under state["memory"] when state_output_key is "memory"
-    # (default for _memory_load), and under dynamic when callers merge it.
-    raw_cache = read_state_input(state, "_memory_read_cache", default={})
-    if not is_object_dict(raw_cache) or not raw_cache:
-        memory_state = state.get("memory")
-        if is_object_dict(memory_state):
-            nested = memory_state.get("_memory_read_cache")
-            raw_cache = nested if is_object_dict(nested) else {}
-    cache = raw_cache if is_object_dict(raw_cache) else {}
-    cached = cache.get(cache_key)
-    if is_object_dict(cached):
-        return {
-            **cached,
-            "cache_hit": True,
-            "_memory_read_cache": cache,
-        }
-
-    client = _get_brain_client(tenant_id, access_token)
-
-    episodes: list[EpisodeRecord] = []
-    facts: JsonDict = {}
-    try:
-        if config.include_episodes:
-            episodes = await client.get_recent_episodes(
-                tenant_id=tenant_id,
-                user_id=user_id,
-                limit=config.last_n,
-            )
-        if config.include_facts:
-            cells = await client.query_cells(
-                tenant_id=tenant_id,
-                user_id=user_id,
-                limit=config.facts_limit,
-                scope_path=config.scope_path,
-            )
-            facts = _cells_to_fact_map(cells)
-    except Exception as exc:
-        await _emit_memory_injection_failed(exc, tenant_id=tenant_id, component="brain_memory_read")
-        raise
-
-    payload: PlatformResult = {
-        "episodes": episodes,
-        "facts": facts,
-        "user_id": user_id,
-        "search_depth": config.search_depth,
-        "scope_path": config.scope_path,
-        "cache_hit": False,
-    }
-    return {
-        **payload,
-        "_memory_read_cache": {**cache, cache_key: payload},
-    }
-
-
 async def brain_memory_write_executor(
     state: GraphState, config: BrainMemoryWriteConfig
 ) -> PlatformResult:
-    """Write episodic memory."""
+    """Write conversation history memory."""
     tenant_id, access_token = resolve_tenant_and_token(state, binding="brain_memory_write")
     user_id = access_token.user_id
     if not user_id:
@@ -241,20 +57,22 @@ async def brain_memory_write_executor(
 
     client = _get_brain_client(tenant_id, access_token)
 
-    episode_id = await client.add_episode(
+    conversation_record_ref = await append_router_conversation_record(
+        client,
         tenant_id=tenant_id,
         user_id=user_id,
         content=content,
         session_id=session_id,
+        graph_run_id=state.get("trace_id"),
     )
 
     from contextunity.router.cortex.memory.auto_extract import maybe_schedule_auto_extract
 
-    maybe_schedule_auto_extract(state=state, episode_id=episode_id)
+    maybe_schedule_auto_extract(state=state, conversation_record_ref=conversation_record_ref)
 
     return {
         "success": True,
-        "episode_id": episode_id,
+        "conversation_record_id": str(conversation_record_ref.record_id),
         "user_id": user_id,
         "memory_scope": config.memory_scope,
     }
@@ -353,7 +171,7 @@ async def brain_upsert_executor(state: GraphState, config: BrainUpsertConfig) ->
     if config.metadata_schema is not None and is_json_dict(config.metadata_schema):
         upsert_metadata = dict(config.metadata_schema)
 
-    result = await client.upsert(
+    result = await client.ingest_document(
         tenant_id=tenant_id,
         content=content,
         source_type=config.collection,
@@ -361,69 +179,6 @@ async def brain_upsert_executor(state: GraphState, config: BrainUpsertConfig) ->
     )
 
     return {"success": True, "result": result}
-
-
-def _synapse_query_cache_key(tenant_id: str, config: BrainSynapseQueryConfig) -> str:
-    return _structured_cache_key(
-        tenant_id,
-        config.action_type,
-        config.agent_id,
-        config.node_role,
-        config.status,
-        config.scope_path,
-        config.min_q,
-        config.limit,
-    )
-
-
-async def brain_synapse_query_executor(
-    state: GraphState, config: BrainSynapseQueryConfig
-) -> PlatformResult:
-    """Query BrainSynapses, reusing a per-run cache for identical parameters.
-
-    The cache lives at ``state["dynamic"]["_synapse_query_cache"]`` — reads
-    and writes correctly accumulate across nodes only when this tool's node
-    config sets ``state_output_key: "dynamic"`` (as the ``synapse_lookup``
-    auto-injected node does); other output keys are not reducer-merged
-    across nodes, so repeated calls with a different ``state_output_key``
-    each see an empty cache.
-    """
-    tenant_id, access_token = resolve_tenant_and_token(state, binding="brain_synapse_query")
-
-    cache_key = _synapse_query_cache_key(tenant_id, config)
-    raw_cache = read_state_input(state, "_synapse_query_cache", default={})
-    cache = raw_cache if is_object_dict(raw_cache) else {}
-    cached = cache.get(cache_key)
-    if isinstance(cached, list):
-        # Must still propagate the cache forward unchanged — omitting it
-        # here would wipe state["dynamic"]["_synapse_query_cache"] on the
-        # next node's merge (state_output_key="dynamic" replaces the whole
-        # dynamic dict with this return value), losing the cache for any
-        # third node even though this one was itself a hit.
-        return {"synapses": cached, "cache_hit": True, "_synapse_query_cache": cache}
-
-    client = _get_brain_client(tenant_id, access_token)
-    try:
-        results = await client.query_synapses(
-            tenant_id=tenant_id,
-            action_type=config.action_type,
-            agent_id=config.agent_id,
-            node_role=config.node_role,
-            status=config.status,
-            scope_path=config.scope_path,
-            min_q=config.min_q,
-            limit=config.limit,
-        )
-    except Exception as exc:
-        await _emit_memory_injection_failed(
-            exc, tenant_id=tenant_id, component="brain_synapse_query"
-        )
-        raise
-    return {
-        "synapses": results,
-        "cache_hit": False,
-        "_synapse_query_cache": {**cache, cache_key: results},
-    }
 
 
 async def brain_synapse_record_executor(

@@ -8,7 +8,7 @@ Usage:
     from contextunity.router.service.shield_client import shield_put_secret, shield_verify_secret
 
     # Store a secret:
-    shield_put_secret("acme/stream/auth_token", token_value)
+    shield_put_secret("acme/stream/auth_token", token_value, tenant_id="acme")
 
     # Verify (fetch + compare + discard):
     ok = shield_verify_secret("acme/stream/auth_token", candidate, tenant_id="acme")
@@ -110,7 +110,7 @@ def shield_put_secret(
     value: str,
     *,
     shield_url: str | None = None,
-    tenant_id: str | None = None,
+    tenant_id: str,
     tags: dict[str, str] | None = None,
 ) -> ContextUnitPayload:
     """Store a secret in Shield via gRPC ``PutSecret``. Raises ``PlatformServiceError`` on remote failure."""
@@ -125,7 +125,7 @@ def shield_put_secret(
             "value": value,
             "created_by": "contextunity.router:shield_client",
             "tags": tags or {"type": "stream_auth_token"},
-            "tenant_id": tenant_id or "default",
+            "tenant_id": tenant_id,
         },
         provenance=["contextunity.router:shield_client:put_secret"],
         security=SecurityScopes(write=["secrets:write"]),
@@ -159,7 +159,7 @@ def shield_get_secret(
     path: str,
     *,
     shield_url: str | None = None,
-    tenant_id: str | None = None,
+    tenant_id: str,
 ) -> str | None:
     """Fetch a secret value from Shield.  Returns value or None.
 
@@ -176,7 +176,7 @@ def shield_get_secret(
     stub, channel = _shield_stub(url)
 
     unit = ContextUnit(
-        payload={"path": path, "tenant_id": tenant_id or "default"},
+        payload={"path": path, "tenant_id": tenant_id},
         provenance=["contextunity.router:shield_client:get_secret"],
         security=SecurityScopes(read=["secrets:read"]),
     )
@@ -213,7 +213,7 @@ def shield_verify_secret(
     candidate: str,
     *,
     shield_url: str | None = None,
-    tenant_id: str | None = None,
+    tenant_id: str,
 ) -> bool:
     """Verify a candidate secret against Shield — stateless, constant-time.
 

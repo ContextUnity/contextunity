@@ -10,6 +10,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from contextunity.core.sdk.models import CellSearchResult
 from contextunity.core.tokens import ContextToken
 
 
@@ -38,7 +39,7 @@ class TestBrainSearchExecutor:
     """Test brain_search tool executor."""
 
     @pytest.mark.asyncio
-    async def test_calls_brain_client_search(self):
+    async def test_calls_canonical_braincell_search(self):
         from contextunity.router.cortex.compiler.platform_registry import (
             PlatformToolRegistry,
         )
@@ -51,10 +52,19 @@ class TestBrainSearchExecutor:
         registration = registry.get("brain_search")
 
         mock_client = AsyncMock()
-        mock_client.search.return_value = [{"id": "doc-1", "score": 0.95, "content": "test"}]
+        mock_client.search_cells.return_value = [
+            CellSearchResult(
+                id="doc-1",
+                tenant_id="test_tenant",
+                cell_kind="document",
+                content="test",
+                score=0.95,
+                source_type="test_collection",
+            )
+        ]
 
         with patch(
-            "contextunity.router.cortex.compiler.platform_tools.brain.executors._get_brain_client",
+            "contextunity.router.cortex.compiler.platform_tools.brain.read_search._get_brain_client",
             return_value=mock_client,
         ):
             from contextunity.router.cortex.compiler.platform_tools.brain import (
@@ -69,7 +79,7 @@ class TestBrainSearchExecutor:
 
         assert "results" in result
         assert len(result["results"]) == 1
-        mock_client.search.assert_called_once()
+        mock_client.search_cells.assert_called_once()
 
 
 class TestBrainBlackboardWriteExecutor:
@@ -170,7 +180,7 @@ class TestBrainSynapseQueryExecutor:
         mock_client.query_synapses.return_value = [{"id": "syn-1", "q_composite": 0.8}]
 
         with patch(
-            "contextunity.router.cortex.compiler.platform_tools.brain.executors._get_brain_client",
+            "contextunity.router.cortex.compiler.platform_tools.brain.read_synapse._get_brain_client",
             return_value=mock_client,
         ):
             from contextunity.router.cortex.compiler.platform_tools.brain import (
@@ -201,7 +211,7 @@ class TestBrainSynapseQueryExecutor:
         mock_client.query_synapses.return_value = [{"id": "syn-1"}]
 
         with patch(
-            "contextunity.router.cortex.compiler.platform_tools.brain.executors._get_brain_client",
+            "contextunity.router.cortex.compiler.platform_tools.brain.read_synapse._get_brain_client",
             return_value=mock_client,
         ):
             from contextunity.router.cortex.compiler.platform_tools.brain import (
@@ -238,7 +248,7 @@ class TestBrainSynapseQueryExecutor:
         mock_client.query_synapses.return_value = [{"id": "syn-1"}]
 
         with patch(
-            "contextunity.router.cortex.compiler.platform_tools.brain.executors._get_brain_client",
+            "contextunity.router.cortex.compiler.platform_tools.brain.read_synapse._get_brain_client",
             return_value=mock_client,
         ):
             from contextunity.router.cortex.compiler.platform_tools.brain import (
@@ -458,16 +468,16 @@ class TestMemoryInjectionFailedEvent:
         registration = registry.get("brain_memory_read")
 
         mock_client = AsyncMock()
-        mock_client.get_recent_episodes.side_effect = ConnectionError("brain down")
+        mock_client.query_conversation_history.side_effect = ConnectionError("brain down")
 
         dispatched: list[tuple[str, dict]] = []
         with (
             patch(
-                "contextunity.router.cortex.compiler.platform_tools.brain.executors._get_brain_client",
+                "contextunity.router.cortex.compiler.platform_tools.brain.read_memory._get_brain_client",
                 return_value=mock_client,
             ),
             patch(
-                "contextunity.router.cortex.compiler.platform_tools.brain.executors.dispatch_custom_event",
+                "contextunity.router.cortex.compiler.platform_tools.brain.read_common.dispatch_custom_event",
                 side_effect=lambda name, payload: dispatched.append((name, payload)),
             ),
             patch(
@@ -509,11 +519,11 @@ class TestMemoryInjectionFailedEvent:
         dispatched: list[tuple[str, dict]] = []
         with (
             patch(
-                "contextunity.router.cortex.compiler.platform_tools.brain.executors._get_brain_client",
+                "contextunity.router.cortex.compiler.platform_tools.brain.read_synapse._get_brain_client",
                 return_value=mock_client,
             ),
             patch(
-                "contextunity.router.cortex.compiler.platform_tools.brain.executors.dispatch_custom_event",
+                "contextunity.router.cortex.compiler.platform_tools.brain.read_common.dispatch_custom_event",
                 side_effect=lambda name, payload: dispatched.append((name, payload)),
             ),
             patch(
@@ -553,11 +563,11 @@ class TestMemoryInjectionFailedEvent:
         dispatched: list[tuple[str, dict]] = []
         with (
             patch(
-                "contextunity.router.cortex.compiler.platform_tools.brain.executors._get_brain_client",
+                "contextunity.router.cortex.compiler.platform_tools.brain.read_synapse._get_brain_client",
                 return_value=mock_client,
             ),
             patch(
-                "contextunity.router.cortex.compiler.platform_tools.brain.executors.dispatch_custom_event",
+                "contextunity.router.cortex.compiler.platform_tools.brain.read_common.dispatch_custom_event",
                 side_effect=lambda name, payload: dispatched.append((name, payload)),
             ),
         ):

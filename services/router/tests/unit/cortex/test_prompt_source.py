@@ -120,6 +120,20 @@ def test_shield_enabled_prompt_uses_active_tenant(monkeypatch):
     assert calls == [("sample_project/prompts/planner", "tenant-b")]
 
 
+def test_shield_enabled_prompt_rejects_ambiguous_scope_without_active_tenant(monkeypatch):
+    monkeypatch.setattr(
+        "contextunity.router.service.shield_client.shield_get_secret",
+        lambda *args, **kwargs: pytest.fail("Shield should not be called"),
+    )
+
+    with pytest.raises(SecurityError, match="multiple allowed_tenants"):
+        resolve_node_prompt(
+            _state(token_tenants=("tenant-a", "tenant-b")),
+            "planner",
+            "Injected manifest prompt",
+        )
+
+
 def test_shield_enabled_prompt_rejects_active_tenant_outside_scope(monkeypatch):
     monkeypatch.setattr(
         "contextunity.router.service.shield_client.shield_get_secret",

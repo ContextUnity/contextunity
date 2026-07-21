@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from contextunity.router.cortex.compiler.types import CompilerDataSourceSpec
 from contextunity.router.cortex.types import GraphState, StateUpdate, extract_message_content
 from contextunity.router.cortex.utils.pipeline import pipeline_log
-from contextunity.router.modules.observability import retrieval_span
+from contextunity.router.modules.observability.scoped_observation import observation_scope
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +135,7 @@ async def perform_web_search(state: GraphState) -> StateUpdate:
         if messages:
             queries = [extract_message_content(messages[-1])]
 
-    with retrieval_span(name=f"web_search_{provider}", input_data={"queries": queries}):
+    with observation_scope(name=f"web_search_{provider}", attributes={"query_count": len(queries)}):
         t0 = time.perf_counter()
 
         results: list[str] = []

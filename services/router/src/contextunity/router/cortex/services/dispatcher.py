@@ -8,25 +8,34 @@ from collections.abc import AsyncIterator, Sequence
 from typing import Protocol, runtime_checkable
 
 from contextunity.core import ContextToken, get_contextunit_logger
-from contextunity.core.exceptions import ConfigurationError, RedisNotAvailable
+from contextunity.core.exceptions import ConfigurationError as ConfigurationError
+from contextunity.core.exceptions import RedisNotAvailable
 from contextunity.core.parsing import json_dumps
-from contextunity.core.types import is_object_list
+from contextunity.core.types import is_object_list as is_object_list
+from langchain_core.callbacks.base import BaseCallbackHandler
 from langchain_core.messages import BaseMessage
 from langchain_core.runnables.config import RunnableConfig
 
 from contextunity.router.core import get_core_config
 from contextunity.router.cortex.dispatcher_agent.types import (
     DispatcherState,
-    is_dispatcher_state,
     make_dispatcher_state,
-    validated_dispatcher_stream_event,
 )
-from contextunity.router.cortex.types import ExecutionMetadata, StateUpdate, extract_message_content
-from contextunity.router.modules.observability import (
-    LangfuseRequestCtx,
-    get_langfuse_callbacks,
-    trace_context,
+from contextunity.router.cortex.dispatcher_agent.types import (
+    is_dispatcher_state as is_dispatcher_state,
 )
+from contextunity.router.cortex.dispatcher_agent.types import (
+    validated_dispatcher_stream_event as validated_dispatcher_stream_event,
+)
+from contextunity.router.cortex.types import (
+    ExecutionMetadata,
+    StateUpdate,
+)
+from contextunity.router.cortex.types import (
+    extract_message_content as extract_message_content,
+)
+
+from .dispatcher_runtime import DispatcherRuntimeMixin
 
 logger = get_contextunit_logger(__name__)
 
@@ -106,7 +115,7 @@ class _DispatcherGraphAdapter:
         return method(input, config=config)
 
 
-class DispatcherService:
+class DispatcherService(DispatcherRuntimeMixin[_DispatcherGraphAdapter]):
     """Always-active dispatcher agent service.
 
     This service maintains a persistent graph instance and provides
@@ -195,70 +204,6 @@ class DispatcherService:
             raise ServiceStartupError("Dispatcher graph failed to initialize")
         return self._graph
 
-    async def _deduplicate_messages(
-        self,
-        messages: Sequence[BaseMessage],
-        config: RunnableConfig,
-    ) -> Sequence[BaseMessage]:
-        """Remove messages that already exist in the checkpoint.
-
-        Strategy:
-        1. Load existing messages from checkpoint.
-        2. Extract content strings from both existing and incoming.
-        3. Find the longest suffix of incoming that overlaps with existing.
-        4. Return only the non-overlapping tail.
-
-        If no checkpointer or no overlap → return original messages unchanged.
-        """
-        if self._graph is None or self._graph.checkpointer is None or not messages:
-            return messages
-
-        try:
-            state_now = await self._graph.aget_state(config)
-            existing_raw = state_now.values.get("messages", [])
-            if not is_object_list(existing_raw) or not existing_raw:
-                return messages
-            existing_msgs = existing_raw
-        except Exception as e:  # graceful-degrade: dedup falls back to full message list
-            logger.warning("Dedup: failed to read state: %s", e)
-            return messages
-
-        existing_contents = [extract_message_content(message) for message in existing_msgs]
-        incoming_contents = [extract_message_content(message) for message in messages]
-
-        # Find the longest overlap: the tail of existing that matches a
-        # prefix of incoming.  We want the earliest point in incoming
-        # where the whole remaining existing tail has already been seen.
-        #
-        # Simpler approach: walk incoming backwards & find where the last
-        # existing message appears. Everything after that is new.
-        last_existing_content = existing_contents[-1]
-
-        # Check from the END of incoming backwards to find the latest position
-        # where last_existing_content appears (the client may have re-sent
-        # partial history).
-        cut_point = -1
-        for i in range(len(incoming_contents) - 1, -1, -1):
-            if incoming_contents[i] == last_existing_content:
-                cut_point = i
-                break
-
-        if cut_point >= 0:
-            new_msgs = messages[cut_point + 1 :]
-            if not new_msgs:
-                return messages
-            if len(new_msgs) < len(messages):
-                logger.debug(
-                    "Dedup: stripped %d existing msgs, keeping %d new",
-                    cut_point + 1,
-                    len(new_msgs),
-                )
-            return new_msgs
-
-        # No overlap found — client sent entirely new messages.
-        # This is fine, pass them through.
-        return messages
-
     def _build_state(
         self,
         messages: Sequence[BaseMessage],
@@ -298,7 +243,7 @@ class DispatcherService:
         metadata: ExecutionMetadata | None,
         access_token: ContextToken,
     ) -> RunnableConfig:
-        """Build RunnableConfig with Langfuse + BrainAutoTracer callbacks.
+        """Build RunnableConfig with the Brain execution tracer callback.
 
         The checkpointer thread is isolated by tenant, trusted project,
         authenticated principal, and client session.
@@ -323,193 +268,13 @@ class DispatcherService:
         )
         thread_id = "dispatcher:" + hashlib.sha256(checkpoint_scope.encode()).hexdigest()
 
-        langfuse_ctx = LangfuseRequestCtx.from_metadata(dict(meta))
-        callbacks = list(
-            get_langfuse_callbacks(
-                session_id=session_id,
-                user_id=effective_user_id,
-                platform=platform,
-                langfuse_ctx=langfuse_ctx,
-            )
-        )
         from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
 
-        callbacks.append(BrainAutoTracer())
+        callbacks: list[BaseCallbackHandler] = [BrainAutoTracer()]
         return RunnableConfig(
             configurable={"thread_id": thread_id},
             callbacks=callbacks,
         )
-
-    async def invoke(
-        self,
-        messages: Sequence[BaseMessage],
-        *,
-        access_token: ContextToken,
-        tenant_id: str = "default",
-        session_id: str = "default",
-        platform: str = "api",
-        metadata: ExecutionMetadata | None = None,
-        max_iterations: int = 10,
-        allowed_tools: list[str] | None = None,
-        denied_tools: list[str] | None = None,
-        trace_id: str | None = None,
-    ) -> DispatcherState:
-        """Invoke the dispatcher agent.
-
-        Args:
-            messages: List of LangChain BaseMessage objects
-            access_token: ContextToken for capability-based access control
-            tenant_id: Tenant identifier for multi-tenant isolation
-            session_id: Session identifier
-            platform: Platform identifier (api, web, telegram, etc.)
-            metadata: Additional metadata
-            max_iterations: Maximum number of agent iterations
-            allowed_tools: Explicit tool allowlist. ``None`` derives from token; empty denies all.
-            denied_tools: List of denied tool names (blacklist)
-            trace_id: Distributed trace ID (auto-generated if not provided)
-
-        Returns:
-            Final state dict from graph execution
-        """
-        import uuid
-
-        self._ensure_initialized()
-
-        from contextunity.router.service.mixins.execution.helpers import (
-            resolve_dispatcher_tenant_id,
-        )
-
-        tenant_id = resolve_dispatcher_tenant_id(tenant_id, access_token)
-
-        if trace_id is None:
-            trace_id = uuid.uuid4().hex
-
-        config = self._build_config(tenant_id, session_id, platform, metadata, access_token)
-
-        # Deduplicate messages if checkpointer is active to avoid history explosion
-        messages = await self._deduplicate_messages(messages, config)
-
-        state = self._build_state(
-            messages,
-            tenant_id,
-            session_id,
-            platform,
-            metadata,
-            max_iterations,
-            allowed_tools,
-            denied_tools,
-            trace_id,
-            access_token,
-        )
-
-        effective_user_id: str | None = getattr(access_token, "user_id", None)
-        meta = metadata or ExecutionMetadata()
-        langfuse_ctx = LangfuseRequestCtx.from_metadata(dict(meta))
-
-        with trace_context(
-            session_id=session_id,
-            platform=platform,
-            name="dispatcher_invoke",
-            user_id=effective_user_id,
-            trace_id=trace_id,
-            trace_input={"messages": messages},
-            trace_metadata=dict(meta),
-            tenant_id=tenant_id,
-            agent_id=meta.get("agent_id"),
-            graph_name=meta.get("graph_name"),
-            langfuse_ctx=langfuse_ctx,
-        ):
-            result_raw = await self.graph.ainvoke(state, config=config)
-
-        if is_dispatcher_state(result_raw):
-            return result_raw
-        raise ConfigurationError(
-            message=(
-                "Dispatcher graph returned invalid state "
-                f"({type(result_raw).__name__}); refusing to discard graph output."
-            )
-        )
-
-    async def stream(
-        self,
-        messages: Sequence[BaseMessage],
-        *,
-        access_token: ContextToken,
-        tenant_id: str = "default",
-        session_id: str = "default",
-        platform: str = "api",
-        metadata: ExecutionMetadata | None = None,
-        max_iterations: int = 10,
-        allowed_tools: list[str] | None = None,
-        denied_tools: list[str] | None = None,
-        trace_id: str | None = None,
-    ) -> AsyncIterator[StateUpdate]:
-        """Stream results from the dispatcher agent.
-
-        Args:
-            messages: List of messages (LangChain format)
-            access_token: ContextToken for capability-based access control
-            tenant_id: Tenant identifier for multi-tenant isolation
-            session_id: Session identifier
-            platform: Platform identifier
-            metadata: Additional metadata
-            max_iterations: Maximum number of agent iterations
-            allowed_tools: Explicit tool allowlist. ``None`` derives from token; empty denies all.
-            denied_tools: List of denied tool names (blacklist)
-
-        Yields:
-            Events from graph execution
-        """
-        self._ensure_initialized()
-
-        import uuid
-
-        from contextunity.router.service.mixins.execution.helpers import (
-            resolve_dispatcher_tenant_id,
-        )
-
-        tenant_id = resolve_dispatcher_tenant_id(tenant_id, access_token)
-
-        if trace_id is None:
-            trace_id = uuid.uuid4().hex
-
-        config = self._build_config(tenant_id, session_id, platform, metadata, access_token)
-
-        # Deduplicate messages if checkpointer is active
-        messages = await self._deduplicate_messages(messages, config)
-
-        state = self._build_state(
-            messages,
-            tenant_id,
-            session_id,
-            platform,
-            metadata,
-            max_iterations,
-            allowed_tools,
-            denied_tools,
-            trace_id,
-            access_token,
-        )
-
-        effective_user_id: str | None = getattr(access_token, "user_id", None)
-        meta = metadata or ExecutionMetadata()
-        langfuse_ctx = LangfuseRequestCtx.from_metadata(dict(meta))
-
-        with trace_context(
-            session_id=session_id,
-            platform=platform,
-            name="dispatcher_stream",
-            user_id=effective_user_id,
-            trace_id=trace_id,
-            trace_input={"messages": messages},
-            trace_metadata=dict(meta),
-            tenant_id=tenant_id,
-            agent_id=meta.get("agent_id"),
-            graph_name=meta.get("graph_name"),
-            langfuse_ctx=langfuse_ctx,
-        ):
-            async for event in self.graph.astream(state, config=config):
-                yield validated_dispatcher_stream_event(event)
 
     @staticmethod
     def _resolve_allowed_tools(

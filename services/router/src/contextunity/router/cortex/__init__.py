@@ -2,14 +2,7 @@
 
 This package provides the LangGraph-based RAG agent for knowledge-driven question answering.
 
-Usage:
-    from contextunity.router.cortex import compile_graph
-    from contextunity.router.modules.observability import get_langfuse_callbacks
-
-    # Compile and invoke with tracing
-    graph = compile_graph()
-    callbacks = get_langfuse_callbacks(session_id="my_session", user_id="user123")
-    result = graph.invoke(input_state, config={"callbacks": callbacks})
+Use the runtime execution gateway so Brain-first evidence and policy gates are applied.
 """
 
 from __future__ import annotations

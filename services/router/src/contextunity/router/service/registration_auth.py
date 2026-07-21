@@ -24,6 +24,7 @@ async def build_registration_verifier(
     *,
     token_str: str,
     project_id: str,
+    shield_enabled: bool,
 ) -> VerifierBackend:
     """Build a verifier backend for registration/auth bootstrap."""
     parts = token_str.rsplit(".", 2)
@@ -42,7 +43,20 @@ async def build_registration_verifier(
             f"Registration token project mismatch: token='{caller_project_id}', target='{project_id}'"
         )
 
+    from contextunity.core.auth_posture import resolve_auth_runtime_posture
+    from contextunity.core.config import get_core_config
+
+    config = get_core_config()
+    posture = resolve_auth_runtime_posture(
+        local_mode=config.local_mode,
+        shield_enabled=shield_enabled,
+    )
+
     if "session" in key_version:
+        if not posture.shield_enabled:
+            raise SecurityError(
+                "Shield session token rejected because this manifest disables Shield"
+            )
         from contextunity.router.service.shield_client import get_shield_url
 
         shield_url = get_shield_url()
@@ -70,17 +84,29 @@ async def build_registration_verifier(
 
         return Ed25519Backend(public_key_b64=public_key_b64, kid=kid)
 
-    from contextunity.core.config import get_core_config
+    if posture.shield_enabled:
+        raise SecurityError(
+            "Project HMAC registration is not admitted when manifest Shield is enabled"
+        )
 
-    stored_secret = get_core_config().security.project_secret
+    from contextunity.core.auth_posture import resolve_platform_hmac_secret
+
+    try:
+        stored_secret = resolve_platform_hmac_secret(
+            posture,
+            platform_secret=config.security.platform_secret,
+            project_secret=config.security.project_secret,
+        )
+    except ValueError as exc:
+        raise SecurityError(str(exc)) from exc
     if stored_secret:
         from contextunity.core.signing import HmacBackend
 
         return HmacBackend(project_id, stored_secret)
 
     raise SecurityError(
-        f"No project-scoped HMAC secret available for project '{project_id}'. "
-        + "Set CU_PROJECT_SECRET or use a Shield session token."
+        f"No platform HMAC secret available for project '{project_id}'. "
+        + "Set CU_PLATFORM_SECRET or enable Shield and use a session token."
     )
 
 
@@ -88,6 +114,7 @@ async def get_verified_registration_auth_context(
     context: ServicerContext[ContextUnit, ContextUnit],
     *,
     project_id: str,
+    shield_enabled: bool,
 ) -> VerifiedAuthContext:
     """Verify registration token and return canonical auth context."""
     from contextunity.core.token_utils import verify_token_string
@@ -99,6 +126,7 @@ async def get_verified_registration_auth_context(
     backend = await build_registration_verifier(
         token_str=token_str,
         project_id=project_id,
+        shield_enabled=shield_enabled,
     )
     token = verify_token_string(token_str, backend)
     if token is None:
@@ -106,4 +134,26 @@ async def get_verified_registration_auth_context(
     if token.is_expired():
         raise SecurityError(f"Registration token expired for project '{project_id}'.")
 
-    return VerifiedAuthContext.from_token(token, token_str, project_id=project_id)
+    from contextunity.core.auth_posture import (
+        LEGACY_PROJECT_BINDING_MIGRATION_ENABLED,
+        VerifierAuthority,
+        resolve_verified_project_binding,
+    )
+    from contextunity.core.tokens import ProjectBound
+
+    try:
+        binding = resolve_verified_project_binding(
+            token,
+            authority=(
+                VerifierAuthority.SHIELD_PROJECT
+                if "session" in token_str.rsplit(".", 2)[0]
+                else VerifierAuthority.PLATFORM_HMAC
+            ),
+            verifier_project_id=project_id,
+            allow_legacy_project=LEGACY_PROJECT_BINDING_MIGRATION_ENABLED,
+        )
+    except PermissionError as exc:
+        raise SecurityError("Registration token project binding is invalid") from exc
+    if not isinstance(binding, ProjectBound) or binding.project_id != project_id:
+        raise SecurityError("Registration requires an exact signed ProjectBound token")
+    return VerifiedAuthContext.from_token(token, token_str, project_binding=binding)

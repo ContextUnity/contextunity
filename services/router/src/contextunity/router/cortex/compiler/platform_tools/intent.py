@@ -24,7 +24,7 @@ from contextunity.router.cortex.utils.taxonomy_loader import (
     get_taxonomy_canonical_map,
     get_taxonomy_top_level_categories,
 )
-from contextunity.router.modules.observability import retrieval_span
+from contextunity.router.modules.observability.scoped_observation import observation_scope
 
 
 class DetectIntentConfig(BaseModel, frozen=True):
@@ -179,7 +179,9 @@ async def detect_intent(state: GraphState) -> StateUpdate:
     if ds_text:
         system_prompt += f"\n{ds_text}"
 
-    with retrieval_span(name="detect_intent", input_data={"query": user_query[:200]}) as span_ctx:
+    with observation_scope(
+        name="detect_intent", attributes={"query": user_query[:200]}
+    ) as span_ctx:
         t0 = time.perf_counter()
 
         # Build prompt from system and user messages
@@ -195,7 +197,18 @@ async def detect_intent(state: GraphState) -> StateUpdate:
             max_output_tokens=256,
         )
 
-        resp = await llm.generate(request)
+        from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
+        from contextunity.router.modules.models.runtime_gateway import (
+            create_runtime_model_invocation_gateway,
+        )
+
+        resp = (
+            await create_runtime_model_invocation_gateway().generate(
+                llm,
+                request,
+                context=ModelInvocationContext.platform_intent(),
+            )
+        ).response
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
         pipeline_log("detect_intent.llm", duration_ms=elapsed_ms)
         span_ctx["output"] = {"elapsed_ms": elapsed_ms}

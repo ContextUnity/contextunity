@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Coroutine
+from uuid import NAMESPACE_URL, uuid5
 
 import pytest
+from contextunity.core.sdk.conversation import (
+    ConversationRecordRef,
+    conversation_source_hash,
+)
 from contextunity.core.tokens import TokenBuilder
 
 from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
@@ -15,6 +20,15 @@ from contextunity.router.cortex.memory.auto_extract_coordination import (
     InMemoryExtractionCoordinator,
     RedisExtractionCoordinator,
 )
+
+
+def _conversation_ref(identity: str, *, tenant_id: str = "acme_backend") -> ConversationRecordRef:
+    return ConversationRecordRef(
+        record_id=uuid5(NAMESPACE_URL, f"test:conversation:{tenant_id}:{identity}"),
+        tenant_id=tenant_id,
+        source_hash=conversation_source_hash(f"test:{tenant_id}:{identity}"),
+        idempotency_key=f"test:{identity}",
+    )
 
 
 class _AtomicStore:
@@ -161,7 +175,9 @@ async def test_deployed_coordination_failure_skips_before_extraction(
                 "__token__": token,
                 "messages": [{"role": "user", "content": "stable preference"}],
             },
-            episode_id="episode-a",
+            conversation_record_ref=_conversation_ref(
+                "conversation_record-a", tenant_id="tenant-a"
+            ),
         )
         await asyncio.sleep(0)
         await asyncio.sleep(0)

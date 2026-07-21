@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 
 import grpc
 from contextunity.core import (
@@ -19,9 +20,11 @@ logger = get_contextunit_logger(__name__)
 async def serve():
     """Start the gRPC server for Router Service."""
     from contextunity.router.core import set_core_config
-    from contextunity.router.core.config import get_core_config
+    from contextunity.router.core.config import get_core_config, resolve_runtime_endpoints
 
-    cfg = get_core_config()  # Load service config once
+    # Pure config load, then one mesh resolution at process start (not on every
+    # get_core_config() in tests or helpers).
+    cfg = resolve_runtime_endpoints(get_core_config())
     set_core_config(cfg)
 
     setup_logging(config=cfg, service_name="contextunity.router")
@@ -59,7 +62,20 @@ async def serve():
 
     from contextunity.core.grpc_utils import graceful_shutdown, start_grpc_server
 
-    heartbeat_task = await start_grpc_server(
+    # Validate and perform a configured one-time import before binding the
+    # service port: a malformed legacy source must fail startup cleanly rather
+    # than leave an accepting Router without its durability owner.
+    fault_spool_stop = asyncio.Event()
+    fault_spool_task: asyncio.Task[None] | None = None
+    if cfg.memory.udb.enabled and cfg.memory.udb.fault_spool_enabled:
+        from contextunity.router.cortex.fault_spool import (
+            import_router_legacy_fault_spool,
+            run_router_fault_spool_loop,
+        )
+
+        await import_router_legacy_fault_spool()
+
+    runtime_handle = await start_grpc_server(
         server,
         "router",
         port,
@@ -73,14 +89,43 @@ async def serve():
     # Restore persisted project registrations from Redis
     await dispatcher.restore_registrations()
 
-    # Wait for shutdown signal, drain streams, stop server
+    # Start this Router process's bounded local replay loop after registration restore.
+    if cfg.memory.udb.enabled and cfg.memory.udb.fault_spool_enabled:
+        from contextunity.router.cortex.fault_spool import run_router_fault_spool_loop
+
+        fault_spool_task = asyncio.create_task(
+            run_router_fault_spool_loop(fault_spool_stop),
+            name="router-fault-spool-replay",
+        )
+
+    # Wait for shutdown signal, drain streams, stop server.
     from contextunity.router.service.stream_executors import get_stream_executor_manager
+
+    async def _before_stop() -> None:
+        fault_spool_stop.set()
+        if fault_spool_task is not None:
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(fault_spool_task),
+                    timeout=cfg.memory.udb.fault_spool.writer_lease_seconds,
+                )
+            except TimeoutError:
+                logger.warning("Router FaultSpool replay task did not stop before its lease window")
+                fault_spool_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await fault_spool_task
+        await get_stream_executor_manager().drain_all()
+        from contextunity.router.modules.observability.external_telemetry_runtime import (
+            shutdown_external_telemetry,
+        )
+
+        await shutdown_external_telemetry()
 
     await graceful_shutdown(
         server,
         "Router",
-        heartbeat_task=heartbeat_task,
-        before_stop=get_stream_executor_manager().drain_all,
+        runtime_handle=runtime_handle,
+        before_stop=_before_stop,
     )
 
 

@@ -1,6 +1,6 @@
 """RouterConductor — cost-aware model selection (Phase 3 M05).
 
-Runtime path: :func:`select_model_runtime` (L0∪L1 resolve, catalog, BrainSynapse Q).
+Runtime path: :func:`select_model_runtime` (C0∪C1 resolve, catalog, BrainSynapse Q).
 Pure policy: :func:`select_cheapest_viable`. Catalog: versioned ``models.yml``.
 """
 

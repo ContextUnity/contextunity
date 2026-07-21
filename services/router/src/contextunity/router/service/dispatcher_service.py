@@ -15,6 +15,7 @@ from contextunity.core import get_contextunit_logger, router_pb2_grpc
 
 from contextunity.router.service.mixins import (
     ExecutionMixin,
+    FaultSpoolMixin,
     IntrospectionMixin,
     PersistenceMixin,
     RegistrationMixin,
@@ -32,6 +33,7 @@ logger = get_contextunit_logger(__name__)
 
 class DispatcherService(
     ExecutionMixin,
+    FaultSpoolMixin,
     IntrospectionMixin,
     RegistrationMixin,
     StreamMixin,

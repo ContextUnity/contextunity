@@ -20,12 +20,12 @@ class SubAgentPromptGenerator:
     _brain_endpoint: str
     _brain_clients: dict[str, BrainClient]
 
-    def __init__(self, brain_endpoint: str = "brain.contextunity.ts.net:50051"):
-        """Initialize prompt generator.
+    def __init__(self, brain_endpoint: str | None = None):
+        """Initialize prompt generator from explicit or Router service-discovery config."""
+        if brain_endpoint is None:
+            from contextunity.router.core.config import get_core_config
 
-        Args:
-            brain_endpoint: Brain gRPC endpoint
-        """
+            brain_endpoint = get_core_config().brain_url
         self._brain_endpoint = brain_endpoint
         self._brain_clients = {}
 
@@ -44,7 +44,7 @@ class SubAgentPromptGenerator:
         self,
         task: SpawnTask,
         agent_type: str,
-        tenant_id: str = "default",
+        tenant_id: str,
         limit: int = 5,
     ) -> str:
         """Generate sub-agent manifest (system prompt) from Brain knowledge.
@@ -112,7 +112,7 @@ class SubAgentPromptGenerator:
             List of knowledge chunks
         """
         try:
-            search_results = await self._brain_client(tenant_id).search(
+            search_results = await self._brain_client(tenant_id).search_cells(
                 tenant_id=tenant_id,
                 query_text=query,
                 limit=limit,
@@ -132,8 +132,8 @@ class SubAgentPromptGenerator:
             logger.debug("Retrieved %s semantic memory chunks", len(results))
             return results
 
-        except Exception as e:
-            logger.warning("Failed to query semantic memory: %s", e)
+        except Exception:
+            logger.warning("Failed to query semantic memory")
             return []
 
     async def _query_procedural_memory(
@@ -158,7 +158,7 @@ class SubAgentPromptGenerator:
             # Query for tools relevant to agent type and task
             query = f"{agent_type} {task_description} tools examples"
 
-            search_results = await self._brain_client(tenant_id).search(
+            search_results = await self._brain_client(tenant_id).search_cells(
                 tenant_id=tenant_id,
                 query_text=query,
                 limit=limit,
@@ -178,8 +178,8 @@ class SubAgentPromptGenerator:
             logger.debug("Retrieved %s procedural memory chunks", len(results))
             return results
 
-        except Exception as e:
-            logger.warning("Failed to query procedural memory: %s", e)
+        except Exception:
+            logger.warning("Failed to query procedural memory")
             return []
 
     def _build_manifest(

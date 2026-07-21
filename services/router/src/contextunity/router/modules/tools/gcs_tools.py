@@ -214,9 +214,9 @@ async def gcs_list(
 
 # ── Auto-register tools ──────────────────────────────────────────
 
-register_tool(gcs_upload, permission="storage:write")
-register_tool(gcs_download, permission="storage:read")
-register_tool(gcs_list, permission="storage:read")
+register_tool(gcs_upload, permission="storage:write", effect_policy="effectful")
+register_tool(gcs_download, permission="storage:read", effect_policy="read_only")
+register_tool(gcs_list, permission="storage:read", effect_policy="read_only")
 
 logger.info("Registered 3 GCS storage tools")
 

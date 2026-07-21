@@ -23,10 +23,9 @@ _DEFAULT_LOCAL_SHIELD_URL = "localhost:50054"
 def _get_shield_url() -> str:
     """Lazily resolve Shield gRPC URL from Router config (cached).
 
-    Uses the Router-specific config where ``_resolve_service_endpoints``
-    has already set ``shield_grpc_host`` to empty when Shield is not
-    reachable.  The core config always has a default (localhost:50054)
-    and must NOT be used here.
+    Uses the resolved Router config, where ``shield_url`` is empty when
+    Shield is disabled. The core config default (localhost:50054) must not
+    be substituted here.
     """
     global _shield_url, _shield_url_resolved
     if _shield_url_resolved:

@@ -1,24 +1,40 @@
 """BrainClient Protocol and factory -- typed interface for RAG pipeline / Brain gRPC calls."""
 
 from typing import Protocol, runtime_checkable
+from uuid import UUID
 
 from contextunity.core import ContextToken
-from contextunity.core.sdk.models import SearchResult
-from contextunity.core.sdk.responses import EpisodeRecord, SynapseRecord
+from contextunity.core.sdk.conversation import (
+    ConversationAppendReceipt,
+    ConversationKind,
+    ConversationProjection,
+    ConversationRecord,
+    ConversationRole,
+)
+from contextunity.core.sdk.models import CellSearchResult
+from contextunity.core.sdk.responses import SynapseRecord
 from contextunity.core.types import ContextUnitPayload, JsonDict
+from contextunity.core.udb import (
+    DebugCase,
+    DebugCaseQuery,
+    FaultOccurrence,
+    RecoveryEvidence,
+)
 
 
 class BrainClientProtocol(Protocol):
     """Structural type matching BrainClient SDK surface used by platform tools."""
 
     # KnowledgeMixin
-    async def search(
+    async def search_cells(
         self,
+        *,
         tenant_id: str,
         query_text: str,
         limit: int = 5,
         source_types: list[str] | None = None,
-    ) -> list[SearchResult]:
+        user_id: str | None = None,
+    ) -> list[CellSearchResult]:
         """Perform semantic vector search over tenant knowledge base.
 
         Args:
@@ -32,13 +48,29 @@ class BrainClientProtocol(Protocol):
         """
         ...
 
-    async def upsert(
+    async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:
+        """Report one immutable UDB occurrence."""
+        ...
+
+    async def report_recovery_evidence(self, evidence: RecoveryEvidence) -> DebugCase:
+        """Report one comparable UDB recovery exposure."""
+        ...
+
+    async def query_debug_cases(self, query: DebugCaseQuery) -> list[DebugCase]:
+        """Read bounded active UDB cases for a secured control decision."""
+        ...
+
+    async def query_recurring_faults(self, query: DebugCaseQuery) -> list[DebugCase]:
+        """Read bounded recurring UDB cases for a secured control decision."""
+        ...
+
+    async def ingest_document(
         self,
+        *,
         tenant_id: str,
         content: str,
         source_type: str,
         metadata: JsonDict | None = None,
-        doc_id: str | None = None,
     ) -> str:
         """Insert or update a document in the tenant knowledge base.
 
@@ -47,7 +79,6 @@ class BrainClientProtocol(Protocol):
             content: Document text to index.
             source_type: Classification tag (e.g., ``"faq"``, ``"article"``).
             metadata: Optional key-value metadata attached to the document.
-            doc_id: Optional stable document ID for idempotent updates.
 
         Returns:
             Persisted document ID.
@@ -55,33 +86,45 @@ class BrainClientProtocol(Protocol):
         ...
 
     # MemoryMixin
-    async def add_episode(
+    async def append_conversation_record(
         self,
         *,
+        record_id: UUID,
         tenant_id: str,
-        user_id: str | None = None,
+        user_id: str,
+        session_id: str | None,
+        role: ConversationRole,
+        kind: ConversationKind,
         content: str,
-        session_id: str | None = None,
+        content_hash: str,
+        source_hash: str,
+        graph_run_id: UUID | None,
+        idempotency_key: str,
         metadata: JsonDict | None = None,
-    ) -> str:
-        """Persist a new episodic memory record.
+    ) -> ConversationAppendReceipt:
+        """Persist a new conversation history memory record.
 
         Returns:
-            Episode ID string.
+            Conversation Record ID string.
         """
         ...
 
-    async def get_recent_episodes(
+    async def query_conversation_history(
         self,
         *,
         tenant_id: str,
-        user_id: str,
-        limit: int = 5,
-    ) -> list[EpisodeRecord]:
-        """Retrieve recent episodic memories for a user.
+        projection: ConversationProjection,
+        user_id: str | None = None,
+        session_id: str | None = None,
+        graph_run_id: UUID | None = None,
+        older_than_days: int | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[ConversationRecord]:
+        """Retrieve recent conversation history memories for a user.
 
         Returns:
-            Chronologically ordered list of episode dicts.
+            Chronologically ordered list of conversation_record dicts.
         """
         ...
 
