@@ -7,8 +7,8 @@ Package: `contextunity.worker`
 Code path: `services/worker`
 Role: Workflow/job execution, scheduling, Worker service API.
 
-Modules: `53`
-Public classes/functions/methods: `143`
+Modules: `58`
+Public classes/functions/methods: `164`
 
 ## `contextunity.worker`
 
@@ -39,7 +39,7 @@ contextunity.worker CLI entry point.
 ### Function `embedding_enrichment`
 
 ```python
-embedding_enrichment(tenant: Annotated[str | None, {'arguments': ["'--tenant'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embedding_enrichment', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant ID (default: first WORKER_TENANTS entry)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embedding_enrichment', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
+embedding_enrichment(tenant: Annotated[str | None, {'arguments': ["'--tenant'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embedding_enrichment', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant ID (required unless WORKER_TENANTS has exactly one entry)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embedding_enrichment', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
 ```
 
 Run one on-demand embedding enrichment sweep (PATH L; no Temporal).
@@ -55,7 +55,7 @@ CLI entry point. Backwards-compatible argument routing.
 ### Function `memory_synthesis`
 
 ```python
-memory_synthesis(tenant: Annotated[str | None, {'arguments': ["'--tenant'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant ID (default: first WORKER_TENANTS entry)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, older_than_days: Annotated[int, {'arguments': ["'--older-than-days'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'min', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'max', 'value': '3650'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 30, batch_size: Annotated[int, {'arguments': ["'--batch-size'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'min', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'max', 'value': '1000'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 100, dry_run: Annotated[bool, {'arguments': ["'--dry-run'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Report only, no writes'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+memory_synthesis(tenant: Annotated[str | None, {'arguments': ["'--tenant'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant ID (required unless WORKER_TENANTS has exactly one entry)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, older_than_days: Annotated[int, {'arguments': ["'--older-than-days'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'min', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'max', 'value': '3650'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 30, batch_size: Annotated[int, {'arguments': ["'--batch-size'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'min', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'max', 'value': '1000'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 100, dry_run: Annotated[bool, {'arguments': ["'--dry-run'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Report only, no writes'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
 ```
 
 Run one on-demand Memory Synthesis batch.
@@ -98,6 +98,14 @@ class EmbeddingEnrichmentConfig
 
 Bounded Worker sweep and terminal-failure settings.
 
+### Class `TraceArtifactOffloadProfile`
+
+```python
+class TraceArtifactOffloadProfile
+```
+
+C0-only S3/R2/MinIO destination for opaque Shield ciphertext.
+
 ### Class `WorkerConfig`
 
 ```python
@@ -112,7 +120,7 @@ Configuration for contextunity.worker.
 load_config(config_path: str | None = None) -> WorkerConfig
 ```
 
-Load worker config through the unified config loader.
+Load worker config through the unified config loader (no mesh I/O).
 
 ### Function `reset_config`
 
@@ -121,6 +129,32 @@ reset_config() -> None
 ```
 
 Reset Worker config and every config-derived authentication resource.
+
+### Function `resolve_runtime_endpoints`
+
+```python
+resolve_runtime_endpoints(config: WorkerConfig) -> WorkerConfig
+```
+
+Resolve mesh endpoints via Redis discovery (service process only).
+
+### Function `set_config`
+
+```python
+set_config(config: WorkerConfig) -> None
+```
+
+Install a WorkerConfig singleton (used after runtime endpoint resolution).
+
+## `contextunity.worker.config.TraceArtifactOffloadProfile`
+
+Path: `services/worker/src/contextunity/worker/config.py`
+
+### Function `validate_endpoint`
+
+```python
+validate_endpoint() -> TraceArtifactOffloadProfile
+```
 
 ## `contextunity.worker.config.WorkerConfig`
 
@@ -876,7 +910,15 @@ Brain SDK methods used by the synthesis activity.
 class MemorySynthesisCandidate
 ```
 
-Candidate BrainCell produced from old episodes before policy filtering.
+Candidate BrainCell produced from old conversation_records before policy filtering.
+
+### Class `MemorySynthesisEvidenceRefs`
+
+```python
+class MemorySynthesisEvidenceRefs
+```
+
+Bounded terminal evidence returned identically by PATH L and PATH T.
 
 ### Class `MemorySynthesisRequest`
 
@@ -894,14 +936,48 @@ class MemorySynthesisResult
 
 Result summary for one Memory Synthesis run.
 
+### Class `MemorySynthesisRunRef`
+
+```python
+class MemorySynthesisRunRef
+```
+
+Immutable tenant/run/trace correlation for one synthesis invocation.
+
+### Class `MemorySynthesisStepRef`
+
+```python
+class MemorySynthesisStepRef
+```
+
+Raw-content-free reference to one bounded synthesis lifecycle step.
+
 ## `contextunity.worker.jobs.memory_synthesis_contracts.BrainSynthesisClient`
 
 Path: `services/worker/src/contextunity/worker/jobs/memory_synthesis_contracts.py`
+
+### Function `apply_conversation_retention`
+
+```python
+apply_conversation_retention(*, tenant_id: str, record_ids: list[UUID], cutoff: datetime, hold_evidence_hash: str) -> ConversationRetentionReceipt
+```
 
 ### Function `enqueue_cell_embedding`
 
 ```python
 enqueue_cell_embedding(*, tenant_id: str, cell_id: str, content_hash: str) -> ContextUnitPayload
+```
+
+### Function `finalize_execution_trace`
+
+```python
+finalize_execution_trace(*, terminal_trace: TerminalTraceWire) -> TraceFinalizationReceipt
+```
+
+### Function `get_conversation_history_stats`
+
+```python
+get_conversation_history_stats(*, tenant_id: str) -> ConversationHistoryStats
 ```
 
 ### Function `get_embedding_capability`
@@ -910,28 +986,22 @@ enqueue_cell_embedding(*, tenant_id: str, cell_id: str, content_hash: str) -> Co
 get_embedding_capability(*, tenant_id: str) -> ContextUnitPayload
 ```
 
-### Function `get_episode_stats`
-
-```python
-get_episode_stats(*, tenant_id: str = 'default') -> ContextUnitPayload
-```
-
-### Function `get_old_episodes`
-
-```python
-get_old_episodes(*, tenant_id: str, older_than_days: int = 30, limit: int = 100) -> Sequence[SynthesisEpisode]
-```
-
 ### Function `prune_expired_blackboard`
 
 ```python
 prune_expired_blackboard(*, tenant_id: str) -> int
 ```
 
-### Function `retention_cleanup`
+### Function `query_conversation_history`
 
 ```python
-retention_cleanup(*, tenant_id: str = 'default', older_than_days: int = 30, episode_ids: list[str] | None = None) -> int
+query_conversation_history(*, tenant_id: str, projection: Literal['older_than'], older_than_days: int, limit: int) -> Sequence[SynthesisConversationRecord]
+```
+
+### Function `report_fault_occurrence`
+
+```python
+report_fault_occurrence(occurrence: FaultOccurrence) -> DebugCase
 ```
 
 ### Function `update_synapse_q`
@@ -971,10 +1041,44 @@ Merge duplicates by content hash, then by normalized content identity.
 ### Function `extract_candidate_cells`
 
 ```python
-extract_candidate_cells(episodes: Sequence[SynthesisEpisode], *, tenant_id: str) -> list[MemorySynthesisCandidate]
+extract_candidate_cells(conversation_records: Sequence[SynthesisConversationRecord], *, tenant_id: str) -> list[MemorySynthesisCandidate]
 ```
 
-Extract deterministic candidate BrainCells from old episodes.
+Extract deterministic candidate BrainCells from old conversation_records.
+
+## `contextunity.worker.jobs.memory_synthesis_observer`
+
+Path: `services/worker/src/contextunity/worker/jobs/memory_synthesis_observer.py`
+
+Typed terminal Trace and UDB observer for Memory Synthesis.
+
+### Class `MemorySynthesisObserver`
+
+```python
+class MemorySynthesisObserver
+```
+
+One backend-neutral observer shared by PATH L and PATH T adapters.
+
+## `contextunity.worker.jobs.memory_synthesis_observer.MemorySynthesisObserver`
+
+Path: `services/worker/src/contextunity/worker/jobs/memory_synthesis_observer.py`
+
+### Function `finalize`
+
+```python
+finalize(result: MemorySynthesisResult, *, writer: DlqWriter) -> MemorySynthesisResult
+```
+
+Persist linked negative evidence then one immutable terminal Trace.
+
+### Function `record_step`
+
+```python
+record_step(name: str, *, status: SynthesisStepStatus = 'succeeded', error_code: str | None = None) -> MemorySynthesisStepRef
+```
+
+Append one closed raw-content-free lifecycle step.
 
 ## `contextunity.worker.jobs.memory_synthesis_persistence`
 
@@ -1003,6 +1107,14 @@ Upsert and enqueue every candidate with one bounded concurrency limit.
 Path: `services/worker/src/contextunity/worker/jobs/memory_synthesis_preflight.py`
 
 Fail-closed Brain embedding readiness preflight for synthesis.
+
+### Function `embedding_capability_degradation_transition`
+
+```python
+embedding_capability_degradation_transition(capability: Mapping[str, object]) -> ServiceDegradationTransition | None
+```
+
+Map only the closed successful Brain capability states.
 
 ### Function `embedding_preflight_result`
 
@@ -1046,7 +1158,7 @@ Operator policy and event helpers for Memory Synthesis.
 default_cli_tenant() -> str | None
 ```
 
-Return the first allowlisted Worker tenant.
+Return the sole allowlisted Worker tenant, if configured.
 
 ### Function `rejected_result`
 
@@ -1334,13 +1446,13 @@ Path: `services/worker/src/contextunity/worker/schemas.py`
 
 Centralized schemas for contextunity.worker.
 
-### Class `EpisodeDict`
+### Class `ConversationRecordDict`
 
 ```python
-class EpisodeDict
+class ConversationRecordDict
 ```
 
-A single episode from Brain memory.
+A single conversation_record from Brain memory.
 
 ### Class `RetentionStats`
 
@@ -1348,7 +1460,7 @@ A single episode from Brain memory.
 class RetentionStats
 ```
 
-Result of an episodic memory retention cleanup job.
+Result of an conversation history memory retention cleanup job.
 
 ## `contextunity.worker.server`
 
@@ -1382,6 +1494,14 @@ gRPC service for contextunity.worker.
 
 Path: `services/worker/src/contextunity/worker/service.py`
 
+### Function `ArchiveExecutionTraceArtifact`
+
+```python
+ArchiveExecutionTraceArtifact(request: ContextUnitProto, context: ServicerContext[ContextUnitProto, ContextUnitProto]) -> ContextUnitProto
+```
+
+Persist opaque Shield ciphertext to one C0-selected offload profile.
+
 ### Function `ExecuteCode`
 
 ```python
@@ -1398,6 +1518,14 @@ GetTaskStatus(request: ContextUnitProto, context: ServicerContext[ContextUnitPro
 
 Get status of a running workflow/task.
 
+### Function `PurgeExecutionTraceArtifactArchive`
+
+```python
+PurgeExecutionTraceArtifactArchive(request: ContextUnitProto, context: ServicerContext[ContextUnitProto, ContextUnitProto]) -> ContextUnitProto
+```
+
+Delete one exact archived ciphertext object after Brain authorization.
+
 ### Function `RegisterSchedules`
 
 ```python
@@ -1406,6 +1534,14 @@ RegisterSchedules(request: ContextUnitProto, context: ServicerContext[ContextUni
 
 Register project schedules into Temporal.
 
+### Function `RestoreExecutionTraceArtifact`
+
+```python
+RestoreExecutionTraceArtifact(request: ContextUnitProto, context: ServicerContext[ContextUnitProto, ContextUnitProto]) -> ContextUnitProto
+```
+
+Read and identity-verify one opaque archived envelope.
+
 ### Function `StartWorkflow`
 
 ```python
@@ -1413,6 +1549,50 @@ StartWorkflow(request: ContextUnitProto, context: ServicerContext[ContextUnitPro
 ```
 
 Start a durable workflow via Temporal or Huey.
+
+## `contextunity.worker.trace_artifact_archive`
+
+Path: `services/worker/src/contextunity/worker/trace_artifact_archive.py`
+
+C0-selected S3-compatible cold storage for opaque Shield artifact envelopes.
+
+### Class `S3TraceArtifactArchive`
+
+```python
+class S3TraceArtifactArchive
+```
+
+Store and restore ciphertext under exact attempt identity without deduplication.
+
+### Class `TraceArtifactArchiveError`
+
+```python
+class TraceArtifactArchiveError
+```
+
+Bounded archive failure that never includes provider/object-store detail.
+
+## `contextunity.worker.trace_artifact_archive.S3TraceArtifactArchive`
+
+Path: `services/worker/src/contextunity/worker/trace_artifact_archive.py`
+
+### Function `archive`
+
+```python
+archive(envelope: ProtectedExecutionTraceArtifactEnvelope, *, source_revision: int) -> ExecutionTraceArtifactArchiveReceipt
+```
+
+### Function `purge`
+
+```python
+purge(receipt: ExecutionTraceArtifactArchiveReceipt) -> None
+```
+
+### Function `restore`
+
+```python
+restore(receipt: ExecutionTraceArtifactArchiveReceipt) -> ProtectedExecutionTraceArtifactEnvelope
+```
 
 ## `contextunity.worker.types`
 

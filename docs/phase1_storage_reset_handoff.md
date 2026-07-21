@@ -1,5 +1,8 @@
 # Phase 1 Storage Reset Handoff
 
+> Historical Phase 0 → Phase 1 handoff. Current schema and behavior must be
+> verified against Brain migrations/stores and the planner.
+
 Status: Phase 0 handoff complete
 Owner issue: CU-241
 Target phase: Phase 1 / CP-1a
@@ -22,7 +25,7 @@ views or dual public names.
 | `taxonomy_path` | `scope_path` | Rename column after `knowledge_nodes -> cells`. |
 | `agent_experiences` | `synapses` | Rename/drop; public BrainSynapse RPCs remain Phase 2. |
 | `knowledge_edges` | `cell_edges` | Rename/drop; CellEdges retrieval remains later phase work. |
-| `agent_traces` | `event_journal` | Rename/drop; Event Journal v0 columns land in the same preflight (storage only — public Event Journal RPCs/SDK remain Phase 4). |
+| `agent_traces` | `event_journal` | Historical physical rename/drop target. The v0 columns land in the same preflight, but ADR-0014 classifies this table as a legacy Execution Trace storage bridge; no generic Event Journal product/API follows from the name. |
 
 Future terms `engrams` and `engram_view` are reserved canonical names. Phase 1
 must not implement full BrainEngram behavior unless explicitly scoped by a later

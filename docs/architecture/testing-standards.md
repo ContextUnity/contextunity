@@ -40,8 +40,11 @@ Regularly prune the test suite to keep execution times fast and code paths reada
 
 ---
 
-## 4. Mutation Testing (pytest-gremlins)
+## 4. Mutation testing (pytest-gremlins)
 
-- Mutation testing is the quality gate for all service modules.
-- Ensure that for critical modules (like authentication, Shield policy enforcement, and PIM matching), the mutation score remains high (mutations are actively killed by tests).
-- Refer to [mutation-testing.md](file:///home/oleksii/ContextUnity/contextunity/docs/runbooks/mutation-testing.md) for execution procedures.
+- Mutation testing is a targeted confidence tool for high-risk policy,
+  authentication, security, and branching logic; it is not an unconditional
+  gate for every module.
+- Required lanes remain those defined by the test-suite skill and pre-push hook.
+- See [mutation-testing.md](../runbooks/mutation-testing.md) for the supported
+  changed-code workflow and interpretation rules.

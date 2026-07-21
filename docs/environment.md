@@ -1,99 +1,49 @@
-# ContextUnity Environment & Tooling Setup
+# Development environment
 
-This document outlines the essential tools required to develop, search, and manage the ContextUnity workspace. Installing and configuring these utilities ensures optimal AI assistant performance, token-efficient file operations, and precise structural code manipulation.
-
----
-
-## Required Tooling Summary
-
-| Tool | Core Purpose | Scope | Primary Execution |
-| :--- | :--- | :--- | :--- |
-| **`ast-grep`** (`sg`) | Structural, AST-based code search & rewrite | Local CLI | `sg -p "my_pattern"` |
-| **`lean-ctx`** | Token-efficient context engineering & caching | MCP Server | Integrated in agent system |
-| **`mempalace`** | Persistent vector memory, agent diaries, and ADR search | MCP Server + Local CLI | `mempalace mine <dir>` |
-| **`griffe`** | Python API extraction from AST/docstrings | Local CLI | `uv tool install griffe` |
-
----
-
-## Detailed Installation Guide
-
-### 1. ast-grep (`sg`)
-`ast-grep` is a modern, high-performance tool built on Tree-sitter for structural searches (e.g., finding actual call hierarchies, decorator layouts, or enforcing architectural boundaries) instead of regex.
-
-#### Installation
-*   **Via Homebrew (Linux/macOS)**:
-    ```bash
-    brew install ast-grep
-    ```
-*   **Via Cargo (Rust)**:
-    ```bash
-    cargo install ast-grep --locked
-    ```
-*   **Via npm**:
-    ```bash
-    npm install -g @ast-grep/cli
-    ```
-
-#### Typical Usage for Agents
-```bash
-# Find all occurrences of a function with a specific argument pattern
-sg -p "$X.validate_token($Y)"
-```
-
----
-
-### 2. lean-ctx
-`lean-ctx` acts as the context engineering layer. It intercepts read operations to compress files, cache unchanged contents (~13 tokens for repeat reads), and structure directory trees.
-
-#### Installation
-`lean-ctx` is typically provisioned as an MCP server.
-```bash
-npm install -g lean-ctx
-```
-Configure it in your AI assistant's configuration file (e.g., `~/.config/Claude/config.json` or equivalent) as an MCP server.
-
-#### Advanced CLI Usage (Direct Commands)
-If the `lean-ctx` CLI is installed and running, you can execute direct session or knowledge commands in the terminal:
-*   `lean-ctx overview` — Get summary of current files and compression metrics.
-*   `lean-ctx session status` — View the active session ID, token metrics, and tasks.
-*   `lean-ctx knowledge recall "query"` — Lookup local facts or architectural designs.
-*   `lean-ctx gain` — View overall token savings and optimization statistics.
-
----
-
-### 3. MemPalace
-`mempalace` is a local-first semantic memory system that stores agent diaries, architectural documentation, and historical context verbatim without losing detail.
-
-#### Installation
-Install via `pip` or `pipx`:
-```bash
-pip install mempalace
-# or using pipx
-pipx install mempalace
-```
-
-#### Database Mining
-To populate the vector database with repository context, run:
-```bash
-mempalace mine /path/to/repository
-```
-*Note: Make sure `.mempalaceignore` is defined in the target directories to avoid indexing virtual environments or build outputs.*
-
----
-
-### 4. Griffe
-`griffe` extracts Python API structure from AST and docstrings. ContextUnity uses it to regenerate the canonical API reference and compact agent repository map.
-
-#### Installation
-Install with `uv`:
+Use the repository's `uv` workspace and service entrypoints. Exact dependency
+groups and Python constraints are defined by `pyproject.toml` and `uv.lock`.
 
 ```bash
-uv tool install griffe
+uv sync
+uv run pytest <target>
+uv run ruff check <target>
 ```
 
-#### Generate Repository Map
-To generate or update `docs/repo_map.txt`, `docs/reference/api/*`, and the planner JSON index:
+The full test lanes and pre-push behavior are documented in
+`.agents/skills/test-suite/SKILL.md` and `scripts/hooks/README.md`. Do not replace
+those gates with a prose-only command list.
+
+## Local services
+
 ```bash
-# Run from the root of the contextunity repository
-python .agents/skills/griffe-api-docs/scripts/generate_api_docs.py
+contextunity local up
+contextunity tui
+contextunity local mcp
 ```
+
+The dedicated MCP command is the minimal Brain + Forge MCP stdio path. The full
+local stack starts Brain, Router, Worker, and Forge surfaces. Authenticate with
+the CLI's local auth flow before using authenticated MCP tools.
+
+## Agent tooling
+
+- `lean-ctx` is the shell/search wrapper used by repository agents. Follow the
+  installed skill and run `lean-ctx setup` if integration is missing; do not
+  copy package-manager-specific installation guesses into project docs.
+- Forge MCP/CLI development follows
+  `.agents/skills/forge-mcp-development/SKILL.md`.
+- MemPalace changed-file updates follow
+  `.agents/skills/mempalace-files-changed/SKILL.md`. Use the active MCP writer
+  path; do not start a second daemon or writer against the same store.
+- Architecture queries follow
+  `.agents/skills/contextunity-code-map/SKILL.md`.
+
+## Configuration and secrets
+
+Start from checked-in `*.example` files. Keep credentials in the supported env,
+credential, or vault layer; never place them in Markdown, committed YAML, shell
+history examples, or generated LLM context. Service config parsing must stay
+free of network discovery; endpoint resolution belongs to process startup.
+
+Run documentation/API/LLM-context generators only after source and prose have
+stabilized. See `docs/README.md` for generated artifacts.

@@ -21,6 +21,13 @@ JSON trees, gRPC payloads, and Pydantic domain models. It captures lessons from 
 **Rule:** data may only move **down** the stack (L1→L2→L3→L4) through explicit validators.
 Never skip L2 when the contract claims JSON.
 
+These L-labels describe **data representation and validation only**. Config
+authority and precedence use C0–C3 (deployment → project → graph → node), as
+defined by [ADR-0002](../adr/0002-manifest-first-architecture.md). For example,
+a C1 project-manifest value still crosses L0–L4 while it is read, decoded,
+validated, and compiled. Use C1/C2 for project/graph configuration; reserve
+L-labels for representation and validation boundaries.
+
 ---
 
 ## 2. Canonical Types (`contextunity.core.types`)

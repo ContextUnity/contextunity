@@ -7,8 +7,8 @@ This document defines the absolute architectural boundary between generic Contex
 All packages under `packages/` and core services under `services/` (such as `contextrouter`, `contextbrain`, `contextworker`, etc.) must remain completely generic.
 
 ### What is Business Logic?
-- **Project names** ("Pink Pony", "Traverse", "ValuesInAction")
-- **Tenant names** ("pinkpony", "traverse", "mycompany")
+- **Project names** (for example, a customer or deployment name)
+- **Tenant names** (for example, `tenant-a`)
 - **Domain-specific defaults** (Ukrainian product types, specific categories)
 - **Customer data** (API keys, URLs, endpoints)
 - **Locale-specific strings** (prompt examples in specific languages)
@@ -24,9 +24,9 @@ All packages under `packages/` and core services under `services/` (such as `con
 
 ❌ **FORBIDDEN** in core components:
 ```python
-# In cu/router/cortex/graphs/news_engine/...
-prompt = "You are the Showrunner for Pink Pony News Agency..."  # NO!
-tenant_id = "pinkpony"  # NO!
+# In a platform Router graph
+prompt = "You are the assistant for Example Customer..."  # NO!
+tenant_id = "customer-a"  # NO!
 ```
 
 ✅ **CORRECT**:
@@ -35,10 +35,9 @@ tenant_id = "pinkpony"  # NO!
 prompt = "You are the Showrunner for {agency_name}..."
 tenant_id = config.tenant_id  # From environment/config
 
-# Project-specific values in projects/pinkpony/
-# projects/pinkpony/config.py
-AGENCY_NAME = "Pink Pony News Agency"
-TENANT_ID = "pinkpony"
+# Project-specific values in the project/deployment repository
+AGENCY_NAME = "Example Customer"
+TENANT_ID = "customer-a"
 ```
 
 ## Examples
@@ -46,10 +45,10 @@ TENANT_ID = "pinkpony"
 ❌ **WRONG** (in package code):
 ```python
 class GardenerConfig:
-    tenant_id: str = "traverse"  # Business-specific!
+    tenant_id: str = "customer-a"  # Business-specific!
 
 system_prompt = """
-product_type = Куртка, Штани, Рюкзак  # Domain-specific examples!
+product_type = Jacket, Trousers, Backpack  # Domain-specific examples!
 """
 ```
 
@@ -66,15 +65,10 @@ system_prompt = prompt_path.read_text()
 product_types = await db.query("SELECT name FROM taxonomy WHERE domain='product_type'")
 ```
 
-## Folder Boundary
+## Repository boundary
 
-Project-specific code lives ONLY in:
-```
-projects/
-├── pinkpony/      # Pink Pony specific code
-├── traverse/      # Traverse specific code
-└── medical/       # Medical Analyst specific code
-```
+Project-specific code and deployment values live in the owning project or
+deployment repository/configuration, not in `packages/` or core `services/`.
 
 ## Enforcement Checklist
 1. Config classes have NO business defaults (empty string, 0, None)

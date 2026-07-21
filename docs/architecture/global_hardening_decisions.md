@@ -19,7 +19,13 @@ This register records the irreversible security and architectural hardening deci
 - **Constraint:** Enterprise deployments must use Ed25519 keypairs via Shield. `HmacBackend` is restricted to open-source or local dev.
 
 ## 6. Storage Backend Immutability
-- **Constraint:** Object storage paths (S3/R2) must treat objects as immutable. Versioning is handled at the DB layer.
+- **Constraint:** External object storage paths (S3/R2) must receive immutable
+  ciphertext objects only. Version selection is represented by a signed
+  metadata ref/receipt and a logical pointer owned by the originating domain;
+  the object store is not pointer or policy authority.
+- **Atomic replacement:** Worker performs bounded streaming/I/O, Shield owns
+  keys and crypto approval, and only the domain owner may commit the logical
+  pointer compare-and-swap after protection evidence verifies.
 
 ## 7. ContextUnit Provenance
 - **Constraint:** Every executed `ContextUnit` must carry an unforgeable cryptographic trace of the originating tenant and workflow.
@@ -38,3 +44,14 @@ This register records the irreversible security and architectural hardening deci
 
 ## 12. PII Data Masking
 - **Constraint:** PII must be masked *before* leaving the ContextShield perimeter.
+
+## 13. External-Object-Only Payload Encryption
+- **Constraint:** Application-level payload encryption is mandatory before
+  bytes cross into external S3/R2-compatible storage, as defined by
+  [ADR-0015](../adr/0015-encrypted-external-object-offload.md). The durable
+  external reference and protection receipt are signed metadata-only records.
+- **Boundary:** Phase 5 may create trusted-local refs and typed offload
+  candidates. Phase 6 owns the encrypted external-object vertical slice.
+- **Non-scope:** This decision does not mandate blanket encryption of Flat
+  Memory/Postgres rows and does not create a special Engram View encryption
+  lifecycle.

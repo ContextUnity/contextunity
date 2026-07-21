@@ -1,50 +1,34 @@
-# ContextUnit Protocol (THE GOLDEN RULE)
+# ContextUnit protocol
 
-This document defines the ContextUnit protocol, which governs all structured payloads and messages transmitted between ContextUnity services.
+`ContextUnit` is the canonical context envelope shared by service SDKs. Its
+Pydantic model is
+`packages/core/src/contextunity/core/sdk/contextunit.py`; its wire contract is
+`packages/core/protos/contextunit.proto`.
 
-## The Protocol Invariant
-ALL gRPC interactions MUST use the Pydantic `ContextUnit` model.
-**NEVER** construct `context_unit_pb2.ContextUnit` directly in production code.
+The model carries identity, tenant scope, content, metadata, provenance, and
+timestamps. `provenance` is always a list and defaults to an empty list. A
+producer must add or extend provenance when a meaningful transformation or
+cross-service boundary requires attribution; the model does not fabricate a
+non-empty chain for raw local construction.
 
-Only two narrow exceptions are recognized:
-1. Low-level serialization tests that verify protobuf compilation itself.
-2. `ContextUnit.to_protobuf()` method itself (the implementation).
+## Boundary rule
 
-```python
-# ❌ INCORRECT (Strictly Forbidden)
-unit = context_unit_pb2.ContextUnit()
-unit.payload.update({"key": "value"})
+Application code uses the Pydantic model. gRPC adapters convert explicitly at
+the wire boundary with `to_protobuf()` and `from_protobuf()`. Do not pass protobuf
+messages through domain code or rely on implicit conversion.
 
-# ✅ CORRECT
-from contextunity.core import ContextUnit, context_unit_pb2
+Tests must cover round-trip conversion, tenant preservation, metadata and
+timestamp fidelity, empty provenance, and extended provenance.
 
-unit = ContextUnit(
-    payload={"key": "value"},
-    provenance=["service:action"],  # Provenance is REQUIRED
-)
-# Convert to protobuf just before sending
-pb = unit.to_protobuf(context_unit_pb2)
+## Regenerating protobuf code
+
+From the repository root:
+
+```bash
+cd packages/core
+./compile_protos.sh
 ```
 
----
-
-## Provenance Requirements
-Every `ContextUnit` MUST have a `provenance` list. This is the "trace bullet" that tracks the unit's journey through the system.
-- **Format**: `["service:layer:action"]` (e.g., `["router:dispatcher:search_tool"]`)
-- **Inheritance**: When responding to a request, extend the parent's provenance if relevant.
-- **Conformance**: `tests/test_contextunit_conformance.py` enforces provenance on ALL constructors.
-
----
-
-## Golden Paths for Schema Mutations
-
-### Adding a ContextUnit Field
-1. Add field to `ContextUnit` Pydantic model in `sdk/context_unit.py`.
-2. Update `context_unit.proto` if it needs to be serialized over gRPC.
-3. Run `uv run scripts/build_protos.py`.
-4. Add tests to verify round-trip serialization.
-
-### Adding a gRPC Method
-1. Update proto file (`protos/brain.proto`, etc.).
-2. Run `uv run scripts/build_protos.py`.
-3. **Notify downstream services** — they must implement the new method.
+The script compiles all core protobufs, fixes generated package imports, and
+formats the generated modules. Commit contract and generated stub changes
+together.

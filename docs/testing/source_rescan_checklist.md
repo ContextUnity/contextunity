@@ -1,9 +1,12 @@
-# Source Rescan Checklist
+# Source rescan checklist
 
-Use this checklist before beginning any new architectural phase or milestone.
-
-- [ ] I have read the Canonical Vocabulary (`docs/naming/canonical_vocabulary.md`).
-- [ ] I have read the Agent Work Contract (`docs/boundaries/agent_work_contract.md`).
-- [ ] I have reviewed the `planner/roadmap/phase-XX/phase-XX.md` doctrine for the active phase.
-- [ ] I have verified the current system architecture in `planner/code/components/`.
-- [ ] My proposed design does not violate the Source Authority Stack.
+- [ ] Read `docs/architecture/source_authority.md` and canonical vocabulary.
+- [ ] Read the active `planner/roadmap/phase-XX/` phase and milestone files.
+- [ ] Read the active task/plan journal and its blockers.
+- [ ] Inspect current source, protobufs, config models, entrypoints, and tests.
+- [ ] Compare service paths with `docs/repo_map.txt` or regenerate the map.
+- [ ] Query the Code Map when ownership/wiring is unclear, then verify
+  the result against source.
+- [ ] Confirm the proposed change has a production caller, security gate, and
+  fail-path tests.
+- [ ] Record contradictions and blockers in the active planner task.

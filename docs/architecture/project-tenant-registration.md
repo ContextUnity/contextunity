@@ -22,9 +22,9 @@ Migration checklist: see [manifest-v1alpha8-migration.md](./manifest-v1alpha8-mi
 
 ```yaml
 project:
-  id: nszu
-  name: NSZU
-  allowed_tenants: [nszu, nszu-staging]   # omit for single-tenant default [project.id]
+  id: example-project
+  name: Example Project
+  allowed_tenants: [tenant-a, tenant-a-staging]  # omit for single-tenant default [project.id]
 ```
 
 Resolution (`resolve_project_allowed_tenants`):
@@ -48,11 +48,11 @@ Explicit `federated:*` bindings in node `tool_binding` / `tools` drive this list
 
 ```python
 set_project_identity(
-    project_id="nszu",
-    allowed_tenants=("nszu", "nszu-staging"),  # full set, never [0] only
+    project_id="example-project",
+    allowed_tenants=("tenant-a", "tenant-a-staging"),  # full set, never [0] only
 )
 get_allowed_tenants()  # use for bootstrap tokens
-get_tenant_id()        # legacy: first tenant only
+get_tenant_id()        # sole tenant only; empty or multi-tenant identity fails closed
 ```
 
 Bootstrap `RegisterManifest` token MUST include **all** bundle `allowed_tenants`.

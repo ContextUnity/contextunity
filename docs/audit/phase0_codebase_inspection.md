@@ -1,11 +1,15 @@
 # Phase 0 Codebase Inspection Audit
 
+> Historical snapshot from 2026-05-18. It records what the Phase 0 audit saw;
+> it is not a current code map. View/Workshop were later replaced by Forge, and
+> current inspection guidance is in `docs/testing/codebase_inspection.md`.
+
 **Date:** 2026-05-18
 **Context:** CU-235 — Actual codebase inspection checklist
 
 ## 1. Scope & Findings
 
-The codebase has been scanned and verified against the checklist in `docs/checklists/codebase_inspection.md`. All elements mapped correctly to their current physical locations.
+The codebase was scanned against the checklist that existed at the time.
 
 ### 1.1 Service Paths
 * **Router**: `services/router/`

@@ -7,8 +7,8 @@ Package: `contextunity.shield`
 Code path: `services/shield`
 Role: Policy, firewall, secrets, signing, delegation, PKI/security boundaries.
 
-Modules: `74`
-Public classes/functions/methods: `190`
+Modules: `76`
+Public classes/functions/methods: `193`
 
 ## `contextunity.shield`
 
@@ -1871,3 +1871,37 @@ verify_admin_token_hash(token_str: str, stored: str) -> bool
 ```
 
 Constant-time check of a token against a stored hash (salted or legacy).
+
+## `contextunity.shield.trace_artifact_protector`
+
+Path: `services/shield/src/contextunity/shield/trace_artifact_protector.py`
+
+Shield-owned purpose-bound protection for hot Execution Trace artifacts.
+
+### Class `TraceArtifactProtector`
+
+```python
+class TraceArtifactProtector
+```
+
+Keep artifact encryption and keyed-digest authority inside Shield.
+
+## `contextunity.shield.trace_artifact_protector.TraceArtifactProtector`
+
+Path: `services/shield/src/contextunity/shield/trace_artifact_protector.py`
+
+### Function `protect`
+
+```python
+protect(request: ProtectExecutionTraceArtifactRequest) -> ProtectedExecutionTraceArtifactEnvelope
+```
+
+Protect exact content with identity/purpose bound inside ciphertext.
+
+### Function `unprotect`
+
+```python
+unprotect(request: UnprotectExecutionTraceArtifactRequest) -> UnprotectedExecutionTraceArtifact
+```
+
+Recover content only when ciphertext, identity and keyed digest agree.

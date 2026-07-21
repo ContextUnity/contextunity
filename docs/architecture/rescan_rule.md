@@ -10,11 +10,14 @@ Before writing any code or modifying architecture, you MUST:
 2. **[ ] Re-read Target Phase Doc:** Scan `planner/roadmap/phase-XX/phase-XX.md` and the current `milestone.md`.
 3. **[ ] Re-read Active Plan:** If executing a specific plan, read the file in `planner/plans/active/` to ensure you understand the boundaries.
 4. **[ ] Re-read Original Documentation:** If touching a specific service (e.g., Router, Brain), read the relevant `.agents/skills/` or `docs/` reference.
-5. **[ ] Inspect the Code:** Run `mcp_lean-ctx_ctx_search` or `mcp_lean-ctx_ctx_read` on the actual target files to see their *current* state. Never assume the codebase perfectly matches the documentation without checking.
+5. **[ ] Inspect the Code:** Use repository search/read tooling (for agent
+   sessions, `lean-ctx -c`) on the actual target files. Never assume the
+   codebase perfectly matches the documentation without checking.
 
-## Updating `planner/roadmap/progression.md` (The Rescan Trace)
+## Recording the rescan
 
-You must leave a trace that you performed the rescan. Update the `planner/roadmap/progression.md` (or the local phase tracker) with the following block before proceeding:
+Record relevant findings in the active planner task/milestone journal. Do not
+create or rely on a global `progression.md` file.
 
 ```markdown
 ### Rescan Trace: [Task ID / Date]

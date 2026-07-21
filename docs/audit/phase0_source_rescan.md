@@ -1,5 +1,8 @@
 # Phase 0 Source Rescan and Plan Audit
 
+> Historical snapshot from 2026-05-18. Plan locations and completion claims
+> below describe that audit only; use the current `planner/` tree for status.
+
 **Date:** 2026-05-18
 **Context:** CU-245 — Phase 0 source rescan and plan audit
 

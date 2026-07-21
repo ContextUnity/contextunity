@@ -7,14 +7,32 @@ Accepted
 Raw memory (BrainCells) contains noise, contradictions, and fragmented facts. Exposing agents directly to raw memory for every query increases token costs, latency, and hallucination risks. We need a way to present consolidated, high-signal knowledge.
 
 ## Decision
-**Wiki-First Compilation**. Knowledge should be compiled into structured products (BrainEngrams) rather than relying solely on raw semantic search over atomic facts (BrainCells). 
+**Wiki-First Compilation**. Knowledge should be compiled into structured products (BrainEngrams) rather than relying solely on raw semantic search over atomic facts (BrainCells).
+
+Wiki-First and Graph-First address different layers. Retrieval first enforces
+token, tenant, `scope_path`, relation, hop, result, and context-budget bounds.
+It obtains a bounded seed set, traverses CellEdges, and uses a typed batched
+reverse lookup from the admitted BrainCell/CellEdge evidence refs to every
+active BrainEngram that contains them. The caller ranks and deduplicates that
+multi-Engram set before assembling context; it does not stop after the first
+matching Engram.
+
+Wiki-First governs the representation selected from that graph-expanded set:
+valid BrainEngram Markdown is canonical, while its derived EngramIndex supplies
+compact summaries and hash-verified `focus`/`expand` references. Raw
+structured/keyword evidence fills gaps, and bounded vector search is last. A
+derived Engram View never outranks its parent BrainEngram or source evidence.
 
 ## Alternatives considered
 * Pure RAG over raw cells for every query. (Rejected: inefficient, noisy, lacks synthesized consensus).
 
 ## Consequences
 * Engrams are compiled knowledge products; Cells are raw material.
-* Agents should prefer BrainEngram surfaces before falling back to raw cells.
+* Agents receive a budgeted set of graph-related valid BrainEngrams rather than
+  one independently matched Engram or every traversed raw cell.
+* EngramIndex is an addressable view over typed source refs, not an AAAK or
+  other lossy compressed knowledge authority; source-hash, fidelity, redaction,
+  or tenant failure forces fallback to canonical Markdown/source evidence.
 * The Consolidation Cycle (ContextBrain) is responsible for periodically consolidating Cells into Engrams.
 
 ## Non-goals

@@ -27,7 +27,8 @@ The primary goal of this boundary mapping is to ensure that domain-specific prod
 - **Dependency Rule**: Core services must run identically as background daemons without requiring a graphical display or audio hardware.
 
 ### 2.4 Domain Extensions (Commerce, News, RAG)
-- **Domain**: Product Information Management (PIM), news aggregation (Pink Pony), advanced Langchain RAG implementations.
+- **Domain**: Product Information Management (PIM), project-specific content
+  aggregation, and specialized RAG implementations.
 - **Core Boundary**: The core provides the general LangGraph state machine execution environment (`ContextRouter`).
 - **Dependency Rule**: Custom graphs, prompts, and scrapers belong to the extensions. Core regression tests must pass without these extension graphs being present.
 

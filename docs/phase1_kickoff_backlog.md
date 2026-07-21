@@ -1,5 +1,8 @@
 # Phase 1 Kickoff Backlog
 
+> Historical kickoff package. Do not create issues or infer current work from
+> this file; use the current planner roadmap and task journals.
+
 Status: Phase 0 handoff complete
 Owner issue: CU-242
 Target phase: Phase 1
@@ -27,7 +30,7 @@ Phase 1 has two gates:
 | BrainCell canonical namespace proof | CP-1a | Ensure `cells` and `scope_path` are canonical after preflight. |
 | Phase 2 BrainSynapse handoff | CP-1a | Document existing `synapses` schema/payload status and missing public RPCs. |
 | PassByRef baseline | CP-1b | Add reference convention, resolve path, and typed reference errors. |
-| DLQ-0 baseline | CP-1b | Persist DebugBus-unavailable reference/tool failures for replay. |
+| DLQ-0 baseline | CP-1b | Persist bounded metadata for unavailable negative-path ingestion. Per ADR-0014, replay targets idempotent UDB occurrence ingestion rather than a generic Event Journal. |
 | ContextUnit provenance baseline | CP-1b | Preserve trace IDs, parent unit IDs, and no-change/error provenance. |
 | Local bootstrap smoke | CP-1b | `contextunity local up` runs Brain/Router/Worker + lightweight Shield (HMAC seam) posture. |
 | Docs-as-memory fixture | CP-1b | Seed/search docs through BrainCell-compatible `cells` path. |

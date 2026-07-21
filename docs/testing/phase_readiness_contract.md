@@ -1,6 +1,6 @@
 # Phase Readiness Contract
 
-Every implementation phase in ContextUnity (Phase 1–8) MUST prove readiness before completion using the **Agentic Contract-Driven Development (ACDD)** methodology. This ensures no half-baked state is merged into the mainline, and that all features are immediately usable by both humans and AI agents.
+Every implementation phase in ContextUnity (Phases 1–10) MUST prove readiness before completion using the **Agentic Contract-Driven Development (ACDD)** methodology. Phase 0 doctrine/governance outputs use an explicit retrospective evidence map rather than inventing runtime callers. This prevents half-wired work from being merged or handed to the next phase.
 
 **Enforcement (implementation + tasks):**
 
@@ -28,5 +28,5 @@ Beyond the feature-level ACDD loop, the phase as a whole must prove:
 1. **Rollback Rule:** Explicit instructions to revert the phase on catastrophic failure.
 2. **Tenant Isolation Proof:** Tests asserting that data/execution context cannot bleed between tenants.
 3. **Performance & Reliability Baseline:** Benchmarks ensuring the change does not regress SLAs.
-4. **Observability & Debug Proof:** Log emission, tracing spans, and UniversalDebugBus integration verification.
+4. **Observability & Debug Proof:** A bounded graph/run proves Brain Execution Trace persistence; an applicable negative path proves idempotent UDB occurrence ingestion or its bounded metadata-only DLQ-0 fallback. OTel export is tested only when configured and cannot replace either product record. Domain evidence stays with its explicit owner.
 5. **No-Change / Failure-State Proof:** Tests verifying system stability and idempotent behavior.

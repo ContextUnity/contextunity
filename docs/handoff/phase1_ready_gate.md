@@ -1,5 +1,8 @@
 # Phase 1 Readiness Gate
 
+> Historical Phase 0 → Phase 1 handoff. It is not the current phase status;
+> consult `planner/roadmap/CURRENT_REALITY.md` and the current milestone.
+
 Status: ready for Phase 1 kickoff
 Owner issue: CU-253
 Target phase: Phase 1

@@ -4,7 +4,7 @@
 Accepted
 
 ## Context
-Phase 0 establishes the preflight doctrine to prevent architectural drift during the rebuilding of ContextUnity. The core premise of the system must be explicitly defined before any implementation (Phases 1-8) occurs. We need a clear definition of what ContextUnity is, and who its primary actors are.
+Phase 0 establishes the preflight doctrine to prevent architectural drift during the rebuilding of ContextUnity. The core premise of the system must be explicit before the implementation sequence (Phases 1-10) advances. We need a clear definition of what ContextUnity is, and who its primary actors are.
 
 ## Decision
 ContextUnity is an **Agentic Swarm Ecosystem**: a governed runtime for agent swarms, memory, tools, policy, and human workspace. The platform is designed to let agents help build the platform itself, but only through bounded CLI/MCP/tool surfaces, auditable memory, and deterministic security gates.

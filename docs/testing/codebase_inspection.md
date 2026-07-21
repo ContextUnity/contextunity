@@ -1,40 +1,36 @@
-# Codebase Inspection Checklist
+# Codebase inspection checklist
 
-**Context:** Phase 0 Preflight (CU-235)
+Use this checklist for a current source rescan. Do not rely on the historical
+Phase 0 audit for present paths.
 
-## Instructions
-Execute this checklist to verify physical codebase layout before commencing Phase 1 architectural changes. Check off items as they are audited.
+## Services and entrypoints
 
-## The Checklist
+- [ ] Router: `services/router/`, `contextrouter serve`.
+- [ ] Brain: `services/brain/`, `contextbrain serve`.
+- [ ] Worker: `services/worker/`, `contextworker serve|temporal`.
+- [ ] Shield: `services/shield/`, `contextshield serve`.
+- [ ] Forge: `services/forge/`, dashboard, CLI, and MCP entrypoints.
+- [ ] Confirm retired View/Workshop/Zero code is not a runtime dependency.
 
-### 1. Service Paths
-- [ ] Locate `Router` service and entrypoints.
-- [ ] Locate `Brain` service and entrypoints.
-- [ ] Locate `Worker` service and entrypoints.
-- [ ] Locate `Shield` service and entrypoints.
-- [ ] Locate `View` (Forge/Workshop) service and entrypoints.
-- [ ] Check for presence of legacy `Zero` service.
+## Contracts and state
 
-### 2. Database & State
-- [ ] Identify location of `Brain` Alembic migrations.
-- [ ] Identify location of `View` Django migrations.
-- [ ] Locate main database model definitions for each service.
+- [ ] Inspect protobufs in `packages/core/protos/` and regeneration through
+  `packages/core/compile_protos.sh`.
+- [ ] Inspect Brain migrations and Postgres/SQLite store parity.
+- [ ] Verify config parse is pure and runtime endpoint resolution is explicit.
+- [ ] Trace tenant/token validation from gRPC boundary to each store call.
 
-### 3. Contracts & Interfaces
-- [ ] Locate `.proto` definitions for gRPC boundaries.
-- [ ] Confirm synchronization mechanism for protos (e.g., `build_protos.py`).
+## Compiler and execution
 
-### 4. Tests & CI
-- [ ] Locate unit and integration test anchors for each core service.
-- [ ] Locate CI pipeline definitions (e.g., GitHub Actions or equivalent).
+- [ ] Inspect Router manifest validators and `cortex/compiler/`.
+- [ ] Identify the production caller for every config/contract change.
+- [ ] Verify gate-off, missing-evidence, and provider failure behavior.
+- [ ] Inspect Forge MCP tools for path confinement and Brain auth forwarding.
 
-### 5. Manifest & Compiler
-- [ ] Locate the `Cortex` manifest compiler implementation within the Router.
-- [ ] Identify manifest validation rules and dependencies.
+## Tests and delivery
 
-### 6. CLI & Local Bootstrap
-- [ ] Locate local environment deployment definitions (e.g., `docker-compose.yml`, CLI entrypoints).
-
-### 7. Security Boundaries
-- [ ] Locate `Shield` interception and `ContextToken` verification boundaries.
-- [ ] Note any security shortcuts (e.g., test modes, bypassed checks).
+- [ ] Locate unit, integration, live-infra, and pre-push lanes.
+- [ ] Compare documentation commands/paths with current entrypoints/source.
+- [ ] Compare roadmap claims with `../planner/roadmap/CURRENT_REALITY.md` and
+  active task journals.
+- [ ] Regenerate API and LLM-context artifacts only after source/docs settle.

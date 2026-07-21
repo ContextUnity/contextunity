@@ -7,14 +7,14 @@ Package: `contextunity.forge`
 Code path: `services/forge`
 Role: Observability dashboards (GridViewSpec) and unified MCP devtools surface.
 
-Modules: `62`
-Public classes/functions/methods: `195`
+Modules: `129`
+Public classes/functions/methods: `378`
 
 ## `contextunity.forge`
 
 Path: `services/forge/src/contextunity/forge/__init__.py`
 
-ContextForge — consolidated view + workshop service.
+ContextForge operator UI, CLI, and bounded MCP service.
 
 ## `contextunity.forge.__main__`
 
@@ -50,7 +50,7 @@ Health-check endpoint — always 200 OK.
 lifespan(_app: Starlette) -> AsyncGenerator[None, None]
 ```
 
-Log Brain target; operator bearer comes from env (CLI local up or standalone).
+Own Forge's exact HTTP runtime registration for this ASGI lifespan.
 
 ## `contextunity.forge.auth`
 
@@ -254,17 +254,93 @@ Path: `services/forge/src/contextunity/forge/cli/app.py`
 
 Typer app for contextunity-forge operational commands.
 
-## `contextunity.forge.cli.events`
+## `contextunity.forge.cli.conversations`
 
-Path: `services/forge/src/contextunity/forge/cli/events.py`
+Path: `services/forge/src/contextunity/forge/cli/conversations.py`
 
-forge events — AdminSearchEpisodes.
+Bounded Forge Conversation History operator query.
 
 ### Function `register`
 
 ```python
 register(app) -> object
 ```
+
+## `contextunity.forge.cli.debug_case`
+
+Path: `services/forge/src/contextunity/forge/cli/debug_case.py`
+
+Forge CLI — bounded UDB DebugCase inspection through Brain authority.
+
+### Function `register`
+
+```python
+register(app) -> object
+```
+
+## `contextunity.forge.cli.doc_worker_lock`
+
+Path: `services/forge/src/contextunity/forge/cli/doc_worker_lock.py`
+
+Deprecated compatibility alias for the canonical Forge worker lock.
+
+## `contextunity.forge.cli.docs`
+
+Path: `services/forge/src/contextunity/forge/cli/docs.py`
+
+Durable documentation refresh queue and worker commands.
+
+### Function `register`
+
+```python
+register(app) -> object
+```
+
+Register documentation maintenance under ``contextunity-forge docs``.
+
+### Function `run_worker`
+
+```python
+run_worker(*, once: bool, poll_seconds: float) -> None
+```
+
+Deprecated docs CLI alias for the canonical Forge jobs worker.
+
+### Function `run_worker_once`
+
+```python
+run_worker_once(*, job_repository: object | None = None, job_workspace: object | None = None, job_registry: object | None = None, job_owner: str | None = None) -> bool
+```
+
+Deprecated docs CLI adapter for one generic Forge maintenance job.
+
+## `contextunity.forge.cli.fault_spool`
+
+Path: `services/forge/src/contextunity/forge/cli/fault_spool.py`
+
+Read-only Forge CLI inspection for the configured Router-local FaultSpool.
+
+### Function `register`
+
+```python
+register(app) -> tuple[object, object]
+```
+
+Register Forge read-only fault-spool commands; no replay/disposition command exists.
+
+## `contextunity.forge.cli.jobs`
+
+Path: `services/forge/src/contextunity/forge/cli/jobs.py`
+
+Canonical operational CLI for Forge-local maintenance jobs.
+
+### Function `register`
+
+```python
+register(app) -> object
+```
+
+Register canonical Forge maintenance-job operations.
 
 ## `contextunity.forge.cli.memory`
 
@@ -400,18 +476,6 @@ class AgentsListContext
 class ChartDataPayload
 ```
 
-### Class `EventDetailContext`
-
-```python
-class EventDetailContext
-```
-
-### Class `EventsSearchContext`
-
-```python
-class EventsSearchContext
-```
-
 ### Class `ExecutionRow`
 
 ```python
@@ -422,12 +486,6 @@ class ExecutionRow
 
 ```python
 class IndexContext
-```
-
-### Class `MemoryEventsContext`
-
-```python
-class MemoryEventsContext
 ```
 
 ### Class `MemoryStatsContext`
@@ -764,22 +822,6 @@ chart_data_payload(*, client: 'BrainAdminClient | None' = None) -> ChartDataPayl
 
 Chart data API payload from analytics traces_per_hour.
 
-### Function `event_detail_context`
-
-```python
-event_detail_context(event_id: str, *, client: 'BrainAdminClient | None' = None) -> EventDetailContext
-```
-
-Event detail page context.
-
-### Function `events_search_context`
-
-```python
-events_search_context(*, client: 'BrainAdminClient | None' = None) -> EventsSearchContext
-```
-
-Events search page context.
-
 ### Function `index_context`
 
 ```python
@@ -787,14 +829,6 @@ index_context(*, tenant_id: str = '', client: 'BrainAdminClient | None' = None, 
 ```
 
 Dashboard index page context.
-
-### Function `memory_events_context`
-
-```python
-memory_events_context(*, client: 'BrainAdminClient | None' = None) -> MemoryEventsContext
-```
-
-Memory events page context.
 
 ### Function `memory_stats_context`
 
@@ -807,7 +841,7 @@ Memory stats page context.
 ### Function `trace_detail_context`
 
 ```python
-trace_detail_context(trace_id: str, *, client: 'BrainAdminClient | None' = None) -> TraceDetailContext
+trace_detail_context(trace_id: str, *, client: 'BrainAdminClient | None' = None, prompt_owner: 'PromptOwnerLookup | None' = None) -> TraceDetailContext
 ```
 
 Trace detail page context.
@@ -818,7 +852,7 @@ Trace detail page context.
 traces_search_context(*, client: 'BrainAdminClient | None' = None, time_range: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_TRACE_TIME_RANGE'}, tenant_id: str = '', agent_id: str = '', graph_name: str = '', user_id: str = '', session_id: str = '', service: str = '') -> TracesSearchContext
 ```
 
-Traces search page context.
+Traces search page context with only canonical storage-backed filters.
 
 ## `contextunity.forge.dashboard.pages.cost`
 
@@ -841,6 +875,64 @@ estimate_trace_cost(trace: JsonDict) -> float
 ```
 
 Estimate USD cost for a single trace.
+
+## `contextunity.forge.dashboard.pages.debug_cases`
+
+Path: `services/forge/src/contextunity/forge/dashboard/pages/debug_cases.py`
+
+Distinct Forge dashboard views over Brain-owned UDB DebugCases.
+
+### Class `DebugCaseDetailContext`
+
+```python
+class DebugCaseDetailContext
+```
+
+### Class `DebugCasesContext`
+
+```python
+class DebugCasesContext
+```
+
+### Function `build_debug_case_detail_spec`
+
+```python
+build_debug_case_detail_spec(ctx: DebugCaseDetailContext) -> GridViewSpec
+```
+
+Build one template-backed bounded case-history view.
+
+### Function `build_debug_cases_spec`
+
+```python
+build_debug_cases_spec(ctx: DebugCasesContext) -> GridViewSpec
+```
+
+Build the distinct DebugCase list table.
+
+### Function `debug_case_detail_context`
+
+```python
+debug_case_detail_context(*, tenant_id: str, case_id: str, history_limit: int, client: _DebugCaseReader | None = None) -> DebugCaseDetailContext
+```
+
+Load one bounded detail projection without a storage/exporter fallback.
+
+### Function `debug_case_rows`
+
+```python
+debug_case_rows(cases: list[DebugCase]) -> list[JsonObject]
+```
+
+Render only the closed aggregate fields used by the list view.
+
+### Function `debug_cases_context`
+
+```python
+debug_cases_context(*, tenant_id: str, state: DebugCaseState | None, minimum_fault_count: int, trace_id: str | None, graph_run_id: str | None, recurring: bool, limit: int, client: _DebugCaseReader | None = None) -> DebugCasesContext
+```
+
+Load one bounded list; Brain owns auth, tenancy and storage access.
 
 ## `contextunity.forge.dashboard.pages.hierarchy`
 
@@ -872,18 +964,6 @@ agents_rows(agents: list[AgentRecord]) -> list[JsonObject]
 
 ```python
 cell_rows(nodes: list[JsonDict]) -> list[JsonObject]
-```
-
-### Function `events_rows`
-
-```python
-events_rows(events: list[JsonDict]) -> list[JsonObject]
-```
-
-### Function `memory_events_rows`
-
-```python
-memory_events_rows(events: list[JsonDict]) -> list[JsonObject]
 ```
 
 ### Function `tool_usage_rows`
@@ -922,28 +1002,10 @@ build_agent_hierarchy_spec(ctx: AgentHierarchyContext) -> GridViewSpec
 build_agents_spec(ctx: AgentsListContext, *, rows: Sequence[JsonObject] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> GridViewSpec
 ```
 
-### Function `build_event_detail_spec`
-
-```python
-build_event_detail_spec(ctx: EventDetailContext) -> GridViewSpec
-```
-
-### Function `build_events_spec`
-
-```python
-build_events_spec(ctx: EventsSearchContext) -> GridViewSpec
-```
-
 ### Function `build_index_spec`
 
 ```python
 build_index_spec(ctx: IndexContext) -> GridViewSpec
-```
-
-### Function `build_memory_events_spec`
-
-```python
-build_memory_events_spec(ctx: MemoryEventsContext) -> GridViewSpec
 ```
 
 ### Function `build_memory_stats_spec`
@@ -1011,7 +1073,7 @@ Pure trace-detail transform functions (ported from Django view detail.py).
 ### Function `build_trace_detail_context`
 
 ```python
-build_trace_detail_context(trace: JsonDict | None, trace_id: str, *, related_episodes: list[JsonDict] | None = None, related_cells: list[JsonDict] | None = None, session_traces: list[JsonDict] | None = None, redis_state: JsonDict | None = None) -> TraceDetailContext
+build_trace_detail_context(trace: JsonDict | None, trace_id: str, *, related_conversation_records: list[JsonDict] | None = None, related_cells: list[JsonDict] | None = None, session_traces: list[JsonDict] | None = None, redis_state: JsonDict | None = None, prompt_lookups: Mapping[tuple[str, str], PromptLookupResult] | None = None, artifact_details: Mapping[str, JsonDict] | None = None) -> TraceDetailContext
 ```
 
 Build the same context dict Django's trace_detail() produced.
@@ -1019,7 +1081,7 @@ Build the same context dict Django's trace_detail() produced.
 ### Function `enrich_steps`
 
 ```python
-enrich_steps(steps: list[JsonDict], trace: JsonDict, prompt_versions: dict[str, list[str]]) -> tuple[int, int, float]
+enrich_steps(steps: list[JsonDict], trace: JsonDict, prompt_versions: dict[str, list[str]], *, estimate_missing_cost: bool = True) -> tuple[int, int, float]
 ```
 
 Calculate totals and inject visual helper properties into steps.
@@ -1106,29 +1168,21 @@ dashboard_index(request: Request) -> JSONResponse | object
 
 Dashboard index page — GET /
 
-### Function `event_detail`
+### Function `debug_case_detail`
 
 ```python
-event_detail(request: Request) -> JSONResponse | object
+debug_case_detail(request: Request) -> JSONResponse | object
 ```
 
-Event detail page — GET /events/{event_id}/
+Bounded UDB detail — GET /debug-cases/{case_id}/.
 
-### Function `events_search`
+### Function `debug_cases`
 
 ```python
-events_search(request: Request) -> JSONResponse | object
+debug_cases(request: Request) -> JSONResponse | object
 ```
 
-Events search page — GET /events/
-
-### Function `memory_events`
-
-```python
-memory_events(request: Request) -> JSONResponse | object
-```
-
-Memory events page — GET /memory/events/
+Distinct bounded UDB list — GET /debug-cases/.
 
 ### Function `memory_stats`
 
@@ -1205,10 +1259,10 @@ Get full trace details by ID (cross-tenant).
 ### Function `admin_search_traces`
 
 ```python
-admin_search_traces(*, tenant_id: str | None = None, service: str | None = None, agent_id: str | None = None, status: str | None = None, hours: int | None = None, limit: int = 100, offset: int = 0) -> ContextUnitPayload
+admin_search_traces(*, tenant_id: str | None = None, service: str | None = None, agent_id: str | None = None, status: TraceTerminalStatus | str | None = None, hours: int | None = None, limit: int = 100, offset: int = 0) -> ContextUnitPayload
 ```
 
-Cross-tenant trace search.
+Cross-tenant trace search with only storage-backed filters.
 
 ### Function `close`
 
@@ -1234,21 +1288,37 @@ get_cells(*, tenant_id: str | None = None, kind: str | None = None, limit: int =
 
 List cells with optional tenant/kind filter (cross-tenant).
 
+### Function `get_debug_case`
+
+```python
+get_debug_case(*, tenant_id: str, case_id: str) -> DebugCase
+```
+
+Read one explicit tenant-scoped UDB case through Brain's typed RPC.
+
+### Function `get_debug_case_detail`
+
+```python
+get_debug_case_detail(*, tenant_id: str, case_id: str, history_limit: int = 20) -> DebugCaseDetail
+```
+
+Read bounded raw-content-free history for one explicit tenant case.
+
+### Function `get_execution_trace_artifact`
+
+```python
+get_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str) -> JsonDict
+```
+
+Read one protected model-attempt detail through Brain authority.
+
 ### Function `get_filter_options`
 
 ```python
 get_filter_options(*, tenant_id: str | None = None) -> JsonDict
 ```
 
-Distinct filter values from event_journal (for admin UI dropdowns).
-
-### Function `get_related_episodes`
-
-```python
-get_related_episodes(trace_id: str) -> list[JsonDict]
-```
-
-Fetch episodic_events related to a trace by trace_id (cross-tenant).
+Distinct filter values from execution traces (for admin UI dropdowns).
 
 ### Function `get_session_traces`
 
@@ -1266,19 +1336,699 @@ list_tenants() -> list[JsonDict]
 
 List tenants the caller may administer.
 
-### Function `search_episodes`
+### Function `query_conversation_history`
 
 ```python
-search_episodes(*, tenant_id: str | None = None, user_id: str | None = None, session_id: str | None = None, hours: int | None = None, limit: int = 100, offset: int = 0) -> ContextUnitPayload
+query_conversation_history(*, tenant_id: str, projection: ConversationProjection, user_id: str | None = None, session_id: str | None = None, graph_run_id: str | None = None, older_than_days: int | None = None, limit: int = 100, offset: int = 0) -> list[JsonDict]
 ```
 
-Cross-tenant episodic event search with pagination.
+Read one exact tenant-bound canonical Conversation History projection.
+
+### Function `query_debug_cases`
+
+```python
+query_debug_cases(*, tenant_id: str, query: DebugCaseQuery) -> list[DebugCase]
+```
+
+Return bounded tenant-scoped DebugCases through Brain streaming RPC.
+
+### Function `query_recurring_faults`
+
+```python
+query_recurring_faults(*, tenant_id: str, query: DebugCaseQuery) -> list[DebugCase]
+```
+
+Return bounded recurring tenant faults through Brain authority.
+
+## `contextunity.forge.data.prompt_owner_client`
+
+Path: `services/forge/src/contextunity/forge/data/prompt_owner_client.py`
+
+Authorized Router prompt-owner lookup for Execution Trace evidence.
+
+### Class `PromptLookupResult`
+
+```python
+class PromptLookupResult
+```
+
+Fail-closed result of one exact prompt-owner lookup.
+
+### Class `PromptOwnerLookup`
+
+```python
+class PromptOwnerLookup
+```
+
+Application port for exact, operator-authorized prompt resolution.
+
+### Class `RouterPromptOwnerClient`
+
+```python
+class RouterPromptOwnerClient
+```
+
+Resolve registered system prompts through Router ownership authority.
+
+## `contextunity.forge.data.prompt_owner_client.PromptOwnerLookup`
+
+Path: `services/forge/src/contextunity/forge/data/prompt_owner_client.py`
+
+### Function `lookup_system_prompt`
+
+```python
+lookup_system_prompt(*, tenant_id: str, project_id: str, prompt_ref: str, prompt_version: str) -> PromptLookupResult
+```
+
+## `contextunity.forge.data.prompt_owner_client.RouterPromptOwnerClient`
+
+Path: `services/forge/src/contextunity/forge/data/prompt_owner_client.py`
+
+### Function `close`
+
+```python
+close() -> None
+```
+
+Close the Router channel owned by this client.
+
+### Function `lookup_system_prompt`
+
+```python
+lookup_system_prompt(*, tenant_id: str, project_id: str, prompt_ref: str, prompt_version: str) -> PromptLookupResult
+```
+
+Resolve only the exact requested tenant/project/ref/version tuple.
+
+## `contextunity.forge.data.router_fault_spool_client`
+
+Path: `services/forge/src/contextunity/forge/data/router_fault_spool_client.py`
+
+Forge read-only client for the Router instance-local FaultSpool operator RPCs.
+
+### Class `RouterFaultSpoolClient`
+
+```python
+class RouterFaultSpoolClient
+```
+
+Forward Forge's operator bearer to Router read-only spool RPCs only.
+
+## `contextunity.forge.data.router_fault_spool_client.RouterFaultSpoolClient`
+
+Path: `services/forge/src/contextunity/forge/data/router_fault_spool_client.py`
+
+### Function `close`
+
+```python
+close() -> None
+```
+
+Close the owned gRPC channel.
+
+### Function `get_status`
+
+```python
+get_status() -> FaultSpoolOperatorStatus
+```
+
+Read gate-aware tenant-free status from the configured Router instance.
+
+### Function `list_records`
+
+```python
+list_records(*, limit: int = 20) -> list[FaultSpoolOperatorRecord]
+```
+
+Read bounded sanitized rows; Forge cannot replay or dispose records.
+
+## `contextunity.forge.documentation`
+
+Path: `services/forge/src/contextunity/forge/documentation/__init__.py`
+
+Forge documentation maintenance application services.
+
+## `contextunity.forge.documentation.contracts`
+
+Path: `services/forge/src/contextunity/forge/documentation/contracts.py`
+
+Transport-independent documentation maintenance contracts.
+
+### Class `DocJobResult`
+
+```python
+class DocJobResult
+```
+
+### Class `DocJobStatus`
+
+```python
+class DocJobStatus
+```
+
+## `contextunity.forge.documentation.jobs`
+
+Path: `services/forge/src/contextunity/forge/documentation/jobs.py`
+
+Typed documentation producers and durable Forge job handler.
+
+### Function `enqueue_doc_delete_job`
+
+```python
+enqueue_doc_delete_job(source_paths: list[str]) -> DocJobResult
+```
+
+### Function `enqueue_doc_refresh_job`
+
+```python
+enqueue_doc_refresh_job(*, service: str | None = None, force: bool = False, paths: list[str] | None = None, deleted_source_paths: list[str] | None = None) -> DocJobResult
+```
+
+### Function `enqueue_doc_rename_job`
+
+```python
+enqueue_doc_rename_job(from_source_path: str, replacement_path: str) -> DocJobResult
+```
+
+### Function `get_doc_job_status`
+
+```python
+get_doc_job_status(job_id: str) -> DocJobStatus
+```
+
+### Function `register_documentation_jobs`
+
+```python
+register_documentation_jobs(registry: ForgeJobRegistry, repository: ForgeJobRepository, workspace: LocalWorkspace) -> None
+```
+
+## `contextunity.forge.documentation.refresh`
+
+Path: `services/forge/src/contextunity/forge/documentation/refresh.py`
+
+Brain-backed documentation replacement implementation.
+
+### Class `RefreshErrorDetail`
+
+```python
+class RefreshErrorDetail
+```
+
+### Class `RefreshRejectedDetail`
+
+```python
+class RefreshRejectedDetail
+```
+
+### Class `RefreshStats`
+
+```python
+class RefreshStats
+```
+
+### Class `RefreshUnchangedDetail`
+
+```python
+class RefreshUnchangedDetail
+```
+
+### Class `RefreshUpdatedDetail`
+
+```python
+class RefreshUpdatedDetail
+```
+
+### Function `new_refresh_stats`
+
+```python
+new_refresh_stats() -> RefreshStats
+```
+
+### Function `refresh_discovered_docs`
+
+```python
+refresh_discovered_docs(*, docs: list[DiscoveredDoc], force: bool, brain: BrainClient, tenant: str, max_file_bytes: int, workspace_root: Path, stats: RefreshStats | None = None, expected_revision: str | None = None) -> RefreshStats
+```
+
+Replace changed documentation and remove obsolete deterministic chunks.
+
+## `contextunity.forge.documentation.service`
+
+Path: `services/forge/src/contextunity/forge/documentation/service.py`
+
+Documentation maintenance application services independent of MCP adapters.
+
+### Function `discover_docs_for_refresh`
+
+```python
+discover_docs_for_refresh(service_filter: str | None = None, paths: list[str] | None = None) -> list[DiscoveredDoc]
+```
+
+### Function `documentation_tenant`
+
+```python
+documentation_tenant() -> str
+```
+
+### Function `open_brain_for_refresh`
+
+```python
+open_brain_for_refresh() -> AsyncGenerator[BrainClient]
+```
+
+## `contextunity.forge.documentation.sources`
+
+Path: `services/forge/src/contextunity/forge/documentation/sources.py`
+
+Bounded documentation source discovery, admission, and Markdown chunking.
+
+### Class `DiscoveredDoc`
+
+```python
+class DiscoveredDoc
+```
+
+### Function `chunk_markdown`
+
+```python
+chunk_markdown(text: str) -> list[dict[str, str]]
+```
+
+Split Markdown deterministically and guarantee bounded, lossless chunk content.
+
+### Function `deterministic_chunk_id`
+
+```python
+deterministic_chunk_id(source_path: str, chunk_index: int) -> str
+```
+
+### Function `discover_docs`
+
+```python
+discover_docs(*, workspace_path: Path, monorepo_path: Path, librarian_roots: tuple[str, ...], service_filter: str | None = None, paths: list[str] | None = None) -> list[DiscoveredDoc]
+```
+
+Find Markdown below ContextUnity with deterministic traversal budgets.
+
+### Function `read_document_source_bytes`
+
+```python
+read_document_source_bytes(workspace_root: Path, source_path: str, *, max_file_bytes: int) -> bytes
+```
+
+Read one bounded regular file through no-follow descriptors anchored at the workspace.
+
+### Function `sha256_text`
+
+```python
+sha256_text(text: str) -> str
+```
+
+### Function `validate_document_content`
+
+```python
+validate_document_content(content: str) -> None
+```
+
+Reject high-confidence credential material without returning matched content.
+
+### Function `validate_document_source_path`
+
+```python
+validate_document_source_path(source_path: str) -> None
+```
+
+Reject hidden and secret-like repository-relative documentation paths.
+
+## `contextunity.forge.jobs`
+
+Path: `services/forge/src/contextunity/forge/jobs/__init__.py`
+
+Forge-local durable maintenance jobs.
+
+## `contextunity.forge.jobs.contracts`
+
+Path: `services/forge/src/contextunity/forge/jobs/contracts.py`
+
+Closed contracts for Forge-local durable maintenance jobs.
+
+### Class `ClaimedJob`
+
+```python
+class ClaimedJob
+```
+
+### Class `EnqueueResult`
+
+```python
+class EnqueueResult
+```
+
+### Class `JobEvent`
+
+```python
+class JobEvent
+```
+
+### Class `JobStatus`
+
+```python
+class JobStatus
+```
+
+### Class `SubscriptionResult`
+
+```python
+class SubscriptionResult
+```
+
+## `contextunity.forge.jobs.errors`
+
+Path: `services/forge/src/contextunity/forge/jobs/errors.py`
+
+Protocol-safe failures for Forge-local durable jobs.
+
+### Class `ForgeJobCapacityError`
+
+```python
+class ForgeJobCapacityError
+```
+
+### Class `ForgeJobConflictError`
+
+```python
+class ForgeJobConflictError
+```
+
+### Class `ForgeJobHandlerError`
+
+```python
+class ForgeJobHandlerError
+```
+
+Sanitized kind-owned execution failure consumed by the generic runner.
+
+### Class `ForgeJobInvalidArgumentError`
+
+```python
+class ForgeJobInvalidArgumentError
+```
+
+### Class `ForgeJobNotFoundError`
+
+```python
+class ForgeJobNotFoundError
+```
+
+### Class `ForgeJobStorageError`
+
+```python
+class ForgeJobStorageError
+```
+
+## `contextunity.forge.jobs.registry`
+
+Path: `services/forge/src/contextunity/forge/jobs/registry.py`
+
+Closed in-process handler registry for admitted Forge job kinds.
+
+### Class `ForgeJobRegistry`
+
+```python
+class ForgeJobRegistry
+```
+
+Bind closed versioned kinds to handlers at the supervisor composition root.
+
+## `contextunity.forge.jobs.registry.ForgeJobRegistry`
+
+Path: `services/forge/src/contextunity/forge/jobs/registry.py`
+
+### Function `register`
+
+```python
+register(kind: str, handler: JobHandler) -> None
+```
+
+### Function `resolve`
+
+```python
+resolve(kind: str) -> JobHandler | None
+```
+
+## `contextunity.forge.jobs.repository`
+
+Path: `services/forge/src/contextunity/forge/jobs/repository.py`
+
+Public compatibility facade for the decomposed Forge jobs repository.
+
+### Class `ForgeJobRepository`
+
+```python
+class ForgeJobRepository
+```
+
+One workspace-scoped durable queue with fenced claims and subscriptions.
+
+## `contextunity.forge.jobs.repository_admission`
+
+Path: `services/forge/src/contextunity/forge/jobs/repository_admission.py`
+
+Transactional admission and successor ownership for Forge jobs.
+
+### Class `RepositoryAdmissionMixin`
+
+```python
+class RepositoryAdmissionMixin
+```
+
+## `contextunity.forge.jobs.repository_admission.RepositoryAdmissionMixin`
+
+Path: `services/forge/src/contextunity/forge/jobs/repository_admission.py`
+
+### Function `enqueue`
+
+```python
+enqueue(*, workspace_id: str, kind: str, resource_key: str, revision: str, payload: JsonDict, max_attempts: int = 3) -> EnqueueResult
+```
+
+### Function `replace_with_successor`
+
+```python
+replace_with_successor(claim: ClaimedJob, *, revision: str, payload: JsonDict) -> EnqueueResult
+```
+
+Atomically supersede one fenced claim and admit its latest revision.
+
+## `contextunity.forge.jobs.repository_claims`
+
+Path: `services/forge/src/contextunity/forge/jobs/repository_claims.py`
+
+Claim, fencing, progress, and terminal transition ownership.
+
+### Class `RepositoryClaimsMixin`
+
+```python
+class RepositoryClaimsMixin
+```
+
+## `contextunity.forge.jobs.repository_claims.RepositoryClaimsMixin`
+
+Path: `services/forge/src/contextunity/forge/jobs/repository_claims.py`
+
+### Function `assert_claim_active`
+
+```python
+assert_claim_active(claim: ClaimedJob) -> None
+```
+
+Fail closed unless the claim still owns a live fenced lease.
+
+### Function `bind_plan`
+
+```python
+bind_plan(claim: ClaimedJob, *, plan_digest: str, items_total: int) -> None
+```
+
+Bind the first derived execution plan and reject retry-time drift.
+
+### Function `claim`
+
+```python
+claim(*, workspace_id: str, owner: str, lease_seconds: float = 60.0) -> ClaimedJob | None
+```
+
+### Function `complete`
+
+```python
+complete(claim: ClaimedJob, *, result_code: str) -> None
+```
+
+### Function `fail`
+
+```python
+fail(claim: ClaimedJob, *, error_code: str, retryable: bool) -> None
+```
+
+### Function `renew`
+
+```python
+renew(claim: ClaimedJob, *, lease_seconds: float = 60.0) -> None
+```
+
+Extend one still-owned fenced lease without changing its epoch.
+
+### Function `supersede`
+
+```python
+supersede(claim: ClaimedJob, *, result_code: str = 'newer_revision') -> None
+```
+
+### Function `update_progress`
+
+```python
+update_progress(claim: ClaimedJob, *, items_total: int, items_completed: int, items_failed: int) -> None
+```
+
+Persist bounded monotonic progress under the active fenced lease.
+
+## `contextunity.forge.jobs.repository_contract`
+
+Path: `services/forge/src/contextunity/forge/jobs/repository_contract.py`
+
+Shared schema, bounds, and validators for Forge maintenance jobs.
+
+## `contextunity.forge.jobs.repository_storage`
+
+Path: `services/forge/src/contextunity/forge/jobs/repository_storage.py`
+
+SQLite lifecycle, migration, event, and retention ownership.
+
+### Class `RepositoryStorageMixin`
+
+```python
+class RepositoryStorageMixin
+```
+
+## `contextunity.forge.jobs.repository_subscriptions`
+
+Path: `services/forge/src/contextunity/forge/jobs/repository_subscriptions.py`
+
+Bounded status, subscription, event, and cursor ownership.
+
+### Class `RepositorySubscriptionsMixin`
+
+```python
+class RepositorySubscriptionsMixin
+```
+
+## `contextunity.forge.jobs.repository_subscriptions.RepositorySubscriptionsMixin`
+
+Path: `services/forge/src/contextunity/forge/jobs/repository_subscriptions.py`
+
+### Function `acknowledge`
+
+```python
+acknowledge(*, workspace_id: str, subscription_id: str, cursor: int) -> None
+```
+
+### Function `read_events`
+
+```python
+read_events(*, workspace_id: str, subscription_id: str, limit: int = 20) -> list[JobEvent]
+```
+
+### Function `status`
+
+```python
+status(*, workspace_id: str, job_id: str) -> JobStatus
+```
+
+### Function `subscribe`
+
+```python
+subscribe(*, workspace_id: str, job_id: str, consumer_key: str, ttl_seconds: float = 300.0) -> SubscriptionResult
+```
+
+### Function `subscription_cursor`
+
+```python
+subscription_cursor(*, workspace_id: str, subscription_id: str) -> int
+```
+
+## `contextunity.forge.jobs.runner`
+
+Path: `services/forge/src/contextunity/forge/jobs/runner.py`
+
+Single-consumer runner for registered Forge maintenance jobs.
+
+### Function `run_forge_job_once`
+
+```python
+run_forge_job_once(repository: ForgeJobRepository, workspace_id: str, registry: ForgeJobRegistry, *, owner: str | None = None, active_guard: Callable[{'cls': 'ExprList', 'elements': []}, bool] | None = None) -> bool
+```
+
+Claim and execute one job, cancelling effects after lease/identity loss.
+
+## `contextunity.forge.jobs.runtime`
+
+Path: `services/forge/src/contextunity/forge/jobs/runtime.py`
+
+Configured workspace binding for the Forge jobs repository.
+
+### Function `open_job_repository`
+
+```python
+open_job_repository(workspace: LocalWorkspace | None = None) -> ForgeJobRepository
+```
+
+### Function `resolve_job_workspace`
+
+```python
+resolve_job_workspace() -> LocalWorkspace
+```
+
+## `contextunity.forge.jobs.worker`
+
+Path: `services/forge/src/contextunity/forge/jobs/worker.py`
+
+Canonical single-consumer runtime for Forge-local maintenance jobs.
+
+### Function `run_worker`
+
+```python
+run_worker(*, once: bool, poll_seconds: float) -> None
+```
+
+Drain Forge maintenance jobs under the canonical workspace-cache lock.
+
+### Function `run_worker_once`
+
+```python
+run_worker_once(*, job_repository: ForgeJobRepository, job_workspace: LocalWorkspace, job_registry: ForgeJobRegistry, job_owner: str) -> bool
+```
+
+Process one fairly selected Forge maintenance job.
+
+## `contextunity.forge.jobs.worker_lock`
+
+Path: `services/forge/src/contextunity/forge/jobs/worker_lock.py`
+
+Canonical workspace-scoped operating-system lock for Forge maintenance workers.
+
+### Class `ForgeWorkerLock`
+
+```python
+class ForgeWorkerLock
+```
+
+Wait for and hold one advisory process lock for a complete worker lifetime.
 
 ## `contextunity.forge.lab`
 
 Path: `services/forge/src/contextunity/forge/lab/__init__.py`
 
-ContextForge lab subpackage — Lab Mode / developer tooling (WS-2).
+ContextForge documentation indexing and bounded operator tooling.
 
 ## `contextunity.forge.lab.brain_client`
 
@@ -1302,6 +2052,14 @@ brain_client_from_operator_bearer(*, label: str = 'forge') -> BrainClient
 
 Build BrainClient using CU_FORGE_BOOTSTRAP_BEARER / request bearer.
 
+### Function `require_system_operator`
+
+```python
+require_system_operator(brain: BrainClient) -> None
+```
+
+Reject user-bound credentials for the shared documentation tenant.
+
 ## `contextunity.forge.lab.core`
 
 Path: `services/forge/src/contextunity/forge/lab/core/__init__.py`
@@ -1322,6 +2080,38 @@ class ContextForgeLabError
 
 Base exception for contextunity.forge.lab.
 
+### Class `ForgeBrainDataError`
+
+```python
+class ForgeBrainDataError
+```
+
+Indexed Brain documentation violates the bounded public projection.
+
+### Class `ForgeBrainQueryError`
+
+```python
+class ForgeBrainQueryError
+```
+
+Brain documentation query failed without exposing upstream diagnostics.
+
+### Class `ForgeBrainSearchError`
+
+```python
+class ForgeBrainSearchError
+```
+
+Brain documentation search failed without exposing upstream diagnostics.
+
+### Class `ForgeLabCapacityError`
+
+```python
+class ForgeLabCapacityError
+```
+
+A bounded Forge Lab queue has reached its configured capacity.
+
 ### Class `ForgeLabConnectorError`
 
 ```python
@@ -1329,6 +2119,14 @@ class ForgeLabConnectorError
 ```
 
 Brain connectivity failure from Forge Lab.
+
+### Class `ForgeLabInvalidArgumentError`
+
+```python
+class ForgeLabInvalidArgumentError
+```
+
+A Forge Lab request violated its closed input contract.
 
 ## `contextunity.forge.lab.mcp`
 
@@ -1342,35 +2140,51 @@ Path: `services/forge/src/contextunity/forge/lab/mcp/tools/__init__.py`
 
 ContextForge lab MCP tools package.
 
-## `contextunity.forge.lab.mcp.tools.devtools`
+## `contextunity.forge.lab.mcp.tools.doc_job_tools`
 
-Path: `services/forge/src/contextunity/forge/lab/mcp/tools/devtools.py`
+Path: `services/forge/src/contextunity/forge/lab/mcp/tools/doc_job_tools.py`
 
-DevTools — filesystem and subprocess tools for ContextUnity services.
+Bounded MCP metadata surface for durable documentation jobs.
 
-### Function `get_service_fulldoc`
-
-```python
-get_service_fulldoc(service: str) -> ServiceFulldocResult
-```
-
-Read the fulldoc file for a service (raw text, no vector search).
-
-### Function `get_service_structure`
+### Class `DocJobStatusResponse`
 
 ```python
-get_service_structure(service: str, max_depth: int = 3) -> ServiceStructureResult
+class DocJobStatusResponse
 ```
 
-Get directory tree and key files for a service.
+Sanitized public projection of durable documentation job state.
 
-### Function `list_services`
+### Function `enqueue_doc_delete`
 
 ```python
-list_services() -> list[ServiceListing]
+enqueue_doc_delete(source_paths: Annotated[list[str], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'enqueue_doc_delete', 'name': 'Field'}, 'name': 'description', 'value': "'Exact deleted docs/*.md source paths to remove.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'enqueue_doc_delete', 'name': 'Field'}}]) -> DocJobResult
 ```
 
-List all ContextUnity services with basic info.
+Enqueue exact deleted docs/*.md source cleanup without running a worker.
+
+### Function `enqueue_doc_refresh`
+
+```python
+enqueue_doc_refresh(paths: Annotated[list[str] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'enqueue_doc_refresh', 'name': 'Field'}, 'name': 'description', 'value': "'Workspace-relative changed documentation paths to refresh.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'enqueue_doc_refresh', 'name': 'Field'}}] = None, deleted_source_paths: Annotated[list[str] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'enqueue_doc_refresh', 'name': 'Field'}, 'name': 'description', 'value': "'Exact indexed source paths to clean up.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'enqueue_doc_refresh', 'name': 'Field'}}] = None, service: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'enqueue_doc_refresh', 'name': 'Field'}, 'name': 'description', 'value': "'Optional canonical service filter such as contextunity.forge; cannot be combined with explicit paths.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'enqueue_doc_refresh', 'name': 'Field'}}] = None, force: Annotated[bool, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'enqueue_doc_refresh', 'name': 'Field'}, 'name': 'description', 'value': "'Reprocess an unchanged revision; default false.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'enqueue_doc_refresh', 'name': 'Field'}}] = False) -> DocJobResult
+```
+
+Enqueue `_doc` refresh/cleanup metadata without reading source files.
+
+### Function `enqueue_doc_rename`
+
+```python
+enqueue_doc_rename(from_source_path: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'enqueue_doc_rename', 'name': 'Field'}, 'name': 'description', 'value': "'Exact old indexed source path to remove first.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'enqueue_doc_rename', 'name': 'Field'}}], replacement_path: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'enqueue_doc_rename', 'name': 'Field'}, 'name': 'description', 'value': "'Workspace-relative replacement document path to refresh.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'enqueue_doc_rename', 'name': 'Field'}}]) -> DocJobResult
+```
+
+Enqueue ordered old-source cleanup plus one replacement-source refresh.
+
+### Function `get_doc_job_status`
+
+```python
+get_doc_job_status(job_id: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc_job_status', 'name': 'Field'}, 'name': 'description', 'value': "'Durable job ID returned by an enqueue tool.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'get_doc_job_status', 'name': 'Field'}}]) -> DocJobStatusResponse
+```
+
+Read bounded durable queue metadata without exposing worker exception text.
 
 ### Function `register`
 
@@ -1378,29 +2192,31 @@ List all ContextUnity services with basic info.
 register(mcp: FastMCP) -> None
 ```
 
-Register devtools tools on the MCP server.
-
-### Function `run_ruff`
-
-```python
-run_ruff(service: str, fix: bool = False) -> RuffToolResult
-```
-
-Run ruff linter on a ContextUnity service.
-
-### Function `run_tests`
-
-```python
-run_tests(service: str, path: str | None = None, timeout: int = 120) -> TestToolResult
-```
-
-Run pytest for a ContextUnity service.
+Register metadata-only documentation job tools.
 
 ## `contextunity.forge.lab.mcp.tools.docs`
 
 Path: `services/forge/src/contextunity/forge/lab/mcp/tools/docs.py`
 
 Documentation query tools over canonical BrainCells.
+
+### Class `DocListItem`
+
+```python
+class DocListItem
+```
+
+### Class `DocSearchItem`
+
+```python
+class DocSearchItem
+```
+
+### Class `DocStatsResult`
+
+```python
+class DocStatsResult
+```
 
 ### Class `DocumentChunk`
 
@@ -1421,7 +2237,7 @@ Stable, non-recursive response for one documentation source.
 ### Function `doc_stats`
 
 ```python
-doc_stats() -> JsonDict
+doc_stats() -> DocStatsResult
 ```
 
 Documentation index statistics.
@@ -1429,15 +2245,15 @@ Documentation index statistics.
 ### Function `get_doc`
 
 ```python
-get_doc(source_path: str) -> DocumentResponse
+get_doc(source_path: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'max_length', 'value': '4096'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'description', 'value': "'Exact repository-relative source_path returned by search_docs.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}}], limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'le', 'value': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'MAX_DOC_CHUNKS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum chunks in this page; default 32, maximum 64.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}}] = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_DOC_CHUNKS'}, offset: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'ge', 'value': '0'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'le', 'value': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'MAX_DOC_OFFSET'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'description', 'value': "'Deterministic chunk offset for pagination; default 0.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}}] = 0) -> DocumentResponse
 ```
 
-Get all chunks for a doc by its source path.
+Get one deterministic, bounded page of chunks for an exact source path.
 
 ### Function `list_docs`
 
 ```python
-list_docs(service: str | None = None, doc_type: str | None = None) -> list[JsonDict]
+list_docs(service: str | None = None, doc_type: str | None = None) -> list[DocListItem]
 ```
 
 List indexed documents grouped by source path.
@@ -1453,66 +2269,48 @@ Register documentation query tools on the MCP server.
 ### Function `search_docs`
 
 ```python
-search_docs(query: str, service: str | None = None, doc_type: str | None = None, limit: int = 5) -> list[JsonDict]
+search_docs(query: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'min_length', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'max_length', 'value': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'MAX_DOC_SEARCH_QUERY_CHARS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Semantic documentation query, maximum 4096 characters.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}], service: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'min_length', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'max_length', 'value': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'MAX_DOC_SERVICE_CHARS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Optional exact service metadata filter.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}] = None, doc_type: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'min_length', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'max_length', 'value': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'MAX_DOC_TYPE_CHARS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Optional exact documentation-type metadata filter.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}] = None, limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'le', 'value': '100'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum results; default 5.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}] = 5) -> list[DocSearchItem]
 ```
 
-Search indexed documentation BrainCells through the canonical cell API.
+Semantically search documentation through Brain's hybrid Search RPC.
+
+## `contextunity.forge.lab.mcp.tools.docs_refresh`
+
+Path: `services/forge/src/contextunity/forge/lab/mcp/tools/docs_refresh.py`
+
+Thin adapter for documentation refresh application services.
+
+## `contextunity.forge.lab.mcp.tools.docs_sources`
+
+Path: `services/forge/src/contextunity/forge/lab/mcp/tools/docs_sources.py`
+
+Compatibility adapter for documentation source application contracts.
+
+## `contextunity.forge.lab.mcp.tools.docs_staleness`
+
+Path: `services/forge/src/contextunity/forge/lab/mcp/tools/docs_staleness.py`
+
+Documentation index staleness checks.
+
+### Class `StaleDocResult`
+
+```python
+class StaleDocResult
+```
+
+### Function `check_index_staleness`
+
+```python
+check_index_staleness(brain: BrainClient, *, tenant: str, monorepo_path: Path, workspace_path: Path) -> list[StaleDocResult]
+```
+
+Compare indexed file hashes with sources bounded by the workspace root.
 
 ## `contextunity.forge.lab.mcp.tools.ingestion`
 
 Path: `services/forge/src/contextunity/forge/lab/mcp/tools/ingestion.py`
 
-Ingestion & maintenance tools — smart indexing of documentation.
-
-### Class `DiscoveredDoc`
-
-```python
-class DiscoveredDoc
-```
-
-### Class `RefreshStats`
-
-```python
-class RefreshStats
-```
-
-### Function `check_staleness`
-
-```python
-check_staleness() -> list[JsonDict]
-```
-
-Compare indexed docs vs filesystem to detect stale entries.
-
-### Function `cleanup_stale`
-
-```python
-cleanup_stale(dry_run: bool = True) -> JsonDict
-```
-
-Report stale docs and reject destructive cleanup until Brain authorizes deletion.
-
-### Function `refresh_docs`
-
-```python
-refresh_docs(service: str | None = None, force: bool = False) -> RefreshStats
-```
-
-Smart scan and re-index changed documentation for this MCP request.
-
-### Function `register`
-
-```python
-register(mcp: FastMCP) -> None
-```
-
-Register ingestion tools on the MCP server.
-
-## `contextunity.forge.lab.mcp.tools.schemas`
-
-Path: `services/forge/src/contextunity/forge/lab/mcp/tools/schemas.py`
-
-Shared schemas for contextunity.forge.lab tools.
+CLI-owned helpers for bounded documentation ingestion and maintenance.
 
 ### Class `CleanupResult`
 
@@ -1520,95 +2318,73 @@ Shared schemas for contextunity.forge.lab tools.
 class CleanupResult
 ```
 
-Result of a cleanup op.
-
-### Class `CommandResult`
+### Class `DocSourceResult`
 
 ```python
-class CommandResult
+class DocSourceResult
 ```
 
-Result of a cmd exec.
-
-### Class `DocItem`
+### Function `check_staleness`
 
 ```python
-class DocItem
+check_staleness() -> list[StaleDocResult]
 ```
 
-A doc item.
+Compare indexed docs with bounded filesystem sources.
 
-### Class `DocStats`
+### Function `cleanup_stale`
 
 ```python
-class DocStats
+cleanup_stale(dry_run: bool = True) -> CleanupResult
 ```
 
-Statistics about loaded documentation.
+Report stale docs; reject deletion until Brain owns that contract.
 
-### Class `IngestionResult`
+### Function `discover_docs_for_refresh`
 
 ```python
-class IngestionResult
+discover_docs_for_refresh(service_filter: str | None = None, paths: list[str] | None = None) -> list[DiscoveredDoc]
 ```
 
-Result of an ingestion op.
+Find Markdown under explicitly configured or requested workspace roots.
 
-### Class `RuffToolResult`
+### Function `documentation_tenant`
 
 ```python
-class RuffToolResult
+documentation_tenant() -> str
 ```
 
-Ruff linter MCP tool result.
+Resolve the configured documentation tenant through core policy.
 
-### Class `ServiceFulldocResult`
+### Function `list_doc_sources`
 
 ```python
-class ServiceFulldocResult
+list_doc_sources(paths: list[str] | None = None) -> list[DocSourceResult]
 ```
 
-Fulldoc read result.
+Preview bounded Markdown sources selected by explicit or configured roots.
 
-### Class `ServiceItem`
+### Function `open_brain_for_refresh`
 
 ```python
-class ServiceItem
+open_brain_for_refresh() -> AsyncGenerator[BrainClient]
 ```
 
-Information about a ContextUnity service.
+Open a Brain client bound to the bearer of this MCP tool call.
 
-### Class `ServiceListing`
+## `contextunity.forge.lab.mcp.tools.workspace`
+
+Path: `services/forge/src/contextunity/forge/lab/mcp/tools/workspace.py`
+
+Thin stdio MCP adapters for Forge workspace intelligence services.
+
+### Function `register`
 
 ```python
-class ServiceListing
+register(mcp: FastMCP) -> None
 ```
 
-Service dir listing entry.
-
-### Class `ServiceStructureResult`
-
-```python
-class ServiceStructureResult
-```
-
-Directory tree for a service.
-
-### Class `StalenessItem`
-
-```python
-class StalenessItem
-```
-
-A stale file record.
-
-### Class `TestToolResult`
-
-```python
-class TestToolResult
-```
-
-Pytest MCP tool result.
+Register checkout tools only on the dedicated stdio FastMCP instance.
 
 ## `contextunity.forge.mcp`
 
@@ -1616,11 +2392,43 @@ Path: `services/forge/src/contextunity/forge/mcp/__init__.py`
 
 ContextForge mcp subpackage — unified FastMCP server (WS-2 + WS-3).
 
+## `contextunity.forge.mcp.errors`
+
+Path: `services/forge/src/contextunity/forge/mcp/errors.py`
+
+Sanitized ContextUnity exception adaptation at the Forge MCP boundary.
+
+### Class `ContextUnityMcpErrorMiddleware`
+
+```python
+class ContextUnityMcpErrorMiddleware
+```
+
+Preserve MCP failure semantics while exposing stable ContextUnity codes.
+
+## `contextunity.forge.mcp.errors.ContextUnityMcpErrorMiddleware`
+
+Path: `services/forge/src/contextunity/forge/mcp/errors.py`
+
+### Function `on_call_tool`
+
+```python
+on_call_tool(context: MiddlewareContext, call_next: CallNext[, Any]) -> Any
+```
+
 ## `contextunity.forge.mcp.server`
 
 Path: `services/forge/src/contextunity/forge/mcp/server.py`
 
-ContextForge unified MCP server — Documentation, DevTools, and Forge read tools.
+ContextForge MCP server for the Brain-backed ``_doc`` tenant.
+
+### Function `create_local_mcp`
+
+```python
+create_local_mcp() -> FastMCP
+```
+
+Create the trusted stdio server from the resolved C0 local-evidence gate.
 
 ### Function `run`
 
@@ -1629,106 +2437,6 @@ run(transport: str = 'stdio', *, port: int | None = None, host: str | None = Non
 ```
 
 Run the unified Forge MCP server.
-
-## `contextunity.forge.mcp.tools`
-
-Path: `services/forge/src/contextunity/forge/mcp/tools/__init__.py`
-
-Forge MCP tool modules.
-
-## `contextunity.forge.mcp.tools.observability`
-
-Path: `services/forge/src/contextunity/forge/mcp/tools/observability.py`
-
-Forge MCP observability tools — Brain Admin RPC wrappers (WS-3).
-
-### Class `MemoryLayerStats`
-
-```python
-class MemoryLayerStats
-```
-
-Stable, non-recursive MCP schema for memory-layer statistics.
-
-### Function `get_analytics_summary`
-
-```python
-get_analytics_summary(tenant_id: str | None = None, hours: int | None = 24) -> JsonDict
-```
-
-Rich analytics summary (AdminGetAnalyticsSummary).
-
-### Function `get_cells`
-
-```python
-get_cells(tenant_id: str | None = None, kind: str | None = None, limit: int = 50) -> list[JsonDict]
-```
-
-List BrainCells (AdminGetCells).
-
-### Function `get_filter_options`
-
-```python
-get_filter_options(tenant_id: str | None = None) -> JsonDict
-```
-
-Distinct filter values for admin UI dropdowns (AdminGetFilterOptions).
-
-### Function `get_memory_layer_stats`
-
-```python
-get_memory_layer_stats(tenant_id: str | None = None) -> MemoryLayerStats
-```
-
-Memory layer statistics (AdminGetMemoryLayerStats).
-
-### Function `get_system_analytics`
-
-```python
-get_system_analytics(tenant_id: str | None = None, hours: int | None = 24) -> JsonDict
-```
-
-Cheap system analytics aggregates (AdminGetSystemAnalytics).
-
-### Function `get_trace_details`
-
-```python
-get_trace_details(trace_id: str) -> JsonDict | None
-```
-
-Get full trace details by ID (AdminGetTraceDetails).
-
-### Function `list_tenants`
-
-```python
-list_tenants() -> list[JsonDict]
-```
-
-List tenants visible to the admin token (ListTenants).
-
-### Function `register`
-
-```python
-register(mcp: FastMCP) -> None
-```
-
-Register observability tools on the Forge MCP server.
-
-### Function `search_episodes`
-
-```python
-search_episodes(tenant_id: str | None = None, user_id: str | None = None, session_id: str | None = None, hours: int | None = 24, limit: int = 100, offset: int = 0) -> ContextUnitPayload
-```
-
-Search episodic events (AdminSearchEpisodes).
-
-### Function `search_traces`
-
-```python
-search_traces(tenant_id: str | None = None, agent_id: str | None = None, hours: int | None = 24, limit: int = 100, offset: int = 0) -> ContextUnitPayload
-```
-
-Search agent traces (AdminSearchTraces).
 
 ## `contextunity.forge.service`
 
@@ -1831,3 +2539,875 @@ upsert(record: AgentRecord) -> AgentRecord
 ```
 
 Insert or update an agent record.
+
+## `contextunity.forge.workspace.ast_search`
+
+Path: `services/forge/src/contextunity/forge/workspace/ast_search.py`
+
+Descriptor-snapshotted bounded ast-grep workspace search.
+
+### Function `ast_grep_search`
+
+```python
+ast_grep_search(pattern: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'min_length', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'max_length', 'value': '4096'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'description', 'value': "'Valid ast-grep code pattern using metavariables such as $X or $$$ARGS.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}}], language: Annotated[Literal['javascript', 'python', 'typescript'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'description', 'value': "'Parser language for the structural pattern.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}}], paths: Annotated[list[str] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'description', 'value': "'Up to 16 repository-relative files/directories; defaults to source roots.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}}] = None, limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'le', 'value': '100'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum returned matches; default 50.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}}] = 50, timeout_seconds: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'le', 'value': '30'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'description', 'value': "'Subprocess timeout in seconds; default 10.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}}] = 10) -> AstGrepResult
+```
+
+Run bounded read-only ast-grep over allowlisted worktree source paths.
+
+## `contextunity.forge.workspace.checkpoint_admission`
+
+Path: `services/forge/src/contextunity/forge/workspace/checkpoint_admission.py`
+
+Bounded selection and durable admission helpers for session checkpoints.
+
+### Class `CheckpointSelection`
+
+```python
+class CheckpointSelection
+```
+
+### Class `DocumentationPlan`
+
+```python
+class DocumentationPlan
+```
+
+### Function `collect_checkpoint_selection`
+
+```python
+collect_checkpoint_selection(workspace: LocalWorkspace, *, expected: set[str], include_untracked: bool) -> CheckpointSelection
+```
+
+### Function `plan_checkpoint_documentation`
+
+```python
+plan_checkpoint_documentation(workspace: LocalWorkspace, *, changed: list[_ChangedPath], selected_paths: list[str]) -> DocumentationPlan
+```
+
+### Function `queue_checkpoint_code_map`
+
+```python
+queue_checkpoint_code_map(workspace: LocalWorkspace, *, selected_paths: list[str], refresh_code_map: Literal['auto', 'force', 'skip'], consumer_key: str) -> tuple[CheckpointCodeMap, list[CheckpointJob], list[str]]
+```
+
+### Function `queue_checkpoint_documentation`
+
+```python
+queue_checkpoint_documentation(workspace: LocalWorkspace, *, plan: DocumentationPlan, refresh_docs: Literal['auto', 'skip'], consumer_key: str) -> tuple[CheckpointDocumentation, list[CheckpointJob], list[str]]
+```
+
+### Function `validate_expected_paths`
+
+```python
+validate_expected_paths(expected_paths: list[str] | None) -> set[str]
+```
+
+## `contextunity.forge.workspace.checkpoint_service`
+
+Path: `services/forge/src/contextunity/forge/workspace/checkpoint_service.py`
+
+Session checkpoint orchestration over durable Forge maintenance jobs.
+
+### Function `session_checkpoint`
+
+```python
+session_checkpoint(expected_paths: Annotated[list[str] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}, 'name': 'max_length', 'value': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': '_MAX_CHECKPOINT_EXPECTED_PATHS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}, 'name': 'description', 'value': "'Up to 256 changed paths to process; other changes are reported as unowned.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}}] = None, refresh_code_map: Annotated[Literal['auto', 'force', 'skip'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}, 'name': 'description', 'value': "'Code Map refresh policy; default auto.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}}] = 'auto', refresh_docs: Annotated[Literal['auto', 'skip'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}, 'name': 'description', 'value': "'Whether to enqueue changed documentation metadata.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}}] = 'auto', include_untracked: Annotated[bool, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}, 'name': 'description', 'value': "'Include untracked files in the changed set; default true.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}}] = True) -> SessionCheckpointReceipt
+```
+
+Refresh local index and changed Forge documentation once per Git changed set.
+
+## `contextunity.forge.workspace.checkpoint_support`
+
+Path: `services/forge/src/contextunity/forge/workspace/checkpoint_support.py`
+
+Git parsing, fingerprints, receipts, and projection helpers for checkpoints.
+
+## `contextunity.forge.workspace.code_map.index_builder`
+
+Path: `services/forge/src/contextunity/forge/workspace/code_map/index_builder.py`
+
+### Function `build`
+
+```python
+build(root: Path, database: Path | None = None, force: bool = False) -> JsonObject
+```
+
+### Function `counts`
+
+```python
+counts(connection) -> JsonObject
+```
+
+### Function `database_path`
+
+```python
+database_path(root: Path) -> Path
+```
+
+### Function `is_current`
+
+```python
+is_current(root: Path, database: Path) -> bool
+```
+
+Return whether a complete database matches the current source corpus.
+
+## `contextunity.forge.workspace.code_map.index_extract`
+
+Path: `services/forge/src/contextunity/forge/workspace/code_map/index_extract.py`
+
+### Class `FunctionBody`
+
+```python
+class FunctionBody
+```
+
+### Class `FunctionFact`
+
+```python
+class FunctionFact
+```
+
+### Class `PythonCollector`
+
+```python
+class PythonCollector
+```
+
+### Class `PythonUnit`
+
+```python
+class PythonUnit
+```
+
+### Function `extract`
+
+```python
+extract(root: Path, paths: list[Path]) -> Facts
+```
+
+## `contextunity.forge.workspace.code_map.index_extract.FunctionBody`
+
+Path: `services/forge/src/contextunity/forge/workspace/code_map/index_extract.py`
+
+### Function `generic_visit`
+
+```python
+generic_visit(node) -> None
+```
+
+### Function `visit_AsyncFunctionDef`
+
+```python
+visit_AsyncFunctionDef(node) -> None
+```
+
+### Function `visit_ClassDef`
+
+```python
+visit_ClassDef(node) -> None
+```
+
+### Function `visit_FunctionDef`
+
+```python
+visit_FunctionDef(node) -> None
+```
+
+## `contextunity.forge.workspace.code_map.index_extract.PythonCollector`
+
+Path: `services/forge/src/contextunity/forge/workspace/code_map/index_extract.py`
+
+### Function `visit_AsyncFunctionDef`
+
+```python
+visit_AsyncFunctionDef(node) -> None
+```
+
+### Function `visit_ClassDef`
+
+```python
+visit_ClassDef(node) -> None
+```
+
+### Function `visit_FunctionDef`
+
+```python
+visit_FunctionDef(node) -> None
+```
+
+## `contextunity.forge.workspace.code_map.index_model`
+
+Path: `services/forge/src/contextunity/forge/workspace/code_map/index_model.py`
+
+### Class `Edge`
+
+```python
+class Edge
+```
+
+### Class `Facts`
+
+```python
+class Facts
+```
+
+### Class `Node`
+
+```python
+class Node
+```
+
+### Class `SourceInventory`
+
+```python
+class SourceInventory
+```
+
+Deterministic source paths plus bounded discovery-quality counters.
+
+### Function `corpus_hash`
+
+```python
+corpus_hash(root: Path, paths: Iterable[Path]) -> str
+```
+
+### Function `discover_source_files`
+
+```python
+discover_source_files(root: Path) -> SourceInventory
+```
+
+Walk source roots once while pruning deterministic noise before descent.
+
+### Function `index_version`
+
+```python
+index_version() -> str
+```
+
+### Function `insert_facts`
+
+```python
+insert_facts(connection, facts: Facts) -> None
+```
+
+### Function `metadata`
+
+```python
+metadata(connection, key: str) -> str | None
+```
+
+### Function `row_dict`
+
+```python
+row_dict(row) -> JsonObject
+```
+
+### Function `worktree_fingerprint`
+
+```python
+worktree_fingerprint(root: Path) -> str | None
+```
+
+Return a bounded Git/worktree fingerprint over the indexed source domain.
+
+## `contextunity.forge.workspace.code_map.index_model.Facts`
+
+Path: `services/forge/src/contextunity/forge/workspace/code_map/index_model.py`
+
+### Function `edge`
+
+```python
+edge(edge: Edge) -> None
+```
+
+### Function `error`
+
+```python
+error(path: str, line: int, message: str) -> None
+```
+
+### Function `node`
+
+```python
+node(node: Node) -> None
+```
+
+## `contextunity.forge.workspace.code_map.index_python_links`
+
+Path: `services/forge/src/contextunity/forge/workspace/code_map/index_python_links.py`
+
+### Function `link_python`
+
+```python
+link_python(units: list[PythonUnit], functions: list[FunctionFact], module_ids: dict[str, str], facts: Facts) -> None
+```
+
+## `contextunity.forge.workspace.code_map.index_quality`
+
+Path: `services/forge/src/contextunity/forge/workspace/code_map/index_quality.py`
+
+Immutable Code Map quality snapshot computed inside an atomic rebuild.
+
+### Function `quality_snapshot`
+
+```python
+quality_snapshot(connection, *, excluded_files: int, pruned_directories: int) -> JsonObject
+```
+
+Compute one complete quality snapshot for an immutable database generation.
+
+## `contextunity.forge.workspace.code_map.index_queries`
+
+Path: `services/forge/src/contextunity/forge/workspace/code_map/index_queries.py`
+
+### Function `doctor`
+
+```python
+doctor(connection, limit: int = 80) -> JsonObject
+```
+
+### Function `dump`
+
+```python
+dump(value: JsonObject) -> None
+```
+
+### Function `export_graph`
+
+```python
+export_graph(connection, output: Path) -> JsonObject
+```
+
+### Function `find_path`
+
+```python
+find_path(connection, start: str, end: str, max_depth: int = 8, limit: int = 80) -> JsonObject
+```
+
+### Function `impact`
+
+```python
+impact(connection, selector: str, depth: int = 3, limit: int = {'cls': 'ExprName', 'member': None, 'name': 'MAX_GRAPH_NODES'}, view: str = 'full') -> JsonObject
+```
+
+### Function `neighbors`
+
+```python
+neighbors(connection, selector: str, direction: str = 'both', depth: int = 1, limit: int = {'cls': 'ExprName', 'member': None, 'name': 'MAX_GRAPH_NODES'}) -> JsonObject
+```
+
+### Function `query`
+
+```python
+query(connection, term: str, with_rationale: bool = False, kind: str | None = None, limit: int = 80) -> JsonObject
+```
+
+Return one coherent, deterministically bounded term-centered subgraph.
+
+### Function `resolve_selector`
+
+```python
+resolve_selector(connection, selector: str) -> list[str]
+```
+
+### Function `slice_evidence`
+
+```python
+slice_evidence(connection, selector: str, limit: int = 80) -> JsonObject
+```
+
+Return a bounded evidence slice for an RPC, file, module, or symbol.
+
+### Function `slice_rpc`
+
+```python
+slice_rpc(connection, selector: str, limit: int = 80) -> JsonObject
+```
+
+Return one coherently bounded RPC evidence slice.
+
+### Function `status`
+
+```python
+status(connection) -> JsonObject
+```
+
+### Function `unwired`
+
+```python
+unwired(connection, limit: int = 80) -> JsonObject
+```
+
+## `contextunity.forge.workspace.code_map.index_sources`
+
+Path: `services/forge/src/contextunity/forge/workspace/code_map/index_sources.py`
+
+### Function `component_names`
+
+```python
+component_names(root: Path, paths: list[Path], facts: Facts) -> dict[str, str]
+```
+
+### Function `component_root`
+
+```python
+component_root(relative: str) -> str
+```
+
+### Function `extract_proto`
+
+```python
+extract_proto(path: Path, relative: str, module_id: str, facts: Facts) -> None
+```
+
+### Function `extract_typescript`
+
+```python
+extract_typescript(path: Path, relative: str, module_id: str, component_id: str, path_modules: dict[str, str], facts: Facts) -> None
+```
+
+### Function `extract_yaml`
+
+```python
+extract_yaml(path: Path, relative: str, module_id: str, facts: Facts) -> None
+```
+
+### Function `is_generated_path`
+
+```python
+is_generated_path(relative: str) -> bool
+```
+
+### Function `is_test_path`
+
+```python
+is_test_path(relative: str) -> bool
+```
+
+### Function `link_proto_contracts`
+
+```python
+link_proto_contracts(facts: Facts) -> None
+```
+
+### Function `module_name`
+
+```python
+module_name(relative: str) -> str
+```
+
+## `contextunity.forge.workspace.code_map.index_types`
+
+Path: `services/forge/src/contextunity/forge/workspace/code_map/index_types.py`
+
+### Function `empty_json_object`
+
+```python
+empty_json_object() -> JsonObject
+```
+
+### Function `normalize_json`
+
+```python
+normalize_json(value: object) -> JsonValue
+```
+
+Validate an untyped decoder/SQLite value as JSON-compatible data.
+
+### Function `parse_json_object`
+
+```python
+parse_json_object(raw: str) -> JsonObject
+```
+
+Decode one JSON object and reject scalar/array roots.
+
+## `contextunity.forge.workspace.code_map.refresh_job`
+
+Path: `services/forge/src/contextunity/forge/workspace/code_map/refresh_job.py`
+
+Typed durable Code Map refresh job and exact-revision publication guard.
+
+### Function `desired_code_map_revision`
+
+```python
+desired_code_map_revision(root: Path) -> str
+```
+
+Return the requested source+parser revision without a full scan on Git worktrees.
+
+### Function `register_code_map_refresh_job`
+
+```python
+register_code_map_refresh_job(registry: ForgeJobRegistry, repository: ForgeJobRepository, workspace: LocalWorkspace) -> None
+```
+
+Register one workspace-bound Code Map handler in the supervisor registry.
+
+## `contextunity.forge.workspace.code_map_response`
+
+Path: `services/forge/src/contextunity/forge/workspace/code_map_response.py`
+
+Deterministic validation and byte budgeting for Code Map responses.
+
+## `contextunity.forge.workspace.code_map_service`
+
+Path: `services/forge/src/contextunity/forge/workspace/code_map_service.py`
+
+Durable Code Map request and bounded query ownership.
+
+### Function `code_map_build`
+
+```python
+code_map_build(force: Annotated[bool, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_build', 'name': 'Field'}, 'name': 'description', 'value': "'Queue a unique rebuild even when the current revision is indexed.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_build', 'name': 'Field'}}] = False) -> CodeMapRefreshRequest
+```
+
+Durably enqueue a Code Map refresh without building on the request path.
+
+### Function `code_map_query`
+
+```python
+code_map_query(operation: Annotated[Literal['doctor', 'impact', 'neighbors', 'path', 'query', 'slice', 'unwired'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Closed graph operation to execute.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}], selector: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Node selector such as rpc:Service.Method, module:name, or file:path.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, selector_to: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Destination selector; valid only for path queries.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, depth: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'le', 'value': '8'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Traversal depth from 1 to 8.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'le', 'value': '100'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum coherent graph items; default 80.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = 80, direction: Annotated[Literal['both', 'in', 'out'] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Edge direction; accepted only for neighbors.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, view: Annotated[Literal['full', 'paths-only', 'summary'] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Impact response detail; accepted only for impact.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, with_rationale: Annotated[bool | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Add a MemPalace rationale-query hint; accepted only for query.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, refresh: Annotated[Literal['auto', 'force', 'never'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Reuse/rebuild policy for the local index; default auto.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = 'auto') -> CodeMapQueryResult
+```
+
+Query the local Code Map through a closed operation contract.
+
+## `contextunity.forge.workspace.constants`
+
+Path: `services/forge/src/contextunity/forge/workspace/constants.py`
+
+Fixed bounds for bounded Forge workspace operations.
+
+## `contextunity.forge.workspace.contracts`
+
+Path: `services/forge/src/contextunity/forge/workspace/contracts.py`
+
+Strict public and internal models for Forge workspace tools.
+
+### Class `AstGrepMatch`
+
+```python
+class AstGrepMatch
+```
+
+One bounded structural match under the trusted checkout.
+
+### Class `AstGrepResult`
+
+```python
+class AstGrepResult
+```
+
+Structured local ast-grep result without shell execution.
+
+### Class `CheckpointCodeMap`
+
+```python
+class CheckpointCodeMap
+```
+
+Code Map portion of a session checkpoint receipt.
+
+### Class `CheckpointDocumentation`
+
+```python
+class CheckpointDocumentation
+```
+
+Documentation queue portion of a session checkpoint receipt.
+
+### Class `CheckpointJob`
+
+```python
+class CheckpointJob
+```
+
+One durable job observed by a resumable checkpoint receipt.
+
+### Class `CodeMapQueryResult`
+
+```python
+class CodeMapQueryResult
+```
+
+One bounded Code Map query result.
+
+### Class `CodeMapRefreshRequest`
+
+```python
+class CodeMapRefreshRequest
+```
+
+Durable metadata-only request for one Code Map refresh.
+
+### Class `SessionCheckpointReceipt`
+
+```python
+class SessionCheckpointReceipt
+```
+
+Idempotent summary of one local derived-surface checkpoint.
+
+### Class `WorkspaceJobEvent`
+
+```python
+class WorkspaceJobEvent
+```
+
+### Class `WorkspaceJobEvents`
+
+```python
+class WorkspaceJobEvents
+```
+
+### Class `WorkspaceJobStatus`
+
+```python
+class WorkspaceJobStatus
+```
+
+Bounded public projection of one Forge maintenance job.
+
+### Class `WorkspaceJobSubscription`
+
+```python
+class WorkspaceJobSubscription
+```
+
+## `contextunity.forge.workspace.exceptions`
+
+Path: `services/forge/src/contextunity/forge/workspace/exceptions.py`
+
+Typed, protocol-safe failures for Forge local evidence tools.
+
+### Class `LocalEvidenceError`
+
+```python
+class LocalEvidenceError
+```
+
+Base local-evidence failure with stable MCP adaptation metadata.
+
+### Class `LocalEvidenceInvalidArgumentError`
+
+```python
+class LocalEvidenceInvalidArgumentError
+```
+
+A bounded local-evidence request violated its public contract.
+
+### Class `LocalEvidenceInvariantError`
+
+```python
+class LocalEvidenceInvariantError
+```
+
+Derived evidence violated an internal closed schema or path invariant.
+
+### Class `LocalEvidenceStaleError`
+
+```python
+class LocalEvidenceStaleError
+```
+
+The disposable Code Map is absent or does not match the live corpus.
+
+### Class `LocalEvidenceUnavailableError`
+
+```python
+class LocalEvidenceUnavailableError
+```
+
+A required local executable or bounded operation is temporarily unavailable.
+
+## `contextunity.forge.workspace.identity`
+
+Path: `services/forge/src/contextunity/forge/workspace/identity.py`
+
+Trusted local-worktree resolution for Forge stdio evidence tools.
+
+### Class `GitOutputLimitError`
+
+```python
+class GitOutputLimitError
+```
+
+Internal marker for a Git stream that exceeded its in-process byte budget.
+
+### Class `LocalWorkspace`
+
+```python
+class LocalWorkspace
+```
+
+One launcher-owned, canonical ContextUnity worktree.
+
+### Function `default_cache_root`
+
+```python
+default_cache_root() -> Path
+```
+
+Return the XDG cache parent for disposable local evidence databases.
+
+### Function `normalize_relative_path`
+
+```python
+normalize_relative_path(raw: str) -> str
+```
+
+Validate one NUL-free worktree-relative path without opening it.
+
+### Function `resolve_ast_path`
+
+```python
+resolve_ast_path(workspace: LocalWorkspace, raw: str) -> Path
+```
+
+Resolve one allowlisted AST search path and reject escapes/special files.
+
+### Function `resolve_workspace`
+
+```python
+resolve_workspace(config: ForgeConfig, *, cache_root: Path | None = None) -> LocalWorkspace
+```
+
+Resolve and verify the one worktree allowed to local stdio tools.
+
+### Function `run_git`
+
+```python
+run_git(root: Path, args: str = (), *, max_output_bytes: int = {'cls': 'ExprName', 'member': None, 'name': '_DEFAULT_GIT_OUTPUT_BYTES'}, timeout_seconds: float = {'cls': 'ExprName', 'member': None, 'name': '_GIT_TIMEOUT_SECONDS'}) -> bytes
+```
+
+Run a fixed read-only Git subcommand with config, time, and byte isolation.
+
+### Function `workspace_instance_is_current`
+
+```python
+workspace_instance_is_current(workspace: LocalWorkspace) -> bool
+```
+
+Return false once the bound repository/worktree has been replaced.
+
+### Function `workspace_lock`
+
+```python
+workspace_lock(workspace: LocalWorkspace) -> Generator[None]
+```
+
+Serialize publication of workspace-derived cache artifacts.
+
+## `contextunity.forge.workspace.jobs_api`
+
+Path: `services/forge/src/contextunity/forge/workspace/jobs_api.py`
+
+Bounded public status and subscription operations for Forge workspace jobs.
+
+### Function `acknowledge_workspace_job_events`
+
+```python
+acknowledge_workspace_job_events(subscription_id: str, cursor: int) -> None
+```
+
+### Function `get_workspace_job_status`
+
+```python
+get_workspace_job_status(job_id: str) -> WorkspaceJobStatus
+```
+
+### Function `read_workspace_job_events`
+
+```python
+read_workspace_job_events(subscription_id: str, limit: int = 20, wait_ms: int = 0) -> WorkspaceJobEvents
+```
+
+### Function `subscribe_workspace_job`
+
+```python
+subscribe_workspace_job(job_id: str, consumer_key: str, ttl_seconds: int = 300) -> WorkspaceJobSubscription
+```
+
+## `contextunity.forge.workspace.runtime`
+
+Path: `services/forge/src/contextunity/forge/workspace/runtime.py`
+
+Canonical Forge-configured workspace resolver shared by local tool owners.
+
+## `contextunity.forge.workspace.service`
+
+Path: `services/forge/src/contextunity/forge/workspace/service.py`
+
+Compatibility facade for transport-independent Forge workspace services.
+
+### Function `acknowledge_workspace_job_events`
+
+```python
+acknowledge_workspace_job_events(subscription_id: str, cursor: int) -> None
+```
+
+### Function `ast_grep_search`
+
+```python
+ast_grep_search(pattern: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'min_length', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'max_length', 'value': '4096'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'description', 'value': "'Valid ast-grep code pattern using metavariables such as $X or $$$ARGS.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}}], language: Annotated[Literal['javascript', 'python', 'typescript'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'description', 'value': "'Parser language for the structural pattern.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}}], paths: Annotated[list[str] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'description', 'value': "'Up to 16 repository-relative files/directories; defaults to source roots.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}}] = None, limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'le', 'value': '100'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum returned matches; default 50.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}}] = 50, timeout_seconds: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'le', 'value': '30'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}, 'name': 'description', 'value': "'Subprocess timeout in seconds; default 10.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'ast_grep_search', 'name': 'Field'}}] = 10) -> AstGrepResult
+```
+
+### Function `code_map_build`
+
+```python
+code_map_build(force: Annotated[bool, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_build', 'name': 'Field'}, 'name': 'description', 'value': "'Queue a unique rebuild even when the current revision is indexed.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_build', 'name': 'Field'}}] = False) -> CodeMapRefreshRequest
+```
+
+### Function `code_map_query`
+
+```python
+code_map_query(operation: Annotated[Literal['doctor', 'impact', 'neighbors', 'path', 'query', 'slice', 'unwired'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Closed graph operation to execute.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}], selector: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Node selector such as rpc:Service.Method, module:name, or file:path.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, selector_to: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Destination selector; valid only for path queries.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, depth: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'le', 'value': '8'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Traversal depth from 1 to 8.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'le', 'value': '100'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum coherent graph items; default 80.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = 80, direction: Annotated[Literal['both', 'in', 'out'] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Edge direction; accepted only for neighbors.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, view: Annotated[Literal['full', 'paths-only', 'summary'] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Impact response detail; accepted only for impact.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, with_rationale: Annotated[bool | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Add a MemPalace rationale-query hint; accepted only for query.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, refresh: Annotated[Literal['auto', 'force', 'never'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Reuse/rebuild policy for the local index; default auto.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = 'auto') -> CodeMapQueryResult
+```
+
+### Function `get_workspace_job_status`
+
+```python
+get_workspace_job_status(job_id: str) -> WorkspaceJobStatus
+```
+
+### Function `read_workspace_job_events`
+
+```python
+read_workspace_job_events(subscription_id: str, limit: int = 20, wait_ms: int = 0) -> WorkspaceJobEvents
+```
+
+### Function `session_checkpoint`
+
+```python
+session_checkpoint(expected_paths: Annotated[list[str] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}, 'name': 'max_length', 'value': '256'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}, 'name': 'description', 'value': "'Up to 256 changed paths to process; other changes are reported as unowned.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}}] = None, refresh_code_map: Annotated[Literal['auto', 'force', 'skip'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}, 'name': 'description', 'value': "'Code Map refresh policy; default auto.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}}] = 'auto', refresh_docs: Annotated[Literal['auto', 'skip'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}, 'name': 'description', 'value': "'Whether to enqueue changed documentation metadata.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}}] = 'auto', include_untracked: Annotated[bool, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}, 'name': 'description', 'value': "'Include untracked files in the changed set; default true.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'session_checkpoint', 'name': 'Field'}}] = True) -> SessionCheckpointReceipt
+```
+
+### Function `subscribe_workspace_job`
+
+```python
+subscribe_workspace_job(job_id: str, consumer_key: str, ttl_seconds: int = 300) -> WorkspaceJobSubscription
+```
+
+## `contextunity.forge.workspace.source_snapshot`
+
+Path: `services/forge/src/contextunity/forge/workspace/source_snapshot.py`
+
+Descriptor-bound bounded snapshots for checkout-backed workspace tools.
+
+### Class `SourceSnapshot`
+
+```python
+class SourceSnapshot
+```
+
+One owner-only ephemeral tree containing descriptor-validated source bytes.
+
+### Function `source_snapshot`
+
+```python
+source_snapshot(root: Path, relative_paths: Iterable[str], *, cache_dir: Path, max_files: int, max_file_bytes: int, max_total_bytes: int) -> Generator[SourceSnapshot]
+```
+
+Copy bounded regular files through one no-follow root capability.

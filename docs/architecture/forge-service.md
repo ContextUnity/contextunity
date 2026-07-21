@@ -1,140 +1,118 @@
-# ContextForge Service Architecture
+# ContextForge architecture
 
-ContextForge consolidates operator observability (**Forge Mode**) and developer tooling (**Lab Mode**) in one Starlette-based service. It replaces the former `services/view` (Django ContextView) and `services/workshop` (ContextWorkshop).
+ContextForge is the local/operator dashboard, operational CLI, and MCP
+development surface. Source is under `services/forge/src/contextunity/forge/`.
 
----
+| Surface | Entrypoint | Default transport |
+|---|---|---|
+| dashboard | `python -m contextunity.forge` | HTTP on `127.0.0.1:8300` |
+| MCP for an agent host | `python -m contextunity.forge mcp` | stdio |
+| remote/local HTTP MCP | `python -m contextunity.forge mcp --http` | HTTP on `127.0.0.1:8301` |
+| operator CLI | `contextunity-forge status|traces|memory|events|docs` | command output |
 
-## Processes and ports
+The dashboard lives in `dashboard/`; CLI commands in `cli/`; Brain adapters in
+`lab/brain_client.py`; the MCP server in `mcp/`; and its bounded active tools in
+`lab/mcp/tools/`. There is no Forge compiler package: Forge calls implemented
+Brain/Router/Worker surfaces.
 
-| Process | Command | Port | Role |
-|---------|---------|------|------|
-| HTTP dashboards | `python -m contextunity.forge` | **8300** | Starlette + GridViewSpec pages |
-| MCP server | `python -m contextunity.forge mcp` | **8301** | Unified FastMCP (observability + Lab tools) |
+## Documentation tools
 
-Brain admin reads use **Brain gRPC** on `CU_BRAIN_GRPC_URL` (default `localhost:50051`) via `BrainAdminClient` — Forge does not host its own Admin gRPC servicer.
+Documentation ingestion and search use Brain, not a Forge-owned database.
+Discovery is whitelist-based:
 
----
+- roots come from explicit CLI `--path` values or `FORGE_DOC_ROOTS`;
+- every root must remain under both `FORGE_WORKSPACE_ROOT` and the ContextUnity
+  monorepo root; sibling roots such as `planner/` are rejected;
+- only Markdown files are recursively scanned;
+- symlinks, escapes, and oversized files are rejected;
+- `contextunity-forge docs refresh` writes bounded metadata to the durable queue
+  and returns a job ID; the canonical `contextunity-forge jobs worker` owns
+  documentation discovery/Brain effects and Code Map publication outside the MCP
+  process (`docs worker` is a deprecated compatibility alias);
+- Forge MCP exposes `search_docs`, `get_doc`, `enqueue_doc_refresh`,
+  `enqueue_doc_delete`, `enqueue_doc_rename`, and `get_doc_job_status`. `get_doc`
+  returns deterministic pages of at most 64 bounded chunks with `next_offset`;
+  chunk status is `not_reported` rather than causing per-chunk Brain RPCs. Queue tools access
+  metadata only, public job failures expose stable sanitized codes/summaries,
+  and MCP never runs a documentation worker or reads repository files;
+- full-corpus lists/statistics and staleness checks remain CLI operations so a
+  slow scan cannot monopolize an agent's MCP request.
 
-## Directory layout
+This supports current ContextUnity platform documentation, generated API
+reference, and other operator-selected Markdown inside the monorepo. Planner
+plans and roadmaps are intentionally excluded and remain semantically indexed
+in the MemPalace `planner` wing. All accepted paths write to the configured
+Brain tenant/store through gRPC. Many MCP or CLI callers
+may enqueue concurrently, but one CLI worker holds a workspace-scoped OS process
+lock for its entire lifetime. Additional supervised workers wait for the lock
+and take over automatically when its owner exits. The owner processes pending
+files before additional discovery, coalesces identical
+`(source_path, revision)` work, and runs changed revisions of one path in queue
+order. Each request accepts at most 64 roots, discovery accepts at most 4096
+Markdown files, at most 256 jobs may remain active, and only the newest 1024
+terminal jobs plus their referenced files are retained.
 
-```text
-services/forge/src/contextunity/forge/
-├── __main__.py              # HTTP / MCP / CLI dispatch
-├── app.py                   # Starlette ASGI app
-├── config.py                # ForgeConfig
-├── auth/                    # Operator bearer, HTTP login, MCP gate
-│   ├── operator_bearer.py
-│   ├── middleware.py
-│   ├── bootstrap.py
-│   ├── login.py
-│   └── mcp.py
-├── dashboard/               # Forge Mode — observability UI
-│   ├── routes.py            # HTTP routes
-│   ├── host.py              # StarletteGridViewHost + SqlitePrefs
-│   ├── pages/               # page_data → GridViewSpec builders
-│   ├── render.py
-│   └── prefs.py
-├── cli/                     # contextunity-forge status|traces|memory|events
-├── data/
-│   └── brain_admin_client.py
-├── lab/                     # Lab Mode (former workshop)
-│   ├── compiler/            # Scaffolding YAML parser + codegen
-│   ├── mcp/tools/           # docs, ingestion, devtools
-│   └── cli.py
-├── mcp/
-│   ├── server.py            # FastMCP entry
-│   └── tools/observability.py
-└── store/
-    └── agents.py            # Agent config SQLite
-```
+The process lock is the write-serialization boundary; the queue has no job/file
+leases, heartbeats, or fencing tokens. If a worker crashes, the OS releases the
+lock. The next owner atomically returns `discovering` jobs to `queued` and
+`running` files to `pending` before draining work. Each file's exact SHA-256 is
+verified again before Brain opens, and a mismatch reaches a failed terminal
+status. Transient file failures receive three bounded attempts before the job
+reports a bounded diagnostic. The queue is the exact-revision completion
+authority: every pending attempt replays all current chunks, so a Brain write
+interrupted after one chunk cannot make the retry report a false success.
+Neither CLI nor MCP opens Brain SQLite directly.
 
----
+The first deployment of this lock-based worker requires all older lease-based
+workers to be stopped before the new worker starts. There is intentionally no
+mixed-version live-writer compatibility path.
 
-## Forge Mode (dashboards)
+## Local evidence and MCP failures
 
-- **UI stack:** Starlette + Jinja2 + **grid-view-spec** (`GridViewSpec` → `StarletteGridViewHost`).
-- **Data:** Brain Admin RPCs only (`admin:read` bearer) — no direct Postgres / no `brain_db`.
-- **Routes:** index, agents, traces, events, memory, chart JSON — see `dashboard/routes.py` and route-parity tests.
-- **Special pages:** `trace_detail` and `agent_hierarchy` use `template` block escape hatch until upstream `timeline` / `tree` blocks land in grid-view-spec.
+The stdio-only server may additionally expose Code Map, ast-grep, and checkpoint
+tools for the configured canonical worktree. Code Map is a disposable SQLite
+navigation cache, never architecture authority. Discovery uses a deterministic,
+code-owned top-down policy that prunes dependency/build directories before
+descent; lockfiles and minified artifacts remain in the repository but are not
+indexed. A rebuild atomically stores its quality snapshot, and graph queries
+bound coherent nodes and edges before serialization.
 
----
-
-## Lab Mode (developer tooling)
-
-| Area | Purpose |
-|------|---------|
-| `lab/compiler/` | Parse scaffolding YAML, generate Python/YAML artifacts |
-| `lab/mcp/tools/docs.py` | Search/read internal docs (`_doc` tenant) |
-| `lab/mcp/tools/ingestion.py` | Doc refresh / cleanup (attenuated write token) |
-| `lab/mcp/tools/devtools.py` | `run_ruff`, `run_tests` (stdio-only or `admin:write` over HTTP) |
-
-Lab doc index uses Brain tenant **`_doc`** (`ForgeConfig.brain_tenant`).
-
----
+Protocol-facing Forge failures follow the shared ContextUnity exception scheme.
+Intentional local-evidence failures inherit `ContextUnityError` through
+`ContextForgeLabError` and carry a stable `FORGE_LOCAL_EVIDENCE_*` code. MCP
+middleware preserves `isError=true` failure semantics and exposes only sanitized
+JSON error content: `error_code`, `message`, `retryable`, and optional `remedy`. It does not return
+errors as successful tool payloads, log source payloads, or automatically retry
+effectful queue/checkpoint operations. A dead transport remains agent-host
+lifecycle ownership; a server health tool cannot make cached metadata live.
 
 ## Authentication
 
-Forge **never** calls `mint_service_token`. Operators authenticate via CLI:
+HTTP/dashboard surfaces require their configured security bootstrap. MCP stdio
+under `contextunity local mcp` trusts only the local launcher boundary and
+forwards the existing CLI credential to Brain. The launcher does not mint a
+credential.
 
-```bash
-contextunity local auth login
-contextunity local up    # exports CU_FORGE_BOOTSTRAP_BEARER to Forge
-```
-
-Forge forwards the operator bearer to Brain Admin gRPC and MCP HTTP. See [operator-auth.md](../reference/operator-auth.md) and [forge-provisioning.md](../runbooks/forge-provisioning.md).
-
----
-
-## MCP tool tiers
-
-| Tier | Examples | HTTP default |
-|------|----------|--------------|
-| read | `search_traces`, `get_analytics_summary`, `list_tenants`, Lab doc search | allowed with `admin:read` |
-| action | `run_ruff`, `run_tests`, `refresh_docs` | denied unless `admin:write` |
-
-HTTP MCP requires bearer auth and binds `127.0.0.1` unless `FORGE_MCP_INSECURE=1`.
-
----
+`FORGE_MCP_INSECURE=1` may relax HTTP development bind/startup checks, but it
+never disables per-request Bearer verification or Brain authorization. HTTP/SSE
+uses a closed tool-to-permission registry: undeclared tools and missing HTTP
+request context fail closed. stdio uses a separate server instance and installs
+no HTTP auth middleware.
 
 ## Configuration
 
-| Variable | Description |
-|----------|-------------|
-| `CU_FORGE_BOOTSTRAP_BEARER` | Operator token for Brain + dashboard |
-| `CU_BRAIN_GRPC_URL` | Brain endpoint |
-| `CU_PROJECT_SECRET` + `CU_LOCAL_MODE=1` | Local HMAC verification only (not minting) |
-| `FORGE_HTTP_HOST` | Default `127.0.0.1`; use `0.0.0.0` in containers with `FORGE_SESSION_SECRET` |
-| `FORGE_SESSION_SECRET` | Starlette session cookie signing (required for non-loopback HTTP) |
-| `MCP_PORT` | MCP HTTP port (default 8301) |
-| `FORGE_DATA_DIR` | SQLite agent store + grid column prefs |
+Use `services/forge/forge.yaml.example` and `services/forge/.env.example` as the
+field inventory. Important documentation settings include
+`FORGE_WORKSPACE_ROOT`, `FORGE_DOC_ROOTS`, document-size limits, Brain endpoint,
+and the documentation tenant. Host/port defaults are configuration values, not
+authorization.
 
----
+## Tests and planning evidence
 
-## Golden paths
+```bash
+uv run pytest services/forge/tests
+```
 
-### Add a dashboard page
-
-1. Add data builder in `dashboard/pages/builders.py` (Brain Admin RPC via `BrainAdminClient`).
-2. Add `GridViewSpec` in `dashboard/pages/specs.py`.
-3. Register route in `dashboard/routes.py`.
-4. Extend route-parity tests in `tests/test_dashboard_route_parity.py`.
-
-### Add an MCP observability tool
-
-1. Implement in `mcp/tools/observability.py` (one Brain Admin RPC per tool).
-2. Register in `mcp/server.py`.
-3. Add smoke test in `tests/test_forge_mcp_observability_tools.py`.
-
-### Add a Lab MCP tool
-
-1. Add function under `lab/mcp/tools/`.
-2. Register from `mcp/server.py` with correct tier (`read` vs `action`).
-
----
-
-## Related docs
-
-- [services/forge/AGENTS.md](../../services/forge/AGENTS.md)
-- [services/forge/README.md](../../services/forge/README.md)
-- [Consolidation plan (complete)](../../../planner/plans/done/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
-- [Admin tooling plan (complete)](../../../planner/plans/done/forge/H-forge-dashboard-admin-tooling-unification-brain-admin-mcp-cli-auth.md)
+Current implementation plans are under
+`../planner/plans/complete/forge/` or the active planner tree; planner status,
+not an old handoff page, is the delivery authority.

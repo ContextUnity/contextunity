@@ -1,64 +1,42 @@
-# Worker Service Operations Runbook
+# Worker operations
 
-This guide covers operational commands and CLI parameters for managing background Temporal workers and workflows.
+## Service modes
 
-## Execution Modes
-
-ContextWorker operates in one of two modes:
-1. **gRPC Interface (Default)**: Handles request-response actions like starting workflows and querying task statuses.
-2. **Temporal Executor**: Spawns actual worker processes listening on Temporal queues.
-
-### Run gRPC Service
 ```bash
-cd services/worker
-uv run contextworker serve
+contextworker serve
+contextworker temporal --modules <module> --temporal-host <host:port>
 ```
 
-### Run Temporal Worker (All Registered Modules)
+`serve` is the gRPC entrypoint. With `WORKER_ENGINE=temporal`, service startup
+also starts the configured pollers. Use the explicit `temporal` command when a
+dedicated poller process is required.
+
+## One-shot jobs
+
 ```bash
-cd services/worker
-uv run contextworker temporal
+contextworker memory-synthesis --tenant <tenant> --dry-run
+contextworker memory-synthesis --tenant <tenant> --older-than-days 30 --batch-size 100
+contextworker embedding-enrichment --tenant <tenant>
 ```
 
-### Run Temporal Worker (Selective Modules Only)
+If `--tenant` is omitted, `WORKER_TENANTS` must contain exactly one entry.
+Empty or multi-tenant configuration fails and asks for an explicit target;
+list order is never an authorization decision. Reserved tenants are not valid
+production job tenants.
+
+## Temporal schedules
+
+Schedule registration is an authenticated `RegisterSchedules` Worker RPC used
+by the manifest/runtime path. There is no `python -m contextunity.worker.schedules`
+operator CLI. Inspect, pause, trigger, or delete Temporal schedules with the
+Temporal CLI/UI against the configured namespace.
+
+## Checks
+
 ```bash
-cd services/worker
-uv run contextworker temporal --modules harvest gardener
+uv run pytest services/worker/tests
 ```
 
-### Run Worker Tests
-```bash
-cd services/worker
-uv run --package contextunity-worker pytest
-```
-
----
-
-## Schedule Management CLI
-
-Schedules can be registered, listed, paused, or triggered via the schedules sub-command:
-
-### Provision Default Schedules for a Tenant
-```bash
-cd services/worker
-uv run python -m contextunity.worker.schedules create --tenant-id <tenant_id>
-```
-
-### List All Active Schedules
-```bash
-cd services/worker
-uv run python -m contextunity.worker.schedules list
-```
-
-### Toggle and Trigger Schedules
-```bash
-cd services/worker
-# Pause a schedule
-uv run python -m contextunity.worker.schedules pause <schedule_id>
-
-# Run a schedule execution immediately
-uv run python -m contextunity.worker.schedules trigger <schedule_id>
-
-# Delete a schedule
-uv run python -m contextunity.worker.schedules delete <schedule_id>
-```
+Before enabling Memory Synthesis, verify `WORKER_TENANTS`, embedding enrichment,
+Brain reachability, Temporal namespace/task queues, DLQ permissions, and reject
+tests for reserved tenants. Do not treat an enqueued job as a completed job.

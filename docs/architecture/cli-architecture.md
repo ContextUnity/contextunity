@@ -1,139 +1,93 @@
-# ContextUnity CLI Architecture
+# ContextUnity CLI architecture
 
-This document describes the design, directory layout, and contract invariants of the ContextUnity CLI (`packages/cli`).
+The `contextunity` package is the operator entrypoint for configuration,
+authentication, local development, Forge, Router, tenants, agents, memory, and
+documentation commands. Commands live under
+`packages/cli/src/contextunity/cli/commands/`; local process orchestration lives
+under `packages/cli/src/contextunity/cli/local/`.
 
-## Role & Layout
-The CLI package is the **unified developer entry point** for the ContextUnity platform. It orchestrates local services, manages configuration, and provides data migration/validation tools.
+## Configuration
 
-* **Package**: `contextunity-cli` (`contextunity.cli` namespace)
-* **Entry point**: `contextunity` binary (via `pyproject.toml [project.scripts]`)
-* **Framework**: [Typer](https://typer.tiangolo.com/) + [Rich](https://rich.readthedocs.io/)
+The CLI reads unified `contextunity.yml` configuration through
+`packages/cli/src/contextunity/cli/config.py`. Environment variables remain the
+final runtime override. Local defaults are:
 
-```
-packages/cli/src/contextunity/cli/
-├── __init__.py              # __version__ only
-├── main.py                  # Typer app + all commands
-│   ├── app                  # Root Typer app
-│   ├── local_app            # contextunity local ... sub-app
-│   ├── up()                 # Reads cli.yaml → resolves target → delegates
-│   ├── local_up_command     # Calls LocalSupervisor.run_forever()
-│   ├── local_brain_export   # Export SQLite → Portable Archive
-│   ├── local_brain_validate # Validate archive before import
-│   ├── local_create_view_admin  # Django createsuperuser
-│   ├── status()             # Redis service discovery
-│   └── version()            # Print __version__
-├── local_supervisor.py      # LocalSupervisor class
-│   ├── start_grpc_servers() # Brain + Router + Worker (async)
-│   ├── start_view_service() # Django subprocess on :8300
-│   └── shutdown()           # Graceful: terminate + stop(grace=3)
-└── commands/
-    └── config.py            # config init / config show
-        ├── config_init()    # Creates YAML skeleton in ~/.contextunity
-        └── config_show()    # Prints resolved paths + found configs
-```
+| Component | Endpoint/default |
+|---|---|
+| Router gRPC | `127.0.0.1:50050` |
+| Brain gRPC | `127.0.0.1:50051` |
+| Worker gRPC | `127.0.0.1:50052` |
+| Forge dashboard | `127.0.0.1:8300` |
+| Forge HTTP MCP | `127.0.0.1:8301` |
+| dedicated MCP Brain | `127.0.0.1:50151` |
+| local Brain SQLite | `~/.contextunity/brain_local.sqlite3` unless configured |
 
----
+Runtime endpoint discovery happens when a service starts, not while configuration
+is parsed.
 
-## Related documentation
+## Local lifecycle modes
 
-- [Operator authentication](../reference/operator-auth.md) — credentials file, local/remote login, Forge bootstrap
-- [CLI package README](../../packages/cli/README.md)
+### Full stack
 
-All three service factories follow the same naming pattern: `<package>.local` with a `create_local_<service>()` function.
-
-| Service | Import path | Function |
-|---------|-------------|----------|
-| Brain   | `contextunity.brain.service.local` | `create_local_brain()` |
-| Router  | `contextunity.router.service.local` | `create_local_router()` |
-| Worker  | `contextunity.worker.local` | `create_local_worker()` |
-
----
-
-## Command Architecture & Flows
-
-### 1. Execution Flow for `contextunity up`
-
-```
-User runs: contextunity up
-  ↓
-main_callback(--config-dir) → sets CU_CONFIG_DIR env
-  ↓
-up() → reads contextunity.yml via load_service_config("contextunity", fallback_dirs=CLI_DIRS)
-  ↓ target == "local"
-local_up_command() → asyncio.run(LocalSupervisor().run_forever())
-  ↓
-LocalSupervisor:
-  1. create_local_brain()  → SQLite-backed gRPC Brain (port 50051)
-  2. create_local_router() → LangGraph-backed gRPC Router (port 50052)
-  3. create_local_worker() → Huey-backed gRPC Worker (port 50053)
-  4. subprocess: ContextForge HTTP on :8300 (`CU_FORGE_BOOTSTRAP_BEARER` from CLI)
-  5. optional subprocess: ContextForge MCP HTTP on :8301 when `forge.mcp_enabled`
-  6. await SIGINT/SIGTERM → graceful shutdown
+```bash
+contextunity local up
+contextunity tui
+contextunity local up --mcp
 ```
 
-### 2. Execution Flow for `contextunity local brain-export`
+`local up` starts embedded Brain, Router, and Worker plus Forge when installed; `tui` separately attaches the read-only local operations view.
+Development/reload mode may use subprocesses. When `forge.mcp_enabled` is true,
+the full stack starts both Forge HTTP MCP and its separate documentation worker.
+`local up --mcp` instead runs the minimal Brain + Forge HTTP MCP slice, including
+the same separate worker; it does not start Router or the normal full stack.
+Every HTTP MCP launch flows through the same worker-spawn gate.
 
-```
-User runs: contextunity local brain-export -t my-tenant
-  ↓
-local_brain_export(output, tenant, db_path)
-  ↓
-SqliteBrainStore(db_path) → opens SQLite file
-  ↓
-BrainPortableArchiveWriter(output_dir).export(store, tenant_ids)
-  ↓
-Writes: manifest.json + records.jsonl + embeddings.jsonl
-  ↓
-Prints summary: tenants, record counts per type
+### Agent-host MCP
+
+```bash
+contextunity local mcp
 ```
 
-### 3. Execution Flow for `contextunity local brain-validate`
+This is a stdio server command suitable for Codex and other local MCP hosts. It:
 
-```
-User runs: contextunity local brain-validate ./brain-export
-  ↓
-BrainPortableArchiveReader(archive_path).validate()
-  ↓ errors?
-  ├── errors → prints list, exit(1)
-  └── clean  → prints manifest summary
-```
+1. applies the local MCP runtime profile;
+2. reuses a reachable Brain or owns one temporary Brain subprocess;
+3. runs Forge MCP over stdio in the foreground;
+4. starts the CLI-owned local Forge docs-worker wrapper as a separate
+   subprocess to drain the durable documentation refresh queue;
+5. optionally runs the documentation embedding loop;
+6. stops only the Brain and Forge subprocesses it created.
 
----
+The dedicated MCP Brain uses `forge.mcp_brain_port` so it does not collide with
+a normal local stack. `CliConfig` resolves `forge.mcp_runtime_base_dir` from
+`contextunity.yml` or `CU_FORGE_MCP_RUNTIME_BASE_DIR`. By default it uses the
+system temporary root so Codex, Grok, and other local MCP hosts share the same
+per-user lease manifest even when their `XDG_RUNTIME_DIR` values differ or are
+absent. The lease runtime then creates and validates its own owned `0700`
+per-user directory.
+The lease module does not read environment variables. Both CLI modes resolve
+the same configured Brain SQLite path. SQLite access remains owned by the Brain
+service; Forge talks to Brain via gRPC instead of opening the database directly.
 
-## Dependencies & Imports Rule
+The command requires an existing local credential and forwards it to Brain. It
+validates that credential before acquiring Brain or starting any child process;
+it does not create or bypass Brain authorization. `FORGE_MCP_INSECURE=1` may
+relax HTTP development bind/startup checks, but HTTP/SSE still requires a
+verified per-request Bearer ContextToken. stdio trust remains a separate local
+launcher boundary.
 
-### Lazy Import Rule
-To keep CLI commands responsive and avoid dependency bloat or load failures when specific services aren't installed, **all heavy imports (`brain`, `router`, `worker`, `view`) MUST be imported lazily inside specific command handlers**. Top-level imports in CLI command definition files are strictly restricted to lightweight frameworks (like `typer` and `rich`) and core settings.
+## Ownership and shutdown
 
-```python
-# ✅ Correct: lazy imports inside command functions
-@app.command()
-def brain_export():
-    from contextunity.brain.storage.portable import BrainPortableArchiveWriter
+`LocalSupervisor` owns embedded gRPC servers and any subprocesses it starts.
+The dedicated stdio launcher separately owns only its optional Brain child and
+the foreground Forge process. Both MCP modes also own one separate generic Forge jobs
+worker subprocess. Concurrent MCP sessions may each start a waiter; the
+workspace-cache worker lock selects the single active queue consumer. Both paths preserve
+externally started services and terminate and reap only their owned process
+groups on normal exit, startup failure, or interrupt. Development reload uses
+the worker's exact standalone command and Forge environment. Filesystem discovery,
+Brain mutation, and Code Map publication stay in the jobs worker, never in the
+MCP request or server process.
 
-# ❌ Wrong: top-level imports of heavy dependencies
-from contextunity.brain.storage.portable import BrainPortableArchiveWriter  # at module level
-```
-
-| Dependency | Usage |
-|-----------|-------|
-| `contextunity.core.config` | Read YAML configs, `get_env()` |
-| `contextunity.core.exceptions` | `ConfigurationError` |
-| `contextunity.core.discovery` | `discover_services()` for `status` |
-| `contextunity.brain.storage.portable` | Archive writer/reader for `brain-export`/`brain-validate` |
-| `contextunity.brain.storage.sqlite` | `SqliteBrainStore` for local DB |
-| `contextunity.brain.service.local` | `create_local_brain()` factory |
-| `contextunity.router.service.local` | `create_local_router()` factory |
-| `contextunity.worker.local` | `create_local_worker()` factory |
-
----
-
-## Always-On CLI Invariants
-
-1. **No Business Logic in CLI**: CLI commands must act only as thin orchestration wrappers. Do not embed domain business logic here.
-2. **Lazy Import Pattern**: As documented above, keep the CLI boot path fast and lightweight.
-3. **No Direct Database Queries**: Never execute raw SQL queries from the CLI. Always delegate to the appropriate storage abstractions (`SqliteBrainStore` or `BrainPortableArchiveWriter`).
-4. **Configuration Safety**: All settings and paths must go through `contextunity.core.config`. No bare `os.getenv()`.
-5. **CLI Size Constraints**: Command definition modules (e.g. `main.py`) must remain under 400 lines. If a command handler grows, delegate to CLI subcommands in `commands/`.
-6. **Fail-Closed Target Resolution**: Unresolved targets (such as unregistered `stack:*` patterns) must crash explicitly. Never silently fall back to defaults.
-7. **Blueprint Config Key Priority**: Always check `cli.default_target` in `contextunity.yml` rather than `cli.default_up_target` to determine execution behavior.
+Use `contextunity status` for configured-service reachability and each
+subcommand's `--help` as the command-line authority.

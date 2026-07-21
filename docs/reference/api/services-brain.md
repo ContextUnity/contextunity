@@ -7,8 +7,8 @@ Package: `contextunity.brain`
 Code path: `services/brain`
 Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 
-Modules: `243`
-Public classes/functions/methods: `694`
+Modules: `299`
+Public classes/functions/methods: `842`
 
 ## `contextunity.brain`
 
@@ -106,6 +106,14 @@ class BrainConfig
 
 Main configuration class for contextunity.brain.
 
+### Class `BrainReadBulkheadConfig`
+
+```python
+class BrainReadBulkheadConfig
+```
+
+Independent service-side bounds for canonical memory retrieval RPCs.
+
 ### Class `EmbeddingEnrichmentConfig`
 
 ```python
@@ -122,6 +130,14 @@ class SynapsesConfig
 
 BrainSynapse rollout flags.
 
+### Class `UdbConfig`
+
+```python
+class UdbConfig
+```
+
+Operator-owned UniversalDebugBus rollout and bounded query settings.
+
 ### Function `load_config`
 
 ```python
@@ -129,6 +145,18 @@ load_config(config_path: str | None = None) -> BrainConfig
 ```
 
 Load brain config through the unified config loader.
+
+### Function `reset_core_config`
+
+```python
+reset_core_config() -> None
+```
+
+### Function `set_core_config`
+
+```python
+set_core_config(config: BrainConfig) -> None
+```
 
 ## `contextunity.brain.core.config.main.BrainConfig`
 
@@ -329,6 +357,14 @@ class SynapseTenantMismatchError
 ```
 
 A Synapse payload's ``tenant_id`` contradicts the caller's token scope.
+
+### Class `UdbFeatureDisabledError`
+
+```python
+class UdbFeatureDisabledError
+```
+
+UDB application calls are disabled by the Brain C0 rollout gate.
 
 ## `contextunity.brain.core.interfaces`
 
@@ -751,7 +787,7 @@ Path: `services/brain/src/contextunity/brain/ingest.py`
 ### Function `ingest_document`
 
 ```python
-ingest_document(content: str | bytes, metadata: JsonDict, modality: str = 'text', embedder: TextEmbedder | None = None, tenant_id: str = 'default', user_id: str | None = None, source_type: str = 'document') -> str
+ingest_document(content: str | bytes, metadata: JsonDict, *, tenant_id: str, modality: str = 'text', embedder: TextEmbedder | None = None, user_id: str | None = None, source_type: str = 'document') -> str
 ```
 
 Process and store content based on its modality.
@@ -2830,17 +2866,15 @@ Write jsonl.
 
 ## `contextunity.brain.payloads`
 
-Path: `services/brain/src/contextunity/brain/payloads.py`
+Path: `services/brain/src/contextunity/brain/payloads/__init__.py`
 
 Pydantic payload models for Brain gRPC operations.
 
-### Class `AddEpisodePayload`
+## `contextunity.brain.payloads.admin`
 
-```python
-class AddEpisodePayload
-```
+Path: `services/brain/src/contextunity/brain/payloads/admin.py`
 
-Payload for AddEpisode RPC.
+Payloads for Brain administrative RPCs.
 
 ### Class `AdminGetAnalyticsSummaryPayload`
 
@@ -2874,14 +2908,6 @@ class AdminGetMemoryLayerStatsPayload
 
 Payload for AdminGetMemoryLayerStats admin RPC.
 
-### Class `AdminGetRelatedEpisodesPayload`
-
-```python
-class AdminGetRelatedEpisodesPayload
-```
-
-Payload for AdminGetRelatedEpisodes admin RPC.
-
 ### Class `AdminGetSessionTracesPayload`
 
 ```python
@@ -2906,14 +2932,6 @@ class AdminGetTraceDetailsPayload
 
 Payload for AdminGetTraceDetails admin RPC.
 
-### Class `AdminSearchEpisodesPayload`
-
-```python
-class AdminSearchEpisodesPayload
-```
-
-Payload for AdminSearchEpisodes admin RPC.
-
 ### Class `AdminSearchTracesPayload`
 
 ```python
@@ -2922,6 +2940,20 @@ class AdminSearchTracesPayload
 
 Payload for AdminSearchTraces admin RPC.
 
+### Class `ListTenantsPayload`
+
+```python
+class ListTenantsPayload
+```
+
+Payload for ListTenants admin RPC.
+
+## `contextunity.brain.payloads.embedding`
+
+Path: `services/brain/src/contextunity/brain/payloads/embedding.py`
+
+Payloads for Brain cell embedding operations.
+
 ### Class `ClaimCellEmbeddingJobsPayload`
 
 ```python
@@ -2929,14 +2961,6 @@ class ClaimCellEmbeddingJobsPayload
 ```
 
 Request for a bounded tenant-scoped embedding lease batch.
-
-### Class `CreateKGRelationPayload`
-
-```python
-class CreateKGRelationPayload
-```
-
-Payload for CreateKGRelation RPC.
 
 ### Class `EmbedClaimedCellPayload`
 
@@ -2970,14 +2994,6 @@ class GetCellEmbeddingStatusPayload
 
 Request for status of one cell/profile idempotency key.
 
-### Class `GetCellPayload`
-
-```python
-class GetCellPayload
-```
-
-Payload for GetCell RPC.
-
 ### Class `GetEmbeddingCapabilityPayload`
 
 ```python
@@ -2986,53 +3002,43 @@ class GetEmbeddingCapabilityPayload
 
 Tenant-scoped request for embedding runtime readiness.
 
-### Class `GetEpisodeStatsPayload`
+## `contextunity.brain.payloads.knowledge`
+
+Path: `services/brain/src/contextunity/brain/payloads/knowledge.py`
+
+Payloads for Brain knowledge and canonical cell operations.
+
+### Class `CreateKGRelationPayload`
 
 ```python
-class GetEpisodeStatsPayload
+class CreateKGRelationPayload
 ```
 
-Payload for GetEpisodeStats RPC.
+Payload for CreateKGRelation RPC.
 
-### Class `GetOldEpisodesPayload`
+### Class `DeleteDocumentationCellsPayload`
 
 ```python
-class GetOldEpisodesPayload
+class DeleteDocumentationCellsPayload
 ```
 
-Payload for GetOldEpisodes RPC.
+Payload for atomic, exact documentation-cell deletion.
 
-### Class `GetPendingPayload`
+### Class `DocumentationDeleteTarget`
 
 ```python
-class GetPendingPayload
+class DocumentationDeleteTarget
 ```
 
-Payload for GetPendingVerifications RPC.
+One exact documentation cell/version target for atomic deletion.
 
-### Class `GetRecentEpisodesPayload`
+### Class `GetCellPayload`
 
 ```python
-class GetRecentEpisodesPayload
+class GetCellPayload
 ```
 
-Payload for GetRecentEpisodes RPC.
-
-### Class `GetTaxonomyPayload`
-
-```python
-class GetTaxonomyPayload
-```
-
-Payload for GetTaxonomy RPC.
-
-### Class `GetTracesPayload`
-
-```python
-class GetTracesPayload
-```
-
-Payload for GetTraces RPC.
+Payload for GetCell RPC.
 
 ### Class `GraphSearchPayload`
 
@@ -3042,13 +3048,149 @@ class GraphSearchPayload
 
 Payload for GraphSearch RPC.
 
-### Class `ListTenantsPayload`
+### Class `IngestDocumentPayload`
 
 ```python
-class ListTenantsPayload
+class IngestDocumentPayload
 ```
 
-Payload for ListTenants admin RPC.
+Closed document-ingestion request preserving enrichment semantics.
+
+### Class `QueryCellsPayload`
+
+```python
+class QueryCellsPayload
+```
+
+Payload for QueryCells RPC.
+
+### Class `SearchCellsPayload`
+
+```python
+class SearchCellsPayload
+```
+
+Closed semantic/hybrid BrainCell search request.
+
+### Class `UpsertCellPayload`
+
+```python
+class UpsertCellPayload
+```
+
+Payload for UpsertCell RPC (canonical over cells table).
+
+## `contextunity.brain.payloads.knowledge.SearchCellsPayload`
+
+Path: `services/brain/src/contextunity/brain/payloads/knowledge.py`
+
+### Function `validate_metadata_filter`
+
+```python
+validate_metadata_filter(cls, value: dict[str, str]) -> dict[str, str]
+```
+
+## `contextunity.brain.payloads.memory`
+
+Path: `services/brain/src/contextunity/brain/payloads/memory.py`
+
+Payloads for Brain memory, execution traces, and blackboard operations.
+
+### Class `AppendConversationRecordPayload`
+
+```python
+class AppendConversationRecordPayload
+```
+
+Closed canonical record accepted by ``AppendConversationRecord``.
+
+### Class `ApplyConversationRetentionPayload`
+
+```python
+class ApplyConversationRetentionPayload
+```
+
+Fail-closed owner retention request with explicit policy evidence.
+
+### Class `ApplyExecutionTraceRetentionPayload`
+
+```python
+class ApplyExecutionTraceRetentionPayload
+```
+
+Tenant-scoped age policy for terminal Execution Trace retention.
+
+### Class `ArchiveExecutionTraceArtifactPayload`
+
+```python
+class ArchiveExecutionTraceArtifactPayload
+```
+
+Move one finalized hot artifact to its C0-selected cold profile by CAS.
+
+### Class `BrainReadEvidencePayload`
+
+```python
+class BrainReadEvidencePayload
+```
+
+Closed raw-content-free Brain-read control outcome.
+
+### Class `ChronosDecisionPayload`
+
+```python
+class ChronosDecisionPayload
+```
+
+Closed in-GraphRun RouterChronos decision.
+
+### Class `FinalVerdictPayload`
+
+```python
+class FinalVerdictPayload
+```
+
+Brain-validated terminal decision; contains no Q mutation instruction.
+
+### Class `FinalizeExecutionTraceArtifactPayload`
+
+```python
+class FinalizeExecutionTraceArtifactPayload
+```
+
+Terminal visible response used to finalize one reservation by CAS.
+
+### Class `GetConversationHistoryStatsPayload`
+
+```python
+class GetConversationHistoryStatsPayload
+```
+
+Tenant-scoped bounded Conversation History statistics request.
+
+### Class `GetExecutionTraceArtifactPayload`
+
+```python
+class GetExecutionTraceArtifactPayload
+```
+
+Exact tenant/project-scoped protected artifact read.
+
+### Class `GetTracesPayload`
+
+```python
+class GetTracesPayload
+```
+
+Payload for GetTraces RPC.
+
+### Class `GraphCycleEvidencePayload`
+
+```python
+class GraphCycleEvidencePayload
+```
+
+One graph-cycle identity, distinct from node-attempt evidence.
 
 ### Class `LogTracePayload`
 
@@ -3066,6 +3208,14 @@ class MatchDuckDBPayload
 
 Payload for MatchDuckDB RPC (presigned Parquet URLs).
 
+### Class `PromptEvidencePayload`
+
+```python
+class PromptEvidencePayload
+```
+
+Bounded preview or exact registered-prompt reference.
+
 ### Class `PruneExpiredBlackboardPayload`
 
 ```python
@@ -3074,7 +3224,275 @@ class PruneExpiredBlackboardPayload
 
 Payload for PruneExpiredBlackboard RPC.
 
-_Module has 13 more public symbols; see JSON index for the complete list._
+### Class `PurgeExecutionTraceArtifactPayload`
+
+```python
+class PurgeExecutionTraceArtifactPayload
+```
+
+CAS purge request; lifecycle legal hold remains C0-owned.
+
+### Class `QueryConversationHistoryPayload`
+
+```python
+class QueryConversationHistoryPayload
+```
+
+One bounded query contract with a closed projection selector.
+
+### Class `ReadBlackboardPayload`
+
+```python
+class ReadBlackboardPayload
+```
+
+Payload for ReadBlackboard RPC.
+
+### Class `ReserveExecutionTraceArtifactPayload`
+
+```python
+class ReserveExecutionTraceArtifactPayload
+```
+
+Request reservation protected before provider egress.
+
+### Class `RestoreExecutionTraceArtifactPayload`
+
+```python
+class RestoreExecutionTraceArtifactPayload
+```
+
+Restore one archived artifact to hot ciphertext storage by CAS.
+
+### Class `TerminalExecutionTracePayload`
+
+```python
+class TerminalExecutionTracePayload
+```
+
+Closed terminal snapshot accepted by Brain durable finalization.
+
+### Class `ToolEffectReceiptPayload`
+
+```python
+class ToolEffectReceiptPayload
+```
+
+Closed terminal projection of one Router-owned tool effect receipt.
+
+### Class `TraceControlEvidencePayload`
+
+```python
+class TraceControlEvidencePayload
+```
+
+Bounded raw-content-free control evidence persisted with one Trace.
+
+### Class `TraceReplanRequestPayload`
+
+```python
+class TraceReplanRequestPayload
+```
+
+Terminal bounded Phase-4 evidence for a future replanning authority.
+
+### Class `TraceStepPayload`
+
+```python
+class TraceStepPayload
+```
+
+Closed ordered execution step without request/result content.
+
+### Class `TraceUsagePayload`
+
+```python
+class TraceUsagePayload
+```
+
+Router-normalized token and cost accounting.
+
+### Class `WriteBlackboardPayload`
+
+```python
+class WriteBlackboardPayload
+```
+
+Payload for WriteBlackboard RPC.
+
+### Function `validate_guidance_step_placement`
+
+```python
+validate_guidance_step_placement(steps: Sequence[TraceStepPayload]) -> None
+```
+
+Reject guidance outside logical model attempts in a v3 Trace.
+
+## `contextunity.brain.payloads.memory.FinalizeExecutionTraceArtifactPayload`
+
+Path: `services/brain/src/contextunity/brain/payloads/memory.py`
+
+### Function `validate_response`
+
+```python
+validate_response() -> FinalizeExecutionTraceArtifactPayload
+```
+
+## `contextunity.brain.payloads.memory.ReserveExecutionTraceArtifactPayload`
+
+Path: `services/brain/src/contextunity/brain/payloads/memory.py`
+
+### Function `validate_request_order`
+
+```python
+validate_request_order() -> ReserveExecutionTraceArtifactPayload
+```
+
+## `contextunity.brain.payloads.memory.TraceReplanRequestPayload`
+
+Path: `services/brain/src/contextunity/brain/payloads/memory.py`
+
+### Function `validate_replan_shape`
+
+```python
+validate_replan_shape() -> TraceReplanRequestPayload
+```
+
+## `contextunity.brain.payloads.memory.TraceStepPayload`
+
+Path: `services/brain/src/contextunity/brain/payloads/memory.py`
+
+### Function `validate_evidence_ref_kinds`
+
+```python
+validate_evidence_ref_kinds(cls, refs: list[CanonicalEvidenceRef]) -> list[CanonicalEvidenceRef]
+```
+
+### Function `validate_guidance_kind`
+
+```python
+validate_guidance_kind() -> TraceStepPayload
+```
+
+Reject model-policy evidence on node or tool attempts.
+
+## `contextunity.brain.payloads.memory.TraceUsagePayload`
+
+Path: `services/brain/src/contextunity/brain/payloads/memory.py`
+
+### Function `normalize_provider_detail_wire`
+
+```python
+normalize_provider_detail_wire(cls, value: object) -> object
+```
+
+Narrow canonical decimal uint64 strings after ContextUnit transport.
+
+### Function `validate_provider_details`
+
+```python
+validate_provider_details() -> TraceUsagePayload
+```
+
+## `contextunity.brain.payloads.outcomes`
+
+Path: `services/brain/src/contextunity/brain/payloads/outcomes.py`
+
+Closed delayed-outcome contracts owned by ContextBrain.
+
+### Class `OutcomeObservationPayload`
+
+```python
+class OutcomeObservationPayload
+```
+
+Immutable fact submitted by an independently authorized reviewer.
+
+### Class `ReportOutcomeObservationPayload`
+
+```python
+class ReportOutcomeObservationPayload
+```
+
+## `contextunity.brain.payloads.synapses`
+
+Path: `services/brain/src/contextunity/brain/payloads/synapses.py`
+
+Payloads for canonical BrainSynapse operations.
+
+### Class `QuerySynapsesPayload`
+
+```python
+class QuerySynapsesPayload
+```
+
+Payload for QuerySynapses RPC — canonical BrainSynapse query contract.
+
+### Class `RecordSynapsePayload`
+
+```python
+class RecordSynapsePayload
+```
+
+Payload for RecordSynapse RPC — canonical BrainSynapse write contract.
+
+### Class `UpdateSynapseQPayload`
+
+```python
+class UpdateSynapseQPayload
+```
+
+Payload for UpdateSynapseQ RPC — canonical BrainSynapse Q-update contract.
+
+## `contextunity.brain.payloads.udb`
+
+Path: `services/brain/src/contextunity/brain/payloads/udb.py`
+
+Closed ContextUnit payloads for UniversalDebugBus RPCs.
+
+### Class `GetDebugCasePayload`
+
+```python
+class GetDebugCasePayload
+```
+
+A tenant request is validated against the verified caller token.
+
+### Class `QueryDebugCasesPayload`
+
+```python
+class QueryDebugCasesPayload
+```
+
+### Class `ReopenDebugCasePayload`
+
+```python
+class ReopenDebugCasePayload
+```
+
+### Class `ReportFaultOccurrencePayload`
+
+```python
+class ReportFaultOccurrencePayload
+```
+
+### Class `ReportMitigationAttemptPayload`
+
+```python
+class ReportMitigationAttemptPayload
+```
+
+### Class `ReportRecoveryEvidencePayload`
+
+```python
+class ReportRecoveryEvidencePayload
+```
+
+### Class `ResolveDebugCasePayload`
+
+```python
+class ResolveDebugCasePayload
+```
 
 ## `contextunity.brain.reward_constants`
 
@@ -3324,7 +3742,23 @@ Synchronously return one validated vector for ``text``.
 embed_async(text: str) -> list[float]
 ```
 
-Return one validated vector for ``text``.
+Return one validated document vector for ``text``.
+
+### Function `embed_document_async`
+
+```python
+embed_document_async(text: str) -> list[float]
+```
+
+Return one validated retrieval-document vector for ``text``.
+
+### Function `embed_query_async`
+
+```python
+embed_query_async(text: str) -> list[float]
+```
+
+Return one validated retrieval-query vector for ``text``.
 
 ## `contextunity.brain.service.embeddings.deterministic`
 
@@ -3359,6 +3793,22 @@ embed_async(text: str) -> list[float]
 ```
 
 Asynchronously expose the same deterministic provider contract.
+
+### Function `embed_document_async`
+
+```python
+embed_document_async(text: str) -> list[float]
+```
+
+Expose the deterministic vector through the document role.
+
+### Function `embed_query_async`
+
+```python
+embed_query_async(text: str) -> list[float]
+```
+
+Expose the deterministic vector through the query role.
 
 ## `contextunity.brain.service.embeddings.factory`
 
@@ -3408,6 +3858,22 @@ embed_async(text: str) -> list[float]
 
 Generate and validate one vector through the configured endpoint.
 
+### Function `embed_document_async`
+
+```python
+embed_document_async(text: str) -> list[float]
+```
+
+Delegate document roles to the explicitly configured remote model.
+
+### Function `embed_query_async`
+
+```python
+embed_query_async(text: str) -> list[float]
+```
+
+Delegate query roles to the explicitly configured remote model.
+
 ## `contextunity.brain.service.embeddings.onnx`
 
 Path: `services/brain/src/contextunity/brain/service/embeddings/onnx.py`
@@ -3440,7 +3906,7 @@ Path: `services/brain/src/contextunity/brain/service/embeddings/onnx.py`
 embed(text: str) -> list[float]
 ```
 
-Synchronously generate one vector when no event loop is active.
+Synchronously generate one vector in the durable v1 space.
 
 ### Function `embed_async`
 
@@ -3448,7 +3914,23 @@ Synchronously generate one vector when no event loop is active.
 embed_async(text: str) -> list[float]
 ```
 
-Generate one normalized embedding without an external model daemon.
+Generate one normalized embedding without changing the durable space.
+
+### Function `embed_document_async`
+
+```python
+embed_document_async(text: str) -> list[float]
+```
+
+Keep document vectors compatible with existing durable v1 vectors.
+
+### Function `embed_query_async`
+
+```python
+embed_query_async(text: str) -> list[float]
+```
+
+Keep query vectors compatible with existing durable v1 vectors.
 
 ## `contextunity.brain.service.embeddings.sentence_transformers`
 
@@ -3483,6 +3965,22 @@ embed_async(text: str) -> list[float]
 ```
 
 Generate one vector and prove the selected model's native dimension.
+
+### Function `embed_document_async`
+
+```python
+embed_document_async(text: str) -> list[float]
+```
+
+Delegate document roles to the selected SentenceTransformers model.
+
+### Function `embed_query_async`
+
+```python
+embed_query_async(text: str) -> list[float]
+```
+
+Delegate query roles to the selected SentenceTransformers model.
 
 ## `contextunity.brain.service.handler_base`
 
@@ -3544,7 +4042,7 @@ List cells with optional tenant/kind filter (cross-tenant).
 AdminGetFilterOptions(request, context)
 ```
 
-Distinct filter values from event_journal for admin UI dropdowns.
+Distinct filter values from execution traces for admin UI dropdowns.
 
 ### Function `AdminGetMemoryLayerStats`
 
@@ -3553,14 +4051,6 @@ AdminGetMemoryLayerStats(request, context)
 ```
 
 Cross-tenant memory layer stats.
-
-### Function `AdminGetRelatedEpisodes`
-
-```python
-AdminGetRelatedEpisodes(request, context)
-```
-
-Fetch episodic_events related to a trace by trace_id (cross-tenant).
 
 ### Function `AdminGetSessionTraces`
 
@@ -3586,21 +4076,13 @@ AdminGetTraceDetails(request, context)
 
 Get full trace details by trace_id (cross-tenant, admin-only).
 
-### Function `AdminSearchEpisodes`
-
-```python
-AdminSearchEpisodes(request, context)
-```
-
-Cross-tenant episodic event search with pagination.
-
 ### Function `AdminSearchTraces`
 
 ```python
 AdminSearchTraces(request, context)
 ```
 
-Cross-tenant trace search.
+Cross-tenant trace search using canonical storage-backed filters.
 
 ### Function `ListTenants`
 
@@ -3652,11 +4134,129 @@ WriteBlackboard(request, context)
 
 Write data to the blackboard, return UUID reference.
 
+## `contextunity.brain.service.handlers.cell_edges`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/cell_edges.py`
+
+Retained Phase 5 CellEdge traversal and relation handlers.
+
+### Class `CellEdgeHandlersMixin`
+
+```python
+class CellEdgeHandlersMixin
+```
+
+Current graph surface retained until the Phase 5 CellEdge replacement.
+
+## `contextunity.brain.service.handlers.cell_edges.CellEdgeHandlersMixin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/cell_edges.py`
+
+### Function `CreateKGRelation`
+
+```python
+CreateKGRelation(request, context)
+```
+
+Create one retained CellEdge relation under tenant authority.
+
+### Function `GraphSearch`
+
+```python
+GraphSearch(request, context)
+```
+
+Traverse bounded current CellEdge rows from explicit entrypoints.
+
+## `contextunity.brain.service.handlers.cell_search`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/cell_search.py`
+
+Canonical semantic and hybrid BrainCell search handler.
+
+### Class `CellSearchHandlersMixin`
+
+```python
+class CellSearchHandlersMixin
+```
+
+Canonical ranked BrainCell retrieval RPC.
+
+## `contextunity.brain.service.handlers.cell_search.CellSearchHandlersMixin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/cell_search.py`
+
+### Function `SearchCells`
+
+```python
+SearchCells(request, context) -> AsyncIterator
+```
+
+Run tenant-scoped semantic/hybrid BrainCell retrieval.
+
+## `contextunity.brain.service.handlers.cell_write`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/cell_write.py`
+
+Canonical BrainCell write, document-ingestion, and direct query handlers.
+
+### Class `CellWriteHandlersMixin`
+
+```python
+class CellWriteHandlersMixin
+```
+
+Canonical BrainCell writes, document ingestion, and direct reads.
+
+## `contextunity.brain.service.handlers.cell_write.CellWriteHandlersMixin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/cell_write.py`
+
+### Function `DeleteDocumentationCells`
+
+```python
+DeleteDocumentationCells(request, context)
+```
+
+Delete exact `_doc` cells only when every observed hash still matches.
+
+### Function `GetCell`
+
+```python
+GetCell(request, context)
+```
+
+Get one canonical BrainCell by id.
+
+### Function `IngestDocument`
+
+```python
+IngestDocument(request, context)
+```
+
+Run the explicit document enrichment and ingestion pipeline.
+
+### Function `QueryCells`
+
+```python
+QueryCells(request, context) -> AsyncIterator
+```
+
+Query canonical BrainCells through bounded direct filters.
+
+### Function `UpsertCell`
+
+```python
+UpsertCell(request, context)
+```
+
+Upsert one canonical BrainCell with content-hash idempotency.
+
 ## `contextunity.brain.service.handlers.commerce`
 
 Path: `services/brain/src/contextunity/brain/service/handlers/commerce.py`
 
-Commerce handlers - products, enrichment, verifications.
+Commerce analytical matching handlers.
 
 ### Class `CommerceHandlersMixin`
 
@@ -3664,19 +4264,11 @@ Commerce handlers - products, enrichment, verifications.
 class CommerceHandlersMixin
 ```
 
-Mixin for Commerce/Gardener operations on BrainService.
+Mixin for the legacy-independent DuckDB matching operation.
 
 ## `contextunity.brain.service.handlers.commerce.CommerceHandlersMixin`
 
 Path: `services/brain/src/contextunity/brain/service/handlers/commerce.py`
-
-### Function `GetPendingVerifications`
-
-```python
-GetPendingVerifications(request, context) -> AsyncIterator
-```
-
-Stream items for manual review (Gardener).
 
 ### Function `MatchDuckDB`
 
@@ -3685,14 +4277,6 @@ MatchDuckDB(request, context)
 ```
 
 Execute high-speed DuckDB string/fuzzy matching on Parquet files fetched from S3.
-
-### Function `SubmitVerification`
-
-```python
-SubmitVerification(request, context)
-```
-
-Write enrichment results from Gardener.
 
 ## `contextunity.brain.service.handlers.embedding`
 
@@ -3760,93 +4344,11 @@ GetEmbeddingCapability(request, context)
 
 Report gate and storage readiness without invoking the embedder.
 
-## `contextunity.brain.service.handlers.knowledge`
-
-Path: `services/brain/src/contextunity/brain/service/handlers/knowledge.py`
-
-Knowledge handlers - search, upsert, KG operations.
-
-### Class `KnowledgeHandlersMixin`
-
-```python
-class KnowledgeHandlersMixin
-```
-
-Mixin for core knowledge gRPC handlers.
-
-## `contextunity.brain.service.handlers.knowledge.KnowledgeHandlersMixin`
-
-Path: `services/brain/src/contextunity/brain/service/handlers/knowledge.py`
-
-### Function `CreateKGRelation`
-
-```python
-CreateKGRelation(request, context)
-```
-
-Create Knowledge Graph relation.
-
-### Function `GetCell`
-
-```python
-GetCell(request, context)
-```
-
-Get single BrainCell by ID.
-
-### Function `GraphSearch`
-
-```python
-GraphSearch(request, context)
-```
-
-Graph traversal search.
-
-### Function `QueryCells`
-
-```python
-QueryCells(request, context) -> AsyncIterator
-```
-
-Query canonical BrainCells.
-
-### Function `QueryMemory`
-
-```python
-QueryMemory(request, context) -> AsyncIterator
-```
-
-Hybrid search for relevant knowledge (legacy, use Search).
-
-### Function `Search`
-
-```python
-Search(request, context) -> AsyncIterator
-```
-
-Semantic/Hybrid search.
-
-### Function `Upsert`
-
-```python
-Upsert(request, context)
-```
-
-Generic content upsert.
-
-### Function `UpsertCell`
-
-```python
-UpsertCell(request, context)
-```
-
-Upsert canonical BrainCell using cells storage with content_hash idempotency.
-
 ## `contextunity.brain.service.handlers.memory`
 
 Path: `services/brain/src/contextunity/brain/service/handlers/memory.py`
 
-Memory handlers - episodes and facts.
+Brain-owned Conversation History and retention handlers.
 
 ### Class `MemoryHandlersMixin`
 
@@ -3854,51 +4356,73 @@ Memory handlers - episodes and facts.
 class MemoryHandlersMixin
 ```
 
-Mixin for episodic and entity memory handlers.
+Canonical Conversation History handlers.
 
 ## `contextunity.brain.service.handlers.memory.MemoryHandlersMixin`
 
 Path: `services/brain/src/contextunity/brain/service/handlers/memory.py`
 
-### Function `AddEpisode`
+### Function `AppendConversationRecord`
 
 ```python
-AddEpisode(request, context)
+AppendConversationRecord(request, context)
 ```
 
-Persist a conversation turn into Episodic memory.
+Append one immutable tenant/user-scoped conversation record.
 
-### Function `GetEpisodeStats`
+### Function `ApplyConversationRetention`
 
 ```python
-GetEpisodeStats(request, context)
+ApplyConversationRetention(request, context)
 ```
 
-Get episode count and date range for a tenant.
+Apply explicit owner retention with immutable evidence fields.
 
-### Function `GetOldEpisodes`
+### Function `ApplyExecutionTraceRetention`
 
 ```python
-GetOldEpisodes(request, context) -> AsyncIterator
+ApplyExecutionTraceRetention(request, context)
 ```
 
-Get episodes older than N days for retention and synthesis.
+Apply terminal Execution Trace retention without conversation selectors.
 
-### Function `GetRecentEpisodes`
+### Function `GetConversationHistoryStats`
 
 ```python
-GetRecentEpisodes(request, context) -> AsyncIterator
+GetConversationHistoryStats(request, context)
 ```
 
-Get recent episodes for a user.
+Return content-free tenant statistics.
 
-### Function `RetentionCleanup`
+### Function `QueryConversationHistory`
 
 ```python
-RetentionCleanup(request, context)
+QueryConversationHistory(request, context) -> AsyncIterator
 ```
 
-Delete old episodic events (for retention policy).
+Return one bounded canonical history projection.
+
+## `contextunity.brain.service.handlers.outcomes`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/outcomes.py`
+
+Authenticated delayed OutcomeObservation ingestion and Brain-owned resolution.
+
+### Class `OutcomeObservationHandlersMixin`
+
+```python
+class OutcomeObservationHandlersMixin
+```
+
+## `contextunity.brain.service.handlers.outcomes.OutcomeObservationHandlersMixin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/outcomes.py`
+
+### Function `ReportOutcomeObservation`
+
+```python
+ReportOutcomeObservation(request, context)
+```
 
 ## `contextunity.brain.service.handlers.synapses`
 
@@ -3942,40 +4466,6 @@ UpdateSynapseQ(request, context)
 
 Update Q-values/fault/status on one tenant-owned Synapse.
 
-## `contextunity.brain.service.handlers.taxonomy`
-
-Path: `services/brain/src/contextunity/brain/service/handlers/taxonomy.py`
-
-Taxonomy handlers - upsert and get taxonomy.
-
-### Class `TaxonomyHandlersMixin`
-
-```python
-class TaxonomyHandlersMixin
-```
-
-Mixin for taxonomy operations.
-
-## `contextunity.brain.service.handlers.taxonomy.TaxonomyHandlersMixin`
-
-Path: `services/brain/src/contextunity/brain/service/handlers/taxonomy.py`
-
-### Function `GetTaxonomy`
-
-```python
-GetTaxonomy(request, context) -> AsyncIterator
-```
-
-Export taxonomy from DB.
-
-### Function `UpsertTaxonomy`
-
-```python
-UpsertTaxonomy(request, context)
-```
-
-Sync YAML-to-DB or UI-to-DB taxonomy entries.
-
 ## `contextunity.brain.service.handlers.traces`
 
 Path: `services/brain/src/contextunity/brain/service/handlers/traces.py`
@@ -3988,11 +4478,35 @@ Trace handlers - agent execution traces.
 class TraceHandlersMixin
 ```
 
-Mixin for agent trace handlers.
+Mixin for agent traces and their separately protected artifacts.
 
 ## `contextunity.brain.service.handlers.traces.TraceHandlersMixin`
 
 Path: `services/brain/src/contextunity/brain/service/handlers/traces.py`
+
+### Function `ArchiveExecutionTraceArtifact`
+
+```python
+ArchiveExecutionTraceArtifact(request, context)
+```
+
+Offload one finalized artifact through Worker and commit cold state by CAS.
+
+### Function `FinalizeExecutionTraceArtifact`
+
+```python
+FinalizeExecutionTraceArtifact(request, context)
+```
+
+Finalize one visible model response through protected CAS storage.
+
+### Function `GetExecutionTraceArtifact`
+
+```python
+GetExecutionTraceArtifact(request, context)
+```
+
+Authorize, unprotect and return one bounded model-attempt detail.
 
 ### Function `GetTraces`
 
@@ -4009,6 +4523,96 @@ LogTrace(request, context)
 ```
 
 Log an agent execution trace.
+
+### Function `PurgeExecutionTraceArtifact`
+
+```python
+PurgeExecutionTraceArtifact(request, context)
+```
+
+Apply one C0 lifecycle-profile CAS purge and preserve a tombstone.
+
+### Function `ReserveExecutionTraceArtifact`
+
+```python
+ReserveExecutionTraceArtifact(request, context)
+```
+
+Protect and reserve provider-bound request content before model egress.
+
+### Function `RestoreExecutionTraceArtifact`
+
+```python
+RestoreExecutionTraceArtifact(request, context)
+```
+
+Restore one cold artifact through Worker with identity/digest CAS.
+
+## `contextunity.brain.service.handlers.udb`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/udb.py`
+
+UniversalDebugBus ContextUnit handlers over the Brain-local application port.
+
+### Class `UdbHandlersMixin`
+
+```python
+class UdbHandlersMixin
+```
+
+Complete tenant-scoped UDB lifecycle and bounded query handlers.
+
+## `contextunity.brain.service.handlers.udb.UdbHandlersMixin`
+
+Path: `services/brain/src/contextunity/brain/service/handlers/udb.py`
+
+### Function `GetDebugCase`
+
+```python
+GetDebugCase(request, context)
+```
+
+### Function `QueryDebugCases`
+
+```python
+QueryDebugCases(request, context) -> AsyncIterator
+```
+
+### Function `QueryRecurringFaults`
+
+```python
+QueryRecurringFaults(request, context) -> AsyncIterator
+```
+
+### Function `ReopenDebugCase`
+
+```python
+ReopenDebugCase(request, context)
+```
+
+### Function `ReportFaultOccurrence`
+
+```python
+ReportFaultOccurrence(request, context)
+```
+
+### Function `ReportMitigationAttempt`
+
+```python
+ReportMitigationAttempt(request, context)
+```
+
+### Function `ReportRecoveryEvidence`
+
+```python
+ReportRecoveryEvidence(request, context)
+```
+
+### Function `ResolveDebugCase`
+
+```python
+ResolveDebugCase(request, context)
+```
 
 ## `contextunity.brain.service.helpers`
 
@@ -4107,6 +4711,14 @@ create_local_brain() -> LocalBrainServer
 ```
 
 Create a gracefully degraded local Brain service.
+
+### Function `validate_local_vector_support`
+
+```python
+validate_local_vector_support(*, enrichment_enabled: bool, provider: str, has_sqlite_vec: bool) -> None
+```
+
+Fail before local startup when enabled enrichment lacks its vector runtime.
 
 ## `contextunity.brain.service.local.LocalBrainServer`
 
@@ -4252,6 +4864,40 @@ classify(text: str, top_n: int = 3, threshold: float = 0.2) -> list[tuple[str, f
 
 Classify text against predefined labels.
 
+## `contextunity.brain.service.read_bulkhead`
+
+Path: `services/brain/src/contextunity/brain/service/read_bulkhead.py`
+
+Independent Brain-side bulkhead for canonical memory retrieval RPCs.
+
+### Class `BrainReadBulkhead`
+
+```python
+class BrainReadBulkhead
+```
+
+### Function `get_brain_read_bulkhead`
+
+```python
+get_brain_read_bulkhead() -> BrainReadBulkhead
+```
+
+### Function `reset_brain_read_bulkhead`
+
+```python
+reset_brain_read_bulkhead() -> None
+```
+
+## `contextunity.brain.service.read_bulkhead.BrainReadBulkhead`
+
+Path: `services/brain/src/contextunity/brain/service/read_bulkhead.py`
+
+### Function `acquire`
+
+```python
+acquire(tenant_id: str) -> AsyncGenerator[None, None]
+```
+
 ## `contextunity.brain.service.server`
 
 Path: `services/brain/src/contextunity/brain/service/server.py`
@@ -4265,6 +4911,126 @@ serve()
 ```
 
 Start the gRPC server.
+
+## `contextunity.brain.service.trace_artifact_archive`
+
+Path: `services/brain/src/contextunity/brain/service/trace_artifact_archive.py`
+
+Brain-side app port for Worker-owned encrypted artifact cold offload.
+
+### Class `TraceArtifactArchive`
+
+```python
+class TraceArtifactArchive
+```
+
+Cold-offload operations that never expose object locations to Brain callers.
+
+### Class `WorkerTraceArtifactArchive`
+
+```python
+class WorkerTraceArtifactArchive
+```
+
+Production adapter over Worker encrypted-object lifecycle RPCs.
+
+## `contextunity.brain.service.trace_artifact_archive.TraceArtifactArchive`
+
+Path: `services/brain/src/contextunity/brain/service/trace_artifact_archive.py`
+
+### Function `archive`
+
+```python
+archive(envelope: ProtectedExecutionTraceArtifactEnvelope, *, offload_profile_id: str, source_revision: int) -> ExecutionTraceArtifactArchiveReceipt
+```
+
+### Function `purge`
+
+```python
+purge(receipt: ExecutionTraceArtifactArchiveReceipt) -> None
+```
+
+### Function `restore`
+
+```python
+restore(receipt: ExecutionTraceArtifactArchiveReceipt) -> ProtectedExecutionTraceArtifactEnvelope
+```
+
+## `contextunity.brain.service.trace_artifact_archive.WorkerTraceArtifactArchive`
+
+Path: `services/brain/src/contextunity/brain/service/trace_artifact_archive.py`
+
+### Function `archive`
+
+```python
+archive(envelope: ProtectedExecutionTraceArtifactEnvelope, *, offload_profile_id: str, source_revision: int) -> ExecutionTraceArtifactArchiveReceipt
+```
+
+### Function `purge`
+
+```python
+purge(receipt: ExecutionTraceArtifactArchiveReceipt) -> None
+```
+
+### Function `restore`
+
+```python
+restore(receipt: ExecutionTraceArtifactArchiveReceipt) -> ProtectedExecutionTraceArtifactEnvelope
+```
+
+## `contextunity.brain.service.trace_artifact_protection`
+
+Path: `services/brain/src/contextunity/brain/service/trace_artifact_protection.py`
+
+Brain-side application port for Shield-owned Trace artifact protection.
+
+### Class `SensitivePayloadProtector`
+
+```python
+class SensitivePayloadProtector
+```
+
+Protect/unprotect without exposing long-lived key material to Brain.
+
+### Class `ShieldSensitivePayloadProtector`
+
+```python
+class ShieldSensitivePayloadProtector
+```
+
+Production adapter over Shield with a purpose-bound tenant token per call.
+
+## `contextunity.brain.service.trace_artifact_protection.SensitivePayloadProtector`
+
+Path: `services/brain/src/contextunity/brain/service/trace_artifact_protection.py`
+
+### Function `protect`
+
+```python
+protect(request: ProtectExecutionTraceArtifactRequest) -> ProtectedExecutionTraceArtifactEnvelope
+```
+
+### Function `unprotect`
+
+```python
+unprotect(request: UnprotectExecutionTraceArtifactRequest) -> UnprotectedExecutionTraceArtifact
+```
+
+## `contextunity.brain.service.trace_artifact_protection.ShieldSensitivePayloadProtector`
+
+Path: `services/brain/src/contextunity/brain/service/trace_artifact_protection.py`
+
+### Function `protect`
+
+```python
+protect(request: ProtectExecutionTraceArtifactRequest) -> ProtectedExecutionTraceArtifactEnvelope
+```
+
+### Function `unprotect`
+
+```python
+unprotect(request: UnprotectExecutionTraceArtifactRequest) -> UnprotectedExecutionTraceArtifact
+```
 
 ## `contextunity.brain.storage`
 
@@ -4292,14 +5058,6 @@ Path: `services/brain/src/contextunity/brain/storage/contracts.py`
 
 Canonical storage protocol for Brain backends.
 
-### Class `AdminQueryProtocol`
-
-```python
-class AdminQueryProtocol
-```
-
-Cross-tenant admin observability queries (Brain Admin RPC backing store).
-
 ### Class `BrainStorageProtocol`
 
 ```python
@@ -4307,312 +5065,6 @@ class BrainStorageProtocol
 ```
 
 Minimum storage interface consumed by Brain gRPC handlers.
-
-## `contextunity.brain.storage.contracts.AdminQueryProtocol`
-
-Path: `services/brain/src/contextunity/brain/storage/contracts.py`
-
-### Function `get_analytics_summary`
-
-```python
-get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
-```
-
-### Function `get_cells`
-
-```python
-get_cells(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
-```
-
-### Function `get_filter_options`
-
-```python
-get_filter_options(*, tenant_id: str | None) -> JsonDict
-```
-
-### Function `get_memory_layer_stats`
-
-```python
-get_memory_layer_stats(*, tenant_id: str | None) -> JsonDict
-```
-
-### Function `get_related_episodes`
-
-```python
-get_related_episodes(trace_id: str) -> list[JsonDict]
-```
-
-### Function `get_session_traces`
-
-```python
-get_session_traces(*, session_id: str, tenant_id: str | None) -> list[JsonDict]
-```
-
-### Function `get_system_analytics`
-
-```python
-get_system_analytics(*, tenant_id: str | None, hours: int | None) -> JsonDict
-```
-
-### Function `get_trace_details`
-
-```python
-get_trace_details(trace_id: str) -> JsonDict | None
-```
-
-### Function `get_trace_tenant`
-
-```python
-get_trace_tenant(trace_id: str) -> str | None
-```
-
-### Function `list_tenants`
-
-```python
-list_tenants() -> list[JsonDict]
-```
-
-### Function `search_episodes`
-
-```python
-search_episodes(*, tenant_id: str | None, user_id: str | None, session_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
-```
-
-### Function `search_traces`
-
-```python
-search_traces(*, tenant_id: str | None, agent_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
-```
-
-## `contextunity.brain.storage.contracts.BrainStorageProtocol`
-
-Path: `services/brain/src/contextunity/brain/storage/contracts.py`
-
-### Function `add_episode`
-
-```python
-add_episode(*, id: str, user_id: str, content: str, tenant_id: str, embedding: list[float] | None = None, metadata: JsonDict | None = None, session_id: str | None = None) -> None
-```
-
-Store an episodic memory entry representing an interaction segment.
-
-### Function `claim_embedding_jobs`
-
-```python
-claim_embedding_jobs(*, tenant_id: str, limit: int, lease_seconds: int) -> list[JsonDict]
-```
-
-### Function `complete_embedding_job`
-
-```python
-complete_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, vector: list[float]) -> JsonDict
-```
-
-### Function `count_episodes`
-
-```python
-count_episodes(*, tenant_id: str) -> JsonDict
-```
-
-Count the total number of stored episodes within a tenant.
-
-### Function `decay_synapses`
-
-```python
-decay_synapses(*, tenant_id: str, factor: float = 0.99) -> int
-```
-
-Phase 3/5-ready Q-decay hook — not implemented before Consolidation Cycle lands.
-
-### Function `delete_old_episodes`
-
-```python
-delete_old_episodes(*, tenant_id: str, older_than_days: int = 30, episode_ids: list[str] | None = None) -> int
-```
-
-Purge/delete old episodic memories.
-
-### Function `enqueue_embedding_job`
-
-```python
-enqueue_embedding_job(*, tenant_id: str, cell_id: str, content_hash: str, profile: str, max_pending: int) -> JsonDict
-```
-
-### Function `ensure_schema`
-
-```python
-ensure_schema(*, include_commerce: bool = False, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
-```
-
-Create or migration-verify the database tables and indices.
-
-### Function `fail_embedding_job`
-
-```python
-fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
-```
-
-### Function `get_all_taxonomy`
-
-```python
-get_all_taxonomy(*, tenant_id: str, domain: str | None = None) -> list[JsonDict]
-```
-
-List all registered taxonomy categories.
-
-### Function `get_embedding_job`
-
-```python
-get_embedding_job(*, tenant_id: str, job_id: str, lease_id: str) -> JsonDict | None
-```
-
-### Function `get_embedding_status`
-
-```python
-get_embedding_status(*, tenant_id: str, cell_id: str, content_hash: str | None, profile: str) -> JsonDict
-```
-
-### Function `get_old_episodes`
-
-```python
-get_old_episodes(*, tenant_id: str, older_than_days: int = 30, limit: int = 100) -> list[JsonDict]
-```
-
-Retrieve old episodes that are candidates for archival or cleanup.
-
-### Function `get_recent_episodes`
-
-```python
-get_recent_episodes(*, user_id: str, tenant_id: str, limit: int = 5) -> list[JsonDict]
-```
-
-Retrieve recent episodic memory records sorted chronologically.
-
-### Function `get_traces`
-
-```python
-get_traces(*, tenant_id: str, user_id: str | None = None, agent_id: str | None = None, session_id: str | None = None, limit: int = 20, since: str | None = None) -> list[JsonDict]
-```
-
-Retrieve historical execution traces matching the specified filters.
-
-### Function `graph_search`
-
-```python
-graph_search(*, tenant_id: str, user_id: str | None = None, entrypoint_ids: list[str], max_hops: int = 2, allowed_relations: list[str] | None = None, max_results: int = 200) -> GraphTraversalResult
-```
-
-Perform a graph traversal query starting from specific root entity IDs.
-
-### Function `hybrid_search`
-
-```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
-```
-
-Execute a unified search combining vector similarity and keyword search.
-
-### Function `log_trace`
-
-```python
-log_trace(*, tenant_id: str, agent_id: str, session_id: str | None = None, user_id: str | None = None, graph_name: str | None = None, tool_calls: list[JsonDict] | None = None, token_usage: JsonDict | None = None, timing_ms: int | None = None, security_flags: JsonDict | None = None, metadata: JsonDict | None = None, provenance: list[str] | None = None) -> str
-```
-
-Log an execution trace for observability, audit, or billing.
-
-### Function `mark_embedding_skipped`
-
-```python
-mark_embedding_skipped(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
-```
-
-### Function `prune_expired_blackboard`
-
-```python
-prune_expired_blackboard(*, tenant_id: str | None = None) -> int
-```
-
-Remove blackboard entries whose TTL has passed.
-
-### Function `query_synapses`
-
-```python
-query_synapses(*, tenant_id: str, action_type: str | None = None, agent_id: str | None = None, node_role: str | None = None, status: str | None = None, scope_path: str | None = None, min_q: float = 0.6, limit: int = 5) -> list[JsonDict]
-```
-
-Query BrainSynapses, ranked by ``q_composite`` and bounded by ``limit``.
-
-### Function `read_blackboard`
-
-```python
-read_blackboard(*, ids: list[str], tenant_id: str) -> list[JsonDict]
-```
-
-Retrieve blackboard records by their unique identifiers.
-
-### Function `record_synapse`
-
-```python
-record_synapse(*, tenant_id: str, agent_id: str, action_type: str, action_data: JsonDict | None = None, action_data_ref: str | None = None, thought_trace_ref: str | None = None, content_hash: str | None = None, graph_name: str | None = None, graph_run_id: str | None = None, node_id: str | None = None, node_name: str | None = None, node_role: str = 'worker', scope_path: str | None = None, context_summary: str | None = None, client_id: str | None = None, fault_class: str | None = None, status: str = 'active', q_action: float = 0.5, q_hypothesis: float = 0.5, q_relevance: float = 0.5, metadata: JsonDict | None = None) -> JsonDict
-```
-
-Record one BrainSynapse learning trace.
-
-### Function `restore_cell_embedding`
-
-```python
-restore_cell_embedding(*, tenant_id: str, cell_id: str, vector: list[float]) -> None
-```
-
-Restore an archived vector for an existing canonical BrainCell.
-
-### Function `tenant_connection`
-
-```python
-tenant_connection(tenant_id: str, user_id: str | None = None) -> AbstractAsyncContextManager[TenantConnection]
-```
-
-Return an async context manager yielding a pool connection with RLS tenant context.
-
-### Function `terminal_fail_embedding_job`
-
-```python
-terminal_fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
-```
-
-### Function `update_synapse_q`
-
-```python
-update_synapse_q(*, tenant_id: str, synapse_id: str, q_action: float | None = None, q_hypothesis: float | None = None, q_relevance: float | None = None, fault_class: str | None = None, status: str | None = None, metadata_patch: JsonDict | None = None, idempotency_key: str | None = None) -> JsonDict | None
-```
-
-Update Q-values/fault/status on one tenant-owned Synapse.
-
-### Function `upsert_graph`
-
-```python
-upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], *, tenant_id: str, user_id: str | None = None) -> None
-```
-
-Insert or update entity nodes and relations in the Knowledge Graph.
-
-### Function `upsert_taxonomy`
-
-```python
-upsert_taxonomy(*, tenant_id: str, domain: str, name: str, path: str, keywords: list[str], metadata: JsonDict | None = None) -> None
-```
-
-Insert or update a taxonomy node in the hierarchical taxonomy tree.
-
-### Function `vector_backend_available`
-
-```python
-vector_backend_available() -> bool
-```
-
-Return whether this backend can execute vector similarity operations.
-
-_Module has 1 more public symbols; see JSON index for the complete list._
 
 ## `contextunity.brain.storage.duckdb_store`
 
@@ -4762,6 +5214,14 @@ class ImportResult
 
 Accumulates import results and errors.
 
+### Class `TraceImportStore`
+
+```python
+class TraceImportStore
+```
+
+Exact storage boundary needed by portable Trace import.
+
 ### Function `import_portable_archive`
 
 ```python
@@ -4784,6 +5244,22 @@ fail(rtype: str, rec_id: str, err: Exception) -> None
 
 ```python
 inc(rtype: str) -> None
+```
+
+## `contextunity.brain.storage.portable.importer.TraceImportStore`
+
+Path: `services/brain/src/contextunity/brain/storage/portable/importer.py`
+
+### Function `finalize_execution_trace`
+
+```python
+finalize_execution_trace(*, terminal_trace: JsonDict) -> JsonDict
+```
+
+### Function `log_trace`
+
+```python
+log_trace(*, tenant_id: str, agent_id: str, session_id: str | None = None, user_id: str | None = None, graph_name: str | None = None, tool_calls: list[JsonDict] | None = None, token_usage: JsonDict | None = None, timing_ms: int | None = None, security_flags: JsonDict | None = None, metadata: JsonDict | None = None, provenance: list[str] | None = None) -> str
 ```
 
 ## `contextunity.brain.storage.portable.models`
@@ -4816,6 +5292,14 @@ class CellRecord
 
 Canonical BrainCell archive record.
 
+### Class `ConversationArchiveRecord`
+
+```python
+class ConversationArchiveRecord
+```
+
+Canonical Conversation History portable record.
+
 ### Class `EmbeddingRecord`
 
 ```python
@@ -4824,13 +5308,13 @@ class EmbeddingRecord
 
 Represent and manage Embedding Record logic within the system.
 
-### Class `EpisodeRecord`
+### Class `OutcomeObservationArchiveRecord`
 
 ```python
-class EpisodeRecord
+class OutcomeObservationArchiveRecord
 ```
 
-Represent and manage Episode Record logic within the system.
+Immutable delayed outcome and its original Brain resolution receipt.
 
 ### Class `PortableManifest`
 
@@ -4848,14 +5332,6 @@ class SynapseRecord
 
 Represent and manage BrainSynapse archive records.
 
-### Class `TaxonomyRecord`
-
-```python
-class TaxonomyRecord
-```
-
-Represent and manage Taxonomy Record logic within the system.
-
 ### Class `TraceRecord`
 
 ```python
@@ -4871,6 +5347,18 @@ parse_record(line: str) -> BaseModel
 ```
 
 Parse a JSONL line into the appropriate record model.
+
+## `contextunity.brain.storage.portable.models.TraceRecord`
+
+Path: `services/brain/src/contextunity/brain/storage/portable/models.py`
+
+### Function `validate_closed_execution_trace_steps`
+
+```python
+validate_closed_execution_trace_steps() -> 'TraceRecord'
+```
+
+Canonicalize closed v3+ steps before a portable backend persists them.
 
 ## `contextunity.brain.storage.portable.reader`
 
@@ -4931,7 +5419,7 @@ SQLite store surface used for direct table export/import.
 ### Function `is_sqlite_export_store`
 
 ```python
-is_sqlite_export_store(store: BrainStorageProtocol) -> TypeGuard[SqlitePortableExport]
+is_sqlite_export_store(store: object) -> TypeGuard[SqlitePortableExport]
 ```
 
 ## `contextunity.brain.storage.portable.sqlite_export.SqlitePortableExport`
@@ -5081,7 +5569,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/models.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Perform hybrid (semantic + keyword) search over the vector storage.
@@ -5177,7 +5665,7 @@ Return RLS policy statements for tenant isolation.
 ### Function `build_schema_sql`
 
 ```python
-build_schema_sql(*, vector_dim: int, include_commerce: bool = False) -> Sequence[str]
+build_schema_sql(*, vector_dim: int) -> Sequence[str]
 ```
 
 Build schema SQL statements.
@@ -5214,6 +5702,12 @@ Admin observability queries against the PostgreSQL Brain backend.
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/store/admin.py`
 
+### Function `delete_documentation_cells`
+
+```python
+delete_documentation_cells(*, tenant_id: str, targets: Sequence[tuple[str, str]]) -> JsonDict
+```
+
 ### Function `get_analytics_summary`
 
 ```python
@@ -5242,12 +5736,6 @@ get_filter_options(*, tenant_id: str | None) -> JsonDict
 
 ```python
 get_memory_layer_stats(*, tenant_id: str | None) -> JsonDict
-```
-
-### Function `get_related_episodes`
-
-```python
-get_related_episodes(trace_id: str) -> list[JsonDict]
 ```
 
 ### Function `get_session_traces`
@@ -5286,16 +5774,10 @@ list_tenants() -> list[JsonDict]
 query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, offset: int = 0, user_id: str | None = None) -> list[JsonDict]
 ```
 
-### Function `search_episodes`
-
-```python
-search_episodes(*, tenant_id: str | None, user_id: str | None, session_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
-```
-
 ### Function `search_traces`
 
 ```python
-search_traces(*, tenant_id: str | None, agent_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
+search_traces(*, tenant_id: str | None, agent_id: str | None, status: str | None = None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
 ```
 
 ### Function `upsert_cell`
@@ -5330,10 +5812,18 @@ close() -> None
 
 Close the connection pool.
 
+### Function `delete_documentation_cells`
+
+```python
+delete_documentation_cells(*, tenant_id: str, targets: Sequence[tuple[str, str]]) -> JsonDict
+```
+
+Atomically delete exact documentation chunks or preserve every chunk on conflict.
+
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, include_commerce: bool = False, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
+ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
 ```
 
 Ensure database schema and tables exist.
@@ -5417,6 +5907,56 @@ write_blackboard(*, tenant_id: str, scope_path: str, content: JsonDict, metadata
 ```
 
 Write a blackboard record, return its UUID.
+
+## `contextunity.brain.storage.postgres.store.conversation_history`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/conversation_history.py`
+
+Canonical Conversation History operations for PostgreSQL.
+
+### Class `ConversationHistoryMixin`
+
+```python
+class ConversationHistoryMixin
+```
+
+PostgreSQL implementation of the Brain-owned history contract.
+
+## `contextunity.brain.storage.postgres.store.conversation_history.ConversationHistoryMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/conversation_history.py`
+
+### Function `append_conversation_record`
+
+```python
+append_conversation_record(*, record_id: UUID, tenant_id: str, user_id: str, session_id: str | None, role: ConversationRole, kind: ConversationKind, content: str, content_hash: str, source_hash: str, graph_run_id: UUID | None, metadata_version: int, idempotency_key: str, metadata: JsonDict, created_at: datetime | None = None) -> ConversationAppendReceipt
+```
+
+Append idempotently under the durable tenant/key constraint.
+
+### Function `apply_conversation_retention`
+
+```python
+apply_conversation_retention(*, tenant_id: str, record_ids: list[UUID], cutoff: datetime, policy_version: Literal['contextunity.conversation-retention/v1'], hold_evidence_hash: str) -> ConversationRetentionReceipt
+```
+
+Delete explicit tenant records only when older than the cutoff.
+
+### Function `get_conversation_history_stats`
+
+```python
+get_conversation_history_stats(*, tenant_id: str) -> ConversationHistoryStats
+```
+
+Return content-free tenant statistics.
+
+### Function `query_conversation_history`
+
+```python
+query_conversation_history(*, tenant_id: str, projection: ConversationProjection, user_id: str | None, session_id: str | None, graph_run_id: UUID | None, older_than_days: int | None, limit: int, offset: int) -> list[ConversationRecord]
+```
+
+Return one bounded projection with SQLite-equivalent ordering.
 
 ## `contextunity.brain.storage.postgres.store.embedding_jobs`
 
@@ -5508,64 +6048,6 @@ terminal_fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error
 
 Mark a leased job terminally failed.
 
-## `contextunity.brain.storage.postgres.store.episodes`
-
-Path: `services/brain/src/contextunity/brain/storage/postgres/store/episodes.py`
-
-Episodic memory operations.
-
-### Class `EpisodesMixin`
-
-```python
-class EpisodesMixin
-```
-
-Mixin for episodic memory operations.
-
-## `contextunity.brain.storage.postgres.store.episodes.EpisodesMixin`
-
-Path: `services/brain/src/contextunity/brain/storage/postgres/store/episodes.py`
-
-### Function `add_episode`
-
-```python
-add_episode(*, id: str, user_id: str, content: str, tenant_id: str, embedding: list[float] | None = None, metadata: JsonDict | None = None, session_id: str | None = None) -> None
-```
-
-Add an episodic event.
-
-### Function `count_episodes`
-
-```python
-count_episodes(*, tenant_id: str = 'default') -> JsonDict
-```
-
-Get episode count and date range for a tenant.
-
-### Function `delete_old_episodes`
-
-```python
-delete_old_episodes(*, tenant_id: str = 'default', older_than_days: int = 30, episode_ids: list[str] | None = None) -> int
-```
-
-Delete episodes older than N days (or by explicit IDs).
-
-### Function `get_old_episodes`
-
-```python
-get_old_episodes(*, tenant_id: str = 'default', older_than_days: int = 30, limit: int = 100) -> list[JsonDict]
-```
-
-Get episodes older than N days for distillation.
-
-### Function `get_recent_episodes`
-
-```python
-get_recent_episodes(*, user_id: str, tenant_id: str, limit: int = 5) -> list[JsonDict]
-```
-
-Get recent episodes for a user.
-
 ## `contextunity.brain.storage.postgres.store.graph`
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/store/graph.py`
@@ -5638,6 +6120,34 @@ vec(v: list[float]) -> str
 
 Format vector for pgvector: [0.1,0.2,0.3]
 
+## `contextunity.brain.storage.postgres.store.outcomes`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/outcomes.py`
+
+Transactional OutcomeObservation resolution for PostgreSQL/RLS.
+
+### Class `OutcomeObservationsMixin`
+
+```python
+class OutcomeObservationsMixin
+```
+
+## `contextunity.brain.storage.postgres.store.outcomes.OutcomeObservationsMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/outcomes.py`
+
+### Function `import_outcome_observation_record`
+
+```python
+import_outcome_observation_record(*, tenant_id: str, record: JsonDict) -> None
+```
+
+### Function `resolve_outcome_observation`
+
+```python
+resolve_outcome_observation(*, tenant_id: str, observation: OutcomeObservationPayload, policy_version: str) -> JsonDict
+```
+
 ## `contextunity.brain.storage.postgres.store.search`
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/store/search.py`
@@ -5659,7 +6169,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
@@ -5688,7 +6198,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/synapses.py`
 decay_synapses(*, tenant_id: str, factor: float = 0.99) -> int
 ```
 
-Phase 3/5-ready Q-decay hook — raises while disabled (default).
+Phase 5 Consolidation Cycle Q-decay hook — disabled by default.
 
 ### Function `query_synapses`
 
@@ -5714,39 +6224,83 @@ update_synapse_q(*, tenant_id: str, synapse_id: str, q_action: float | None = No
 
 Update Q-values/fault/status on one tenant-owned Synapse.
 
-## `contextunity.brain.storage.postgres.store.taxonomy`
+## `contextunity.brain.storage.postgres.store.trace_artifacts`
 
-Path: `services/brain/src/contextunity/brain/storage/postgres/store/taxonomy.py`
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/trace_artifacts.py`
 
-Taxonomy operations.
+Protected Execution Trace artifact persistence for PostgreSQL.
 
-### Class `TaxonomyMixin`
-
-```python
-class TaxonomyMixin
-```
-
-Mixin for taxonomy operations.
-
-## `contextunity.brain.storage.postgres.store.taxonomy.TaxonomyMixin`
-
-Path: `services/brain/src/contextunity/brain/storage/postgres/store/taxonomy.py`
-
-### Function `get_all_taxonomy`
+### Class `TraceArtifactsMixin`
 
 ```python
-get_all_taxonomy(*, tenant_id: str, domain: str | None = None) -> list[JsonDict]
+class TraceArtifactsMixin
 ```
 
-Get all taxonomy nodes.
+RLS-protected artifact CAS matching the SQLite contract.
 
-### Function `upsert_taxonomy`
+## `contextunity.brain.storage.postgres.store.trace_artifacts.TraceArtifactsMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/trace_artifacts.py`
+
+### Function `archive_execution_trace_artifact`
 
 ```python
-upsert_taxonomy(*, tenant_id: str, domain: str, name: str, path: str, keywords: list[str], metadata: JsonDict | None = None) -> None
+archive_execution_trace_artifact(*, receipt: ExecutionTraceArtifactArchiveReceipt, expected_revision: int) -> JsonDict
 ```
 
-Upsert a taxonomy node.
+### Function `begin_archive_execution_trace_artifact`
+
+```python
+begin_archive_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int) -> JsonDict
+```
+
+### Function `begin_purge_execution_trace_artifact`
+
+```python
+begin_purge_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int, legal_hold: bool) -> JsonDict
+```
+
+### Function `begin_restore_execution_trace_artifact`
+
+```python
+begin_restore_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int) -> JsonDict
+```
+
+### Function `complete_restore_execution_trace_artifact`
+
+```python
+complete_restore_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int) -> JsonDict
+```
+
+### Function `finalize_execution_trace_artifact`
+
+```python
+finalize_execution_trace_artifact(*, envelope: ProtectedExecutionTraceArtifactEnvelope, expected_revision: int, request_bytes: int, response_bytes: int) -> JsonDict
+```
+
+### Function `get_execution_trace_artifact`
+
+```python
+get_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str) -> JsonDict | None
+```
+
+### Function `purge_execution_trace_artifact`
+
+```python
+purge_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int, legal_hold: bool) -> JsonDict
+```
+
+### Function `reserve_execution_trace_artifact`
+
+```python
+reserve_execution_trace_artifact(*, envelope: ProtectedExecutionTraceArtifactEnvelope, lifecycle_profile_id: str, request_bytes: int) -> JsonDict
+```
+
+### Function `stage_restore_execution_trace_artifact`
+
+```python
+stage_restore_execution_trace_artifact(*, envelope: ProtectedExecutionTraceArtifactEnvelope, expected_revision: int) -> JsonDict
+```
 
 ## `contextunity.brain.storage.postgres.store.traces`
 
@@ -5766,6 +6320,22 @@ Mixin for agent trace persistence and retrieval.
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/store/traces.py`
 
+### Function `delete_old_execution_traces`
+
+```python
+delete_old_execution_traces(*, tenant_id: str, older_than_days: int = 30) -> int
+```
+
+Delete only this tenant's traces older than the age threshold.
+
+### Function `finalize_execution_trace`
+
+```python
+finalize_execution_trace(*, terminal_trace: JsonDict) -> JsonDict
+```
+
+Durably create or deduplicate one terminal graph-run trace.
+
 ### Function `get_traces`
 
 ```python
@@ -5782,11 +6352,687 @@ log_trace(*, tenant_id: str, agent_id: str, session_id: str | None = None, user_
 
 Log an agent execution trace.
 
+## `contextunity.brain.storage.postgres.store.udb`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/udb.py`
+
+PostgreSQL persistence for Brain-owned UniversalDebugBus evidence.
+
+### Class `UdbMixin`
+
+```python
+class UdbMixin
+```
+
+Postgres UDB aggregate operations with RLS and transactional CAS.
+
+## `contextunity.brain.storage.postgres.store.udb.UdbMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/udb.py`
+
+### Function `get_debug_case`
+
+```python
+get_debug_case(*, tenant_id: str, case_id: UUID) -> DebugCase | None
+```
+
+Read one tenant-owned DebugCase; PostgreSQL RLS enforces the same scope.
+
+### Function `get_debug_case_detail`
+
+```python
+get_debug_case_detail(*, tenant_id: str, case_id: UUID, history_limit: int) -> DebugCaseDetail | None
+```
+
+Read one tenant-owned case and independently bounded closed history.
+
+### Function `query_debug_cases`
+
+```python
+query_debug_cases(*, tenant_id: str, query: DebugCaseQuery, recurring_only: bool = False) -> list[DebugCase]
+```
+
+### Function `reopen_debug_case`
+
+```python
+reopen_debug_case(*, tenant_id: str, command: ReopenDebugCase) -> DebugCase
+```
+
+### Function `report_fault_occurrence`
+
+```python
+report_fault_occurrence(occurrence: FaultOccurrence) -> DebugCase
+```
+
+Persist one occurrence and atomically correlate it into a DebugCase.
+
+### Function `report_mitigation_attempt`
+
+```python
+report_mitigation_attempt(*, tenant_id: str, attempt: MitigationAttempt) -> DebugCase
+```
+
+### Function `report_recovery_evidence`
+
+```python
+report_recovery_evidence(*, tenant_id: str, evidence: RecoveryEvidence) -> DebugCase
+```
+
+Store a unique comparable success and advance the aggregate with CAS.
+
+### Function `resolve_debug_case`
+
+```python
+resolve_debug_case(*, tenant_id: str, command: ResolveDebugCase) -> DebugCase
+```
+
+## `contextunity.brain.storage.protocols`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/__init__.py`
+
+Ownership-focused components of the canonical Brain storage protocol.
+
+## `contextunity.brain.storage.protocols.admin`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/admin.py`
+
+Cross-tenant admin observability storage protocol.
+
+### Class `AdminQueryProtocol`
+
+```python
+class AdminQueryProtocol
+```
+
+Cross-tenant admin observability queries (Brain Admin RPC backing store).
+
+## `contextunity.brain.storage.protocols.admin.AdminQueryProtocol`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/admin.py`
+
+### Function `get_analytics_summary`
+
+```python
+get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
+```
+
+### Function `get_cells`
+
+```python
+get_cells(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
+```
+
+### Function `get_filter_options`
+
+```python
+get_filter_options(*, tenant_id: str | None) -> JsonDict
+```
+
+### Function `get_memory_layer_stats`
+
+```python
+get_memory_layer_stats(*, tenant_id: str | None) -> JsonDict
+```
+
+### Function `get_session_traces`
+
+```python
+get_session_traces(*, session_id: str, tenant_id: str | None) -> list[JsonDict]
+```
+
+### Function `get_system_analytics`
+
+```python
+get_system_analytics(*, tenant_id: str | None, hours: int | None) -> JsonDict
+```
+
+### Function `get_trace_details`
+
+```python
+get_trace_details(trace_id: str) -> JsonDict | None
+```
+
+### Function `get_trace_tenant`
+
+```python
+get_trace_tenant(trace_id: str) -> str | None
+```
+
+### Function `list_tenants`
+
+```python
+list_tenants() -> list[JsonDict]
+```
+
+### Function `search_traces`
+
+```python
+search_traces(*, tenant_id: str | None, agent_id: str | None, status: str | None = None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
+```
+
+## `contextunity.brain.storage.protocols.cells`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/cells.py`
+
+Canonical BrainCell persistence protocol.
+
+### Class `BrainCellStorageProtocol`
+
+```python
+class BrainCellStorageProtocol
+```
+
+Canonical BrainCell persistence surface shared by service and admin stores.
+
+## `contextunity.brain.storage.protocols.cells.BrainCellStorageProtocol`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/cells.py`
+
+### Function `delete_documentation_cells`
+
+```python
+delete_documentation_cells(*, tenant_id: str, targets: Sequence[tuple[str, str]]) -> JsonDict
+```
+
+Atomically delete exact documentation cells or report a version conflict.
+
+### Function `get_cell`
+
+```python
+get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
+```
+
+Retrieve one tenant-owned BrainCell by ID.
+
+### Function `query_cells`
+
+```python
+query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, offset: int = 0, user_id: str | None = None) -> list[JsonDict]
+```
+
+Query BrainCells with optional filters.
+
+### Function `upsert_cell`
+
+```python
+upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
+```
+
+Upsert a canonical BrainCell (idempotent on content_hash when supplied).
+
+## `contextunity.brain.storage.protocols.connection`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/connection.py`
+
+Connection type shared by Brain storage protocols.
+
+## `contextunity.brain.storage.protocols.knowledge`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/knowledge.py`
+
+Knowledge graph and embedding-job storage protocols.
+
+### Class `KnowledgeStorageProtocol`
+
+```python
+class KnowledgeStorageProtocol
+```
+
+## `contextunity.brain.storage.protocols.knowledge.KnowledgeStorageProtocol`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/knowledge.py`
+
+### Function `claim_embedding_jobs`
+
+```python
+claim_embedding_jobs(*, tenant_id: str, limit: int, lease_seconds: int) -> list[JsonDict]
+```
+
+### Function `complete_embedding_job`
+
+```python
+complete_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, vector: list[float]) -> JsonDict
+```
+
+### Function `enqueue_embedding_job`
+
+```python
+enqueue_embedding_job(*, tenant_id: str, cell_id: str, content_hash: str, profile: str, max_pending: int) -> JsonDict
+```
+
+### Function `fail_embedding_job`
+
+```python
+fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
+```
+
+### Function `get_embedding_job`
+
+```python
+get_embedding_job(*, tenant_id: str, job_id: str, lease_id: str) -> JsonDict | None
+```
+
+### Function `get_embedding_status`
+
+```python
+get_embedding_status(*, tenant_id: str, cell_id: str, content_hash: str | None, profile: str) -> JsonDict
+```
+
+### Function `graph_search`
+
+```python
+graph_search(*, tenant_id: str, user_id: str | None = None, entrypoint_ids: list[str], max_hops: int = 2, allowed_relations: list[str] | None = None, max_results: int = 200) -> GraphTraversalResult
+```
+
+Perform a graph traversal query starting from specific root entity IDs.
+
+### Function `hybrid_search`
+
+```python
+hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+```
+
+Execute a unified search combining vector similarity and keyword search.
+
+### Function `mark_embedding_skipped`
+
+```python
+mark_embedding_skipped(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
+```
+
+### Function `restore_cell_embedding`
+
+```python
+restore_cell_embedding(*, tenant_id: str, cell_id: str, vector: list[float]) -> None
+```
+
+Restore an archived vector for an existing canonical BrainCell.
+
+### Function `terminal_fail_embedding_job`
+
+```python
+terminal_fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
+```
+
+### Function `upsert_graph`
+
+```python
+upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], *, tenant_id: str, user_id: str | None = None) -> None
+```
+
+Insert or update entity nodes and relations in the Knowledge Graph.
+
+## `contextunity.brain.storage.protocols.lifecycle`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/lifecycle.py`
+
+Schema, blackboard, and trace storage protocols.
+
+### Class `LifecycleStorageProtocol`
+
+```python
+class LifecycleStorageProtocol
+```
+
+## `contextunity.brain.storage.protocols.lifecycle.LifecycleStorageProtocol`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/lifecycle.py`
+
+### Function `archive_execution_trace_artifact`
+
+```python
+archive_execution_trace_artifact(*, receipt: ExecutionTraceArtifactArchiveReceipt, expected_revision: int) -> JsonDict
+```
+
+Replace hot ciphertext with one verified URI-free archive receipt.
+
+### Function `begin_archive_execution_trace_artifact`
+
+```python
+begin_archive_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int) -> JsonDict
+```
+
+Claim one hot artifact for Worker cold offload by CAS.
+
+### Function `begin_purge_execution_trace_artifact`
+
+```python
+begin_purge_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int, legal_hold: bool) -> JsonDict
+```
+
+Claim a hot or cold artifact for resumable purge by CAS.
+
+### Function `begin_restore_execution_trace_artifact`
+
+```python
+begin_restore_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int) -> JsonDict
+```
+
+Claim one cold artifact for Worker restore by CAS.
+
+### Function `complete_restore_execution_trace_artifact`
+
+```python
+complete_restore_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int) -> JsonDict
+```
+
+Commit hot authority only after the cold object was removed.
+
+### Function `delete_old_execution_traces`
+
+```python
+delete_old_execution_traces(*, tenant_id: str, older_than_days: int = 30) -> int
+```
+
+Delete this tenant's execution traces older than the threshold.
+
+### Function `ensure_schema`
+
+```python
+ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
+```
+
+Create or migration-verify the database tables and indices.
+
+### Function `finalize_execution_trace`
+
+```python
+finalize_execution_trace(*, terminal_trace: JsonDict) -> JsonDict
+```
+
+Create or deduplicate one canonical terminal execution trace.
+
+### Function `finalize_execution_trace_artifact`
+
+```python
+finalize_execution_trace_artifact(*, envelope: ProtectedExecutionTraceArtifactEnvelope, expected_revision: int, request_bytes: int, response_bytes: int) -> JsonDict
+```
+
+Finalize one protected terminal model-I/O snapshot by CAS.
+
+### Function `get_execution_trace_artifact`
+
+```python
+get_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str) -> JsonDict | None
+```
+
+Read one exact tenant/project-scoped protected artifact row.
+
+### Function `get_traces`
+
+```python
+get_traces(*, tenant_id: str, user_id: str | None = None, agent_id: str | None = None, session_id: str | None = None, limit: int = 20, since: str | None = None) -> list[JsonDict]
+```
+
+Retrieve historical execution traces matching the specified filters.
+
+### Function `log_trace`
+
+```python
+log_trace(*, tenant_id: str, agent_id: str, session_id: str | None = None, user_id: str | None = None, graph_name: str | None = None, tool_calls: list[JsonDict] | None = None, token_usage: JsonDict | None = None, timing_ms: int | None = None, security_flags: JsonDict | None = None, metadata: JsonDict | None = None, provenance: list[str] | None = None) -> str
+```
+
+Log an execution trace for observability, audit, or billing.
+
+### Function `prune_expired_blackboard`
+
+```python
+prune_expired_blackboard(*, tenant_id: str | None = None) -> int
+```
+
+Remove blackboard entries whose TTL has passed.
+
+### Function `purge_execution_trace_artifact`
+
+```python
+purge_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int, legal_hold: bool) -> JsonDict
+```
+
+Purge ciphertext while preserving a minimal tombstone.
+
+### Function `read_blackboard`
+
+```python
+read_blackboard(*, ids: list[str], tenant_id: str) -> list[JsonDict]
+```
+
+Retrieve blackboard records by their unique identifiers.
+
+### Function `reserve_execution_trace_artifact`
+
+```python
+reserve_execution_trace_artifact(*, envelope: ProtectedExecutionTraceArtifactEnvelope, lifecycle_profile_id: str, request_bytes: int) -> JsonDict
+```
+
+Create or replay one protected request reservation.
+
+### Function `stage_restore_execution_trace_artifact`
+
+```python
+stage_restore_execution_trace_artifact(*, envelope: ProtectedExecutionTraceArtifactEnvelope, expected_revision: int) -> JsonDict
+```
+
+Persist verified ciphertext while retaining the restoring claim.
+
+### Function `vector_backend_available`
+
+```python
+vector_backend_available() -> bool
+```
+
+Return whether this backend can execute vector similarity operations.
+
+### Function `write_blackboard`
+
+```python
+write_blackboard(*, tenant_id: str, scope_path: str, content: JsonDict, metadata: JsonDict | None = None, ttl_seconds: int | None = None, created_by: str | None = None) -> JsonDict
+```
+
+Write a new entry or update an existing scoped entry in the blackboard.
+
+## `contextunity.brain.storage.protocols.memory`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/memory.py`
+
+Conversation History and BrainSynapse storage protocols.
+
+### Class `MemoryStorageProtocol`
+
+```python
+class MemoryStorageProtocol
+```
+
+## `contextunity.brain.storage.protocols.memory.MemoryStorageProtocol`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/memory.py`
+
+### Function `append_conversation_record`
+
+```python
+append_conversation_record(*, record_id: UUID, tenant_id: str, user_id: str, session_id: str | None, role: ConversationRole, kind: ConversationKind, content: str, content_hash: str, source_hash: str, graph_run_id: UUID | None, metadata_version: int, idempotency_key: str, metadata: JsonDict, created_at: datetime | None = None) -> ConversationAppendReceipt
+```
+
+Append one immutable record under durable idempotency authority.
+
+### Function `apply_conversation_retention`
+
+```python
+apply_conversation_retention(*, tenant_id: str, record_ids: list[UUID], cutoff: datetime, policy_version: Literal['contextunity.conversation-retention/v1'], hold_evidence_hash: str) -> ConversationRetentionReceipt
+```
+
+Apply explicit evidence-backed owner retention.
+
+### Function `decay_synapses`
+
+```python
+decay_synapses(*, tenant_id: str, factor: float = 0.99) -> int
+```
+
+Phase 3/5-ready Q-decay hook — not implemented before Consolidation Cycle lands.
+
+### Function `get_conversation_history_stats`
+
+```python
+get_conversation_history_stats(*, tenant_id: str) -> ConversationHistoryStats
+```
+
+Return content-free tenant statistics.
+
+### Function `import_outcome_observation_record`
+
+```python
+import_outcome_observation_record(*, tenant_id: str, record: JsonDict) -> None
+```
+
+Restore immutable evidence without replaying its learning effect.
+
+### Function `query_conversation_history`
+
+```python
+query_conversation_history(*, tenant_id: str, projection: ConversationProjection, user_id: str | None, session_id: str | None, graph_run_id: UUID | None, older_than_days: int | None, limit: int, offset: int) -> list[ConversationRecord]
+```
+
+Return one bounded canonical projection.
+
+### Function `query_synapses`
+
+```python
+query_synapses(*, tenant_id: str, action_type: str | None = None, agent_id: str | None = None, node_role: str | None = None, status: str | None = None, scope_path: str | None = None, min_q: float = 0.6, limit: int = 5) -> list[JsonDict]
+```
+
+Query BrainSynapses, ranked by ``q_composite`` and bounded by ``limit``.
+
+### Function `record_synapse`
+
+```python
+record_synapse(*, tenant_id: str, agent_id: str, action_type: str, action_data: JsonDict | None = None, action_data_ref: str | None = None, thought_trace_ref: str | None = None, content_hash: str | None = None, graph_name: str | None = None, graph_run_id: str | None = None, node_id: str | None = None, node_name: str | None = None, node_role: str = 'worker', scope_path: str | None = None, context_summary: str | None = None, client_id: str | None = None, fault_class: str | None = None, status: str = 'active', q_action: float = 0.5, q_hypothesis: float = 0.5, q_relevance: float = 0.5, metadata: JsonDict | None = None) -> JsonDict
+```
+
+Record one BrainSynapse learning trace.
+
+### Function `resolve_outcome_observation`
+
+```python
+resolve_outcome_observation(*, tenant_id: str, observation: OutcomeObservationPayload, policy_version: str) -> JsonDict
+```
+
+Store one immutable observation and atomically resolve eligible learning.
+
+### Function `tenant_connection`
+
+```python
+tenant_connection(tenant_id: str, user_id: str | None = None) -> AbstractAsyncContextManager[TenantConnection]
+```
+
+Return an async context manager yielding a pool connection with RLS tenant context.
+
+### Function `update_synapse_q`
+
+```python
+update_synapse_q(*, tenant_id: str, synapse_id: str, q_action: float | None = None, q_hypothesis: float | None = None, q_relevance: float | None = None, fault_class: str | None = None, status: str | None = None, metadata_patch: JsonDict | None = None, idempotency_key: str | None = None) -> JsonDict | None
+```
+
+Update Q-values/fault/status on one tenant-owned Synapse.
+
+## `contextunity.brain.storage.protocols.udb`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/udb.py`
+
+Storage protocol for the Brain-owned UniversalDebugBus aggregate.
+
+### Class `UdbStorageProtocol`
+
+```python
+class UdbStorageProtocol
+```
+
+Methods consumed by UDB handlers and the Brain-local reporter port.
+
+## `contextunity.brain.storage.protocols.udb.UdbStorageProtocol`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/udb.py`
+
+### Function `get_debug_case`
+
+```python
+get_debug_case(*, tenant_id: str, case_id: UUID) -> DebugCase | None
+```
+
+Return one tenant-owned case without widening scope.
+
+### Function `get_debug_case_detail`
+
+```python
+get_debug_case_detail(*, tenant_id: str, case_id: UUID, history_limit: int) -> DebugCaseDetail | None
+```
+
+Return one case and independently bounded closed history lists.
+
+### Function `query_debug_cases`
+
+```python
+query_debug_cases(*, tenant_id: str, query: DebugCaseQuery, recurring_only: bool = False) -> list[DebugCase]
+```
+
+Return bounded tenant-owned cases.
+
+### Function `reopen_debug_case`
+
+```python
+reopen_debug_case(*, tenant_id: str, command: ReopenDebugCase) -> DebugCase
+```
+
+Reopen a resolved case using a persisted trigger occurrence.
+
+### Function `report_fault_occurrence`
+
+```python
+report_fault_occurrence(occurrence: FaultOccurrence) -> DebugCase
+```
+
+Persist an occurrence and correlate it into its tenant case.
+
+### Function `report_mitigation_attempt`
+
+```python
+report_mitigation_attempt(*, tenant_id: str, attempt: MitigationAttempt) -> DebugCase
+```
+
+Persist a revision-bound mitigation attempt.
+
+### Function `report_recovery_evidence`
+
+```python
+report_recovery_evidence(*, tenant_id: str, evidence: RecoveryEvidence) -> DebugCase
+```
+
+Persist comparable recovery evidence with case-revision CAS.
+
+### Function `resolve_debug_case`
+
+```python
+resolve_debug_case(*, tenant_id: str, command: ResolveDebugCase) -> DebugCase
+```
+
+Resolve a recovered case with revision CAS.
+
 ## `contextunity.brain.storage.sqlite`
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/__init__.py`
 
 Modular SQLite-Vec storage backend for local Brain.
+
+## `contextunity.brain.storage.sqlite.admin_analytics_ops`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_analytics_ops.py`
+
+SQLite analytics queries for Brain Admin RPCs.
+
+## `contextunity.brain.storage.sqlite.admin_memory_ops`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_memory_ops.py`
+
+SQLite Conversation History and cell statistics for Brain Admin.
 
 ## `contextunity.brain.storage.sqlite.admin_ops`
 
@@ -5813,6 +7059,12 @@ Admin observability queries against the local SQLite Brain backend.
 ## `contextunity.brain.storage.sqlite.admin_ops.AsyncSqliteAdminOps`
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_ops.py`
+
+### Function `delete_documentation_cells`
+
+```python
+delete_documentation_cells(*, tenant_id: str, targets: Sequence[tuple[str, str]]) -> JsonDict
+```
 
 ### Function `get_analytics_summary`
 
@@ -5842,12 +7094,6 @@ get_filter_options(*, tenant_id: str | None) -> JsonDict
 
 ```python
 get_memory_layer_stats(*, tenant_id: str | None) -> JsonDict
-```
-
-### Function `get_related_episodes`
-
-```python
-get_related_episodes(trace_id: str) -> list[JsonDict]
 ```
 
 ### Function `get_session_traces`
@@ -5886,16 +7132,10 @@ list_tenants() -> list[JsonDict]
 query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, offset: int = 0, user_id: str | None = None) -> list[JsonDict]
 ```
 
-### Function `search_episodes`
-
-```python
-search_episodes(*, tenant_id: str | None, user_id: str | None, session_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
-```
-
 ### Function `search_traces`
 
 ```python
-search_traces(*, tenant_id: str | None, agent_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
+search_traces(*, tenant_id: str | None, agent_id: str | None, status: str | None = None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
 ```
 
 ### Function `upsert_cell`
@@ -5904,81 +7144,17 @@ search_traces(*, tenant_id: str | None, agent_id: str | None, hours: int | None,
 upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
 ```
 
-## `contextunity.brain.storage.sqlite.admin_ops.SqliteAdminOps`
+## `contextunity.brain.storage.sqlite.admin_payloads`
 
-Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_ops.py`
+Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_payloads.py`
 
-### Function `get_analytics_summary`
+Payload decoding helpers shared by SQLite admin query modules.
 
-```python
-get_analytics_summary(*, tenant_id: str | None, hours: int | None) -> JsonDict
-```
+## `contextunity.brain.storage.sqlite.admin_trace_ops`
 
-### Function `get_cells`
+Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_trace_ops.py`
 
-```python
-get_cells(*, tenant_id: str | None, kind: str | None, limit: int) -> list[JsonDict]
-```
-
-### Function `get_filter_options`
-
-```python
-get_filter_options(*, tenant_id: str | None) -> JsonDict
-```
-
-### Function `get_memory_layer_stats`
-
-```python
-get_memory_layer_stats(*, tenant_id: str | None) -> JsonDict
-```
-
-### Function `get_related_episodes`
-
-```python
-get_related_episodes(trace_id: str) -> list[JsonDict]
-```
-
-### Function `get_session_traces`
-
-```python
-get_session_traces(*, session_id: str, tenant_id: str | None) -> list[JsonDict]
-```
-
-### Function `get_system_analytics`
-
-```python
-get_system_analytics(*, tenant_id: str | None, hours: int | None) -> JsonDict
-```
-
-### Function `get_trace_details`
-
-```python
-get_trace_details(trace_id: str) -> JsonDict | None
-```
-
-### Function `get_trace_tenant`
-
-```python
-get_trace_tenant(trace_id: str) -> str | None
-```
-
-### Function `list_tenants`
-
-```python
-list_tenants() -> list[JsonDict]
-```
-
-### Function `search_episodes`
-
-```python
-search_episodes(*, tenant_id: str | None, user_id: str | None, session_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
-```
-
-### Function `search_traces`
-
-```python
-search_traces(*, tenant_id: str | None, agent_id: str | None, hours: int | None, limit: int, offset: int) -> tuple[list[JsonDict], int]
-```
+SQLite trace and tenant queries for Brain Admin RPCs.
 
 ## `contextunity.brain.storage.sqlite.blackboard`
 
@@ -6134,6 +7310,56 @@ vector_backend_available() -> bool
 
 Report whether this local backend can run sqlite-vec similarity queries.
 
+## `contextunity.brain.storage.sqlite.conversation_history`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/conversation_history.py`
+
+Canonical Conversation History storage for SQLite.
+
+### Class `ConversationHistoryMixin`
+
+```python
+class ConversationHistoryMixin
+```
+
+SQLite implementation of the Brain-owned Conversation History contract.
+
+## `contextunity.brain.storage.sqlite.conversation_history.ConversationHistoryMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/conversation_history.py`
+
+### Function `append_conversation_record`
+
+```python
+append_conversation_record(*, record_id: UUID, tenant_id: str, user_id: str, session_id: str | None, role: ConversationRole, kind: ConversationKind, content: str, content_hash: str, source_hash: str, graph_run_id: UUID | None, metadata_version: int, idempotency_key: str, metadata: JsonDict, created_at: datetime | None = None) -> ConversationAppendReceipt
+```
+
+Append idempotently; reject conflicting reuse without overwrite.
+
+### Function `apply_conversation_retention`
+
+```python
+apply_conversation_retention(*, tenant_id: str, record_ids: list[UUID], cutoff: datetime, policy_version: Literal['contextunity.conversation-retention/v1'], hold_evidence_hash: str) -> ConversationRetentionReceipt
+```
+
+Delete only explicit tenant rows older than the verified cutoff.
+
+### Function `get_conversation_history_stats`
+
+```python
+get_conversation_history_stats(*, tenant_id: str) -> ConversationHistoryStats
+```
+
+Return content-free tenant count and time bounds.
+
+### Function `query_conversation_history`
+
+```python
+query_conversation_history(*, tenant_id: str, projection: ConversationProjection, user_id: str | None, session_id: str | None, graph_run_id: UUID | None, older_than_days: int | None, limit: int, offset: int) -> list[ConversationRecord]
+```
+
+Return one bounded canonical projection in deterministic order.
+
 ## `contextunity.brain.storage.sqlite.embedding_jobs`
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/embedding_jobs.py`
@@ -6224,64 +7450,6 @@ terminal_fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error
 
 Mark a leased job failed idempotently.
 
-## `contextunity.brain.storage.sqlite.episodes`
-
-Path: `services/brain/src/contextunity/brain/storage/sqlite/episodes.py`
-
-Episodic memory storage (SQLite implementation).
-
-### Class `EpisodesMixin`
-
-```python
-class EpisodesMixin
-```
-
-SQLite episode operations matching Postgres contract.
-
-## `contextunity.brain.storage.sqlite.episodes.EpisodesMixin`
-
-Path: `services/brain/src/contextunity/brain/storage/sqlite/episodes.py`
-
-### Function `add_episode`
-
-```python
-add_episode(*, id: str, user_id: str, content: str, tenant_id: str, embedding: list[float] | None = None, metadata: JsonDict | None = None, session_id: str | None = None) -> None
-```
-
-Add an episodic event.
-
-### Function `count_episodes`
-
-```python
-count_episodes(*, tenant_id: str) -> JsonDict
-```
-
-Get episode count and date range for a tenant.
-
-### Function `delete_old_episodes`
-
-```python
-delete_old_episodes(*, tenant_id: str = 'default', older_than_days: int = 30, episode_ids: list[str] | None = None) -> int
-```
-
-Delete episodes older than N days (or by explicit IDs).
-
-### Function `get_old_episodes`
-
-```python
-get_old_episodes(*, tenant_id: str = 'default', older_than_days: int = 30, limit: int = 100) -> list[JsonDict]
-```
-
-Get episodes older than N days for distillation.
-
-### Function `get_recent_episodes`
-
-```python
-get_recent_episodes(*, user_id: str, tenant_id: str, limit: int = 5) -> list[JsonDict]
-```
-
-Get recent episodes for a user.
-
 ## `contextunity.brain.storage.sqlite.graph`
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/graph.py`
@@ -6316,6 +7484,34 @@ upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], *, tenant_id: str, 
 
 Upsert knowledge graph nodes and edges.
 
+## `contextunity.brain.storage.sqlite.outcomes`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/outcomes.py`
+
+Transactional OutcomeObservation resolution for the SQLite backend.
+
+### Class `OutcomeObservationsMixin`
+
+```python
+class OutcomeObservationsMixin
+```
+
+## `contextunity.brain.storage.sqlite.outcomes.OutcomeObservationsMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/outcomes.py`
+
+### Function `import_outcome_observation_record`
+
+```python
+import_outcome_observation_record(*, tenant_id: str, record: JsonDict) -> None
+```
+
+### Function `resolve_outcome_observation`
+
+```python
+resolve_outcome_observation(*, tenant_id: str, observation: OutcomeObservationPayload, policy_version: str) -> JsonDict
+```
+
 ## `contextunity.brain.storage.sqlite.schema`
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/schema.py`
@@ -6329,6 +7525,14 @@ apply_preflight_renames(db) -> None
 ```
 
 Rename legacy tables/columns to canonical names, in place.
+
+### Function `apply_udb_digest_upgrade`
+
+```python
+apply_udb_digest_upgrade(db) -> None
+```
+
+Fail closed for legacy UDB mutation rows that lack command digests.
 
 ### Function `build_core_ddl`
 
@@ -6367,7 +7571,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
@@ -6398,10 +7602,18 @@ close() -> None
 
 No-op — SQLite connections are per-call.
 
+### Function `delete_documentation_cells`
+
+```python
+delete_documentation_cells(*, tenant_id: str, targets: Sequence[tuple[str, str]]) -> JsonDict
+```
+
+Atomically delete exact documentation chunks or preserve every chunk on conflict.
+
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, include_commerce: bool = False, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
+ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
 ```
 
 Schema is ensured on ``__init__``.
@@ -6450,7 +7662,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/synapses.py`
 decay_synapses(*, tenant_id: str, factor: float = 0.99) -> int
 ```
 
-Phase 3/5-ready Q-decay hook — raises while disabled (default).
+Phase 5 Consolidation Cycle Q-decay hook — disabled by default.
 
 ### Function `query_synapses`
 
@@ -6476,39 +7688,103 @@ update_synapse_q(*, tenant_id: str, synapse_id: str, q_action: float | None = No
 
 Update Q-values/fault/status on one tenant-owned Synapse.
 
-## `contextunity.brain.storage.sqlite.taxonomy`
+## `contextunity.brain.storage.sqlite.trace_artifacts`
 
-Path: `services/brain/src/contextunity/brain/storage/sqlite/taxonomy.py`
+Path: `services/brain/src/contextunity/brain/storage/sqlite/trace_artifacts.py`
 
-Taxonomy storage (SQLite implementation).
+Protected Execution Trace artifact persistence for SQLite.
 
-### Class `TaxonomyMixin`
-
-```python
-class TaxonomyMixin
-```
-
-SQLite taxonomy operations matching Postgres contract.
-
-## `contextunity.brain.storage.sqlite.taxonomy.TaxonomyMixin`
-
-Path: `services/brain/src/contextunity/brain/storage/sqlite/taxonomy.py`
-
-### Function `get_all_taxonomy`
+### Class `TraceArtifactsMixin`
 
 ```python
-get_all_taxonomy(*, tenant_id: str, domain: str | None = None) -> list[JsonDict]
+class TraceArtifactsMixin
 ```
 
-Get all taxonomy nodes, optionally filtered by domain.
+Tenant/project/attempt-scoped artifact CAS with no content deduplication.
 
-### Function `upsert_taxonomy`
+## `contextunity.brain.storage.sqlite.trace_artifacts.TraceArtifactsMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/trace_artifacts.py`
+
+### Function `archive_execution_trace_artifact`
 
 ```python
-upsert_taxonomy(*, tenant_id: str, domain: str, name: str, path: str, keywords: list[str], metadata: JsonDict | None = None) -> None
+archive_execution_trace_artifact(*, receipt: ExecutionTraceArtifactArchiveReceipt, expected_revision: int) -> JsonDict
 ```
 
-Upsert a taxonomy node.
+Move one exact hot envelope to a URI-free cold receipt by CAS.
+
+### Function `begin_archive_execution_trace_artifact`
+
+```python
+begin_archive_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int) -> JsonDict
+```
+
+Claim one finalized hot artifact for cold offload by CAS.
+
+### Function `begin_purge_execution_trace_artifact`
+
+```python
+begin_purge_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int, legal_hold: bool) -> JsonDict
+```
+
+Claim one stable hot or cold artifact for resumable purge.
+
+### Function `begin_restore_execution_trace_artifact`
+
+```python
+begin_restore_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int) -> JsonDict
+```
+
+Claim one cold artifact for restore by CAS.
+
+### Function `complete_restore_execution_trace_artifact`
+
+```python
+complete_restore_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int) -> JsonDict
+```
+
+Commit hot authority and clear the cold receipt by CAS.
+
+### Function `finalize_execution_trace_artifact`
+
+```python
+finalize_execution_trace_artifact(*, envelope: ProtectedExecutionTraceArtifactEnvelope, expected_revision: int, request_bytes: int, response_bytes: int) -> JsonDict
+```
+
+Replace the request reservation with one protected terminal snapshot.
+
+### Function `get_execution_trace_artifact`
+
+```python
+get_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str) -> JsonDict | None
+```
+
+Read one protected envelope only through exact tenant/project scope.
+
+### Function `purge_execution_trace_artifact`
+
+```python
+purge_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: str, expected_revision: int, legal_hold: bool) -> JsonDict
+```
+
+Remove ciphertext while preserving a minimal trace-bound tombstone.
+
+### Function `reserve_execution_trace_artifact`
+
+```python
+reserve_execution_trace_artifact(*, envelope: ProtectedExecutionTraceArtifactEnvelope, lifecycle_profile_id: str, request_bytes: int) -> JsonDict
+```
+
+Create or idempotently replay one protected request reservation.
+
+### Function `stage_restore_execution_trace_artifact`
+
+```python
+stage_restore_execution_trace_artifact(*, envelope: ProtectedExecutionTraceArtifactEnvelope, expected_revision: int) -> JsonDict
+```
+
+Persist identity-verified ciphertext while retaining the restore claim.
 
 ## `contextunity.brain.storage.sqlite.traces`
 
@@ -6534,6 +7810,22 @@ sqlite_row_to_json_dict(row) -> JsonDict
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/traces.py`
 
+### Function `delete_old_execution_traces`
+
+```python
+delete_old_execution_traces(*, tenant_id: str, older_than_days: int = 30) -> int
+```
+
+Delete only this tenant's traces older than the age threshold.
+
+### Function `finalize_execution_trace`
+
+```python
+finalize_execution_trace(*, terminal_trace: JsonDict) -> JsonDict
+```
+
+Durably create or deduplicate one terminal graph-run trace.
+
 ### Function `get_traces`
 
 ```python
@@ -6549,6 +7841,88 @@ log_trace(*, tenant_id: str, agent_id: str, session_id: str | None = None, user_
 ```
 
 Log an agent execution trace. Returns generated trace UUID.
+
+## `contextunity.brain.storage.sqlite.udb`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/udb.py`
+
+SQLite persistence for Brain-owned UniversalDebugBus evidence.
+
+### Class `UdbMixin`
+
+```python
+class UdbMixin
+```
+
+SQLite UDB aggregate operations with database-enforced identities.
+
+## `contextunity.brain.storage.sqlite.udb.UdbMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/udb.py`
+
+### Function `get_debug_case`
+
+```python
+get_debug_case(*, tenant_id: str, case_id: UUID) -> DebugCase | None
+```
+
+Read one tenant-owned DebugCase without widening the storage scope.
+
+### Function `get_debug_case_detail`
+
+```python
+get_debug_case_detail(*, tenant_id: str, case_id: UUID, history_limit: int) -> DebugCaseDetail | None
+```
+
+Read one tenant-owned case and independently bounded closed history.
+
+### Function `query_debug_cases`
+
+```python
+query_debug_cases(*, tenant_id: str, query: DebugCaseQuery, recurring_only: bool = False) -> list[DebugCase]
+```
+
+Return a bounded tenant-owned projection ordered by recent evidence.
+
+### Function `reopen_debug_case`
+
+```python
+reopen_debug_case(*, tenant_id: str, command: ReopenDebugCase) -> DebugCase
+```
+
+Explicitly reopen a resolved case linked to a persisted occurrence.
+
+### Function `report_fault_occurrence`
+
+```python
+report_fault_occurrence(occurrence: FaultOccurrence) -> DebugCase
+```
+
+Persist an immutable occurrence and atomically create/update its case.
+
+### Function `report_mitigation_attempt`
+
+```python
+report_mitigation_attempt(*, tenant_id: str, attempt: MitigationAttempt) -> DebugCase
+```
+
+Append an idempotent mitigation attempt and advance case revision.
+
+### Function `report_recovery_evidence`
+
+```python
+report_recovery_evidence(*, tenant_id: str, evidence: RecoveryEvidence) -> DebugCase
+```
+
+Record one verified comparable success with revision-CAS protection.
+
+### Function `resolve_debug_case`
+
+```python
+resolve_debug_case(*, tenant_id: str, command: ResolveDebugCase) -> DebugCase
+```
+
+Resolve an open case only after comparable recovery evidence exists.
 
 ## `contextunity.brain.storage.user_facts_guard`
 
@@ -6571,3 +7945,95 @@ guard_and_drop_sqlite_user_facts(db) -> None
 ```
 
 Drop empty legacy ``user_facts`` or fail closed if rows remain.
+
+## `contextunity.brain.udb_application`
+
+Path: `services/brain/src/contextunity/brain/udb_application.py`
+
+Brain-local application port for UniversalDebugBus lifecycle operations.
+
+### Class `UdbApplication`
+
+```python
+class UdbApplication
+```
+
+Gate-owning application service shared by gRPC and Brain-local callers.
+
+## `contextunity.brain.udb_application.UdbApplication`
+
+Path: `services/brain/src/contextunity/brain/udb_application.py`
+
+### Function `get_debug_case`
+
+```python
+get_debug_case(*, tenant_id: str, case_id: UUID) -> DebugCase | None
+```
+
+### Function `get_debug_case_detail`
+
+```python
+get_debug_case_detail(*, tenant_id: str, case_id: UUID, history_limit: int) -> DebugCaseDetail | None
+```
+
+### Function `query_debug_cases`
+
+```python
+query_debug_cases(*, tenant_id: str, query: DebugCaseQuery, recurring_only: bool = False) -> list[DebugCase]
+```
+
+### Function `reopen_debug_case`
+
+```python
+reopen_debug_case(*, tenant_id: str, command: ReopenDebugCase) -> DebugCase
+```
+
+### Function `report_fault_occurrence`
+
+```python
+report_fault_occurrence(occurrence: FaultOccurrence) -> DebugCase
+```
+
+### Function `report_mitigation_attempt`
+
+```python
+report_mitigation_attempt(*, tenant_id: str, attempt: MitigationAttempt) -> DebugCase
+```
+
+### Function `report_recovery_evidence`
+
+```python
+report_recovery_evidence(*, tenant_id: str, evidence: RecoveryEvidence) -> DebugCase
+```
+
+### Function `resolve_debug_case`
+
+```python
+resolve_debug_case(*, tenant_id: str, command: ResolveDebugCase) -> DebugCase
+```
+
+## `contextunity.brain.udb_reporter`
+
+Path: `services/brain/src/contextunity/brain/udb_reporter.py`
+
+Brain-local, non-recursive UDB reporting for proven negative paths.
+
+### Class `BrainUdbReporter`
+
+```python
+class BrainUdbReporter
+```
+
+Direct Brain-local reporter with sanitized, non-recursive failure handling.
+
+## `contextunity.brain.udb_reporter.BrainUdbReporter`
+
+Path: `services/brain/src/contextunity/brain/udb_reporter.py`
+
+### Function `report_embedding_provider_failure`
+
+```python
+report_embedding_provider_failure(*, tenant_id: str, job_id: str, lease_id: str) -> None
+```
+
+Record one failed embedding provider attempt without embedding content.

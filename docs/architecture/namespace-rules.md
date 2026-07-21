@@ -1,34 +1,43 @@
-# ContextUnity Namespace Rules & Naming Conventions
+# Namespace and package rules
 
-This document describes the naming conventions, packaging, and database rules for PEP 420 namespaces and Django application configurations across ContextUnity.
+## Python and distributions
 
-## 1. Naming Conventions
+- Runtime modules use the `contextunity.*` namespace, for example
+  `contextunity.core`, `contextunity.router`, and `contextunity.commerce`.
+- Distribution names use the `contextunity-*` prefix; distribution names and
+  import namespaces are not interchangeable.
+- Avoid top-level imports such as `core`, `commerce`, `src.tasks`, or `src.mcp`.
+- Core packages/services do not import optional extensions.
 
-*   **Internal Python Name**: All services and packages must use the `contextunity.*` namespace (e.g., `contextunity.core`, `contextunity.commerce.api`, `contextunity.forge.dashboard`).
-    *   **Prohibited**: Standalone names like `commerce`, `core`, `src.tasks`, `src.mcp`.
-*   **PyPI Package Name**: All build artifacts published to PyPI must use the `contextunity-*` prefix (e.g., `contextunity-core`, `contextunity-commerce`).
-    *   **Prohibited**: `contextunity.core` or other dotted variants as packaging names.
-*   **Django App Names**: Any AppConfig must define `name` strictly matching its python path: `name = 'contextunity.commerce.pim'`.
+## Django applications
 
-## 2. Django Migration & Database Schema Protection
-
-When migrating legacy apps (which were formerly standalone services) to the `contextunity.*` namespace, the *database tables must not be implicitly renamed*.
-
-If you rename `src.wiki` to `contextunity.commerce.wiki`, Django will attempt to look for a table named `wiki_...` instead of `src_wiki_...`.
-
-**Solution**: You must explicitly set `label` in the `AppConfig` to match the legacy string value.
+An AppConfig `name` is its full Python path. A legacy application may retain an
+explicit `label` when migrations and existing tables depend on that app label:
 
 ```python
 from django.apps import AppConfig
 
-class PIMConfig(AppConfig):
-    name = "contextunity.commerce.pim"
-    label = "src_api"  # PRESERVED LEGACY DB PREFIX
+
+class ApiConfig(AppConfig):
+    name = "contextunity.commerce.api"
+    label = "src_api"  # preserved migration identity
 ```
 
-## 3. Tool Registration & Settings
+Do not change an established label without a migration plan and database
+compatibility tests. New apps should use a stable, non-conflicting label and
+must not copy a legacy label merely for visual consistency.
 
-*   **Federated Tools**: MCP sub-servers are no longer bundled. Instead, expose tools as plain async functions decorated with `@federated_tool(str)` from `contextunity.core.sdk.registry`. Let the consumer router handle transport.
-*   **Configuration Decoupling**: Shared packages (`packages/commerce`) must NEVER rely on `os.getenv` or `os.environ` for structural settings. All variables must be sourced either via explicitly documented parameters, or `getattr(settings, "...", ...)` when deployed as a Django App.
+## Tools and settings
 
-Failure to follow these protocols will break both integration downstream and `test-architecture` pipelines.
+Extensions expose federated capabilities through the current Core SDK toolkit
+contract (`FederatedToolkit` and `@tool`) and manifest registration. Do not
+create a parallel MCP transport inside a platform package unless the product
+interface explicitly requires it.
+
+Reusable libraries accept typed parameters/config. Django extensions may read
+the owning project's Django settings at the application boundary. Structural
+configuration must not be scattered through direct `os.getenv` calls in domain
+modules.
+
+Namespace changes require import, packaging, entrypoint, AppConfig, migration,
+generated API, and architecture-conformance verification.

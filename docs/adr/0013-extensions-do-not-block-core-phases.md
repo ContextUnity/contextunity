@@ -15,7 +15,8 @@ ContextUnity has an ambitious scope, including spatial intelligence, P2P network
 ## Consequences
 * P2P/networking, desktop/Wayland, voice, geospatial/spatial products, and optional service-mesh transports move to Extensions.
 * Core phases keep only the contracts/hooks needed for extensions to plug in.
-* Extension development can proceed in parallel but cannot dictate the critical path of Phases 1-8.
+* Extension development can proceed in parallel but cannot dictate the critical path of Phases 1-10.
+* The Phase 10 Ecosystem Registry may index signed extension manifests and compatibility reports, but CP-10 cannot require any particular optional extension to ship.
 
 ## Non-goals
 * Deprioritizing extensions (they are important products, but architecturally decoupled).

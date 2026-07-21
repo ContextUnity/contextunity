@@ -2,8 +2,10 @@
 
 v1alpha8 freezes the **public** project-manifest contract around typed
 `config.{domain}` blocks per service and an opaque `router.graph.*.runtime`
-bag for template/executor-specific keys. It retires the legacy `pipeline.*`
-alias and the top-level `router.policy` shape in favor of `router.config.policy`.
+bag for template/executor-specific keys. Its accepted in-version correction
+retires the legacy `pipeline.*`, top-level `router.policy`, and intermediate
+`router.config.policy` wrappers. Router domains live directly under
+`router.config`; tracing lives under `observability.tracing`.
 
 ## Active schema
 
@@ -11,14 +13,33 @@ alias and the top-level `router.policy` shape in favor of `router.config.policy`
 - v1alpha7 manifests are no longer accepted at normal manifest load/bootstrap.
 - The v1alpha8 contract is owned by Core (`packages/core/src/contextunity/core/manifest/`).
 - Active plan: `planner/plans/active/H-platform-manifest-v1alpha8-config-shape.md`.
-- Block registry: `planner/roadmap/manifest-config-registry.md`.
+- Config authority: [ADR-0002](../adr/0002-manifest-first-architecture.md).
+- Path/status inventory:
+  `planner/plans/active/H-platform-manifest-v1alpha8-config-shape.md#manifest-path-inventory`.
+
+## Configuration authority
+
+v1alpha8 manifest values are C1 project configuration. Typed
+`router.graph.<id>.config` values are C2 graph overrides, and an explicitly
+declared typed node override is C3. C0 is deployment/operator configuration.
+These configuration-authority labels are separate from the L0–L4 data/type
+boundaries used while loading and compiling the manifest.
+
+There is no generic C0→C3 dictionary merge. Each typed domain has a service-owned
+resolver and one of the policies defined in ADR-0002 (`override/inherit`,
+`hard-deny`, `intersection`, `cap/min`, or `C0-only`). Unknown keys in typed
+`config` blocks fail closed. A schema field is not complete until a production
+caller consumes its resolved value and precedence/reject paths are tested.
 
 ## Manifest Changes (v1alpha7 → v1alpha8)
 
 | v1alpha7 | v1alpha8 |
 |----------|----------|
 | `apiVersion: contextunity/v1alpha7` | `apiVersion: contextunity/v1alpha8` |
-| `router.policy` | `router.config.policy` |
+| `router.policy.models` / `router.config.policy.models` | `router.config.models` |
+| `router.policy.allowed_tools` / `router.config.policy.allowed_tools` | `router.config.tools` |
+| `router.policy.prompts_ref` / `router.config.policy.prompts_ref` | `router.config.prompts` |
+| `router.policy.langfuse`, `router.config.policy.langfuse`, or `observability.tracing.legacy_langfuse` | Rejected; use `observability.tracing.transport: exporter_profile` for OTLP or `disabled` |
 | `graph.config.pipeline.memory` | `router.graph.<id>.config.memory.inject` |
 | `graph.config.pipeline.memory_depth` | `router.graph.<id>.config.memory.depth` |
 | `graph.config.pipeline.auto_extract` | `router.graph.<id>.config.memory.auto_extract` |
@@ -31,19 +52,22 @@ alias and the top-level `router.policy` shape in favor of `router.config.policy`
 ```yaml
 apiVersion: contextunity/v1alpha8
 project:
-  id: nszu
-  name: NSZU
+  id: example-project
+  name: Example Project
 services:
   router: { enabled: true }
   brain: { enabled: true }
   shield: { enabled: true }
 router:
   config:
-    policy:
-      models:
-        llm:
-          default: openai/gpt-5-mini
-          secret_ref: CU_ROUTER_DEFAULT_MODEL_KEY
+    models:
+      llm:
+        pinned_model: openai/gpt-5-mini
+        secret_ref: CU_ROUTER_DEFAULT_MODEL_KEY
+    tools:
+      allowed: [brain:query]
+    prompts:
+      ref: prompts/default.yaml
     memory:
       inject: false
       auto_extract:
@@ -58,11 +82,22 @@ router:
         max_retries: 2
       runtime:           # opaque template/executor bag — not a public config domain
         legacy_keys: ...
+observability:
+  tracing:
+    transport: disabled
+    sample_ratio: 1.0
+    model_io:
+      capture: disabled
+      failure_policy: required
+      lifecycle_profile_id: trace-artifacts-standard
+      external_projection: none
 ```
 
 Notes:
 
-- `router.config.policy` is required (was `router.policy`).
+- `router.config.models`, `tools`, and `prompts` are independent typed C1
+  domains. The current implementation's `router.config.policy` wrapper is
+  explicit migration debt and must not be copied into new canonical examples.
 - `router.config.memory` is the public v1alpha8 memory domain.
   `pipeline.*` is internal compiler/template cleanup only and **never** belongs
   in a project manifest.
@@ -72,25 +107,29 @@ Notes:
   must be executable `provider/model` references. Logical catalog aliases and
   test doubles are rejected during manifest/config validation.
 - `router.graph.<id>.runtime` is an opaque bag for template/executor-specific
-  keys; it is not a stable public config domain.
+  keys; it is outside C0–C3 and is not a stable public config domain. It cannot
+  carry secrets, permissions, tenant grants, or rejected typed config aliases.
 - Registration bundles remain the only place where v1alpha7-derived
   `project_id` + `allowed_tenants` state lives at runtime (Redis key
   `router:registrations:{project_id}`).
 
-## Tenant scope and registration
+## Tenant binding request and registration
 
 - `project.allowed_tenants` resolution (`resolve_project_allowed_tenants`):
-  1. Non-empty `allowed_tenants` → use as-is
+  1. Non-empty `allowed_tenants` → compile as the requested tenant bindings
   2. Else → `[project.id]`
 - For single-tenant projects, omit `allowed_tenants` and the SDK resolves it
-  to `[project.id]`.
-- For multi-tenant projects, declare `allowed_tenants` explicitly.
+  to `[project.id]` as a request, not an authorization grant.
+- For multi-tenant projects, declare the requested bindings explicitly.
+- Registration and execution intersect this C1 request with authenticated
+  project identity, operator assignment, Shield policy, and token/session
+  capabilities. A manifest entry never grants tenant access by itself.
 - RegisterManifest rejects root-level `bundle.tools[]`; federated tools come
   from per-graph `federated:*` bindings.
 
 ## Runtime key material
 
-- OSS bootstrap and prompt-integrity verification use `CU_PROJECT_SECRET`.
+- No-Shield bootstrap and prompt-integrity verification use `CU_PLATFORM_SECRET`.
 - Shield-enabled projects publish canonical prompts to Shield; Router fetches
   them at execution time and verifies `prompt_version`.
 - LLM provider keys come from provider env/config or Shield secrets.
@@ -109,29 +148,23 @@ No public v1alpha7 compatibility loader and no CLI migration command.
   cleaned up, that alias is internal-only and must not make v1alpha7 project
   manifests valid.
 
-## Active workspace status
+## Workspace migration check
 
 - `extensions/commerce/contextunity.project.yaml`: v1alpha8.
 - `extensions/rag/contextunity.project.yaml`: v1alpha8.
 - `packages/core/src/contextunity/core/manifest/examples/contextunity.project.yaml`:
   v1alpha8 (golden example).
-- Legacy v1alpha7 manifests still in flight (manual migration):
-  - `projects/nszu/contextunity.project.yaml`
-  - `projects/traverse/contextunity.project.yaml`
-  - `projects/pinkpony/contextunity.project.yaml`
-- `projects/tagrai` and `projects/contextpm` are legacy/inactive and are not
-  part of the active migration set.
+- Any project manifest outside the core and extension examples must be checked
+  directly before deployment. Client/project names and deployment paths do not
+  belong in this public contract reference.
 
-## Stage Redeploy
-
-For NSZU stage, `projects/nszu/deploy/ansible/deploy.sh deploy` runs local
-tests, syncs code, and restarts `contextmed`/`contextmed-huey`. It does not
-purge Router Redis or run Shield registration automatically.
+## Project redeploy
 
 Required before app redeploy:
 
 - Router/core deployed with v1alpha8-capable code.
-- `CU_PROJECT_SECRET` present in the app env.
+- `CU_PLATFORM_SECRET` present for no-Shield, or `CU_PROJECT_SECRET` plus
+  Shield configuration for project bootstrap.
 - Shield project already provisioned if using Shield session tokens/secrets.
 - `services.shield.enabled: true` present in the manifest when prompts are
   Shield-backed.
@@ -143,6 +176,6 @@ runs full RegisterManifest and writes `router:registrations:{project_id}`,
 and `:hash` atomically. ToolExecutorStream authentication uses the project
 gRPC token plus `ready {project_id, tools}` validation.
 
-Run `deploy.sh shield_register_project` only when project Shield permissions
-or Shield-side project provisioning changed. This manifest migration does
-not change NSZU Shield permissions.
+Run the project-owned Shield provisioning step only when project permissions or
+Shield-side registration changed. Manifest schema migration alone does not
+grant or modify Shield permissions.

@@ -1,5 +1,8 @@
 # Phase 3 readiness gate (from Phase 2 / CP-2)
 
+> Historical Phase 2 → Phase 3 handoff. “Still build” items reflect the handoff
+> date, not current planner status.
+
 **Status:** CLOSED — Phase 2 CP-2 passed 2026-07-08  
 **Planner source:** `planner/roadmap/phase-02/tasks/phase-3-readiness-handoff.md`, `phase-02.md` §14  
 **Code root:** `contextunity/`
@@ -14,7 +17,7 @@
 | 4 | Memory injection can include bounded Synapse summaries without N+1 Brain calls | `memory_injection.py` injects `_memory_synapse_query` for deep/research; per-run cache in `brain_synapse_query` executor (`state["dynamic"]["_synapse_query_cache"]`). Residual public-config naming is Phase 3 M04. |
 | 5 | `_doc` documentation references are BrainCells with metadata/visibility | `brain/docs_ingest.py`, `test_docs_as_memory.py`. Phase 3 M03 expanded proto/config/`[DOC:type]` extractors. |
 | 6 | `_test` fixtures excluded from production learning/export by default | `reward_policy._TRAINING_EXCLUDED_TENANTS = frozenset({"_test", "_doc"})` |
-| 7 | DebugBus-ready typed events and DLQ-0 for Synapse failures | `core/faults.py` fault_event composition + DLQ-0 tests in `packages/core/tests/test_faults.py` |
+| 7 | Typed negative-path envelopes and DLQ-0 fallback suitable for later idempotent UDB occurrence ingestion; no generic Event Journal product is implied | `core/faults.py` fault-event composition + DLQ-0 tests in `packages/core/tests/test_faults.py` |
 | 8 | Local and production backends share the same public contract | SQLite + Postgres implement `BrainStorageProtocol` synapse methods; `test_storage_parity.py` |
 
 ## Feature flags Phase 3 inherits

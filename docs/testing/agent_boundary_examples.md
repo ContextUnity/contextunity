@@ -1,7 +1,8 @@
 # Agent Boundary Examples
 
 ## Allowed
-- Agent uses `mcp_lean-ctx_ctx_read` to scan `services/brain/`.
+- Agent uses `lean-ctx -c` or the configured repository read/search tools to
+  scan `services/brain/`.
 - Agent generates a unit test locally using a disposable sandbox.
 - Agent writes a plan to `planner/plans/active/`.
 

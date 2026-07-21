@@ -1,65 +1,58 @@
-# ContextUnity Tenant Policy
+# Tenant policy
 
-This document defines the strict tenant isolation policies enforced within the ContextUnity ecosystem. It serves as the baseline for Row-Level Security (RLS) implementation in Phase 1 and defines the operational boundaries for both system and project tenants.
+The runtime authority for tenant classification is
+`packages/core/src/contextunity/core/tenant_policy.py`. Authentication and data
+stores add service-specific checks, but they may not redefine tenant classes.
 
-## 1. Core Principles
+## Current tenant classes
 
-1. **Token as Single Point of Truth (SPOT)**: Every gRPC request and database interaction must be accompanied by a cryptographically signed `ContextToken` containing the `tenant_id`.
-2. **Default Deny**: Cross-tenant data access is strictly prohibited at the database level using Postgres RLS. There is no `admin` override that bypasses RLS in standard application queries.
-3. **Data Residency**: Tenant data cannot leak into system metrics, global search indexes, or shared training loops without explicit cryptographic consent.
+| Tenant | Class | Current purpose |
+|---|---|---|
+| `_doc` | documentation | Documentation cells and sources. Brain requires the `_doc` tenant plus `docs:read` or `docs:write` for documentation access. |
+| `_test` | test | Fixtures and validation data. It is excluded from production learning and production exports. |
+| `_system` | system | Narrow platform-owned records. Allowed record, cell, and source kinds are explicitly whitelisted in core. |
+| any non-empty ID not starting with `_` | project | Normal tenant-owned data. No `project_` prefix is required. |
 
-## 2. System Tenants
+These are the only reserved identifiers currently accepted. Unknown underscore
+identifiers, including `_audit` and `_workshop`, fail validation. If a future
+contract introduces another reserved tenant, code, protobuf/API contracts,
+authorization, storage policy, migrations, and tests must land before docs list
+it as usable.
 
-The platform reserves specific human-readable `tenant_id` strings for internal subsystems. These system tenants have hardcoded, immutable isolation rules.
+## Boundary rules
 
-### `_system`
-- **Purpose**: Internal platform records, global telemetry, configuration, and infrastructure state.
-- **Invariants**: 
-  - Project tenants cannot read from `_system` directly.
-  - Platform APIs may expose filtered, aggregated views of `_system` metrics to authorized users.
-  - `_system` never contains user PII or project-specific payload data.
+- `validate_tenant_id(..., allow_reserved=False)` rejects every reserved tenant.
+- A path accepting reserved tenants must opt in and still apply the policy for
+  that tenant class.
+- Project paths reject IDs beginning with `_`; they do not silently normalize
+  them into project tenants.
+- `_doc` writes accept documentation cell/source kinds only. A generic project
+  token is not documentation authorization.
+- `_system` accepts only the record/source/cell-kind allowlists defined in core.
+- Worker production jobs reject reserved tenants. Documentation ingestion is a
+  distinct path and does not make `_doc` a general Worker tenant.
 
-### `_doc`
-- **Purpose**: Storage of canonical ContextUnity documentation as BrainCells in ContextBrain.
-- **Invariants**:
-  - `_doc` is globally readable by project tenants **only** for approved documentation retrieval (e.g., RAG for developers).
-  - No blanket `USING true` RLS policy is allowed. Access must be managed via explicit visibility metadata.
-  - Read-only for all agents except the designated Documentation Builder role.
+Postgres stores enforce tenant isolation with transaction-scoped tenant context
+and RLS where configured. SQLite local mode enforces the same logical tenant
+filters in the store and service boundaries; it is not evidence of physical
+database separation.
 
-### `_test`
-- **Purpose**: Test fixtures, golden cases, and ACDD validation traces.
-- **Invariants**:
-  - Strictly isolated for test execution runs.
-  - **Zero Training Exception**: Data within `_test` is explicitly excluded from all learning, distillation, and model training (Consolidation Cycles).
-  - Cross-tenant queries between `_test` and project tenants are physically impossible by design to prevent test pollution in production logic.
+## Documentation visibility
 
-### `_audit`
-- **Purpose**: Derived audit artifacts — signed findings, audit run manifests, compliance indexes, anomaly summaries, auditor checkpoints, and redacted tenant-facing reports.
-- **Invariants**:
-  - `_audit` stores **derived audit artifacts only**. Raw tenant evidence remains under the original tenant in Event Journal / DLQ-0.
-  - Every `_audit` artifact must carry: `subject_tenant_id`, evidence IDs/hashes, redaction status, and explicit visibility metadata.
-  - Append-only. Readable only by the `shield` service (`WorkerAuditor`) and compliance administrators.
-  - No blanket visibility or `USING true` RLS policies.
+Documentation metadata currently records `visibility` and `lifecycle`, but
+those fields are not an authorization tier. Current access is enforced by
+tenant and documentation scopes. Do not claim public/internal/restricted
+filtering until a production caller and fail-path tests enforce it.
 
-### `_workshop`
-- **Purpose**: Transitional docs/tooling tenant. Used for ForgeLibrarian indexing during the View/Workshop → ContextForge migration. Also stores Visual Builder (IDE) state and workspace authoring metadata.
-- **Invariants**: Isolated from production traffic. Will be consolidated under ContextForge once the merger is complete.
+## Required tests for tenant-sensitive changes
 
-## 3. Project Tenants
+- allowed tenant succeeds;
+- a different project tenant is rejected or returns no data;
+- missing tenant context fails closed;
+- unknown underscore identifiers fail validation;
+- reserved tenants are rejected on ordinary project paths;
+- `_doc` read and write scopes are tested separately;
+- `_test` remains excluded from production learning/export paths.
 
-Project tenants represent individual organizations or decoupled applications (e.g., `contextmed`, `pinkpony`).
-
-- **Isolation**: Strictly compartmentalized. Project A can **never** query data belonging to Project B.
-- **Cross-Tenant Sharing**: Permitted only via explicit Platform API boundaries (e.g., a shared `Provider` mode connected via ContextRouter), never via direct database reads.
-
-## 4. Implementation Guidelines (Phase 1 Foundation)
-
-### Expected RLS (Row-Level Security) Behavior
-In Phase 1, Postgres RLS will be implemented on all operational tables.
-- **Rule**: `tenant_id = current_setting('contextunity.current_tenant')`
-- Every database transaction must set the local variable `contextunity.current_tenant` prior to execution.
-- If the variable is not set, the query must fail or return zero rows.
-
-### Application-Level Isolation
-- **ContextRouter**: LangGraph states and agent memories are strictly partitioned by `tenant_id`. The router must validate the `ContextToken` before dispatching any workflow.
-- **ContextBrain**: Vector storage and Knowledge Graph entities are physically or logically partitioned by tenant. Retrieval engines must append `tenant_id` to every underlying query filter.
+See `packages/core/tests/test_tenant_policy.py` and service-level security tests
+for executable evidence.

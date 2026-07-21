@@ -7,8 +7,8 @@ Package: `contextunity.cli`
 Code path: `packages/cli`
 Role: Unified local platform CLI, config commands, local supervisor, operational entrypoints.
 
-Modules: `40`
-Public classes/functions/methods: `123`
+Modules: `59`
+Public classes/functions/methods: `179`
 
 ## `contextunity.cli`
 
@@ -166,6 +166,14 @@ agent_run(graph: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function'
 
 Execute a registered agent graph through ContextRouter.
 
+### Function `agent_trace`
+
+```python
+agent_trace(trace_id: Annotated[UUID, {'arguments': [], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_trace', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}}], profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_trace', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_trace', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_trace', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'agent_trace', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Read one terminal Execution Trace through Brain admin authority.
+
 ### Function `agent_traces`
 
 ```python
@@ -226,6 +234,28 @@ config_show(json: Annotated[bool, {'arguments': ["'--json'", {'cls': 'ExprKeywor
 
 Show resolved profiles and configuration status.
 
+## `contextunity.cli.commands.debug`
+
+Path: `packages/cli/src/contextunity/cli/commands/debug.py`
+
+Authorized, read-only operator views over Brain-owned UDB DebugCases.
+
+### Function `debug_case`
+
+```python
+debug_case(case_id: Annotated[UUID, {'arguments': [], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_case', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}}], tenant: Annotated[str, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_case', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_case', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_case', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_case', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, history_limit: Annotated[int, {'arguments': ["'--history-limit'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_case', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'min', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_case', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'max', 'value': '100'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_case', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 20, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_case', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Show one DebugCase and bounded, raw-content-free history.
+
+### Function `debug_cases`
+
+```python
+debug_cases(tenant: Annotated[str, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_cases', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_cases', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_cases', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_cases', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, state: Annotated[DebugCaseState | None, {'arguments': ["'--state'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_cases', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, minimum_fault_count: Annotated[int, {'arguments': ["'--minimum-fault-count'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_cases', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'min', 'value': '1'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_cases', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 1, trace_id: Annotated[UUID | None, {'arguments': ["'--trace-id'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_cases', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, graph_run_id: Annotated[UUID | None, {'arguments': ["'--graph-run-id'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_cases', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, recurring: Annotated[bool, {'arguments': ["'--recurring'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_cases', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False, limit: Annotated[int, {'arguments': ["'--limit'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_cases', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'min', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_cases', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'max', 'value': '100'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_cases', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 20, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'debug_cases', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+List bounded tenant-scoped DebugCases, optionally linked to a Trace/run.
+
 ## `contextunity.cli.commands.docs`
 
 Path: `packages/cli/src/contextunity/cli/commands/docs.py`
@@ -280,19 +310,65 @@ verify_embeddings(tenant: Annotated[str, {'arguments': ["'--tenant'", "'-t'"], '
 
 Verify embedding metadata for documentation BrainCells.
 
+## `contextunity.cli.commands.fault_spool`
+
+Path: `packages/cli/src/contextunity/cli/commands/fault_spool.py`
+
+Authorized operator commands for the Router-local FaultSpool.
+
+### Function `discard`
+
+```python
+discard(record_id: Annotated[UUID, {'arguments': ["'--record-id'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'discard', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], disposition_id: Annotated[str, {'arguments': ["'--disposition-id'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'discard', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], reason_code: Annotated[str, {'arguments': ["'--reason-code'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'discard', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'discard', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'local', router_url: Annotated[str | None, {'arguments': ["'--router-url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'discard', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'discard', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'discard', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Persist an explicit authorized policy disposition; it never deletes evidence.
+
+### Function `list_records`
+
+```python
+list_records(profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'list_records', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'local', router_url: Annotated[str | None, {'arguments': ["'--router-url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'list_records', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'list_records', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, limit: Annotated[int, {'arguments': ["'--limit'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'list_records', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 20, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'list_records', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+List at most 100 sanitized records; tenant and delivery payload stay server-side.
+
+### Function `purge_terminal`
+
+```python
+purge_terminal(profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'purge_terminal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'local', router_url: Annotated[str | None, {'arguments': ["'--router-url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'purge_terminal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'purge_terminal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'purge_terminal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Purge one C0-retained terminal batch; requires Router ``admin:write``.
+
+### Function `replay`
+
+```python
+replay(profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'replay', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'local', router_url: Annotated[str | None, {'arguments': ["'--router-url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'replay', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'replay', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'replay', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Run one C0-bounded replay batch; requires Router ``admin:write``.
+
+### Function `status`
+
+```python
+status(profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'local', router_url: Annotated[str | None, {'arguments': ["'--router-url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Read bounded tenant-free state; this command cannot trigger replay.
+
 ## `contextunity.cli.commands.forge`
 
 Path: `packages/cli/src/contextunity/cli/commands/forge.py`
 
 contextunity forge — umbrella admin commands via SDK BrainAdminMixin.
 
-### Function `forge_events`
+### Function `forge_conversations`
 
 ```python
-forge_events(profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', tenant: Annotated[str | None, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, session: Annotated[str | None, {'arguments': ["'--session'", "'-s'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, hours: Annotated[int, {'arguments': ["'--hours'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 24, limit: Annotated[int, {'arguments': ["'--limit'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 50, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_events', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+forge_conversations(tenant: Annotated[str, {'arguments': ["'--tenant'", "'-t'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_conversations', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], user: Annotated[str, {'arguments': ["'--user'", "'-u'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_conversations', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_conversations', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_conversations', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_conversations', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, limit: Annotated[int, {'arguments': ["'--limit'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_conversations', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 50, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'forge_conversations', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
 ```
 
-Search episodic events.
+Read recent tenant/user-scoped Conversation History.
 
 ### Function `forge_memory`
 
@@ -364,11 +440,65 @@ run_local_auth_login(*, tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'element
 
 Mint and persist a local operator credential profile.
 
+## `contextunity.cli.commands.local_data`
+
+Path: `packages/cli/src/contextunity/cli/commands/local_data.py`
+
+Local Brain data and diagnostic commands.
+
+### Function `local_blackboard_smoke`
+
+```python
+local_blackboard_smoke(tenant: Annotated[str, {'arguments': ["'--tenant'", "'-t'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant to write/read the smoke record under.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'local-smoke', url: Annotated[str | None, {'arguments': ["'--url'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Brain gRPC endpoint (defaults to the configured local backend).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
+```
+
+Prove a scoped Blackboard write/read round trip through SDK and gRPC.
+
+### Function `local_brain_export`
+
+```python
+local_brain_export(output: Annotated[str, {'arguments': ["'--output'", "'-o'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Output directory for the portable archive.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = './brain-export', tenant: Annotated[list[str] | None, {'arguments': ["'--tenant'", "'-t'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant IDs to export (repeatable; at least one required).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, db_path: Annotated[str | None, {'arguments': ["'--db-path'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Path to local SQLite brain database.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
+```
+
+Export local Brain data to the current portable archive format.
+
+### Function `local_brain_validate`
+
+```python
+local_brain_validate(archive: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_validate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}, 'name': 'help', 'value': "'Path to the portable archive directory.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_validate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}}]) -> None
+```
+
+Validate a portable Brain archive before import.
+
+### Function `local_create_forge_admin`
+
+```python
+local_create_forge_admin() -> None
+```
+
+Explain the token-auth replacement for the retired Django admin.
+
+### Function `local_create_view_admin`
+
+```python
+local_create_view_admin() -> None
+```
+
+Deprecated View alias retained as a CLI migration message.
+
 ## `contextunity.cli.commands.memory`
 
 Path: `packages/cli/src/contextunity/cli/commands/memory.py`
 
 contextunity memory synapses — canonical BrainSynapse record/query/update-q commands.
+
+### Function `outcomes_report`
+
+```python
+outcomes_report(trace_id: Annotated[str, {'arguments': ['...', "'--trace-id'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'outcomes_report', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], graph_run_id: Annotated[str, {'arguments': ['...', "'--graph-run-id'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'outcomes_report', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], verdict_digest: Annotated[str, {'arguments': ['...', "'--verdict-digest'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'outcomes_report', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], observation_kind: Annotated[str, {'arguments': ['...', "'--kind'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'outcomes_report', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], review_id: Annotated[str, {'arguments': ['...', "'--review-id'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'outcomes_report', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], idempotency_key: Annotated[str, {'arguments': ['...', "'--idempotency-key'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'outcomes_report', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], profile: Annotated[str, {'arguments': ["'--profile'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'outcomes_report', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'default', occurred_at: Annotated[str | None, {'arguments': ["'--occurred-at'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'outcomes_report', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, url: Annotated[str | None, {'arguments': ["'--url'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'outcomes_report', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, token: Annotated[str | None, {'arguments': ["'--token'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'outcomes_report', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, as_json: Annotated[bool, {'arguments': ["'--json'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'outcomes_report', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+```
+
+Report one admin-authorized fact; Brain alone chooses learning updates.
 
 ### Function `synapses_query`
 
@@ -564,19 +694,49 @@ Path: `packages/cli/src/contextunity/cli/local/__init__.py`
 
 Local platform package — supervisor, service commands, and network utilities.
 
+## `contextunity.cli.local.activation`
+
+Path: `packages/cli/src/contextunity/cli/local/activation.py`
+
+CLI-owned activation of local service runtime configuration.
+
+### Function `activate_all_local_service_configs`
+
+```python
+activate_all_local_service_configs() -> None
+```
+
+Activate the three embedded gRPC services owned by ``local up``.
+
+### Function `activate_local_core_config`
+
+```python
+activate_local_core_config() -> None
+```
+
+Install the CLI-local posture in Core for operator credential handling.
+
+### Function `activate_local_service_config`
+
+```python
+activate_local_service_config(service: LocalServiceName) -> None
+```
+
+Install an in-process local config for one CLI-managed service.
+
 ## `contextunity.cli.local.credentials_gate`
 
 Path: `packages/cli/src/contextunity/cli/local/credentials_gate.py`
 
-Fail-closed gate for local platform startup when operator credentials are missing.
+Idempotent local platform credential readiness.
 
-### Function `ensure_local_operator_credentials`
+### Function `ensure_local_auth_ready`
 
 ```python
-ensure_local_operator_credentials(*, profile: str | None = None) -> None
+ensure_local_auth_ready(*, profile: str | None = None) -> None
 ```
 
-Exit non-zero when no active local operator profile is available.
+Reuse a valid platform profile or transparently mint its replacement.
 
 ## `contextunity.cli.local.dev_mode`
 
@@ -591,6 +751,46 @@ dev_mode_enabled() -> bool
 ```
 
 Return True when ``DEV_MODE`` env or loaded config enables developer mode.
+
+## `contextunity.cli.local.doc_embeddings`
+
+Path: `packages/cli/src/contextunity/cli/local/doc_embeddings.py`
+
+Local `_doc` embedding consumer owned by the MCP launcher lifecycle.
+
+### Class `DocEmbeddingThread`
+
+```python
+class DocEmbeddingThread
+```
+
+Thread handle for the blocking STDIO MCP launcher.
+
+### Function `run_doc_embedding_loop`
+
+```python
+run_doc_embedding_loop(*, brain_url: str | None = None, stop_requested: Callable[{'cls': 'ExprList', 'elements': []}, bool] | None = None, on_ready: Callable[{'cls': 'ExprList', 'elements': []}, None] | None = None) -> None
+```
+
+Drain Brain-owned `_doc` embedding jobs until the MCP lifecycle stops.
+
+### Function `start_doc_embedding_thread`
+
+```python
+start_doc_embedding_thread(*, brain_url: str | None = None) -> DocEmbeddingThread
+```
+
+Start the shared async consumer inside the current CLI process.
+
+## `contextunity.cli.local.doc_embeddings.DocEmbeddingThread`
+
+Path: `packages/cli/src/contextunity/cli/local/doc_embeddings.py`
+
+### Function `stop`
+
+```python
+stop() -> None
+```
 
 ## `contextunity.cli.local.env`
 
@@ -672,13 +872,29 @@ build_forge_subprocess_env(*, mode: str = 'subprocess', env_overrides: dict[str,
 
 Public env builder for Forge HTTP + MCP subprocesses (incl. hot-reload restarts).
 
+### Function `require_forge_operator_bearer`
+
+```python
+require_forge_operator_bearer(env: dict[str, str], *, purpose: str) -> None
+```
+
+Fail before spawning a Forge process that must authenticate to Brain.
+
+### Function `start_forge_jobs_worker_service`
+
+```python
+start_forge_jobs_worker_service(*, mode: str, env_overrides: dict[str, str], subprocesses: dict[str, [bytes]], reader_tasks: dict[str, [None]], stream_output_fn: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'start_forge_jobs_worker_service', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'start_forge_jobs_worker_service', 'name': 'subprocess'}, {'cls': 'ExprName', 'member': None, 'name': 'Popen'}]}, 'slice': {'cls': 'ExprName', 'member': 'start_forge_jobs_worker_service', 'name': 'bytes'}}]}, Awaitable[None]]) -> None
+```
+
+Spawn the queue consumer owned by this local MCP supervisor.
+
 ### Function `start_forge_mcp_service`
 
 ```python
-start_forge_mcp_service(*, mode: str, env_overrides: dict[str, str], subprocesses: dict[str, [bytes]], reader_tasks: dict[str, [None]], stream_output_fn: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'subprocess'}, {'cls': 'ExprName', 'member': None, 'name': 'Popen'}]}, 'slice': {'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'bytes'}}]}, Awaitable[None]]) -> None
+start_forge_mcp_service(*, mode: str, env_overrides: dict[str, str], subprocesses: dict[str, [bytes]], reader_tasks: dict[str, [None]], stream_output_fn: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'str'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'subprocess'}, {'cls': 'ExprName', 'member': None, 'name': 'Popen'}]}, 'slice': {'cls': 'ExprName', 'member': 'start_forge_mcp_service', 'name': 'bytes'}}]}, Awaitable[None]], enabled_override: bool | None = None) -> None
 ```
 
-Spawn Forge MCP (HTTP on loopback) when ``forge.mcp_enabled`` is true.
+Spawn Forge MCP on loopback when config or the CLI runtime override enables it.
 
 ### Function `start_forge_service`
 
@@ -688,11 +904,249 @@ start_forge_service(*, mode: str, env_overrides: dict[str, str], subprocesses: d
 
 Spawn the ContextForge HTTP dashboard (uvicorn) as a subprocess.
 
+## `contextunity.cli.local.forge_docs_worker`
+
+Path: `packages/cli/src/contextunity/cli/local/forge_docs_worker.py`
+
+Deprecated compatibility launcher for the canonical Forge jobs worker.
+
+## `contextunity.cli.local.forge_jobs_worker`
+
+Path: `packages/cli/src/contextunity/cli/local/forge_jobs_worker.py`
+
+CLI-owned local launcher for the canonical Forge maintenance-job consumer.
+
+### Function `main`
+
+```python
+main() -> None
+```
+
+Start the long-lived local Forge maintenance-job consumer.
+
+### Function `run_local_forge_jobs_worker`
+
+```python
+run_local_forge_jobs_worker(*, once: bool = False, poll_seconds: float = 1.0) -> None
+```
+
+Run the Forge jobs worker with the local-only HMAC verification posture.
+
+## `contextunity.cli.local.forge_process`
+
+Path: `packages/cli/src/contextunity/cli/local/forge_process.py`
+
+CLI-owned local ContextForge process assembly.
+
+### Function `main`
+
+```python
+main() -> None
+```
+
+Activate Forge's local posture, then enter its normal process runner.
+
+## `contextunity.cli.local.journal`
+
+Path: `packages/cli/src/contextunity/cli/local/journal.py`
+
+Bounded, read-only journal access for an exact local user unit.
+
+### Function `read_unit_journal`
+
+```python
+read_unit_journal(unit: str) -> tuple[str, ...] | None
+```
+
+Read a bounded exact-unit journal snapshot, reaping every helper path.
+
+### Function `sanitize_journal_line`
+
+```python
+sanitize_journal_line(value: str) -> str
+```
+
+Redact credential-like text and neutralize Rich markup before retention.
+
+## `contextunity.cli.local.mcp`
+
+Path: `packages/cli/src/contextunity/cli/local/mcp.py`
+
+STDIO Forge MCP launcher with a cross-process leased local Brain.
+
+### Function `run_local_mcp_stdio`
+
+```python
+run_local_mcp_stdio() -> int
+```
+
+Run Forge MCP over stdio, reusing Brain or owning one temporary Brain process.
+
+## `contextunity.cli.local.mcp_brain_runtime`
+
+Path: `packages/cli/src/contextunity/cli/local/mcp_brain_runtime.py`
+
+Cross-process lease coordination for the dedicated local MCP Brain.
+
+### Class `BrainLease`
+
+```python
+class BrainLease
+```
+
+One borrower reference to a shared, managed local MCP Brain.
+
+### Function `acquire_brain_lease`
+
+```python
+acquire_brain_lease(endpoint: str, *, runtime_dir: Path) -> BrainLease
+```
+
+Acquire one cross-process lease, starting or replacing managed Brain safely.
+
+### Function `runtime_state_path`
+
+```python
+runtime_state_path(endpoint: str, *, runtime_dir: Path) -> Path
+```
+
+Return the manifest path for one dedicated MCP Brain endpoint.
+
+## `contextunity.cli.local.mcp_brain_runtime.BrainLease`
+
+Path: `packages/cli/src/contextunity/cli/local/mcp_brain_runtime.py`
+
+### Function `release`
+
+```python
+release() -> None
+```
+
+Release this borrower and stop Brain only after the final live lease.
+
+## `contextunity.cli.local.mcp_brain_runtime_files`
+
+Path: `packages/cli/src/contextunity/cli/local/mcp_brain_runtime_files.py`
+
+Private filesystem guards for the local MCP Brain lease runtime.
+
+### Class `RuntimeLock`
+
+```python
+class RuntimeLock
+```
+
+Exclusive cross-process lock backed by one private no-follow file.
+
+### Function `ensure_secure_runtime_dir`
+
+```python
+ensure_secure_runtime_dir(runtime_dir: Path) -> None
+```
+
+Create and validate the private per-user runtime directory.
+
+### Function `open_secure_fd`
+
+```python
+open_secure_fd(path: Path, flags: int) -> int
+```
+
+Open one private regular runtime file without following a final symlink.
+
+### Function `require_supported_platform`
+
+```python
+require_supported_platform() -> None
+```
+
+Reject the lease runtime explicitly where Linux process identity is unavailable.
+
+## `contextunity.cli.local.mcp_supervisor`
+
+Path: `packages/cli/src/contextunity/cli/local/mcp_supervisor.py`
+
+Lifecycle helpers for the dedicated local Forge MCP runtime.
+
+### Class `McpRuntimeOwner`
+
+```python
+class McpRuntimeOwner
+```
+
+Supervisor surface required by the MCP-only lifecycle.
+
+### Function `ensure_mcp_brain`
+
+```python
+ensure_mcp_brain(owner: McpRuntimeOwner) -> bool
+```
+
+Acquire one borrower lease for the shared local MCP Brain.
+
+### Function `run_mcp_lifecycle`
+
+```python
+run_mcp_lifecycle(owner: McpRuntimeOwner) -> None
+```
+
+Run Brain, the gated document consumer, and Forge MCP as one failure domain.
+
+### Function `start_forge_mcp`
+
+```python
+start_forge_mcp(owner: McpRuntimeOwner, mode: str) -> None
+```
+
+Start only Forge MCP for the dedicated local MCP mode.
+
+## `contextunity.cli.local.mcp_supervisor.McpRuntimeOwner`
+
+Path: `packages/cli/src/contextunity/cli/local/mcp_supervisor.py`
+
+### Function `ensure_mcp_brain`
+
+```python
+ensure_mcp_brain() -> Awaitable[bool]
+```
+
+### Function `shutdown`
+
+```python
+shutdown() -> Awaitable[None]
+```
+
+### Function `start_forge_mcp`
+
+```python
+start_forge_mcp(mode: str) -> None
+```
+
+### Function `start_service_subprocess`
+
+```python
+start_service_subprocess(name: str, cmd: list[str], cwd: str | None = None) -> [bytes]
+```
+
+### Function `stream_output`
+
+```python
+stream_output(name: str, proc: [bytes]) -> Awaitable[None]
+```
+
 ## `contextunity.cli.local.runtime_env`
 
 Path: `packages/cli/src/contextunity/cli/local/runtime_env.py`
 
 Runtime environment overrides for local CLI and subprocess launches.
+
+### Function `apply_mcp_runtime_env_overrides`
+
+```python
+apply_mcp_runtime_env_overrides() -> None
+```
+
+Apply dedicated MCP gates before Brain and Worker config resolution.
 
 ### Function `apply_runtime_env_overrides`
 
@@ -702,6 +1156,14 @@ apply_runtime_env_overrides() -> None
 
 Apply runtime overrides to the current process environment.
 
+### Function `build_mcp_runtime_env_overrides`
+
+```python
+build_mcp_runtime_env_overrides() -> dict[str, str]
+```
+
+Resolve environment gates required by the dedicated local MCP slice.
+
 ### Function `build_runtime_env_overrides`
 
 ```python
@@ -709,6 +1171,36 @@ build_runtime_env_overrides() -> dict[str, str]
 ```
 
 Build canonical runtime env overrides from CliConfig.
+
+### Function `local_mcp_brain_url`
+
+```python
+local_mcp_brain_url() -> str
+```
+
+Return the dedicated loopback Brain endpoint used by MCP launchers.
+
+### Function `mcp_runtime_environment`
+
+```python
+mcp_runtime_environment() -> Generator[None, None, None]
+```
+
+Apply MCP subprocess overrides for one blocking launcher lifecycle.
+
+## `contextunity.cli.local.service_process`
+
+Path: `packages/cli/src/contextunity/cli/local/service_process.py`
+
+CLI-owned subprocess runner for loopback local gRPC services.
+
+### Function `main`
+
+```python
+main() -> None
+```
+
+Run one local service selected by the parent ContextUnity CLI.
 
 ## `contextunity.cli.local.supervisor`
 
@@ -736,6 +1228,14 @@ Lifecycle subset used by LocalSupervisor.
 
 Path: `packages/cli/src/contextunity/cli/local/supervisor.py`
 
+### Function `ensure_mcp_brain`
+
+```python
+ensure_mcp_brain() -> bool
+```
+
+Acquire this supervisor's lease on the shared local MCP Brain.
+
 ### Function `get_external_services_status`
 
 ```python
@@ -760,6 +1260,14 @@ run_forever()
 
 Run all services until interrupted.
 
+### Function `run_mcp_forever`
+
+```python
+run_mcp_forever() -> None
+```
+
+Run the minimal local MCP slice: one Brain owner plus Forge MCP.
+
 ### Function `shutdown`
 
 ```python
@@ -768,6 +1276,14 @@ shutdown()
 
 Gracefully stop all managed services.
 
+### Function `start_forge_mcp`
+
+```python
+start_forge_mcp(mode: str) -> None
+```
+
+Start only the Forge MCP process for the dedicated local MCP mode.
+
 ### Function `start_grpc_servers`
 
 ```python
@@ -775,6 +1291,22 @@ start_grpc_servers(mode: str = 'embedded')
 ```
 
 Initialize and start the lightweight gRPC servers.
+
+### Function `start_service_subprocess`
+
+```python
+start_service_subprocess(name: str, cmd: list[str], cwd: str | None = None) -> [bytes]
+```
+
+Start a service as a subprocess with colored output streaming.
+
+### Function `stream_output`
+
+```python
+stream_output(name: str, proc: [bytes]) -> None
+```
+
+Read subprocess stdout line-by-line and print with colored prefix.
 
 ## `contextunity.cli.local.supervisor.ManagedGrpcServer`
 
@@ -791,6 +1323,104 @@ start() -> Awaitable[object]
 ```python
 stop(grace: float | None) -> Awaitable[object]
 ```
+
+## `contextunity.cli.local.systemd`
+
+Path: `packages/cli/src/contextunity/cli/local/systemd.py`
+
+Validated user-systemd lifecycle for the local foreground supervisor.
+
+### Class `CommandResult`
+
+```python
+class CommandResult
+```
+
+### Class `UserSystemdManager`
+
+```python
+class UserSystemdManager
+```
+
+Own one profile-scoped unit without PID or system-manager fallbacks.
+
+### Function `validate_local_profile_name`
+
+```python
+validate_local_profile_name(profile: str) -> str
+```
+
+Reject profile names that cannot safely become a local unit instance.
+
+## `contextunity.cli.local.systemd.UserSystemdManager`
+
+Path: `packages/cli/src/contextunity/cli/local/systemd.py`
+
+### Function `existing_unit`
+
+```python
+existing_unit(profile: str) -> str
+```
+
+Return one validated existing unit without mutating fragment or manager state.
+
+### Function `start`
+
+```python
+start(profile: str) -> str
+```
+
+Install, reload, verify and start the one exact user unit.
+
+### Function `status`
+
+```python
+status(profile: str) -> str
+```
+
+Observe an existing exact unit without changing unit files or manager state.
+
+### Function `stop`
+
+```python
+stop(profile: str) -> None
+```
+
+Stop only an existing exact unit after verifying its fragment identity.
+
+## `contextunity.cli.local.tui_target`
+
+Path: `packages/cli/src/contextunity/cli/local/tui_target.py`
+
+Strict local-only target resolution for the standalone TUI.
+
+### Class `LocalTuiTarget`
+
+```python
+class LocalTuiTarget
+```
+
+One verified local operator credential coupled to one Router target.
+
+### Class `LocalTuiTargetResolver`
+
+```python
+class LocalTuiTargetResolver
+```
+
+Resolve exactly one stored local platform profile before any TUI RPC.
+
+## `contextunity.cli.local.tui_target.LocalTuiTargetResolver`
+
+Path: `packages/cli/src/contextunity/cli/local/tui_target.py`
+
+### Function `resolve`
+
+```python
+resolve(*, profile: str | None = None, endpoint: str | None = None) -> LocalTuiTarget
+```
+
+Return the one local target, or fail before any Router client exists.
 
 ## `contextunity.cli.main`
 
@@ -814,46 +1444,6 @@ contracts(json: Annotated[bool, {'arguments': ["'--json'", {'cls': 'ExprKeyword'
 
 Show typed command behavior contracts for implemented CLI commands.
 
-### Function `local_blackboard_smoke`
-
-```python
-local_blackboard_smoke(tenant: Annotated[str, {'arguments': ["'--tenant'", "'-t'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant to write/read the smoke record under.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'local-smoke', url: Annotated[str | None, {'arguments': ["'--url'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Brain gRPC endpoint (defaults to the configured local backend).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_blackboard_smoke', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
-```
-
-Blackboard write/read smoke test.
-
-### Function `local_brain_export`
-
-```python
-local_brain_export(output: Annotated[str, {'arguments': ["'--output'", "'-o'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Output directory for the portable archive.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = './brain-export', tenant: Annotated[list[str] | None, {'arguments': ["'--tenant'", "'-t'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant IDs to export (repeatable).'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, db_path: Annotated[str, {'arguments': ["'--db-path'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Path to local SQLite brain database.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_export', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = '~/.contextunity/brain_local.sqlite3') -> None
-```
-
-Export local Brain data to the current portable archive format.
-
-### Function `local_brain_validate`
-
-```python
-local_brain_validate(archive: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_validate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}, 'name': 'help', 'value': "'Path to the portable archive directory.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_brain_validate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Argument'}]}}]) -> None
-```
-
-Validate a portable Brain archive before import.
-
-### Function `local_create_forge_admin`
-
-```python
-local_create_forge_admin() -> None
-```
-
-Deprecated alias — ContextForge uses token auth, not Django superusers.
-
-### Function `local_create_view_admin`
-
-```python
-local_create_view_admin() -> None
-```
-
-Deprecated: View was replaced by ContextForge.
-
 ### Function `local_init_command`
 
 ```python
@@ -862,13 +1452,45 @@ local_init_command(yes: Annotated[bool, {'arguments': ["'--yes'", "'-y'", {'cls'
 
 Bootstrap local development: config skeleton and operator login.
 
+### Function `local_mcp_command`
+
+```python
+local_mcp_command() -> None
+```
+
+Run Brain + Forge MCP over stdio for Codex and other local agent hosts.
+
+### Function `local_start_command`
+
+```python
+local_start_command(profile: Annotated[str | None, {'arguments': ["'--profile'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_start_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Local operator profile instance.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_start_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
+```
+
+Install and start one validated current-user local unit.
+
+### Function `local_status_command`
+
+```python
+local_status_command(profile: Annotated[str | None, {'arguments': ["'--profile'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_status_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Local operator profile instance.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_status_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
+```
+
+Show one validated current-user local unit's state.
+
+### Function `local_stop_command`
+
+```python
+local_stop_command(profile: Annotated[str | None, {'arguments': ["'--profile'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_stop_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Local operator profile instance.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_stop_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
+```
+
+Stop one validated current-user local unit.
+
 ### Function `local_up_command`
 
 ```python
-local_up_command(tui: Annotated[bool, {'arguments': ["'--tui'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_up_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Launch TUI with per-service log tabs.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_up_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+local_up_command(profile: Annotated[str | None, {'arguments': ["'--profile'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_up_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Stored local operator profile used only for credential readiness.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_up_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, mcp: Annotated[bool | None, {'arguments': ["'--mcp/--no-mcp'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_up_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Start or suppress the local Forge MCP server.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'local_up_command', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
 ```
 
-Start the fully local, gracefully degraded platform.
+Start the fully local, foreground platform supervisor.
 
 ### Function `main_callback`
 
@@ -881,15 +1503,23 @@ Global callback — passes CLI-level options to subcommands via context.
 ### Function `status`
 
 ```python
-status() -> None
+status(json_output: Annotated[bool, {'arguments': ["'--json'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Emit the typed service-health view as JSON.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False, watch: Annotated[bool, {'arguments': ["'--watch'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Continuously reconcile full service-health state.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'status', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
 ```
 
-Check running services and external integrations.
+Check transport liveness and optional degradation as separate states.
+
+### Function `tui`
+
+```python
+tui(profile: Annotated[str | None, {'arguments': ["'--profile'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tui', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Stored local platform-admin operator profile.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tui', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, endpoint: Annotated[str | None, {'arguments': ["'--endpoint'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tui', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Explicit loopback Router host:port override.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'tui', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
+```
+
+Attach a read-only TUI to one verified local platform target.
 
 ### Function `up`
 
 ```python
-up(ctx, tui: Annotated[bool, {'arguments': ["'--tui'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'up', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Launch TUI with per-service log tabs.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'up', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
+up(ctx, mcp: Annotated[bool | None, {'arguments': ["'--mcp/--no-mcp'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'up', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Start or suppress the local Forge MCP server.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'up', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
 ```
 
 Start local platform with config-driven Redis/Shield wiring.
@@ -926,36 +1556,38 @@ Backward-compatible re-exports — prefer ``contextunity.cli.introspection_clien
 
 Path: `packages/cli/src/contextunity/cli/tui/__init__.py`
 
-TUI package — Textual-based supervisor dashboard.
+Standalone read-only Textual operations client.
 
 ### Function `run_tui`
 
 ```python
-run_tui(*, dev_mode: bool = False) -> None
+run_tui(target: LocalTuiTarget) -> None
 ```
+
+Run the TUI after the CLI has resolved its only allowed target.
 
 ## `contextunity.cli.tui.app`
 
 Path: `packages/cli/src/contextunity/cli/tui/app.py`
 
-TUI mode for LocalSupervisor — Textual app with per-service log tabs.
+Standalone, read-only local operations TUI.
 
-### Class `SupervisorTUI`
+### Class `LocalTuiApp`
 
 ```python
-class SupervisorTUI
+class LocalTuiApp
 ```
 
-ContextUnity Local Platform — TUI.
+Present local observations without process, credential, or PID authority.
 
-## `contextunity.cli.tui.app.SupervisorTUI`
+## `contextunity.cli.tui.app.LocalTuiApp`
 
 Path: `packages/cli/src/contextunity/cli/tui/app.py`
 
-### Function `action_restart_all`
+### Function `action_refresh_health`
 
 ```python
-action_restart_all() -> None
+action_refresh_health() -> None
 ```
 
 ### Function `action_show_projects`
@@ -963,8 +1595,6 @@ action_restart_all() -> None
 ```python
 action_show_projects() -> None
 ```
-
-Switch to Projects tab and refresh.
 
 ### Function `action_switch_tab`
 
@@ -989,8 +1619,6 @@ on_mount() -> None
 ```python
 on_tabbed_content_tab_activated(event) -> None
 ```
-
-Refresh projects whenever the Projects tab is activated.
 
 ### Function `on_unmount`
 
@@ -1029,10 +1657,10 @@ Single project column in the Projects tab.
 ### Function `introspect_registrations`
 
 ```python
-introspect_registrations() -> list[IntrospectionProjectWire]
+introspect_registrations(target: LocalTuiTarget) -> list[IntrospectionProjectWire]
 ```
 
-Call IntrospectRegistrations on the local Router via gRPC.
+Call IntrospectRegistrations with the CLI-resolved stored credential.
 
 ### Function `render_project_content`
 
@@ -1041,94 +1669,6 @@ render_project_content(project_id: str, data: IntrospectionProjectWire) -> str
 ```
 
 Render one project card body.
-
-## `contextunity.cli.tui.services`
-
-Path: `packages/cli/src/contextunity/cli/tui/services.py`
-
-TUI subprocess lifecycle — start, stop, restart managed services.
-
-### Class `ServiceProcessManager`
-
-```python
-class ServiceProcessManager
-```
-
-Owns subprocess lifecycle for TUI-managed services.
-
-## `contextunity.cli.tui.services.ServiceProcessManager`
-
-Path: `packages/cli/src/contextunity/cli/tui/services.py`
-
-### Function `clear_killed`
-
-```python
-clear_killed() -> None
-```
-
-### Function `close_pipes`
-
-```python
-close_pipes() -> None
-```
-
-Close stdout pipes to unblock any threads blocked on readline().
-
-### Function `is_intentionally_killed`
-
-```python
-is_intentionally_killed(pid: int) -> bool
-```
-
-Check if a PID was killed by us (suppress crash log).
-
-### Function `kill_all`
-
-```python
-kill_all() -> None
-```
-
-Send SIGTERM to all process groups without blocking waits.
-
-### Function `restart_one`
-
-```python
-restart_one(name: str) -> [bytes]
-```
-
-Stop then start a single service.  Returns the new Popen.
-
-### Function `start_all`
-
-```python
-start_all(services: tuple[str, ...]) -> dict[str, [bytes]]
-```
-
-Start every service.  Returns {name: proc} map for reader setup.
-
-### Function `start_one`
-
-```python
-start_one(name: str) -> [bytes]
-```
-
-Start a single service and return the Popen handle.
-
-### Function `stop_all`
-
-```python
-stop_all() -> None
-```
-
-Two-phase bulk shutdown: SIGTERM all, then wait with SIGKILL fallback.
-
-### Function `stop_one`
-
-```python
-stop_one(name: str) -> None
-```
-
-Stop a single service subprocess.
 
 ## `contextunity.cli.tui.widgets`
 

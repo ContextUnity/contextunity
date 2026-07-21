@@ -13,6 +13,17 @@ Legacy names are allowed ONLY when documenting verified current implementation p
 | `taxonomy_path` | `scope_path` |
 | `agent_experiences` | `synapses` / BrainSynapse |
 | `knowledge_edges` | `cell_edges` |
-| `agent_traces` | `event_journal` |
+| bare `admission` | Use the specific owner term below. |
+| `read_admission` / Brain read admission | Read Bulkhead |
+| `admission_state` for BrainEngram | `governance_state` / Engram Governance State |
+| `PlanAdmissionPreview` | `TaskDAGPreflightReport` |
+| `PlanAdmissionResult` | `TaskDAGCompilationResult`; execution permission remains a separate owner-specific authorization contract |
+| generic `ExecutionAuthorizationDecision` | Use the concrete owner contract, such as Shield `EffectAuthorizationDecision` |
+| compiler admission | Compilation or validation result |
+| security admission | Shield classification or the applicable owner-specific authorization decision |
+| model/catalog admission | Model Catalog Qualification |
+| peer/delegation admission | Delegation Eligibility |
+| profile admission | Profile Allowlist / Profile Eligibility |
+| experience admission | Experience Curation / Memory Promotion |
 
 > Note: For detailed definitions of the canonical targets, see the [Canonical Vocabulary](./canonical_vocabulary.md).

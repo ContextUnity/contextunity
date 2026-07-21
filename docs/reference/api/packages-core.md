@@ -7,14 +7,60 @@ Package: `contextunity.core`
 Code path: `packages/core`
 Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 
-Modules: `178`
-Public classes/functions/methods: `630`
+Modules: `234`
+Public classes/functions/methods: `856`
 
 ## `contextunity.core`
 
 Path: `packages/core/src/contextunity/core/__init__.py`
 
 ContextUnity Core — shared kernel for the service mesh.
+
+## `contextunity.core.auth_posture`
+
+Path: `packages/core/src/contextunity/core/auth_posture.py`
+
+Closed authentication posture and post-verification binding resolution.
+
+### Class `AuthRuntimePosture`
+
+```python
+class AuthRuntimePosture
+```
+
+Resolved deployment and Shield posture.
+
+### Class `VerifierAuthority`
+
+```python
+class VerifierAuthority
+```
+
+Trusted authority that completed cryptographic verification.
+
+### Function `resolve_auth_runtime_posture`
+
+```python
+resolve_auth_runtime_posture(*, local_mode: bool, shield_enabled: bool) -> AuthRuntimePosture
+```
+
+Resolve the closed Local/Production x Shield matrix from trusted config.
+
+### Function `resolve_platform_hmac_secret`
+
+```python
+resolve_platform_hmac_secret(posture: AuthRuntimePosture, *, platform_secret: str, project_secret: str) -> str
+```
+
+Resolve the shared HMAC root with the bounded no-Shield legacy alias.
+
+### Function `resolve_verified_project_binding`
+
+```python
+resolve_verified_project_binding(token: ContextToken, *, authority: VerifierAuthority, verifier_project_id: str, allow_legacy_project: bool) -> ProjectBinding
+```
+
+Resolve semantic binding only after the caller verified the signature.
 
 ## `contextunity.core.authz`
 
@@ -133,7 +179,7 @@ Check if this context authorizes access to a tenant.
 ### Function `from_token`
 
 ```python
-from_token(cls, token: ContextToken, token_string: str, *, project_id: str | None = None, caller_kind: Literal['project', 'service', 'user', 'admin'] | None = None, active_tenant: str | None = None) -> VerifiedAuthContext
+from_token(cls, token: ContextToken, token_string: str, *, project_binding: ProjectBinding | None = None, caller_kind: Literal['project', 'service', 'user', 'admin'] | None = None, active_tenant: str | None = None) -> VerifiedAuthContext
 ```
 
 Create from a verified ContextToken.
@@ -179,6 +225,28 @@ require() -> None
 ```
 
 Raise PermissionError if authorization was denied.
+
+## `contextunity.core.authz.tenant`
+
+Path: `packages/core/src/contextunity/core/authz/tenant.py`
+
+Canonical fail-closed tenant resolution for authenticated runtime paths.
+
+### Function `resolve_single_tenant_scope`
+
+```python
+resolve_single_tenant_scope(allowed_tenants: Iterable[str], *, boundary: str) -> str
+```
+
+Resolve exactly one tenant from a scope or fail closed.
+
+### Function `resolve_token_tenant`
+
+```python
+resolve_token_tenant(token: ContextToken | None, *, requested_tenant_id: str | None = None, boundary: str) -> str
+```
+
+Resolve an authorized target tenant from a verified token.
 
 ## `contextunity.core.braincell_identity`
 
@@ -238,14 +306,6 @@ mint_hmac()
 
 Generate a new CU_PROJECT_SECRET for project integration.
 
-### Function `mint_redis`
-
-```python
-mint_redis()
-```
-
-Print a deprecation notice for REDIS_SECRET_KEY minting.
-
 ### Function `mint_shield`
 
 ```python
@@ -282,14 +342,6 @@ mint_hmac() -> None
 
 Handle the 'hmac' subcommand.
 
-### Function `mint_redis`
-
-```python
-mint_redis() -> None
-```
-
-Handle the deprecated 'redis' subcommand.
-
 ### Function `mint_shield`
 
 ```python
@@ -320,6 +372,68 @@ main(argv: list[str] | None = None) -> int
 
 Entry point for the manifest validation CLI script.
 
+## `contextunity.core.concurrency`
+
+Path: `packages/core/src/contextunity/core/concurrency.py`
+
+Bounded fair async bulkhead primitives shared by services.
+
+### Class `BulkheadDeadlineExceededError`
+
+```python
+class BulkheadDeadlineExceededError
+```
+
+Bulkhead did not complete before the caller's absolute deadline.
+
+### Class `BulkheadLease`
+
+```python
+class BulkheadLease
+```
+
+Metadata for one granted scheduler slot.
+
+### Class `BulkheadQueueFullError`
+
+```python
+class BulkheadQueueFullError
+```
+
+A bounded bulkhead queue has no capacity for this tenant.
+
+### Class `FairAsyncBulkhead`
+
+```python
+class FairAsyncBulkhead
+```
+
+Round-robin global/per-tenant async bulkhead with bounded queues.
+
+## `contextunity.core.concurrency.FairAsyncBulkhead`
+
+Path: `packages/core/src/contextunity/core/concurrency.py`
+
+### Function `acquire`
+
+```python
+acquire(tenant_id: str, *, deadline_at: float) -> AsyncGenerator[BulkheadLease, None]
+```
+
+Wait for and hold one slot until the context exits.
+
+### Function `active_for_tenant`
+
+```python
+active_for_tenant(tenant_id: str) -> int
+```
+
+### Function `waiting_for_tenant`
+
+```python
+waiting_for_tenant(tenant_id: str) -> int
+```
+
 ## `contextunity.core.config`
 
 Path: `packages/core/src/contextunity/core/config/__init__.py`
@@ -347,6 +461,14 @@ get_env(name: str, default: str | None = None) -> str | None
 ```
 
 Read a stripped environment variable, returning default when empty or absent.
+
+### Function `load_dotenv_chain`
+
+```python
+load_dotenv_chain(*, max_parents: int = 8) -> None
+```
+
+Load the nearest ``.env`` from cwd or its parents without overriding env.
 
 ### Function `read_credential`
 
@@ -476,6 +598,14 @@ class ServiceConfig
 
 Base configuration for ContextUnity services.
 
+### Class `ServiceDegradationConfig`
+
+```python
+class ServiceDegradationConfig
+```
+
+Default-off C0 contract for the derived service-degradation plane.
+
 ### Class `SharedConfig`
 
 ```python
@@ -503,6 +633,18 @@ validate_url(cls, v: str) -> str
 ```
 
 Validate that the Redis connection URL uses an allowed scheme.
+
+## `contextunity.core.config.models.ServiceDegradationConfig`
+
+Path: `packages/core/src/contextunity/core/config/models.py`
+
+### Function `validate_refresh_window`
+
+```python
+validate_refresh_window() -> 'ServiceDegradationConfig'
+```
+
+Require at least two refresh opportunities inside one snapshot TTL.
 
 ## `contextunity.core.config.models.SharedConfig`
 
@@ -562,11 +704,81 @@ resolve_operator_profile(*, default: str = 'local') -> str
 
 Active credentials profile name (``local`` when unset).
 
+## `contextunity.core.control`
+
+Path: `packages/core/src/contextunity/core/control.py`
+
+Canonical closed Router control primitives shared by config and Trace wire.
+
 ## `contextunity.core.discovery`
 
 Path: `packages/core/src/contextunity/core/discovery/__init__.py`
 
 Service discovery for ContextUnity services.
+
+## `contextunity.core.discovery.async_client`
+
+Path: `packages/core/src/contextunity/core/discovery/async_client.py`
+
+Small strictly typed async Redis command boundary for Core control-plane hints.
+
+### Class `AsyncRedisCommandClient`
+
+```python
+class AsyncRedisCommandClient
+```
+
+Execute one bounded Redis command per connection with strict response types.
+
+### Class `RedisCommandError`
+
+```python
+class RedisCommandError
+```
+
+Redis transport or RESP protocol failure at the typed boundary.
+
+## `contextunity.core.discovery.async_client.AsyncRedisCommandClient`
+
+Path: `packages/core/src/contextunity/core/discovery/async_client.py`
+
+### Function `aclose`
+
+```python
+aclose() -> None
+```
+
+Connections are command-scoped; retained for lifecycle symmetry.
+
+### Function `delete`
+
+```python
+delete(key: str) -> int
+```
+
+### Function `eval`
+
+```python
+eval(script: str, numkeys: int, args: RedisCommandPart = ()) -> RedisResponse
+```
+
+### Function `get`
+
+```python
+get(key: str) -> str | bytes | None
+```
+
+### Function `ping`
+
+```python
+ping() -> bool
+```
+
+### Function `setex`
+
+```python
+setex(key: str, ttl: int, value: str) -> RedisResponse
+```
 
 ## `contextunity.core.discovery.client`
 
@@ -679,10 +891,10 @@ Information about a running service instance.
 ### Function `deregister_service`
 
 ```python
-deregister_service(service: str, instance: str, redis_url: str | None = None) -> None
+deregister_service(service: str, instance: str, redis_url: str | None = None, *, runtime_id: UUID) -> bool
 ```
 
-Explicitly deregister a service instance.
+Release only the exact runtime's registry claim.
 
 ### Function `discover_endpoints`
 
@@ -695,7 +907,7 @@ Discover endpoints for a service type, returning a mapping of instance names to 
 ### Function `discover_services`
 
 ```python
-discover_services(service_type: str | None = None, tenant_id: str | None = None, redis_url: str | None = None) -> list[ServiceInfo]
+discover_services(service_type: str | None = None, tenant_id: str | None = None, redis_url: str | None = None, *, max_results: int | None = None) -> list[ServiceInfo]
 ```
 
 Discover running service instances matching criteria from Redis.
@@ -703,10 +915,10 @@ Discover running service instances matching criteria from Redis.
 ### Function `register_service`
 
 ```python
-register_service(service: str, instance: str, endpoint: str, redis_url: str | None = None, tenants: list[str] | None = None, metadata: JsonDict | None = None) -> [None] | None
+register_service(service: str, instance: str, endpoint: str, redis_url: str | None = None, tenants: list[str] | None = None, metadata: JsonDict | None = None, *, identity: ServiceRuntimeIdentity | None = None) -> [None] | None
 ```
 
-Register a service instance in Redis and start the heartbeat loop.
+Claim a registry row and refresh it only while this runtime owns it.
 
 ## `contextunity.core.discovery.services.ServiceInfo`
 
@@ -1267,7 +1479,7 @@ Bind gRPC server to port with TLS if configured, log security status.
 ### Function `create_channel`
 
 ```python
-create_channel(target: str, config: SharedConfig | None = None)
+create_channel(target: str, config: SharedConfig | None = None, *, tls_server_name_override: str | None = None)
 ```
 
 Create an async gRPC channel — TLS if configured, insecure otherwise.
@@ -1291,18 +1503,26 @@ Create gRPC server TLS credentials based on current configuration.
 ### Function `graceful_shutdown`
 
 ```python
-graceful_shutdown(server, service_name: str = 'service', *, heartbeat_task: [None] | None = None, before_stop: AsyncShutdownHook | None = None, grace: float = 2) -> None
+graceful_shutdown(server, service_name: str = 'service', *, runtime_handle: ServiceRuntimeHandle | None = None, heartbeat_task: [None] | None = None, before_stop: AsyncShutdownHook | None = None, grace: float = 2) -> None
 ```
 
-Wait for SIGINT/SIGTERM, then gracefully stop the gRPC server.
+Drain one runtime, fence its derived state, then stop the gRPC server.
+
+### Function `redis_register_host`
+
+```python
+redis_register_host(bind_host: str) -> str
+```
+
+Host for Redis discovery endpoint — never ``0.0.0.0``.
 
 ### Function `start_grpc_server`
 
 ```python
-start_grpc_server(server, service_type: str, port: int | str, *, host: str = '', instance_name: str = '', tenants: list[str] | None = None, redis_url: str | None = None, config: SharedConfig | None = None)
+start_grpc_server(server, service_type: ServiceName, port: int | str, *, host: str = '', instance_name: str = '', tenants: list[str] | None = None, redis_url: str | None = None, config: SharedConfig | None = None) -> ServiceRuntimeHandle
 ```
 
-Bind port, start server, register in Redis for discovery.
+Start one gRPC runtime with official health and exact registry identity.
 
 ### Function `tls_enabled`
 
@@ -1590,13 +1810,29 @@ class ManifestModel
 
 Base Pydantic model for manifest schema sections.
 
+### Class `ModelIOEvidenceConfig`
+
+```python
+class ModelIOEvidenceConfig
+```
+
+Project narrowing for protected model-I/O evidence and external projection.
+
 ### Class `ObservabilitySection`
 
 ```python
 class ObservabilitySection
 ```
 
-Defines health and readiness checks for the project infrastructure.
+Project health/readiness settings plus optional tracing configuration.
+
+### Class `ObservabilityTracingConfig`
+
+```python
+class ObservabilityTracingConfig
+```
+
+Project C1 tracing selection; endpoint and credentials remain C0-owned.
 
 ### Class `OverlayAcceptance`
 
@@ -1702,23 +1938,7 @@ class ShieldSection
 
 Configuration for the Shield service, including compliance and security modes.
 
-### Class `WorkerBindingsBundle`
-
-```python
-class WorkerBindingsBundle
-```
-
-Compiled worker runtime bundle from ``ArtifactGenerator.generate_worker_bindings``.
-
-### Class `WorkerExecutionPolicy`
-
-```python
-class WorkerExecutionPolicy
-```
-
-Policy definitions for workflow execution, including retries and idempotency.
-
-_Module has 3 more public symbols; see JSON index for the complete list._
+_Module has 5 more public symbols; see JSON index for the complete list._
 
 ## `contextunity.core.manifest.models.ContextUnityMigrationOverlay`
 
@@ -1743,6 +1963,34 @@ enforce_service_presences() -> Self
 ```
 
 Ensure that if a service is marked as enabled in the services section, its corresponding config section is present.
+
+## `contextunity.core.manifest.models.ModelIOEvidenceConfig`
+
+Path: `packages/core/src/contextunity/core/manifest/models.py`
+
+### Function `validate_projection_requires_capture`
+
+```python
+validate_projection_requires_capture() -> ModelIOEvidenceConfig
+```
+
+## `contextunity.core.manifest.models.ObservabilityTracingConfig`
+
+Path: `packages/core/src/contextunity/core/manifest/models.py`
+
+### Function `reject_legacy_langfuse`
+
+```python
+reject_legacy_langfuse(cls, value: object) -> object
+```
+
+Reject removed callback configuration with an actionable migration.
+
+### Function `validate_transport_selection`
+
+```python
+validate_transport_selection() -> ObservabilityTracingConfig
+```
 
 ## `contextunity.core.manifest.models.ProjectSection`
 
@@ -1844,7 +2092,7 @@ class RouterConductorConfig
 class RouterConfigSection
 ```
 
-Typed ``router.config`` block (v1alpha8): policy + memory + conductor.
+Typed ``router.config`` block (v1alpha8) projected into runtime graphs.
 
 ### Class `RouterEdge`
 
@@ -1877,14 +2125,6 @@ class RouterGraphMemoryConfig
 ```
 
 Partial graph-level ``router.graph.*.config.memory`` override (v1alpha8).
-
-### Class `RouterLangfusePolicy`
-
-```python
-class RouterLangfusePolicy
-```
-
-Langfuse observability toggle and secret refs.
 
 ### Class `RouterManifestModel`
 
@@ -1945,6 +2185,14 @@ class RouterSynapseLookupConfig
 ```
 
 Per-project or per-graph BrainSynapse lookup gate (``config.memory.synapse_lookup``).
+
+### Class `RouterVerdictConfig`
+
+```python
+class RouterVerdictConfig
+```
+
+C1/C2 narrowing for the C0-owned mid-execution verdict policy.
 
 ### Class `ToolkitOverride`
 
@@ -2317,7 +2565,7 @@ Local operator token mint — single HMAC path for CLI, Forge, and MCP.
 ### Function `mint_local_operator_token`
 
 ```python
-mint_local_operator_token(*, project_id: str, project_secret: str, allowed_tenants: tuple[str, ...] | None = None, ttl_s: float | None = None, agent_id: str = 'local:operator', user_id: str = 'local-operator') -> tuple[str, ContextToken, float]
+mint_local_operator_token(*, platform_secret: str, allowed_tenants: tuple[str, ...] | None = None, ttl_s: float | None = None, agent_id: str = 'local:operator') -> tuple[str, ContextToken, float]
 ```
 
 Mint a local HMAC operator token.
@@ -2840,6 +3088,100 @@ Path: `packages/core/src/contextunity/core/sdk/__init__.py`
 
 ContextUnit SDK - Core data structures and clients for ContextUnity protocol.
 
+## `contextunity.core.sdk.agentic_guidance`
+
+Path: `packages/core/src/contextunity/core/sdk/agentic_guidance.py`
+
+Closed metadata contracts for origin-derived model guidance decisions.
+
+### Class `AgenticGuidanceDescriptor`
+
+```python
+class AgenticGuidanceDescriptor
+```
+
+Carry a verified artifact identity without exposing its instruction text.
+
+### Class `AgenticGuidanceEnvelope`
+
+```python
+class AgenticGuidanceEnvelope
+```
+
+Bind reviewed instruction content to the fixed platform artifact identity.
+
+### Class `AgenticGuidanceEvidence`
+
+```python
+class AgenticGuidanceEvidence
+```
+
+Persist a bounded applicability result while excluding guidance and prompts.
+
+### Class `AgenticGuidanceMode`
+
+```python
+class AgenticGuidanceMode
+```
+
+Require guidance for agentic work or prove its absence for bounded work.
+
+### Class `InvocationOrigin`
+
+```python
+class InvocationOrigin
+```
+
+Identify reviewed Router call sites without accepting free-form caller labels.
+
+### Class `InvocationPurpose`
+
+```python
+class InvocationPurpose
+```
+
+Describe why a model is called after deriving it from a registered origin.
+
+### Function `invocation_purpose_v1`
+
+```python
+invocation_purpose_v1(origin: InvocationOrigin) -> InvocationPurpose
+```
+
+Resolve the policy-v1 classification shared by Router and Trace validation.
+
+### Function `trusted_agentic_guidance_artifact_v1`
+
+```python
+trusted_agentic_guidance_artifact_v1(release_id: str) -> tuple[str, str]
+```
+
+Resolve the version and digest Brain may trust without artifact content.
+
+## `contextunity.core.sdk.agentic_guidance.AgenticGuidanceEnvelope`
+
+Path: `packages/core/src/contextunity/core/sdk/agentic_guidance.py`
+
+### Function `validate_content_digest`
+
+```python
+validate_content_digest() -> 'AgenticGuidanceEnvelope'
+```
+
+Reject modified instruction content without exposing it in errors.
+
+## `contextunity.core.sdk.agentic_guidance.AgenticGuidanceEvidence`
+
+Path: `packages/core/src/contextunity/core/sdk/agentic_guidance.py`
+
+### Function `validate_applicability_projection`
+
+```python
+validate_applicability_projection() -> 'AgenticGuidanceEvidence'
+```
+
+Reject evidence that contradicts the resolved applicability mode.
+
 ## `contextunity.core.sdk.bootstrap`
 
 Path: `packages/core/src/contextunity/core/sdk/bootstrap/__init__.py`
@@ -2929,7 +3271,7 @@ Retry-resilient bootstrap orchestration loop.
 ### Function `bootstrap_loop`
 
 ```python
-bootstrap_loop(router_url: str, project_id: str, payload: ToolPayload, tool_names: list[str], tool_handler: ToolHandler | None, resolved_secrets: dict[str, str] | None = None, shield_enabled: bool = False, shield_url: str = '', backend: AuthBackend | None = None, prompts: dict[str, str] | None = None, allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> None
+bootstrap_loop(router_url: str, project_id: str, payload: ToolPayload, tool_names: list[str], tool_handler: ToolHandler | None, resolved_secrets: dict[str, str] | None = None, shield_enabled: bool = False, shield_url: str = '', backend: AuthBackend | None = None, prompts: dict[str, str] | None = None, allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, delivery_resume_window_seconds: int = 300, delivery_max_cache_entries: int = 1024, delivery_max_message_bytes: int = {'cls': 'ExprBinOp', 'left': '256', 'operator': '*', 'right': '1024'}) -> None
 ```
 
 Main bootstrap loop: [Shield token] → [Shield sync] → register → stream loop.
@@ -3066,15 +3408,15 @@ Cross-tenant system analytics aggregates.
 admin_get_trace_details(trace_id: str) -> JsonDict | None
 ```
 
-Get full trace details by ID.
+Get legacy full trace details by ID for existing admin consumers.
 
 ### Function `admin_search_traces`
 
 ```python
-admin_search_traces(*, tenant_id: str | None = None, service: str | None = None, agent_id: str | None = None, status: str | None = None, hours: int | None = None, limit: int = 100, offset: int = 0) -> ContextUnitPayload
+admin_search_traces(*, tenant_id: str | None = None, service: str | None = None, agent_id: str | None = None, status: TraceTerminalStatus | str | None = None, hours: int | None = None, limit: int = 100, offset: int = 0) -> ContextUnitPayload
 ```
 
-Cross-tenant trace search.
+Cross-tenant trace search with only storage-backed filters.
 
 ### Function `get_analytics_summary`
 
@@ -3098,15 +3440,7 @@ List cells with optional tenant/kind filter.
 get_filter_options(*, tenant_id: str | None = None) -> JsonDict
 ```
 
-Distinct filter values from agent_traces.
-
-### Function `get_related_episodes`
-
-```python
-get_related_episodes(trace_id: str) -> list[JsonDict]
-```
-
-Fetch episodic_events related to a trace.
+Distinct filter values from execution traces.
 
 ### Function `get_session_traces`
 
@@ -3116,6 +3450,14 @@ get_session_traces(session_id: str, *, tenant_id: str | None = None) -> list[Jso
 
 Fetch all traces for a session_id.
 
+### Function `get_trace_inspection`
+
+```python
+get_trace_inspection(trace_id: str) -> TraceInspection | None
+```
+
+Get the closed operator-safe Trace projection by ID.
+
 ### Function `list_tenants`
 
 ```python
@@ -3124,13 +3466,13 @@ list_tenants() -> list[JsonDict]
 
 List tenants the caller may administer.
 
-### Function `search_episodes`
+### Function `search_trace_inspections`
 
 ```python
-search_episodes(*, tenant_id: str | None = None, user_id: str | None = None, session_id: str | None = None, hours: int | None = None, limit: int = 100, offset: int = 0) -> ContextUnitPayload
+search_trace_inspections(*, tenant_id: str | None = None, agent_id: str | None = None, status: TraceTerminalStatus | str | None = None, hours: int | None = None, limit: int = 100, offset: int = 0) -> TraceInspectionPage
 ```
 
-Cross-tenant episodic event search.
+Search using the closed operator-safe Trace projection.
 
 ## `contextunity.core.sdk.clients.brain.base`
 
@@ -3272,6 +3614,14 @@ create_kg_relation(tenant_id: str, source_type: str, source_id: str, relation: s
 
 Create a Knowledge Graph relation.
 
+### Function `delete_documentation_cells`
+
+```python
+delete_documentation_cells(*, targets: list[JsonDict], tenant_id: str | None = None) -> ContextUnitPayload
+```
+
+Atomically delete exact documentation cells or return a version conflict.
+
 ### Function `get_cell`
 
 ```python
@@ -3287,6 +3637,14 @@ graph_search(tenant_id: str, entrypoint_ids: list[str], max_hops: int = 2, allow
 ```
 
 Structural graph traversal.
+
+### Function `ingest_document`
+
+```python
+ingest_document(*, content: str, source_type: str, tenant_id: str | None = None, user_id: str | None = None, metadata: JsonDict | None = None) -> str
+```
+
+Run Brain's explicit document enrichment and ingestion pipeline.
 
 ### Function `query_all_cells`
 
@@ -3304,21 +3662,13 @@ query_cells(*, tenant_id: str | None = None, query_text: str | None = None, cell
 
 Query canonical BrainCells with optional filters.
 
-### Function `search`
+### Function `search_cells`
 
 ```python
-search(tenant_id: str, query_text: str, limit: int = 5, source_types: list[str] | None = None) -> list[SearchResult]
+search_cells(*, query_text: str, tenant_id: str | None = None, user_id: str | None = None, limit: int = 5, min_score: float = 0.0, source_types: list[str] | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None) -> list[CellSearchResult]
 ```
 
-Search for similar content in Brain.
-
-### Function `upsert`
-
-```python
-upsert(tenant_id: str, content: str, source_type: str, metadata: JsonDict | None = None, doc_id: str | None = None) -> str
-```
-
-Upsert content to Brain.
+Run canonical semantic/hybrid BrainCell retrieval.
 
 ### Function `upsert_cell`
 
@@ -3332,7 +3682,7 @@ Upsert a canonical BrainCell using content hash for idempotency and source metad
 
 Path: `packages/core/src/contextunity/core/sdk/clients/brain/memory.py`
 
-Memory methods - episodic events and retention.
+Conversation History, Blackboard, and retention methods.
 
 ### Class `MemoryMixin`
 
@@ -3340,43 +3690,43 @@ Memory methods - episodic events and retention.
 class MemoryMixin
 ```
 
-Mixin with episodic and entity memory operations via gRPC.
+Mixin with Conversation History and Blackboard operations via gRPC.
 
 ## `contextunity.core.sdk.clients.brain.memory.MemoryMixin`
 
 Path: `packages/core/src/contextunity/core/sdk/clients/brain/memory.py`
 
-### Function `add_episode`
+### Function `append_conversation_record`
 
 ```python
-add_episode(*, tenant_id: str, user_id: str | None = None, content: str, session_id: str | None = None, metadata: JsonDict | None = None) -> str
+append_conversation_record(*, record_id: UUID, tenant_id: str, user_id: str, session_id: str | None, role: ConversationRole, kind: ConversationKind, content: str, content_hash: str, source_hash: str, graph_run_id: UUID | None, metadata_version: Literal[1] = 1, idempotency_key: str, metadata: JsonDict | None = None) -> ConversationAppendReceipt
 ```
 
-Add a conversation episode to Brain's episodic memory.
+Append one provenance-complete immutable conversation record.
 
-### Function `get_episode_stats`
+### Function `apply_conversation_retention`
 
 ```python
-get_episode_stats(*, tenant_id: str = 'default') -> ContextUnitPayload
+apply_conversation_retention(*, tenant_id: str, record_ids: list[UUID], cutoff: datetime, hold_evidence_hash: str) -> ConversationRetentionReceipt
 ```
 
-Get episode count and date range for a tenant.
+Apply explicit evidence-backed Conversation History retention.
 
-### Function `get_old_episodes`
+### Function `apply_execution_trace_retention`
 
 ```python
-get_old_episodes(*, tenant_id: str = 'default', older_than_days: int = 30, limit: int = 100) -> list[EpisodeRecord]
+apply_execution_trace_retention(*, tenant_id: str, older_than_days: int = 30) -> int
 ```
 
-Get episodes older than N days (for distillation).
+Apply terminal Execution Trace retention.
 
-### Function `get_recent_episodes`
+### Function `get_conversation_history_stats`
 
 ```python
-get_recent_episodes(*, tenant_id: str, user_id: str, limit: int = 5) -> list[EpisodeRecord]
+get_conversation_history_stats(*, tenant_id: str) -> ConversationHistoryStats
 ```
 
-Get recent episodes for a user from Brain's episodic memory.
+Get content-free Conversation History statistics.
 
 ### Function `prune_expired_blackboard`
 
@@ -3386,6 +3736,14 @@ prune_expired_blackboard(*, tenant_id: str) -> int
 
 Prune expired Blackboard records for one tenant.
 
+### Function `query_conversation_history`
+
+```python
+query_conversation_history(*, tenant_id: str, projection: ConversationProjection, user_id: str | None = None, session_id: str | None = None, graph_run_id: UUID | None = None, older_than_days: int | None = None, limit: int = 100, offset: int = 0) -> list[ConversationRecord]
+```
+
+Run one bounded canonical history projection.
+
 ### Function `read_blackboard`
 
 ```python
@@ -3394,14 +3752,6 @@ read_blackboard(*, ids: list[str], tenant_id: str) -> ContextUnitPayload
 
 Read Blackboard records by UUID — strictly batched, single round trip.
 
-### Function `retention_cleanup`
-
-```python
-retention_cleanup(*, tenant_id: str = 'default', older_than_days: int = 30, episode_ids: list[str] | None = None) -> int
-```
-
-Delete old episodic events (retention policy).
-
 ### Function `write_blackboard`
 
 ```python
@@ -3409,6 +3759,28 @@ write_blackboard(*, tenant_id: str, scope_path: str, content: ContextUnitPayload
 ```
 
 Write a Blackboard record for pass-by-reference between graph nodes.
+
+## `contextunity.core.sdk.clients.brain.outcomes`
+
+Path: `packages/core/src/contextunity/core/sdk/clients/brain/outcomes.py`
+
+Brain-owned delayed outcome observation SDK surface.
+
+### Class `OutcomeObservationMixin`
+
+```python
+class OutcomeObservationMixin
+```
+
+## `contextunity.core.sdk.clients.brain.outcomes.OutcomeObservationMixin`
+
+Path: `packages/core/src/contextunity/core/sdk/clients/brain/outcomes.py`
+
+### Function `report_outcome_observation`
+
+```python
+report_outcome_observation(*, trace_id: str, graph_run_id: str, verdict_digest: str, observation_kind: Literal['verified_success', 'verified_failure', 'neutral'], source_ref: str, occurred_at: datetime, idempotency_key: str) -> ContextUnitPayload
+```
 
 ## `contextunity.core.sdk.clients.brain.synapses`
 
@@ -3470,6 +3842,30 @@ Mixin with agent trace operations via gRPC.
 
 Path: `packages/core/src/contextunity/core/sdk/clients/brain/traces.py`
 
+### Function `archive_execution_trace_artifact`
+
+```python
+archive_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: UUID, expected_revision: int, lifecycle_profile_id: str) -> JsonDict
+```
+
+Move one hot protected artifact to its C0-selected cold profile.
+
+### Function `finalize_execution_trace`
+
+```python
+finalize_execution_trace(*, terminal_trace: TerminalTraceWire) -> TraceFinalizationReceipt
+```
+
+Finalize one terminal execution trace through the existing LogTrace RPC.
+
+### Function `finalize_execution_trace_artifact`
+
+```python
+finalize_execution_trace_artifact(*, identity: ExecutionTraceArtifactIdentity, artifact_id: UUID, expected_revision: int, provider_status: ModelIOProviderStatus, response_parts: list[ModelIOContentPart]) -> ExecutionTraceArtifactFinalizationReceipt
+```
+
+Protect and CAS-finalize the visible provider response.
+
 ### Function `get_traces`
 
 ```python
@@ -3485,6 +3881,96 @@ log_trace(*, tenant_id: str, agent_id: str, session_id: str | None = None, user_
 ```
 
 Log an agent execution trace.
+
+### Function `reserve_execution_trace_artifact`
+
+```python
+reserve_execution_trace_artifact(*, identity: ExecutionTraceArtifactIdentity, artifact_id: UUID, lifecycle_profile_id: str, request_parts: list[ModelIOContentPart]) -> ExecutionTraceArtifactReservationReceipt
+```
+
+Protect and reserve exact provider-bound request content.
+
+### Function `restore_execution_trace_artifact`
+
+```python
+restore_execution_trace_artifact(*, tenant_id: str, project_id: str, artifact_id: UUID, expected_revision: int, lifecycle_profile_id: str) -> JsonDict
+```
+
+Restore one cold protected artifact through Worker readback CAS.
+
+## `contextunity.core.sdk.clients.brain.udb`
+
+Path: `packages/core/src/contextunity/core/sdk/clients/brain/udb.py`
+
+UniversalDebugBus methods over the Brain ContextUnit service.
+
+### Class `UdbMixin`
+
+```python
+class UdbMixin
+```
+
+Typed UDB lifecycle and bounded case-query surface.
+
+## `contextunity.core.sdk.clients.brain.udb.UdbMixin`
+
+Path: `packages/core/src/contextunity/core/sdk/clients/brain/udb.py`
+
+### Function `get_debug_case`
+
+```python
+get_debug_case(case_id: UUID, *, tenant_id: str | None = None) -> DebugCase
+```
+
+### Function `get_debug_case_detail`
+
+```python
+get_debug_case_detail(case_id: UUID, *, tenant_id: str | None = None, history_limit: int = 20) -> DebugCaseDetail
+```
+
+Read one case with independently bounded operator history.
+
+### Function `query_debug_cases`
+
+```python
+query_debug_cases(query: DebugCaseQuery, *, tenant_id: str | None = None) -> list[DebugCase]
+```
+
+### Function `query_recurring_faults`
+
+```python
+query_recurring_faults(query: DebugCaseQuery, *, tenant_id: str | None = None) -> list[DebugCase]
+```
+
+### Function `reopen_debug_case`
+
+```python
+reopen_debug_case(command: ReopenDebugCase) -> DebugCase
+```
+
+### Function `report_fault_occurrence`
+
+```python
+report_fault_occurrence(occurrence: FaultOccurrence) -> DebugCase
+```
+
+### Function `report_mitigation_attempt`
+
+```python
+report_mitigation_attempt(attempt: MitigationAttempt) -> DebugCase
+```
+
+### Function `report_recovery_evidence`
+
+```python
+report_recovery_evidence(evidence: RecoveryEvidence) -> DebugCase
+```
+
+### Function `resolve_debug_case`
+
+```python
+resolve_debug_case(command: ResolveDebugCase) -> DebugCase
+```
 
 ## `contextunity.core.sdk.clients.router`
 
@@ -3510,6 +3996,14 @@ Async client for interacting with contextunity.router using ContextUnit protocol
 
 Path: `packages/core/src/contextunity/core/sdk/clients/router/async_client.py`
 
+### Function `discard_fault_spool_record`
+
+```python
+discard_fault_spool_record(*, record_id: UUID, disposition_id: str, reason_code: str) -> FaultSpoolOperatorRecord
+```
+
+Persist one explicit authorized policy disposition; it never deletes a row.
+
 ### Function `execute_agent`
 
 ```python
@@ -3525,6 +4019,38 @@ execute_node(graph_name: str, node_name: str, state: ContextUnitPayload, metadat
 ```
 
 Execute a specific graph node via Router.
+
+### Function `get_fault_spool_status`
+
+```python
+get_fault_spool_status() -> FaultSpoolOperatorStatus
+```
+
+Read Router-local bounded spool state through the authorized RPC.
+
+### Function `list_fault_spool_records`
+
+```python
+list_fault_spool_records(*, limit: int = 20) -> list[FaultSpoolOperatorRecord]
+```
+
+Read at most 100 sanitized records without their tenant or delivery payload.
+
+### Function `purge_fault_spool_terminal_records`
+
+```python
+purge_fault_spool_terminal_records() -> FaultSpoolTerminalPurgeResult
+```
+
+Purge one C0-bounded terminal retention batch as an authorized operator.
+
+### Function `replay_fault_spool`
+
+```python
+replay_fault_spool() -> FaultSpoolBatchResult
+```
+
+Request one C0-bounded Router-local replay batch as an authorized operator.
 
 ### Function `stream_agent`
 
@@ -3548,6 +4074,76 @@ build_default_metadata() -> dict[str, str]
 
 Build optional graph metadata hints for Router execution.
 
+## `contextunity.core.sdk.clients.router.fault_spool_models`
+
+Path: `packages/core/src/contextunity/core/sdk/clients/router/fault_spool_models.py`
+
+Sanitized typed payloads for Router's local FaultSpool RPC surface.
+
+### Class `FaultSpoolAcknowledgement`
+
+```python
+class FaultSpoolAcknowledgement
+```
+
+Bounded durable UDB receipt required for the ``replayed`` transition.
+
+### Class `FaultSpoolBatchResult`
+
+```python
+class FaultSpoolBatchResult
+```
+
+Bounded Router replay result; a lease conflict is explicit.
+
+### Class `FaultSpoolOperatorRecord`
+
+```python
+class FaultSpoolOperatorRecord
+```
+
+Sanitized Router inspection record with no tenant or delivery payload.
+
+### Class `FaultSpoolOperatorStatus`
+
+```python
+class FaultSpoolOperatorStatus
+```
+
+Gate-aware, tenant-free status returned by Router to CLI and Forge.
+
+### Class `FaultSpoolPolicyDisposition`
+
+```python
+class FaultSpoolPolicyDisposition
+```
+
+Authorized operator receipt required for a Router policy discard.
+
+### Class `FaultSpoolRecordOutcome`
+
+```python
+class FaultSpoolRecordOutcome
+```
+
+Typed terminal or pending outcome for one Router replay attempt.
+
+### Class `FaultSpoolStatus`
+
+```python
+class FaultSpoolStatus
+```
+
+Tenant-free bounded projection of one Router instance's spool.
+
+### Class `FaultSpoolTerminalPurgeResult`
+
+```python
+class FaultSpoolTerminalPurgeResult
+```
+
+Immutable evidence for one authorized bounded terminal-retention action.
+
 ## `contextunity.core.sdk.clients.shield`
 
 Path: `packages/core/src/contextunity/core/sdk/clients/shield.py`
@@ -3565,22 +4161,6 @@ Client for interacting with contextunity.shield using ContextUnit protocol.
 ## `contextunity.core.sdk.clients.shield.ShieldClient`
 
 Path: `packages/core/src/contextunity/core/sdk/clients/shield.py`
-
-### Function `decrypt`
-
-```python
-decrypt(*, ciphertext_b64: str) -> ContextUnitPayload
-```
-
-Decrypt ciphertext using Shield's KMS.
-
-### Function `encrypt`
-
-```python
-encrypt(*, data: str, algorithm: str = 'aes-256-gcm', key_ref: str = 'default') -> ContextUnitPayload
-```
-
-Encrypt plaintext data using Shield's KMS.
 
 ### Function `get_project_public_key`
 
@@ -3622,6 +4202,14 @@ list_secrets(*, prefix: str = '', tenant_id: str | None = None) -> ContextUnitPa
 
 List secrets in the Shield vault by prefix.
 
+### Function `protect_execution_trace_artifact`
+
+```python
+protect_execution_trace_artifact(request: ProtectExecutionTraceArtifactRequest) -> ProtectedExecutionTraceArtifactEnvelope
+```
+
+Protect one closed purpose/identity-bound Trace artifact.
+
 ### Function `put_secret`
 
 ```python
@@ -3654,6 +4242,14 @@ scan(*, content: str, categories: list[str] | None = None) -> ContextUnitPayload
 
 Scan content for compliance violations against Shield policies.
 
+### Function `unprotect_execution_trace_artifact`
+
+```python
+unprotect_execution_trace_artifact(request: UnprotectExecutionTraceArtifactRequest) -> UnprotectedExecutionTraceArtifact
+```
+
+Recover one already-authorized identity-bound Trace artifact.
+
 ## `contextunity.core.sdk.clients.worker`
 
 Path: `packages/core/src/contextunity/core/sdk/clients/worker.py`
@@ -3672,6 +4268,14 @@ Client for interacting with contextunity.worker.
 
 Path: `packages/core/src/contextunity/core/sdk/clients/worker.py`
 
+### Function `archive_execution_trace_artifact`
+
+```python
+archive_execution_trace_artifact(envelope: ProtectedExecutionTraceArtifactEnvelope, *, offload_profile_id: str, source_revision: int) -> ExecutionTraceArtifactArchiveReceipt
+```
+
+Store one opaque protected envelope and return a URI-free receipt.
+
 ### Function `execute_code`
 
 ```python
@@ -3688,6 +4292,14 @@ get_task_status(workflow_id: str) -> ContextUnitPayload
 
 Get status of a running workflow.
 
+### Function `purge_execution_trace_artifact_archive`
+
+```python
+purge_execution_trace_artifact_archive(receipt: ExecutionTraceArtifactArchiveReceipt) -> None
+```
+
+Delete one exact archived ciphertext object.
+
 ### Function `register_schedules`
 
 ```python
@@ -3695,6 +4307,14 @@ register_schedules(*, project_id: str, schedules: list[ContextUnitPayload], prov
 ```
 
 Register recurring workflow schedules.
+
+### Function `restore_execution_trace_artifact`
+
+```python
+restore_execution_trace_artifact(receipt: ExecutionTraceArtifactArchiveReceipt) -> ProtectedExecutionTraceArtifactEnvelope
+```
+
+Restore and validate one exact archived protected envelope.
 
 ### Function `start_workflow`
 
@@ -3846,6 +4466,322 @@ FromDatetime(dt: datetime) -> None
 ToDatetime() -> datetime
 ```
 
+## `contextunity.core.sdk.conversation`
+
+Path: `packages/core/src/contextunity/core/sdk/conversation.py`
+
+Strict Conversation History domain contracts shared by Brain callers.
+
+### Class `ConversationAppendReceipt`
+
+```python
+class ConversationAppendReceipt
+```
+
+Durable append result returned for created and duplicate requests.
+
+### Class `ConversationHistoryStats`
+
+```python
+class ConversationHistoryStats
+```
+
+Content-free tenant statistics projection.
+
+### Class `ConversationRecord`
+
+```python
+class ConversationRecord
+```
+
+One immutable Brain-owned Conversation History record.
+
+### Class `ConversationRecordRef`
+
+```python
+class ConversationRecordRef
+```
+
+Immutable content-free provenance reference to one owner record.
+
+### Class `ConversationRecordRefWire`
+
+```python
+class ConversationRecordRefWire
+```
+
+JSON-safe projection of ``ConversationRecordRef``.
+
+### Class `ConversationRecordWire`
+
+```python
+class ConversationRecordWire
+```
+
+JSON-safe L3 projection of ``ConversationRecord``.
+
+### Class `ConversationRetentionReceipt`
+
+```python
+class ConversationRetentionReceipt
+```
+
+Owner-issued receipt for an evidence-backed retention operation.
+
+### Function `conversation_content_hash`
+
+```python
+conversation_content_hash(content: str) -> str
+```
+
+Return the canonical UTF-8 content digest.
+
+### Function `conversation_record_id`
+
+```python
+conversation_record_id(*, tenant_id: str, idempotency_key: str) -> UUID
+```
+
+Derive a stable UUIDv5 record identity from tenant-scoped idempotency.
+
+### Function `conversation_record_matches_append`
+
+```python
+conversation_record_matches_append(existing: ConversationRecord, *, record_id: UUID, tenant_id: str, user_id: str, session_id: str | None, role: ConversationRole, kind: ConversationKind, content: str, content_hash: str, source_hash: str, graph_run_id: UUID | None, metadata_version: int, idempotency_key: str, metadata: JsonDict, created_at: datetime | None) -> bool
+```
+
+Return whether a retry exactly matches the durable immutable record.
+
+### Function `conversation_record_ref_to_wire`
+
+```python
+conversation_record_ref_to_wire(ref: ConversationRecordRef) -> ConversationRecordRefWire
+```
+
+Project a content-free provenance reference into a JSON-safe mapping.
+
+### Function `conversation_record_to_wire`
+
+```python
+conversation_record_to_wire(record: ConversationRecord) -> ConversationRecordWire
+```
+
+Project a strict domain record into a JSON-safe wire mapping.
+
+### Function `conversation_retention_evidence_hash`
+
+```python
+conversation_retention_evidence_hash(*, tenant_id: str, cutoff: datetime, record_ids: list[UUID]) -> str
+```
+
+Hash the exact retention selection so stale/mismatched requests fail closed.
+
+### Function `conversation_source_hash`
+
+```python
+conversation_source_hash(source_identity: str) -> str
+```
+
+Return the canonical digest of an immutable producer source identity.
+
+## `contextunity.core.sdk.execution_trace`
+
+Path: `packages/core/src/contextunity/core/sdk/execution_trace.py`
+
+Canonical terminal Execution Trace wire finalization.
+
+### Function `terminal_trace_with_digest`
+
+```python
+terminal_trace_with_digest(content: TerminalTraceContentWire) -> TerminalTraceWire
+```
+
+Attach the canonical semantic SHA-256 digest to closed trace content.
+
+## `contextunity.core.sdk.execution_trace_artifacts`
+
+Path: `packages/core/src/contextunity/core/sdk/execution_trace_artifacts.py`
+
+Closed contracts for protected per-attempt Execution Trace artifacts.
+
+### Class `ExecutionTraceArtifactArchiveReceipt`
+
+```python
+class ExecutionTraceArtifactArchiveReceipt
+```
+
+Opaque Worker storage receipt; never contains an object URI or credential.
+
+### Class `ExecutionTraceArtifactFinalizationReceipt`
+
+```python
+class ExecutionTraceArtifactFinalizationReceipt
+```
+
+Brain receipt plus the bounded ref admitted into terminal Trace v4.
+
+### Class `ExecutionTraceArtifactIdentity`
+
+```python
+class ExecutionTraceArtifactIdentity
+```
+
+Immutable identity for one artifact under one provider attempt.
+
+### Class `ExecutionTraceArtifactLifecycleProfile`
+
+```python
+class ExecutionTraceArtifactLifecycleProfile
+```
+
+C0-owned hot/archive/optional-purge policy for protected artifacts.
+
+### Class `ExecutionTraceArtifactRef`
+
+```python
+class ExecutionTraceArtifactRef
+```
+
+Bounded raw-content-free reference allowed in immutable Trace JSON.
+
+### Class `ExecutionTraceArtifactReservationReceipt`
+
+```python
+class ExecutionTraceArtifactReservationReceipt
+```
+
+Brain receipt proving protected request persistence before provider egress.
+
+### Class `ModelIOContent`
+
+```python
+class ModelIOContent
+```
+
+Exact bounded provider-bound request and visible provider response.
+
+### Class `ModelIOContentPart`
+
+```python
+class ModelIOContentPart
+```
+
+One ordered admitted textual or structured model-I/O content part.
+
+### Class `ProtectExecutionTraceArtifactRequest`
+
+```python
+class ProtectExecutionTraceArtifactRequest
+```
+
+Purpose-bound plaintext sent only to Shield's artifact protector.
+
+### Class `ProtectedExecutionTraceArtifactEnvelope`
+
+```python
+class ProtectedExecutionTraceArtifactEnvelope
+```
+
+Opaque Shield ciphertext plus deterministic keyed content evidence.
+
+### Class `ProtectedModelIOSettings`
+
+```python
+class ProtectedModelIOSettings
+```
+
+C0 protector availability, payload ceilings and lifecycle allowlist.
+
+### Class `UnprotectExecutionTraceArtifactRequest`
+
+```python
+class UnprotectExecutionTraceArtifactRequest
+```
+
+Identity-bound request to recover one already-authorized artifact.
+
+### Class `UnprotectedExecutionTraceArtifact`
+
+```python
+class UnprotectedExecutionTraceArtifact
+```
+
+Ephemeral Shield read result returned only after identity verification.
+
+## `contextunity.core.sdk.execution_trace_artifacts.ExecutionTraceArtifactLifecycleProfile`
+
+Path: `packages/core/src/contextunity/core/sdk/execution_trace_artifacts.py`
+
+### Function `validate_lifecycle`
+
+```python
+validate_lifecycle() -> 'ExecutionTraceArtifactLifecycleProfile'
+```
+
+## `contextunity.core.sdk.execution_trace_artifacts.ExecutionTraceArtifactRef`
+
+Path: `packages/core/src/contextunity/core/sdk/execution_trace_artifacts.py`
+
+### Function `validate_states`
+
+```python
+validate_states() -> 'ExecutionTraceArtifactRef'
+```
+
+Prevent payload-bearing state claims for uncaptured evidence.
+
+## `contextunity.core.sdk.execution_trace_artifacts.ModelIOContent`
+
+Path: `packages/core/src/contextunity/core/sdk/execution_trace_artifacts.py`
+
+### Function `validate_order_and_status`
+
+```python
+validate_order_and_status() -> 'ModelIOContent'
+```
+
+Require canonical independent request/response ordering.
+
+## `contextunity.core.sdk.execution_trace_artifacts.ModelIOContentPart`
+
+Path: `packages/core/src/contextunity/core/sdk/execution_trace_artifacts.py`
+
+### Function `validate_part`
+
+```python
+validate_part() -> 'ModelIOContentPart'
+```
+
+Bind safe size and MIME semantics to the exact admitted text.
+
+## `contextunity.core.sdk.execution_trace_artifacts.ProtectExecutionTraceArtifactRequest`
+
+Path: `packages/core/src/contextunity/core/sdk/execution_trace_artifacts.py`
+
+### Function `validate_plaintext`
+
+```python
+validate_plaintext() -> 'ProtectExecutionTraceArtifactRequest'
+```
+
+## `contextunity.core.sdk.execution_trace_artifacts.ProtectedModelIOSettings`
+
+Path: `packages/core/src/contextunity/core/sdk/execution_trace_artifacts.py`
+
+### Function `lifecycle_profile`
+
+```python
+lifecycle_profile(profile_id: str) -> ExecutionTraceArtifactLifecycleProfile
+```
+
+Resolve one allowlisted lifecycle profile without fallback.
+
+### Function `validate_protected_capture`
+
+```python
+validate_protected_capture() -> 'ProtectedModelIOSettings'
+```
+
 ## `contextunity.core.sdk.identity`
 
 Path: `packages/core/src/contextunity/core/sdk/identity.py`
@@ -3882,7 +4818,7 @@ Get cached required services derived from manifest.
 get_tenant_id() -> str
 ```
 
-Legacy helper — returns the first allowed tenant.
+Return the sole project tenant or fail when scope is ambiguous.
 
 ### Function `get_worker_bindings`
 
@@ -4002,6 +4938,14 @@ Path: `packages/core/src/contextunity/core/sdk/models.py`
 
 Core data models for ContextUnit SDK.
 
+### Class `CellSearchResult`
+
+```python
+class CellSearchResult
+```
+
+Canonical ranked BrainCell semantic/hybrid search result.
+
 ### Class `CotStep`
 
 ```python
@@ -4009,14 +4953,6 @@ class CotStep
 ```
 
 Chain of Thought step for agent reasoning.
-
-### Class `SearchResult`
-
-```python
-class SearchResult
-```
-
-Result from Brain semantic search.
 
 ### Class `SecurityScopes`
 
@@ -4230,6 +5166,106 @@ verify_prompt(prompt_text: str, signature_str: str, backend: HmacBackend) -> boo
 
 Verify prompt integrity against a stored signature.
 
+## `contextunity.core.sdk.provider_usage`
+
+Path: `packages/core/src/contextunity/core/sdk/provider_usage.py`
+
+Closed provider-owned token usage detail contracts.
+
+### Class `ProviderUsageDetailSchema`
+
+```python
+class ProviderUsageDetailSchema
+```
+
+Versioned provider-owned allowlist for bounded usage counters.
+
+### Class `ProviderUsageDetails`
+
+```python
+class ProviderUsageDetails
+```
+
+Admitted provider counters transported without raw response metadata.
+
+### Class `ProviderUsageField`
+
+```python
+class ProviderUsageField
+```
+
+One provider-owned declared counter.
+
+### Class `ProviderUsageRelation`
+
+```python
+class ProviderUsageRelation
+```
+
+How a detail counter relates to stable token totals.
+
+### Class `ProviderUsageUnit`
+
+```python
+class ProviderUsageUnit
+```
+
+Closed units accepted by usage-detail schemas.
+
+### Function `trusted_provider_usage_schema`
+
+```python
+trusted_provider_usage_schema(schema_id: str) -> ProviderUsageDetailSchema
+```
+
+Resolve a versioned schema published by a reviewed provider adapter.
+
+## `contextunity.core.sdk.provider_usage.ProviderUsageDetailSchema`
+
+Path: `packages/core/src/contextunity/core/sdk/provider_usage.py`
+
+### Function `field_map`
+
+```python
+field_map() -> dict[str, ProviderUsageField]
+```
+
+Return a new closed lookup map for validation.
+
+### Function `validate_schema`
+
+```python
+validate_schema() -> 'ProviderUsageDetailSchema'
+```
+
+## `contextunity.core.sdk.provider_usage.ProviderUsageDetails`
+
+Path: `packages/core/src/contextunity/core/sdk/provider_usage.py`
+
+### Function `validate_against`
+
+```python
+validate_against(schema: ProviderUsageDetailSchema, *, input_tokens: int, output_tokens: int) -> 'ProviderUsageDetails'
+```
+
+Fail closed against one adapter-owned schema and stable totals.
+
+### Function `validate_shape`
+
+```python
+validate_shape() -> 'ProviderUsageDetails'
+```
+
+## `contextunity.core.sdk.provider_usage.ProviderUsageField`
+
+Path: `packages/core/src/contextunity/core/sdk/provider_usage.py`
+
+### Function `validate_key`
+
+```python
+validate_key() -> 'ProviderUsageField'
+```
+
 ## `contextunity.core.sdk.responses`
 
 Path: `packages/core/src/contextunity/core/sdk/responses.py`
@@ -4251,22 +5287,6 @@ class EncryptWireFields
 ```
 
 Common ``ShieldClient.encrypt()`` wire keys.
-
-### Class `EpisodeRecord`
-
-```python
-class EpisodeRecord
-```
-
-Single episodic memory record from Brain.
-
-### Class `EpisodeStatsWireFields`
-
-```python
-class EpisodeStatsWireFields
-```
-
-Common ``BrainClient.get_episode_stats()`` wire keys.
 
 ### Class `ExecuteAgentWireFields`
 
@@ -4404,6 +5424,14 @@ class SynapseRecord
 
 Single BrainSynapse learning-trace record from Brain (query_synapses).
 
+### Class `TraceFinalizationReceipt`
+
+```python
+class TraceFinalizationReceipt
+```
+
+Durable Brain receipt for one terminal graph-run finalization.
+
 ### Class `TraceRecord`
 
 ```python
@@ -4478,13 +5506,13 @@ Parse a protobuf request into a ContextUnit.
 
 Path: `packages/core/src/contextunity/core/sdk/streaming/__init__.py`
 
-Bidirectional gRPC streaming for federated tool execution.
+Closed federated delivery protocol and project-side streaming bridge.
 
 ## `contextunity.core.sdk.streaming.bidi`
 
 Path: `packages/core/src/contextunity/core/sdk/streaming/bidi.py`
 
-ContextUnity SDK — BiDi Stream Transport.
+Project-side client for the closed federated tool delivery protocol.
 
 ### Class `FederatedToolCallContext`
 
@@ -4492,23 +5520,109 @@ ContextUnity SDK — BiDi Stream Transport.
 class FederatedToolCallContext
 ```
 
-Verified caller context forwarded from Router to project-owned tools.
+Verified Router-derived identity delivered to a project-owned tool.
 
 ### Function `format_grpc_error`
 
 ```python
-format_grpc_error(e: Exception) -> str
+format_grpc_error(exc: Exception) -> str
 ```
-
-Format gRPC error into a concise one-liner.
 
 ### Function `run_stream_loop`
 
 ```python
-run_stream_loop(router_url: str, project_id: str, tool_names: list[str], tool_handler: ToolHandler, register_fn: ManifestRegistrationCallback | None = None, backend: AuthBackend | None = None) -> None
+run_stream_loop(router_url: str, project_id: str, tool_names: list[str], tool_handler: ToolHandler, register_fn: ManifestRegistrationCallback | None = None, backend: AuthBackend | None = None, *, allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, resume_window_seconds: int = 300, max_cache_entries: int = 1024, max_message_bytes: int = {'cls': 'ExprBinOp', 'left': '256', 'operator': '*', 'right': '1024'}) -> None
 ```
 
-Reconnect loop — keeps stream alive with exponential backoff.
+Reconnect transport while retaining one process-local idempotency cache.
+
+## `contextunity.core.sdk.streaming.delivery`
+
+Path: `packages/core/src/contextunity/core/sdk/streaming/delivery.py`
+
+Closed v1 protocol for Router-to-project federated tool delivery.
+
+### Class `AcceptedAck`
+
+```python
+class AcceptedAck
+```
+
+### Class `DeliveryMessage`
+
+```python
+class DeliveryMessage
+```
+
+Strict base for one delivery-stream message.
+
+### Class `DeliveryProtocolError`
+
+```python
+class DeliveryProtocolError
+```
+
+### Class `DeliveryRequest`
+
+```python
+class DeliveryRequest
+```
+
+### Class `DeliveryStatusRequest`
+
+```python
+class DeliveryStatusRequest
+```
+
+### Class `ExecutorHeartbeat`
+
+```python
+class ExecutorHeartbeat
+```
+
+### Class `ExecutorReady`
+
+```python
+class ExecutorReady
+```
+
+### Class `ExecutorRegistered`
+
+```python
+class ExecutorRegistered
+```
+
+### Class `FinalDeliveryReceipt`
+
+```python
+class FinalDeliveryReceipt
+```
+
+### Class `RouterKeepalive`
+
+```python
+class RouterKeepalive
+```
+
+### Function `parse_delivery_message`
+
+```python
+parse_delivery_message(payload: object) -> ToolDeliveryEnvelope
+```
+
+Validate one closed message and reject unknown/legacy wire shapes.
+
+## `contextunity.core.sdk.streaming.delivery.DeliveryMessage`
+
+Path: `packages/core/src/contextunity/core/sdk/streaming/delivery.py`
+
+### Function `to_payload`
+
+```python
+to_payload() -> ContextUnitPayload
+```
+
+Serialize once at the typed protocol-to-ContextUnit boundary.
 
 ## `contextunity.core.sdk.streaming.sync_bridge`
 
@@ -4722,6 +5836,22 @@ Path: `packages/core/src/contextunity/core/sdk/types.py`
 
 Shared SDK typing aliases.
 
+### Class `AgenticGuidanceDescriptorWire`
+
+```python
+class AgenticGuidanceDescriptorWire
+```
+
+Identify the verified guidance artifact without transporting its content.
+
+### Class `AgenticGuidanceEvidenceWire`
+
+```python
+class AgenticGuidanceEvidenceWire
+```
+
+Carry one origin-derived applicability result as bounded trace metadata.
+
 ### Class `AsyncFederatedToolCallable`
 
 ```python
@@ -4730,6 +5860,38 @@ class AsyncFederatedToolCallable
 
 Async toolkit bridge wrapper around a federated ``@tool`` method.
 
+### Class `BrainReadEvidenceWire`
+
+```python
+class BrainReadEvidenceWire
+```
+
+Raw-content-free Brain-read control outcome.
+
+### Class `ChronosDecisionWire`
+
+```python
+class ChronosDecisionWire
+```
+
+Raw-content-free in-GraphRun RouterChronos decision.
+
+### Class `ExecutionTraceArtifactIdentityWire`
+
+```python
+class ExecutionTraceArtifactIdentityWire
+```
+
+Immutable tenant/project/run/provider-attempt artifact identity.
+
+### Class `ExecutionTraceArtifactRefWire`
+
+```python
+class ExecutionTraceArtifactRefWire
+```
+
+Raw-content-free protected artifact reference attached to one model attempt.
+
 ### Class `FederatedToolCallable`
 
 ```python
@@ -4737,6 +5899,22 @@ class FederatedToolCallable
 ```
 
 Project tool function registered via ``@federated_tool`` or ``@tool``.
+
+### Class `FinalVerdictWire`
+
+```python
+class FinalVerdictWire
+```
+
+Closed terminal decision evidence without mutation authority.
+
+### Class `GraphCycleWire`
+
+```python
+class GraphCycleWire
+```
+
+Distinct graph-cycle identity, never a node-attempt alias.
 
 ### Class `GrpcUnaryUnaryClientContinuation`
 
@@ -4753,6 +5931,22 @@ class ManifestRegistrationCallback
 ```
 
 Bootstrap reconnect hook returning the Shield URL, if any.
+
+### Class `PromptEvidenceWire`
+
+```python
+class PromptEvidenceWire
+```
+
+Bounded prompt evidence; user content is always default-denied.
+
+### Class `ProviderUsageDetailsWire`
+
+```python
+class ProviderUsageDetailsWire
+```
+
+Bounded admitted provider counters for one model attempt.
 
 ### Class `ReplaceableClientCallDetails`
 
@@ -4778,6 +5972,22 @@ class SyncIteratorFactory
 
 Factory returning a blocking iterator (used by sync stream bridges).
 
+### Class `TerminalTraceContentWire`
+
+```python
+class TerminalTraceContentWire
+```
+
+Canonical terminal trace content before its digest is attached.
+
+### Class `TerminalTraceWire`
+
+```python
+class TerminalTraceWire
+```
+
+Closed L3 terminal trace accepted by Brain's existing LogTrace RPC.
+
 ### Class `TokenProviderFactory`
 
 ```python
@@ -4794,6 +6004,14 @@ class TokenStringProvider
 
 Lazy factory returning a bearer token string or structured ``ContextToken``.
 
+### Class `ToolEffectReceiptWire`
+
+```python
+class ToolEffectReceiptWire
+```
+
+Raw-content-free terminal projection of one Router tool-effect receipt.
+
 ### Class `ToolHandler`
 
 ```python
@@ -4801,6 +6019,36 @@ class ToolHandler
 ```
 
 Protocol for unified federated tool execution handlers.
+
+### Class `TraceControlEvidenceWire`
+
+```python
+class TraceControlEvidenceWire
+```
+
+Bounded control evidence attached to one completed Execution Trace.
+
+### Class `TraceReplanRequestWire`
+
+```python
+class TraceReplanRequestWire
+```
+
+### Class `TraceStepWire`
+
+```python
+class TraceStepWire
+```
+
+One closed ordered terminal execution attempt.
+
+### Class `TraceUsageWire`
+
+```python
+class TraceUsageWire
+```
+
+Router-normalized terminal usage transported without recomputation.
 
 ### Function `coerce_struct_data`
 
@@ -4825,7 +6073,7 @@ Verifier backend resolution for ContextToken authentication.
 ### Function `build_verifier_backend`
 
 ```python
-build_verifier_backend(token_str: str, *, shield_url: str | None = None, service_name: str = 'Service', config: SharedConfig | None = None) -> VerifierBackend | None
+build_verifier_backend(token_str: str, *, shield_url: str | None = None, service_name: str = 'Service', config: SharedConfig | None = None, posture: AuthRuntimePosture | None = None, allow_local_platform_hmac: bool = False) -> VerifierBackend | None
 ```
 
 Parse the kid and build the appropriate verifier backend.
@@ -4931,6 +6179,494 @@ validate_safe_url(url: object, allow_local: bool = False) -> str
 ```
 
 Validate a URL to prevent Server-Side Request Forgery (SSRF).
+
+## `contextunity.core.service_health`
+
+Path: `packages/core/src/contextunity/core/service_health/__init__.py`
+
+Bounded service liveness and derived degradation contracts.
+
+## `contextunity.core.service_health.config`
+
+Path: `packages/core/src/contextunity/core/service_health/config.py`
+
+C0 resolution for the optional service-degradation projection.
+
+### Class `ResolvedServiceDegradationConfig`
+
+```python
+class ResolvedServiceDegradationConfig
+```
+
+Validated runtime configuration with no caller-controlled authority.
+
+### Function `resolve_service_degradation_config`
+
+```python
+resolve_service_degradation_config(config: SharedConfig) -> ResolvedServiceDegradationConfig | None
+```
+
+Resolve the default-off projection from C0 and shared Redis only.
+
+## `contextunity.core.service_health.grpc`
+
+Path: `packages/core/src/contextunity/core/service_health/grpc.py`
+
+Official gRPC health lifecycle for ContextUnity service servers.
+
+### Class `StandardGrpcHealthLifecycle`
+
+```python
+class StandardGrpcHealthLifecycle
+```
+
+Own aggregate plus exact named-service health state.
+
+### Function `install_standard_health`
+
+```python
+install_standard_health(server, *, service: ServiceName) -> StandardGrpcHealthLifecycle
+```
+
+Register the official health service before a gRPC server starts.
+
+## `contextunity.core.service_health.grpc.StandardGrpcHealthLifecycle`
+
+Path: `packages/core/src/contextunity/core/service_health/grpc.py`
+
+### Function `set_not_serving`
+
+```python
+set_not_serving() -> None
+```
+
+### Function `set_serving`
+
+```python
+set_serving() -> None
+```
+
+## `contextunity.core.service_health.models`
+
+Path: `packages/core/src/contextunity/core/service_health/models.py`
+
+Closed CU-455 service runtime, degradation, and operator-view contracts.
+
+### Class `ServiceDegradationCode`
+
+```python
+class ServiceDegradationCode
+```
+
+Only source conditions admitted to the v1 degradation plane.
+
+### Class `ServiceDegradationHint`
+
+```python
+class ServiceDegradationHint
+```
+
+Ephemeral post-mutation refresh hint; never retained history.
+
+### Class `ServiceDegradationSignal`
+
+```python
+class ServiceDegradationSignal
+```
+
+One active, deduplicated signal stored in a full snapshot.
+
+### Class `ServiceDegradationSnapshot`
+
+```python
+class ServiceDegradationSnapshot
+```
+
+Versioned full active-signal state for one exact runtime.
+
+### Class `ServiceDegradationTransition`
+
+```python
+class ServiceDegradationTransition
+```
+
+Source adapter input; recovered state is never persisted.
+
+### Class `ServiceHealthTarget`
+
+```python
+class ServiceHealthTarget
+```
+
+Discriminated, non-user-widenable transport-health target.
+
+### Class `ServiceHealthView`
+
+```python
+class ServiceHealthView
+```
+
+Reader output that keeps transport liveness and degradation distinct.
+
+### Class `ServiceRuntimeIdentity`
+
+```python
+class ServiceRuntimeIdentity
+```
+
+Exact identity of one registered service process boot.
+
+## `contextunity.core.service_health.models.ServiceDegradationSignal`
+
+Path: `packages/core/src/contextunity/core/service_health/models.py`
+
+### Function `validate_signal`
+
+```python
+validate_signal() -> Self
+```
+
+## `contextunity.core.service_health.models.ServiceDegradationSnapshot`
+
+Path: `packages/core/src/contextunity/core/service_health/models.py`
+
+### Function `validate_sorted_unique_signals`
+
+```python
+validate_sorted_unique_signals() -> Self
+```
+
+## `contextunity.core.service_health.models.ServiceDegradationTransition`
+
+Path: `packages/core/src/contextunity/core/service_health/models.py`
+
+### Function `validate_code_shape`
+
+```python
+validate_code_shape() -> Self
+```
+
+## `contextunity.core.service_health.models.ServiceHealthTarget`
+
+Path: `packages/core/src/contextunity/core/service_health/models.py`
+
+### Function `validate_target`
+
+```python
+validate_target() -> Self
+```
+
+## `contextunity.core.service_health.models.ServiceRuntimeIdentity`
+
+Path: `packages/core/src/contextunity/core/service_health/models.py`
+
+### Function `validate_service_target`
+
+```python
+validate_service_target() -> Self
+```
+
+## `contextunity.core.service_health.publisher`
+
+Path: `packages/core/src/contextunity/core/service_health/publisher.py`
+
+Fail-isolated process-local aggregation of bounded degradation signals.
+
+### Class `ServiceDegradationPublisher`
+
+```python
+class ServiceDegradationPublisher
+```
+
+Deduplicate transitions and project a bounded full snapshot.
+
+### Class `ServiceDegradationSnapshotStore`
+
+```python
+class ServiceDegradationSnapshotStore
+```
+
+## `contextunity.core.service_health.publisher.ServiceDegradationPublisher`
+
+Path: `packages/core/src/contextunity/core/service_health/publisher.py`
+
+### Function `close`
+
+```python
+close() -> None
+```
+
+### Function `reconcile`
+
+```python
+reconcile(transitions: tuple[ServiceDegradationTransition, ...]) -> bool
+```
+
+Idempotently reconcile one level-triggered typed source status.
+
+### Function `report`
+
+```python
+report(transition: ServiceDegradationTransition) -> bool
+```
+
+Apply one closed transition; projection failures never escape.
+
+### Function `report_many`
+
+```python
+report_many(transitions: tuple[ServiceDegradationTransition, ...]) -> bool
+```
+
+Apply one typed source status as one full atomic process snapshot.
+
+### Function `start`
+
+```python
+start(*, refresh_interval_seconds: float) -> None
+```
+
+### Function `submit`
+
+```python
+submit(transition: ServiceDegradationTransition) -> bool
+```
+
+Coalesce one optional source transition without blocking its caller.
+
+### Function `submit_reconciliation`
+
+```python
+submit_reconciliation(transitions: tuple[ServiceDegradationTransition, ...]) -> bool
+```
+
+Coalesce a level-triggered source sample without delaying its owner.
+
+## `contextunity.core.service_health.publisher.ServiceDegradationSnapshotStore`
+
+Path: `packages/core/src/contextunity/core/service_health/publisher.py`
+
+### Function `close`
+
+```python
+close() -> None
+```
+
+### Function `write_snapshot`
+
+```python
+write_snapshot(snapshot: ServiceDegradationSnapshot) -> bool
+```
+
+## `contextunity.core.service_health.reader`
+
+Path: `packages/core/src/contextunity/core/service_health/reader.py`
+
+Reconciled operator reader: registry identity, transport health, then snapshot.
+
+### Class `ServiceHealthReader`
+
+```python
+class ServiceHealthReader
+```
+
+Build bounded views without allowing degradation to govern liveness.
+
+## `contextunity.core.service_health.reader.ServiceHealthReader`
+
+Path: `packages/core/src/contextunity/core/service_health/reader.py`
+
+### Function `aclose`
+
+```python
+aclose() -> None
+```
+
+Close the reader-owned degradation store exactly once.
+
+### Function `read`
+
+```python
+read() -> tuple[ServiceHealthView, ...]
+```
+
+## `contextunity.core.service_health.redis`
+
+Path: `packages/core/src/contextunity/core/service_health/redis.py`
+
+Runtime-fenced Redis snapshot and wake-up hint transport.
+
+### Class `RedisServiceDegradationStore`
+
+```python
+class RedisServiceDegradationStore
+```
+
+Persist full snapshots only while the matching registry runtime is live.
+
+### Class `SnapshotReadResult`
+
+```python
+class SnapshotReadResult
+```
+
+Closed reader result; only a valid empty snapshot may indicate recovery.
+
+### Function `create_redis_degradation_store`
+
+```python
+create_redis_degradation_store(config: ResolvedServiceDegradationConfig) -> RedisServiceDegradationStore
+```
+
+Create a strict async Redis store without making projection startup-fatal.
+
+### Function `snapshot_key`
+
+```python
+snapshot_key(identity: ServiceRuntimeIdentity) -> str
+```
+
+## `contextunity.core.service_health.redis.RedisServiceDegradationStore`
+
+Path: `packages/core/src/contextunity/core/service_health/redis.py`
+
+### Function `close`
+
+```python
+close() -> None
+```
+
+### Function `read_snapshot`
+
+```python
+read_snapshot(identity: ServiceRuntimeIdentity, *, now: datetime | None = None) -> SnapshotReadResult
+```
+
+### Function `write_snapshot`
+
+```python
+write_snapshot(snapshot: ServiceDegradationSnapshot) -> bool
+```
+
+## `contextunity.core.service_health.redis.SnapshotReadResult`
+
+Path: `packages/core/src/contextunity/core/service_health/redis.py`
+
+### Function `absent`
+
+```python
+absent(cls) -> 'SnapshotReadResult'
+```
+
+### Function `invalid`
+
+```python
+invalid(cls) -> 'SnapshotReadResult'
+```
+
+### Function `stale_runtime`
+
+```python
+stale_runtime(cls) -> 'SnapshotReadResult'
+```
+
+### Function `valid`
+
+```python
+valid(cls, snapshot: ServiceDegradationSnapshot) -> 'SnapshotReadResult'
+```
+
+## `contextunity.core.service_health.runtime`
+
+Path: `packages/core/src/contextunity/core/service_health/runtime.py`
+
+Process-local ownership for one exact service runtime handle.
+
+### Class `ServiceDegradationPublisherProtocol`
+
+```python
+class ServiceDegradationPublisherProtocol
+```
+
+### Class `ServiceRuntimeHandle`
+
+```python
+class ServiceRuntimeHandle
+```
+
+Lifecycle resources bound to one exact process boot.
+
+### Function `get_service_runtime_handle`
+
+```python
+get_service_runtime_handle(service: ServiceName) -> ServiceRuntimeHandle | None
+```
+
+### Function `install_service_runtime_handle`
+
+```python
+install_service_runtime_handle(handle: ServiceRuntimeHandle) -> None
+```
+
+### Function `remove_service_runtime_handle`
+
+```python
+remove_service_runtime_handle(service: ServiceName, *, runtime_id: UUID) -> bool
+```
+
+### Function `reset_service_runtime_registry`
+
+```python
+reset_service_runtime_registry() -> None
+```
+
+Testing-only state reset; production teardown uses exact removal.
+
+### Function `try_get_service_degradation_publisher`
+
+```python
+try_get_service_degradation_publisher(service: ServiceName) -> ServiceDegradationPublisherProtocol | None
+```
+
+## `contextunity.core.service_health.runtime.ServiceDegradationPublisherProtocol`
+
+Path: `packages/core/src/contextunity/core/service_health/runtime.py`
+
+### Function `close`
+
+```python
+close() -> None
+```
+
+### Function `reconcile`
+
+```python
+reconcile(transitions: tuple[ServiceDegradationTransition, ...]) -> bool
+```
+
+### Function `report`
+
+```python
+report(transition: ServiceDegradationTransition) -> bool
+```
+
+### Function `report_many`
+
+```python
+report_many(transitions: tuple[ServiceDegradationTransition, ...]) -> bool
+```
+
+### Function `submit`
+
+```python
+submit(transition: ServiceDegradationTransition) -> bool
+```
+
+### Function `submit_reconciliation`
+
+```python
+submit_reconciliation(transitions: tuple[ServiceDegradationTransition, ...]) -> bool
+```
 
 ## `contextunity.core.signing`
 
@@ -5071,7 +6807,7 @@ Global signing backend registry.
 ### Function `get_signing_backend`
 
 ```python
-get_signing_backend(project_id: str | None = None, project_secret: str | None = None, shield_url: str | None = None, *, shield_enabled: bool = False) -> AuthBackend
+get_signing_backend(project_id: str | None = None, project_secret: str | None = None, platform_secret: str | None = None, shield_url: str | None = None, *, shield_enabled: bool = False) -> AuthBackend
 ```
 
 Get the signing backend for token operations.
@@ -5101,7 +6837,7 @@ Router-compatible Shield bootstrap for autonomous service processes.
 ### Function `configure_service_signing_backend`
 
 ```python
-configure_service_signing_backend(security: SharedSecurityConfig, *, project_id: str, shield_enabled: bool, shield_url: str, service_name: str, allowed_tenants: tuple[str, ...], register_global: bool = True) -> HmacBackend | SessionTokenBackend
+configure_service_signing_backend(security: SharedSecurityConfig, *, project_id: str, local_mode: bool, shield_enabled: bool, shield_url: str, service_name: str, allowed_tenants: tuple[str, ...], register_global: bool = True) -> HmacBackend | SessionTokenBackend
 ```
 
 Bootstrap HMAC or Shield auth using the Router-compatible exchange.
@@ -5544,6 +7280,22 @@ class ContextToken
 
 Authorization token for ContextUnit operations.
 
+### Class `PlatformBound`
+
+```python
+class PlatformBound
+```
+
+Explicit signed platform authority; never inferred from a null project.
+
+### Class `ProjectBound`
+
+```python
+class ProjectBound
+```
+
+Signed authority bound to one exact manifest project id.
+
 ### Class `TokenBuilder`
 
 ```python
@@ -5555,7 +7307,7 @@ Token Minting, Attenuation, and Security Verification Registry.
 ### Function `get_brain_service_token`
 
 ```python
-get_brain_service_token(caller: str, *, allowed_tenants: Iterable[str] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> ContextToken
+get_brain_service_token(caller: str, *, allowed_tenants: Iterable[str] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, project_binding: ProjectBinding | None = None) -> ContextToken
 ```
 
 Return a cached service→Brain ContextToken with caller-appropriate permissions.
@@ -5563,7 +7315,7 @@ Return a cached service→Brain ContextToken with caller-appropriate permissions
 ### Function `mint_service_token`
 
 ```python
-mint_service_token(token_id: str, *, permissions: Iterable[str], ttl_s: float = {'cls': 'ExprName', 'member': None, 'name': '_DEFAULT_SERVICE_TTL'}, allowed_tenants: Iterable[str] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> ContextToken
+mint_service_token(token_id: str, *, permissions: Iterable[str], ttl_s: float = {'cls': 'ExprName', 'member': None, 'name': '_DEFAULT_SERVICE_TTL'}, allowed_tenants: Iterable[str] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, project_binding: ProjectBinding | None = None) -> ContextToken
 ```
 
 Mint or return a cached service-to-service ContextToken.
@@ -5627,7 +7379,7 @@ Derive a new, attenuated token with reduced capabilities and updated delegation 
 ### Function `mint_root`
 
 ```python
-mint_root(*, user_ctx: dict[str, JsonValue], permissions: Iterable[str], ttl_s: float, allowed_tenants: Iterable[str] | None = None, user_id: str | None = None, agent_id: str | None = None, user_namespace: str = 'default') -> ContextToken
+mint_root(*, user_ctx: dict[str, JsonValue], permissions: Iterable[str], ttl_s: float, project_binding: ProjectBinding | None = None, allowed_tenants: Iterable[str] | None = None, user_id: str | None = None, agent_id: str | None = None, user_namespace: str = 'default') -> ContextToken
 ```
 
 Create a new root capability token with specified permissions and identity attributes.
@@ -5647,6 +7399,36 @@ verify_unit_access(token: object, unit: ContextUnit, *, operation: str = 'read')
 ```
 
 Verify that the token is authorized to access a specific ContextUnit resource.
+
+## `contextunity.core.trace_inspection`
+
+Path: `packages/core/src/contextunity/core/trace_inspection.py`
+
+Closed operator-safe projection for terminal Execution Trace inspection.
+
+### Class `TraceInspection`
+
+```python
+class TraceInspection
+```
+
+Allowlisted Trace fields safe for platform operator rendering.
+
+### Class `TraceInspectionPage`
+
+```python
+class TraceInspectionPage
+```
+
+Bounded closed page of operator-safe Trace summaries.
+
+### Function `validate_trace_terminal_status`
+
+```python
+validate_trace_terminal_status(value: str) -> TraceTerminalStatus
+```
+
+Validate one canonical terminal Trace status at a public boundary.
 
 ## `contextunity.core.types`
 
@@ -5823,3 +7605,149 @@ set_details(details: str) -> None
 ```python
 set_trailing_metadata(metadata: tuple[tuple[str, str], ...]) -> None
 ```
+
+## `contextunity.core.udb`
+
+Path: `packages/core/src/contextunity/core/udb.py`
+
+Closed shared contracts for UniversalDebugBus negative-experience evidence.
+
+### Class `DebugCase`
+
+```python
+class DebugCase
+```
+
+Tenant-scoped aggregate over immutable UDB occurrence/recovery evidence.
+
+### Class `DebugCaseDetail`
+
+```python
+class DebugCaseDetail
+```
+
+One case plus independently bounded, raw-content-free history lists.
+
+### Class `DebugCaseMitigationView`
+
+```python
+class DebugCaseMitigationView
+```
+
+Bounded mitigation history without replay or idempotency authority.
+
+### Class `DebugCaseOccurrenceView`
+
+```python
+class DebugCaseOccurrenceView
+```
+
+Bounded raw-content-free occurrence row for operator correlation.
+
+### Class `DebugCaseQuery`
+
+```python
+class DebugCaseQuery
+```
+
+Bounded tenant query selected by verified context, never payload tenancy.
+
+### Class `DebugCaseRecoveryView`
+
+```python
+class DebugCaseRecoveryView
+```
+
+Bounded verified-recovery history without comparison-key duplication.
+
+### Class `DebugCaseTransitionView`
+
+```python
+class DebugCaseTransitionView
+```
+
+Bounded resolution/reopen history for one tenant-owned case.
+
+### Class `ErrorEvidencePolicyV1`
+
+```python
+class ErrorEvidencePolicyV1
+```
+
+Versioned comparable-exposure and ``q_error`` policy for UDB v1.
+
+### Class `FaultOccurrence`
+
+```python
+class FaultOccurrence
+```
+
+One immutable, redacted, idempotent negative-experience occurrence.
+
+### Class `MitigationAttempt`
+
+```python
+class MitigationAttempt
+```
+
+Immutable attempted mitigation; it never increments comparable success.
+
+### Class `RecoveryEvidence`
+
+```python
+class RecoveryEvidence
+```
+
+Immutable, policy-bound positive evidence for one existing DebugCase.
+
+### Class `ReopenDebugCase`
+
+```python
+class ReopenDebugCase
+```
+
+Revision-bound explicit reopen linked to a persisted trigger occurrence.
+
+### Class `ResolveDebugCase`
+
+```python
+class ResolveDebugCase
+```
+
+Revision-bound explicit case resolution after sufficient recovery evidence.
+
+### Class `UdbComparisonKey`
+
+```python
+class UdbComparisonKey
+```
+
+Closed key defining when a fault and success exposure are comparable.
+
+### Function `udb_fingerprint`
+
+```python
+udb_fingerprint(*, fault_code: str, comparison_key: UdbComparisonKey) -> str
+```
+
+Return the stable v1 digest from explicitly safe, closed inputs only.
+
+## `contextunity.core.udb.ErrorEvidencePolicyV1`
+
+Path: `packages/core/src/contextunity/core/udb.py`
+
+### Function `is_comparable`
+
+```python
+is_comparable(left: UdbComparisonKey, right: UdbComparisonKey) -> bool
+```
+
+Return whether two closed keys belong to one exposure population.
+
+### Function `q_error`
+
+```python
+q_error(*, fault_count: int, success_count: int) -> float
+```
+
+Calculate the accepted v1 score without time-based decay.

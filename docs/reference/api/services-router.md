@@ -7,8 +7,8 @@ Package: `contextunity.router`
 Code path: `services/router`
 Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 
-Modules: `404`
-Public classes/functions/methods: `1111`
+Modules: `544`
+Public classes/functions/methods: `1585`
 
 ## `contextunity.router`
 
@@ -352,7 +352,7 @@ get(key: str, default: object = None) -> object
 
 Path: `services/router/src/contextunity/router/conductor/resolve.py`
 
-Resolve effective RouterConductor policy: L0 ``router.yml`` ∪ L1 project manifest.
+Resolve effective RouterConductor policy: C0 ``router.yml`` ∪ C1 project manifest.
 
 ### Class `ResolvedConductorPolicy`
 
@@ -360,15 +360,15 @@ Resolve effective RouterConductor policy: L0 ``router.yml`` ∪ L1 project manif
 class ResolvedConductorPolicy
 ```
 
-Effective cost-aware selection settings after L0 ∪ L1 merge.
+Effective cost-aware selection settings after C0 ∪ C1 merge.
 
 ### Function `resolve_conductor_policy`
 
 ```python
-resolve_conductor_policy(*, project_config: Mapping[str, object] | None = None) -> ResolvedConductorPolicy
+resolve_conductor_policy(*, project_config: RegisteredProjectConfig | None = None) -> ResolvedConductorPolicy
 ```
 
-Merge L0 ``ConductorSettings`` with L1 ``router.config.conductor`` (if registered).
+Merge C0 ``ConductorSettings`` with C1 ``router.config.conductor`` (if registered).
 
 ## `contextunity.router.conductor.runtime`
 
@@ -411,10 +411,10 @@ Increment a conductor runtime alarm counter from integration call sites.
 ### Function `select_model_runtime`
 
 ```python
-select_model_runtime(*, tenant_id: str, task_type: str, node_role: str, project_config: Mapping[str, object] | None = None, brain_client: SynapseQueryClient | None = None, pinned_model: str | None = None, default_safe_model: str | None = None, max_cost_usd: float | None = None, input_tokens_estimate: int | None = None, output_tokens_estimate: int | None = None, scope_path: str | None = None, federated_binding: FederatedBindingContext | None = None, require_catalog_for_static: bool = False) -> tuple[str | None, ModelSelectionResult | None, ResolvedConductorPolicy]
+select_model_runtime(*, tenant_id: str, task_type: str, node_role: str, project_config: RegisteredProjectConfig | None = None, brain_client: SynapseQueryClient | None = None, pinned_model: str | None = None, default_safe_model: str | None = None, max_cost_usd: float | None = None, input_tokens_estimate: int | None = None, output_tokens_estimate: int | None = None, scope_path: str | None = None, federated_binding: FederatedBindingContext | None = None, require_catalog_for_static: bool = False) -> tuple[str | None, ModelSelectionResult | None, ResolvedConductorPolicy]
 ```
 
-Full runtime selection: gate + L0∪L1 + catalog + optional Brain Q.
+Full runtime selection: gate + C0∪C1 + catalog + optional Brain Q.
 
 ## `contextunity.router.conductor.selection`
 
@@ -532,7 +532,7 @@ Modular configuration system for contextunity.router.
 
 Path: `services/router/src/contextunity/router/core/config/auto_extract.py`
 
-Shared AutoExtract config models (router.yml L0 + graph config.memory L2).
+Shared AutoExtract config models (router.yml C0 + graph config.memory C2).
 
 ### Class `AutoExtractGraphCompletionConfig`
 
@@ -582,11 +582,41 @@ class AutoExtractUserMessageSettings
 
 Extract scheduling after each user turn on an LLM node.
 
+## `contextunity.router.core.config.fault_spool`
+
+Path: `services/router/src/contextunity/router/core/config/fault_spool.py`
+
+Router C0 configuration for its instance-local FaultSpool.
+
+### Class `FaultSpoolConfig`
+
+```python
+class FaultSpoolConfig
+```
+
+C0-owned limits and SQLite controls for one Router-local spool.
+
 ## `contextunity.router.core.config.main`
 
 Path: `services/router/src/contextunity/router/core/config/main.py`
 
 Main configuration class that combines all config modules.
+
+### Class `AgenticGuidanceSettings`
+
+```python
+class AgenticGuidanceSettings
+```
+
+Select the trusted guidance bundle Router must verify before serving model calls.
+
+### Class `FederatedDeliverySettings`
+
+```python
+class FederatedDeliverySettings
+```
+
+C0 hard bounds for the mandatory federated delivery protocol.
 
 ### Class `RouterConfig`
 
@@ -595,6 +625,22 @@ class RouterConfig
 ```
 
 Main configuration class for contextunity.router.
+
+### Class `TaskDagChronosSettings`
+
+```python
+class TaskDagChronosSettings
+```
+
+C0 bounds resolved once by the secured Task-DAG runtime.
+
+### Class `VerdictSettings`
+
+```python
+class VerdictSettings
+```
+
+Operator-owned ceilings for the default-off RouterCensor runtime.
 
 ### Function `load_config`
 
@@ -612,6 +658,14 @@ reset_core_config() -> None
 
 Clear cached config and config-derived runtime resources.
 
+### Function `resolve_runtime_endpoints`
+
+```python
+resolve_runtime_endpoints(config: RouterConfig) -> RouterConfig
+```
+
+Resolve mesh endpoints via Redis discovery (service process only).
+
 ### Function `set_core_config`
 
 ```python
@@ -619,6 +673,16 @@ set_core_config(config: RouterConfig) -> None
 ```
 
 Install a config and invalidate config-derived runtime resources.
+
+## `contextunity.router.core.config.main.AgenticGuidanceSettings`
+
+Path: `services/router/src/contextunity/router/core/config/main.py`
+
+### Function `validate_trusted_release`
+
+```python
+validate_trusted_release() -> AgenticGuidanceSettings
+```
 
 ## `contextunity.router.core.config.main.RouterConfig`
 
@@ -632,11 +696,45 @@ validate_auto_extract_coordination() -> RouterConfig
 
 Require shared coordination for auto-extract outside local mode.
 
+## `contextunity.router.core.config.main.VerdictSettings`
+
+Path: `services/router/src/contextunity/router/core/config/main.py`
+
+### Function `validate_fail_closed_actions`
+
+```python
+validate_fail_closed_actions() -> VerdictSettings
+```
+
 ## `contextunity.router.core.config.models`
 
 Path: `services/router/src/contextunity/router/core/config/models.py`
 
 Model and LLM configuration — Pydantic schemas for provider selection, fallback chains, and response formats.
+
+### Class `BrainReadBulkheadSettings`
+
+```python
+class BrainReadBulkheadSettings
+```
+
+### Class `BrainReadCoalescingSettings`
+
+```python
+class BrainReadCoalescingSettings
+```
+
+### Class `BrainReadDegradationSettings`
+
+```python
+class BrainReadDegradationSettings
+```
+
+### Class `BrainReadsSettings`
+
+```python
+class BrainReadsSettings
+```
 
 ### Class `ConductorSettings`
 
@@ -644,7 +742,7 @@ Model and LLM configuration — Pydantic schemas for provider selection, fallbac
 class ConductorSettings
 ```
 
-L0 RouterConductor gates (``router.yml`` ``conductor.*``) — Phase 3 M05.
+C0 RouterConductor gates (``router.yml`` ``conductor.*``) — Phase 3 M05.
 
 ### Class `LLMConfig`
 
@@ -702,6 +800,14 @@ class SynapseLookupSettings
 
 Rollout gate for BrainSynapse query injection.
 
+### Class `UdbProducerSettings`
+
+```python
+class UdbProducerSettings
+```
+
+Operator-only Router UDB delivery, retry and local spool controls.
+
 ## `contextunity.router.core.config.models.ConductorSettings`
 
 Path: `services/router/src/contextunity/router/core/config/models.py`
@@ -733,6 +839,56 @@ validate_fallback_models(cls, value: list[str]) -> list[str]
 ```
 
 Validate every global fallback as an executable model reference.
+
+## `contextunity.router.core.config.observability`
+
+Path: `services/router/src/contextunity/router/core/config/observability.py`
+
+C0-owned external telemetry exporter profiles and resource bounds.
+
+### Class `ExporterProfile`
+
+```python
+class ExporterProfile
+```
+
+Immutable allowlisted external exporter destination.
+
+### Class `ObservabilityExportSettings`
+
+```python
+class ObservabilityExportSettings
+```
+
+Process-owned exporter registry and explicit OSS-direct posture.
+
+## `contextunity.router.core.config.observability.ExporterProfile`
+
+Path: `services/router/src/contextunity/router/core/config/observability.py`
+
+### Function `validate_destination`
+
+```python
+validate_destination() -> 'ExporterProfile'
+```
+
+## `contextunity.router.core.config.observability.ObservabilityExportSettings`
+
+Path: `services/router/src/contextunity/router/core/config/observability.py`
+
+### Function `profile`
+
+```python
+profile(profile_id: str) -> ExporterProfile
+```
+
+Resolve one configured profile without fallback.
+
+### Function `validate_registry`
+
+```python
+validate_registry() -> 'ObservabilityExportSettings'
+```
 
 ## `contextunity.router.core.config.providers`
 
@@ -787,14 +943,6 @@ class InceptionConfig
 ```
 
 Inception Labs API configuration (Mercury-2 diffusion LLM).
-
-### Class `LangfuseConfig`
-
-```python
-class LangfuseConfig
-```
-
-Langfuse observability platform configuration.
 
 ### Class `LocalOpenAIConfig`
 
@@ -959,6 +1107,38 @@ set_current_access_token(token: ContextToken) -> Token[ContextToken | None]
 ```
 
 Set access token in current async context.
+
+## `contextunity.router.core.conversation_history`
+
+Path: `services/router/src/contextunity/router/core/conversation_history.py`
+
+Router-owned projection into Brain Conversation History append contracts.
+
+### Class `ConversationHistoryAppender`
+
+```python
+class ConversationHistoryAppender
+```
+
+Narrow SDK capability required by the Router projection.
+
+### Function `append_router_conversation_record`
+
+```python
+append_router_conversation_record(client: ConversationHistoryAppender, *, tenant_id: str, user_id: str, session_id: str | None, content: str, role: ConversationRole = 'assistant', kind: ConversationKind = 'turn_summary', graph_run_id: str | UUID | None = None, idempotency_key: str | None = None, metadata: JsonDict | None = None) -> ConversationRecordRef
+```
+
+Derive immutable Router provenance and append through the typed SDK.
+
+## `contextunity.router.core.conversation_history.ConversationHistoryAppender`
+
+Path: `services/router/src/contextunity/router/core/conversation_history.py`
+
+### Function `append_conversation_record`
+
+```python
+append_conversation_record(*, record_id: UUID, tenant_id: str, user_id: str, session_id: str | None, role: ConversationRole, kind: ConversationKind, content: str, content_hash: str, source_hash: str, graph_run_id: UUID | None, idempotency_key: str, metadata: JsonDict | None = None) -> ConversationAppendReceipt
+```
 
 ## `contextunity.router.core.exceptions`
 
@@ -1202,7 +1382,7 @@ Persist a ContextUnit to the underlying store.
 
 Path: `services/router/src/contextunity/router/core/memory.py`
 
-Memory manager — orchestrates Semantic, Episodic, and Entity memory layers.
+Memory manager — orchestrates Semantic, Conversation History, and Entity memory layers.
 
 ### Class `MemoryManager`
 
@@ -1210,7 +1390,7 @@ Memory manager — orchestrates Semantic, Episodic, and Entity memory layers.
 class MemoryManager
 ```
 
-Orchestrates Semantic, Episodic, and Entity memory layers.
+Orchestrates Semantic, Conversation History, and Entity memory layers.
 
 ## `contextunity.router.core.memory.MemoryManager`
 
@@ -1219,23 +1399,23 @@ Path: `services/router/src/contextunity/router/core/memory.py`
 ### Function `compile_context`
 
 ```python
-compile_context(user_id: str, query: str, session_id: str | None = None, tenant_id: str = 'default') -> str
+compile_context(user_id: str, query: str, session_id: str | None = None) -> str
 ```
 
 Assemble a system context block from multiple memory layers.
 
-### Function `record_episode`
+### Function `record_conversation`
 
 ```python
-record_episode(user_id: str, content: str, session_id: str, metadata: JsonDict | None = None, tenant_id: str = 'default') -> str
+record_conversation(user_id: str, content: str, session_id: str, metadata: JsonDict | None = None) -> str
 ```
 
-Persist a new interaction to episodic memory via Brain.
+Persist a new interaction to conversation history memory via Brain.
 
 ### Function `upsert_fact`
 
 ```python
-upsert_fact(user_id: str, key: str, value: WireValue, confidence: float = 1.0, tenant_id: str = 'default') -> None
+upsert_fact(user_id: str, key: str, value: WireValue, confidence: float = 1.0) -> None
 ```
 
 Store a persistent fact as canonical BrainCell (cell_kind='fact').
@@ -1632,6 +1812,290 @@ Path: `services/router/src/contextunity/router/cortex/__init__.py`
 
 RAG cortex - LangGraph agent implementation.
 
+## `contextunity.router.cortex.brain_reads`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/__init__.py`
+
+Router-owned Brain-read control contracts and runtime.
+
+## `contextunity.router.cortex.brain_reads.bulkhead`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/bulkhead.py`
+
+Router Brain-read bulkhead over the shared fair scheduler.
+
+### Class `BrainReadBulkhead`
+
+```python
+class BrainReadBulkhead
+```
+
+### Function `remaining_seconds`
+
+```python
+remaining_seconds(deadline_at: float) -> float
+```
+
+## `contextunity.router.cortex.brain_reads.bulkhead.BrainReadBulkhead`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/bulkhead.py`
+
+### Function `acquire`
+
+```python
+acquire(tenant_id: str, *, deadline_at: float) -> AsyncGenerator[float, None]
+```
+
+### Function `snapshot`
+
+```python
+snapshot(tenant_id: str) -> BrainReadPressure
+```
+
+## `contextunity.router.cortex.brain_reads.coalescer`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/coalescer.py`
+
+Exact in-flight Brain-read coalescing with closed result types.
+
+### Class `ExactBrainReadCoalescer`
+
+```python
+class ExactBrainReadCoalescer
+```
+
+Share only an identical in-flight read; never cache completed data.
+
+## `contextunity.router.cortex.brain_reads.coalescer.ExactBrainReadCoalescer`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/coalescer.py`
+
+### Function `run`
+
+```python
+run(request: BrainReadRequest, *, create_owner: Callable[{'cls': 'ExprList', 'elements': []}, Awaitable[BrainReadResult]], deadline_at: float) -> tuple[BrainReadResult, bool]
+```
+
+Run or join an exact request.
+
+## `contextunity.router.cortex.brain_reads.contracts`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/contracts.py`
+
+Closed contracts for Router-controlled Brain reads.
+
+### Class `BrainReadAuthority`
+
+```python
+class BrainReadAuthority
+```
+
+Verified authority dimensions that participate in exact identity.
+
+### Class `BrainReadCoalescerFullError`
+
+```python
+class BrainReadCoalescerFullError
+```
+
+### Class `BrainReadDeadlineExceededError`
+
+```python
+class BrainReadDeadlineExceededError
+```
+
+### Class `BrainReadEvidenceUnavailableError`
+
+```python
+class BrainReadEvidenceUnavailableError
+```
+
+### Class `BrainReadQueueFullError`
+
+```python
+class BrainReadQueueFullError
+```
+
+### Class `CellSearchRead`
+
+```python
+class CellSearchRead
+```
+
+### Class `CellSearchResultSet`
+
+```python
+class CellSearchResultSet
+```
+
+### Class `MemoryRead`
+
+```python
+class MemoryRead
+```
+
+### Class `MemoryResultSet`
+
+```python
+class MemoryResultSet
+```
+
+### Class `SynapseRead`
+
+```python
+class SynapseRead
+```
+
+### Class `SynapseResultSet`
+
+```python
+class SynapseResultSet
+```
+
+### Function `depth_for_limit`
+
+```python
+depth_for_limit(limit: int, *, standard: int, deep: int) -> BrainReadDepth
+```
+
+### Function `request_identity`
+
+```python
+request_identity(request: BrainReadRequest) -> str
+```
+
+Hash every authority and concrete query field; retain no raw query key.
+
+### Function `request_kind`
+
+```python
+request_kind(request: BrainReadRequest) -> BrainReadKind
+```
+
+### Function `with_effective_depth`
+
+```python
+with_effective_depth(request: BrainReadRequest, depth: BrainReadDepth) -> BrainReadRequest
+```
+
+Return a concrete query whose limits reflect a shallower tier.
+
+## `contextunity.router.cortex.brain_reads.contracts.BrainReadAuthority`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/contracts.py`
+
+### Function `from_token`
+
+```python
+from_token(cls, *, token: ContextToken, tenant_id: str, visibility_scope: str) -> BrainReadAuthority
+```
+
+## `contextunity.router.cortex.brain_reads.control`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/control.py`
+
+Composition root for resolved Brain reads.
+
+### Class `BrainReadControlPlane`
+
+```python
+class BrainReadControlPlane
+```
+
+Resolve policy, exact ownership, fair bulkhead acquisition and one deadline.
+
+### Class `BrainReadExecution`
+
+```python
+class BrainReadExecution
+```
+
+### Function `get_brain_read_control_plane`
+
+```python
+get_brain_read_control_plane() -> BrainReadControlPlane
+```
+
+### Function `reset_brain_read_control_plane`
+
+```python
+reset_brain_read_control_plane() -> None
+```
+
+## `contextunity.router.cortex.brain_reads.control.BrainReadControlPlane`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/control.py`
+
+### Function `execute`
+
+```python
+execute(request: BrainReadRequest, operation: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'execute', 'name': 'BrainReadRequest'}]}, Awaitable[BrainReadResult]]) -> tuple[BrainReadResult, BrainReadExecution]
+```
+
+### Function `from_config`
+
+```python
+from_config(cls) -> BrainReadControlPlane
+```
+
+## `contextunity.router.cortex.brain_reads.policy`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/policy.py`
+
+Pure Brain-read degradation policy.
+
+### Class `BrainReadPressure`
+
+```python
+class BrainReadPressure
+```
+
+### Class `BrainReadPressureSource`
+
+```python
+class BrainReadPressureSource
+```
+
+Trusted runtime boundary for scheduler-owned pressure observations.
+
+### Class `RetrievalDegradationPolicy`
+
+```python
+class RetrievalDegradationPolicy
+```
+
+## `contextunity.router.cortex.brain_reads.policy.BrainReadPressure`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/policy.py`
+
+### Function `utilization`
+
+```python
+utilization() -> float
+```
+
+## `contextunity.router.cortex.brain_reads.policy.BrainReadPressureSource`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/policy.py`
+
+### Function `snapshot`
+
+```python
+snapshot(tenant_id: str) -> BrainReadPressure
+```
+
+## `contextunity.router.cortex.brain_reads.policy.RetrievalDegradationPolicy`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/policy.py`
+
+### Function `resolve`
+
+```python
+resolve(request: BrainReadRequest, pressure: BrainReadPressure) -> tuple[BrainReadRequest, bool]
+```
+
+Resolve concrete SDK parameters; never return evidence-only degradation.
+
 ## `contextunity.router.cortex.builder`
 
 Path: `services/router/src/contextunity/router/cortex/builder.py`
@@ -1785,7 +2249,7 @@ Runner entrypoint for the dispatcher agent.
 ### Function `invoke_dispatcher`
 
 ```python
-invoke_dispatcher(messages: Sequence[BaseMessage] | list[MessageDict], tenant_id: str = 'default', session_id: str = 'default', platform: str = 'api', metadata: ExecutionMetadata | None = None, max_iterations: int = 10, allowed_tools: list[str] | None = None, denied_tools: list[str] | None = None, trace_id: str | None = None, access_token: ContextToken | None = None) -> DispatcherState
+invoke_dispatcher(messages: Sequence[BaseMessage] | list[MessageDict], tenant_id: str | None = None, session_id: str = 'default', platform: str = 'api', metadata: ExecutionMetadata | None = None, max_iterations: int = 10, allowed_tools: list[str] | None = None, denied_tools: list[str] | None = None, trace_id: str | None = None, access_token: ContextToken | None = None) -> DispatcherState
 ```
 
 Invoke the dispatcher agent synchronously to obtain the final execution state.
@@ -1793,7 +2257,7 @@ Invoke the dispatcher agent synchronously to obtain the final execution state.
 ### Function `stream_dispatcher`
 
 ```python
-stream_dispatcher(messages: Sequence[BaseMessage] | list[MessageDict], tenant_id: str = 'default', session_id: str = 'default', platform: str = 'api', metadata: ExecutionMetadata | None = None, max_iterations: int = 10, allowed_tools: list[str] | None = None, denied_tools: list[str] | None = None, trace_id: str | None = None, access_token: ContextToken | None = None) -> AsyncIterator[StateUpdate]
+stream_dispatcher(messages: Sequence[BaseMessage] | list[MessageDict], tenant_id: str | None = None, session_id: str = 'default', platform: str = 'api', metadata: ExecutionMetadata | None = None, max_iterations: int = 10, allowed_tools: list[str] | None = None, denied_tools: list[str] | None = None, trace_id: str | None = None, access_token: ContextToken | None = None) -> AsyncIterator[StateUpdate]
 ```
 
 Stream execution updates and events from the dispatcher agent.
@@ -1910,7 +2374,7 @@ Check requested tool calls against discovery, permissions, and risk policy.
 
 Path: `services/router/src/contextunity/router/cortex/dispatcher_agent/nodes/tools.py`
 
-Dispatcher tool execution node — runs approved tool calls inside secure_node.
+Dispatcher tool execution through the sole Router effect gateway.
 
 ### Function `tools_executor_node`
 
@@ -1918,7 +2382,7 @@ Dispatcher tool execution node — runs approved tool calls inside secure_node.
 tools_executor_node(state: GraphState, config: RunnableConfig) -> StateUpdate
 ```
 
-Execute tool calls from the last agent message using LangGraph ToolNode.
+Execute validated assistant tool calls through ``ToolInvocationGateway``.
 
 ## `contextunity.router.cortex.dispatcher_agent.nodes.trace`
 
@@ -2036,6 +2500,278 @@ class BrainEvent
 
 A standardized, host-neutral telemetry event emitted during graph execution.
 
+## `contextunity.router.cortex.fault_spool`
+
+Path: `services/router/src/contextunity/router/cortex/fault_spool.py`
+
+Router-owned replay runner for the service-local typed UDB fault spool.
+
+### Class `RouterUdbReplayClient`
+
+```python
+class RouterUdbReplayClient
+```
+
+The only typed Brain SDK operations a Router spool replay may invoke.
+
+### Class `RouterUdbReplayClientFactory`
+
+```python
+class RouterUdbReplayClientFactory
+```
+
+Creates a tenant-attenuated Router service client for one claimed row.
+
+### Function `append_router_fault_spool_delivery`
+
+```python
+append_router_fault_spool_delivery(delivery: FaultSpoolDelivery) -> None
+```
+
+Preserve a direct-UDB delivery failure in Router's own local spool only.
+
+### Function `get_router_fault_spool`
+
+```python
+get_router_fault_spool() -> FaultSpool
+```
+
+Resolve the one Router-instance spool from operator-only C0 config.
+
+### Function `get_router_udb_client_for_tenant`
+
+```python
+get_router_udb_client_for_tenant(tenant_id: str) -> RouterUdbReplayClient | None
+```
+
+Construct a per-row service token only for an explicitly configured tenant.
+
+### Function `import_router_legacy_fault_spool`
+
+```python
+import_router_legacy_fault_spool() -> FaultSpoolLegacyImportResult | None
+```
+
+Perform the explicit, bounded C0 legacy import before normal replay starts.
+
+### Function `replay_router_fault_spool`
+
+```python
+replay_router_fault_spool(*, spool: FaultSpool | None = None, holder_id: str | None = None, client_for_tenant: RouterUdbReplayClientFactory | None = None, delivery_timeout_seconds: int | None = None) -> FaultSpoolBatchResult
+```
+
+Run one bounded Router-local replay batch without cross-service access.
+
+### Function `reset_router_fault_spool`
+
+```python
+reset_router_fault_spool() -> None
+```
+
+Drop the config-derived local spool cache between config lifecycles/tests.
+
+### Function `run_router_fault_spool_loop`
+
+```python
+run_router_fault_spool_loop(stop_event) -> None
+```
+
+Keep Router-owned local pending rows replaying while the service runs.
+
+## `contextunity.router.cortex.fault_spool.RouterUdbReplayClient`
+
+Path: `services/router/src/contextunity/router/cortex/fault_spool.py`
+
+### Function `report_fault_occurrence`
+
+```python
+report_fault_occurrence(occurrence: FaultOccurrence) -> DebugCase
+```
+
+### Function `report_recovery_evidence`
+
+```python
+report_recovery_evidence(evidence: RecoveryEvidence) -> DebugCase
+```
+
+## `contextunity.router.cortex.fault_spool_store`
+
+Path: `services/router/src/contextunity/router/cortex/fault_spool_store.py`
+
+Router-local SQLite/WAL delivery outbox for typed UDB fault evidence.
+
+### Class `FaultSpool`
+
+```python
+class FaultSpool
+```
+
+Transactional, service-local SQLite/WAL outbox for typed UDB delivery.
+
+### Class `FaultSpoolCapacityError`
+
+```python
+class FaultSpoolCapacityError
+```
+
+Raised before an append would exceed the configured bounded local capacity.
+
+### Class `FaultSpoolClaim`
+
+```python
+class FaultSpoolClaim
+```
+
+Internal retry claim; the token binds a result to its pre-I/O attempt.
+
+### Class `FaultSpoolIdempotencyConflict`
+
+```python
+class FaultSpoolIdempotencyConflict
+```
+
+Raised when one UDB idempotency identity carries different immutable data.
+
+### Class `FaultSpoolLeaseError`
+
+```python
+class FaultSpoolLeaseError
+```
+
+Raised when a caller attempts a replay transition without its active lease.
+
+### Class `FaultSpoolLegacyImportResult`
+
+```python
+class FaultSpoolLegacyImportResult
+```
+
+Bounded, content-free result of importing one approved Router UDB JSONL file.
+
+### Class `FaultSpoolOccurrenceDelivery`
+
+```python
+class FaultSpoolOccurrenceDelivery
+```
+
+Closed command that retries one immutable UDB fault occurrence.
+
+### Class `FaultSpoolRecord`
+
+```python
+class FaultSpoolRecord
+```
+
+One immutable delivery plus mutable bounded replay state.
+
+### Class `FaultSpoolRecoveryDelivery`
+
+```python
+class FaultSpoolRecoveryDelivery
+```
+
+Closed command that retries positive evidence without inventing a fault.
+
+### Function `fault_spool_operator_record`
+
+```python
+fault_spool_operator_record(record: FaultSpoolRecord) -> FaultSpoolOperatorRecord
+```
+
+Project a stored row for an authorized operator without its delivery payload.
+
+## `contextunity.router.cortex.fault_spool_store.FaultSpool`
+
+Path: `services/router/src/contextunity/router/cortex/fault_spool_store.py`
+
+### Function `acknowledge`
+
+```python
+acknowledge(claim: FaultSpoolClaim, acknowledgement: FaultSpoolAcknowledgement, *, now: datetime | None = None) -> FaultSpoolRecord
+```
+
+Mark a claimed row replayed only after the UDB caller has a receipt.
+
+### Function `acquire_replay_lease`
+
+```python
+acquire_replay_lease(holder_id: str, *, now: datetime | None = None) -> bool
+```
+
+Acquire or renew the only active local replay/disposition lease.
+
+### Function `append`
+
+```python
+append(delivery: FaultSpoolDelivery, *, now: datetime | None = None) -> FaultSpoolRecord
+```
+
+Atomically insert a safe closed delivery or return its exact duplicate.
+
+### Function `claim_batch`
+
+```python
+claim_batch(holder_id: str, *, limit: int, exclude_record_ids: Collection[UUID] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, now: datetime | None = None) -> list[FaultSpoolClaim]
+```
+
+Record attempts before I/O and claim at most ``limit`` eligible rows.
+
+### Function `discard_by_policy`
+
+```python
+discard_by_policy(record_id: UUID, disposition: FaultSpoolPolicyDisposition, *, now: datetime | None = None) -> FaultSpoolRecord
+```
+
+Store an explicit authorized disposition for a pending or poison record.
+
+### Function `fail_retriable`
+
+```python
+fail_retriable(claim: FaultSpoolClaim, *, error_code: str, now: datetime | None = None) -> FaultSpoolRecord
+```
+
+Retain retryable delivery or poison it at the bounded attempt ceiling.
+
+### Function `import_legacy_router_udb_jsonl`
+
+```python
+import_legacy_router_udb_jsonl(source: Path) -> FaultSpoolLegacyImportResult
+```
+
+Import only exact legacy Router UDB fallback shapes, never generic DLQ events.
+
+### Function `inspect`
+
+```python
+inspect(*, limit: int = 100) -> list[FaultSpoolRecord]
+```
+
+Return bounded typed rows for an already-authorized local operator surface.
+
+### Function `poison`
+
+```python
+poison(claim: FaultSpoolClaim, *, reason_code: str, now: datetime | None = None) -> FaultSpoolRecord
+```
+
+Quarantine a malformed or unsupported claimed delivery without deletion.
+
+### Function `purge_terminal`
+
+```python
+purge_terminal(*, actor_id: str, now: datetime | None = None) -> FaultSpoolTerminalPurgeResult
+```
+
+Evidence then purge one C0-bounded batch of aged terminal rows only.
+
+### Function `status`
+
+```python
+status(*, now: datetime | None = None) -> FaultSpoolStatus
+```
+
+Return a tenant-free, bounded read-only capacity and lifecycle projection.
+
 ## `contextunity.router.cortex.graph_boundary`
 
 Path: `services/router/src/contextunity/router/cortex/graph_boundary.py`
@@ -2127,7 +2863,7 @@ Await in-flight background tasks for tests.
 ### Function `maybe_schedule_auto_extract`
 
 ```python
-maybe_schedule_auto_extract(*, state: GraphState, episode_id: str, trigger: AutoExtractTrigger = 'graph_completion') -> None
+maybe_schedule_auto_extract(*, state: GraphState, conversation_record_ref: ConversationRecordRef, trigger: AutoExtractTrigger = 'graph_completion') -> None
 ```
 
 Validate state and schedule a non-blocking auto-extract run.
@@ -2138,7 +2874,7 @@ Validate state and schedule a non-blocking auto-extract run.
 maybe_schedule_auto_extract_on_user_turn(*, state: GraphState) -> None
 ```
 
-Schedule extraction after an LLM user-turn completion.
+Persist the user turn, then schedule extraction from its durable ref.
 
 ### Function `run_auto_extract`
 
@@ -2373,7 +3109,7 @@ Model selection and candidate extraction for auto-extraction.
 ### Function `extract_candidates`
 
 ```python
-extract_candidates(messages: list[ConversationMessage], *, model_id: str, tenant_id: str, user_id: str, episode_id: str, extractor: CandidateExtractor | None = None, invocation_state: GraphState | None = None) -> list[ExtractedCellCandidate]
+extract_candidates(messages: list[ConversationMessage], *, model_id: str, tenant_id: str, user_id: str, conversation_record_ref: ConversationRecordRef, extractor: CandidateExtractor | None = None, invocation_state: GraphState | None = None) -> list[ExtractedCellCandidate]
 ```
 
 Extract candidates with an injected test seam or configured model.
@@ -2526,6 +3262,294 @@ shield_prompt_path(project_id: str, node_name: str, *, graph_key: str | None = N
 
 Return the canonical Shield path for a node prompt.
 
+## `contextunity.router.cortex.router_censor`
+
+Path: `services/router/src/contextunity/router/cortex/router_censor.py`
+
+Pure bounded RouterCensor policy decisions for one secured GraphRun.
+
+### Class `CensorFaultEvidence`
+
+```python
+class CensorFaultEvidence
+```
+
+Bounded UDB case projection used by RouterCensor.
+
+### Class `CoordinationSummary`
+
+```python
+class CoordinationSummary
+```
+
+Closed Task-DAG slot summary; never a Blackboard payload projection.
+
+### Class `GraphRunControlPolicy`
+
+```python
+class GraphRunControlPolicy
+```
+
+Resolved C0∩C1 ceilings and closed action set for one GraphRun.
+
+### Class `ReplanRequest`
+
+```python
+class ReplanRequest
+```
+
+Terminal immutable Phase-4 projection for a future RouterArchitect.
+
+### Class `ResolvedControlEvidence`
+
+```python
+class ResolvedControlEvidence
+```
+
+Immutable evidence bundle resolved at the secured Router boundary.
+
+### Class `RouterCensor`
+
+```python
+class RouterCensor
+```
+
+Evaluate one immutable evidence bundle without I/O or hidden defaults.
+
+### Class `RouterCensorVerdict`
+
+```python
+class RouterCensorVerdict
+```
+
+One typed RouterCensor decision and its bounded terminal projection.
+
+### Class `SynapseQEvidence`
+
+```python
+class SynapseQEvidence
+```
+
+Bounded BrainSynapse Q projection with no action or context payload.
+
+## `contextunity.router.cortex.router_censor.RouterCensor`
+
+Path: `services/router/src/contextunity/router/cortex/router_censor.py`
+
+### Function `decide`
+
+```python
+decide(policy: GraphRunControlPolicy, evidence: ResolvedControlEvidence) -> RouterCensorVerdict
+```
+
+Return the highest-priority fail-closed decision for current evidence.
+
+## `contextunity.router.cortex.router_censor_config`
+
+Path: `services/router/src/contextunity/router/cortex/router_censor_config.py`
+
+Resolve one immutable C0∩C1 RouterCensor policy at secured ingress.
+
+### Function `resolve_graph_run_control_policy`
+
+```python
+resolve_graph_run_control_policy(*, c0: VerdictSettings, project_config: RegisteredProjectConfig, graph_id: str) -> GraphRunControlPolicy | None
+```
+
+Intersect project limits with operator ceilings; C1 cannot enable or widen.
+
+## `contextunity.router.cortex.router_censor_runtime`
+
+Path: `services/router/src/contextunity/router/cortex/router_censor_runtime.py`
+
+Secured RouterCensor evidence resolution and action application.
+
+### Class `RouterCensorBrainReader`
+
+```python
+class RouterCensorBrainReader
+```
+
+### Class `RouterCensorControlError`
+
+```python
+class RouterCensorControlError
+```
+
+### Class `RouterCensorEvidenceReader`
+
+```python
+class RouterCensorEvidenceReader
+```
+
+Bounded tenant-scoped UDB and BrainSynapse projection.
+
+### Class `RouterCensorHardAbort`
+
+```python
+class RouterCensorHardAbort
+```
+
+### Class `RouterCensorHumanReviewRequired`
+
+```python
+class RouterCensorHumanReviewRequired
+```
+
+### Class `RouterCensorReplanRequested`
+
+```python
+class RouterCensorReplanRequested
+```
+
+### Class `RouterCensorRetryRequested`
+
+```python
+class RouterCensorRetryRequested
+```
+
+### Class `RouterCensorRuntime`
+
+```python
+class RouterCensorRuntime
+```
+
+One request-scoped RouterCensor composition root.
+
+### Class `RouterCensorSoftAbort`
+
+```python
+class RouterCensorSoftAbort
+```
+
+### Function `get_active_censor_memory_depth`
+
+```python
+get_active_censor_memory_depth() -> str | None
+```
+
+Read mutable request-owned degradation state across child task contexts.
+
+## `contextunity.router.cortex.router_censor_runtime.RouterCensorBrainReader`
+
+Path: `services/router/src/contextunity/router/cortex/router_censor_runtime.py`
+
+### Function `query_debug_cases`
+
+```python
+query_debug_cases(query: DebugCaseQuery) -> list[DebugCase]
+```
+
+### Function `query_recurring_faults`
+
+```python
+query_recurring_faults(query: DebugCaseQuery) -> list[DebugCase]
+```
+
+### Function `query_synapses`
+
+```python
+query_synapses(*, tenant_id: str | None = None, action_type: str | None = None, agent_id: str | None = None, node_role: str | None = None, status: str | None = None, scope_path: str | None = None, min_q: float = 0.6, limit: int = 5) -> list[SynapseRecord]
+```
+
+## `contextunity.router.cortex.router_censor_runtime.RouterCensorEvidenceReader`
+
+Path: `services/router/src/contextunity/router/cortex/router_censor_runtime.py`
+
+### Function `read`
+
+```python
+read(*, identity: ExecutionIdentity, token: ContextToken, current_fault_refs: tuple[FaultRef, ...], node_name: str, node_attempt_id: UUID | None = None) -> tuple[tuple[CensorFaultEvidence, ...], tuple[SynapseQEvidence, ...], ReferenceIntegrity]
+```
+
+## `contextunity.router.cortex.router_censor_runtime.RouterCensorRuntime`
+
+Path: `services/router/src/contextunity/router/cortex/router_censor_runtime.py`
+
+### Function `enforce`
+
+```python
+enforce(verdict: RouterCensorVerdict) -> None
+```
+
+### Function `evaluate`
+
+```python
+evaluate(*, state: GraphState, node_name: str, result: StateUpdate, node_failed: bool = False, node_attempt_id: UUID | None = None) -> RouterCensorVerdict
+```
+
+### Function `reset`
+
+```python
+reset() -> None
+```
+
+## `contextunity.router.cortex.router_chronos`
+
+Path: `services/router/src/contextunity/router/cortex/router_chronos.py`
+
+Closed in-GraphRun RouterChronos time and attempt enforcement.
+
+### Class `RouterChronos`
+
+```python
+class RouterChronos
+```
+
+One resolved deadline/eligibility projection for one secured GraphRun.
+
+### Class `RouterChronosAttemptBudgetExceeded`
+
+```python
+class RouterChronosAttemptBudgetExceeded
+```
+
+The resolved GraphRun node-attempt budget has been exhausted.
+
+### Class `RouterChronosCycleBudgetExceeded`
+
+```python
+class RouterChronosCycleBudgetExceeded
+```
+
+The resolved GraphRun graph-cycle budget has been exhausted.
+
+### Class `RouterChronosDeadlineExceeded`
+
+```python
+class RouterChronosDeadlineExceeded
+```
+
+The resolved GraphRun wall-time deadline has elapsed.
+
+### Class `RouterChronosError`
+
+```python
+class RouterChronosError
+```
+
+Base closed failure for an in-run RouterChronos control decision.
+
+## `contextunity.router.cortex.router_chronos.RouterChronos`
+
+Path: `services/router/src/contextunity/router/cortex/router_chronos.py`
+
+### Function `begin_graph_cycle`
+
+```python
+begin_graph_cycle(*, superstep: int) -> UUID | None
+```
+
+Begin one distinct LangGraph superstep and return its stable cycle id.
+
+### Function `begin_node_attempt`
+
+```python
+begin_node_attempt() -> None
+```
+
+Begin one secured node attempt before its implementation executes.
+
 ## `contextunity.router.cortex.secure_node`
 
 Path: `services/router/src/contextunity/router/cortex/secure_node.py`
@@ -2539,6 +3563,154 @@ make_secure_node(node_name: str, node_func: NodeFunc, node_spec: CompilerNodeSpe
 ```
 
 Wrap a LangGraph node to enforce strict capability stripping and security invariants.
+
+### Function `record_tenant_attenuation_facade`
+
+```python
+record_tenant_attenuation_facade(*, node_name: str, parent_scope: tuple[str, ...], child_scope: tuple[str, ...], token_id: str) -> None
+```
+
+### Function `valid_tool_binding_modes_facade`
+
+```python
+valid_tool_binding_modes_facade() -> Set[str]
+```
+
+## `contextunity.router.cortex.secure_node_execution`
+
+Path: `services/router/src/contextunity/router/cortex/secure_node_execution.py`
+
+Execution lifecycle for capability-stripped graph nodes.
+
+### Class `BuildNodeExecutionObservation`
+
+```python
+class BuildNodeExecutionObservation
+```
+
+### Class `DispatchCustomEvent`
+
+```python
+class DispatchCustomEvent
+```
+
+### Class `RecordNodeExecutionObservation`
+
+```python
+class RecordNodeExecutionObservation
+```
+
+### Function `build_secure_wrapper`
+
+```python
+build_secure_wrapper(*, node_name: str, node_func: NodeFunc, spec: CompilerNodeSpec, execute_with_token: ExecuteWithToken, resolve_scopes_and_pii: ResolveScopesAndPii, check_prompt_integrity: PromptIntegrityChecker, dispatch_custom_event: DispatchCustomEvent, build_node_execution_observation: BuildNodeExecutionObservation, record_node_execution_observation: RecordNodeExecutionObservation) -> NodeFunc
+```
+
+Bind the original execution closures to one secure node.
+
+## `contextunity.router.cortex.secure_node_facade_dependencies`
+
+Path: `services/router/src/contextunity/router/cortex/secure_node_facade_dependencies.py`
+
+Typed late-bound dependencies for extracted secure-node closures.
+
+### Class `FacadeCallable`
+
+```python
+class FacadeCallable
+```
+
+Resolve an original secure-node facade callable for every invocation.
+
+### Class `FacadeLogger`
+
+```python
+class FacadeLogger
+```
+
+### Class `FacadeStringSet`
+
+```python
+class FacadeStringSet
+```
+
+### Class `RecordTenantAttenuation`
+
+```python
+class RecordTenantAttenuation
+```
+
+### Class `SecureNodeLogger`
+
+```python
+class SecureNodeLogger
+```
+
+## `contextunity.router.cortex.secure_node_facade_dependencies.FacadeLogger`
+
+Path: `services/router/src/contextunity/router/cortex/secure_node_facade_dependencies.py`
+
+### Function `debug`
+
+```python
+debug(message: str, args: object = ()) -> None
+```
+
+### Function `warning`
+
+```python
+warning(message: str, args: object = ()) -> None
+```
+
+## `contextunity.router.cortex.secure_node_facade_dependencies.SecureNodeLogger`
+
+Path: `services/router/src/contextunity/router/cortex/secure_node_facade_dependencies.py`
+
+### Function `debug`
+
+```python
+debug(message: str, args: object = ()) -> None
+```
+
+### Function `warning`
+
+```python
+warning(message: str, args: object = ()) -> None
+```
+
+## `contextunity.router.cortex.secure_node_prompt`
+
+Path: `services/router/src/contextunity/router/cortex/secure_node_prompt.py`
+
+Prompt-integrity closure for secure nodes.
+
+### Function `build_prompt_integrity_checker`
+
+```python
+build_prompt_integrity_checker(*, node_name: str, prompt_signature: str | None) -> PromptIntegrityChecker
+```
+
+Bind the original prompt-integrity closure to one node.
+
+## `contextunity.router.cortex.secure_node_security`
+
+Path: `services/router/src/contextunity/router/cortex/secure_node_security.py`
+
+Capability, tenant, and PII resolution for secure nodes.
+
+### Class `ResolveEffectiveTenants`
+
+```python
+class ResolveEffectiveTenants
+```
+
+### Function `build_security_helpers`
+
+```python
+build_security_helpers(*, node_name: str, spec: CompilerNodeSpec, requires_llm: bool, execute_tools: list[str] | None, service_scopes: list[str] | None, pii_masking: bool, model_secret_ref: str | None, pass_through_token: bool, resolve_node_effective_tenants: ResolveEffectiveTenants) -> tuple[ExecuteWithToken, ResolveScopesAndPii]
+```
+
+Bind the original security closures to one secure-node configuration.
 
 ## `contextunity.router.cortex.services`
 
@@ -2722,14 +3894,6 @@ Reset and destroy the singleton dispatcher service.
 
 Path: `services/router/src/contextunity/router/cortex/services/dispatcher.py`
 
-### Function `invoke`
-
-```python
-invoke(messages: Sequence[BaseMessage], *, access_token: ContextToken, tenant_id: str = 'default', session_id: str = 'default', platform: str = 'api', metadata: ExecutionMetadata | None = None, max_iterations: int = 10, allowed_tools: list[str] | None = None, denied_tools: list[str] | None = None, trace_id: str | None = None) -> DispatcherState
-```
-
-Invoke the dispatcher agent.
-
 ### Function `reset`
 
 ```python
@@ -2738,13 +3902,85 @@ reset() -> None
 
 Reset the compiled graph, forcing recompilation on next use.
 
+## `contextunity.router.cortex.services.dispatcher_runtime`
+
+Path: `services/router/src/contextunity/router/cortex/services/dispatcher_runtime.py`
+
+Invocation and streaming runtime for the dispatcher service.
+
+### Class `DispatcherRuntimeMixin`
+
+```python
+class DispatcherRuntimeMixin
+```
+
+Runtime methods composed into :class:`DispatcherService`.
+
+## `contextunity.router.cortex.services.dispatcher_runtime.DispatcherRuntimeMixin`
+
+Path: `services/router/src/contextunity/router/cortex/services/dispatcher_runtime.py`
+
+### Function `invoke`
+
+```python
+invoke(messages: Sequence[BaseMessage], *, access_token: ContextToken, tenant_id: str | None = None, session_id: str = 'default', platform: str = 'api', metadata: ExecutionMetadata | None = None, max_iterations: int = 10, allowed_tools: list[str] | None = None, denied_tools: list[str] | None = None, trace_id: str | None = None) -> DispatcherState
+```
+
+Invoke the dispatcher agent.
+
 ### Function `stream`
 
 ```python
-stream(messages: Sequence[BaseMessage], *, access_token: ContextToken, tenant_id: str = 'default', session_id: str = 'default', platform: str = 'api', metadata: ExecutionMetadata | None = None, max_iterations: int = 10, allowed_tools: list[str] | None = None, denied_tools: list[str] | None = None, trace_id: str | None = None) -> AsyncIterator[StateUpdate]
+stream(messages: Sequence[BaseMessage], *, access_token: ContextToken, tenant_id: str | None = None, session_id: str = 'default', platform: str = 'api', metadata: ExecutionMetadata | None = None, max_iterations: int = 10, allowed_tools: list[str] | None = None, denied_tools: list[str] | None = None, trace_id: str | None = None) -> AsyncIterator[StateUpdate]
 ```
 
 Stream results from the dispatcher agent.
+
+## `contextunity.router.cortex.services.dispatcher_runtime_dependencies`
+
+Path: `services/router/src/contextunity/router/cortex/services/dispatcher_runtime_dependencies.py`
+
+Late-bound compatibility dependencies for dispatcher runtime methods.
+
+### Function `ConfigurationError`
+
+```python
+ConfigurationError(*, message: str) -> Exception
+```
+
+Build the exception selected through the legacy dispatcher facade.
+
+### Function `extract_message_content`
+
+```python
+extract_message_content(message: object) -> str
+```
+
+Extract content through the legacy dispatcher's live helper seam.
+
+### Function `is_dispatcher_state`
+
+```python
+is_dispatcher_state(value: object) -> TypeGuard[DispatcherState]
+```
+
+Validate state through the legacy dispatcher's live guard seam.
+
+### Function `is_object_list`
+
+```python
+is_object_list(value: object) -> TypeGuard[list[object]]
+```
+
+Narrow through the legacy dispatcher's live list guard seam.
+
+### Function `validated_dispatcher_stream_event`
+
+```python
+validated_dispatcher_stream_event(event: object) -> StateUpdate
+```
+
+Validate a stream event through the legacy dispatcher facade.
 
 ## `contextunity.router.cortex.services.graph`
 
@@ -3731,7 +4967,7 @@ Path: `services/router/src/contextunity/router/cortex/subagents/prompt_generator
 ### Function `generate_manifest`
 
 ```python
-generate_manifest(task: SpawnTask, agent_type: str, tenant_id: str = 'default', limit: int = 5) -> str
+generate_manifest(task: SpawnTask, agent_type: str, tenant_id: str, limit: int = 5) -> str
 ```
 
 Generate sub-agent manifest (system prompt) from Brain knowledge.
@@ -3850,6 +5086,178 @@ record_node_execution_observation(observation: NodeExecutionObservation, *, acce
 
 Record post-node evidence, falling back to DLQ-0 when Brain is unavailable.
 
+## `contextunity.router.cortex.task_dag`
+
+Path: `services/router/src/contextunity/router/cortex/task_dag.py`
+
+Closed Router-owned Task-DAG contribution and fan-in contracts.
+
+### Class `ContributionPayloadRef`
+
+```python
+class ContributionPayloadRef
+```
+
+Validated tenant-scoped Blackboard payload reference for one branch.
+
+### Class `CoordinationFrame`
+
+```python
+class CoordinationFrame
+```
+
+Deterministic Router-owned frame for one declared fan-out/fan-in group.
+
+### Class `FanInResolution`
+
+```python
+class FanInResolution
+```
+
+Closed resolved join evidence with no Blackboard payload bytes.
+
+### Class `FanoutContributionRequest`
+
+```python
+class FanoutContributionRequest
+```
+
+Closed internal instruction for a secured branch to publish one contribution.
+
+### Class `FanoutSlot`
+
+```python
+class FanoutSlot
+```
+
+One compiler-declared source binding and its target node.
+
+### Class `FanoutTopology`
+
+```python
+class FanoutTopology
+```
+
+Closed compiler-owned fan-out routing topology for one condition.
+
+### Class `GraphContribution`
+
+```python
+class GraphContribution
+```
+
+One branch's closed, payload-free contribution to a declared fan-in.
+
+### Class `TaskDagLifecycleError`
+
+```python
+class TaskDagLifecycleError
+```
+
+Reject malformed or conflicting live Task-DAG coordination evidence.
+
+### Function `parse_fanout_contribution_request`
+
+```python
+parse_fanout_contribution_request(raw: object) -> FanoutContributionRequest | None
+```
+
+Parse one internal request or reject a malformed request-shaped state value.
+
+### Function `payload_ref_from_pass_by_ref_envelope`
+
+```python
+payload_ref_from_pass_by_ref_envelope(envelope: object, *, tenant_id: str) -> ContributionPayloadRef
+```
+
+Narrow an existing Blackboard envelope without copying its payload bytes.
+
+## `contextunity.router.cortex.task_dag.CoordinationFrame`
+
+Path: `services/router/src/contextunity/router/cortex/task_dag.py`
+
+### Function `add`
+
+```python
+add(contribution: GraphContribution) -> CoordinationFrame
+```
+
+Add one branch contribution, rejecting conflicting duplicate slots.
+
+### Function `empty`
+
+```python
+empty(cls, *, dag_id: str, group_id: str, run_id: UUID, tenant_id: str, expected_slots: tuple[str, ...]) -> CoordinationFrame
+```
+
+Create a declared fan-in frame before any branch contribution arrives.
+
+### Function `require_complete`
+
+```python
+require_complete() -> tuple[GraphContribution, ...]
+```
+
+Return contributions in declared slot order or reject an incomplete join.
+
+## `contextunity.router.cortex.task_dag.FanInResolution`
+
+Path: `services/router/src/contextunity/router/cortex/task_dag.py`
+
+### Function `from_complete_frame`
+
+```python
+from_complete_frame(cls, frame: CoordinationFrame) -> FanInResolution
+```
+
+Build the deterministic join receipt only after full frame validation.
+
+## `contextunity.router.cortex.task_dag.FanoutContributionRequest`
+
+Path: `services/router/src/contextunity/router/cortex/task_dag.py`
+
+### Function `as_state_value`
+
+```python
+as_state_value() -> ContextUnitPayload
+```
+
+Serialize the request as a bounded internal graph-state value.
+
+## `contextunity.router.cortex.task_dag.FanoutTopology`
+
+Path: `services/router/src/contextunity/router/cortex/task_dag.py`
+
+### Function `selected_routes`
+
+```python
+selected_routes(selected_slots: tuple[str, ...]) -> tuple[FanoutSlot, ...]
+```
+
+Return an allowed selected subset in declared deterministic slot order.
+
+## `contextunity.router.cortex.task_dag_runtime`
+
+Path: `services/router/src/contextunity/router/cortex/task_dag_runtime.py`
+
+Runtime publication of closed Task-DAG branch contributions.
+
+### Function `append_fanout_contribution`
+
+```python
+append_fanout_contribution(*, state: GraphState, node_name: str, update: StateUpdate, attempt_id: UUID | None = None) -> StateUpdate
+```
+
+Persist one declared branch payload ref and attach its coordination frame.
+
+### Function `resolve_complete_fan_in`
+
+```python
+resolve_complete_fan_in(*, state: GraphState, frame: CoordinationFrame) -> tuple[ContextUnitPayload, ...]
+```
+
+Validate and resolve every declared branch ref through one Blackboard read.
+
 ## `contextunity.router.cortex.tenant_resolution`
 
 Path: `services/router/src/contextunity/router/cortex/tenant_resolution.py`
@@ -3878,35 +5286,79 @@ resolve_node_effective_tenants(state: GraphState, node_name: str, *, token: Cont
 
 Resolve effective tenant scope for a graph node at execution time.
 
+## `contextunity.router.cortex.tool_gateway`
+
+Path: `services/router/src/contextunity/router/cortex/tool_gateway.py`
+
+The sole Router runtime gateway for tool-effect receipts.
+
+### Class `ToolEffectPolicy`
+
+```python
+class ToolEffectPolicy
+```
+
+Adapter-owned declaration of success commit semantics and replay safety.
+
+### Class `ToolInvocationGateway`
+
+```python
+class ToolInvocationGateway
+```
+
+Record one closed receipt around an adapter invocation and preserve failures.
+
+### Class `ToolInvocationOutcome`
+
+```python
+class ToolInvocationOutcome
+```
+
+Gateway result paired with the closed receipt that describes its effect.
+
+## `contextunity.router.cortex.tool_gateway.ToolEffectPolicy`
+
+Path: `services/router/src/contextunity/router/cortex/tool_gateway.py`
+
+### Function `read_only`
+
+```python
+read_only(cls, *, adapter_id: str, capability_id: str) -> ToolEffectPolicy
+```
+
+Declare a side-effect-free operation eligible for a controlled replay.
+
+### Function `unknown`
+
+```python
+unknown(cls, *, adapter_id: str, capability_id: str) -> ToolEffectPolicy
+```
+
+Conservatively declare an adapter whose external commit is not replay-safe.
+
+## `contextunity.router.cortex.tool_gateway.ToolInvocationGateway`
+
+Path: `services/router/src/contextunity/router/cortex/tool_gateway.py`
+
+### Function `invoke`
+
+```python
+invoke(*, tool_name: str, policy: ToolEffectPolicy, operation: Callable[{'cls': 'ExprList', 'elements': []}, Awaitable[T | ToolAdapterOutcome[T]]], operation_id: UUID | None = None, idempotency_key: UUID | None = None, callback_managed: bool = False) -> ToolInvocationOutcome[T]
+```
+
+Run an adapter once; completed/unknown effects are never retried here.
+
 ## `contextunity.router.cortex.types`
 
-Path: `services/router/src/contextunity/router/cortex/types.py`
+Path: `services/router/src/contextunity/router/cortex/types/__init__.py`
 
 Cortex-wide shared types.
 
-### Class `BaseGraphStateUpdate`
+## `contextunity.router.cortex.types.graph`
 
-```python
-class BaseGraphStateUpdate
-```
+Path: `services/router/src/contextunity/router/cortex/types/graph.py`
 
-Minimal state update contract shared by all cortex graphs.
-
-### Class `BlockedToolCall`
-
-```python
-class BlockedToolCall
-```
-
-A tool call that was denied by the security guard.
-
-### Class `ConfirmToolCall`
-
-```python
-class ConfirmToolCall
-```
-
-A tool call that requires human-in-the-loop confirmation.
+Typed LangGraph runtime boundaries.
 
 ### Class `CortexGraph`
 
@@ -3916,14 +5368,6 @@ class CortexGraph
 
 StateGraph subclass bound to ``GraphState``.
 
-### Class `ExecutionMetadata`
-
-```python
-class ExecutionMetadata
-```
-
-Metadata passed from client request for execution and observability.
-
 ### Class `GraphNodeExecutor`
 
 ```python
@@ -3932,70 +5376,6 @@ class GraphNodeExecutor
 
 Single compiled-graph node runnable (``ExecuteNode`` path).
 
-### Class `GraphState`
-
-```python
-class GraphState
-```
-
-Minimal full state contract shared by all cortex graphs.
-
-### Class `LLMStartEventData`
-
-```python
-class LLMStartEventData
-```
-
-Model identifier and prompt version sent with ``llm_start`` telemetry events.
-
-### Class `LLMUsageData`
-
-```python
-class LLMUsageData
-```
-
-Token counts, cost estimate, and model identifier attached to ``llm_end`` telemetry events.
-
-### Class `LegacyMessageDumpable`
-
-```python
-class LegacyMessageDumpable
-```
-
-Pydantic v1 ``dict()`` surface for LangChain messages.
-
-### Class `MessageDict`
-
-```python
-class MessageDict
-```
-
-Dict-format message input (alternative to BaseMessage).
-
-### Class `MessageDumpable`
-
-```python
-class MessageDumpable
-```
-
-Pydantic v2 ``model_dump`` surface for LangChain messages.
-
-### Class `MessageRoleContent`
-
-```python
-class MessageRoleContent
-```
-
-Message object exposing ``role`` and ``content`` attributes.
-
-### Class `NodeEventData`
-
-```python
-class NodeEventData
-```
-
-Payload for ``node_start`` / ``node_end`` events identifying the executing node.
-
 ### Class `NodeFunc`
 
 ```python
@@ -4003,38 +5383,6 @@ class NodeFunc
 ```
 
 Protocol for graph node executor functions.
-
-### Class `OntologyData`
-
-```python
-class OntologyData
-```
-
-Schema of ontology.json.
-
-### Class `OntologyRelations`
-
-```python
-class OntologyRelations
-```
-
-Relations section of ontology.json.
-
-### Class `RegisteredProjectConfig`
-
-```python
-class RegisteredProjectConfig
-```
-
-Runtime projection stored in ``_project_configs[project_id]`` after RegisterManifest.
-
-### Class `RegisteredToolEntry`
-
-```python
-class RegisteredToolEntry
-```
-
-Inline tool registration entry persisted in ``RegisteredProjectConfig.tools``.
 
 ### Class `RunnableGraph`
 
@@ -4052,83 +5400,17 @@ class RunnableGraphFactory
 
 Registry graph factory (distinct from Brain ``GraphBuilder`` / ``RouterGraphBuilderError``).
 
-### Class `SecurityFlag`
+### Function `is_runnable_graph`
 
 ```python
-class SecurityFlag
+is_runnable_graph(value: object) -> TypeGuard[RunnableGraph]
 ```
 
-Event emitted by security_guard_node when a tool call is intercepted.
+Runtime guard for registry-built compiled graphs (structural, not LangGraph generics).
 
-### Class `TaxonomyCategoryData`
+## `contextunity.router.cortex.types.graph.CortexGraph`
 
-```python
-class TaxonomyCategoryData
-```
-
-Single category entry in taxonomy.json.
-
-### Class `TaxonomyData`
-
-```python
-class TaxonomyData
-```
-
-Schema of taxonomy.json.
-
-### Class `TokenEventData`
-
-```python
-class TokenEventData
-```
-
-Payload for incremental ``token`` events carrying streamed LLM output chunks.
-
-### Class `TokenInfoDict`
-
-```python
-class TokenInfoDict
-```
-
-Metadata dictionary for tracking token access usage in traces.
-
-### Class `ToolErrorData`
-
-```python
-class ToolErrorData
-```
-
-Error details attached to ``tool_error`` telemetry events with retry eligibility flag.
-
-### Class `ToolTelemetryData`
-
-```python
-class ToolTelemetryData
-```
-
-Aggregated tool execution metrics written to trace spans — timing, provenance, and outcome.
-
-### Class `ToolTelemetryPayload`
-
-```python
-class ToolTelemetryPayload
-```
-
-Full tool invocation record: status, timing, binding provenance, and result/error payload.
-
-### Function `extract_message_content`
-
-```python
-extract_message_content(message: object) -> str
-```
-
-Extract plain-text content from LangChain or dict messages.
-
-_Module has 6 more public symbols; see JSON index for the complete list._
-
-## `contextunity.router.cortex.types.CortexGraph`
-
-Path: `services/router/src/contextunity/router/cortex/types.py`
+Path: `services/router/src/contextunity/router/cortex/types/graph.py`
 
 ### Function `add_typed_conditional_edges`
 
@@ -4170,9 +5452,9 @@ set_typed_entry_point(key: str) -> None
 
 Set the graph entry point using a narrow signature.
 
-## `contextunity.router.cortex.types.GraphNodeExecutor`
+## `contextunity.router.cortex.types.graph.GraphNodeExecutor`
 
-Path: `services/router/src/contextunity/router/cortex/types.py`
+Path: `services/router/src/contextunity/router/cortex/types/graph.py`
 
 ### Function `ainvoke`
 
@@ -4182,33 +5464,9 @@ ainvoke(input: object, *, config: RunnableConfig | None = None) -> object
 
 Execute this node only.
 
-## `contextunity.router.cortex.types.LegacyMessageDumpable`
+## `contextunity.router.cortex.types.graph.RunnableGraph`
 
-Path: `services/router/src/contextunity/router/cortex/types.py`
-
-### Function `dict`
-
-```python
-dict() -> dict[str, object]
-```
-
-Serialize to a plain dict.
-
-## `contextunity.router.cortex.types.MessageDumpable`
-
-Path: `services/router/src/contextunity/router/cortex/types.py`
-
-### Function `model_dump`
-
-```python
-model_dump() -> dict[str, object]
-```
-
-Serialize to a plain dict.
-
-## `contextunity.router.cortex.types.RunnableGraph`
-
-Path: `services/router/src/contextunity/router/cortex/types.py`
+Path: `services/router/src/contextunity/router/cortex/types/graph.py`
 
 ### Function `ainvoke`
 
@@ -4226,9 +5484,9 @@ astream_events(input: object, kwargs: object = {}, *, config: RunnableConfig | N
 
 Stream LangGraph v2 events.
 
-## `contextunity.router.cortex.types.RunnableGraphFactory`
+## `contextunity.router.cortex.types.graph.RunnableGraphFactory`
 
-Path: `services/router/src/contextunity/router/cortex/types.py`
+Path: `services/router/src/contextunity/router/cortex/types/graph.py`
 
 ### Function `build`
 
@@ -4237,6 +5495,430 @@ build() -> GraphFactoryProduct
 ```
 
 Build or return a graph topology for registry resolution.
+
+## `contextunity.router.cortex.types.graph_boundary`
+
+Path: `services/router/src/contextunity/router/cortex/types/graph_boundary.py`
+
+Import-depth seam for the unchanged ``CortexGraph`` method bodies.
+
+## `contextunity.router.cortex.types.messages`
+
+Path: `services/router/src/contextunity/router/cortex/types/messages.py`
+
+LangChain message boundary contracts.
+
+### Class `LegacyMessageDumpable`
+
+```python
+class LegacyMessageDumpable
+```
+
+Pydantic v1 ``dict()`` surface for LangChain messages.
+
+### Class `MessageDict`
+
+```python
+class MessageDict
+```
+
+Dict-format message input (alternative to BaseMessage).
+
+### Class `MessageDumpable`
+
+```python
+class MessageDumpable
+```
+
+Pydantic v2 ``model_dump`` surface for LangChain messages.
+
+### Class `MessageRoleContent`
+
+```python
+class MessageRoleContent
+```
+
+Message object exposing ``role`` and ``content`` attributes.
+
+### Function `extract_message_content`
+
+```python
+extract_message_content(message: object) -> str
+```
+
+Extract plain-text content from LangChain or dict messages.
+
+### Function `extract_message_role`
+
+```python
+extract_message_role(message: object) -> str | None
+```
+
+Return role string from attribute-style or dict messages.
+
+### Function `serialize_message_object`
+
+```python
+serialize_message_object(message: object) -> object
+```
+
+Convert a LangChain message to a JSON-safe dict when possible.
+
+## `contextunity.router.cortex.types.messages.LegacyMessageDumpable`
+
+Path: `services/router/src/contextunity/router/cortex/types/messages.py`
+
+### Function `dict`
+
+```python
+dict() -> dict[str, object]
+```
+
+Serialize to a plain dict.
+
+## `contextunity.router.cortex.types.messages.MessageDumpable`
+
+Path: `services/router/src/contextunity/router/cortex/types/messages.py`
+
+### Function `model_dump`
+
+```python
+model_dump() -> dict[str, object]
+```
+
+Serialize to a plain dict.
+
+## `contextunity.router.cortex.types.project`
+
+Path: `services/router/src/contextunity/router/cortex/types/project.py`
+
+Registered project and execution metadata contracts.
+
+### Class `ExecutionMetadata`
+
+```python
+class ExecutionMetadata
+```
+
+Metadata passed from client request for execution and observability.
+
+### Class `RegisteredProjectConfig`
+
+```python
+class RegisteredProjectConfig
+```
+
+Runtime projection stored in ``_project_configs[project_id]`` after RegisterManifest.
+
+### Class `RegisteredToolEntry`
+
+```python
+class RegisteredToolEntry
+```
+
+Inline tool registration entry persisted in ``RegisteredProjectConfig.tools``.
+
+### Class `RuntimeEvidenceTraceSummary`
+
+```python
+class RuntimeEvidenceTraceSummary
+```
+
+Bounded raw-content-free terminal evidence projected into Trace metadata.
+
+### Function `is_registered_project_config`
+
+```python
+is_registered_project_config(value: object) -> TypeGuard[RegisteredProjectConfig]
+```
+
+Narrow runtime L4 config blobs to ``RegisteredProjectConfig``.
+
+## `contextunity.router.cortex.types.schemas`
+
+Path: `services/router/src/contextunity/router/cortex/types/schemas.py`
+
+Taxonomy and ontology JSON schemas.
+
+### Class `OntologyData`
+
+```python
+class OntologyData
+```
+
+Schema of ontology.json.
+
+### Class `OntologyRelations`
+
+```python
+class OntologyRelations
+```
+
+Relations section of ontology.json.
+
+### Class `TaxonomyCategoryData`
+
+```python
+class TaxonomyCategoryData
+```
+
+Single category entry in taxonomy.json.
+
+### Class `TaxonomyData`
+
+```python
+class TaxonomyData
+```
+
+Schema of taxonomy.json.
+
+### Class `TokenInfoDict`
+
+```python
+class TokenInfoDict
+```
+
+Metadata dictionary for tracking token access usage in traces.
+
+## `contextunity.router.cortex.types.security`
+
+Path: `services/router/src/contextunity/router/cortex/types/security.py`
+
+Security event and tool-call contracts.
+
+### Class `BlockedToolCall`
+
+```python
+class BlockedToolCall
+```
+
+A tool call that was denied by the security guard.
+
+### Class `ConfirmToolCall`
+
+```python
+class ConfirmToolCall
+```
+
+A tool call that requires human-in-the-loop confirmation.
+
+### Class `SecurityFlag`
+
+```python
+class SecurityFlag
+```
+
+Event emitted by security_guard_node when a tool call is intercepted.
+
+## `contextunity.router.cortex.types.state`
+
+Path: `services/router/src/contextunity/router/cortex/types/state.py`
+
+Shared graph state contracts and reducers.
+
+### Class `BaseGraphStateUpdate`
+
+```python
+class BaseGraphStateUpdate
+```
+
+Minimal state update contract shared by all cortex graphs.
+
+### Class `GraphState`
+
+```python
+class GraphState
+```
+
+Minimal full state contract shared by all cortex graphs.
+
+### Function `is_graph_state`
+
+```python
+is_graph_state(value: object) -> TypeGuard[GraphState]
+```
+
+Narrow injected/merged runtime dicts to ``GraphState`` at platform boundaries.
+
+### Function `merge_graph_state_update`
+
+```python
+merge_graph_state_update(accumulated: dict[str, object], update: dict[str, object]) -> dict[str, object]
+```
+
+Apply a node state update using the same reducers as compiled LangGraph state.
+
+## `contextunity.router.cortex.types.telemetry`
+
+Path: `services/router/src/contextunity/router/cortex/types/telemetry.py`
+
+Telemetry event schemas.
+
+### Class `LLMStartEventData`
+
+```python
+class LLMStartEventData
+```
+
+Model identifier and prompt version sent with ``llm_start`` telemetry events.
+
+### Class `LLMUsageData`
+
+```python
+class LLMUsageData
+```
+
+Token counts, cost estimate, and model identifier attached to ``llm_end`` telemetry events.
+
+### Class `NodeEventData`
+
+```python
+class NodeEventData
+```
+
+Payload for ``node_start`` / ``node_end`` events identifying the executing node.
+
+### Class `TokenEventData`
+
+```python
+class TokenEventData
+```
+
+Payload for incremental ``token`` events carrying streamed LLM output chunks.
+
+### Class `ToolErrorData`
+
+```python
+class ToolErrorData
+```
+
+Error details attached to ``tool_error`` telemetry events with retry eligibility flag.
+
+### Class `ToolTelemetryData`
+
+```python
+class ToolTelemetryData
+```
+
+Aggregated tool execution metrics written to trace spans — timing, provenance, and outcome.
+
+### Class `ToolTelemetryPayload`
+
+```python
+class ToolTelemetryPayload
+```
+
+Full tool invocation record: status, timing, binding provenance, and result/error payload.
+
+## `contextunity.router.cortex.udb_reporter`
+
+Path: `services/router/src/contextunity/router/cortex/udb_reporter.py`
+
+Router adapter for direct UDB delivery with bounded DLQ-0 fallback.
+
+### Class `UdbBrainClient`
+
+```python
+class UdbBrainClient
+```
+
+Narrow SDK surface required by the Router UDB adapter.
+
+### Class `UdbFaultOccurrenceReporter`
+
+```python
+class UdbFaultOccurrenceReporter
+```
+
+Minimum capability needed to persist one model-invocation failure.
+
+### Function `brain_search_with_udb_recovery`
+
+```python
+brain_search_with_udb_recovery(*, client: UdbBrainClient, tenant_id: str, query_text: str, limit: int, source_types: list[str], trace_id: str | None, node_id: str | None, user_id: str | None = None, on_fault: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'brain_search_with_udb_recovery', 'name': 'FaultRef'}]}, None] | None = None) -> list[CellSearchResult]
+```
+
+Run a real Brain search and optionally prove one comparable retry.
+
+### Function `report_brain_read_fault`
+
+```python
+report_brain_read_fault(*, tenant_id: str, query_kind: str, fault_code: str, fault_class: FaultClass, trace_id: str | None, graph_run_id: UUID | None, node_id: str | None) -> UUID | None
+```
+
+Preserve the legacy occurrence-id return contract.
+
+### Function `report_brain_read_fault_evidence`
+
+```python
+report_brain_read_fault_evidence(*, tenant_id: str, query_kind: str, fault_code: str, fault_class: FaultClass, trace_id: str | None, graph_run_id: UUID | None, node_id: str | None, secured_attempt_id: UUID | None = None) -> FaultRef | None
+```
+
+Persist one bounded Brain-read control failure/degradation occurrence.
+
+### Function `report_model_invocation_failure`
+
+```python
+report_model_invocation_failure(*, identity: ExecutionIdentity, attempt_id: UUID, model_key: str, error_code: str, fault_class: FaultClass) -> UUID | None
+```
+
+Preserve the legacy occurrence-id return contract.
+
+### Function `report_model_invocation_failure_evidence`
+
+```python
+report_model_invocation_failure_evidence(*, identity: ExecutionIdentity, attempt_id: UUID, model_key: str, error_code: str, fault_class: FaultClass, secured_attempt_id: UUID | None = None) -> FaultRef | None
+```
+
+Deliver one gateway failure using only ingress-resolved correlation and tenancy.
+
+### Function `report_tool_invocation_failure`
+
+```python
+report_tool_invocation_failure(*, identity: ExecutionIdentity, attempt_id: UUID, tool_name: str, fault_class: FaultClass) -> UUID | None
+```
+
+Preserve the legacy occurrence-id return contract.
+
+### Function `report_tool_invocation_failure_evidence`
+
+```python
+report_tool_invocation_failure_evidence(*, identity: ExecutionIdentity, attempt_id: UUID, tool_name: str, fault_class: FaultClass, secured_attempt_id: UUID | None = None) -> FaultRef | None
+```
+
+Deliver one failed tool attempt without copying inputs, result, or error text.
+
+## `contextunity.router.cortex.udb_reporter.UdbBrainClient`
+
+Path: `services/router/src/contextunity/router/cortex/udb_reporter.py`
+
+### Function `report_fault_occurrence`
+
+```python
+report_fault_occurrence(occurrence: FaultOccurrence) -> DebugCase
+```
+
+### Function `report_recovery_evidence`
+
+```python
+report_recovery_evidence(evidence: RecoveryEvidence) -> DebugCase
+```
+
+### Function `search_cells`
+
+```python
+search_cells(*, tenant_id: str, query_text: str, limit: int, source_types: list[str] | None = None, user_id: str | None = None) -> list[CellSearchResult]
+```
+
+## `contextunity.router.cortex.udb_reporter.UdbFaultOccurrenceReporter`
+
+Path: `services/router/src/contextunity/router/cortex/udb_reporter.py`
+
+### Function `report_fault_occurrence`
+
+```python
+report_fault_occurrence(occurrence: FaultOccurrence) -> DebugCase
+```
 
 ## `contextunity.router.cortex.utils`
 
@@ -4696,11 +6378,129 @@ Path: `services/router/src/contextunity/router/modules/models/__init__.py`
 
 Model layer (LLM + embeddings) decoupled from agents.
 
+## `contextunity.router.modules.models.agentic_guidance`
+
+Path: `services/router/src/contextunity/router/modules/models/agentic_guidance.py`
+
+Verify and apply the release-owned Agentic Ethos policy before model I/O.
+
+### Class `AgenticGuidancePolicy`
+
+```python
+class AgenticGuidancePolicy
+```
+
+Derive applicability and compose guidance without caller-controlled policy input.
+
+### Class `AgenticGuidanceRelease`
+
+```python
+class AgenticGuidanceRelease
+```
+
+Verify content, classification, and provenance as one immutable release unit.
+
+### Function `create_agentic_guidance_policy`
+
+```python
+create_agentic_guidance_policy() -> AgenticGuidancePolicy
+```
+
+Pin the operator-selected signed release for a newly created gateway.
+
+### Function `default_agentic_guidance_release`
+
+```python
+default_agentic_guidance_release() -> AgenticGuidanceRelease
+```
+
+Resolve the release used when the operator has not selected an LKG rollback.
+
+### Function `resolve_agentic_guidance_release`
+
+```python
+resolve_agentic_guidance_release(release_id: str) -> AgenticGuidanceRelease
+```
+
+Accept only a signed current or last-known-good release packaged by operators.
+
+## `contextunity.router.modules.models.agentic_guidance.AgenticGuidancePolicy`
+
+Path: `services/router/src/contextunity/router/modules/models/agentic_guidance.py`
+
+### Function `apply`
+
+```python
+apply(*, system: str | None, input_texts: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, evidence: AgenticGuidanceEvidence) -> str | None
+```
+
+Compose once and reject the signed artifact across all caller text blocks.
+
+### Function `resolve`
+
+```python
+resolve(origin: InvocationOrigin) -> AgenticGuidanceEvidence
+```
+
+Derive purpose and mode from the complete signed origin registry.
+
+## `contextunity.router.modules.models.agentic_guidance.AgenticGuidanceRelease`
+
+Path: `services/router/src/contextunity/router/modules/models/agentic_guidance.py`
+
+### Function `descriptor`
+
+```python
+descriptor() -> AgenticGuidanceDescriptor
+```
+
+Project only the verified identity that may enter Trace or telemetry.
+
+### Function `envelope`
+
+```python
+envelope() -> AgenticGuidanceEnvelope
+```
+
+Construct the verified instruction input used only inside the gateway.
+
+### Function `purpose_for`
+
+```python
+purpose_for(origin: InvocationOrigin) -> InvocationPurpose
+```
+
+Return the signed classification for one registered origin.
+
+### Function `signed_content`
+
+```python
+signed_content() -> bytes
+```
+
+Build the canonical bytes whose signature binds policy and content.
+
+### Function `validate_release_integrity`
+
+```python
+validate_release_integrity() -> 'AgenticGuidanceRelease'
+```
+
+Fail loading when content, classifications, or signature were altered.
+
 ## `contextunity.router.modules.models.base`
 
 Path: `services/router/src/contextunity/router/modules/models/base.py`
 
 Base interfaces for model providers (multimodal LLM + embeddings).
+
+### Class `AsyncClosableModelStream`
+
+```python
+class AsyncClosableModelStream
+```
+
+Async model stream that supports deterministic consumer-side closure.
 
 ### Class `BaseEmbeddings`
 
@@ -4725,6 +6525,26 @@ class BaseModel
 ```
 
 Type-agnostic model base class.
+
+### Function `close_model_stream`
+
+```python
+close_model_stream(stream: object) -> None
+```
+
+Close an async model iterator when its concrete adapter supports it.
+
+## `contextunity.router.modules.models.base.AsyncClosableModelStream`
+
+Path: `services/router/src/contextunity/router/modules/models/base.py`
+
+### Function `aclose`
+
+```python
+aclose() -> None
+```
+
+Close the stream and run its terminal cleanup.
 
 ## `contextunity.router.modules.models.base.BaseEmbeddings`
 
@@ -4780,7 +6600,27 @@ Count tokens in text.
 stream(request: ModelRequest) -> AsyncIterator[ModelStreamEvent]
 ```
 
-Stream tokens from the model.
+Stream tokens from the model and deterministically close its adapter.
+
+## `contextunity.router.modules.models.base.BaseModel`
+
+Path: `services/router/src/contextunity/router/modules/models/base.py`
+
+### Function `compute_retry_delay`
+
+```python
+compute_retry_delay(policy: RetryPolicy, attempt: int) -> float
+```
+
+Expose the policy-derived delay to Router-owned retry orchestration.
+
+### Function `is_retryable`
+
+```python
+is_retryable(error: Exception, policy: RetryPolicy) -> bool
+```
+
+Expose retry eligibility to Router-owned invocation orchestration.
 
 ## `contextunity.router.modules.models.boundary_common`
 
@@ -4835,6 +6675,14 @@ invoke_openai_chat_create(client: object, kwargs: object = {}) -> object
 ```
 
 Call ``client.chat.completions.create`` with None-stripped kwargs.
+
+### Function `iter_openai_stream_parts`
+
+```python
+iter_openai_stream_parts(stream: object) -> AsyncIterator[tuple[str | None, object | None]]
+```
+
+Yield typed text/usage parts from an OpenAI-compatible stream.
 
 ### Function `iter_openai_stream_text`
 
@@ -5104,6 +6952,468 @@ embed_query(text: str) -> list[float]
 
 Return the embedding vector for a single query string.
 
+## `contextunity.router.modules.models.fallback_context`
+
+Path: `services/router/src/contextunity/router/modules/models/fallback_context.py`
+
+Private gateway bridge for provider attempts inside ``FallbackModel``.
+
+### Class `FallbackProviderAttemptExecutor`
+
+```python
+class FallbackProviderAttemptExecutor
+```
+
+Run one selected fallback candidate through the active gateway.
+
+### Function `get_fallback_provider_attempt_executor`
+
+```python
+get_fallback_provider_attempt_executor() -> FallbackProviderAttemptExecutor | None
+```
+
+Return the active logical invocation's child-attempt executor.
+
+### Function `reset_fallback_provider_attempt_executor`
+
+```python
+reset_fallback_provider_attempt_executor(token: Token[FallbackProviderAttemptExecutor | None]) -> None
+```
+
+Restore the caller's fallback-attempt context.
+
+### Function `set_fallback_provider_attempt_executor`
+
+```python
+set_fallback_provider_attempt_executor(executor: FallbackProviderAttemptExecutor) -> Token[FallbackProviderAttemptExecutor | None]
+```
+
+Install one gateway-owned executor for the current logical invocation.
+
+## `contextunity.router.modules.models.fallback_context.FallbackProviderAttemptExecutor`
+
+Path: `services/router/src/contextunity/router/modules/models/fallback_context.py`
+
+### Function `generate`
+
+```python
+generate(model: BaseLLM, request: ModelRequest) -> ModelResponse
+```
+
+Generate through one child provider attempt.
+
+### Function `stream`
+
+```python
+stream(model: BaseLLM, request: ModelRequest) -> AsyncGenerator[ModelStreamEvent, None]
+```
+
+Stream through one child provider attempt.
+
+## `contextunity.router.modules.models.invocation_gateway`
+
+Path: `services/router/src/contextunity/router/modules/models/invocation_gateway.py`
+
+Router-owned boundary for normalized model invocation accounting.
+
+### Class `CompositeModelInvocationObserver`
+
+```python
+class CompositeModelInvocationObserver
+```
+
+Deliver required evidence strictly and isolate optional observer failures.
+
+### Class `FallbackProviderAttemptObserver`
+
+```python
+class FallbackProviderAttemptObserver
+```
+
+Supplies the observer permitted to see fallback child attempts.
+
+### Class `InvocationAttempt`
+
+```python
+class InvocationAttempt
+```
+
+One logical invocation and provider-attempt identity pair.
+
+### Class `ModelInvocationContext`
+
+```python
+class ModelInvocationContext
+```
+
+Registered caller provenance safe to persist or export.
+
+### Class `ModelInvocationGateway`
+
+```python
+class ModelInvocationGateway
+```
+
+Single Router entry for normalized logical and provider attempts.
+
+### Class `ModelInvocationObserver`
+
+```python
+class ModelInvocationObserver
+```
+
+Compatibility adapter for the current callback consumer.
+
+### Class `ModelInvocationResult`
+
+```python
+class ModelInvocationResult
+```
+
+Provider response plus its separately safe normalized telemetry record.
+
+### Class `RequiredModelInvocationObserver`
+
+```python
+class RequiredModelInvocationObserver
+```
+
+Mark product evidence delivery that must succeed before provider I/O.
+
+### Class `RunRecorderModelInvocationObserver`
+
+```python
+class RunRecorderModelInvocationObserver
+```
+
+Make the sole request recorder authoritative for model-attempt evidence.
+
+### Class `SafeModelTelemetryRecord`
+
+```python
+class SafeModelTelemetryRecord
+```
+
+Closed, raw-content-free outcome handed to product and exporter adapters.
+
+### Class `ToolBoundModelAdapter`
+
+```python
+class ToolBoundModelAdapter
+```
+
+Typed provider adapter for a LangChain-bound tool invocation.
+
+## `contextunity.router.modules.models.invocation_gateway.CompositeModelInvocationObserver`
+
+Path: `services/router/src/contextunity/router/modules/models/invocation_gateway.py`
+
+### Function `fallback_provider_attempt_observer`
+
+```python
+fallback_provider_attempt_observer() -> ModelInvocationObserver
+```
+
+Keep child attempts only in observers that explicitly accept them.
+
+### Function `on_failed`
+
+```python
+on_failed(record: SafeModelTelemetryRecord) -> None
+```
+
+### Function `on_started`
+
+```python
+on_started(attempt: InvocationAttempt, request: ModelRequest) -> None
+```
+
+### Function `on_succeeded`
+
+```python
+on_succeeded(record: SafeModelTelemetryRecord, response: ModelResponse) -> None
+```
+
+## `contextunity.router.modules.models.invocation_gateway.FallbackProviderAttemptObserver`
+
+Path: `services/router/src/contextunity/router/modules/models/invocation_gateway.py`
+
+### Function `fallback_provider_attempt_observer`
+
+```python
+fallback_provider_attempt_observer() -> ModelInvocationObserver
+```
+
+Return an observer for one provider attempt beneath a logical fallback.
+
+## `contextunity.router.modules.models.invocation_gateway.ModelInvocationContext`
+
+Path: `services/router/src/contextunity/router/modules/models/invocation_gateway.py`
+
+### Function `auto_extract`
+
+```python
+auto_extract(cls) -> 'ModelInvocationContext'
+```
+
+### Function `cli_model_probe`
+
+```python
+cli_model_probe(cls) -> 'ModelInvocationContext'
+```
+
+### Function `compiled_agent`
+
+```python
+compiled_agent(cls, *, prompt_ref: str | None = None, prompt_version: str | None = None) -> 'ModelInvocationContext'
+```
+
+### Function `dispatcher_agent`
+
+```python
+dispatcher_agent(cls) -> 'ModelInvocationContext'
+```
+
+### Function `graph_llm_node`
+
+```python
+graph_llm_node(cls, *, prompt_ref: str | None = None, prompt_version: str | None = None) -> 'ModelInvocationContext'
+```
+
+### Function `keyphrase_extraction`
+
+```python
+keyphrase_extraction(cls) -> 'ModelInvocationContext'
+```
+
+### Function `ner_extraction`
+
+```python
+ner_extraction(cls) -> 'ModelInvocationContext'
+```
+
+### Function `platform_classify`
+
+```python
+platform_classify(cls) -> 'ModelInvocationContext'
+```
+
+### Function `platform_filter_content`
+
+```python
+platform_filter_content(cls) -> 'ModelInvocationContext'
+```
+
+### Function `platform_generate_content`
+
+```python
+platform_generate_content(cls) -> 'ModelInvocationContext'
+```
+
+### Function `platform_generation`
+
+```python
+platform_generation(cls) -> 'ModelInvocationContext'
+```
+
+### Function `platform_intent`
+
+```python
+platform_intent(cls) -> 'ModelInvocationContext'
+```
+
+### Function `platform_match_semantic`
+
+```python
+platform_match_semantic(cls) -> 'ModelInvocationContext'
+```
+
+### Function `platform_no_results`
+
+```python
+platform_no_results(cls) -> 'ModelInvocationContext'
+```
+
+### Function `platform_plan_content`
+
+```python
+platform_plan_content(cls) -> 'ModelInvocationContext'
+```
+
+### Function `platform_review_content`
+
+```python
+platform_review_content(cls) -> 'ModelInvocationContext'
+```
+
+### Function `platform_rlm`
+
+```python
+platform_rlm(cls) -> 'ModelInvocationContext'
+```
+
+### Function `platform_sql`
+
+```python
+platform_sql(cls, *, prompt_ref: str | None = None, prompt_version: str | None = None) -> 'ModelInvocationContext'
+```
+
+### Function `platform_suggest`
+
+```python
+platform_suggest(cls) -> 'ModelInvocationContext'
+```
+
+### Function `platform_synthesizer`
+
+```python
+platform_synthesizer(cls) -> 'ModelInvocationContext'
+```
+
+## `contextunity.router.modules.models.invocation_gateway.ModelInvocationGateway`
+
+Path: `services/router/src/contextunity/router/modules/models/invocation_gateway.py`
+
+### Function `fallback_provider_attempt_observer`
+
+```python
+fallback_provider_attempt_observer() -> ModelInvocationObserver
+```
+
+Select only observers allowed to receive provider-attempt children.
+
+### Function `generate`
+
+```python
+generate(model: BaseLLM, request: ModelRequest, *, context: ModelInvocationContext, retry_policy: RetryPolicy | None = None) -> ModelInvocationResult
+```
+
+Apply the registered caller policy once before any provider attempt.
+
+### Function `generate_with_retry`
+
+```python
+generate_with_retry(model: BaseLLM, request: ModelRequest, *, invocation_id: UUID, operation: InvocationOperation, prompt_ref: str | None, prompt_version: str | None, parent_attempt_id: UUID | None, record_scope: InvocationRecordScope, observer: ModelInvocationObserver, retry_policy: RetryPolicy | None, guidance_evidence: AgenticGuidanceEvidence | None) -> ModelInvocationResult
+```
+
+Record each retry as a distinct provider attempt before provider I/O.
+
+### Function `invoke_tool_bound`
+
+```python
+invoke_tool_bound(adapter: ToolBoundModelAdapter, *, context: ModelInvocationContext) -> ModelInvocationResult
+```
+
+Resolve guidance before a bound model may choose or sequence tools.
+
+### Function `stream`
+
+```python
+stream(model: BaseLLM, request: ModelRequest, *, context: ModelInvocationContext) -> AsyncIterator[ModelStreamEvent]
+```
+
+Pin one policy decision for the complete stream and all fallbacks.
+
+### Function `stream_attempt`
+
+```python
+stream_attempt(model: BaseLLM, request: ModelRequest, *, invocation_id: UUID, operation: InvocationOperation, prompt_ref: str | None, prompt_version: str | None, parent_attempt_id: UUID | None, record_scope: InvocationRecordScope, observer: ModelInvocationObserver, guidance_evidence: AgenticGuidanceEvidence | None, attempt: InvocationAttempt | None = None) -> AsyncGenerator[ModelStreamEvent, None]
+```
+
+## `contextunity.router.modules.models.invocation_gateway.ModelInvocationObserver`
+
+Path: `services/router/src/contextunity/router/modules/models/invocation_gateway.py`
+
+### Function `on_failed`
+
+```python
+on_failed(record: SafeModelTelemetryRecord) -> None
+```
+
+Observe a failed or cancelled provider attempt without error text.
+
+### Function `on_started`
+
+```python
+on_started(attempt: InvocationAttempt, request: ModelRequest) -> None
+```
+
+Observe a provider attempt before model I/O.
+
+### Function `on_succeeded`
+
+```python
+on_succeeded(record: SafeModelTelemetryRecord, response: ModelResponse) -> None
+```
+
+Observe a completed provider attempt.
+
+## `contextunity.router.modules.models.invocation_gateway.RunRecorderModelInvocationObserver`
+
+Path: `services/router/src/contextunity/router/modules/models/invocation_gateway.py`
+
+### Function `fallback_provider_attempt_observer`
+
+```python
+fallback_provider_attempt_observer() -> ModelInvocationObserver
+```
+
+Keep provider attempts in the same sole request-scoped recorder.
+
+### Function `on_failed`
+
+```python
+on_failed(record: SafeModelTelemetryRecord) -> None
+```
+
+### Function `on_started`
+
+```python
+on_started(attempt: InvocationAttempt, request: ModelRequest) -> None
+```
+
+### Function `on_succeeded`
+
+```python
+on_succeeded(record: SafeModelTelemetryRecord, response: ModelResponse) -> None
+```
+
+## `contextunity.router.modules.models.invocation_gateway.ToolBoundModelAdapter`
+
+Path: `services/router/src/contextunity/router/modules/models/invocation_gateway.py`
+
+### Function `capture_request`
+
+```python
+capture_request(*, guidance: str | None) -> ModelRequest
+```
+
+Return the exact bounded provider-bound visible message projection.
+
+### Function `input_policy_keys`
+
+```python
+input_policy_keys() -> tuple[str, ...]
+```
+
+Expose message metadata keys so caller policy overrides can be rejected.
+
+### Function `input_texts`
+
+```python
+input_texts() -> tuple[str, ...]
+```
+
+Expose caller-owned text only for exact duplicate-artifact rejection.
+
+### Function `invoke_model_response`
+
+```python
+invoke_model_response(*, guidance: str | None) -> ModelResponse
+```
+
+Apply gateway-resolved guidance, then return one normalized response.
+
 ## `contextunity.router.modules.models.langchain_boundary`
 
 Path: `services/router/src/contextunity/router/modules/models/langchain_boundary.py`
@@ -5151,6 +7461,130 @@ with_fallbacks(fallbacks: Sequence[object]) -> object
 ```
 
 Return a runnable with fallback models chained.
+
+## `contextunity.router.modules.models.langchain_gateway`
+
+Path: `services/router/src/contextunity/router/modules/models/langchain_gateway.py`
+
+LangChain compatibility adapter for ``ModelInvocationGateway``.
+
+### Class `LangchainModelInvocationObserver`
+
+```python
+class LangchainModelInvocationObserver
+```
+
+Project one gateway attempt into the existing callback consumer.
+
+### Class `LangchainToolBoundInvocationAdapter`
+
+```python
+class LangchainToolBoundInvocationAdapter
+```
+
+Convert one bound LangChain call into a typed Router model response.
+
+### Class `LangchainToolBoundRunnable`
+
+```python
+class LangchainToolBoundRunnable
+```
+
+Minimal bound LangChain surface retained inside the adapter boundary.
+
+### Function `create_langchain_model_invocation_gateway`
+
+```python
+create_langchain_model_invocation_gateway(config: RunnableConfig | None, *, display_name: str, trace_messages: list[BaseMessage] | None = None) -> ModelInvocationGateway
+```
+
+Use the sole runtime recorder when active, else retain the callback projection.
+
+### Function `invoke_langchain_tool_bound_model`
+
+```python
+invoke_langchain_tool_bound_model(bound_model: LangchainToolBoundRunnable, messages: list[BaseMessage], *, config: RunnableConfig | None, model_key: str, context: ModelInvocationContext) -> BaseMessage
+```
+
+Require a registered caller context before a bound model may run.
+
+## `contextunity.router.modules.models.langchain_gateway.LangchainModelInvocationObserver`
+
+Path: `services/router/src/contextunity/router/modules/models/langchain_gateway.py`
+
+### Function `fallback_provider_attempt_observer`
+
+```python
+fallback_provider_attempt_observer() -> ModelInvocationObserver
+```
+
+Project fallback child attempts into the same redacted callback boundary.
+
+### Function `on_failed`
+
+```python
+on_failed(record: SafeModelTelemetryRecord) -> None
+```
+
+### Function `on_started`
+
+```python
+on_started(attempt: InvocationAttempt, request: ModelRequest) -> None
+```
+
+### Function `on_succeeded`
+
+```python
+on_succeeded(record: SafeModelTelemetryRecord, response: ModelResponse) -> None
+```
+
+## `contextunity.router.modules.models.langchain_gateway.LangchainToolBoundInvocationAdapter`
+
+Path: `services/router/src/contextunity/router/modules/models/langchain_gateway.py`
+
+### Function `capture_request`
+
+```python
+capture_request(*, guidance: str | None) -> ModelRequest
+```
+
+Mirror the exact visible message order sent to the bound provider.
+
+### Function `input_policy_keys`
+
+```python
+input_policy_keys() -> tuple[str, ...]
+```
+
+Expose bounded message metadata keys without forwarding their values.
+
+### Function `input_texts`
+
+```python
+input_texts() -> tuple[str, ...]
+```
+
+Expose bounded text from content, metadata, and tool-call payloads.
+
+### Function `invoke_model_response`
+
+```python
+invoke_model_response(*, guidance: str | None) -> ModelResponse
+```
+
+Prepend verified guidance once before invoking the bound model.
+
+## `contextunity.router.modules.models.langchain_gateway.LangchainToolBoundRunnable`
+
+Path: `services/router/src/contextunity/router/modules/models/langchain_gateway.py`
+
+### Function `ainvoke`
+
+```python
+ainvoke(input: list[BaseMessage]) -> BaseMessage
+```
+
+Invoke the bound model with ordered messages.
 
 ## `contextunity.router.modules.models.llm`
 
@@ -5494,7 +7928,7 @@ Wait for batch job to complete.
 
 Path: `services/router/src/contextunity/router/modules/models/llm/openai_boundary.py`
 
-Typed Protocol boundary for optional ``openai`` / ``langfuse.openai`` AsyncOpenAI clients.
+Typed Protocol boundary for the optional ``openai`` AsyncOpenAI client.
 
 ### Class `OpenAIAsyncClient`
 
@@ -5516,7 +7950,7 @@ Read ``finish_reason`` from a chat completion choice object.
 load_async_openai_client(kwargs: object = {}) -> object
 ```
 
-Load ``AsyncOpenAI`` from Langfuse wrapper, falling back to ``openai``.
+Load ``AsyncOpenAI`` from the provider SDK.
 
 ### Function `openai_chat_content`
 
@@ -6030,6 +8464,132 @@ bind(kwargs: object = {}) -> object
 get_num_tokens(text: str) -> int
 ```
 
+## `contextunity.router.modules.models.model_io_capture`
+
+Path: `services/router/src/contextunity/router/modules/models/model_io_capture.py`
+
+Gateway-owned protected model-I/O capture observer.
+
+### Class `BrainProtectedModelIOObserver`
+
+```python
+class BrainProtectedModelIOObserver
+```
+
+Reserve before provider egress and finalize visible output exactly once.
+
+### Class `ModelIOArtifactClient`
+
+```python
+class ModelIOArtifactClient
+```
+
+### Class `ModelIOCaptureSelection`
+
+```python
+class ModelIOCaptureSelection
+```
+
+Once-per-run project narrowing of C0 protected-capture ceilings.
+
+### Class `ModelIOProjectionBuffer`
+
+```python
+class ModelIOProjectionBuffer
+```
+
+Request-scoped ephemeral redacted projections consumed after Brain persistence.
+
+## `contextunity.router.modules.models.model_io_capture.BrainProtectedModelIOObserver`
+
+Path: `services/router/src/contextunity/router/modules/models/model_io_capture.py`
+
+### Function `fallback_provider_attempt_observer`
+
+```python
+fallback_provider_attempt_observer() -> ModelInvocationObserver
+```
+
+### Function `on_failed`
+
+```python
+on_failed(record: SafeModelTelemetryRecord) -> None
+```
+
+### Function `on_started`
+
+```python
+on_started(attempt: InvocationAttempt, request: ModelRequest) -> None
+```
+
+### Function `on_succeeded`
+
+```python
+on_succeeded(record: SafeModelTelemetryRecord, response: ModelResponse) -> None
+```
+
+## `contextunity.router.modules.models.model_io_capture.ModelIOArtifactClient`
+
+Path: `services/router/src/contextunity/router/modules/models/model_io_capture.py`
+
+### Function `finalize_execution_trace_artifact`
+
+```python
+finalize_execution_trace_artifact(*, identity: ExecutionTraceArtifactIdentity, artifact_id: UUID, expected_revision: int, provider_status: Literal['succeeded', 'failed', 'cancelled'], response_parts: list[ModelIOContentPart]) -> ExecutionTraceArtifactFinalizationReceipt
+```
+
+### Function `reserve_execution_trace_artifact`
+
+```python
+reserve_execution_trace_artifact(*, identity: ExecutionTraceArtifactIdentity, artifact_id: UUID, lifecycle_profile_id: str, request_parts: list[ModelIOContentPart]) -> ExecutionTraceArtifactReservationReceipt
+```
+
+## `contextunity.router.modules.models.model_io_capture.ModelIOProjectionBuffer`
+
+Path: `services/router/src/contextunity/router/modules/models/model_io_capture.py`
+
+### Function `put`
+
+```python
+put(projection: SafeModelIOProjection) -> None
+```
+
+### Function `snapshot`
+
+```python
+snapshot() -> dict[str, SafeModelIOProjection]
+```
+
+## `contextunity.router.modules.models.provider_usage`
+
+Path: `services/router/src/contextunity/router/modules/models/provider_usage.py`
+
+Provider-adapter declarations and strict usage-detail extraction.
+
+### Function `langchain_provider_usage_details`
+
+```python
+langchain_provider_usage_details(*, provider: str, usage_metadata: Mapping[str, object], input_tokens: int, output_tokens: int) -> ProviderUsageDetails | None
+```
+
+Extract only declared LangChain usage detail counters.
+
+### Function `openai_provider_usage_details`
+
+```python
+openai_provider_usage_details(*, usage: object, input_tokens: int, output_tokens: int) -> ProviderUsageDetails | None
+```
+
+Extract declared counters from the typed OpenAI usage object.
+
+### Function `provider_usage_schema`
+
+```python
+provider_usage_schema(provider: str) -> ProviderUsageDetailSchema | None
+```
+
+Resolve the adapter-owned schema for a canonical provider id.
+
 ## `contextunity.router.modules.models.registry`
 
 Path: `services/router/src/contextunity/router/modules/models/registry/__init__.py`
@@ -6138,7 +8698,7 @@ Use first available model for token counting.
 stream(request: ModelRequest) -> AsyncIterator[ModelStreamEvent]
 ```
 
-Yield stream events via ``super().stream()`` which enriches usage cost.
+Yield enriched events and deterministically close the fallback delegate.
 
 ## `contextunity.router.modules.models.registry.main`
 
@@ -6219,6 +8779,58 @@ Decorator: register an LLM class under ``provider/name`` in the LLM registry.
 Path: `services/router/src/contextunity/router/modules/models/registry/types.py`
 
 Types and built-in mappings for the registry.
+
+## `contextunity.router.modules.models.runtime_gateway`
+
+Path: `services/router/src/contextunity/router/modules/models/runtime_gateway.py`
+
+Runtime resolver for model invocations without a LangChain callback.
+
+### Class `RuntimeModelInvocationUdbObserver`
+
+```python
+class RuntimeModelInvocationUdbObserver
+```
+
+Report only trusted failed provider attempts to UDB and the sole recorder.
+
+### Function `create_runtime_model_invocation_gateway`
+
+```python
+create_runtime_model_invocation_gateway() -> ModelInvocationGateway
+```
+
+Pin guidance and attach the request's sole recorder when one is active.
+
+## `contextunity.router.modules.models.runtime_gateway.RuntimeModelInvocationUdbObserver`
+
+Path: `services/router/src/contextunity/router/modules/models/runtime_gateway.py`
+
+### Function `fallback_provider_attempt_observer`
+
+```python
+fallback_provider_attempt_observer() -> ModelInvocationObserver
+```
+
+Fallback child failures remain UDB-visible under the same identity.
+
+### Function `on_failed`
+
+```python
+on_failed(record: SafeModelTelemetryRecord) -> None
+```
+
+### Function `on_started`
+
+```python
+on_started(attempt: InvocationAttempt, request: ModelRequest) -> None
+```
+
+### Function `on_succeeded`
+
+```python
+on_succeeded(record: SafeModelTelemetryRecord, response: ModelResponse) -> None
+```
 
 ## `contextunity.router.modules.models.types`
 
@@ -6400,7 +9012,7 @@ Incremental text delta.
 class TextPart
 ```
 
-Text input part.
+Text input part with its provider-bound message channel.
 
 ### Class `UsageEvent`
 
@@ -6425,6 +9037,14 @@ class VideoPart
 ```
 
 Video input part.
+
+### Class `VisibleToolCall`
+
+```python
+class VisibleToolCall
+```
+
+Closed parsed provider-visible tool-call envelope.
 
 ## `contextunity.router.modules.models.types.ModelCapabilities`
 
@@ -6474,7 +9094,7 @@ Fill in cost fields from token counts and model price table.
 
 Path: `services/router/src/contextunity/router/modules/observability/__init__.py`
 
-Observability module -- pluggable tracing, metrics, and event handlers (Langfuse, Brain tracer).
+Brain-first execution evidence and optional OTLP observability.
 
 ## `contextunity.router.modules.observability.astream_tracer_replay`
 
@@ -6780,9 +9400,187 @@ find_span_by_node(node_name: str) -> SpanDict | None
 get_active_parent_list(parent_run_id: UUID | None) -> list[SpanDict]
 ```
 
+## `contextunity.router.modules.observability.evidence_validation`
+
+Path: `services/router/src/contextunity/router/modules/observability/evidence_validation.py`
+
+Shared bounded validators for Router runtime-evidence contracts.
+
+### Function `validate_canonical_identifier`
+
+```python
+validate_canonical_identifier(value: str, *, field_name: str) -> str
+```
+
+Validate a bounded identifier or closed reason code, never raw content.
+
+### Function `validate_collection_members`
+
+```python
+validate_collection_members(values: tuple[object, ...], expected_type: type[object], *, field_name: str) -> None
+```
+
+### Function `validate_evidence_hash`
+
+```python
+validate_evidence_hash(value: str) -> None
+```
+
+### Function `validate_evidence_total`
+
+```python
+validate_evidence_total(value: object, *, field_name: str) -> int
+```
+
+Validate a finite bounded non-negative evidence counter or total.
+
+### Function `validate_uuid`
+
+```python
+validate_uuid(value: object, *, field_name: str) -> None
+```
+
+## `contextunity.router.modules.observability.external_telemetry`
+
+Path: `services/router/src/contextunity/router/modules/observability/external_telemetry.py`
+
+Resolved external telemetry selection and raw-content-free export records.
+
+### Class `OssDirectExporterEnvelope`
+
+```python
+class OssDirectExporterEnvelope
+```
+
+Authenticated connection-only OTLP destination for one-project OSS.
+
+### Class `SafeExportSpan`
+
+```python
+class SafeExportSpan
+```
+
+One bounded span record with no prompt, response, tool, or error text.
+
+### Class `SafeModelIOMessage`
+
+```python
+class SafeModelIOMessage
+```
+
+One bounded already-redacted external model-I/O message.
+
+### Class `SafeModelIOProjection`
+
+```python
+class SafeModelIOProjection
+```
+
+Ephemeral redacted projection for one model attempt only.
+
+### Class `SafeTraceExport`
+
+```python
+class SafeTraceExport
+```
+
+Canonical terminal trace projection consumed by callback/OTLP adapters.
+
+### Class `TelemetryTransportSelection`
+
+```python
+class TelemetryTransportSelection
+```
+
+Immutable result of project selection under the C0 profile registry.
+
+### Function `resolve_oss_direct_selection`
+
+```python
+resolve_oss_direct_selection(*, authenticated_project_id: str, envelope: OssDirectExporterEnvelope, settings: ObservabilityExportSettings) -> TelemetryTransportSelection
+```
+
+Admit a connection-only endpoint only in the exact C0 one-project posture.
+
+### Function `resolve_transport_selection`
+
+```python
+resolve_transport_selection(*, project_id: str, project_config: object, settings: ObservabilityExportSettings) -> TelemetryTransportSelection
+```
+
+Resolve project-owned selection against C0 without endpoint fallback.
+
+### Function `safe_trace_export`
+
+```python
+safe_trace_export(snapshot: TerminalTraceSnapshot, *, agent_id: str, session_id: str | None = None, model_io_projections: Mapping[str, SafeModelIOProjection] | None = None) -> SafeTraceExport
+```
+
+Strip a terminal snapshot to the closed external-export contract.
+
+### Function `validate_oss_direct_registration_set`
+
+```python
+validate_oss_direct_registration_set(settings: ObservabilityExportSettings, project_ids: set[str]) -> None
+```
+
+Reject any second registered project in explicit OSS-direct posture.
+
+## `contextunity.router.modules.observability.external_telemetry.SafeExportSpan`
+
+Path: `services/router/src/contextunity/router/modules/observability/external_telemetry.py`
+
+### Function `validate_model_io_attempt`
+
+```python
+validate_model_io_attempt() -> 'SafeExportSpan'
+```
+
+## `contextunity.router.modules.observability.external_telemetry.SafeTraceExport`
+
+Path: `services/router/src/contextunity/router/modules/observability/external_telemetry.py`
+
+### Function `validate_hierarchy_and_totals`
+
+```python
+validate_hierarchy_and_totals() -> 'SafeTraceExport'
+```
+
+## `contextunity.router.modules.observability.external_telemetry.TelemetryTransportSelection`
+
+Path: `services/router/src/contextunity/router/modules/observability/external_telemetry.py`
+
+### Function `validate_selection`
+
+```python
+validate_selection() -> 'TelemetryTransportSelection'
+```
+
+## `contextunity.router.modules.observability.external_telemetry_runtime`
+
+Path: `services/router/src/contextunity/router/modules/observability/external_telemetry_runtime.py`
+
+Production caller for optional external telemetry after mandatory Brain persistence.
+
+### Function `export_terminal_trace_optional`
+
+```python
+export_terminal_trace_optional(snapshot: TerminalTraceSnapshot, *, agent_id: str, session_id: str | None, metadata: object, selection: TelemetryTransportSelection | None = None, model_io_projections: Mapping[str, SafeModelIOProjection] | None = None) -> str
+```
+
+Export one safe terminal hierarchy without changing the Brain result.
+
+### Function `shutdown_external_telemetry`
+
+```python
+shutdown_external_telemetry() -> None
+```
+
+Flush and destroy all profile-local clients and secret state.
+
 ## `contextunity.router.modules.observability.langchain_handlers`
 
-Path: `services/router/src/contextunity/router/modules/observability/langchain_handlers.py`
+Path: `services/router/src/contextunity/router/modules/observability/langchain_handlers/__init__.py`
 
 LangChain callback handler mixin for BrainAutoTracer.
 
@@ -6794,6 +9592,18 @@ class LangchainCallbackMixin
 
 Mixin providing standard LangChain AsyncCallbackHandler methods.
 
+## `contextunity.router.modules.observability.langchain_handlers.chain`
+
+Path: `services/router/src/contextunity/router/modules/observability/langchain_handlers/chain.py`
+
+LangChain chain lifecycle callbacks for BrainAutoTracer.
+
+### Class `ChainCallbackMixin`
+
+```python
+class ChainCallbackMixin
+```
+
 ### Function `propagate_chain_tokens_to_assistants`
 
 ```python
@@ -6802,17 +9612,9 @@ propagate_chain_tokens_to_assistants(span: SpanDict) -> None
 
 Copy chain node token deltas onto assistant children still at zero.
 
-## `contextunity.router.modules.observability.langchain_handlers.LangchainCallbackMixin`
+## `contextunity.router.modules.observability.langchain_handlers.chain.ChainCallbackMixin`
 
-Path: `services/router/src/contextunity/router/modules/observability/langchain_handlers.py`
-
-### Function `handle_model_end`
-
-```python
-handle_model_end(response: object, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
-```
-
-Shared logic for LLM completion — token extraction, timing, cost.
+Path: `services/router/src/contextunity/router/modules/observability/langchain_handlers/chain.py`
 
 ### Function `on_chain_end`
 
@@ -6829,6 +9631,38 @@ on_chain_start(serialized: dict[str, object], inputs: dict[str, object], kwargs:
 ```
 
 On chain start.
+
+### Function `read_token_delta`
+
+```python
+read_token_delta(outputs: object) -> tuple[int, int, float] | None
+```
+
+Read cumulative token usage from ``outputs`` (or its ``update`` envelope).
+
+## `contextunity.router.modules.observability.langchain_handlers.model`
+
+Path: `services/router/src/contextunity/router/modules/observability/langchain_handlers/model.py`
+
+LangChain model lifecycle callbacks for BrainAutoTracer.
+
+### Class `ModelCallbackMixin`
+
+```python
+class ModelCallbackMixin
+```
+
+## `contextunity.router.modules.observability.langchain_handlers.model.ModelCallbackMixin`
+
+Path: `services/router/src/contextunity/router/modules/observability/langchain_handlers/model.py`
+
+### Function `handle_model_end`
+
+```python
+handle_model_end(response: object, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
+```
+
+Shared logic for LLM completion — token extraction, timing, cost.
 
 ### Function `on_chat_model_end`
 
@@ -6854,6 +9688,22 @@ on_llm_end(response: object, kwargs: object = {}, *, run_id: UUID, parent_run_id
 
 On llm end.
 
+## `contextunity.router.modules.observability.langchain_handlers.tool`
+
+Path: `services/router/src/contextunity/router/modules/observability/langchain_handlers/tool.py`
+
+LangChain tool lifecycle callbacks for BrainAutoTracer.
+
+### Class `ToolCallbackMixin`
+
+```python
+class ToolCallbackMixin
+```
+
+## `contextunity.router.modules.observability.langchain_handlers.tool.ToolCallbackMixin`
+
+Path: `services/router/src/contextunity/router/modules/observability/langchain_handlers/tool.py`
+
 ### Function `on_tool_end`
 
 ```python
@@ -6869,14 +9719,6 @@ on_tool_start(serialized: dict[str, object], input_str: str, kwargs: object = {}
 ```
 
 On tool start.
-
-### Function `read_token_delta`
-
-```python
-read_token_delta(outputs: object) -> tuple[int, int, float] | None
-```
-
-Read cumulative token usage from ``outputs`` (or its ``update`` envelope).
 
 ## `contextunity.router.modules.observability.langchain_usage`
 
@@ -6940,119 +9782,987 @@ extract_langchain_usage(response: object) -> LangchainUsageDict
 
 Extract token usage from classic and modern LangChain LLM response shapes.
 
-## `contextunity.router.modules.observability.langfuse`
+## `contextunity.router.modules.observability.otlp_profile`
 
-Path: `services/router/src/contextunity/router/modules/observability/langfuse.py`
+Path: `services/router/src/contextunity/router/modules/observability/otlp_profile.py`
 
-Langfuse telemetry for LangGraph/LangChain.
+Isolated bounded OTLP/HTTP pipelines for C0 exporter profiles.
 
-### Class `LangfuseRequestCtx`
-
-```python
-class LangfuseRequestCtx
-```
-
-Trusted Langfuse settings plus request-controlled enablement.
-
-### Function `flush`
+### Class `ExporterPipelineRegistry`
 
 ```python
-flush(langfuse_ctx: LangfuseRequestCtx | None = None) -> None
+class ExporterPipelineRegistry
 ```
 
-Flush pending langfuse events.
+Own exactly one isolated pipeline per immutable C0 profile.
 
-### Function `get_current_trace_context`
+### Class `ExporterProfilePipeline`
 
 ```python
-get_current_trace_context() -> dict[str, str] | None
+class ExporterProfilePipeline
 ```
 
-Retrieve the requested current trace context.
+Bounded async queue and circuit breaker isolated to one profile.
 
-### Function `get_langfuse_callbacks`
+### Class `OtlpHttpTraceExporterClient`
 
 ```python
-get_langfuse_callbacks(*, session_id: str | None = None, user_id: str | None = None, platform: str | None = None, tags: list[str] | None = None, langfuse_ctx: LangfuseRequestCtx | None = None) -> list['BaseCallbackHandler']
+class OtlpHttpTraceExporterClient
 ```
 
-Return LangChain callback handlers for Langfuse tracing.
+One immutable OTel SDK provider and OTLP/HTTP exporter per profile.
 
-### Function `get_langfuse_trace_id`
+### Class `TraceExporterClient`
 
 ```python
-get_langfuse_trace_id() -> str
+class TraceExporterClient
 ```
 
-Extract the current Langfuse/OTel trace ID.
+Synchronous profile-local client executed outside the event loop.
 
-### Function `get_langfuse_trace_url`
+## `contextunity.router.modules.observability.otlp_profile.ExporterPipelineRegistry`
+
+Path: `services/router/src/contextunity/router/modules/observability/otlp_profile.py`
+
+### Function `emit`
 
 ```python
-get_langfuse_trace_url(langfuse_ctx: LangfuseRequestCtx | None = None) -> str
+emit(selection: TelemetryTransportSelection, record: SafeTraceExport) -> ExportOfferResult
 ```
 
-Build a direct langfuse dashboard url for the current active trace.
-
-### Function `retrieval_span`
+### Function `shutdown`
 
 ```python
-retrieval_span(*, name: str, input_data: dict[str, object] | None = None, langfuse_ctx: LangfuseRequestCtx | None = None) -> Generator[dict[str, object], None, None]
+shutdown() -> None
 ```
 
-Create a Langfuse span for a retrieval-like operation.
+## `contextunity.router.modules.observability.otlp_profile.ExporterProfilePipeline`
 
-### Function `trace_context`
+Path: `services/router/src/contextunity/router/modules/observability/otlp_profile.py`
+
+### Function `offer`
 
 ```python
-trace_context(*, session_id: str, platform: str, name: str = 'rag_request', user_id: str | None = None, trace_input: object | None = None, trace_metadata: dict[str, object] | None = None, trace_tags: list[str] | None = None, trace_id: str | None = None, parent_span_id: str | None = None, tenant_id: str | None = None, agent_id: str | None = None, graph_name: str | None = None, langfuse_ctx: LangfuseRequestCtx | None = None) -> Generator[object | None, None, None]
+offer(record: SafeTraceExport) -> ExportOfferResult
 ```
 
-Open a Langfuse trace span for the current request; yield the trace object and flush on exit.
+Admit without blocking the graph or leaking another profile's state.
 
-## `contextunity.router.modules.observability.langfuse.LangfuseRequestCtx`
-
-Path: `services/router/src/contextunity/router/modules/observability/langfuse.py`
-
-### Function `effective_host`
+### Function `shutdown`
 
 ```python
-effective_host() -> str
+shutdown() -> None
 ```
 
-Return the Langfuse host URL, falling back to the shared config.
+Bound shutdown, discard remaining records, and release secrets.
 
-### Function `effective_project_id`
+## `contextunity.router.modules.observability.otlp_profile.OtlpHttpTraceExporterClient`
+
+Path: `services/router/src/contextunity/router/modules/observability/otlp_profile.py`
+
+### Function `export`
 
 ```python
-effective_project_id() -> str
+export(record: SafeTraceExport) -> None
 ```
 
-Return the Langfuse project ID, falling back to the shared config.
-
-### Function `effective_public_key`
+### Function `shutdown`
 
 ```python
-effective_public_key() -> str
+shutdown() -> None
 ```
 
-Return the instance public key, falling back to the shared config.
+## `contextunity.router.modules.observability.otlp_profile.TraceExporterClient`
 
-### Function `effective_secret_key`
+Path: `services/router/src/contextunity/router/modules/observability/otlp_profile.py`
+
+### Function `export`
 
 ```python
-effective_secret_key() -> str
+export(record: SafeTraceExport) -> None
 ```
 
-Effective secret key.
+Export one already-sanitized terminal trace.
 
-### Function `from_metadata`
+### Function `shutdown`
 
 ```python
-from_metadata(cls, metadata: dict[str, object] | None) -> 'LangfuseRequestCtx'
+shutdown() -> None
 ```
 
-Extract langfuse settings from request execution metadata.
+Flush and release profile-local credentials/client state.
+
+## `contextunity.router.modules.observability.prompt_evidence`
+
+Path: `services/router/src/contextunity/router/modules/observability/prompt_evidence.py`
+
+Default-deny prompt evidence contract for terminal execution traces.
+
+### Class `PromptEvidence`
+
+```python
+class PromptEvidence
+```
+
+Bounded prompt UX evidence without registered prompt contents.
+
+### Function `redact_prompt_preview`
+
+```python
+redact_prompt_preview(value: str) -> str
+```
+
+Default-deny all free-form user content with one closed preview value.
+
+## `contextunity.router.modules.observability.run_evidence`
+
+Path: `services/router/src/contextunity/router/modules/observability/run_evidence.py`
+
+Immutable closed contracts for Router-owned runtime evidence.
+
+### Class `BrainReadEvidence`
+
+```python
+class BrainReadEvidence
+```
+
+One bounded raw-content-free Brain-read control outcome.
+
+### Class `ChronosDecision`
+
+```python
+class ChronosDecision
+```
+
+Raw-content-free RouterChronos in-GraphRun control decision.
+
+### Class `ContributionRef`
+
+```python
+class ContributionRef
+```
+
+Opaque typed reference to one DAG contribution.
+
+### Class `ControlEvidenceSnapshot`
+
+```python
+class ControlEvidenceSnapshot
+```
+
+Immutable raw-content-free projection for in-run control decisions.
+
+### Class `CorrelationContext`
+
+```python
+class CorrelationContext
+```
+
+Bounded run and trace references propagated to runtime adapters.
+
+### Class `EffectReceiptRef`
+
+```python
+class EffectReceiptRef
+```
+
+Opaque typed reference to one tool-effect receipt.
+
+### Class `EvidenceHash`
+
+```python
+class EvidenceHash
+```
+
+Validated SHA-256 evidence digest with no raw payload content.
+
+### Class `ExecutionIdentity`
+
+```python
+class ExecutionIdentity
+```
+
+Router-resolved immutable authority and identity for one secured run.
+
+### Class `FanInRef`
+
+```python
+class FanInRef
+```
+
+Opaque typed reference to one validated fan-in resolution.
+
+### Class `FaultRef`
+
+```python
+class FaultRef
+```
+
+UDB occurrence ref plus optional in-run case/attempt correlation.
+
+### Class `FinalVerdict`
+
+```python
+class FinalVerdict
+```
+
+Closed terminal decision evidence; never a Q-mutation instruction.
+
+### Class `GraphCycle`
+
+```python
+class GraphCycle
+```
+
+One distinct graph-cycle identity, separate from node attempts.
+
+### Class `NormalizedUsage`
+
+```python
+class NormalizedUsage
+```
+
+Router-normalized accounting that storage and Forge must not recompute.
+
+### Class `PlanCorrelation`
+
+```python
+class PlanCorrelation
+```
+
+Optional immutable plan/replan lineage attached to one GraphRun.
+
+### Class `ReplanRequestEvidence`
+
+```python
+class ReplanRequestEvidence
+```
+
+Bounded raw-content-free replan projection persisted on a control step.
+
+### Class `TerminalReason`
+
+```python
+class TerminalReason
+```
+
+Closed raw-content-free reasons for terminal run finalization.
+
+### Class `TerminalTraceSnapshot`
+
+```python
+class TerminalTraceSnapshot
+```
+
+Exactly-once immutable terminal projection of one run recorder.
+
+### Class `TraceStep`
+
+```python
+class TraceStep
+```
+
+Closed ordered attempt projection with optional parent nesting.
+
+### Function `validate_terminal_outcome`
+
+```python
+validate_terminal_outcome(*, terminal_status: object, terminal_reason: object) -> None
+```
+
+Reject impossible terminal status/reason combinations.
+
+## `contextunity.router.modules.observability.run_recorder`
+
+Path: `services/router/src/contextunity/router/modules/observability/run_recorder.py`
+
+Named Router run-recorder port and bounded in-memory implementation.
+
+### Class `InMemoryRunRecorder`
+
+```python
+class InMemoryRunRecorder
+```
+
+Thread-safe bounded evidence owner for one secured Router run.
+
+## `contextunity.router.modules.observability.run_recorder.InMemoryRunRecorder`
+
+Path: `services/router/src/contextunity/router/modules/observability/run_recorder.py`
+
+### Function `control_snapshot`
+
+```python
+control_snapshot() -> ControlEvidenceSnapshot
+```
+
+### Function `record_brain_read`
+
+```python
+record_brain_read(evidence: BrainReadEvidence) -> None
+```
+
+### Function `record_chronos_decision`
+
+```python
+record_chronos_decision(decision: ChronosDecision) -> None
+```
+
+Record one ordered closed RouterChronos control decision.
+
+### Function `record_contribution`
+
+```python
+record_contribution(*, contribution_ref: ContributionRef, integrity_verified: bool) -> None
+```
+
+### Function `record_control_progress`
+
+```python
+record_control_progress(*, progress_hash: EvidenceHash | None, stagnation_hash: EvidenceHash) -> None
+```
+
+Append bounded progress hashes without inventing a graph cycle.
+
+### Function `record_control_verdict`
+
+```python
+record_control_verdict(verdict_id: UUID, *, action: ControlAction, reason: VerdictReason, evidence_refs: tuple[str, ...], replan_request: ReplanRequestEvidence | None = None) -> None
+```
+
+Append one already-terminal RouterCensor step without a second recorder.
+
+### Function `record_fan_in`
+
+```python
+record_fan_in(*, fan_in_ref: FanInRef) -> None
+```
+
+Record one validated fan-in resolution idempotently.
+
+### Function `record_fault`
+
+```python
+record_fault(*, fault_ref: FaultRef) -> None
+```
+
+### Function `record_graph_cycle`
+
+```python
+record_graph_cycle(*, cycle_id: UUID | None = None, progress_hash: EvidenceHash | None = None, stagnation_hash: EvidenceHash | None = None) -> None
+```
+
+### Function `record_model_artifact`
+
+```python
+record_model_artifact(attempt_id: UUID, *, artifact_ref: ExecutionTraceArtifactRef) -> None
+```
+
+### Function `record_model_end`
+
+```python
+record_model_end(attempt_id: UUID, *, status: AttemptStatus, input_tokens: int = 0, output_tokens: int = 0, cost_micros: int = 0, duration_ms: int = 0, provider_details: ProviderUsageDetails | None = None, error_code: str | None = None) -> None
+```
+
+### Function `record_model_start`
+
+```python
+record_model_start(attempt_id: UUID, *, operation_name: str, parent_attempt_id: UUID | None = None, guidance_evidence: AgenticGuidanceEvidence | None = None) -> None
+```
+
+### Function `record_node_end`
+
+```python
+record_node_end(attempt_id: UUID, *, status: AttemptStatus, duration_ms: int = 0) -> None
+```
+
+### Function `record_node_start`
+
+```python
+record_node_start(attempt_id: UUID, *, node_name: str, parent_attempt_id: UUID | None = None) -> None
+```
+
+### Function `record_tool_end`
+
+```python
+record_tool_end(attempt_id: UUID, *, status: AttemptStatus, effect_receipt_ref: EffectReceiptRef | None = None, duration_ms: int = 0) -> None
+```
+
+### Function `record_tool_receipt`
+
+```python
+record_tool_receipt(receipt: ToolEffectReceipt) -> None
+```
+
+Retain one closed adapter receipt and consume its prior reservation.
+
+### Function `record_tool_start`
+
+```python
+record_tool_start(attempt_id: UUID, *, tool_name: str, parent_attempt_id: UUID | None = None) -> None
+```
+
+### Function `release_tool_receipt_reservation`
+
+```python
+release_tool_receipt_reservation(*, operation_id: UUID) -> None
+```
+
+Release an unused reservation when invocation setup fails before a receipt.
+
+### Function `reserve_tool_receipt`
+
+```python
+reserve_tool_receipt(*, operation_id: UUID) -> None
+```
+
+Reserve bounded terminal-receipt capacity before an external effect.
+
+## `contextunity.router.modules.observability.run_recorder_finalization`
+
+Path: `services/router/src/contextunity/router/modules/observability/run_recorder_finalization.py`
+
+Terminal close behavior for the bounded in-memory run recorder.
+
+### Class `RunRecorderFinalizationMixin`
+
+```python
+class RunRecorderFinalizationMixin
+```
+
+Close a recorder once while keeping Brain out of mutable run state.
+
+## `contextunity.router.modules.observability.run_recorder_finalization.RunRecorderFinalizationMixin`
+
+Path: `services/router/src/contextunity/router/modules/observability/run_recorder_finalization.py`
+
+### Function `close`
+
+```python
+close(*, terminal_status: TerminalStatus, terminal_reason: TerminalReason, duration_ms: int = 0, prompt_evidence: tuple[PromptEvidence, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, provenance: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, security_flags: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> TerminalTraceSnapshot
+```
+
+## `contextunity.router.modules.observability.run_recorder_port`
+
+Path: `services/router/src/contextunity/router/modules/observability/run_recorder_port.py`
+
+Closed named application port for Router runtime evidence recording.
+
+### Class `RunRecorder`
+
+```python
+class RunRecorder
+```
+
+Closed application port for one run's mutable in-memory evidence.
+
+## `contextunity.router.modules.observability.run_recorder_port.RunRecorder`
+
+Path: `services/router/src/contextunity/router/modules/observability/run_recorder_port.py`
+
+### Function `close`
+
+```python
+close(*, terminal_status: TerminalStatus, terminal_reason: TerminalReason, duration_ms: int = 0, prompt_evidence: tuple[PromptEvidence, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, provenance: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, security_flags: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> TerminalTraceSnapshot
+```
+
+Close exactly once, accepting only an identical duplicate.
+
+### Function `control_snapshot`
+
+```python
+control_snapshot() -> ControlEvidenceSnapshot
+```
+
+Return an immutable bounded snapshot without a Brain read.
+
+### Function `record_brain_read`
+
+```python
+record_brain_read(evidence: BrainReadEvidence) -> None
+```
+
+Record one bounded Brain-read bulkhead/degradation outcome.
+
+### Function `record_chronos_decision`
+
+```python
+record_chronos_decision(decision: ChronosDecision) -> None
+```
+
+Record one closed RouterChronos control decision.
+
+### Function `record_contribution`
+
+```python
+record_contribution(*, contribution_ref: ContributionRef, integrity_verified: bool) -> None
+```
+
+Record a typed contribution reference and integrity outcome.
+
+### Function `record_control_progress`
+
+```python
+record_control_progress(*, progress_hash: EvidenceHash | None, stagnation_hash: EvidenceHash) -> None
+```
+
+Record verifier-owned progress and one action/evidence stagnation hash.
+
+### Function `record_control_verdict`
+
+```python
+record_control_verdict(verdict_id: UUID, *, action: ControlAction, reason: VerdictReason, evidence_refs: tuple[str, ...], replan_request: ReplanRequestEvidence | None = None) -> None
+```
+
+Record one immutable raw-content-free RouterCensor trace step.
+
+### Function `record_fan_in`
+
+```python
+record_fan_in(*, fan_in_ref: FanInRef) -> None
+```
+
+Record one validated fan-in resolution.
+
+### Function `record_fault`
+
+```python
+record_fault(*, fault_ref: FaultRef) -> None
+```
+
+Record one typed fault occurrence reference.
+
+### Function `record_graph_cycle`
+
+```python
+record_graph_cycle(*, cycle_id: UUID | None = None, progress_hash: EvidenceHash | None = None, stagnation_hash: EvidenceHash | None = None) -> None
+```
+
+Record a graph cycle with raw-content-free progress evidence.
+
+### Function `record_model_artifact`
+
+```python
+record_model_artifact(attempt_id: UUID, *, artifact_ref: ExecutionTraceArtifactRef) -> None
+```
+
+Attach one raw-content-free protected artifact ref to an active model attempt.
+
+### Function `record_model_end`
+
+```python
+record_model_end(attempt_id: UUID, *, status: AttemptStatus, input_tokens: int = 0, output_tokens: int = 0, cost_micros: int = 0, duration_ms: int = 0, provider_details: ProviderUsageDetails | None = None, error_code: str | None = None) -> None
+```
+
+Terminalize a model attempt with bounded normalized accounting.
+
+### Function `record_model_start`
+
+```python
+record_model_start(attempt_id: UUID, *, operation_name: str, parent_attempt_id: UUID | None = None, guidance_evidence: AgenticGuidanceEvidence | None = None) -> None
+```
+
+Open a model attempt with its already-resolved applicability evidence.
+
+### Function `record_node_end`
+
+```python
+record_node_end(attempt_id: UUID, *, status: AttemptStatus, duration_ms: int = 0) -> None
+```
+
+Terminalize one previously opened node attempt.
+
+### Function `record_node_start`
+
+```python
+record_node_start(attempt_id: UUID, *, node_name: str, parent_attempt_id: UUID | None = None) -> None
+```
+
+Open one uniquely identified node attempt.
+
+### Function `record_tool_end`
+
+```python
+record_tool_end(attempt_id: UUID, *, status: AttemptStatus, effect_receipt_ref: EffectReceiptRef | None = None, duration_ms: int = 0) -> None
+```
+
+Terminalize a tool attempt with an optional typed effect receipt.
+
+### Function `record_tool_receipt`
+
+```python
+record_tool_receipt(receipt: ToolEffectReceipt) -> None
+```
+
+Record one closed adapter-owned tool-effect receipt.
+
+### Function `record_tool_start`
+
+```python
+record_tool_start(attempt_id: UUID, *, tool_name: str, parent_attempt_id: UUID | None = None) -> None
+```
+
+Open one uniquely identified tool attempt.
+
+### Function `release_tool_receipt_reservation`
+
+```python
+release_tool_receipt_reservation(*, operation_id: UUID) -> None
+```
+
+Release an unused pre-invocation receipt reservation.
+
+### Function `reserve_tool_receipt`
+
+```python
+reserve_tool_receipt(*, operation_id: UUID) -> None
+```
+
+Reserve bounded receipt capacity before the external operation starts.
+
+## `contextunity.router.modules.observability.run_recorder_state`
+
+Path: `services/router/src/contextunity/router/modules/observability/run_recorder_state.py`
+
+Private validated attempt state for the in-memory run recorder.
+
+### Class `AttemptState`
+
+```python
+class AttemptState
+```
+
+### Function `build_terminal_snapshot`
+
+```python
+build_terminal_snapshot(*, identity: ExecutionIdentity, correlation: CorrelationContext, attempts: Sequence[AttemptState], control: ControlEvidenceSnapshot, terminal_status: TerminalStatus, terminal_reason: TerminalReason, duration_ms: int, prompt_evidence: tuple[PromptEvidence, ...], provenance: tuple[str, ...], security_flags: tuple[str, ...]) -> TerminalTraceSnapshot
+```
+
+Project immutable terminal data after the recorder lock is closed.
+
+### Function `require_bool`
+
+```python
+require_bool(value: object, *, field_name: str) -> bool
+```
+
+### Function `require_contribution_ref`
+
+```python
+require_contribution_ref(value: object) -> ContributionRef
+```
+
+### Function `require_effect_ref`
+
+```python
+require_effect_ref(value: object) -> EffectReceiptRef
+```
+
+### Function `require_fault_ref`
+
+```python
+require_fault_ref(value: object) -> FaultRef
+```
+
+### Function `require_hash`
+
+```python
+require_hash(value: object, *, field_name: str) -> EvidenceHash
+```
+
+### Function `require_terminal_reason`
+
+```python
+require_terminal_reason(value: object) -> TerminalReason
+```
+
+### Function `require_uuid`
+
+```python
+require_uuid(value: object, *, field_name: str) -> UUID
+```
+
+### Function `validate_status`
+
+```python
+validate_status(value: object, *, field_name: str) -> None
+```
+
+## `contextunity.router.modules.observability.runtime_recorder_port`
+
+Path: `services/router/src/contextunity/router/modules/observability/runtime_recorder_port.py`
+
+Typed direct RunRecorder surface exposed by the LangChain trace adapter.
+
+### Class `RuntimeRecorderPortMixin`
+
+```python
+class RuntimeRecorderPortMixin
+```
+
+Forward direct runtime evidence writes to the sole mutable recorder.
+
+## `contextunity.router.modules.observability.runtime_recorder_port.RuntimeRecorderPortMixin`
+
+Path: `services/router/src/contextunity/router/modules/observability/runtime_recorder_port.py`
+
+### Function `control_snapshot`
+
+```python
+control_snapshot() -> ControlEvidenceSnapshot
+```
+
+### Function `record_brain_read`
+
+```python
+record_brain_read(evidence: BrainReadEvidence) -> None
+```
+
+### Function `record_chronos_decision`
+
+```python
+record_chronos_decision(decision: ChronosDecision) -> None
+```
+
+### Function `record_contribution`
+
+```python
+record_contribution(*, contribution_ref: ContributionRef, integrity_verified: bool) -> None
+```
+
+### Function `record_control_progress`
+
+```python
+record_control_progress(*, progress_hash: EvidenceHash | None, stagnation_hash: EvidenceHash) -> None
+```
+
+### Function `record_control_verdict`
+
+```python
+record_control_verdict(verdict_id: UUID, *, action: ControlAction, reason: VerdictReason, evidence_refs: tuple[str, ...], replan_request: ReplanRequestEvidence | None = None) -> None
+```
+
+### Function `record_fan_in`
+
+```python
+record_fan_in(*, fan_in_ref: FanInRef) -> None
+```
+
+### Function `record_fault`
+
+```python
+record_fault(*, fault_ref: FaultRef) -> None
+```
+
+### Function `record_graph_cycle`
+
+```python
+record_graph_cycle(*, cycle_id: UUID | None = None, progress_hash: EvidenceHash | None = None, stagnation_hash: EvidenceHash | None = None) -> None
+```
+
+### Function `record_model_artifact`
+
+```python
+record_model_artifact(attempt_id: UUID, *, artifact_ref: ExecutionTraceArtifactRef) -> None
+```
+
+### Function `record_model_end`
+
+```python
+record_model_end(attempt_id: UUID, *, status: AttemptStatus, input_tokens: int = 0, output_tokens: int = 0, cost_micros: int = 0, duration_ms: int = 0, provider_details: ProviderUsageDetails | None = None, error_code: str | None = None) -> None
+```
+
+### Function `record_model_start`
+
+```python
+record_model_start(attempt_id: UUID, *, operation_name: str, parent_attempt_id: UUID | None = None, guidance_evidence: AgenticGuidanceEvidence | None = None) -> None
+```
+
+### Function `record_node_end`
+
+```python
+record_node_end(attempt_id: UUID, *, status: AttemptStatus, duration_ms: int = 0) -> None
+```
+
+### Function `record_node_start`
+
+```python
+record_node_start(attempt_id: UUID, *, node_name: str, parent_attempt_id: UUID | None = None) -> None
+```
+
+### Function `record_tool_end`
+
+```python
+record_tool_end(attempt_id: UUID, *, status: AttemptStatus, effect_receipt_ref: EffectReceiptRef | None = None, duration_ms: int = 0) -> None
+```
+
+### Function `record_tool_receipt`
+
+```python
+record_tool_receipt(receipt: ToolEffectReceipt) -> None
+```
+
+### Function `record_tool_start`
+
+```python
+record_tool_start(attempt_id: UUID, *, tool_name: str, parent_attempt_id: UUID | None = None) -> None
+```
+
+### Function `release_tool_receipt_reservation`
+
+```python
+release_tool_receipt_reservation(*, operation_id: UUID) -> None
+```
+
+### Function `reserve_tool_receipt`
+
+```python
+reserve_tool_receipt(*, operation_id: UUID) -> None
+```
+
+## `contextunity.router.modules.observability.runtime_run_recorder`
+
+Path: `services/router/src/contextunity/router/modules/observability/runtime_run_recorder.py`
+
+Brain-trace migration adapter backed by the sole Router run recorder.
+
+### Class `RuntimeRunRecorder`
+
+```python
+class RuntimeRunRecorder
+```
+
+Sole callback owning bounded evidence and the Brain trace projection.
+
+## `contextunity.router.modules.observability.runtime_run_recorder.RuntimeRunRecorder`
+
+Path: `services/router/src/contextunity/router/modules/observability/runtime_run_recorder.py`
+
+### Function `close`
+
+```python
+close(*, terminal_status: TerminalStatus, terminal_reason: TerminalReason, duration_ms: int = 0, prompt_evidence: tuple[PromptEvidence, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, provenance: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, security_flags: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> TerminalTraceSnapshot
+```
+
+Finalize the sole backing recorder from the shared finalizer.
+
+### Function `on_chain_end`
+
+```python
+on_chain_end(outputs: dict[str, object], kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
+```
+
+### Function `on_chain_error`
+
+```python
+on_chain_error(error: BaseException, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
+```
+
+### Function `on_chain_start`
+
+```python
+on_chain_start(serialized: dict[str, object], inputs: dict[str, object], kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None, tags: list[str] | None = None) -> None
+```
+
+### Function `on_chat_model_end`
+
+```python
+on_chat_model_end(response: object, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
+```
+
+### Function `on_chat_model_start`
+
+```python
+on_chat_model_start(serialized: dict[str, object], messages: list[list[BaseMessage]], kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
+```
+
+### Function `on_llm_end`
+
+```python
+on_llm_end(response: object, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
+```
+
+### Function `on_llm_error`
+
+```python
+on_llm_error(error: BaseException, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
+```
+
+### Function `on_llm_start`
+
+```python
+on_llm_start(serialized: dict[str, object], prompts: list[str], kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None, tags: list[str] | None = None) -> None
+```
+
+### Function `on_tool_end`
+
+```python
+on_tool_end(output: object, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
+```
+
+### Function `on_tool_error`
+
+```python
+on_tool_error(error: BaseException, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
+```
+
+### Function `on_tool_start`
+
+```python
+on_tool_start(serialized: dict[str, object], input_str: str, kwargs: object = {}, *, run_id: UUID, parent_run_id: UUID | None = None) -> None
+```
+
+## `contextunity.router.modules.observability.scoped_observation`
+
+Path: `services/router/src/contextunity/router/modules/observability/scoped_observation.py`
+
+In-process bounded observation scope with no external callback transport.
+
+### Function `observation_scope`
+
+```python
+observation_scope(*, name: str, attributes: object | None = None) -> Generator[dict[str, object]]
+```
+
+Expose an ephemeral result bag for local instrumentation only.
+
+## `contextunity.router.modules.observability.tool_effects`
+
+Path: `services/router/src/contextunity/router/modules/observability/tool_effects.py`
+
+Closed Tool Gateway effect-receipt contracts.
+
+### Class `ToolAdapterOutcome`
+
+```python
+class ToolAdapterOutcome
+```
+
+Adapter result paired with adapter-authoritative effect evidence.
+
+### Class `ToolAdapterTerminalError`
+
+```python
+class ToolAdapterTerminalError
+```
+
+Terminate a tool call while preserving its adapter-issued receipt.
+
+### Class `ToolAdapterTerminalEvidence`
+
+```python
+class ToolAdapterTerminalEvidence
+```
+
+Adapter-authoritative terminal evidence when no normal result exists.
+
+### Class `ToolEffectReceipt`
+
+```python
+class ToolEffectReceipt
+```
+
+Adapter-declared commit evidence for exactly one tool invocation.
 
 ## `contextunity.router.modules.protocols`
 
@@ -7494,7 +11204,7 @@ Storage providers.
 
 Path: `services/router/src/contextunity/router/modules/providers/storage/brain.py`
 
-Brain provider (calls contextunity.brain service via gRPC).
+Brain provider backed by the canonical BrainCell SDK surface.
 
 ### Class `BrainProvider`
 
@@ -7502,7 +11212,7 @@ Brain provider (calls contextunity.brain service via gRPC).
 class BrainProvider
 ```
 
-Provider that delegates to contextunity.brain service using ContextUnit protocol.
+Delegate generic Router storage operations to canonical BrainCell APIs.
 
 ## `contextunity.router.modules.providers.storage.brain.BrainProvider`
 
@@ -7511,10 +11221,10 @@ Path: `services/router/src/contextunity/router/modules/providers/storage/brain.p
 ### Function `close`
 
 ```python
-close()
+close() -> None
 ```
 
-Clean up resources.
+Close every tenant-scoped Brain client.
 
 ### Function `read`
 
@@ -7522,7 +11232,7 @@ Clean up resources.
 read(query: str, *, limit: int = 5, filters: JsonDict | None = None) -> list[ContextUnit]
 ```
 
-Retrieve from brain using contextunit protocol.
+Retrieve ranked BrainCells for one explicit tenant.
 
 ### Function `sink`
 
@@ -7530,15 +11240,15 @@ Retrieve from brain using contextunit protocol.
 sink(unit: ContextUnit) -> None
 ```
 
-Sink delegates to brain upsert via protobuf stub.
+Ingest a ContextUnit document through the canonical Brain API.
 
 ### Function `upsert`
 
 ```python
-upsert(content: str, *, tenant_id: str = 'default', source_type: str = 'document', metadata: JsonDict | None = None) -> str
+upsert(content: str, *, tenant_id: str, source_type: str = 'documentation', metadata: JsonDict | None = None) -> str
 ```
 
-Upsert content to brain using contextunit protocol.
+Ingest one document through Brain's explicit enrichment pipeline.
 
 ## `contextunity.router.modules.providers.storage.gcs`
 
@@ -8511,7 +12221,7 @@ List all registered tool names.
 ### Function `register_tool`
 
 ```python
-register_tool(tool_instance: BaseTool, *, permission: str = '', scope: str = 'read', tenant: str = '', allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, project_id: str = '') -> None
+register_tool(tool_instance: BaseTool, *, permission: str = '', scope: str = 'read', effect_policy: Literal['read_only', 'effectful'] = 'effectful', tenant: str = '', allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, project_id: str = '') -> None
 ```
 
 Register a tool instance in the global or per-project registry.
@@ -8569,34 +12279,40 @@ Brain Memory Tools for Dispatcher Agent.
 ### Function `learn_fact`
 
 ```python
-learn_fact(user_id: str, key: str, value: str, tenant_id: str = 'default', confidence: float = 1.0) -> MemoryRecallResult
+learn_fact(user_id: str, key: str, value: str, tenant_id: str, confidence: float = 1.0) -> MemoryRecallResult
 ```
 
 Store a persistent fact about the user.
 
-### Function `recall_episodes`
+### Function `recall_conversation_history`
 
 ```python
-recall_episodes(user_id: str, tenant_id: str = 'default', limit: int = 5) -> MemoryStoreResult
+recall_conversation_history(user_id: str, tenant_id: str, limit: int = 5) -> MemoryStoreResult
 ```
 
-Recall recent conversation episodes from long-term memory.
+Recall recent conversation conversation_records from long-term memory.
 
 ### Function `recall_facts`
 
 ```python
-recall_facts(user_id: str, tenant_id: str = 'default') -> MemoryRecallResult
+recall_facts(user_id: str, tenant_id: str) -> MemoryRecallResult
 ```
 
 Recall all known facts about a user.
 
-### Function `remember_episode`
+### Function `remember_conversation`
 
 ```python
-remember_episode(content: str, user_id: str, session_id: str, tenant_id: str = 'default', metadata: JsonDict | None = None) -> MemoryStoreResult
+remember_conversation(content: str, user_id: str, session_id: str, tenant_id: str, metadata: JsonDict | None = None) -> MemoryStoreResult
 ```
 
-Store a conversation episode in long-term memory.
+Store a conversation conversation_record in long-term memory.
+
+## `contextunity.router.modules.tools.brain_trace_payloads`
+
+Path: `services/router/src/contextunity/router/modules/tools/brain_trace_payloads.py`
+
+Wire projections shared by Router Brain trace tools.
 
 ## `contextunity.router.modules.tools.brain_trace_tools`
 
@@ -8604,21 +12320,29 @@ Path: `services/router/src/contextunity/router/modules/tools/brain_trace_tools.p
 
 Brain Trace Tools for Router graphs.
 
+### Function `get_brain_trace_client`
+
+```python
+get_brain_trace_client(tenant_id: str) -> BrainClient
+```
+
+Return the authenticated tenant-scoped Brain trace client.
+
 ### Function `log_execution_trace`
 
 ```python
-log_execution_trace(tenant_id: str, agent_id: str, session_id: str, user_id: str | None, graph_name: str, tool_calls: list[ToolCallSummary], token_usage: TotalTokenUsage, timing_ms: int, steps: list[JsonDict] | None = None, platform: str = '', model_key: str = '', iterations: int = 0, message_count: int = 0, user_query: str = '', final_answer: str = '', metadata: JsonDict | None = None, provenance: list[str] | None = None, security_flags: JsonDict | None = None, record_episode: bool = True) -> TraceResult
+log_execution_trace(tenant_id: str, agent_id: str, session_id: str, user_id: str | None, graph_name: str, tool_calls: list[ToolCallSummary], token_usage: TotalTokenUsage, timing_ms: int, steps: list[JsonDict] | None = None, platform: str = '', model_key: str = '', iterations: int = 0, message_count: int = 0, user_query: str = '', final_answer: str = '', metadata: JsonDict | None = None, provenance: list[str] | None = None, security_flags: JsonDict | None = None, record_conversation: bool = True) -> TraceResult
 ```
 
 Log a full execution trace to contextunity.brain for observability.
 
-### Function `record_execution_episode`
+### Function `record_execution_conversation_record`
 
 ```python
-record_execution_episode(tenant_id: str, user_id: str | None, session_id: str, agent_id: str, user_query: str, final_answer: str, trace_id: str = '', tool_calls: list[ToolCallSummary] | None = None, token_usage: TotalTokenUsage | None = None, timing_ms: int = 0, platform: str = '') -> EpisodeResult
+record_execution_conversation_record(tenant_id: str, user_id: str | None, session_id: str, agent_id: str, user_query: str, final_answer: str, trace_id: str = '', tool_calls: list[ToolCallSummary] | None = None, token_usage: TotalTokenUsage | None = None, timing_ms: int = 0, platform: str = '') -> ConversationRecordResult
 ```
 
-Record an execution episode in Brain's episodic memory.
+Record an execution conversation_record in Brain's conversation history memory.
 
 ## `contextunity.router.modules.tools.cognee`
 
@@ -8814,13 +12538,13 @@ class CogneeResult
 
 Result of cognee graph extraction.
 
-### Class `EpisodeResult`
+### Class `ConversationRecordResult`
 
 ```python
-class EpisodeResult
+class ConversationRecordResult
 ```
 
-Result of recording an episodic memory.
+Result of recording an conversation history memory.
 
 ### Class `GCSBlobEntry`
 
@@ -8844,7 +12568,7 @@ Result of GCS storage operations (upload/download/list).
 class MemoryRecallResult
 ```
 
-Result of fetching semantic/episodic memory.
+Result of fetching semantic/conversation history memory.
 
 ### Class `MemoryRecord`
 
@@ -8852,7 +12576,7 @@ Result of fetching semantic/episodic memory.
 class MemoryRecord
 ```
 
-A single memory record returned from semantic/episodic recall.
+A single memory record returned from semantic/conversation history recall.
 
 ### Class `MemoryStoreResult`
 
@@ -8892,7 +12616,7 @@ Result of SQL validation and execution.
 class SecurityResult
 ```
 
-Result of security operations (shield scan, policy check, compliance).
+Result of a Shield scan operation.
 
 ### Class `SubAgentResult`
 
@@ -8971,7 +12695,7 @@ Mark a tool as infrastructure — exempt from permission checks.
 ### Function `wrap`
 
 ```python
-wrap(cls, tool: BaseTool, *, permission: str = '', scope: str = 'read', tenant: str = '', allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> SecureTool
+wrap(cls, tool: BaseTool, *, permission: str = '', scope: str = 'read', effect_policy: Literal['read_only', 'effectful'] = 'effectful', tenant: str = '', allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> SecureTool
 ```
 
 Wrap a raw BaseTool in SecureTool with permission enforcement.
@@ -8980,31 +12704,7 @@ Wrap a raw BaseTool in SecureTool with permission enforcement.
 
 Path: `services/router/src/contextunity/router/modules/tools/security_tools.py`
 
-contextunity.shield security tools for Dispatcher Agent.
-
-### Function `audit_event`
-
-```python
-audit_event(event_type: str, description: str, tenant_id: str = 'default', actor: str = '', metadata: dict[str, str] | None = None) -> str
-```
-
-Log a security audit event to the contextunity.shield audit trail.
-
-### Function `check_compliance`
-
-```python
-check_compliance(standards: list[str] | None = None) -> SecurityResult
-```
-
-Run a compliance audit on the current security posture.
-
-### Function `check_policy`
-
-```python
-check_policy(action: str, resource: str, tenant_id: str = 'default', permissions: list[str] | None = None, token_id: str | None = None) -> SecurityResult
-```
-
-Check if an action is allowed by the contextunity.shield policy engine.
+Dispatcher Shield tools backed by the live Shield gRPC contract.
 
 ### Function `shield_scan`
 
@@ -9544,6 +13244,18 @@ class RouterPermissionInterceptor
 
 Router-specific permission interceptor.
 
+## `contextunity.router.service.interceptors.RouterPermissionInterceptor`
+
+Path: `services/router/src/contextunity/router/service/interceptors.py`
+
+### Function `intercept_service`
+
+```python
+intercept_service(continuation: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'intercept_service', 'name': 'grpc'}, {'cls': 'ExprName', 'member': None, 'name': 'HandlerCallDetails'}]}]}, Awaitable[[_RequestT, _ResponseT] | None]], handler_call_details) -> [_RequestT, _ResponseT] | None
+```
+
+Leave RegisterManifest to its manifest-aware exact-project verifier.
+
 ## `contextunity.router.service.introspection_contract`
 
 Path: `services/router/src/contextunity/router/service/introspection_contract.py`
@@ -9622,6 +13334,22 @@ class IntrospectionToolWire
 
 Tool entry in introspection output.
 
+### Class `PromptLookupPayloadWire`
+
+```python
+class PromptLookupPayloadWire
+```
+
+Response wrapper used by the existing introspection RPC.
+
+### Class `PromptLookupWire`
+
+```python
+class PromptLookupWire
+```
+
+Exact registered-system-prompt owner lookup result.
+
 ### Function `build_introspection_project_json`
 
 ```python
@@ -9676,7 +13404,7 @@ Strip secrets from a manifest node dict, keep observable fields.
 sanitize_introspection_policy(policy: dict[str, object]) -> IntrospectionPolicyWire
 ```
 
-Strip secret refs from policy for introspection wire.
+Strip policy and observability secret refs from introspection wire.
 
 ### Function `sanitize_introspection_services`
 
@@ -9738,14 +13466,6 @@ Mixin providing ``ExecuteAgent`` and ``StreamAgent`` gRPC handlers.
 
 Path: `services/router/src/contextunity/router/service/mixins/execution/agent.py`
 
-### Function `ExecuteAgent`
-
-```python
-ExecuteAgent(request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]) -> ContextUnit
-```
-
-Execute a specific named agent/graph (unary RPC).
-
 ### Function `StreamAgent`
 
 ```python
@@ -9753,6 +13473,58 @@ StreamAgent(request: ContextUnit, context: ServicerContext[ContextUnit, ContextU
 ```
 
 Stream agent/graph execution with per-node progress events.
+
+## `contextunity.router.service.mixins.execution.agent_dependency_proxy`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/agent_dependency_proxy.py`
+
+Typed late-bound callable used to preserve the ``execution.agent`` facade.
+
+### Class `FacadeCallable`
+
+```python
+class FacadeCallable
+```
+
+Resolve a facade callable for every invocation, including monkeypatches.
+
+## `contextunity.router.service.mixins.execution.agent_facade_dependencies`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/agent_facade_dependencies.py`
+
+Late-bound dependencies for unary execution through the agent facade.
+
+## `contextunity.router.service.mixins.execution.agent_support`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/agent_support.py`
+
+Shared helpers for unary and streaming agent execution.
+
+## `contextunity.router.service.mixins.execution.agent_unary`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/agent_unary.py`
+
+Unary ExecuteAgent implementation.
+
+### Class `UnaryAgentExecutionMixin`
+
+```python
+class UnaryAgentExecutionMixin
+```
+
+Mixin providing unary ``ExecuteAgent`` execution.
+
+## `contextunity.router.service.mixins.execution.agent_unary.UnaryAgentExecutionMixin`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/agent_unary.py`
+
+### Function `ExecuteAgent`
+
+```python
+ExecuteAgent(request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]) -> ContextUnit
+```
+
+Execute a specific named agent/graph (unary RPC).
 
 ## `contextunity.router.service.mixins.execution.dispatcher`
 
@@ -9788,35 +13560,63 @@ StreamDispatcher(request: ContextUnit, context: ServicerContext[ContextUnit, Con
 
 Stream dispatcher agent execution with per-event progress.
 
-## `contextunity.router.service.mixins.execution.helpers`
+## `contextunity.router.service.mixins.execution.execution_trace_finalization`
 
-Path: `services/router/src/contextunity/router/service/mixins/execution/helpers.py`
+Path: `services/router/src/contextunity/router/service/mixins/execution/execution_trace_finalization.py`
 
-Shared state preparation and response formatting for execution mixin handlers.
+Typed application port for durable terminal execution-trace finalization.
 
-### Function `build_execution_token`
-
-```python
-build_execution_token(token: ContextToken, *, agent_id: str | None = None, platform: str | None = None) -> ContextToken
-```
-
-Attenuate a project token for graph execution.
-
-### Function `build_run_config`
+### Class `BrainExecutionTraceFinalizer`
 
 ```python
-build_run_config(user_config: GraphRunConfigInput | None, callbacks: list[BaseCallbackHandler], *, default_recursion_limit: int | None = None) -> RunnableConfig
+class BrainExecutionTraceFinalizer
 ```
 
-Build a ``RunnableConfig`` from validated execution payload config and callbacks.
+Production adapter using the tenant-scoped Brain SDK client.
 
-### Function `extract_answer`
+### Class `FinalizeExecutionTrace`
 
 ```python
-extract_answer(result: GraphResult) -> str
+class FinalizeExecutionTrace
 ```
 
-Extract final answer content from graph result.
+Application port backed by Brain's existing LogTrace RPC.
+
+### Function `terminal_trace_wire`
+
+```python
+terminal_trace_wire(snapshot: TerminalTraceSnapshot, *, agent_id: str, session_id: str | None, user_id: str | None) -> TerminalTraceWire
+```
+
+Project a snapshot into canonical raw-content-free Brain wire data.
+
+## `contextunity.router.service.mixins.execution.execution_trace_finalization.BrainExecutionTraceFinalizer`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/execution_trace_finalization.py`
+
+### Function `finalize`
+
+```python
+finalize(snapshot: TerminalTraceSnapshot, *, agent_id: str, session_id: str | None, user_id: str | None) -> TraceFinalizationReceipt
+```
+
+## `contextunity.router.service.mixins.execution.execution_trace_finalization.FinalizeExecutionTrace`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/execution_trace_finalization.py`
+
+### Function `finalize`
+
+```python
+finalize(snapshot: TerminalTraceSnapshot, *, agent_id: str, session_id: str | None, user_id: str | None) -> TraceFinalizationReceipt
+```
+
+Create or deduplicate one terminal trace.
+
+## `contextunity.router.service.mixins.execution.graph_runtime`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/graph_runtime.py`
+
+Graph input extraction and invocation helpers.
 
 ### Function `extract_last_user_msg`
 
@@ -9834,14 +13634,6 @@ extract_state_update_from_chain_output(output: object) -> dict[str, object]
 
 Normalize ``on_chain_end`` output into a LangGraph state update dict.
 
-### Function `get_registered_project_config`
-
-```python
-get_registered_project_config(configs: ProjectConfigMap, tenant_id: str, *, project_id: str | None = None) -> RegisteredProjectConfig
-```
-
-Resolve runtime registration store entry for execution.
-
 ### Function `invoke_graph`
 
 ```python
@@ -9858,29 +13650,57 @@ iter_graph_events(graph: RunnableGraph, execution_input: GraphInput, *, run_conf
 
 Stream LangGraph events from a resolved registry graph.
 
-### Function `log_execution_trace`
+## `contextunity.router.service.mixins.execution.helpers`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/helpers.py`
+
+Shared state preparation and response formatting for execution mixin handlers.
+
+### Function `call_legacy_build_security_flags`
 
 ```python
-log_execution_trace(*, auto_tracer: BrainAutoTracer, result: GraphResult, token: ContextToken | None, tenant_id: str, params: ExecuteAgentPayload, metadata: ExecutionMetadata, effective_user_id: str | None, graph_name: str, wall_ms: int, last_user_msg: str, guard_result: ShieldCheckResult | None, execution_input: GraphInput, stream: bool = False, error: str = '') -> None
+call_legacy_build_security_flags(guard_result: ShieldCheckResult | None, provenance: list[str], error: str) -> SecurityFlags
 ```
 
-Log execution trace to Brain via brain_trace_tools.
+Call the live legacy security-flags dependency.
 
-### Function `merge_token_usage`
+### Function `call_legacy_clean_for_trace`
 
 ```python
-merge_token_usage(auto_tracer: BrainAutoTracer, state: GraphResult) -> TotalTokenUsage
+call_legacy_clean_for_trace(metadata: ExecutionMetadata) -> ExecutionMetadata
 ```
 
-Merge token usage from AutoTracer callbacks and graph state.
+Call the live legacy trace-redaction dependency.
 
-### Function `prepare_execution`
+### Function `resolve_graph`
 
 ```python
-prepare_execution(params: ExecuteAgentPayload, tenant_id: str, token: ContextToken, tenant_configs: ProjectConfigMap) -> ExecutionContext
+resolve_graph(graph_name: str, tenant_id: str, project_graphs: ProjectGraphMap) -> ResolvedGraph
 ```
 
-Prepare execution input, metadata, and callbacks.
+Resolve graph name and build a compiled graph from the registry.
+
+## `contextunity.router.service.mixins.execution.identity`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/identity.py`
+
+Execution tenant, project, and token identity helpers.
+
+### Function `build_execution_token`
+
+```python
+build_execution_token(token: ContextToken, *, agent_id: str | None = None, platform: str | None = None) -> ContextToken
+```
+
+Attenuate a project token for graph execution.
+
+### Function `get_registered_project_config`
+
+```python
+get_registered_project_config(configs: ProjectConfigMap, tenant_id: str, *, project_id: str | None = None) -> RegisteredProjectConfig
+```
+
+Resolve runtime registration store entry for execution.
 
 ### Function `project_id_from_agent_id`
 
@@ -9893,10 +13713,10 @@ Extract project id from ExecuteAgent's graph selector when present.
 ### Function `resolve_dispatcher_tenant_id`
 
 ```python
-resolve_dispatcher_tenant_id(tenant_id: str, token: ContextToken) -> str
+resolve_dispatcher_tenant_id(tenant_id: str | None, token: ContextToken) -> str
 ```
 
-Resolve tenant for dispatcher entrypoints.
+Resolve an explicit authorized tenant, or the token's sole tenant.
 
 ### Function `resolve_execution_project_id`
 
@@ -9905,30 +13725,6 @@ resolve_execution_project_id(*, graph_selector: str, resolved_graph_name: str) -
 ```
 
 Resolve the registration project id for execution and callback lookup.
-
-### Function `resolve_graph`
-
-```python
-resolve_graph(graph_name: str, tenant_id: str, project_graphs: ProjectGraphMap) -> ResolvedGraph
-```
-
-Resolve graph name and build a compiled graph from the registry.
-
-### Function `resolve_recursion_limit`
-
-```python
-resolve_recursion_limit(project_config: RegisteredProjectConfig | None, registry_graph_name: str, graph: RunnableGraph) -> int | None
-```
-
-Derive a runtime ``recursion_limit`` from the manifest's ``config.max_retries``.
-
-### Function `serialize_messages`
-
-```python
-serialize_messages(result: GraphResult) -> GraphResult
-```
-
-Convert LangChain BaseMessage objects in ``result["messages"]`` to plain dicts.
 
 ## `contextunity.router.service.mixins.execution.metadata_helpers`
 
@@ -9943,14 +13739,6 @@ copy_execution_metadata(metadata: ExecutionMetadata) -> ExecutionMetadata
 ```
 
 Return a shallow copy of execution metadata for safe mutation.
-
-### Function `execution_metadata_for_trace`
-
-```python
-execution_metadata_for_trace(metadata: ExecutionMetadata) -> dict[str, object]
-```
-
-Widen typed execution metadata for Langfuse trace context.
 
 ### Function `execution_metadata_from_payload`
 
@@ -9994,6 +13782,304 @@ ExecuteNode(request: ContextUnit, context: ServicerContext[ContextUnit, ContextU
 
 Execute a single node from a compiled graph (unary RPC).
 
+## `contextunity.router.service.mixins.execution.preparation`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/preparation.py`
+
+Per-request execution input and callback preparation.
+
+### Function `BrainAutoTracer`
+
+```python
+BrainAutoTracer() -> _BrainAutoTracer
+```
+
+Create the tracer selected through the legacy facade.
+
+### Function `execution_metadata_from_payload`
+
+```python
+execution_metadata_from_payload(metadata: JsonDict) -> ExecutionMetadata
+```
+
+Resolve through the legacy facade so its monkeypatch seam remains live.
+
+### Function `get_registered_project_config`
+
+```python
+get_registered_project_config(configs: ProjectConfigMap, tenant_id: str, *, project_id: str | None = None) -> RegisteredProjectConfig
+```
+
+Resolve through the legacy facade so its monkeypatch seam remains live.
+
+### Function `is_json_dict`
+
+```python
+is_json_dict(value: object) -> TypeGuard[JsonDict]
+```
+
+Resolve through the legacy facade so its monkeypatch seam remains live.
+
+### Function `is_object_list`
+
+```python
+is_object_list(value: object) -> TypeGuard[list[object]]
+```
+
+Resolve through the legacy facade so its monkeypatch seam remains live.
+
+### Function `prepare_execution`
+
+```python
+prepare_execution(params: ExecuteAgentPayload, tenant_id: str, token: ContextToken, tenant_configs: ProjectConfigMap) -> ExecutionContext
+```
+
+Prepare execution input, metadata, and callbacks.
+
+### Function `project_id_from_agent_id`
+
+```python
+project_id_from_agent_id(agent_id: str | None) -> str | None
+```
+
+Resolve through the legacy facade so its monkeypatch seam remains live.
+
+## `contextunity.router.service.mixins.execution.run_config`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/run_config.py`
+
+Manifest and request graph-run configuration helpers.
+
+### Function `build_run_config`
+
+```python
+build_run_config(user_config: GraphRunConfigInput | None, callbacks: list[BaseCallbackHandler], *, default_recursion_limit: int | None = None) -> RunnableConfig
+```
+
+Build a ``RunnableConfig`` from validated execution payload config and callbacks.
+
+### Function `resolve_recursion_limit`
+
+```python
+resolve_recursion_limit(project_config: RegisteredProjectConfig | None, registry_graph_name: str, graph: RunnableGraph) -> int | None
+```
+
+Derive a runtime ``recursion_limit`` from the manifest's ``config.max_retries``.
+
+## `contextunity.router.service.mixins.execution.runtime_evidence_finalizer`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_finalizer.py`
+
+Shared exactly-once runtime-evidence finalizer for secured execution paths.
+
+### Class `TerminalTracePersistenceError`
+
+```python
+class TerminalTracePersistenceError
+```
+
+Safe typed signal that a terminal run has no durable Brain receipt.
+
+### Function `finalize_runtime_evidence`
+
+```python
+finalize_runtime_evidence(*, setup: RuntimeEvidenceSetup, failure: BaseException | None, result: GraphResult, token: ContextToken | None, tenant_id: str, params: ExecuteAgentPayload, metadata: ExecutionMetadata, effective_user_id: str | None, graph_name: str, wall_ms: int, last_user_msg: str, guard_result: ShieldCheckResult | None, execution_input: GraphInput, stream: bool = False) -> TerminalTraceSnapshot | None
+```
+
+Close one recorder and submit its immutable terminal snapshot to Brain.
+
+## `contextunity.router.service.mixins.execution.runtime_evidence_identity`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_identity.py`
+
+Resolve immutable runtime-evidence identity at secured execution ingress.
+
+### Function `resolve_runtime_evidence_identity`
+
+```python
+resolve_runtime_evidence_identity(*, token: ContextToken, tenant_id: str, project_id: str, graph_id: str, trace_id: UUID, registration_hash: EvidenceHash | None = None) -> tuple[ExecutionIdentity, CorrelationContext]
+```
+
+Resolve one immutable identity and correlation pair for a secured run.
+
+## `contextunity.router.service.mixins.execution.runtime_evidence_setup`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_setup.py`
+
+Central gate and request context for Router runtime evidence.
+
+### Class `RuntimeEvidenceSetup`
+
+```python
+class RuntimeEvidenceSetup
+```
+
+Resolved callback, metadata, and request-context state for one run.
+
+### Function `get_active_model_io_capture`
+
+```python
+get_active_model_io_capture() -> ModelIOCaptureSelection
+```
+
+Return the once-per-run protected model-I/O capture decision.
+
+### Function `get_active_model_io_projection_buffer`
+
+```python
+get_active_model_io_projection_buffer() -> ModelIOProjectionBuffer | None
+```
+
+Return the request-scoped redacted external projection buffer.
+
+### Function `get_active_router_censor`
+
+```python
+get_active_router_censor() -> RouterCensorRuntime | None
+```
+
+Return the one ingress-resolved RouterCensor runtime for this run.
+
+### Function `get_active_router_chronos`
+
+```python
+get_active_router_chronos() -> RouterChronos | None
+```
+
+Return the one ingress-resolved RouterChronos projection for this run.
+
+### Function `get_active_run_recorder`
+
+```python
+get_active_run_recorder() -> RunRecorder | None
+```
+
+Return the active typed recorder for nested runtime adapters.
+
+### Function `get_active_runtime_evidence_identity`
+
+```python
+get_active_runtime_evidence_identity() -> ExecutionIdentity | None
+```
+
+Return the ingress-resolved identity for trusted nested evidence adapters.
+
+### Function `get_active_secured_node_attempt`
+
+```python
+get_active_secured_node_attempt() -> UUID | None
+```
+
+Return the secured node attempt that owns nested model/tool callbacks.
+
+### Function `reset_active_secured_node_attempt`
+
+```python
+reset_active_secured_node_attempt(token: Token[UUID | None]) -> None
+```
+
+Restore the enclosing secured node-attempt scope.
+
+### Function `reset_runtime_evidence`
+
+```python
+reset_runtime_evidence(setup: RuntimeEvidenceSetup) -> None
+```
+
+Restore the previous nested-adapter recorder context after execution.
+
+### Function `set_active_secured_node_attempt`
+
+```python
+set_active_secured_node_attempt(attempt_id: UUID) -> Token[UUID | None]
+```
+
+Scope nested callbacks to one Router-owned node attempt.
+
+### Function `setup_runtime_evidence`
+
+```python
+setup_runtime_evidence(*, token: ContextToken, tenant_id: str, graph_id: str, trace_id: UUID, project_config: RegisteredProjectConfig, metadata: ExecutionMetadata, callbacks: list[BaseCallbackHandler], baseline_tracer: BrainAutoTracer) -> RuntimeEvidenceSetup
+```
+
+Preserve the baseline callback or activate the sole runtime recorder.
+
+### Function `task_dag_lifecycle_enabled`
+
+```python
+task_dag_lifecycle_enabled() -> bool
+```
+
+Return the once-per-run C0 Task-DAG enrichment decision.
+
+## `contextunity.router.service.mixins.execution.trace_persistence`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/trace_persistence.py`
+
+Brain execution trace persistence adapter.
+
+### Function `extract_answer`
+
+```python
+extract_answer(result: GraphResult) -> str
+```
+
+Resolve through the legacy facade so its monkeypatch seam remains live.
+
+### Function `is_object_list`
+
+```python
+is_object_list(value: object) -> TypeGuard[list[object]]
+```
+
+Resolve through the legacy facade so its monkeypatch seam remains live.
+
+### Function `log_execution_trace`
+
+```python
+log_execution_trace(*, auto_tracer: BrainAutoTracer, result: GraphResult, token: ContextToken | None, tenant_id: str, params: ExecuteAgentPayload, metadata: ExecutionMetadata, effective_user_id: str | None, graph_name: str, wall_ms: int, last_user_msg: str, guard_result: ShieldCheckResult | None, execution_input: GraphInput, stream: bool = False, error: str = '', terminal_snapshot: TerminalTraceSnapshot | None = None) -> TraceFinalizationReceipt | None
+```
+
+Log execution trace to Brain via brain_trace_tools.
+
+### Function `merge_token_usage`
+
+```python
+merge_token_usage(auto_tracer: BrainAutoTracer, state: GraphResult) -> TotalTokenUsage
+```
+
+Resolve through the legacy facade so its monkeypatch seam remains live.
+
+## `contextunity.router.service.mixins.execution.trace_projection`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/trace_projection.py`
+
+Legacy execution trace projection and redaction helpers.
+
+### Function `extract_answer`
+
+```python
+extract_answer(result: GraphResult) -> str
+```
+
+Extract final answer content from graph result.
+
+### Function `merge_token_usage`
+
+```python
+merge_token_usage(auto_tracer: BrainAutoTracer, state: GraphResult) -> TotalTokenUsage
+```
+
+Merge token usage from AutoTracer callbacks and graph state.
+
+### Function `serialize_messages`
+
+```python
+serialize_messages(result: GraphResult) -> GraphResult
+```
+
+Convert LangChain BaseMessage objects in ``result["messages"]`` to plain dicts.
+
 ## `contextunity.router.service.mixins.execution.types`
 
 Path: `services/router/src/contextunity/router/service/mixins/execution/types.py`
@@ -10031,6 +14117,64 @@ coerce_graph_run_config_input(raw: dict[str, WireValue] | GraphRunConfigInput | 
 ```
 
 Coerce L3 wire config to L4 ``GraphRunConfigInput`` (single choke point).
+
+## `contextunity.router.service.mixins.fault_spool`
+
+Path: `services/router/src/contextunity/router/service/mixins/fault_spool.py`
+
+Authorized Router-local FaultSpool operator RPC handlers.
+
+### Class `FaultSpoolMixin`
+
+```python
+class FaultSpoolMixin
+```
+
+Expose the current Router instance's sanitized spool operator surface.
+
+## `contextunity.router.service.mixins.fault_spool.FaultSpoolMixin`
+
+Path: `services/router/src/contextunity/router/service/mixins/fault_spool.py`
+
+### Function `DiscardFaultSpoolRecord`
+
+```python
+DiscardFaultSpoolRecord(request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]) -> ContextUnit
+```
+
+Persist an authenticated policy disposition; never silently skip a record.
+
+### Function `GetFaultSpoolStatus`
+
+```python
+GetFaultSpoolStatus(request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]) -> ContextUnit
+```
+
+Return gate-aware tenant-free state without opening a disabled spool.
+
+### Function `ListFaultSpoolRecords`
+
+```python
+ListFaultSpoolRecords(request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]) -> ContextUnit
+```
+
+Return bounded safe record projections from this Router instance only.
+
+### Function `PurgeFaultSpoolTerminalRecords`
+
+```python
+PurgeFaultSpoolTerminalRecords(request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]) -> ContextUnit
+```
+
+Run the C0 retention purge after interceptor-enforced operator authorization.
+
+### Function `ReplayFaultSpool`
+
+```python
+ReplayFaultSpool(request: ContextUnit, context: ServicerContext[ContextUnit, ContextUnit]) -> ContextUnit
+```
+
+Run one C0-bounded replay batch under Router service tenant authority.
 
 ## `contextunity.router.service.mixins.introspection`
 
@@ -10114,7 +14258,7 @@ Register project tools and graph via manifest or pre-compiled bundle.
 
 Path: `services/router/src/contextunity/router/service/mixins/stream.py`
 
-Stream mixin — ToolExecutorStream bidi stream handler.
+Closed ToolExecutorStream BiDi protocol handler.
 
 ### Class `StreamHost`
 
@@ -10128,7 +14272,7 @@ class StreamHost
 class StreamMixin
 ```
 
-Mixin providing ToolExecutorStream bidi RPC handler.
+Mixin providing the authenticated closed delivery stream.
 
 ## `contextunity.router.service.mixins.stream.StreamHost`
 
@@ -10137,7 +14281,7 @@ Path: `services/router/src/contextunity/router/service/mixins/stream.py`
 ### Function `stream_reader`
 
 ```python
-stream_reader(request_iterator: AsyncIterator, manager: StreamExecutorManager, send_queue: [dict[str, object] | None], context: ServicerContext[, ], auth_ctx: VerifiedAuthContext) -> None
+stream_reader(request_iterator: AsyncIterator, manager: StreamExecutorManager, send_queue: [ContextUnitPayload | None], ctx: ServicerContext[, ], auth_ctx: VerifiedAuthContext) -> None
 ```
 
 ## `contextunity.router.service.mixins.stream.StreamMixin`
@@ -10150,15 +14294,11 @@ Path: `services/router/src/contextunity/router/service/mixins/stream.py`
 ToolExecutorStream(request_iterator: AsyncIterator, context: ServicerContext[, ]) -> AsyncIterator
 ```
 
-Handle bidirectional stream for project-side tool execution.
-
 ### Function `stream_reader`
 
 ```python
-stream_reader(request_iterator: AsyncIterator, manager: StreamExecutorManager, send_queue: [dict[str, object] | None], context: ServicerContext[, ], auth_ctx: VerifiedAuthContext) -> None
+stream_reader(request_iterator: AsyncIterator, manager: StreamExecutorManager, send_queue: [ContextUnitPayload | None], ctx: ServicerContext[, ], auth_ctx: VerifiedAuthContext) -> None
 ```
-
-Read incoming messages from project stream.
 
 ## `contextunity.router.service.payloads`
 
@@ -10259,7 +14399,7 @@ Registration token verification helpers.
 ### Function `build_registration_verifier`
 
 ```python
-build_registration_verifier(*, token_str: str, project_id: str) -> VerifierBackend
+build_registration_verifier(*, token_str: str, project_id: str, shield_enabled: bool) -> VerifierBackend
 ```
 
 Build a verifier backend for registration/auth bootstrap.
@@ -10275,7 +14415,7 @@ Extract bearer token from gRPC metadata for registration RPCs.
 ### Function `get_verified_registration_auth_context`
 
 ```python
-get_verified_registration_auth_context(context: ServicerContext[ContextUnit, ContextUnit], *, project_id: str) -> VerifiedAuthContext
+get_verified_registration_auth_context(context: ServicerContext[ContextUnit, ContextUnit], *, project_id: str, shield_enabled: bool) -> VerifiedAuthContext
 ```
 
 Verify registration token and return canonical auth context.
@@ -10297,7 +14437,7 @@ Merge denormalized ``nodes[]`` from all graph entries in the bundle.
 ### Function `registered_project_config_from_bundle`
 
 ```python
-registered_project_config_from_bundle(bundle: ContextUnitPayload, graph_map: JsonDict) -> RegisteredProjectConfig
+registered_project_config_from_bundle(bundle: ContextUnitPayload, graph_map: JsonDict, *, registration_hash: str | None = None) -> RegisteredProjectConfig
 ```
 
 Project ``RegisterManifest`` bundle fields into the runtime store shape.
@@ -10617,7 +14757,7 @@ Get Shield URL from Router config (resolved at startup).
 ### Function `shield_get_secret`
 
 ```python
-shield_get_secret(path: str, *, shield_url: str | None = None, tenant_id: str | None = None) -> str | None
+shield_get_secret(path: str, *, shield_url: str | None = None, tenant_id: str) -> str | None
 ```
 
 Fetch a secret value from Shield.  Returns value or None.
@@ -10633,7 +14773,7 @@ Create gRPC metadata for Router → Shield calls (SPOT, fail-closed).
 ### Function `shield_put_secret`
 
 ```python
-shield_put_secret(path: str, value: str, *, shield_url: str | None = None, tenant_id: str | None = None, tags: dict[str, str] | None = None) -> ContextUnitPayload
+shield_put_secret(path: str, value: str, *, shield_url: str | None = None, tenant_id: str, tags: dict[str, str] | None = None) -> ContextUnitPayload
 ```
 
 Store a secret in Shield via gRPC ``PutSecret``. Raises ``PlatformServiceError`` on remote failure.
@@ -10641,7 +14781,7 @@ Store a secret in Shield via gRPC ``PutSecret``. Raises ``PlatformServiceError``
 ### Function `shield_verify_secret`
 
 ```python
-shield_verify_secret(path: str, candidate: str, *, shield_url: str | None = None, tenant_id: str | None = None) -> bool
+shield_verify_secret(path: str, candidate: str, *, shield_url: str | None = None, tenant_id: str) -> bool
 ```
 
 Verify a candidate secret against Shield — stateless, constant-time.
@@ -10650,7 +14790,15 @@ Verify a candidate secret against Shield — stateless, constant-time.
 
 Path: `services/router/src/contextunity/router/service/stream_executors.py`
 
-Stream Executor Manager — manages bidi streams for project-side tool execution.
+Single Router owner for closed federated-tool delivery and active-run resume.
+
+### Class `DeliveryUnknownError`
+
+```python
+class DeliveryUnknownError
+```
+
+Delivery outcome cannot be proven and therefore cannot be replayed.
 
 ### Class `PendingRequest`
 
@@ -10658,7 +14806,7 @@ Stream Executor Manager — manages bidi streams for project-side tool execution
 class PendingRequest
 ```
 
-A pending tool execution request awaiting result from project.
+One active GraphRun delivery retained across stream replacement.
 
 ### Class `StreamExecutor`
 
@@ -10666,7 +14814,7 @@ A pending tool execution request awaiting result from project.
 class StreamExecutor
 ```
 
-Represents an active bidi stream connection from a project.
+One authenticated project executor session.
 
 ### Class `StreamExecutorManager`
 
@@ -10674,15 +14822,13 @@ Represents an active bidi stream connection from a project.
 class StreamExecutorManager
 ```
 
-Manages bidi streams from projects for tool execution callback.
+Bounded delivery, ACK, status and resume owner for active graph runs.
 
 ### Function `get_stream_executor_manager`
 
 ```python
 get_stream_executor_manager() -> StreamExecutorManager
 ```
-
-Get or create the global ``StreamExecutorManager`` singleton.
 
 ## `contextunity.router.service.stream_executors.StreamExecutorManager`
 
@@ -10694,15 +14840,11 @@ Path: `services/router/src/contextunity/router/service/stream_executors.py`
 drain_all() -> None
 ```
 
-Signal all active streams to shut down gracefully.
-
 ### Function `execute`
 
 ```python
-execute(project_id: str, tool_name: str, args: dict[str, object], timeout: float = 30.0) -> JsonDict
+execute(project_id: str, tool_name: str, args: dict[str, object], timeout: float = 30.0, *, operation_id: UUID | None = None, idempotency_key: UUID | None = None) -> ToolAdapterOutcome[JsonDict]
 ```
-
-Send execution request to project via bidi stream and await result.
 
 ### Function `get_executor`
 
@@ -10710,55 +14852,55 @@ Send execution request to project via bidi stream and await result.
 get_executor(project_id: str) -> StreamExecutor | None
 ```
 
-Get the active executor for a project, if connected.
-
 ### Function `is_available`
 
 ```python
 is_available(project_id: str, tool_name: str) -> bool
 ```
 
-Check if a project has an active stream capable of executing a tool.
-
 ### Function `register`
 
 ```python
-register(project_id: str, tool_names: list[str], send_queue: [dict[str, object] | None]) -> StreamExecutor
+register(project_id: str, executor_instance_id: UUID, tool_names: Iterable[str], send_queue: [ContextUnitPayload | None], *, resume_window_seconds: int = 300) -> StreamExecutor
 ```
 
-Register an active bidi stream executor for a project.
-
-### Function `resolve_result`
+### Function `resolve_ack`
 
 ```python
-resolve_result(project_id: str, request_id: str, result: dict[str, object]) -> None
+resolve_ack(project_id: str, ack: AcceptedAck) -> None
 ```
 
-Resolve a pending execution request with the project's response.
+### Function `resolve_receipt`
+
+```python
+resolve_receipt(project_id: str, receipt: FinalDeliveryReceipt) -> None
+```
 
 ### Function `track_stream`
 
 ```python
-track_stream(send_queue: [dict[str, object] | None])
+track_stream(send_queue: [ContextUnitPayload | None])
 ```
-
-Track a raw bidi stream for graceful shutdown draining.
 
 ### Function `unregister`
 
 ```python
-unregister(project_id: str, *, send_queue: [dict[str, object] | None] | None = None) -> bool
+unregister(project_id: str, send_queue: [ContextUnitPayload | None] | None = None) -> bool
 ```
-
-Remove stream executor when project disconnects.
 
 ### Function `untrack_stream`
 
 ```python
-untrack_stream(send_queue: [dict[str, object] | None], done) -> None
+untrack_stream(send_queue: [ContextUnitPayload | None], done) -> None
 ```
 
-Mark a bidi stream as closed and signal its done event.
+### Function `validate_message_size`
+
+```python
+validate_message_size(payload: object) -> None
+```
+
+Enforce the C0 wire budget in either stream direction.
 
 ## `contextunity.router.service.stream_result`
 
@@ -10769,10 +14911,32 @@ Validation helpers for federated stream executor payloads.
 ### Function `validate_stream_result`
 
 ```python
-validate_stream_result(result: dict[str, object]) -> JsonDict
+validate_stream_result(result: object) -> JsonDict
 ```
 
 Validate and copy a project stream result before resolving a pending request.
+
+## `contextunity.router.service_health`
+
+Path: `services/router/src/contextunity/router/service_health.py`
+
+Router-owned adapter from typed FaultSpool status to Core degradation state.
+
+### Function `fault_spool_degradation_transitions`
+
+```python
+fault_spool_degradation_transitions(status: FaultSpoolStatus) -> tuple[ServiceDegradationTransition, ...]
+```
+
+Map one typed tenant-free spool status to the four closed signals.
+
+### Function `publish_fault_spool_status`
+
+```python
+publish_fault_spool_status(status: FaultSpoolStatus) -> bool
+```
+
+Idempotently reconcile one current Router-owned status sample.
 
 ## `contextunity.router.utils`
 

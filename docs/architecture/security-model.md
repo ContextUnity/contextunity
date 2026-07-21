@@ -2,15 +2,19 @@
 
 This document describes the design, architecture, and configuration of the ContextUnity security model, including per-project isolation, HMAC vs Shield signing, Shield secret access, and prompt integrity.
 
-**Local vs production posture:** local/bootstrap may use HMAC and weaker secret backends; production uses Shield Ed25519 and stronger backends — **same RPC shapes**, different authority. Placement matrix: [local-prod-parity.md](local-prod-parity.md) §2 and §4.4.
+**Runtime posture:** Local/Production and Shield disabled/enabled form four
+explicit postures with the same RPC shapes and different admitted authorities.
+See [ADR-0017](../adr/0017-auth-runtime-postures-and-signed-project-binding.md).
 
-## Per-Project Signing (Always On)
+## Authentication Postures (Always On)
 Security is **always enforced** across the ecosystem. There is no toggle to disable authentication or verification.
 
-| Mode | Configuration | Signing | Permissions |
-|------|---------------|---------|-------------|
-| **Open Source** | `CU_PROJECT_SECRET` | HMAC (stdlib) | Self-declared by project |
-| **Enterprise** | `services.shield.enabled` in manifest + `CU_SHIELD_GRPC_URL` | Ed25519 session tokens (Shield signs) | Shield policy controls |
+| Posture | Authority | Isolation claim |
+|---------|-----------|-----------------|
+| Local, no Shield | `CU_PLATFORM_SECRET` HMAC | One shared local trust domain |
+| Local with Shield | Platform HMAC on explicit local operator surfaces; Shield sessions for project runtime | Shield isolates project runtime |
+| Production, no Shield | `CU_PLATFORM_SECRET` HMAC | One operator-owned trust domain; no isolation between root holders |
+| Production with Shield | `CU_PROJECT_SECRET` bootstrap → Ed25519 Shield session | Project keys and policy isolate project runtime |
 
 Autonomous Worker jobs use the same Shield bootstrap as Router registration:
 project identity from `CU_MANIFEST_PATH` and an HMAC bootstrap proof are
@@ -26,14 +30,14 @@ commands through `bash infrastructure/docker/shield-cli.sh ...`; the wrapper
 loads the same master key inside the container, so CLI and server cannot open
 the authority database with different encryption contexts.
 
-### Generating HMAC Secret (Open Source Mode)
-To generate an HMAC secret for a project:
-```bash
-# Mint an HMAC secret
-python -m contextunity.core.cli.mint hmac
+### Provisioning the No-Shield HMAC Root
 
-# Add to project .env
-CU_PROJECT_SECRET=<generated>
+`contextunity config init` generates and preserves `CU_PLATFORM_SECRET` for a
+local installation. Production no-Shield deployments provision an independent
+random value through their normal secret manager:
+
+```bash
+CU_PLATFORM_SECRET=<generated>
 CU_ROUTER_GRPC_URL=localhost:50050
 ```
 
@@ -130,10 +134,10 @@ failure semantics:
      (see `docs/runbooks/shield-policy-sync.md`).
   Tokens with neither a `revocation_id` nor a session `token_id` + `iat` pair are
   non-revocable by this mechanism and skip Redis entirely (no per-request cost).
-- **RegisterManifest and OSS prompt integrity use `CU_PROJECT_SECRET` directly for
-  open-source HMAC.** These tokens are typically not session tokens and are
+- **No-Shield RegisterManifest and prompt integrity use `CU_PLATFORM_SECRET`
+  HMAC.** These tokens are typically not session tokens and are
   non-revocable unless they also carry a `revocation_id`.
-- **Enterprise/session tokens resolve Ed25519 public keys through Shield** on
+- **Shield session tokens resolve Ed25519 public keys through Shield** on
   verification/key-refresh paths.
 - In production, configure Redis/Shield revocation and key lookup explicitly so
   token validation does not depend on local-only fallback behavior.
@@ -156,9 +160,9 @@ failure semantics:
 ## Prompt Source & Integrity
 Prompt handling has two explicit modes. Both compute `prompt_version` from prompt text and record `prompt:{llm_name}:{version}` in execution traces.
 
-### Open Source Mode
+### No-Shield Mode
 
-1. **SDK Bootstrap** (`sign_prompt_integrity` in `sdk/bootstrap/manifest.py`): after `prompt_ref` resolution, each prompt text is hashed (`prompt_version`) and HMAC-signed (`prompt_signature`) with `CU_PROJECT_SECRET`.
+1. **SDK Bootstrap** (`sign_prompt_integrity` in `sdk/bootstrap/manifest.py`): after `prompt_ref` resolution, each prompt text is hashed (`prompt_version`) and HMAC-signed (`prompt_signature`) with `CU_PLATFORM_SECRET`.
 2. **RegisterManifest** sends resolved prompt text plus signature to Router.
 3. **SecureNode** verifies `prompt_signature` against the runtime prompt text before LLM invocation. Mismatch raises `TamperDetectedError` → `grpc.StatusCode.ABORTED`.
 
@@ -168,7 +172,7 @@ Prompt handling has two explicit modes. Both compute `prompt_version` from promp
 2. SDK bootstrap publishes canonical node prompts to Shield at `{project_id}/prompts/{node_name}` for every `allowed_tenants` entry, using only coarse `shield:secrets:write`.
 3. SDK strips resolved prompt text from the Router registration bundle and keeps `prompt_ref` + `prompt_version`.
 4. Router attenuates execution tokens per node to the effective tenant set, project-qualified `agent_id=node:{project_id}:{node_name}`, and coarse `shield:secrets:read`.
-5. Router fetches the prompt from Shield during execution using the active request tenant when present, otherwise the first resolved effective tenant. If the active tenant is outside effective scope, execution fails closed.
+5. Router fetches the prompt from Shield using the explicitly active request tenant. If no tenant is selected, the effective scope must contain exactly one tenant; empty, ambiguous, or out-of-scope resolution fails closed.
 6. Shield permits prompt reads only when tenant scope matches, verified token `project_id` owns the prompt path, and `agent_id` matches the owning node. No prompt-specific read permission is required.
 7. Router verifies the fetched prompt hash against `prompt_version` before invoking the LLM.
 

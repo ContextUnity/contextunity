@@ -27,7 +27,7 @@ A change is **not** complete when only unit tests for a pure helper pass. Comple
 - Schema or Pydantic model with no runtime reader
 - Pure library with no production caller
 - Compat wrappers that avoid fixing the real call site
-- Dead config keys (env/yml/L1) that nothing resolves
+- Dead config keys (C0/C1) that nothing resolves
 - Implicit pins that disable the policy under test
 - Test-only glue exported as production API
 - Claiming done while task-file blockers remain
