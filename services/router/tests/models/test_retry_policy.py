@@ -160,6 +160,20 @@ class TestRetryLoop:
         assert model._generate_fn.call_count == 1
 
     @pytest.mark.asyncio
+    async def test_response_format_error_redacts_provider_text(self):
+        provider_text = "PROVIDER_RESPONSE_SECRET_7ad9"
+        model = MockLLM()
+        model._generate_fn.return_value = _ok_response().model_copy(update={"text": provider_text})
+
+        with pytest.raises(ModelResponseFormatError) as error:
+            await model.generate(
+                _make_request(fmt="json_object"),
+                retry_policy=RetryPolicy(max_attempts=1),
+            )
+
+        assert provider_text not in str(error.value)
+
+    @pytest.mark.asyncio
     async def test_non_retryable_error_propagates(self):
         """ModelQuotaExhaustedError never retries."""
         model = MockLLM()

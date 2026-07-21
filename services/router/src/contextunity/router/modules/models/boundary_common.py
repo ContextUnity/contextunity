@@ -177,13 +177,20 @@ class _AsyncObjectStream(Protocol):
     def __aiter__(self) -> AsyncIterator[object]: ...
 
 
-async def iter_openai_stream_text(stream: object) -> AsyncIterator[str]:
-    """Yield non-empty text deltas from an OpenAI-compatible stream."""
+async def iter_openai_stream_parts(
+    stream: object,
+) -> AsyncIterator[tuple[str | None, object | None]]:
+    """Yield typed text/usage parts from an OpenAI-compatible stream."""
     if not isinstance(stream, _AsyncObjectStream):
         raise ConfigurationError("OpenAI stream response is not async iterable")
     async for chunk_raw in stream:
         chunk_obj: object = chunk_raw
-        delta = openai_stream_delta_text(chunk_obj)
+        yield openai_stream_delta_text(chunk_obj), getattr(chunk_obj, "usage", None)
+
+
+async def iter_openai_stream_text(stream: object) -> AsyncIterator[str]:
+    """Yield non-empty text deltas from an OpenAI-compatible stream."""
+    async for delta, _usage in iter_openai_stream_parts(stream):
         if delta:
             yield delta
 
@@ -199,6 +206,7 @@ __all__ = [
     "await_method",
     "build_kwargs",
     "invoke_openai_chat_create",
+    "iter_openai_stream_parts",
     "iter_openai_stream_text",
     "load_sdk_attribute",
     "load_sdk_factory",

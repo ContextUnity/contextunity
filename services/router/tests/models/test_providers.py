@@ -4,6 +4,7 @@ OpenAI and HuggingFace tests mock their dependencies via sys.modules.
 """
 
 import sys
+from collections.abc import AsyncIterator
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,9 +15,76 @@ sys.modules["langchain_openai"] = MagicMock()
 sys.modules["transformers"] = MagicMock()
 sys.modules["torch"] = MagicMock()
 
+from contextunity.router.core import RouterConfig  # noqa: E402
+from contextunity.router.modules.models.llm.anthropic import AnthropicLLM  # noqa: E402
 from contextunity.router.modules.models.llm.huggingface import HuggingFaceLLM  # noqa: E402
 from contextunity.router.modules.models.llm.openai import OpenAILLM  # noqa: E402
 from contextunity.router.modules.models.types import ModelRequest, TextPart  # noqa: E402
+
+
+@pytest.mark.anyio
+async def test_anthropic_uses_typed_visible_text_and_excludes_reasoning_blocks() -> None:
+    from langchain_core.messages import AIMessage
+
+    class FakeAnthropicClient:
+        def bind(self, **_kwargs: object) -> "FakeAnthropicClient":
+            return self
+
+        async def ainvoke(self, _messages: object) -> AIMessage:
+            return AIMessage(
+                content=[
+                    {"type": "thinking", "thinking": "hidden-provider-reasoning"},
+                    {"type": "text", "text": "visible response"},
+                    {"type": "tool_use", "id": "tool-1", "name": "lookup", "input": {}},
+                ]
+            )
+
+    with patch(
+        "contextunity.router.modules.models.llm.langchain_anthropic_boundary."
+        "load_chat_anthropic_factory",
+        return_value=lambda **_kwargs: FakeAnthropicClient(),
+    ):
+        model = AnthropicLLM(RouterConfig())
+
+    response = await model.generate(ModelRequest(parts=[TextPart(text="test")]))
+
+    assert response.text == "visible response"
+    assert "hidden-provider-reasoning" not in response.text
+
+
+@pytest.mark.anyio
+async def test_anthropic_stream_uses_typed_visible_text_blocks() -> None:
+    from langchain_core.messages import AIMessageChunk
+
+    class FakeAnthropicClient:
+        def bind(self, **_kwargs: object) -> "FakeAnthropicClient":
+            return self
+
+        async def astream(self, _messages: object) -> AsyncIterator[AIMessageChunk]:
+            yield AIMessageChunk(
+                content=[
+                    {"type": "thinking", "thinking": "hidden-stream-reasoning"},
+                    {"type": "text", "text": "visible "},
+                    {"type": "tool_use", "id": "tool-1", "name": "lookup", "input": {}},
+                ]
+            )
+            yield AIMessageChunk(content="response")
+
+    with patch(
+        "contextunity.router.modules.models.llm.langchain_anthropic_boundary."
+        "load_chat_anthropic_factory",
+        return_value=lambda **_kwargs: FakeAnthropicClient(),
+    ):
+        model = AnthropicLLM(RouterConfig())
+
+    events = [event async for event in model.stream(ModelRequest(parts=[TextPart(text="test")]))]
+
+    assert [event.delta for event in events if hasattr(event, "delta")] == [
+        "visible ",
+        "response",
+    ]
+    assert events[-1].text == "visible response"
+    assert "hidden-stream-reasoning" not in events[-1].text
 
 
 class TestOpenAILLM:
@@ -144,6 +212,7 @@ class TestOpenAILLM:
         mock_chunk = MagicMock()
         mock_chunk.choices = [MagicMock()]
         mock_chunk.choices[0].delta.content = "chunk"
+        mock_chunk.usage = None
 
         async def _mock_stream_generator():
             yield mock_chunk
@@ -168,15 +237,13 @@ class TestHuggingFaceLLM:
         """Create mock config for HuggingFace."""
         return MagicMock()
 
-    @pytest.mark.anyio
-    async def test_generate_requires_transformers(self, mock_config):
-        """Test that generate fails when model loading fails."""
+    def test_sync_generation_requires_transformers(self, mock_config):
+        """Test that synchronous generation propagates model-loading failures."""
         model = HuggingFaceLLM(mock_config)
-        request = ModelRequest(parts=[TextPart(text="test")])
 
         with patch.object(model, "_ensure_model_loaded", side_effect=RuntimeError("Load failed")):
             with pytest.raises(RuntimeError, match="Load failed"):
-                await model.generate(request)
+                model._generate_sync("test")
 
     def test_token_count_fallback(self, mock_config):
         """Test token count fallback when transformers not available."""

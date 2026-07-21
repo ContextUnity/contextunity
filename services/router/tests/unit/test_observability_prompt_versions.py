@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
 from types import SimpleNamespace
 
 import pytest
@@ -63,14 +64,23 @@ async def test_langchain_chat_start_records_prompt_version_metadata():
 @pytest.mark.asyncio
 async def test_invoke_model_passes_prompt_version_to_callbacks():
     from contextunity.router.cortex.compiler.platform_tools.helpers.sql import invoke_model
-    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo, UsageStats
+    from contextunity.router.modules.models.base import BaseLLM
+    from contextunity.router.modules.models.types import (
+        FinalTextEvent,
+        ModelRequest,
+        ModelResponse,
+        ModelStreamEvent,
+        ProviderInfo,
+        UsageStats,
+    )
 
     tracer = BrainAutoTracer()
 
-    class _Model:
-        name = "test/model"
+    class _Model(BaseLLM):
+        def __init__(self) -> None:
+            super().__init__(provider="test", model_name="model")
 
-        async def generate(self, request, **kwargs):
+        async def _generate(self, request: ModelRequest) -> ModelResponse:
             return ModelResponse(
                 text='{"ok": true}',
                 usage=UsageStats(input_tokens=3, output_tokens=4, total_tokens=7),
@@ -78,6 +88,10 @@ async def test_invoke_model_passes_prompt_version_to_callbacks():
                     provider="test", model_name="test/model", model_key="test/model"
                 ),
             )
+
+        async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
+            _ = request
+            yield FinalTextEvent(text="")
 
     await invoke_model(
         _Model(),

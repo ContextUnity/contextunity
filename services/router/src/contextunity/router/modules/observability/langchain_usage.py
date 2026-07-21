@@ -166,6 +166,9 @@ def extract_langchain_usage(response: object) -> LangchainUsageDict:
         if is_object_dict(token_usage_raw):
             usage = _usage_from_token_mapping(token_usage_raw)
             if usage:
+                total_cost = _float_cost(token_usage_raw.get("total_cost"))
+                if total_cost is not None:
+                    usage["total_cost"] = total_cost
                 return usage
 
     first_gen = _first_generation(response)

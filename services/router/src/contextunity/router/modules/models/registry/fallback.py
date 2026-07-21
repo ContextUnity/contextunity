@@ -12,7 +12,8 @@ from contextunity.core.manifest.router import RetryPolicy
 # Using native anext directly
 from contextunity.router.core import RouterConfig
 
-from ..base import BaseLLM
+from ..base import BaseLLM, close_model_stream
+from ..fallback_context import get_fallback_provider_attempt_executor
 from ..langchain_boundary import LangchainToolBinder, langchain_tool_binder
 from ..types import (
     ErrorEvent,
@@ -91,8 +92,8 @@ class FallbackModel(BaseLLM):
 
                     model = self._registry.create_llm(key, config=self._config, **model_kwargs)
                     self._candidates.append((key, model))
-                except Exception as e:
-                    logger.warning("Failed to initialize model %s: %s", key, e)
+                except Exception:
+                    logger.warning("Failed to initialize model %s", key)
                     continue
         return self._candidates
 
@@ -143,9 +144,13 @@ class FallbackModel(BaseLLM):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-        """Yield stream events via ``super().stream()`` which enriches usage cost."""
-        async for event in super().stream(request):
-            yield event
+        """Yield enriched events and deterministically close the fallback delegate."""
+        delegate = super().stream(request)
+        try:
+            async for event in delegate:
+                yield event
+        finally:
+            await close_model_stream(delegate)
 
     @override
     async def _generate(
@@ -182,7 +187,12 @@ class FallbackModel(BaseLLM):
                 else:
                     logger.warning("Executing Fallback Model: %s", key)
 
-                response = await model.generate(request)
+                attempt_executor = get_fallback_provider_attempt_executor()
+                response = (
+                    await attempt_executor.generate(model, request)
+                    if attempt_executor is not None
+                    else await model.generate(request)
+                )
 
                 # Track cumulative cost across all candidates
                 if response.usage and response.usage.total_cost is not None:
@@ -208,24 +218,24 @@ class FallbackModel(BaseLLM):
                 return response
             except ModelBudgetExceededError:
                 raise  # Hard stop — never fallback on budget exceeded
-            except ModelQuotaExhaustedError as e:
+            except ModelQuotaExhaustedError as error:
                 # Quota exhausted = billing issue, fallback immediately (no retries help)
-                logger.warning("Model %s quota exhausted, trying fallback: %s", key, e)
-                last_error = e
+                logger.warning("Model %s quota exhausted, trying fallback", key)
+                last_error = error
                 continue
-            except (ModelTimeoutError, ModelRateLimitError) as e:
-                logger.warning("Model %s failed (%s): %s", key, type(e).__name__, e)
-                last_error = e
+            except (ModelTimeoutError, ModelRateLimitError) as error:
+                logger.warning("Model %s failed with a retryable provider category", key)
+                last_error = error
                 continue
-            except Exception as e:
-                logger.error("Model %s failed with unexpected error: %s", key, e)
-                last_error = e
+            except Exception as error:
+                logger.error("Model %s failed with a provider error", key)
+                last_error = error
                 continue
 
         # All candidates failed
         error_msg = f"All {len(candidates)} candidate models failed"
         if last_error:
-            error_msg += f". Last error: {last_error}"
+            error_msg += ". Last error category: provider_error"
         raise ModelExhaustedError(error_msg, provider_info=None)
 
     async def _generate_parallel(
@@ -241,6 +251,9 @@ class FallbackModel(BaseLLM):
 
         async def try_model(_key: str, model: BaseLLM) -> ModelResponse:
             """Attempt generation on a single candidate; exceptions propagate to ``gather``."""
+            attempt_executor = get_fallback_provider_attempt_executor()
+            if attempt_executor is not None:
+                return await attempt_executor.generate(model, request)
             return await model.generate(request)
 
         tasks = [try_model(key, model) for key, model in candidates]
@@ -253,7 +266,7 @@ class FallbackModel(BaseLLM):
                 logger.debug("Parallel generation succeeded with model %s", key)
                 return result
             else:
-                logger.debug("Model %s failed in parallel mode: %s", key, result)
+                logger.debug("Model %s failed in parallel mode", key)
 
         # All failed
         raise ModelExhaustedError(
@@ -277,43 +290,55 @@ class FallbackModel(BaseLLM):
         for key, model in candidates:
             try:
                 logger.debug("Trying model %s for streaming", key)
-                event_iterator = model.stream(request)
-                first_event = await anext(event_iterator, None)
+                attempt_executor = get_fallback_provider_attempt_executor()
+                gateway_iterator = (
+                    attempt_executor.stream(model, request)
+                    if attempt_executor is not None
+                    else None
+                )
+                event_iterator = (
+                    gateway_iterator if gateway_iterator is not None else model.stream(request)
+                )
+                try:
+                    first_event = await anext(event_iterator, None)
 
-                if first_event is not None:
-                    # Model started streaming successfully
-                    logger.debug("Streaming succeeded with model %s", key)
-                    yield first_event
+                    if isinstance(first_event, ErrorEvent):
+                        logger.warning(
+                            "Model %s returned a stream error event, trying fallback", key
+                        )
+                        continue
+                    if first_event is not None:
+                        # Model started streaming successfully
+                        logger.debug("Streaming succeeded with model %s", key)
+                        yield first_event
 
-                    # Continue yielding from this successful model
-                    async for event in event_iterator:
-                        yield event
-                    return  # Success, don't try fallbacks
-                else:
+                        # Continue yielding from this successful model
+                        async for event in event_iterator:
+                            yield event
+                        return  # Success, don't try fallbacks
                     # Model completed without yielding anything - try next
                     continue
+                finally:
+                    if gateway_iterator is not None:
+                        await gateway_iterator.aclose()
 
-            except ModelQuotaExhaustedError as e:
-                logger.warning(
-                    "Model %s quota exhausted during streaming, trying fallback: %s", key, e
-                )
-                last_error = e
+            except ModelQuotaExhaustedError as error:
+                logger.warning("Model %s quota exhausted during streaming, trying fallback", key)
+                last_error = error
                 continue
-            except (ModelTimeoutError, ModelRateLimitError) as e:
-                logger.warning(
-                    "Model %s failed during streaming (%s): %s", key, type(e).__name__, e
-                )
-                last_error = e
+            except (ModelTimeoutError, ModelRateLimitError) as error:
+                logger.warning("Model %s failed during streaming with a retryable category", key)
+                last_error = error
                 continue
-            except Exception as e:
-                logger.error("Model %s failed streaming with unexpected error: %s", key, e)
-                last_error = e
+            except Exception as error:
+                logger.error("Model %s failed streaming with a provider error", key)
+                last_error = error
                 continue
 
         # All candidates failed
         error_msg = f"All {len(candidates)} candidate models failed for streaming"
         if last_error:
-            error_msg += f". Last error: {last_error}"
+            error_msg += ". Last error category: provider_error"
         yield ErrorEvent(error=error_msg)
 
     @override
@@ -340,8 +365,8 @@ class FallbackModel(BaseLLM):
                     bound = langchain_tool_binder(bound_raw)
                     if bound is not None:
                         bound_models.append((key, bound))
-                except Exception as e:
-                    logger.warning("Failed to bind tools for %s: %s", key, e)
+                except Exception:
+                    logger.warning("Failed to bind tools for %s", key)
                     continue
 
         if not bound_models:

@@ -59,11 +59,11 @@ class TestLogExecutionTrace:
         async def mock_log(*args, **kwargs):
             return "tr-123"
 
-        async def mock_episode(*args, **kwargs):
-            return type("EpisodeResponse", (), {"episode_id": "ep-123"})()
+        async def mock_conversation_record(*args, **kwargs):
+            return type("Conversation RecordResponse", (), {"conversation_record_id": "ep-123"})()
 
         mock_client.log_trace = mock_log
-        mock_client.add_episode = mock_episode
+        mock_client.append_conversation_record = mock_conversation_record
         mock_get_client.return_value = mock_client
 
         result = await log_execution_trace.coroutine(
@@ -84,7 +84,7 @@ class TestLogExecutionTrace:
             final_answer="hello",
             metadata={},
             security_flags=[],
-            record_episode=True,
+            record_conversation=True,
         )
 
         assert result["success"] is True
@@ -126,10 +126,9 @@ class TestLogExecutionTrace:
                     "tools": [{"name": "search", "type": "federated"}],
                 },
                 "steps": [{"tool": "stale"}],
-                "langfuse_enabled": False,
             },
             security_flags={},
-            record_episode=False,
+            record_conversation=False,
         )
 
         assert result["success"] is True
@@ -174,7 +173,7 @@ class TestLogExecutionTrace:
             final_answer="",
             metadata={},
             security_flags=[],
-            record_episode=False,
+            record_conversation=False,
         )
 
         assert result["success"] is False

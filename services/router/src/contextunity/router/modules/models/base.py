@@ -11,7 +11,7 @@ import logging
 import time
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
-from typing import ClassVar
+from typing import ClassVar, Protocol, runtime_checkable
 
 from contextunity.core.manifest.router import RetryPolicy
 from contextunity.core.parsing import json_loads
@@ -27,6 +27,22 @@ from .types import (
     ResponseFormat,
     UsageEvent,
 )
+
+
+@runtime_checkable
+class AsyncClosableModelStream(Protocol):
+    """Async model stream that supports deterministic consumer-side closure."""
+
+    async def aclose(self) -> None:
+        """Close the stream and run its terminal cleanup."""
+        ...
+
+
+async def close_model_stream(stream: object) -> None:
+    """Close an async model iterator when its concrete adapter supports it."""
+    if isinstance(stream, AsyncClosableModelStream):
+        await stream.aclose()
+
 
 # ---------------------------------------------------------------------------
 # BaseModel — type-agnostic model identity & observability
@@ -87,6 +103,10 @@ class BaseModel(ABC):
             return False
         return trigger in policy.retry_on and trigger in self._RETRYABLE_TRIGGERS
 
+    def is_retryable(self, error: Exception, policy: RetryPolicy) -> bool:
+        """Expose retry eligibility to Router-owned invocation orchestration."""
+        return self._is_retryable(error, policy)
+
     @staticmethod
     def _error_to_trigger(error: Exception) -> str | None:
         """Map a runtime exception to a retry trigger key."""
@@ -127,6 +147,11 @@ class BaseModel(ABC):
         max_delay_sec = float(policy.max_delay_ms) / 1000.0
         return min(base * multiplier, max_delay_sec)
 
+    @staticmethod
+    def compute_retry_delay(policy: RetryPolicy, attempt: int) -> float:
+        """Expose the policy-derived delay to Router-owned retry orchestration."""
+        return BaseLLM._compute_retry_delay(policy, attempt)
+
 
 # ---------------------------------------------------------------------------
 # BaseLLM — text-generation contract
@@ -140,9 +165,11 @@ class BaseLLM(BaseModel, ABC):
     by ``generate()`` and ``stream()``.  Cost estimation is applied
     automatically after every generation if ``total_cost`` is absent.
 
-    Retry loop lives in ``generate()`` — controlled by ``RetryPolicy``.
-    When all retry attempts are exhausted the last error propagates to
-    ``FallbackModel`` which tries the next candidate.
+    Router runtime callers route every invocation through
+    ``ModelInvocationGateway``. The gateway owns retry policy, provider-attempt
+    telemetry, and fallback lineage; it invokes this compatibility method with
+    a single-attempt policy. ``generate()`` retains its retry loop only for
+    non-Router provider compatibility callers.
 
     Providers must implement:
     - ``_generate()`` async method
@@ -266,13 +293,17 @@ class BaseLLM(BaseModel, ABC):
         self,
         request: ModelRequest,
     ) -> AsyncIterator[ModelStreamEvent]:
-        """Stream tokens from the model."""
-        async for event in self._stream(request):
-            if isinstance(event, UsageEvent):
-                # Auto-enrich cost for stream too
-                if event.usage and event.usage.total_cost is None:
-                    _ = event.usage.estimate_cost(self._model_name)
-            yield event
+        """Stream tokens from the model and deterministically close its adapter."""
+        delegate = self._stream(request)
+        try:
+            async for event in delegate:
+                if isinstance(event, UsageEvent):
+                    # Auto-enrich cost for stream too
+                    if event.usage and event.usage.total_cost is None:
+                        _ = event.usage.estimate_cost(self._model_name)
+                yield event
+        finally:
+            await close_model_stream(delegate)
 
     async def generate_batch(
         self,
@@ -311,10 +342,7 @@ class BaseLLM(BaseModel, ABC):
                 _ = json_loads(text)
             except ValueError as exc:
                 raise ModelResponseFormatError(
-                    (
-                        f"Model returned invalid JSON for response_format=json_object: "
-                        f"{exc!s}. Response text (first 200 chars): {text[:200]!r}"
-                    ),
+                    "Model returned invalid JSON for response_format=json_object",
                     provider_info=response.raw_provider,
                 ) from exc
 
@@ -340,4 +368,10 @@ class BaseEmbeddings(BaseModel, ABC):
         raise NotImplementedError
 
 
-__all__ = ["BaseModel", "BaseLLM", "BaseEmbeddings"]
+__all__ = [
+    "AsyncClosableModelStream",
+    "BaseEmbeddings",
+    "BaseLLM",
+    "BaseModel",
+    "close_model_stream",
+]

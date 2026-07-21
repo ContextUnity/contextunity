@@ -115,7 +115,7 @@ class TestModelRegistry:
     def test_create_llm_prefers_configured_provider_key_before_shield(
         self, registry, mock_config
     ) -> None:
-        """An explicit Router L0 key must not trigger an unrelated Shield lookup."""
+        """An explicit Router C0 key must not trigger an unrelated Shield lookup."""
         mock_config.openai = SimpleNamespace(api_key="configured-key")
 
         @registry.register_llm("openai", "configured")

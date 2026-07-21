@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from langchain_core.language_models.chat_models import BaseChatModel
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.types import is_object_dict
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
 from contextunity.router.core import RouterConfig, set_env_default
@@ -20,6 +21,7 @@ from contextunity.router.modules.models.types import ModelError
 
 from ..base import BaseLLM as BaseModel
 from ..boundary_common import resolve_max_output_tokens, resolve_temperature
+from ..provider_usage import langchain_provider_usage_details
 from ..registry import model_registry
 from ..types import (
     FinalTextEvent,
@@ -31,10 +33,44 @@ from ..types import (
     ProviderInfo,
     TextDeltaEvent,
     TextPart,
+    UsageEvent,
+    UsageStats,
 )
 from .types import AnthropicProviderConfig
 
 logger = get_contextunit_logger(__name__)
+
+
+def _anthropic_usage(message: object, *, model_name: str) -> UsageStats | None:
+    usage_raw: object = getattr(message, "usage_metadata", None)
+    if usage_raw is None:
+        return None
+    if not is_object_dict(usage_raw):
+        raise ModelError("Anthropic usage is invalid", provider_info=None)
+    values: list[int] = []
+    for key in ("input_tokens", "output_tokens", "total_tokens"):
+        value = usage_raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ModelError("Anthropic usage is invalid", provider_info=None)
+        values.append(value)
+    input_tokens, output_tokens, total_tokens = values
+    if total_tokens != input_tokens + output_tokens:
+        raise ModelError("Anthropic usage is invalid", provider_info=None)
+    try:
+        details = langchain_provider_usage_details(
+            provider="anthropic",
+            usage_metadata=usage_raw,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+        )
+    except ValueError as exc:
+        raise ModelError("Anthropic usage is invalid", provider_info=None) from exc
+    return UsageStats(
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        total_tokens=total_tokens,
+        provider_details=details,
+    ).estimate_cost(model_name)
 
 
 def _build_anthropic_messages(
@@ -189,11 +225,13 @@ class AnthropicLLM(BaseModel):
             bind_kwargs["timeout"] = request.timeout_sec
         client = self._client.bind(**bind_kwargs) if bind_kwargs else self._client
         msg = await client.ainvoke(messages)
-        content_obj: object = getattr(msg, "content", "")
-        text = content_obj if isinstance(content_obj, str) else str(content_obj)
+        # LangChain's typed BaseMessage boundary normalizes string and text blocks
+        # while excluding provider reasoning/tool blocks from visible output.
+        text = msg.text
 
         return ModelResponse(
             text=text,
+            usage=_anthropic_usage(msg, model_name=self._model_name),
             raw_provider=ProviderInfo(
                 provider="anthropic",
                 model_name=self._model_name,
@@ -234,11 +272,17 @@ class AnthropicLLM(BaseModel):
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
             """Yield ``TextDelta`` / ``UsageEvent`` from the langchain-anthropic stream."""
             full = ""
+            final_usage: UsageStats | None = None
             async for chunk in client.astream(messages):
-                c = getattr(chunk, "content", "")
-                if isinstance(c, str) and c:
-                    full += c
-                    yield TextDeltaEvent(delta=c)
+                visible = chunk.text
+                if visible:
+                    full += visible
+                    yield TextDeltaEvent(delta=visible)
+                chunk_usage = _anthropic_usage(chunk, model_name=self._model_name)
+                if chunk_usage is not None:
+                    final_usage = chunk_usage
+            if final_usage is not None:
+                yield UsageEvent(usage=final_usage)
             if full:
                 yield FinalTextEvent(text=full)
 

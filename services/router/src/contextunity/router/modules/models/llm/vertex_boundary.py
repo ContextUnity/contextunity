@@ -115,6 +115,8 @@ def vertex_usage_metadata_mapping(um: object) -> JsonDict:
         "input_tokens": getattr(um, "input_tokens", None),
         "output_tokens": getattr(um, "output_tokens", None),
         "total_tokens": getattr(um, "total_tokens", None),
+        "input_token_details": getattr(um, "input_token_details", None),
+        "output_token_details": getattr(um, "output_token_details", None),
     }
 
 

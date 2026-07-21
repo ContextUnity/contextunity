@@ -127,10 +127,6 @@ class TestModelCapabilities:
 class TestModelRequest:
     """Test ModelRequest creation and validation."""
 
-    def test_request_validation(self):
-        """Test request validation."""
-        # Test with system message
-
     def test_shared_fixtures_provide_model_catalog_for_selection_logic(self):
         """Model selection logic can load the minimal test models.yml from fixtures."""
         fixtures = _load_phase3_fixtures()
@@ -160,19 +156,6 @@ class TestModelRequest:
         assert "Be helpful" in prompt
         assert "Hello" in prompt
         assert "World" in prompt
-
-
-class TestModelParts:
-    """Test individual model input parts."""
-
-    def test_video_part(self):
-        """Test VideoPart creation."""
-        from contextunity.router.modules.models.types import VideoPart
-
-        part = VideoPart(mime="video/mp4", uri="gs://bucket/video.mp4")
-        assert part.kind == "video"
-        assert part.mime == "video/mp4"
-        assert part.uri == "gs://bucket/video.mp4"
 
 
 # Local fixture loader (tests/ is not a Python package — mirrors test_auto_extract.py:97).

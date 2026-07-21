@@ -113,7 +113,7 @@ class ModelRegistry:
         cls = self._llms.get(k)
 
         # Resolve credentials in an explicit order: caller API key, attenuated
-        # Shield path capability, then provider L0 config/env.
+        # Shield path capability, then provider C0 config/env.
         _tid = kwargs.pop("tenant_id", None)
         tenant_id: str | None = str(_tid) if _tid else None
         _ = kwargs.pop("project_id", None)

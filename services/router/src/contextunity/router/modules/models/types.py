@@ -9,7 +9,8 @@ from enum import Enum
 from typing import ClassVar, Literal
 
 from contextunity.core.exceptions import ContextUnityError, register_error
-from contextunity.core.types import WireValue
+from contextunity.core.sdk.provider_usage import ProviderUsageDetails
+from contextunity.core.types import JsonDict, WireValue
 from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.core.types import StructDataValue
@@ -54,9 +55,10 @@ class ModelPart(BaseModel):
 
 
 class TextPart(ModelPart):
-    """Text input part."""
+    """Text input part with its provider-bound message channel."""
 
     kind: str = "text"
+    role: Literal["system", "user", "assistant", "tool"] = "user"
     text: str
 
 
@@ -163,6 +165,7 @@ class UsageStats(BaseModel):
     input_cost: float | None = None
     output_cost: float | None = None
     total_cost: float | None = None
+    provider_details: ProviderUsageDetails | None = None
 
     # ── Cost estimation per 1M tokens: (input_usd, output_usd) ──
     # Source: https://pricepertoken.com  |  API: https://www.llm-prices.com/current-v1.json
@@ -226,12 +229,23 @@ class ProviderInfo(BaseModel):
     model_key: str
 
 
+class VisibleToolCall(BaseModel):
+    """Closed parsed provider-visible tool-call envelope."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    call_id: str | None = Field(default=None, max_length=256)
+    name: str = Field(min_length=1, max_length=256)
+    arguments: JsonDict
+
+
 class ModelResponse(BaseModel):
     """Complete generation result returned by a provider’s ``_generate()`` method."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     text: str
+    visible_tool_calls: list[VisibleToolCall] = Field(default_factory=list, max_length=64)
     usage: UsageStats | None = None
     raw_provider: ProviderInfo
 

@@ -19,12 +19,13 @@ from contextunity.router.core import RouterConfig
 from ..base import BaseLLM as BaseModel
 from ..boundary_common import (
     ensure_json_hint_in_openai_messages,
-    iter_openai_stream_text,
+    iter_openai_stream_parts,
     openai_first_choice_text,
     resolve_json_object_mode,
     resolve_max_output_tokens,
     resolve_temperature,
 )
+from ..provider_usage import openai_provider_usage_details
 from ..registry import model_registry
 from ..types import (
     AudioPart,
@@ -36,6 +37,7 @@ from ..types import (
     ProviderInfo,
     TextDeltaEvent,
     TextPart,
+    UsageEvent,
     UsageStats,
 )
 from .openai_boundary import (
@@ -176,10 +178,17 @@ class OpenAILLM(BaseModel):
         usage = None
         usage_obj: object = getattr(response, "usage", None)
         if usage_obj is not None:
+            input_tokens = getattr(usage_obj, "input_tokens", 0)
+            output_tokens = getattr(usage_obj, "output_tokens", 0)
             usage = UsageStats(
-                input_tokens=getattr(usage_obj, "input_tokens", 0),
-                output_tokens=getattr(usage_obj, "output_tokens", 0),
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
                 total_tokens=getattr(usage_obj, "total_tokens", 0),
+                provider_details=openai_provider_usage_details(
+                    usage=usage_obj,
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                ),
             )
 
         return ModelResponse(
@@ -323,10 +332,17 @@ class OpenAILLM(BaseModel):
         usage_val = None
         usage_obj: object = getattr(response_obj, "usage", None)
         if usage_obj is not None:
+            input_tokens = getattr(usage_obj, "prompt_tokens", 0)
+            output_tokens = getattr(usage_obj, "completion_tokens", 0)
             usage_val = UsageStats(
-                input_tokens=getattr(usage_obj, "prompt_tokens", 0),
-                output_tokens=getattr(usage_obj, "completion_tokens", 0),
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
                 total_tokens=getattr(usage_obj, "total_tokens", 0),
+                provider_details=openai_provider_usage_details(
+                    usage=usage_obj,
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                ),
             ).estimate_cost(self._model_name)
 
         return ModelResponse(
@@ -393,10 +409,30 @@ class OpenAILLM(BaseModel):
                 max_completion_tokens=max_completion_tokens,
                 reasoning_effort=reasoning_effort,
                 response_format={"type": "json_object"} if wants_json_object else None,
+                stream_options={"include_usage": True},
             )
-            async for delta in iter_openai_stream_text(stream_obj):
-                full += delta
-                yield TextDeltaEvent(delta=delta)
+            final_usage: object | None = None
+            async for delta, usage_obj in iter_openai_stream_parts(stream_obj):
+                if delta:
+                    full += delta
+                    yield TextDeltaEvent(delta=delta)
+                if usage_obj is not None:
+                    final_usage = usage_obj
+            if final_usage is not None:
+                input_tokens = getattr(final_usage, "prompt_tokens", 0)
+                output_tokens = getattr(final_usage, "completion_tokens", 0)
+                yield UsageEvent(
+                    usage=UsageStats(
+                        input_tokens=input_tokens,
+                        output_tokens=output_tokens,
+                        total_tokens=getattr(final_usage, "total_tokens", 0),
+                        provider_details=openai_provider_usage_details(
+                            usage=final_usage,
+                            input_tokens=input_tokens,
+                            output_tokens=output_tokens,
+                        ),
+                    ).estimate_cost(self._model_name)
+                )
             yield FinalTextEvent(text=full)
 
         return _event_stream()

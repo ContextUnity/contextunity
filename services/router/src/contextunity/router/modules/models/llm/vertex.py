@@ -19,6 +19,7 @@ from ..boundary_common import (
     resolve_max_output_tokens,
     resolve_temperature,
 )
+from ..provider_usage import langchain_provider_usage_details
 from ..registry import model_registry
 from ..types import (
     AudioPart,
@@ -31,6 +32,7 @@ from ..types import (
     ProviderInfo,
     TextDeltaEvent,
     TextPart,
+    UsageEvent,
     UsageStats,
     VideoPart,
 )
@@ -283,8 +285,15 @@ class VertexLLM(BaseModel):
         try:
             um_obj: object | None = getattr(msg, "usage_metadata", None)
             if um_obj is not None:
-                stats = _usage_from_mapping(vertex_usage_metadata_mapping(um_obj))
+                usage_mapping = vertex_usage_metadata_mapping(um_obj)
+                stats = _usage_from_mapping(usage_mapping)
                 if stats is not None:
+                    stats.provider_details = langchain_provider_usage_details(
+                        provider="vertex",
+                        usage_metadata=usage_mapping,
+                        input_tokens=stats.input_tokens or 0,
+                        output_tokens=stats.output_tokens or 0,
+                    )
                     model_name = self._model.model_name
                     _ = stats.estimate_cost(model_name)
                     return stats
@@ -318,13 +327,19 @@ class VertexLLM(BaseModel):
         async def _event_stream() -> AsyncIterator[ModelStreamEvent]:
             """Yield ``TextDelta`` / ``UsageEvent`` from the Gemini API via langchain-google-genai stream."""
             full = ""
+            final_usage: UsageStats | None = None
             async for chunk in model.astream(messages):
                 raw_content: object = getattr(chunk, "content", "")
                 c = vertex_chunk_content_text(raw_content)
                 if c:
                     full += c
                     yield TextDeltaEvent(delta=c)
+                chunk_usage = self._extract_usage(chunk)
+                if chunk_usage is not None:
+                    final_usage = chunk_usage
 
+            if final_usage is not None:
+                yield UsageEvent(usage=final_usage)
             yield FinalTextEvent(text=full)
 
         return _event_stream()

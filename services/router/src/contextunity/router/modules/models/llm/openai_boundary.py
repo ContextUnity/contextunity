@@ -1,4 +1,4 @@
-"""Typed Protocol boundary for optional ``openai`` / ``langfuse.openai`` AsyncOpenAI clients."""
+"""Typed Protocol boundary for the optional ``openai`` AsyncOpenAI client."""
 
 from __future__ import annotations
 
@@ -89,9 +89,9 @@ class OpenAIAsyncClient(Protocol):
 
 
 def load_async_openai_client(**kwargs: object) -> object:
-    """Load ``AsyncOpenAI`` from Langfuse wrapper, falling back to ``openai``."""
+    """Load ``AsyncOpenAI`` from the provider SDK."""
     return load_sdk_factory(
-        module_names=("langfuse.openai", "openai"),
+        module_names=("openai",),
         factory_name="AsyncOpenAI",
         error_message=(
             "OpenAI-compatible client requires `openai` package. Install with `pip install openai`."
