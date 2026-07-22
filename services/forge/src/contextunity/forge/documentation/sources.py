@@ -19,7 +19,16 @@ MAX_CHUNK_CHARS = 4_096
 MAX_RETURNED_CHUNK_CHARS = 4_096
 
 _BLOCKED_PARTS = frozenset(
-    {".git", ".contextunity", ".venv", "__pycache__", "node_modules", "secrets", "secret"}
+    {
+        ".git",
+        ".contextunity",
+        ".venv",
+        "__pycache__",
+        "contextunity-llm-context",
+        "node_modules",
+        "secret",
+        "secrets",
+    }
 )
 _PRIVATE_KEY_MARKERS = (
     "-----BEGIN PRIVATE KEY-----",
@@ -65,6 +74,16 @@ def _secret_like_path(relative: Path) -> bool:
         part.lower() in _BLOCKED_PARTS or part.startswith(".") or part.lower().startswith(".env")
         for part in relative.parts
     )
+
+
+def _has_symlink_component(root: Path, relative: Path) -> bool:
+    """Return true when any lexical path component is a symlink."""
+    current = root
+    for component in relative.parts:
+        current /= component
+        if current.is_symlink():
+            return True
+    return False
 
 
 def validate_document_source_path(source_path: str) -> None:
@@ -122,7 +141,12 @@ def read_document_source_bytes(
             content.extend(chunk)
         if len(content) > max_file_bytes:
             raise ValueError("file_too_large")
-        return bytes(content)
+        raw = bytes(content)
+        try:
+            validate_document_content(raw.decode("utf-8"))
+        except UnicodeDecodeError as error:
+            raise ValueError("invalid_document_encoding") from error
+        return raw
     except OSError as error:
         raise ValueError("invalid_source_path") from error
     finally:
@@ -177,8 +201,9 @@ def discover_docs(
         if service is None:
             return []
         service_dir, name = service
-        candidate = monorepo_path / service_dir / name
-        if candidate.is_file() and not candidate.is_symlink():
+        service_path = Path(service_dir) / name
+        candidate = monorepo_path / service_path
+        if candidate.is_file() and not _has_symlink_component(monorepo_path, service_path):
             docs.append(
                 {
                     "service": service_filter,
@@ -225,8 +250,11 @@ def discover_docs(
 
     requested = tuple(paths) if paths is not None else librarian_roots
     for raw_path in requested:
-        unresolved = workspace / raw_path
-        if unresolved.is_symlink():
+        relative = Path(raw_path)
+        if relative.is_absolute() or ".." in relative.parts:
+            continue
+        unresolved = workspace / relative
+        if _has_symlink_component(workspace, relative):
             continue
         candidate = unresolved.resolve()
         try:
@@ -245,61 +273,61 @@ def discover_docs(
 
 
 def _split_text(text: str, limit: int = MAX_CHUNK_CHARS) -> list[str]:
-    return [text[index : index + limit] for index in range(0, len(text), limit)]
+    """Split losslessly, preferring paragraphs, lines, and then words."""
+    pieces: list[str] = []
+    remaining = text
+    while len(remaining) > limit:
+        window = remaining[:limit]
+        split_at = 0
+        for delimiter in ("\n\n", "\n", " ", "\t"):
+            delimiter_index = window.rfind(delimiter)
+            if delimiter_index >= 0:
+                split_at = delimiter_index + len(delimiter)
+                break
+        if split_at <= 0:
+            split_at = limit
+        pieces.append(remaining[:split_at])
+        remaining = remaining[split_at:]
+    if remaining:
+        pieces.append(remaining)
+    return pieces
+
+
+def _append_chunk(chunks: list[dict[str, str]], *, section: str, content: str) -> None:
+    for piece in _split_text(content):
+        chunks.append({"section": section, "content": piece})
 
 
 def chunk_markdown(text: str) -> list[dict[str, str]]:
     """Split Markdown deterministically and guarantee bounded, lossless chunk content."""
     chunks: list[dict[str, str]] = []
     for part in re.split(r"(?=^## )", text, flags=re.MULTILINE):
-        part = part.strip()
         if not part:
             continue
         heading = re.match(r"^(#{2,3})\s+(.+)", part)
         section = heading.group(2).strip() if heading else "Introduction"
         if len(part) <= MAX_CHUNK_CHARS:
-            chunks.append({"section": section, "content": part})
+            _append_chunk(chunks, section=section, content=part)
             continue
         for subsection in re.split(r"(?=^### )", part, flags=re.MULTILINE):
-            subsection = subsection.strip()
             if not subsection:
                 continue
             match = re.match(r"^###\s+(.+)", subsection)
             subsection_name = f"{section} > {match.group(1).strip()}" if match else section
-            if len(subsection) <= MAX_CHUNK_CHARS:
-                chunks.append({"section": subsection_name, "content": subsection})
-                continue
-            paragraphs = subsection.split("\n\n")
-            buffer = ""
-            for paragraph in paragraphs:
-                separator = "\n\n" if buffer else ""
-                if len(paragraph) > MAX_CHUNK_CHARS:
-                    if buffer:
-                        chunks.append({"section": subsection_name, "content": buffer})
-                        buffer = ""
-                    chunks.extend(
-                        {"section": subsection_name, "content": piece}
-                        for piece in _split_text(paragraph)
-                    )
-                elif len(buffer) + len(separator) + len(paragraph) > MAX_CHUNK_CHARS:
-                    chunks.append({"section": subsection_name, "content": buffer})
-                    buffer = paragraph
-                else:
-                    buffer = f"{buffer}{separator}{paragraph}"
-            if buffer:
-                chunks.append({"section": subsection_name, "content": buffer})
+            _append_chunk(chunks, section=subsection_name, content=subsection)
 
     merged: list[dict[str, str]] = []
     for chunk in chunks:
         if (
             merged
+            and merged[-1]["section"] == chunk["section"]
             and len(merged[-1]["content"]) < 100
-            and len(merged[-1]["content"]) + 2 + len(chunk["content"]) <= MAX_CHUNK_CHARS
+            and len(merged[-1]["content"]) + len(chunk["content"]) <= MAX_CHUNK_CHARS
         ):
             previous = merged.pop()
             chunk = {
                 "section": chunk["section"],
-                "content": previous["content"] + "\n\n" + chunk["content"],
+                "content": previous["content"] + chunk["content"],
             }
         if len(chunk["content"]) > MAX_RETURNED_CHUNK_CHARS:
             raise ValueError("Documentation chunk exceeds its response bound")

@@ -852,7 +852,7 @@ async def test_contextunity_tool_metadata_is_concise_and_actionable() -> None:
     assert "does not run" in tools["enqueue_doc_refresh"].description
 
 
-@pytest.mark.parametrize("path", ["../outside.py", "services/secrets"])
+@pytest.mark.parametrize("path", ["../outside.py", "services/demo/node_modules/source.py"])
 def test_ast_grep_rejects_unsafe_paths_before_starting_subprocess(
     path: str,
     workspace: Path,
@@ -866,6 +866,77 @@ def test_ast_grep_rejects_unsafe_paths_before_starting_subprocess(
             pattern="def $NAME($$$) -> $TYPE: $$$",
             language="python",
             paths=[path],
+        )
+
+
+def test_local_evidence_allows_source_namespaces_but_not_secret_artifacts() -> None:
+    from contextunity.forge.workspace.checkpoint_admission import validate_expected_paths
+    from contextunity.forge.workspace.identity import normalize_relative_path
+
+    sources = {
+        "services/shield/src/contextunity/shield/secrets/backend.py",
+        "services/demo/secrets/credentials.py",
+    }
+    assert {
+        normalize_relative_path(path, allow_secret_source_namespace=True) for path in sources
+    } == sources
+    assert validate_expected_paths(sorted(sources)) == sources
+    with pytest.raises(LocalEvidenceInvalidArgumentError, match="allowlist"):
+        normalize_relative_path("services/demo/secrets/credentials.py")
+    with pytest.raises(LocalEvidenceInvalidArgumentError, match="allowlist"):
+        validate_expected_paths(["services/demo/secrets/credentials.json"])
+
+
+def test_ast_grep_broad_root_prunes_blocked_dependencies_and_keeps_shield_source(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    shield_source = workspace / "services/shield/src/contextunity/shield/secrets/backend.py"
+    shield_source.parent.mkdir(parents=True)
+    shield_source.write_text("def load_secret() -> str:\n    return 'redacted'\n", encoding="utf-8")
+    blocked_dependency = workspace / "services/demo/node_modules/vendor/ignored.py"
+    blocked_dependency.parent.mkdir(parents=True)
+    blocked_dependency.write_text("def ignored() -> None:\n    return None\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+
+    def assert_snapshot(
+        command: list[str], *, cwd: Path, timeout_seconds: int
+    ) -> tuple[bytes, bytes]:
+        del command, timeout_seconds
+        assert (cwd / shield_source.relative_to(workspace)).is_file()
+        assert not (cwd / blocked_dependency.relative_to(workspace)).exists()
+        return b"", b""
+
+    monkeypatch.setattr(tools, "_run_ast_grep", assert_snapshot)
+    result = tools.ast_grep_search(
+        pattern="def $NAME($$$) -> $TYPE: $$$",
+        language="python",
+        paths=["services"],
+    )
+    assert result.paths == ["services"]
+
+
+def test_ast_grep_enforces_aggregate_file_bound_across_roots(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import ast_search
+    from contextunity.forge.workspace import service as tools
+
+    for root_name in ("one", "two"):
+        source = workspace / "services" / root_name / "example.py"
+        source.parent.mkdir(parents=True)
+        source.write_text("def sample() -> None:\n    return None\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(ast_search, "_MAX_AST_INPUT_FILES", 1)
+
+    with pytest.raises(LocalEvidenceUnavailableError, match="file bound"):
+        tools.ast_grep_search(
+            pattern="def $NAME($$$): $$$",
+            language="python",
+            paths=["services/one", "services/two"],
         )
 
 
@@ -888,6 +959,39 @@ def test_ast_grep_returns_bounded_structural_matches(
 
     assert result.match_count == 1
     assert result.matches[0].path == "services/demo/example.py"
+
+
+def test_ast_grep_long_match_returns_complete_line_preview(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "services" / "demo" / "large.py"
+    source.parent.mkdir(parents=True)
+    body = "\n".join(f"    field_{index} = {index}" for index in range(30))
+    source.write_text(f"class Large:\n{body}\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+
+    result = tools.ast_grep_search(
+        pattern="class $NAME",
+        language="python",
+        paths=["services/demo/large.py"],
+    )
+
+    match = result.matches[0]
+    assert match.text_truncated is True
+    assert match.text.splitlines() == [
+        "class Large:",
+        "    field_0 = 0",
+        "    field_1 = 1",
+        "    field_2 = 2",
+        "    field_3 = 3",
+        "    field_4 = 4",
+        "    field_5 = 5",
+        "    field_6 = 6",
+        "…",
+    ]
 
 
 def test_ast_grep_rejects_in_worktree_symlink_before_starting_subprocess(
@@ -1102,6 +1206,7 @@ def test_session_checkpoint_enqueues_changed_docs_once_and_reuses_receipt(
         deleted_source_paths: list[str] | None = None,
         service: str | None = None,
         force: bool = False,
+        workspace: object | None = None,
     ) -> dict[str, str]:
         assert service is None
         assert force is False
@@ -1136,7 +1241,9 @@ def test_session_checkpoint_batches_docs_at_queue_boundary(
         (docs_root / f"{index}.md").write_text(f"# {index}\n", encoding="utf-8")
     calls: list[dict[str, list[str]]] = []
 
-    def enqueue(*, paths: list[str], deleted_source_paths: list[str]) -> dict[str, str]:
+    def enqueue(
+        *, paths: list[str], deleted_source_paths: list[str], workspace: object
+    ) -> dict[str, str]:
         assert len(paths) + len(deleted_source_paths) <= 64
         calls.append({"paths": paths, "deleted_source_paths": deleted_source_paths})
         return {"job_id": f"job-{len(calls)}", "status": "queued"}
@@ -1171,7 +1278,9 @@ def test_session_checkpoint_projects_multiple_jobs_and_subscriptions(
     repository = tools.open_job_repository(local_workspace)
     sequence = 0
 
-    def enqueue(*, paths: list[str], deleted_source_paths: list[str]) -> dict[str, str]:
+    def enqueue(
+        *, paths: list[str], deleted_source_paths: list[str], workspace: object
+    ) -> dict[str, str]:
         nonlocal sequence
         sequence += 1
         queued = repository.enqueue(
@@ -1232,7 +1341,9 @@ def test_session_checkpoint_retains_accepted_job_ids_after_later_batch_failure(
         (docs_root / f"{index}.md").write_text(f"# {index}\n", encoding="utf-8")
     calls = 0
 
-    def enqueue(*, paths: list[str], deleted_source_paths: list[str]) -> dict[str, str]:
+    def enqueue(
+        *, paths: list[str], deleted_source_paths: list[str], workspace: object
+    ) -> dict[str, str]:
         nonlocal calls
         assert len(paths) + len(deleted_source_paths) <= 64
         calls += 1
@@ -1272,7 +1383,9 @@ def test_session_checkpoint_never_splits_rename_pair_at_batch_boundary(
     _run_git(workspace, "add", "-A")
     calls: list[dict[str, list[str]]] = []
 
-    def enqueue(*, paths: list[str], deleted_source_paths: list[str]) -> dict[str, str]:
+    def enqueue(
+        *, paths: list[str], deleted_source_paths: list[str], workspace: object
+    ) -> dict[str, str]:
         calls.append({"paths": paths, "deleted_source_paths": deleted_source_paths})
         if len(calls) == 2:
             raise OSError("queue unavailable")
@@ -1333,6 +1446,7 @@ def test_session_checkpoint_key_includes_selected_paths_and_refresh_options(
         deleted_source_paths: list[str] | None = None,
         service: str | None = None,
         force: bool = False,
+        workspace: object | None = None,
     ) -> dict[str, str]:
         assert paths is not None
         calls.append(paths)
@@ -1364,7 +1478,9 @@ def test_session_checkpoint_receipt_changes_when_dirty_document_content_changes(
     doc.write_text("# First\n", encoding="utf-8")
     calls: list[list[str]] = []
 
-    def enqueue(*, paths: list[str], deleted_source_paths: list[str]) -> dict[str, str]:
+    def enqueue(
+        *, paths: list[str], deleted_source_paths: list[str], workspace: object
+    ) -> dict[str, str]:
         calls.append(paths)
         return {"job_id": f"job-{len(calls)}", "status": "queued"}
 
@@ -1422,6 +1538,7 @@ def test_session_checkpoint_key_includes_refresh_policy(
         deleted_source_paths: list[str] | None = None,
         service: str | None = None,
         force: bool = False,
+        workspace: object | None = None,
     ) -> dict[str, str]:
         assert paths is not None
         calls.append(paths)
@@ -1639,6 +1756,8 @@ def test_session_checkpoint_enqueues_mixed_doc_refresh_and_delete(
     assert receipt.documentation.status == "queued"
     assert receipt.documentation.job_ids == ["job-1"]
     assert receipt.documentation.deleted_source_paths == ["docs/architecture/deleted.md"]
+    queued_workspace = calls[0].pop("workspace")
+    assert getattr(queued_workspace, "root") == workspace
     assert calls == [
         {
             "paths": [f"{workspace.name}/docs/architecture/current.md"],
@@ -1674,6 +1793,8 @@ def test_session_checkpoint_enqueues_doc_rename_as_cleanup_and_refresh(
     assert receipt.documentation.status == "queued"
     assert receipt.documentation.paths == [f"{workspace.name}/docs/architecture/new.md"]
     assert receipt.documentation.deleted_source_paths == ["docs/architecture/old.md"]
+    queued_workspace = calls[0].pop("workspace")
+    assert getattr(queued_workspace, "root") == workspace
     assert calls == [
         {
             "paths": [f"{workspace.name}/docs/architecture/new.md"],
@@ -1709,6 +1830,8 @@ def test_session_checkpoint_enqueues_deleted_docs_through_cleanup_queue(
     assert receipt.documentation.status == "queued"
     assert receipt.documentation.paths == []
     assert receipt.documentation.deleted_source_paths == ["docs/architecture/local-evidence.md"]
+    queued_workspace = calls[0].pop("workspace")
+    assert getattr(queued_workspace, "root") == workspace
     assert calls == [{"paths": [], "deleted_source_paths": ["docs/architecture/local-evidence.md"]}]
 
 

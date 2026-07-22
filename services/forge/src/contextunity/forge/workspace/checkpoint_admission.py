@@ -66,7 +66,10 @@ def validate_expected_paths(expected_paths: list[str] | None) -> set[str]:
         raise LocalEvidenceInvalidArgumentError(
             "expected_paths exceeds the bounded checkpoint allowlist"
         )
-    return {normalize_relative_path(path) for path in values}
+    return {
+        normalize_relative_path(path, allow_secret_source_namespace=_is_source_path(path))
+        for path in values
+    }
 
 
 def collect_checkpoint_selection(
@@ -215,12 +218,14 @@ def plan_checkpoint_documentation(
 
 def _enqueue_documentation_batch(
     *,
+    workspace: LocalWorkspace,
     refresh_batch: list[str],
     deletion_batch: list[str],
 ) -> str:
     queued: object = enqueue_doc_refresh(
         paths=refresh_batch,
         deleted_source_paths=deletion_batch,
+        workspace=workspace,
     )
     if not is_object_dict(queued):
         raise LocalEvidenceInvariantError("documentation queue returned a non-object result")
@@ -254,6 +259,7 @@ def queue_checkpoint_documentation(
     for refresh_batch, deletion_batch in _checkpoint_queue_batches(plan.operations):
         try:
             job_id = _enqueue_documentation_batch(
+                workspace=workspace,
                 refresh_batch=refresh_batch,
                 deletion_batch=deletion_batch,
             )

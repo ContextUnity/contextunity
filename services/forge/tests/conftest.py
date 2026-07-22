@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
+
+# Forge has no GPU test lane. Prevent pytest-randomly's Thinc reseeder plugin
+# from probing Torch/NVML during collection on hosts without a usable GPU driver.
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
 
 class OfflineBrainAdminClient:

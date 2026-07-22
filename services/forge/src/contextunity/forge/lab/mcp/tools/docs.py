@@ -11,6 +11,7 @@ Token wiring: Brain token from ``resolve_operator_bearer_string()`` (env
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Annotated, TypedDict
@@ -44,6 +45,9 @@ MAX_PARALLEL_SEARCH_STATUS_READS = 8
 SEARCH_STATUS_TIMEOUT_SECONDS = 10.0
 MAX_DOC_OFFSET = 100_000
 MAX_DOC_CHUNK_CHARS = 4_096
+MAX_DOC_SEARCH_PREVIEW_CHARS = 500
+MAX_DOC_SEARCH_PREVIEW_LINES = 5
+MAX_DOC_RESPONSE_BYTES = 48 * 1_024
 MAX_DOC_SECTION_CHARS = 512
 MAX_DOC_TYPE_CHARS = 128
 MAX_DOC_SERVICE_CHARS = 256
@@ -51,14 +55,30 @@ MAX_DOC_SOURCE_PATH_CHARS = 4_096
 MAX_DOC_SEARCH_QUERY_CHARS = 4_096
 
 
-class DocSearchItem(TypedDict):
-    content: str
+class DocSearchItem(BaseModel):
+    """One bounded semantic documentation search result."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    content: str = Field(max_length=MAX_DOC_SEARCH_PREVIEW_CHARS + 2)
+    content_truncated: bool
     score: float
-    service: str
-    doc_type: str
-    section: str
-    source_path: str
+    service: str = Field(max_length=MAX_DOC_SERVICE_CHARS)
+    doc_type: str = Field(max_length=MAX_DOC_TYPE_CHARS)
+    section: str = Field(max_length=MAX_DOC_SECTION_CHARS)
+    source_path: str = Field(max_length=MAX_DOC_SOURCE_PATH_CHARS)
     index_status: str
+
+
+class DocSearchResponse(BaseModel):
+    """Byte-bounded semantic search page."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    result_count: int = Field(ge=0)
+    result_limit: int = Field(ge=1, le=100)
+    truncated: bool
+    items: list[DocSearchItem] = Field(default_factory=list)
 
 
 class DocListItem(TypedDict):
@@ -124,6 +144,41 @@ def _bounded_index_text(
     return text
 
 
+def _search_content_preview(text: str) -> tuple[str, bool]:
+    """Return a compact preview without cutting an ordinary line or word."""
+    lines = text.splitlines()
+    if len(text) <= MAX_DOC_SEARCH_PREVIEW_CHARS and len(lines) <= MAX_DOC_SEARCH_PREVIEW_LINES:
+        return text, False
+
+    selected: list[str] = []
+    for line in lines:
+        candidate = "\n".join((*selected, line))
+        if (
+            len(selected) >= MAX_DOC_SEARCH_PREVIEW_LINES
+            or len(candidate) > MAX_DOC_SEARCH_PREVIEW_CHARS
+        ):
+            break
+        selected.append(line)
+
+    if not selected:
+        prefix = text[:MAX_DOC_SEARCH_PREVIEW_CHARS]
+        split_at = max(prefix.rfind(" "), prefix.rfind("\t"))
+        if split_at > 0:
+            prefix = prefix[:split_at]
+        selected.append(prefix.rstrip())
+
+    return "\n".join(selected) + "\n…", True
+
+
+def _document_response_size(response: DocumentResponse) -> int:
+    encoded = json.dumps(
+        response.model_dump(mode="json"),
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode()
+    return len(encoded)
+
+
 def _tenant() -> str:
     """Return the configured doc tenant (ForgeConfig.brain_tenant, defaults to ``_doc``)."""
     configured = get_config().brain_tenant
@@ -140,6 +195,55 @@ def _tenant() -> str:
 def _metadata(record: ContextUnitPayload) -> JsonDict:
     """Narrow one BrainCell metadata field at the MCP boundary."""
     return get_json_dict(record, "metadata")
+
+
+def _document_chunk(record: ContextUnitPayload) -> DocumentChunk:
+    return DocumentChunk(
+        section=_bounded_index_text(_metadata(record), "section", max_chars=MAX_DOC_SECTION_CHARS),
+        content=_bounded_index_text(record, "content", max_chars=MAX_DOC_CHUNK_CHARS),
+        doc_type=_bounded_index_text(_metadata(record), "doc_type", max_chars=MAX_DOC_TYPE_CHARS),
+        index_status="not_reported",
+        chunk_index=get_int(_metadata(record), "chunk_index"),
+    )
+
+
+def _bounded_document_response(
+    *,
+    source_path: str,
+    offset: int,
+    limit: int,
+    matching: list[ContextUnitPayload],
+) -> DocumentResponse:
+    chunks: list[DocumentChunk] = []
+    for record in matching[:limit]:
+        candidate_chunks = [*chunks, _document_chunk(record)]
+        candidate_truncated = len(matching) > len(candidate_chunks)
+        candidate_response = DocumentResponse(
+            source_path=source_path,
+            chunk_count=len(candidate_chunks),
+            chunk_limit=limit,
+            next_offset=offset + len(candidate_chunks) if candidate_truncated else None,
+            truncated=candidate_truncated,
+            chunks=candidate_chunks,
+        )
+        if _document_response_size(candidate_response) > MAX_DOC_RESPONSE_BYTES:
+            if not chunks:
+                raise ForgeBrainDataError()
+            break
+        chunks = candidate_chunks
+
+    truncated = len(matching) > len(chunks)
+    response = DocumentResponse(
+        source_path=source_path,
+        chunk_count=len(chunks),
+        chunk_limit=limit,
+        next_offset=offset + len(chunks) if truncated else None,
+        truncated=truncated,
+        chunks=chunks,
+    )
+    if _document_response_size(response) > MAX_DOC_RESPONSE_BYTES:
+        raise ForgeBrainDataError()
+    return response
 
 
 async def _index_status(brain: BrainClient, record: ContextUnitPayload) -> str:
@@ -196,8 +300,8 @@ async def search_docs(
         ),
     ] = None,
     limit: Annotated[int, Field(ge=1, le=100, description="Maximum results; default 5.")] = 5,
-) -> list[DocSearchItem]:
-    """Semantically search documentation through Brain's hybrid Search RPC."""
+) -> DocSearchResponse:
+    """Return a byte-bounded semantic search page; use get_doc for full chunks."""
     if (
         not query
         or len(query) > MAX_DOC_SEARCH_QUERY_CHARS
@@ -257,9 +361,12 @@ async def search_docs(
             logger.error("search_docs failed")
             raise ForgeBrainSearchError() from exc
 
-    return [
-        DocSearchItem(
-            content=result.content,
+    items: list[DocSearchItem] = []
+    for result in filtered_results:
+        content, content_truncated = _search_content_preview(result.content)
+        item = DocSearchItem(
+            content=content,
+            content_truncated=content_truncated,
             score=round(result.score, 4),
             service=get_str(result.metadata, "service"),
             doc_type=get_str(result.metadata, "doc_type"),
@@ -267,8 +374,26 @@ async def search_docs(
             source_path=get_str(result.metadata, "source_path"),
             index_status=statuses.get(result.id, "missing"),
         )
-        for result in filtered_results
-    ]
+        candidate = DocSearchResponse(
+            result_count=len(items) + 1,
+            result_limit=limit,
+            truncated=len(items) + 1 < len(filtered_results),
+            items=[*items, item],
+        )
+        if len(candidate.model_dump_json().encode()) > MAX_DOC_RESPONSE_BYTES:
+            if not items:
+                raise ForgeBrainDataError()
+            break
+        items.append(item)
+    response = DocSearchResponse(
+        result_count=len(items),
+        result_limit=limit,
+        truncated=len(items) < len(filtered_results),
+        items=items,
+    )
+    if len(response.model_dump_json().encode()) > MAX_DOC_RESPONSE_BYTES:
+        raise ForgeBrainDataError()
+    return response
 
 
 async def get_doc(
@@ -284,7 +409,10 @@ async def get_doc(
         Field(
             ge=1,
             le=MAX_DOC_CHUNKS,
-            description="Maximum chunks in this page; default 32, maximum 64.",
+            description=(
+                "Maximum chunks requested; default 32, maximum 64. "
+                "The response byte budget may return fewer with next_offset."
+            ),
         ),
     ] = DEFAULT_DOC_CHUNKS,
     offset: Annotated[
@@ -296,7 +424,7 @@ async def get_doc(
         ),
     ] = 0,
 ) -> DocumentResponse:
-    """Get one deterministic, bounded page of chunks for an exact source path."""
+    """Get intact chunks within a byte-bounded page; follow next_offset when truncated."""
     if (
         not source_path
         or len(source_path) > MAX_DOC_SOURCE_PATH_CHARS
@@ -349,28 +477,11 @@ async def get_doc(
             logger.exception("get_doc failed")
             raise ForgeBrainQueryError() from exc
 
-    chunks = [
-        DocumentChunk(
-            section=_bounded_index_text(
-                _metadata(record), "section", max_chars=MAX_DOC_SECTION_CHARS
-            ),
-            content=_bounded_index_text(record, "content", max_chars=MAX_DOC_CHUNK_CHARS),
-            doc_type=_bounded_index_text(
-                _metadata(record), "doc_type", max_chars=MAX_DOC_TYPE_CHARS
-            ),
-            index_status="not_reported",
-            chunk_index=get_int(_metadata(record), "chunk_index"),
-        )
-        for record in page
-    ]
-    truncated = len(matching) > limit
-    return DocumentResponse(
+    return _bounded_document_response(
         source_path=source_path,
-        chunk_count=len(chunks),
-        chunk_limit=limit,
-        next_offset=offset + len(chunks) if truncated else None,
-        truncated=truncated,
-        chunks=chunks,
+        offset=offset,
+        limit=limit,
+        matching=matching,
     )
 
 
@@ -459,9 +570,9 @@ def register(mcp: FastMCP) -> None:
         name="search_docs",
         title="Search ContextUnity Documentation",
         description=(
-            "Search indexed ContextUnity documentation in Brain. Use this first to discover "
-            "an exact source_path; rely on non-zero scores with index_status='ready', then "
-            "call get_doc for the selected source."
+            "Return a byte-bounded semantic search page with explicit truncation. Use this first "
+            "to discover an exact source_path; require non-zero scores with index_status='ready', "
+            "then call get_doc for full chunks."
         ),
         tags={"docs", "query"},
         annotations={**read_only, "title": "Search ContextUnity Documentation"},

@@ -108,12 +108,14 @@ def _request_identity(kind: str, payload: JsonDict) -> tuple[str, str]:
     return f"docs:{digest}", digest
 
 
-def _enqueue(kind: str, payload: JsonDict) -> DocJobResult:
-    workspace = resolve_job_workspace()
+def _enqueue(
+    kind: str, payload: JsonDict, *, workspace: LocalWorkspace | None = None
+) -> DocJobResult:
+    resolved_workspace = workspace or resolve_job_workspace()
     resource_key, request_digest = _request_identity(kind, payload)
     revision = f"{request_digest}:{uuid.uuid4().hex}"
-    result = open_job_repository(workspace).enqueue(
-        workspace_id=workspace.workspace_id,
+    result = open_job_repository(resolved_workspace).enqueue(
+        workspace_id=resolved_workspace.workspace_id,
         kind=kind,
         resource_key=resource_key,
         revision=revision,
@@ -128,6 +130,7 @@ def enqueue_doc_refresh_job(
     force: bool = False,
     paths: list[str] | None = None,
     deleted_source_paths: list[str] | None = None,
+    workspace: LocalWorkspace | None = None,
 ) -> DocJobResult:
     normalized_paths = _normalize_paths(paths)
     normalized_deleted = _normalize_deleted(deleted_source_paths)
@@ -138,17 +141,19 @@ def enqueue_doc_refresh_job(
         raise ForgeLabInvalidArgumentError(
             "Documentation service filter cannot be combined with explicit paths"
         )
-    if normalized_service is None and normalized_paths == [] and not normalized_deleted:
+    if normalized_service is None and not normalized_paths and not normalized_deleted:
         raise ForgeLabInvalidArgumentError(
             "Documentation refresh requires at least one source or deletion"
         )
+    if normalized_service is None and normalized_paths is None:
+        normalized_paths = []
     payload: JsonDict = {
         "service": normalized_service,
         "force": force,
-        "paths": None if normalized_paths is None else _json_strings(normalized_paths),
+        "paths": _json_strings(normalized_paths) if normalized_paths is not None else None,
         "deleted_source_paths": _json_strings(normalized_deleted),
     }
-    return _enqueue(DOCS_REFRESH_KIND, payload)
+    return _enqueue(DOCS_REFRESH_KIND, payload, workspace=workspace)
 
 
 def enqueue_doc_delete_job(source_paths: list[str]) -> DocJobResult:
@@ -370,6 +375,10 @@ def _operations(claim: ClaimedJob, workspace: LocalWorkspace) -> list[_Operation
             raise ForgeJobHandlerError("invalid_payload", retryable=False)
         if service is not None and paths:
             raise ForgeJobHandlerError("invalid_payload", retryable=False)
+        if service is None and paths_value is None:
+            raise ForgeJobHandlerError("invalid_payload", retryable=False)
+        if service is None and not paths and not deleted:
+            raise ForgeJobHandlerError("invalid_payload", retryable=False)
         force = force_value
     elif claim["kind"] == DOCS_DELETE_KIND:
         payload = _strict_payload(claim, {"source_paths"})
@@ -410,10 +419,13 @@ def _operations(claim: ClaimedJob, workspace: LocalWorkspace) -> list[_Operation
         }
         for source_path in deleted
     ]
-    try:
-        discovered = ingestion.discover_docs_for_refresh(service, paths)
-    except ValueError as error:
-        raise ForgeJobHandlerError("invalid_discovery", retryable=False) from error
+    if service is not None or paths:
+        try:
+            discovered = ingestion.discover_docs_for_refresh(service, paths)
+        except ValueError as error:
+            raise ForgeJobHandlerError("invalid_discovery", retryable=False) from error
+    else:
+        discovered = []
     if paths and not discovered:
         raise ForgeJobHandlerError("no_sources", retryable=False)
     config = ingestion.get_config()

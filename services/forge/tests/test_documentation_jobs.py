@@ -209,6 +209,32 @@ def test_documentation_producer_uses_generic_repository_and_status(
     assert status["files_total"] == 0
 
 
+def test_documentation_producer_uses_explicit_workspace_without_global_resolution(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace = _workspace(tmp_path)
+    repository = ForgeJobRepository(workspace.cache_dir / "jobs.sqlite3")
+    monkeypatch.setattr(
+        documentation_jobs,
+        "resolve_job_workspace",
+        lambda: pytest.fail("explicit workspace must not be re-resolved"),
+    )
+    monkeypatch.setattr(
+        documentation_jobs,
+        "open_job_repository",
+        lambda selected: repository if selected == workspace else pytest.fail("wrong workspace"),
+    )
+
+    result = documentation_jobs.enqueue_doc_refresh_job(
+        paths=["docs/architecture.md"],
+        workspace=workspace,
+    )
+
+    status = repository.status(workspace_id=workspace.workspace_id, job_id=result["job_id"])
+    assert status["state"] == "queued"
+
+
 def test_repeated_documentation_requests_are_distinct_ordered_jobs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -324,8 +350,11 @@ def test_persisted_documentation_payload_is_revalidated_before_discovery(
     assert status["error_code"] == "invalid_payload"
 
 
+@pytest.mark.parametrize("paths", [None, []])
 def test_documentation_producer_rejects_empty_refresh(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    paths: list[str] | None,
 ) -> None:
     workspace = _workspace(tmp_path)
     repo = ForgeJobRepository(workspace.cache_dir / "jobs.sqlite3")
@@ -333,7 +362,65 @@ def test_documentation_producer_rejects_empty_refresh(
     monkeypatch.setattr(documentation_jobs, "open_job_repository", lambda _workspace: repo)
 
     with pytest.raises(ForgeLabInvalidArgumentError, match="at least one source"):
-        documentation_jobs.enqueue_doc_refresh_job(service=None, force=False, paths=[])
+        documentation_jobs.enqueue_doc_refresh_job(service=None, force=False, paths=paths)
+
+
+def test_documentation_producer_canonicalizes_deletion_only_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    def enqueue(kind: str, payload: dict[str, object], **_kwargs: object) -> dict[str, str]:
+        captured.update(kind=kind, payload=payload)
+        return {"job_id": "job-1", "status": "queued"}
+
+    monkeypatch.setattr(documentation_jobs, "_enqueue", enqueue)
+
+    result = documentation_jobs.enqueue_doc_refresh_job(deleted_source_paths=["docs/old.md"])
+
+    assert result == {"job_id": "job-1", "status": "queued"}
+    assert captured["payload"] == {
+        "service": None,
+        "force": False,
+        "paths": [],
+        "deleted_source_paths": ["docs/old.md"],
+    }
+
+
+@pytest.mark.parametrize("deleted", [[], ["docs/old.md"]])
+def test_documentation_worker_rejects_persisted_unscoped_refresh(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    deleted: list[str],
+) -> None:
+    workspace = _workspace(tmp_path)
+    repository = ForgeJobRepository(workspace.cache_dir / "jobs.sqlite3")
+    monkeypatch.setattr(
+        documentation_jobs.ingestion,
+        "discover_docs_for_refresh",
+        lambda *_args: pytest.fail("unscoped payload must fail before discovery"),
+    )
+    result = repository.enqueue(
+        workspace_id=workspace.workspace_id,
+        kind="docs.refresh.v1",
+        resource_key="docs:unscoped",
+        revision="revision-1",
+        payload={
+            "service": None,
+            "force": False,
+            "paths": None,
+            "deleted_source_paths": deleted,
+        },
+    )
+    registry = ForgeJobRegistry()
+    documentation_jobs.register_documentation_jobs(registry, repository, workspace)
+
+    assert asyncio.run(
+        run_forge_job_once(repository, workspace.workspace_id, registry, owner="worker-1")
+    )
+    status = repository.status(workspace_id=workspace.workspace_id, job_id=result["job_id"])
+    assert status["state"] == "failed"
+    assert status["error_code"] == "invalid_payload"
 
 
 def test_documentation_worker_rejects_zero_source_service(

@@ -333,13 +333,16 @@ def workspace_lock(workspace: LocalWorkspace) -> Generator[None]:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
-def normalize_relative_path(raw: str) -> str:
-    """Validate one NUL-free worktree-relative path without opening it."""
+def normalize_relative_path(raw: str, *, allow_secret_source_namespace: bool = False) -> str:
+    """Validate a worktree-relative path under the caller's evidence policy."""
     path = PurePosixPath(raw)
     if not raw or "\x00" in raw or path.is_absolute() or ".." in path.parts:
         raise LocalEvidenceInvalidArgumentError("Path must be a non-empty workspace-relative path")
-    if path.parts[0] in _BLOCKED_PATH_PARTS or any(
-        part in _BLOCKED_PATH_PARTS for part in path.parts
+    allowed_blocked_parts: frozenset[str] = (
+        frozenset({"secret", "secrets"}) if allow_secret_source_namespace else frozenset()
+    )
+    if any(
+        part in _BLOCKED_PATH_PARTS and part not in allowed_blocked_parts for part in path.parts
     ):
         raise LocalEvidenceInvalidArgumentError("Path is outside the local evidence allowlist")
     if any(part.startswith(".env") for part in path.parts):
@@ -351,7 +354,7 @@ def normalize_relative_path(raw: str) -> str:
 
 def resolve_ast_path(workspace: LocalWorkspace, raw: str) -> Path:
     """Resolve one allowlisted AST search path and reject escapes/special files."""
-    relative = normalize_relative_path(raw)
+    relative = normalize_relative_path(raw, allow_secret_source_namespace=True)
     parts = PurePosixPath(relative).parts
     if parts[0] not in _ALLOWED_AST_ROOTS:
         raise LocalEvidenceInvalidArgumentError(

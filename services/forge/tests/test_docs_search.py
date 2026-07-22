@@ -146,17 +146,128 @@ async def test_search_docs_uses_semantic_brain_search(
         "source_types": ["documentation"],
         "metadata_filter": {"service": "contextunity.docs"},
     }
-    assert results == [
-        {
-            "content": "Runtime caller and fail-closed gate are required.",
-            "score": 0.8125,
-            "service": "contextunity.docs",
-            "doc_type": "documentation",
-            "section": "Architecture gates",
-            "source_path": "docs/architecture/code-quality.md",
-            "index_status": "ready",
-        }
-    ]
+    assert results.model_dump() == {
+        "result_count": 1,
+        "result_limit": 3,
+        "truncated": False,
+        "items": [
+            {
+                "content": "Runtime caller and fail-closed gate are required.",
+                "score": 0.8125,
+                "service": "contextunity.docs",
+                "doc_type": "documentation",
+                "section": "Architecture gates",
+                "source_path": "docs/architecture/code-quality.md",
+                "index_status": "ready",
+                "content_truncated": False,
+            }
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_search_docs_returns_bounded_line_aware_preview(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.lab.mcp.tools import docs
+
+    brain = _SearchBrain()
+    content = "\n".join(
+        f"complete line {index}: " + ("documentation word " * 12) for index in range(12)
+    )
+
+    async def search(**kwargs: object) -> list[CellSearchResult]:
+        brain.search_kwargs = kwargs
+        return [
+            CellSearchResult(
+                id="long-doc-cell",
+                tenant_id="_doc",
+                cell_kind="chunk",
+                content=content,
+                score=0.75,
+                source_type="documentation",
+                metadata={
+                    "service": "contextunity.docs",
+                    "doc_type": "documentation",
+                    "section": "Long section",
+                    "source_path": "docs/long.md",
+                },
+            )
+        ]
+
+    brain.search_cells = search
+
+    @asynccontextmanager
+    async def _brain_context():
+        yield brain
+
+    monkeypatch.setattr(docs, "_open_brain", _brain_context)
+
+    result = (await docs.search_docs("documentation", limit=1)).items[0]
+
+    assert result.content_truncated is True
+    assert result.content.endswith("\n…")
+    assert len(result.content) <= docs.MAX_DOC_SEARCH_PREVIEW_CHARS + 2
+    assert result.content.splitlines()[:-1] == content.splitlines()[:2]
+
+
+@pytest.mark.asyncio
+async def test_search_docs_applies_aggregate_response_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.lab.mcp.tools import docs
+
+    brain = _SearchBrain()
+    base = (await brain.search_cells())[0]
+
+    async def search(**_kwargs: object) -> list[CellSearchResult]:
+        return [
+            base.model_copy(
+                update={
+                    "id": f"result-{index}",
+                    "metadata": {
+                        **base.metadata,
+                        "source_path": f"docs/{'x' * 900}-{index}.md",
+                    },
+                }
+            )
+            for index in range(4)
+        ]
+
+    brain.search_cells = search
+
+    @asynccontextmanager
+    async def _brain_context():
+        yield brain
+
+    monkeypatch.setattr(docs, "_open_brain", _brain_context)
+    monkeypatch.setattr(docs, "MAX_DOC_RESPONSE_BYTES", 2_500)
+
+    result = await docs.search_docs("documentation", limit=4)
+
+    assert 0 < result.result_count < 4
+    assert result.truncated is True
+    assert len(result.model_dump_json().encode()) <= docs.MAX_DOC_RESPONSE_BYTES
+
+
+def test_search_preview_falls_back_to_complete_words_for_one_long_line() -> None:
+    from contextunity.forge.lab.mcp.tools import docs
+
+    preview, truncated = docs._search_content_preview("documentation " * 200)
+
+    assert truncated is True
+    assert preview.endswith("documentation\n…")
+    assert len(preview) <= docs.MAX_DOC_SEARCH_PREVIEW_CHARS + 2
+
+
+def test_search_preview_returns_at_most_five_complete_lines() -> None:
+    from contextunity.forge.lab.mcp.tools import docs
+
+    content = "\n".join(f"line {index}" for index in range(6))
+    preview, truncated = docs._search_content_preview(content)
+
+    assert truncated is True
+    assert preview.splitlines() == ["line 0", "line 1", "line 2", "line 3", "line 4", "…"]
 
 
 @pytest.mark.asyncio
@@ -260,6 +371,32 @@ async def test_get_doc_is_deterministically_paged_and_status_bounded(
     assert brain.get_cell_calls[-3:] == [
         deterministic_chunk_id(brain.source_path, index) for index in range(2, 5)
     ]
+
+
+@pytest.mark.asyncio
+async def test_get_doc_applies_response_byte_budget_without_splitting_chunks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.lab.mcp.tools import docs
+
+    brain = _PagedBrain()
+    for record in brain.records.values():
+        record["content"] = "x" * 600
+
+    @asynccontextmanager
+    async def _brain_context():
+        yield brain
+
+    monkeypatch.setattr(docs, "_open_brain", _brain_context)
+    monkeypatch.setattr(docs, "MAX_DOC_RESPONSE_BYTES", 1_600)
+
+    result = await docs.get_doc(brain.source_path, limit=4)
+
+    assert 0 < result.chunk_count < 4
+    assert all(chunk.content == "x" * 600 for chunk in result.chunks)
+    assert result.truncated is True
+    assert result.next_offset == result.chunk_count
+    assert len(result.model_dump_json().encode()) <= docs.MAX_DOC_RESPONSE_BYTES
 
 
 @pytest.mark.asyncio

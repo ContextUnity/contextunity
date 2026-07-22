@@ -7,8 +7,8 @@ Package: `contextunity.forge`
 Code path: `services/forge`
 Role: Observability dashboards (GridViewSpec) and unified MCP devtools surface.
 
-Modules: `129`
-Public classes/functions/methods: `378`
+Modules: `131`
+Public classes/functions/methods: `386`
 
 ## `contextunity.forge`
 
@@ -62,7 +62,7 @@ Forge authentication — operator bearer only (no local token mint).
 
 Path: `services/forge/src/contextunity/forge/auth/bootstrap.py`
 
-Apply operator bearer from env into Forge HTTP session.
+Apply a loopback-only operator bearer from env into an opaque Forge session.
 
 ### Function `apply_env_bootstrap_session`
 
@@ -70,7 +70,7 @@ Apply operator bearer from env into Forge HTTP session.
 apply_env_bootstrap_session(request: Request, config: ForgeConfig) -> bool
 ```
 
-Seed (or refresh) session from env for loopback-local CLI handoff.
+Seed a loopback browser session from the local CLI bootstrap bearer.
 
 ## `contextunity.forge.auth.login`
 
@@ -162,7 +162,7 @@ Forge HTTP ContextToken middleware — operator bearer only.
 class ForgeAuthMiddleware
 ```
 
-Starlette middleware — operator bearer from env bootstrap or session.
+Starlette middleware — request bearer or opaque browser session only.
 
 ### Function `get_token_from_request`
 
@@ -240,7 +240,73 @@ Bind the active request bearer and return its ContextVar reset token.
 
 Path: `services/forge/src/contextunity/forge/auth/session_keys.py`
 
-Forge HTTP session keys.
+Forge HTTP session keys; cookies contain no operator bearer.
+
+## `contextunity.forge.auth.session_store`
+
+Path: `services/forge/src/contextunity/forge/auth/session_store.py`
+
+Server-side storage for opaque Forge dashboard sessions.
+
+### Class `ForgeSessionStore`
+
+```python
+class ForgeSessionStore
+```
+
+Keep operator bearers server-side and expose only opaque browser IDs.
+
+### Function `get_forge_session_store`
+
+```python
+get_forge_session_store() -> ForgeSessionStore
+```
+
+Return Forge's process-local opaque-session store.
+
+### Function `reset_forge_session_store`
+
+```python
+reset_forge_session_store() -> None
+```
+
+Clear all process-local Forge sessions.
+
+## `contextunity.forge.auth.session_store.ForgeSessionStore`
+
+Path: `services/forge/src/contextunity/forge/auth/session_store.py`
+
+### Function `clear`
+
+```python
+clear() -> None
+```
+
+Clear all state; used by process shutdown and isolated tests.
+
+### Function `create`
+
+```python
+create(bearer: str, *, ttl_seconds: float | None = None) -> str
+```
+
+Store a verified bearer without outliving its own token lifetime.
+
+### Function `get`
+
+```python
+get(session_id: str) -> str | None
+```
+
+Return the server-side bearer for an opaque session ID.
+
+### Function `revoke`
+
+```python
+revoke(session_id: str) -> None
+```
+
+Invalidate an opaque browser session.
 
 ## `contextunity.forge.cli`
 
@@ -1501,7 +1567,7 @@ enqueue_doc_delete_job(source_paths: list[str]) -> DocJobResult
 ### Function `enqueue_doc_refresh_job`
 
 ```python
-enqueue_doc_refresh_job(*, service: str | None = None, force: bool = False, paths: list[str] | None = None, deleted_source_paths: list[str] | None = None) -> DocJobResult
+enqueue_doc_refresh_job(*, service: str | None = None, force: bool = False, paths: list[str] | None = None, deleted_source_paths: list[str] | None = None, workspace: LocalWorkspace | None = None) -> DocJobResult
 ```
 
 ### Function `enqueue_doc_rename_job`
@@ -2212,6 +2278,16 @@ class DocListItem
 class DocSearchItem
 ```
 
+One bounded semantic documentation search result.
+
+### Class `DocSearchResponse`
+
+```python
+class DocSearchResponse
+```
+
+Byte-bounded semantic search page.
+
 ### Class `DocStatsResult`
 
 ```python
@@ -2245,10 +2321,10 @@ Documentation index statistics.
 ### Function `get_doc`
 
 ```python
-get_doc(source_path: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'max_length', 'value': '4096'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'description', 'value': "'Exact repository-relative source_path returned by search_docs.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}}], limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'le', 'value': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'MAX_DOC_CHUNKS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum chunks in this page; default 32, maximum 64.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}}] = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_DOC_CHUNKS'}, offset: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'ge', 'value': '0'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'le', 'value': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'MAX_DOC_OFFSET'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'description', 'value': "'Deterministic chunk offset for pagination; default 0.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}}] = 0) -> DocumentResponse
+get_doc(source_path: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'max_length', 'value': '4096'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'description', 'value': "'Exact repository-relative source_path returned by search_docs.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}}], limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'le', 'value': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'MAX_DOC_CHUNKS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum chunks requested; default 32, maximum 64. The response byte budget may return fewer with next_offset.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}}] = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_DOC_CHUNKS'}, offset: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'ge', 'value': '0'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'le', 'value': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'MAX_DOC_OFFSET'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'description', 'value': "'Deterministic chunk offset for pagination; default 0.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}}] = 0) -> DocumentResponse
 ```
 
-Get one deterministic, bounded page of chunks for an exact source path.
+Get intact chunks within a byte-bounded page; follow next_offset when truncated.
 
 ### Function `list_docs`
 
@@ -2269,10 +2345,10 @@ Register documentation query tools on the MCP server.
 ### Function `search_docs`
 
 ```python
-search_docs(query: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'min_length', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'max_length', 'value': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'MAX_DOC_SEARCH_QUERY_CHARS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Semantic documentation query, maximum 4096 characters.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}], service: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'min_length', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'max_length', 'value': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'MAX_DOC_SERVICE_CHARS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Optional exact service metadata filter.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}] = None, doc_type: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'min_length', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'max_length', 'value': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'MAX_DOC_TYPE_CHARS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Optional exact documentation-type metadata filter.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}] = None, limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'le', 'value': '100'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum results; default 5.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}] = 5) -> list[DocSearchItem]
+search_docs(query: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'min_length', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'max_length', 'value': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'MAX_DOC_SEARCH_QUERY_CHARS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Semantic documentation query, maximum 4096 characters.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}], service: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'min_length', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'max_length', 'value': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'MAX_DOC_SERVICE_CHARS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Optional exact service metadata filter.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}] = None, doc_type: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'min_length', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'max_length', 'value': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'MAX_DOC_TYPE_CHARS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Optional exact documentation-type metadata filter.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}] = None, limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'le', 'value': '100'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum results; default 5.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}] = 5) -> DocSearchResponse
 ```
 
-Semantically search documentation through Brain's hybrid Search RPC.
+Return a byte-bounded semantic search page; use get_doc for full chunks.
 
 ## `contextunity.forge.lab.mcp.tools.docs_refresh`
 
@@ -3255,10 +3331,10 @@ Return the XDG cache parent for disposable local evidence databases.
 ### Function `normalize_relative_path`
 
 ```python
-normalize_relative_path(raw: str) -> str
+normalize_relative_path(raw: str, *, allow_secret_source_namespace: bool = False) -> str
 ```
 
-Validate one NUL-free worktree-relative path without opening it.
+Validate a worktree-relative path under the caller's evidence policy.
 
 ### Function `resolve_ast_path`
 

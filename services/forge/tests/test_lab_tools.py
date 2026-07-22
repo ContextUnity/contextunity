@@ -96,6 +96,41 @@ Sub two content.
         assert all(len(chunk["content"]) <= 4_096 for chunk in chunks)
         assert "".join(chunk["content"] for chunk in chunks) == paragraph
 
+    def test_split_boundary_delimiter_never_exceeds_chunk_limit(self) -> None:
+        paragraph = ("x" * 4_096) + "\nrest"
+
+        chunks = _chunk_markdown(paragraph)
+
+        assert "".join(chunk["content"] for chunk in chunks) == paragraph
+        assert all(len(chunk["content"]) <= 4_096 for chunk in chunks)
+
+    def test_oversized_paragraph_prefers_complete_lines_then_words(self) -> None:
+        lines = [f"line {index} " + ("word " * 500) + "end\n" for index in range(4)]
+        paragraph = "".join(lines)
+
+        chunks = _chunk_markdown(paragraph)
+        contents = [chunk["content"] for chunk in chunks]
+
+        assert "".join(contents) == paragraph
+        assert all(len(content) <= 4_096 for content in contents)
+        assert all(content.endswith(("\n", " ", "end")) for content in contents)
+        assert all(not content.endswith("wor") for content in contents)
+
+    def test_preserves_whitespace_and_indented_markdown_exactly(self) -> None:
+        text = "  preamble  \n\n    indented code  \n\n## Section\ncontent  \n"
+
+        chunks = _chunk_markdown(text)
+
+        assert "".join(chunk["content"] for chunk in chunks) == text
+
+    def test_does_not_merge_small_chunks_across_sections(self) -> None:
+        text = "## First\nA\n## Second\nB\n"
+
+        chunks = _chunk_markdown(text)
+
+        assert [chunk["section"] for chunk in chunks] == ["First", "Second"]
+        assert "".join(chunk["content"] for chunk in chunks) == text
+
     def test_preserves_code_blocks(self) -> None:
         text = """## Code Example
 
@@ -158,12 +193,16 @@ class TestDiscoverDocs:
         planner = tmp_path / "planner"
         (monorepo / "docs" / "reference" / "api").mkdir(parents=True)
         (monorepo / "docs" / "architecture").mkdir(parents=True)
+        (monorepo / "docs" / "contextunity-llm-context").mkdir(parents=True)
         (planner / "roadmap").mkdir(parents=True)
         (planner / ".hidden").mkdir(parents=True)
         (planner / "web" / "node_modules" / "dependency").mkdir(parents=True)
         (monorepo / "AGENTS.md").write_text("root rules")
         (monorepo / "docs" / "architecture" / "brain.md").write_text("brain docs")
         (monorepo / "docs" / "reference" / "api" / "services-brain.md").write_text("brain api")
+        (monorepo / "docs" / "contextunity-llm-context" / "01_docs.md").write_text(
+            "generated aggregate"
+        )
         (planner / "AGENTS.md").write_text("planner rules")
         (planner / "roadmap" / "00_OVERVIEW.md").write_text("roadmap")
         (planner / ".hidden" / "internal.md").write_text("hidden")
@@ -196,6 +235,7 @@ class TestDiscoverDocs:
         assert "planner/roadmap/00_OVERVIEW.md" not in by_path
         assert not any("node_modules" in path for path in by_path)
         assert not any(".hidden" in path for path in by_path)
+        assert not any("contextunity-llm-context" in path for path in by_path)
 
         assert ingestion.list_doc_sources(paths=["planner/roadmap"]) == []
 
@@ -280,6 +320,70 @@ class TestDiscoverDocs:
         )
 
         assert ingestion.discover_docs_for_refresh(paths=["contextunity/docs/linked.md"]) == []
+
+    def test_discovery_rejects_intermediate_symlink_within_workspace(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from contextunity.forge.lab.mcp.tools import ingestion
+
+        monorepo = tmp_path / "contextunity"
+        docs = monorepo / "docs"
+        target = monorepo / "services" / "forge"
+        docs.mkdir(parents=True)
+        target.mkdir(parents=True)
+        (target / "AGENTS.md").write_text("forge rules", encoding="utf-8")
+        (docs / "linked").symlink_to(target, target_is_directory=True)
+        monkeypatch.setattr(
+            ingestion,
+            "get_config",
+            lambda: SimpleNamespace(
+                monorepo_path=monorepo,
+                workspace_path=tmp_path,
+                librarian_roots=(),
+            ),
+        )
+
+        assert (
+            ingestion.discover_docs_for_refresh(paths=["contextunity/docs/linked/AGENTS.md"]) == []
+        )
+
+    def test_service_discovery_rejects_symlinked_ancestor(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from contextunity.forge.lab.mcp.tools import ingestion
+
+        monorepo = tmp_path / "contextunity"
+        actual_services = monorepo / "actual-services"
+        forge = actual_services / "forge"
+        forge.mkdir(parents=True)
+        (forge / "AGENTS.md").write_text("forge rules", encoding="utf-8")
+        (monorepo / "services").symlink_to(actual_services, target_is_directory=True)
+        monkeypatch.setattr(
+            ingestion,
+            "get_config",
+            lambda: SimpleNamespace(
+                monorepo_path=monorepo,
+                workspace_path=tmp_path,
+                librarian_roots=(),
+            ),
+        )
+
+        assert ingestion.discover_docs_for_refresh(service_filter="contextunity.forge") == []
+
+    def test_bounded_source_read_rejects_secret_content_before_revision(self, tmp_path) -> None:
+        from contextunity.forge.documentation import sources
+
+        root = tmp_path / "contextunity"
+        doc = root / "docs" / "credential.md"
+        doc.parent.mkdir(parents=True)
+        doc.write_text("api_key=" + ("a" * 32), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="secret_like_content"):
+            sources.read_document_source_bytes(
+                root,
+                "docs/credential.md",
+                max_file_bytes=4_096,
+            )
 
 
 @pytest.mark.asyncio

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import threading
 from pathlib import Path, PurePosixPath
@@ -25,6 +26,7 @@ from .constants import (
     _MAX_AST_TIMEOUT_SECONDS,
     _MAX_OUTPUT_BYTES,
     _MAX_SNIPPET_CHARS,
+    _MAX_SNIPPET_LINES,
 )
 from .contracts import AstGrepMatch, AstGrepResult
 from .exceptions import (
@@ -128,6 +130,43 @@ def _json_text(value: object, *, field: str) -> str:
     return value
 
 
+def _walk_ast_source_paths(
+    workspace: LocalWorkspace,
+    root: Path,
+    suffixes: frozenset[str],
+) -> list[str]:
+    """Walk one source root while pruning blocked and symlinked subtrees."""
+    selected: list[str] = []
+    for directory, directory_names, file_names in os.walk(root, topdown=True):
+        current = Path(directory)
+        retained_directories: list[str] = []
+        for name in directory_names:
+            candidate = current / name
+            if candidate.is_symlink():
+                continue
+            relative = candidate.relative_to(workspace.root).as_posix()
+            try:
+                normalize_relative_path(relative, allow_secret_source_namespace=True)
+            except LocalEvidenceInvalidArgumentError:
+                continue
+            retained_directories.append(name)
+        directory_names[:] = retained_directories
+
+        for name in file_names:
+            candidate = current / name
+            if candidate.is_symlink() or candidate.suffix.lower() not in suffixes:
+                continue
+            relative = candidate.relative_to(workspace.root).as_posix()
+            try:
+                normalize_relative_path(relative, allow_secret_source_namespace=True)
+            except LocalEvidenceInvalidArgumentError:
+                continue
+            selected.append(relative)
+            if len(selected) > _MAX_AST_INPUT_FILES:
+                raise LocalEvidenceUnavailableError("ast-grep source exceeds its file bound")
+    return selected
+
+
 def _ast_source_paths(
     workspace: LocalWorkspace,
     requested_paths: list[str],
@@ -147,18 +186,30 @@ def _ast_source_paths(
                     f"{language} AST search requires a matching source suffix"
                 )
             selected.add(relative_request)
-            continue
-        for candidate in resolved.rglob("*"):
-            if candidate.is_symlink() or not candidate.is_file():
-                continue
-            if candidate.suffix.lower() not in suffixes:
-                continue
-            relative = candidate.relative_to(workspace.root).as_posix()
-            normalize_relative_path(relative)
-            selected.add(relative)
-            if len(selected) > _MAX_AST_INPUT_FILES:
-                raise LocalEvidenceUnavailableError("ast-grep source exceeds its file bound")
+        else:
+            selected.update(_walk_ast_source_paths(workspace, resolved, suffixes))
+        if len(selected) > _MAX_AST_INPUT_FILES:
+            raise LocalEvidenceUnavailableError("ast-grep source exceeds its file bound")
     return sorted(selected), normalized_requests
+
+
+def _match_text_preview(text: str) -> tuple[str, bool]:
+    """Return a bounded preview containing only complete source lines."""
+    lines = text.splitlines()
+    if len(lines) <= _MAX_SNIPPET_LINES and len(text) <= _MAX_SNIPPET_CHARS:
+        return text, False
+
+    budget = _MAX_SNIPPET_CHARS - len("\n…")
+    preview_lines: list[str] = []
+    consumed = 0
+    for line in lines[:_MAX_SNIPPET_LINES]:
+        added = len(line) + (1 if preview_lines else 0)
+        if consumed + added > budget:
+            break
+        preview_lines.append(line)
+        consumed += added
+    preview = "\n".join(preview_lines)
+    return f"{preview}\n…" if preview else "…", True
 
 
 def _parse_ast_match(
@@ -177,7 +228,7 @@ def _parse_ast_match(
         raise LocalEvidenceInvariantError(
             "ast-grep returned a match outside its bounded source snapshot"
         ) from error
-    relative = normalize_relative_path(relative)
+    relative = normalize_relative_path(relative, allow_secret_source_namespace=True)
     if PurePosixPath(relative).parts[0] not in {"packages", "services", "extensions"}:
         raise LocalEvidenceInvariantError("ast-grep returned a match outside source roots")
 
@@ -189,14 +240,15 @@ def _parse_ast_match(
     if not is_object_dict(start) or not is_object_dict(end):
         raise LocalEvidenceInvariantError("ast-grep returned malformed range coordinates")
     text = _json_text(raw.get("text"), field="text")
+    preview, text_truncated = _match_text_preview(text)
     return AstGrepMatch(
         path=relative,
         line=_json_int(start.get("line"), field="range.start.line") + 1,
         column=_json_int(start.get("column"), field="range.start.column"),
         end_line=_json_int(end.get("line"), field="range.end.line") + 1,
         end_column=_json_int(end.get("column"), field="range.end.column"),
-        text=text[:_MAX_SNIPPET_CHARS],
-        text_truncated=len(text) > _MAX_SNIPPET_CHARS,
+        text=preview,
+        text_truncated=text_truncated,
     )
 
 
