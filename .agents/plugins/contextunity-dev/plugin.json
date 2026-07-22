@@ -5,8 +5,6 @@
   "author": {
     "name": "ContextUnity"
   },
-  "skills": "./skills/",
-  "extensions": "./src/index.ts",
   "interface": {
     "displayName": "ContextUnity Development",
     "shortDescription": "Route evidence, verify closure, and hand off reliably",

@@ -16,8 +16,8 @@
 ## Development workflow
 
 Use the
-[`contextunity-development`](.agents/plugins/contextunity-dev/skills/contextunity-development/SKILL.md)
-plugin for pre-code evidence, procedure routing, testing, review, indexing, and
+[`contextunity-development`](.agents/skills/contextunity-development/SKILL.md)
+skill for pre-code evidence, procedure routing, testing, review, indexing, and
 handoff. Its selected references own the detailed procedures; do not duplicate
 them here.
 

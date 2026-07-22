@@ -4,10 +4,6 @@
   "private": true,
   "type": "module",
   "description": "ContextUnity development orchestration skill and governed-workflow adapter package for Pi",
-  "pi": {
-    "extensions": ["./src/index.ts"],
-    "skills": ["./skills"]
-  },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:extension": "tsx --test tests/extension-contract.test.ts"

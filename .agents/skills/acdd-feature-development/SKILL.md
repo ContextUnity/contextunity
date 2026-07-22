@@ -9,9 +9,9 @@ ACDD uses the canonical contract stack and architecture-first vertical-slice
 procedure.
 
 Use the main
-[`contextunity-development`](../../plugins/contextunity-dev/skills/contextunity-development/SKILL.md)
+[`contextunity-development`](../contextunity-development/SKILL.md)
 skill with
-[`references/acdd.md`](../../plugins/contextunity-dev/skills/contextunity-development/references/acdd.md).
+[`references/acdd.md`](../contextunity-development/references/acdd.md).
 
 This legacy skill defines no separate gates, matrix formats, review order, or
 completion criteria.
