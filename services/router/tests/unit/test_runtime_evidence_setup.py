@@ -96,7 +96,7 @@ def test_gate_off_preserves_legacy_objects(monkeypatch: pytest.MonkeyPatch) -> N
     assert get_active_runtime_evidence_identity() is None
     assert task_dag_lifecycle_enabled() is False
     assert get_active_router_chronos() is None
-    assert get_active_brain_read_run_cache() is not None
+    assert get_active_brain_read_run_cache() is None
     reset_runtime_evidence(setup)
     assert get_active_brain_read_run_cache() is None
 
@@ -351,13 +351,13 @@ def test_runtime_evidence_context_reset_is_idempotent_and_nested_safe(
     )
 
     assert get_active_run_recorder() is inner.run_recorder
-    assert get_active_brain_read_run_cache() is inner.brain_read_cache
+    assert get_active_brain_read_run_cache() is None
     assert get_active_runtime_evidence_identity() is not None
     assert get_active_runtime_evidence_identity().graph_id == "project:project-1:inner"
     reset_runtime_evidence(inner)
     reset_runtime_evidence(inner)
     assert get_active_run_recorder() is outer.run_recorder
-    assert get_active_brain_read_run_cache() is outer.brain_read_cache
+    assert get_active_brain_read_run_cache() is None
     assert get_active_runtime_evidence_identity() is not None
     assert get_active_runtime_evidence_identity().graph_id == "project:project-1:outer"
     reset_runtime_evidence(outer)

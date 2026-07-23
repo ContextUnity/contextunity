@@ -8,6 +8,7 @@ from contextunity.core import brain_pb2_grpc, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.sdk.execution_trace_artifacts import ProtectedModelIOSettings
 
+from ..search_cells import build_search_cells_use_case
 from ..storage.contracts import BrainStorageProtocol
 from ..storage.duckdb_store import DuckDBStore
 from ..storage.postgres import PostgresBrainStore
@@ -27,6 +28,7 @@ from .handlers import (
     TraceHandlersMixin,
     UdbHandlersMixin,
 )
+from .read_bulkhead import get_brain_read_bulkhead
 from .trace_artifact_archive import TraceArtifactArchive, WorkerTraceArtifactArchive
 from .trace_artifact_protection import (
     SensitivePayloadProtector,
@@ -76,29 +78,23 @@ class BrainService(
         trace_artifact_archive: TraceArtifactArchive | None = None,
         trace_artifact_settings: ProtectedModelIOSettings | None = None,
     ) -> None:
-        """Initialize BrainService with optional injected backends (tests/local mode)."""
-        if storage is not None:
-            super().__init__(
-                storage=storage,
-                duckdb=duckdb or DuckDBStore(),
-                embedder=embedder or get_embedder(),
-                trace_artifact_protector=trace_artifact_protector,
-                trace_artifact_archive=trace_artifact_archive,
-                trace_artifact_settings=trace_artifact_settings,
-            )
-            return
-
+        """Initialize BrainService with one resolved SearchCells use case."""
         from contextunity.brain.core import get_core_config
 
         config = get_core_config()
-        dsn = config.postgres.dsn
-        if not dsn:
-            raise ConfigurationError(
-                (
+        resolved_storage = storage
+        if resolved_storage is None:
+            dsn = config.postgres.dsn
+            if not dsn:
+                raise ConfigurationError(
                     "POSTGRES_DSN must be set. "
                     "Example: postgresql://brain:brain_dev@localhost:5433/brain"
                 )
+            resolved_storage = PostgresBrainStore(
+                dsn=dsn,
+                schema=config.schema_name,
             )
+        resolved_embedder = embedder or get_embedder(config)
         resolved_protector = trace_artifact_protector
         if resolved_protector is None and config.trace_artifacts.protector == "shield_rpc":
             resolved_protector = ShieldSensitivePayloadProtector(host=config.shield_url or None)
@@ -109,15 +105,18 @@ class BrainService(
         ):
             resolved_archive = WorkerTraceArtifactArchive(host=config.worker_url or None)
         super().__init__(
-            storage=PostgresBrainStore(
-                dsn=dsn,
-                schema=config.schema_name,
+            storage=resolved_storage,
+            duckdb=duckdb or DuckDBStore(),
+            embedder=resolved_embedder,
+            search_cells_use_case=build_search_cells_use_case(
+                storage=resolved_storage,
+                embedder=resolved_embedder,
+                bulkhead=get_brain_read_bulkhead(),
+                config=config,
             ),
-            duckdb=DuckDBStore(),
-            embedder=get_embedder(config),
             trace_artifact_protector=resolved_protector,
             trace_artifact_archive=resolved_archive,
-            trace_artifact_settings=config.trace_artifacts,
+            trace_artifact_settings=trace_artifact_settings or config.trace_artifacts,
         )
 
 

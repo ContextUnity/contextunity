@@ -1,11 +1,11 @@
 ---
 name: contextunity-acdd
-description: "ContextUnity adapter for ACDD v1: select one lifecycle reference at a time, complete G0 before edits, and close through evidence-bound testing and review."
+description: "ContextUnity implementation procedure for acdd/task/v1: select one lifecycle reference at a time, complete G0 before edits, and close through evidence-bound testing and review."
 ---
 
 # ContextUnity Adapter
 
-Use this adapter after loading `acdd-workflow` through the workspace binding. Detailed
+Use this procedure after loading `acdd-task` with the explicit implementation adapter. Detailed
 procedures live in `references/`; load the smallest current-state section or
 reference, never the whole lifecycle bundle.
 
@@ -17,7 +17,7 @@ reference, never the whole lifecycle bundle.
    runtime truth.
 4. Keep one task per session. Preserve unowned dirty-worktree changes and obtain
    explicit user approval before commit, push, checkout, or restore.
-5. A task that selects `acdd/v1` follows the core profile and requires an
+5. A task that selects `acdd/task/v1` follows the core profile and requires an
    independent `architecture/v1` PASS before implementation. Historical legacy
    tasks keep their declared G0 acceptance rule. Production code, tests, proto,
    config, and manifests remain prohibited until that task-specific gate passes.
@@ -63,9 +63,10 @@ At G0, use `evidence-routing.md` and exactly one task procedure. Fill the Planne
 execution contract, typed matrices, proof IDs, generated review scope, exact gate
 commands, and tool evidence. Unresolved decision rows, duplicate authority,
 missing production callers, or a missing independent `architecture/v1` PASS
-blocks profile-task edits. A historical legacy task may use only the acceptance
-mode its declared contract allowed. Never auto-escalate G0 to `pi_review_agents`
-or a separate process/session.
+blocks profile-task edits. The Planner task adapter owns the Pi inbound G0 launch,
+coordinator, four read-only partitions, capability receipt validation, and FAIL retry
+loop. This implementation adapter contributes only ContextUnity authority, source maps,
+structural-search capability, architecture reference, caller paths, and backend paths.
 
 After G0, use focused red-green-refactor. Before `edit`, fresh-read the smallest
 owning range. Bound search to one repository/subtree and at most 20 results;
@@ -90,22 +91,21 @@ gates are stable. Do not load `handoff.md` until closing or checkpointing.
 Risk route:
 
 ```text
-standard: focused → component/static → exact gate → local review → handoff
+standard: focused → component/static → exact gate → local review
+          → pi-review-agents overview → handoff
 high-risk: focused/compositional → combined/exact → local review → fixes/gates
-           → user-approved pi-review-agents → differential → handoff
+           → pi-review-agents overview → differential → handoff
 ```
 
 Any accepted finding or changed code/test/config/generated/dependency input
 invalidates the affected receipt and requires its declared regression gate.
 A no-op review does not justify rerunning an unchanged exact gate.
-Before invoking `pi-review-agents`, Herdr/multi-model review, retries, another
-model/reasoning configuration, or a separate process/session, obtain explicit
-user approval. Generic “continue” is not approval. If an approved
-`pi-review-agents` run is unavailable, do not retry or substitute another heavy
-mechanism without renewed approval. A bounded primary `code-review` may be used
-without claiming a runner differential; record any user-accepted residual
-review-mechanism risk. No review waiver can replace failed tests, missing
-runtime/security evidence, or known blockers.
+The supplied implementation adapter selects its `pi-review-agents` overview
+procedure for final `review/v1`; runtime host authorization still controls tool
+availability. Follow the same review lineage until terminal. Apply accepted
+findings at the owning boundary, rerun affected gates, and repeat review against
+the current fingerprint. Publish the selected final report through the audit
+adapter.
 
 ## Done
 

@@ -32,16 +32,20 @@ class BrainClient(
 ):
     """Client for interacting with contextunity.brain using ContextUnit protocol.
 
-    Supports 'local' (library) and 'grpc' (network) modes.
-    All methods use ContextUnit internally for type safety and provenance tracking.
+    Uses gRPC ContextUnit transport with verified token forwarding or local
+    service-token signing.
 
     Example:
+        from contextunity.core import SearchScope
+
         client = BrainClient(host="localhost:50051")
-        results = await client.search_cells(
+        result = await client.search_cells(
             tenant_id="default",
             query_text="renewable energy breakthrough",
+            scope=SearchScope(mode="tenant"),
             limit=5,
         )
+        cells = result.require_applied()
     """
 
     pass

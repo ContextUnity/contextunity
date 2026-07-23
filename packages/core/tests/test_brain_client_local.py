@@ -174,19 +174,37 @@ async def test_get_cell_returns_none_for_not_found_rpc(monkeypatch: pytest.Monke
 
 
 @pytest.mark.asyncio
-async def test_search_cells_with_policy_forwards_bounded_scope_policy_and_metadata_filter(
+async def test_search_cells_forwards_only_canonical_request_and_decodes_summary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from contextunity.core import contextunit_pb2
     from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
     from contextunity.core.sdk.contextunit import ContextUnit
+    from contextunity.core.search_cells import (
+        SearchCellsMetadataFilter,
+        SearchScope,
+    )
 
     captured: dict[str, object] = {}
+
+    response_pb = ContextUnit(
+        payload={
+            "kind": "summary",
+            "summary": {
+                "decision": "applied",
+                "effective_scope": {
+                    "mode": "descendants",
+                    "path": "system.blueprints",
+                    "max_depth": 3,
+                },
+            },
+        }
+    ).to_protobuf(contextunit_pb2)
 
     class _Stub:
         async def SearchCells(self, _request: object, *, metadata: object):
             del metadata
-            if False:
-                yield object()
+            yield response_pb
 
     def encode(unit: ContextUnit, _pb2: object) -> object:
         captured.update(unit.payload)
@@ -194,73 +212,51 @@ async def test_search_cells_with_policy_forwards_bounded_scope_policy_and_metada
 
     client = KnowledgeMixin()
     client._stub = _Stub()
-    client._cu_pb2 = object()
+    client._cu_pb2 = contextunit_pb2
     client._get_metadata = lambda: ()
     monkeypatch.setattr(ContextUnit, "to_protobuf", encode)
 
-    result = await client.search_cells_with_policy(
+    result = await client.search_cells(
         query_text="architecture",
         tenant_id="_doc",
-        scope_path="system.blueprints",
-        scope_match="descendants",
-        max_depth=3,
-        metadata_filter={"service": "contextunity.docs"},
+        scope=SearchScope(
+            mode="descendants",
+            path="system.blueprints",
+            max_depth=3,
+        ),
+        metadata_filter=SearchCellsMetadataFilter(service="contextunity.docs"),
     )
-    assert result.values == ()
-    assert captured["scope_path"] == "system.blueprints"
-    assert captured["scope_match"] == "descendants"
-    assert captured["max_depth"] == 3
-    assert captured["scope_policy_capability"] == "v1"
-    assert captured["metadata_filter"] == {"service": "contextunity.docs"}
+
+    assert result.cells == ()
+    assert result.summary.decision == "applied"
+    assert captured == {
+        "tenant_id": "_doc",
+        "query_text": "architecture",
+        "scope": {
+            "mode": "descendants",
+            "path": "system.blueprints",
+            "max_depth": 3,
+        },
+        "source_types": [],
+        "metadata_filter": {"service": "contextunity.docs"},
+        "limit": 10,
+    }
 
 
 @pytest.mark.asyncio
-async def test_list_search_rejects_explicit_policy_when_brain_gate_is_off() -> None:
-    from contextunity.core import ScopePolicyError, contextunit_pb2
-    from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
-    from contextunity.core.sdk.contextunit import ContextUnit
-
-    class _Stub:
-        async def SearchCells(self, _request: object, *, metadata: object):
-            del metadata
-            yield ContextUnit(
-                payload={
-                    "scope_policy_only": True,
-                    "scope_policy_decision": "gate_off_legacy",
-                    "scope_policy_max_depth": None,
-                }
-            ).to_protobuf(contextunit_pb2)
-
-    client = KnowledgeMixin()
-    client._stub = _Stub()
-    client._cu_pb2 = contextunit_pb2
-    client._get_metadata = lambda: ()
-
-    with pytest.raises(ScopePolicyError) as error:
-        await client.search_cells(
-            query_text="architecture",
-            tenant_id="tenant-a",
-            scope_path="system.blueprints",
-            scope_match="exact",
-            max_depth=0,
-        )
-    assert error.value.decision == "gate_off_legacy"
-
-
-@pytest.mark.asyncio
-async def test_search_cells_with_policy_retains_empty_batch_decision() -> None:
+async def test_search_cells_returns_typed_gate_off_result() -> None:
     from contextunity.core import contextunit_pb2
     from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
     from contextunity.core.sdk.contextunit import ContextUnit
+    from contextunity.core.search_cells import SearchCellsGateOffError, SearchScope
 
     class _Stub:
         async def SearchCells(self, _request: object, *, metadata: object):
             del metadata
             yield ContextUnit(
                 payload={
-                    "scope_policy_only": True,
-                    "scope_policy_decision": "applied",
-                    "scope_policy_max_depth": 2,
+                    "kind": "summary",
+                    "summary": {"decision": "gate_off"},
                 }
             ).to_protobuf(contextunit_pb2)
 
@@ -269,49 +265,20 @@ async def test_search_cells_with_policy_retains_empty_batch_decision() -> None:
     client._cu_pb2 = contextunit_pb2
     client._get_metadata = lambda: ()
 
-    result = await client.search_cells_with_policy(
-        query_text="missing",
+    result = await client.search_cells(
+        query_text="architecture",
         tenant_id="tenant-a",
-        scope_path="system.blueprints",
-        scope_match="descendants",
-        max_depth=2,
+        scope=SearchScope(mode="tenant"),
     )
-    assert result.values == ()
-    assert result.scope_policy_decision == "applied"
-    assert result.scope_policy_max_depth == 2
+
+    with pytest.raises(SearchCellsGateOffError):
+        result.require_applied()
 
 
-@pytest.mark.asyncio
-async def test_search_cells_with_policy_raises_typed_policy_fault() -> None:
-    from contextunity.core import ScopePolicyError, contextunit_pb2
+def test_legacy_search_cells_policy_facade_is_removed() -> None:
     from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
-    from contextunity.core.sdk.contextunit import ContextUnit
 
-    class _Stub:
-        async def SearchCells(self, _request: object, *, metadata: object):
-            del metadata
-            yield ContextUnit(
-                payload={
-                    "scope_policy_only": True,
-                    "scope_policy_decision": "invalid",
-                    "scope_policy_max_depth": None,
-                }
-            ).to_protobuf(contextunit_pb2)
-
-    client = KnowledgeMixin()
-    client._stub = _Stub()
-    client._cu_pb2 = contextunit_pb2
-    client._get_metadata = lambda: ()
-
-    with pytest.raises(ScopePolicyError) as error:
-        await client.search_cells_with_policy(
-            query_text="missing",
-            tenant_id="tenant-a",
-            scope_path="bad..scope",
-            scope_match="descendants",
-        )
-    assert error.value.decision == "invalid"
-    assert error.value.fault_class == "policy_fault"
+    assert not hasattr(KnowledgeMixin, "search_cells_with_policy")
 
 
 pytestmark = pytest.mark.unit

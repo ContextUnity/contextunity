@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.sdk import BrainClient
+from contextunity.core.search_cells import SearchCellsGateOffError, SearchScope
 from contextunity.core.types import JsonDict, WireValue
 
 from .config import RouterConfig
@@ -61,15 +62,19 @@ class MemoryManager:
 
         # 1. Semantic Memory (RAG Chunks)
         try:
-            semantic_results = await self.brain.search_cells(
+            semantic_result = await self.brain.search_cells(
                 tenant_id=self._tenant_id,
                 query_text=query,
+                scope=SearchScope(mode="tenant"),
                 limit=5,
             )
+            semantic_results = semantic_result.require_applied()
             if semantic_results:
-                chunks = "\n".join([r.content for r in semantic_results if r.content])
+                chunks = "\n".join(r.content for r in semantic_results if r.content)
                 if chunks:
                     context_parts.append(f"### Relevant Knowledge\n{chunks}")
+        except SearchCellsGateOffError:
+            raise
         except Exception:
             logger.error("Failed to fetch semantic memory")
 

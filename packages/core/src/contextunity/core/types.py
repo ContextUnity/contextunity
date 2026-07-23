@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterable, Mapping
-from typing import TYPE_CHECKING, Literal, Protocol, TypeAlias, TypeGuard, TypeVar, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, TypeAlias, TypeGuard, TypeVar, runtime_checkable
 
 if TYPE_CHECKING:
     import grpc
@@ -52,11 +52,6 @@ ConfigMapping: TypeAlias = JsonDict
 ContextUnitPayload: TypeAlias = dict[str, object]
 """Open ContextUnit gRPC payload (protobuf Struct wire before sanitize/coerce)."""
 
-
-type ScopeMatch = Literal["exact", "descendants"]
-type ScopePolicyCapability = Literal["v1"]
-type ScopePolicyDecision = Literal["applied", "gate_off_legacy", "invalid", "denied"]
-type ScopePolicyFailureDecision = Literal["gate_off_legacy", "invalid", "denied"]
 
 LogContext: TypeAlias = Mapping[str, JsonValue]
 """Structured logging context for JSON-safe fields — not stdlib ``logging.extra``."""

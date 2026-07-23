@@ -8,7 +8,12 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from contextunity.core import BrainClient, ContextUnit
 from contextunity.core.exceptions import PlatformServiceError
-from contextunity.core.sdk.models import CellSearchResult
+from contextunity.core.search_cells import (
+    SearchCell,
+    SearchCellsResult,
+    SearchCellsSummary,
+    SearchScope,
+)
 
 from contextunity.router.modules.providers.storage import brain as brain_provider_module
 from contextunity.router.modules.providers.storage.brain import BrainProvider
@@ -42,24 +47,30 @@ def test_client_cache_uses_tenant_scoped_router_token(monkeypatch: pytest.Monkey
 @pytest.mark.asyncio
 async def test_read_uses_search_cells_and_projects_canonical_result() -> None:
     client = AsyncMock()
-    client.search_cells.return_value = [
-        CellSearchResult(
-            id="cell-1",
-            tenant_id="tenant-a",
-            cell_kind="chunk",
-            content="bounded result",
-            score=0.9,
-            vector_score=0.8,
-            text_score=0.7,
-            source_type="documentation",
-            source_ref="docs/source.md",
-            scope_path="docs",
-            content_hash="sha256:abc",
-            confidence=0.75,
-            visibility="tenant",
-            metadata={"heading": "Boundary"},
-        )
-    ]
+    client.search_cells.return_value = SearchCellsResult(
+        cells=(
+            SearchCell(
+                id="cell-1",
+                tenant_id="tenant-a",
+                cell_kind="chunk",
+                content="bounded result",
+                score=0.9,
+                vector_score=0.8,
+                text_score=0.7,
+                source_type="documentation",
+                source_ref="docs/source.md",
+                scope_path="docs",
+                content_hash="sha256:abc",
+                confidence=0.75,
+                visibility="tenant",
+                metadata={"heading": "Boundary"},
+            ),
+        ),
+        summary=SearchCellsSummary(
+            decision="applied",
+            effective_scope=SearchScope(mode="exact", path="docs"),
+        ),
+    )
     provider = _provider_with_client(client)
 
     units = await provider.read(
@@ -75,11 +86,10 @@ async def test_read_uses_search_cells_and_projects_canonical_result() -> None:
 
     client.search_cells.assert_awaited_once_with(
         tenant_id="tenant-a",
-        user_id="user-a",
         query_text="boundary",
+        scope=SearchScope(mode="exact", path="docs"),
         limit=3,
-        source_types=["documentation"],
-        scope_path="docs",
+        source_types=("documentation",),
     )
     assert len(units) == 1
     assert units[0].payload["id"] == "cell-1"

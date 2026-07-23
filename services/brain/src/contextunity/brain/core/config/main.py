@@ -70,13 +70,13 @@ class BrainReadBulkheadConfig(BaseModel):
         return self
 
 
-class ScopePathsConfig(BaseModel):
-    """Brain-owned exact-or-descendant scope policy."""
+class SearchCellsConfig(BaseModel):
+    """Brain-owned gate and descendant-depth cap for canonical SearchCells."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
 
-    enabled: bool = False
-    max_depth: int = Field(default=8, ge=0, le=64)
+    enabled: bool = True
+    max_descendant_depth: int = Field(default=8, ge=1, le=64)
 
 
 class BrainConfig(ServiceConfig):
@@ -110,7 +110,7 @@ class BrainConfig(ServiceConfig):
     )
     trace_artifacts: ProtectedModelIOSettings = Field(default_factory=ProtectedModelIOSettings)
     read_bulkhead: BrainReadBulkheadConfig = Field(default_factory=BrainReadBulkheadConfig)
-    scope_paths: ScopePathsConfig = Field(default_factory=ScopePathsConfig)
+    search_cells: SearchCellsConfig = Field(default_factory=SearchCellsConfig)
 
     @model_validator(mode="after")
     def validate_embedding_dimension(self) -> "BrainConfig":
@@ -175,8 +175,8 @@ def load_config(config_path: str | None = None) -> BrainConfig:
         "CU_BRAIN_READ_BULKHEAD_DEADLINE_MS": "read_bulkhead.deadline_ms",
         "CU_BRAIN_READ_BULKHEAD_MAX_QUEUE": "read_bulkhead.max_queue",
         "CU_BRAIN_READ_BULKHEAD_PER_TENANT_QUEUE_LIMIT": ("read_bulkhead.per_tenant_queue_limit"),
-        "BRAIN_SCOPE_PATHS_ENABLED": "scope_paths.enabled",
-        "BRAIN_SCOPE_PATHS_MAX_DEPTH": "scope_paths.max_depth",
+        "CU_BRAIN_SEARCH_CELLS_ENABLED": "search_cells.enabled",
+        "CU_BRAIN_SEARCH_CELLS_MAX_DESCENDANT_DEPTH": "search_cells.max_descendant_depth",
     }
 
     return load_service_config(

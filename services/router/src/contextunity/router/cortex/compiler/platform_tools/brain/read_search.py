@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.faults import classify_exception
+from contextunity.core.search_cells import SearchCellsResult
 
 from contextunity.router.cortex.brain_reads import (
     BrainReadAuthority,
@@ -11,7 +12,6 @@ from contextunity.router.cortex.brain_reads import (
     BrainReadDeadlineExceededError,
     BrainReadQueueFullError,
     CellSearchRead,
-    CellSearchResultSet,
     depth_for_limit,
     get_brain_read_control_plane,
 )
@@ -44,6 +44,11 @@ async def brain_search_executor(state: GraphState, config: BrainSearchConfig) ->
         if isinstance(query_value, str) and query_value
         else get_last_message_text(state)
     )
+    if not query.strip():
+        raise PlatformServiceError(
+            message="Brain search requires a non-empty query",
+            service_name="brain",
+        )
     requested_depth = depth_for_limit(config.top_k, standard=10, deep=25)
     request = CellSearchRead(
         authority=BrainReadAuthority.from_token(
@@ -57,16 +62,14 @@ async def brain_search_executor(state: GraphState, config: BrainSearchConfig) ->
         requested_depth=requested_depth,
         effective_depth=requested_depth,
         run_constraint=run_constraint(state),
-        scope_path=config.scope_path,
-        scope_match=config.scope_match,
-        max_depth=config.max_depth,
+        scope=config.to_search_scope(),
     )
     client = _get_brain_client(tenant_id, access_token)
     plane = get_brain_read_control_plane()
     controlled = plane.bulkhead.enabled or plane.coalescer.enabled or plane.policy.enabled
     search_fault_recorded = False
 
-    async def _operation(concrete: object) -> CellSearchResultSet:
+    async def _operation(concrete: object) -> SearchCellsResult:
         if not isinstance(concrete, CellSearchRead):
             raise PlatformServiceError(
                 message="Brain search received the wrong resolved request type",
@@ -91,12 +94,10 @@ async def brain_search_executor(state: GraphState, config: BrainSearchConfig) ->
             source_types=list(concrete.source_types),
             trace_id=state.get("trace_id"),
             node_id=state.get("_last_node"),
-            user_id=access_token.user_id,
-            scope_path=concrete.scope_path,
-            scope_match=concrete.scope_match,
-            max_depth=concrete.max_depth,
+            scope=concrete.scope,
             on_fault=_on_fault if controlled else None,
         )
+        response.require_applied()
         return response
 
     try:
@@ -156,9 +157,15 @@ async def brain_search_executor(state: GraphState, config: BrainSearchConfig) ->
                 retryable=True,
             )
         raise
-    if not isinstance(result, CellSearchResultSet):
+    if not isinstance(result, SearchCellsResult):
         raise PlatformServiceError(
             message="Brain search returned the wrong result contract",
+            service_name="brain",
+        )
+    effective_scope = result.summary.effective_scope
+    if effective_scope is None:
+        raise PlatformServiceError(
+            message="Applied Brain search omitted its effective scope",
             service_name="brain",
         )
     if execution.degraded:
@@ -173,13 +180,11 @@ async def brain_search_executor(state: GraphState, config: BrainSearchConfig) ->
     else:
         record_brain_read(execution)
     payload: PlatformResult = {
-        "results": [item.model_copy(deep=True) for item in result.values],
+        "results": [item.model_copy(deep=True) for item in result.cells],
         "query": query,
         "top_k": config.top_k,
-        "scope_path": config.scope_path,
-        "scope_match": config.scope_match,
-        "scope_policy_decision": result.scope_policy_decision,
-        "scope_policy_max_depth": result.scope_policy_max_depth,
+        "scope": effective_scope.model_dump(mode="json"),
+        "search_summary": result.summary.model_dump(mode="json"),
     }
     if execution.controlled:
         payload.update(execution_fields(execution))

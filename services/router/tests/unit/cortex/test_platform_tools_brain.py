@@ -10,7 +10,12 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from contextunity.core.sdk.models import CellSearchResult, CellSearchResultSet
+from contextunity.core.search_cells import (
+    SearchCell,
+    SearchCellsResult,
+    SearchCellsSummary,
+    SearchScope,
+)
 from contextunity.core.tokens import ContextToken
 
 
@@ -52,21 +57,21 @@ class TestBrainSearchExecutor:
         registration = registry.get("brain_search")
 
         mock_client = AsyncMock()
-        mock_client.search_cells_with_policy.return_value = CellSearchResultSet(
-            values=(
-                CellSearchResult(
+        mock_client.search_cells.return_value = SearchCellsResult(
+            cells=(
+                SearchCell(
                     id="doc-1",
                     tenant_id="test_tenant",
                     cell_kind="document",
                     content="test",
                     score=0.95,
                     source_type="test_collection",
-                    scope_policy_decision="applied",
-                    scope_policy_max_depth=8,
                 ),
             ),
-            scope_policy_decision="applied",
-            scope_policy_max_depth=8,
+            summary=SearchCellsSummary(
+                decision="applied",
+                effective_scope=SearchScope(mode="descendants", path="system", max_depth=3),
+            ),
         )
 
         with patch(
@@ -85,7 +90,23 @@ class TestBrainSearchExecutor:
 
         assert "results" in result
         assert len(result["results"]) == 1
-        mock_client.search_cells_with_policy.assert_called_once()
+        mock_client.search_cells.assert_called_once()
+        call = mock_client.search_cells.await_args.kwargs
+        assert call["scope"] == SearchScope(mode="descendants", path="system", max_depth=8)
+        assert result["search_summary"] == {
+            "decision": "applied",
+            "effective_scope": {
+                "mode": "descendants",
+                "path": "system",
+                "max_depth": 3,
+            },
+        }
+        assert result["scope"] == {
+            "mode": "descendants",
+            "path": "system",
+            "max_depth": 3,
+        }
+        assert "scope_policy_decision" not in result
 
 
 class TestBrainBlackboardWriteExecutor:
@@ -591,9 +612,11 @@ class TestMemoryInjectionFailedEvent:
         assert dispatched == []
 
 
-def test_brain_search_exact_scope_normalizes_default_and_rejects_nonzero_depth() -> None:
+def test_brain_search_exact_scope_uses_canonical_absent_depth() -> None:
     from contextunity.router.cortex.compiler.platform_tools.brain.schemas import BrainSearchConfig
 
-    assert BrainSearchConfig(scope_match="exact").max_depth == 0
-    with pytest.raises(ValueError, match="exact scope policy requires max_depth 0"):
+    assert BrainSearchConfig(scope_match="exact").max_depth is None
+    with pytest.raises(ValueError, match="exact SearchScope forbids max_depth"):
+        BrainSearchConfig(scope_match="exact", max_depth=0)
+    with pytest.raises(ValueError, match="exact SearchScope forbids max_depth"):
         BrainSearchConfig(scope_match="exact", max_depth=1)

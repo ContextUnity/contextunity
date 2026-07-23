@@ -7,8 +7,8 @@ Package: `contextunity.router`
 Code path: `services/router`
 Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 
-Modules: `544`
-Public classes/functions/methods: `1585`
+Modules: `547`
+Public classes/functions/methods: `1593`
 
 ## `contextunity.router`
 
@@ -1922,12 +1922,6 @@ class BrainReadQueueFullError
 class CellSearchRead
 ```
 
-### Class `CellSearchResultSet`
-
-```python
-class CellSearchResultSet
-```
-
 ### Class `MemoryRead`
 
 ```python
@@ -2095,6 +2089,56 @@ resolve(request: BrainReadRequest, pressure: BrainReadPressure) -> tuple[BrainRe
 ```
 
 Resolve concrete SDK parameters; never return evidence-only degradation.
+
+## `contextunity.router.cortex.brain_reads.run_cache`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/run_cache.py`
+
+Run-scoped completed Brain cell-search cache.
+
+### Class `BrainReadRunCache`
+
+```python
+class BrainReadRunCache
+```
+
+One-run immutable-result cache keyed by full request identity.
+
+### Function `get_active_brain_read_run_cache`
+
+```python
+get_active_brain_read_run_cache() -> BrainReadRunCache | None
+```
+
+### Function `install_brain_read_run_cache`
+
+```python
+install_brain_read_run_cache() -> tuple[BrainReadRunCache, Token[BrainReadRunCache | None]]
+```
+
+Install a fresh completed-result cache for one graph run.
+
+### Function `reset_brain_read_run_cache`
+
+```python
+reset_brain_read_run_cache(cache: BrainReadRunCache, token: Token[BrainReadRunCache | None]) -> None
+```
+
+## `contextunity.router.cortex.brain_reads.run_cache.BrainReadRunCache`
+
+Path: `services/router/src/contextunity/router/cortex/brain_reads/run_cache.py`
+
+### Function `get`
+
+```python
+get(key: str) -> SearchCellsResult | None
+```
+
+### Function `put`
+
+```python
+put(key: str, value: SearchCellsResult) -> None
+```
 
 ## `contextunity.router.cortex.builder`
 
@@ -5835,7 +5879,7 @@ Minimum capability needed to persist one model-invocation failure.
 ### Function `brain_search_with_udb_recovery`
 
 ```python
-brain_search_with_udb_recovery(*, client: UdbBrainClient, tenant_id: str, query_text: str, limit: int, source_types: list[str], trace_id: str | None, node_id: str | None, user_id: str | None = None, on_fault: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'brain_search_with_udb_recovery', 'name': 'FaultRef'}]}, None] | None = None) -> list[CellSearchResult]
+brain_search_with_udb_recovery(*, client: UdbBrainClient, tenant_id: str, query_text: str, limit: int, source_types: list[str], trace_id: str | None, node_id: str | None, scope: SearchScope, on_fault: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'brain_search_with_udb_recovery', 'name': 'FaultRef'}]}, None] | None = None) -> SearchCellsResult
 ```
 
 Run a real Brain search and optionally prove one comparable retry.
@@ -5907,7 +5951,7 @@ report_recovery_evidence(evidence: RecoveryEvidence) -> DebugCase
 ### Function `search_cells`
 
 ```python
-search_cells(*, tenant_id: str, query_text: str, limit: int, source_types: list[str] | None = None, user_id: str | None = None) -> list[CellSearchResult]
+search_cells(*, tenant_id: str, query_text: str, scope: SearchScope, source_types: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, limit: int = 10) -> SearchCellsResult
 ```
 
 ## `contextunity.router.cortex.udb_reporter.UdbFaultOccurrenceReporter`
@@ -14011,6 +14055,36 @@ task_dag_lifecycle_enabled() -> bool
 ```
 
 Return the once-per-run C0 Task-DAG enrichment decision.
+
+## `contextunity.router.service.mixins.execution.runtime_scope`
+
+Path: `services/router/src/contextunity/router/service/mixins/execution/runtime_scope.py`
+
+Request execution scope independent of optional runtime evidence.
+
+### Class `ExecutionScope`
+
+```python
+class ExecutionScope
+```
+
+Owned process-local state for exactly one Router execution.
+
+### Function `reset_execution_scope`
+
+```python
+reset_execution_scope(scope: ExecutionScope) -> None
+```
+
+Restore the parent execution scope idempotently after termination.
+
+### Function `setup_execution_scope`
+
+```python
+setup_execution_scope() -> ExecutionScope
+```
+
+Install fresh state for one execution, preserving a nested parent.
 
 ## `contextunity.router.service.mixins.execution.trace_persistence`
 

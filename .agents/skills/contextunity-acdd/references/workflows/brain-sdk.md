@@ -22,12 +22,13 @@ The public client is exported as:
 from contextunity.core import BrainClient
 ```
 
-Use it as an async context manager and pass explicit tenant/user scope required
-by the selected RPC. For scoped retrieval, prefer
-`search_cells_with_policy(...)` when the caller needs the Brain-owned policy
-decision; `search_cells(...)` raises `ScopePolicyError` rather than silently
-weakening an explicit scope policy. `ingest_document(...)` invokes Brain's
-document enrichment/ingestion pipeline.
+Use it as an async context manager and pass the explicit tenant selection
+required by the selected RPC. For retrieval, construct one validated
+`SearchScope` and call `search_cells(...)`; it returns the full
+`SearchCellsResult`, and application callers must handle the terminal summary or
+call `require_applied()`. There is no policy façade, cells-only return, or scope
+fallback. `ingest_document(...)` invokes Brain's document
+enrichment/ingestion pipeline.
 
 Do not copy a method list into agent guidance. Inspect these live authorities:
 

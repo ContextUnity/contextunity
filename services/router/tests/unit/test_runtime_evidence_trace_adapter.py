@@ -373,7 +373,7 @@ async def test_mismatched_terminal_identity_is_rejected_before_brain_call(
 
 
 @pytest.mark.asyncio
-async def test_explicit_gate_off_legacy_boundary_never_forwards_raw_content(
+async def test_fail_closed_boundary_never_forwards_raw_content(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     forwarded: dict[str, object] = {}

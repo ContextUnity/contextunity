@@ -20,7 +20,6 @@ from contextunity.brain.payloads import (
     MatchDuckDBPayload,
     PruneExpiredBlackboardPayload,
     QueryConversationHistoryPayload,
-    SearchCellsPayload,
 )
 
 # ═══════════════════════════════════════════════════════════════════
@@ -64,66 +63,6 @@ class TestBoundedConstraints:
 
 class TestDefaults:
     """Catch default value drift that silently changes query behavior."""
-
-    def test_search_cells_defaults(self):
-        p = SearchCellsPayload.model_validate({"tenant_id": "t", "query_text": "hello"})
-        assert p.limit == 10
-        assert p.min_score == 0.0
-        assert p.source_types == []
-        assert p.metadata_filter == {}
-        assert p.scope_match is None
-        assert p.max_depth is None
-        assert p.scope_policy_capability is None
-
-    def test_search_cells_scope_policy_is_closed_and_bounded(self) -> None:
-        payload = SearchCellsPayload.model_validate(
-            {
-                "tenant_id": "t",
-                "query_text": "hello",
-                "scope_path": "system.blueprints.router",
-                "scope_match": "descendants",
-                "max_depth": 3,
-            }
-        )
-        assert payload.scope_match == "descendants"
-        assert payload.max_depth == 3
-        capable = SearchCellsPayload.model_validate(
-            {
-                "tenant_id": "t",
-                "query_text": "hello",
-                "scope_policy_capability": "v1",
-            }
-        )
-        assert capable.scope_policy_capability == "v1"
-        with pytest.raises(ValidationError, match="scope_policy_capability"):
-            SearchCellsPayload.model_validate(
-                {
-                    "tenant_id": "t",
-                    "query_text": "hello",
-                    "scope_policy_capability": "v2",
-                }
-            )
-        with pytest.raises(ValidationError, match="scope_match"):
-            SearchCellsPayload.model_validate(
-                {"tenant_id": "t", "query_text": "hello", "scope_match": "prefix"}
-            )
-
-    def test_search_cells_metadata_filter_is_closed_and_bounded(self) -> None:
-        payload = SearchCellsPayload.model_validate(
-            {
-                "tenant_id": "t",
-                "query_text": "hello",
-                "metadata_filter": {"service": "contextunity.docs", "doc_type": "documentation"},
-            }
-        )
-        assert payload.metadata_filter == {
-            "doc_type": "documentation",
-            "service": "contextunity.docs",
-        }
-        with pytest.raises(ValidationError, match="metadata_filter"):
-            SearchCellsPayload.model_validate(
-                {"tenant_id": "t", "query_text": "hello", "metadata_filter": {"secret": "x"}}
-            )
 
     def test_prune_expired_blackboard_requires_tenant_scope(self):
         payload = PruneExpiredBlackboardPayload.model_validate({"tenant_id": "tenant-a"})

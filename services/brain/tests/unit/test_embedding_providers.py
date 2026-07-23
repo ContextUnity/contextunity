@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -244,11 +243,9 @@ def test_onnx_provider_downloads_external_model_data(
 
 
 @pytest.mark.asyncio
-async def test_text_fallback_does_not_load_a_provider_without_vector_storage(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_text_fallback_does_not_load_a_provider_without_vector_storage() -> None:
     """PATH L stays usable for text retrieval when sqlite-vec is not installed."""
-    from contextunity.brain.service.handlers import cell_search
+    from contextunity.brain.search_cells import BrainSearchCellsEmbedder
 
     class NoVectorStorage:
         def vector_backend_available(self) -> bool:
@@ -258,14 +255,13 @@ async def test_text_fallback_does_not_load_a_provider_without_vector_storage(
         async def embed_query_async(self, _: str) -> list[float]:
             raise AssertionError("text fallback must not call the embedding provider")
 
-    monkeypatch.setattr(
-        cell_search,
-        "get_core_config",
-        lambda: SimpleNamespace(embeddings=SimpleNamespace(dimension=3)),
+    adapter = BrainSearchCellsEmbedder(
+        storage=NoVectorStorage(),
+        embedder=NeverCalledEmbedder(),
+        dimension=3,
     )
-    service = SimpleNamespace(storage=NoVectorStorage(), embedder=NeverCalledEmbedder())
 
-    assert await cell_search._query_vector(service=service, text="documentation") == [0.0, 0.0, 0.0]
+    assert await adapter.embed("documentation") == (0.0, 0.0, 0.0)
 
 
 class TestHttpProviderFailsClosed:

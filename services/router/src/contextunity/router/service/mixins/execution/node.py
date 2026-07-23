@@ -41,6 +41,7 @@ from .helpers import (
 )
 from .runtime_evidence_finalizer import finalize_runtime_evidence
 from .runtime_evidence_setup import setup_runtime_evidence
+from .runtime_scope import reset_execution_scope, setup_execution_scope
 from .types import (
     ExecutionMetadata,
     GraphResult,
@@ -223,6 +224,7 @@ class NodeExecutionMixin:
         token_ref = None
         accum_ref = None
         final_accum: list[str | tuple[str, ...]] = []
+        execution_scope = setup_execution_scope()
         try:
             token_ref = set_current_access_token(execution_token)
             accum_ref = init_provenance_accumulator()
@@ -295,21 +297,24 @@ class NodeExecutionMixin:
             terminal_failure = (
                 execution_failure if execution_failure is not None else context_cleanup_error
             )
-            await finalize_runtime_evidence(
-                setup=runtime_evidence,
-                failure=terminal_failure,
-                result=result,
-                token=execution_token,
-                tenant_id=tenant_id,
-                params=dummy_params,
-                metadata=metadata,
-                effective_user_id=effective_user_id,
-                graph_name=graph_name,
-                wall_ms=wall_ms,
-                last_user_msg="",
-                guard_result=None,
-                execution_input=execution_input,
-            )
+            try:
+                await finalize_runtime_evidence(
+                    setup=runtime_evidence,
+                    failure=terminal_failure,
+                    result=result,
+                    token=execution_token,
+                    tenant_id=tenant_id,
+                    params=dummy_params,
+                    metadata=metadata,
+                    effective_user_id=effective_user_id,
+                    graph_name=graph_name,
+                    wall_ms=wall_ms,
+                    last_user_msg="",
+                    guard_result=None,
+                    execution_input=execution_input,
+                )
+            finally:
+                reset_execution_scope(execution_scope)
             if execution_failure is None and context_cleanup_error is not None:
                 raise context_cleanup_error
 

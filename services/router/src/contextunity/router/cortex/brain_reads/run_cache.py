@@ -4,20 +4,20 @@ from __future__ import annotations
 
 from contextvars import ContextVar, Token
 
-from .contracts import CellSearchResultSet
+from contextunity.core.search_cells import SearchCellsResult
 
 
 class BrainReadRunCache:
     """One-run immutable-result cache keyed by full request identity."""
 
     def __init__(self) -> None:
-        self._values: dict[str, CellSearchResultSet] = {}
+        self._values: dict[str, SearchCellsResult] = {}
 
-    def get(self, key: str) -> CellSearchResultSet | None:
+    def get(self, key: str) -> SearchCellsResult | None:
         return self._values.get(key)
 
-    def put(self, key: str, value: CellSearchResultSet) -> None:
-        if value.scope_policy_decision == "applied":
+    def put(self, key: str, value: SearchCellsResult) -> None:
+        if value.summary.decision == "applied":
             self._values[key] = value
 
 

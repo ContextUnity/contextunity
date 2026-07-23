@@ -247,12 +247,12 @@ def _terminal_trace(*, trace_id: str, graph_run_id: str) -> JsonObject:
 
 
 async def benchmark_degraded_brain_reads(*, concurrency: int) -> JsonObject:
+    from contextunity.core.search_cells import SearchCellsResult, SearchCellsSummary, SearchScope
     from contextunity.core.tokens import ContextToken
     from contextunity.router.cortex.brain_reads import (
         BrainReadAuthority,
         BrainReadControlPlane,
         CellSearchRead,
-        CellSearchResultSet,
     )
     from contextunity.router.cortex.brain_reads.bulkhead import BrainReadBulkhead
     from contextunity.router.cortex.brain_reads.coalescer import ExactBrainReadCoalescer
@@ -298,6 +298,7 @@ async def benchmark_degraded_brain_reads(*, concurrency: int) -> JsonObject:
             query_text="cp4 degraded",
             limit=20,
             source_types=("default",),
+            scope=SearchScope(mode="tenant"),
             requested_depth="deep",
             effective_depth="deep",
             run_constraint="run:cp4",
@@ -305,7 +306,10 @@ async def benchmark_degraded_brain_reads(*, concurrency: int) -> JsonObject:
 
     async def operation(resolved: BrainReadRequest) -> BrainReadResult:
         operation_counts[resolved.authority.tenant_id] += 1
-        return CellSearchResultSet(values=())
+        return SearchCellsResult(
+            cells=(),
+            summary=SearchCellsSummary(decision="applied", effective_scope=SearchScope(mode="tenant")),
+        )
 
     async def execute_one(tenant_id: str) -> tuple[float, bool, str]:
         started = time.perf_counter()
@@ -332,11 +336,11 @@ async def benchmark_degraded_brain_reads(*, concurrency: int) -> JsonObject:
 
 
 async def benchmark_brain_read_coalescer(*, concurrency: int) -> JsonObject:
+    from contextunity.core.search_cells import SearchCellsResult, SearchCellsSummary, SearchScope
     from contextunity.core.tokens import ContextToken
     from contextunity.router.cortex.brain_reads import (
         BrainReadAuthority,
         CellSearchRead,
-        CellSearchResultSet,
     )
     from contextunity.router.cortex.brain_reads.coalescer import ExactBrainReadCoalescer
     from contextunity.router.cortex.brain_reads.contracts import BrainReadResult
@@ -356,6 +360,7 @@ async def benchmark_brain_read_coalescer(*, concurrency: int) -> JsonObject:
         query_text="cp4 exact coalescer",
         limit=1,
         source_types=("default",),
+        scope=SearchScope(mode="tenant"),
         requested_depth="standard",
         effective_depth="standard",
         run_constraint="run:cp4",
@@ -369,7 +374,10 @@ async def benchmark_brain_read_coalescer(*, concurrency: int) -> JsonObject:
         owner_executions[0] += 1
         owner_started.set()
         await release_owner.wait()
-        return CellSearchResultSet(values=())
+        return SearchCellsResult(
+            cells=(),
+            summary=SearchCellsSummary(decision="applied", effective_scope=SearchScope(mode="tenant")),
+        )
 
     loop = asyncio.get_running_loop()
     started = time.perf_counter()

@@ -52,12 +52,49 @@ Operators configure it with `CU_BRAIN_READ_BULKHEAD_ENABLED`,
 `CU_BRAIN_READ_BULKHEAD_DEADLINE_MS`, `CU_BRAIN_READ_BULKHEAD_MAX_QUEUE`, and
 `CU_BRAIN_READ_BULKHEAD_PER_TENANT_QUEUE_LIMIT`.
 
+## Canonical scope-path retrieval
+
+`SearchCells` is the sole semantic/hybrid BrainCell search RPC. Core owns one
+strict `SearchCellsRequest`, one universal `SearchScope`, tagged cell/summary
+stream items, and the EOF-validated `SearchCellsResult`. `SearchScope` explicitly
+selects `tenant`, `exact`, or `descendants`; only descendants carries a bounded
+`max_depth`. Every caller handles the terminal `applied` or `gate_off` summary.
+There is no cells-only decoder, capability marker, versioned alias, or fallback.
+
+Brain validates the request and token-selected tenant before composing one
+`SearchCellsAuthority`. Its private authorizer resolves the Core scope into an
+`AuthorizedSearchScope` before the uniform gate, bulkhead, embedder, or storage.
+SQLite and Postgres apply equivalent tenant, visibility, source, metadata, exact,
+and descendant predicates. Validation and authorization remain transport
+failures; gate-off is the only non-applied successful summary and contains no
+cells.
+
+The Brain-owned `search_cells.enabled` gate defaults to `true`. Emergency
+`false` applies uniformly to all modes after authorization and before dependency
+I/O. `search_cells.max_descendant_depth` defaults to `8` and may narrow, but never
+clamp or widen, Core's hard maximum of `64`. Environment overrides are
+`CU_BRAIN_SEARCH_CELLS_ENABLED` and
+`CU_BRAIN_SEARCH_CELLS_MAX_DESCENDANT_DEPTH`.
+
+Tenant identity comes only from the verified token. `_doc` retrieval additionally
+requires `docs:read` and the documentation source type. `_test` is readable only
+when the verified token explicitly includes that tenant; production graph tokens
+do not receive it. Policy rejection is not reported to UDB; queue, deadline and
+Brain-unavailable failures retain the existing infrastructure recovery path.
+
 ## Storage and isolation
 
 Postgres is the production store and applies transaction-scoped tenant context
 and RLS when enabled. SQLite is the local parity store and applies tenant filters
 in service/store logic. `BRAIN_SCHEMA` selects the Postgres schema; the server
 ensures the current schema at startup, including enabled commerce structures.
+
+The tenant/scope index is created normally during empty-schema bootstrap. Upgrade
+migration `0023_scope_path_retrieval` uses PostgreSQL `CREATE INDEX CONCURRENTLY`
+inside Alembic's autocommit block so inserts, updates and deletes remain available.
+It checks `pg_index.indisvalid`: a valid bootstrap index is reused, while an
+invalid artifact from an interrupted concurrent build is dropped concurrently
+before retry.
 
 The embedding dimension is a contract: configured provider dimension and
 Postgres vector dimension must agree. The default provider profile is defined
@@ -72,9 +109,11 @@ independent authorization system.
 
 Canonical settings and environment mappings live in `core/config/`. Important
 production inputs include `POSTGRES_DSN`, pool and RLS settings, `PGVECTOR_DIM`,
-embedding provider/model/dimension settings, `BRAIN_SCHEMA`, and service
-identity. `CU_BRAIN_SQLITE_PATH` is a local-store setting, not a production
-substitute for Postgres.
+embedding provider/model/dimension settings, `BRAIN_SCHEMA`,
+`CU_BRAIN_SEARCH_CELLS_ENABLED`,
+`CU_BRAIN_SEARCH_CELLS_MAX_DESCENDANT_DEPTH`, and service identity.
+`CU_BRAIN_SQLITE_PATH` is a local-store setting, not a production substitute for
+Postgres.
 
 Configuration parsing performs no Redis or mesh I/O. Runtime startup resolves
 endpoints once and installs the resolved singleton.

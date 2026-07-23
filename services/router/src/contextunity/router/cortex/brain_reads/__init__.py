@@ -1,5 +1,7 @@
 """Router-owned Brain-read control contracts and runtime."""
 
+from contextunity.core.search_cells import SearchCellsResult
+
 from .contracts import (
     BrainReadAuthority,
     BrainReadCoalescerFullError,
@@ -9,7 +11,6 @@ from .contracts import (
     BrainReadQueueFullError,
     BrainReadRequest,
     CellSearchRead,
-    CellSearchResultSet,
     MemoryRead,
     MemoryResultSet,
     SynapseRead,
@@ -36,7 +37,7 @@ __all__ = [
     "BrainReadQueueFullError",
     "BrainReadRequest",
     "CellSearchRead",
-    "CellSearchResultSet",
+    "SearchCellsResult",
     "BrainReadDepth",
     "MemoryRead",
     "MemoryResultSet",

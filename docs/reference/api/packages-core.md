@@ -7,8 +7,8 @@ Package: `contextunity.core`
 Code path: `packages/core`
 Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 
-Modules: `234`
-Public classes/functions/methods: `856`
+Modules: `239`
+Public classes/functions/methods: `872`
 
 ## `contextunity.core`
 
@@ -3665,10 +3665,10 @@ Query canonical BrainCells with optional filters.
 ### Function `search_cells`
 
 ```python
-search_cells(*, query_text: str, tenant_id: str | None = None, user_id: str | None = None, limit: int = 5, min_score: float = 0.0, source_types: list[str] | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None) -> list[CellSearchResult]
+search_cells(*, tenant_id: str, query_text: str, scope: SearchScope, source_types: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, metadata_filter: SearchCellsMetadataFilter | None = None, limit: int = 10) -> SearchCellsResult
 ```
 
-Run canonical semantic/hybrid BrainCell retrieval.
+Run the sole canonical SearchCells RPC and validate its full stream.
 
 ### Function `upsert_cell`
 
@@ -3781,6 +3781,28 @@ Path: `packages/core/src/contextunity/core/sdk/clients/brain/outcomes.py`
 ```python
 report_outcome_observation(*, trace_id: str, graph_run_id: str, verdict_digest: str, observation_kind: Literal['verified_success', 'verified_failure', 'neutral'], source_ref: str, occurred_at: datetime, idempotency_key: str) -> ContextUnitPayload
 ```
+
+## `contextunity.core.sdk.clients.brain.search_cells`
+
+Path: `packages/core/src/contextunity/core/sdk/clients/brain/search_cells.py`
+
+Canonical SearchCells request encoder and EOF-aware stream decoder.
+
+### Function `decode_search_cells`
+
+```python
+decode_search_cells(stream: AsyncIterator[ContextUnit], *, limit: int) -> SearchCellsResult
+```
+
+Consume to EOF and reject every malformed stream state as one error set.
+
+### Function `encode_search_cells_request`
+
+```python
+encode_search_cells_request(request: SearchCellsRequest) -> ContextUnitPayload
+```
+
+Encode the sole canonical request without compatibility fields.
 
 ## `contextunity.core.sdk.clients.brain.synapses`
 
@@ -4938,14 +4960,6 @@ Path: `packages/core/src/contextunity/core/sdk/models.py`
 
 Core data models for ContextUnit SDK.
 
-### Class `CellSearchResult`
-
-```python
-class CellSearchResult
-```
-
-Canonical ranked BrainCell semantic/hybrid search result.
-
 ### Class `CotStep`
 
 ```python
@@ -6057,6 +6071,144 @@ coerce_struct_data(value: object) -> JsonValue
 ```
 
 Best-effort conversion into JSON-serializable StructDataValue.
+
+## `contextunity.core.search_cells`
+
+Path: `packages/core/src/contextunity/core/search_cells.py`
+
+Canonical unversioned SearchCells contract.
+
+### Class `SearchCell`
+
+```python
+class SearchCell
+```
+
+One validated cell returned by the canonical SearchCells stream.
+
+### Class `SearchCellsCellItem`
+
+```python
+class SearchCellsCellItem
+```
+
+Discriminated cell stream item.
+
+### Class `SearchCellsGateOffError`
+
+```python
+class SearchCellsGateOffError
+```
+
+Raised when a caller requires applied retrieval from a gate-off result.
+
+### Class `SearchCellsMetadataFilter`
+
+```python
+class SearchCellsMetadataFilter
+```
+
+Optional bounded metadata predicates for canonical retrieval.
+
+### Class `SearchCellsProtocolError`
+
+```python
+class SearchCellsProtocolError
+```
+
+Stable ordered set of fail-closed SearchCells stream protocol errors.
+
+### Class `SearchCellsRequest`
+
+```python
+class SearchCellsRequest
+```
+
+Canonical unversioned SearchCells request payload.
+
+### Class `SearchCellsResult`
+
+```python
+class SearchCellsResult
+```
+
+Validated aggregate produced only after stream EOF.
+
+### Class `SearchCellsSummary`
+
+```python
+class SearchCellsSummary
+```
+
+Terminal SearchCells stream decision.
+
+### Class `SearchCellsSummaryItem`
+
+```python
+class SearchCellsSummaryItem
+```
+
+Discriminated terminal summary stream item.
+
+### Class `SearchScope`
+
+```python
+class SearchScope
+```
+
+One explicit tenant, exact-path, or descendant search scope.
+
+### Function `validate_ltree_scope_path`
+
+```python
+validate_ltree_scope_path(value: str) -> str
+```
+
+Return an ltree-compatible scope path or reject its wire shape.
+
+## `contextunity.core.search_cells.SearchCellsResult`
+
+Path: `packages/core/src/contextunity/core/search_cells.py`
+
+### Function `require_applied`
+
+```python
+require_applied() -> tuple[SearchCell, ...]
+```
+
+Return cells only when the terminal decision explicitly applied search.
+
+### Function `validate_result`
+
+```python
+validate_result() -> Self
+```
+
+Forbid cell data when the terminal decision is gate-off.
+
+## `contextunity.core.search_cells.SearchCellsSummary`
+
+Path: `packages/core/src/contextunity/core/search_cells.py`
+
+### Function `validate_decision`
+
+```python
+validate_decision() -> Self
+```
+
+Require an effective scope exactly when retrieval was applied.
+
+## `contextunity.core.search_cells.SearchScope`
+
+Path: `packages/core/src/contextunity/core/search_cells.py`
+
+### Function `validate_shape`
+
+```python
+validate_shape() -> Self
+```
+
+Reject every ambiguous path/depth combination.
 
 ## `contextunity.core.security`
 

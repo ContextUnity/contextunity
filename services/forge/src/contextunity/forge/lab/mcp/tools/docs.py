@@ -18,6 +18,7 @@ from typing import Annotated, TypedDict
 
 from contextunity.core import BrainClient, get_contextunit_logger
 from contextunity.core.sdk.payload import get_int, get_json_dict, get_str
+from contextunity.core.search_cells import SearchCellsMetadataFilter, SearchScope
 from contextunity.core.tenant_policy import resolve_documentation_tenant
 from contextunity.core.types import ContextUnitPayload, JsonDict
 from fastmcp import FastMCP
@@ -313,18 +314,16 @@ async def search_docs(
         raise ForgeLabInvalidArgumentError("Invalid documentation search bounds")
     async with _open_brain() as brain:
         try:
-            metadata_filter: JsonDict = {}
-            if service is not None:
-                metadata_filter["service"] = service
-            if doc_type is not None:
-                metadata_filter["doc_type"] = doc_type
-            results = await brain.search_cells(
+            metadata_filter = SearchCellsMetadataFilter(service=service, doc_type=doc_type)
+            search_result = await brain.search_cells(
                 tenant_id=_tenant(),
                 query_text=query,
-                source_types=[SOURCE_TYPE],
+                scope=SearchScope(mode="tenant"),
+                source_types=(SOURCE_TYPE,),
                 metadata_filter=metadata_filter,
                 limit=limit,
             )
+            results = search_result.require_applied()
             filtered_results = [
                 result
                 for result in results

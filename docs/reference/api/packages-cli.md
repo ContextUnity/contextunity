@@ -8,7 +8,7 @@ Code path: `packages/cli`
 Role: Unified local platform CLI, config commands, local supervisor, operational entrypoints.
 
 Modules: `59`
-Public classes/functions/methods: `179`
+Public classes/functions/methods: `187`
 
 ## `contextunity.cli`
 
@@ -1584,6 +1584,24 @@ Present local observations without process, credential, or PID authority.
 
 Path: `packages/cli/src/contextunity/cli/tui/app.py`
 
+### Function `action_cancel_log_filter`
+
+```python
+action_cancel_log_filter() -> None
+```
+
+### Function `action_clear_log_filter`
+
+```python
+action_clear_log_filter() -> None
+```
+
+### Function `action_filter_logs`
+
+```python
+action_filter_logs() -> None
+```
+
 ### Function `action_refresh_health`
 
 ```python
@@ -1606,6 +1624,12 @@ action_switch_tab(tab_id: str) -> None
 
 ```python
 compose() -> ComposeResult
+```
+
+### Function `on_input_submitted`
+
+```python
+on_input_submitted(event) -> None
 ```
 
 ### Function `on_mount`
@@ -1638,7 +1662,7 @@ TUI Config tab renderer — extracted from tui.py for modularity.
 render_config_tab(log: RichLog) -> None
 ```
 
-Render configuration details into the Config tab RichLog widget.
+Render bounded, escaped, presentation-only configuration details.
 
 ## `contextunity.cli.tui.projects`
 
@@ -1688,13 +1712,29 @@ RichLog that stores raw lines and re-renders on terminal resize.
 
 Path: `packages/cli/src/contextunity/cli/tui/widgets.py`
 
+### Function `clear_source`
+
+```python
+clear_source() -> None
+```
+
+Clear retained journal data only when a new journal read replaces it.
+
+### Function `filtered_source_lines`
+
+```python
+filtered_source_lines(query: str) -> tuple[str, ...]
+```
+
+Return literal matches without mutating the source ring or display.
+
 ### Function `iter_buffer_lines`
 
 ```python
 iter_buffer_lines() -> tuple[str, ...]
 ```
 
-Return a snapshot of buffered raw log lines (newest retained).
+Return a snapshot of the sanitized source ring (newest retained).
 
 ### Function `on_resize`
 
@@ -1703,6 +1743,22 @@ on_resize(event: Resize) -> None
 ```
 
 Reflow content when widget width changes.
+
+### Function `render_source_lines`
+
+```python
+render_source_lines(lines: tuple[str, ...]) -> None
+```
+
+Replace only the display; never append, clear, or alter the source ring.
+
+### Function `set_filter`
+
+```python
+set_filter(query: str) -> tuple[str, ...]
+```
+
+Set the active literal projection used by submission and resize.
 
 ### Function `write`
 

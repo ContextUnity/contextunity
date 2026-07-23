@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextunity.core import BrainClient, get_contextunit_logger
+from contextunity.core.search_cells import SearchCellsGateOffError, SearchScope
 from contextunity.core.types import is_object_dict, is_object_list
 
 from .types import KnowledgeChunk, SpawnTask
@@ -112,12 +113,14 @@ class SubAgentPromptGenerator:
             List of knowledge chunks
         """
         try:
-            search_results = await self._brain_client(tenant_id).search_cells(
+            search_result = await self._brain_client(tenant_id).search_cells(
                 tenant_id=tenant_id,
                 query_text=query,
+                scope=SearchScope(mode="tenant"),
                 limit=limit,
-                source_types=["semantic"],
+                source_types=("semantic",),
             )
+            search_results = search_result.require_applied()
 
             results: list[KnowledgeChunk] = []
             for response in search_results:
@@ -132,6 +135,8 @@ class SubAgentPromptGenerator:
             logger.debug("Retrieved %s semantic memory chunks", len(results))
             return results
 
+        except SearchCellsGateOffError:
+            raise
         except Exception:
             logger.warning("Failed to query semantic memory")
             return []
@@ -158,12 +163,14 @@ class SubAgentPromptGenerator:
             # Query for tools relevant to agent type and task
             query = f"{agent_type} {task_description} tools examples"
 
-            search_results = await self._brain_client(tenant_id).search_cells(
+            search_result = await self._brain_client(tenant_id).search_cells(
                 tenant_id=tenant_id,
                 query_text=query,
+                scope=SearchScope(mode="tenant"),
                 limit=limit,
-                source_types=["procedural"],
+                source_types=("procedural",),
             )
+            search_results = search_result.require_applied()
 
             results: list[KnowledgeChunk] = []
             for response in search_results:
@@ -178,6 +185,8 @@ class SubAgentPromptGenerator:
             logger.debug("Retrieved %s procedural memory chunks", len(results))
             return results
 
+        except SearchCellsGateOffError:
+            raise
         except Exception:
             logger.warning("Failed to query procedural memory")
             return []

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from contextunity.brain.core.config.main import BrainConfig
@@ -24,8 +23,35 @@ class _Embedder:
 
 class _CellService(CellSearchHandlersMixin):
     def __init__(self, store: SqliteBrainStore) -> None:
+        from contextunity.brain.core.config import get_core_config
+        from contextunity.brain.search_cells import build_search_cells_use_case
+        from contextunity.brain.service.read_bulkhead import get_brain_read_bulkhead
+
         self.storage = store
         self.embedder = _Embedder()
+        self.search_cells_use_case = build_search_cells_use_case(
+            storage=self.storage,
+            embedder=self.embedder,
+            bulkhead=get_brain_read_bulkhead(),
+            config=get_core_config(),
+        )
+
+
+class _GrpcContext:
+    def set_trailing_metadata(self, metadata: tuple[tuple[str, str], ...]) -> None:
+        del metadata
+
+    async def abort(self, code: object, details: str) -> None:
+        raise RuntimeError(f"{code}: {details}")
+
+    def set_code(self, code: object) -> None:
+        del code
+
+    def set_details(self, details: str) -> None:
+        del details
+
+    def invocation_metadata(self) -> tuple[tuple[str, str], ...]:
+        return ()
 
 
 class _HandlerStub:
@@ -35,7 +61,7 @@ class _HandlerStub:
     async def SearchCells(self, request: object, *, metadata: object):
         del metadata
         assert isinstance(request, contextunit_pb2.ContextUnit)
-        async for response in self._service.SearchCells(request, SimpleNamespace()):
+        async for response in self._service.SearchCells(request, _GrpcContext()):
             yield response
 
 
@@ -80,7 +106,7 @@ async def test_scope_path_retrieval_real_sdk_roundtrip(
                 },
                 postgres={"vector_dim": 8},
                 debug=True,
-                scope_paths={"enabled": True, "max_depth": 4},
+                search_cells={"enabled": True, "max_descendant_depth": 4},
             )
         )
         client = KnowledgeMixin()
@@ -101,12 +127,19 @@ async def test_scope_path_retrieval_real_sdk_roundtrip(
                 collection="default",
                 scope_path="system.blueprints",
                 scope_match="exact",
-                max_depth=0,
             ),
         )
 
         assert [item.id for item in result["results"]] == ["root"]
-        assert result["scope_policy_decision"] == "applied"
-        assert result["scope_policy_max_depth"] == 0
+        assert result["search_summary"] == {
+            "decision": "applied",
+            "effective_scope": {
+                "mode": "exact",
+                "path": "system.blueprints",
+                "max_depth": None,
+            },
+        }
+        assert "scope_policy_decision" not in result
+        assert "scope_policy_max_depth" not in result
     finally:
         await store.close()

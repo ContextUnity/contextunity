@@ -60,14 +60,17 @@ if token.can_read(unit.security):
 ### BrainClient
 
 ```python
-from contextunity.core import BrainClient
+from contextunity.core import BrainClient, SearchScope
 
 client = BrainClient(host="localhost:50051")
-results = await client.search_cells(
+result = await client.search_cells(
     tenant_id="my_app",
     query_text="How does PostgreSQL work?",
+    scope=SearchScope(mode="tenant"),
     limit=5,
 )
+for cell in result.require_applied():
+    print(cell.content)
 ```
 
 ### Federated Toolkits

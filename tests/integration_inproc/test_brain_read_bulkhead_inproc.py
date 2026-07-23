@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 
 import grpc
 import pytest
-from contextunity.core import ContextToken
+from contextunity.core import ContextToken, SearchScope
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.sdk import BrainClient
 
@@ -46,7 +46,6 @@ async def bounded_brain_addr(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Async
     embedder = _BlockingEmbedder()
     storage = SqliteBrainStore(db_path=str(tmp_path / "bulkhead.sqlite3"), vector_dim=8)
     monkeypatch.setattr(storage, "vector_backend_available", lambda: True)
-    service = BrainService(storage=storage, embedder=embedder)
     monkeypatch.setattr(
         read_bulkhead,
         "_read_bulkhead",
@@ -59,6 +58,7 @@ async def bounded_brain_addr(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Async
             deadline_ms=2_000,
         ),
     )
+    service = BrainService(storage=storage, embedder=embedder)
     server = grpc.aio.server(interceptors=[BrainPermissionInterceptor(shield_url="")])
     brain_pb2_grpc.add_BrainServiceServicer_to_server(service, server)
     port = server.add_insecure_port("127.0.0.1:0")
@@ -92,8 +92,8 @@ async def test_search_cells_overload_rejects_third_request(
     async def search() -> object:
         return await client.search_cells(
             tenant_id=tenant_id,
-            user_id="user-a",
             query_text="bounded",
+            scope=SearchScope(mode="tenant"),
             limit=1,
         )
 

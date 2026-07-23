@@ -1,7 +1,7 @@
 # ContextUnity Repo Map
 
 Generated for agent orientation. Use as an index, not as architectural proof.
-Generated: 2026-07-20T23:26:35Z
+Generated: 2026-07-23T18:21:13Z
 Engine: griffe + curated component anchors
 Canonical detailed API docs: docs/reference/api/index.md
 Canonical API JSON: ../planner/.config/index/api.json
@@ -19,8 +19,8 @@ Excluded: extensions, migrations, egg-info, generated protobuf stubs, static/ven
 - Package: `contextunity.core`
 - Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 - API: `docs/reference/api/packages-core.md`
-- Modules indexed: 234
-- Public symbols indexed: 856
+- Modules indexed: 239
+- Public symbols indexed: 872
 
 Key anchors:
 - `packages/core/README.md`
@@ -57,7 +57,7 @@ Symbol-dense modules:
 - Role: Unified local platform CLI, config commands, local supervisor, operational entrypoints.
 - API: `docs/reference/api/packages-cli.md`
 - Modules indexed: 59
-- Public symbols indexed: 179
+- Public symbols indexed: 187
 
 Key anchors:
 - `packages/cli/README.md`
@@ -92,8 +92,8 @@ Symbol-dense modules:
 - Package: `contextunity.brain`
 - Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 - API: `docs/reference/api/services-brain.md`
-- Modules indexed: 299
-- Public symbols indexed: 842
+- Modules indexed: 308
+- Public symbols indexed: 866
 
 Key anchors:
 - `services/brain/README.md`
@@ -108,20 +108,20 @@ Key anchors:
 - `services/brain/src/contextunity/brain/core/models.py`
 
 Test anchors:
+- `services/brain/benchmarks/test_scope_path_performance.py`
 - `services/brain/benchmarks/test_synapse_performance.py`
 - `services/brain/tests/admin_parity_helpers.py`
 - `services/brain/tests/conftest.py`
 - `services/brain/tests/integration/test_braincell_api.py`
 - `services/brain/tests/integration/test_braincell_canonical_surface.py`
-- `services/brain/tests/integration/test_commerce_taxonomy_decommission_live.py`
 
 Symbol-dense modules:
 - `contextunity.brain.payloads.memory` (29 symbols)
 - `contextunity.brain.ingestion.rag.settings` (21 symbols)
 - `contextunity.brain.ingestion.rag.protocols` (20 symbols)
+- `contextunity.brain.search_cells` (16 symbols)
 - `contextunity.brain.ingestion.rag.core.utils` (14 symbols)
 - `contextunity.brain.core.exceptions` (13 symbols)
-- `contextunity.brain.core.registry` (13 symbols)
 
 ### ContextRouter
 
@@ -129,8 +129,8 @@ Symbol-dense modules:
 - Package: `contextunity.router`
 - Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 - API: `docs/reference/api/services-router.md`
-- Modules indexed: 544
-- Public symbols indexed: 1585
+- Modules indexed: 547
+- Public symbols indexed: 1593
 
 Key anchors:
 - `services/router/README.md`
@@ -146,11 +146,11 @@ Key anchors:
 
 Test anchors:
 - `services/router/tests/conftest.py`
+- `services/router/tests/integration/test_graph_first_retrieval.py`
 - `services/router/tests/integration/test_redis_checkpoint_saver_roundtrip.py`
 - `services/router/tests/integration/test_registration_redis_roundtrip.py`
 - `services/router/tests/integration/test_runtime_evidence_production_callers.py`
 - `services/router/tests/integration/test_security_tools_grpc.py`
-- `services/router/tests/integration/test_shield_client_grpc.py`
 
 Symbol-dense modules:
 - `contextunity.router.modules.models.types` (26 symbols)
@@ -203,8 +203,8 @@ Symbol-dense modules:
 - Package: `contextunity.forge`
 - Role: Observability dashboards (GridViewSpec) and unified MCP devtools surface.
 - API: `docs/reference/api/services-forge.md`
-- Modules indexed: 129
-- Public symbols indexed: 378
+- Modules indexed: 131
+- Public symbols indexed: 386
 
 Key anchors:
 - `services/forge/README.md`
@@ -229,10 +229,10 @@ Test anchors:
 Symbol-dense modules:
 - `contextunity.forge.workspace.code_map.index_queries` (12 symbols)
 - `contextunity.forge.workspace.contracts` (12 symbols)
+- `contextunity.forge.lab.mcp.tools.docs` (11 symbols)
 - `contextunity.forge.workspace.code_map.index_model` (11 symbols)
 - `contextunity.forge.dashboard.context_types` (10 symbols)
 - `contextunity.forge.dashboard.routes` (10 symbols)
-- `contextunity.forge.lab.mcp.tools.docs` (10 symbols)
 
 ### ContextWorker
 

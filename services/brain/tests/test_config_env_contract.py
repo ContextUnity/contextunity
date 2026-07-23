@@ -45,17 +45,17 @@ def test_brain_onnx_memory_settings_resolve_from_env(monkeypatch) -> None:
     reset_core_config()
 
 
-def test_scope_path_policy_defaults_off_and_resolves_env(monkeypatch) -> None:
+def test_search_cells_policy_defaults_on_and_resolves_env(monkeypatch) -> None:
     reset_core_config()
-    assert get_core_config().scope_paths.enabled is False
-    assert get_core_config().scope_paths.max_depth == 8
+    assert get_core_config().search_cells.enabled is True
+    assert get_core_config().search_cells.max_descendant_depth == 8
 
     reset_core_config()
-    monkeypatch.setenv("BRAIN_SCOPE_PATHS_ENABLED", "true")
-    monkeypatch.setenv("BRAIN_SCOPE_PATHS_MAX_DEPTH", "4")
+    monkeypatch.setenv("CU_BRAIN_SEARCH_CELLS_ENABLED", "false")
+    monkeypatch.setenv("CU_BRAIN_SEARCH_CELLS_MAX_DESCENDANT_DEPTH", "4")
     cfg = get_core_config()
-    assert cfg.scope_paths.enabled is True
-    assert cfg.scope_paths.max_depth == 4
+    assert cfg.search_cells.enabled is False
+    assert cfg.search_cells.max_descendant_depth == 4
     reset_core_config()
 
 

@@ -7,8 +7,8 @@ from typing import override
 from contextunity.core import BrainClient, ContextUnit, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.permissions import Permissions
-from contextunity.core.sdk.models import CellSearchResult
 from contextunity.core.sdk.payload import get_json_dict, get_str
+from contextunity.core.search_cells import SearchCell, SearchScope
 from contextunity.core.types import ContextUnitPayload, JsonDict
 
 from contextunity.router.core.brain_token import get_brain_service_token
@@ -49,7 +49,7 @@ class BrainProvider(BaseProvider, IRead):
         return client
 
     @staticmethod
-    def _result_unit(result: CellSearchResult) -> ContextUnit:
+    def _result_unit(result: SearchCell) -> ContextUnit:
         payload: ContextUnitPayload = {
             "id": result.id,
             "tenant_id": result.tenant_id,
@@ -86,30 +86,29 @@ class BrainProvider(BaseProvider, IRead):
         if not isinstance(tenant_id, str) or not tenant_id:
             raise SecurityError("BrainProvider.read requires an explicit tenant_id filter")
 
-        source_types: list[str] | None = None
+        source_types: tuple[str, ...] = ()
         raw_source_types = filters.get("source_types") if filters else None
         if isinstance(raw_source_types, list) and all(
             isinstance(source_type, str) for source_type in raw_source_types
         ):
-            source_types = [
+            source_types = tuple(
                 source_type for source_type in raw_source_types if isinstance(source_type, str)
-            ]
+            )
         scope_path = filters.get("scope_path") if filters else None
-        if not isinstance(scope_path, str):
-            scope_path = None
-        user_id = filters.get("user_id") if filters else None
-        if not isinstance(user_id, str):
-            user_id = None
+        scope = (
+            SearchScope(mode="exact", path=scope_path)
+            if isinstance(scope_path, str) and scope_path
+            else SearchScope(mode="tenant")
+        )
 
-        results = await self._client_for_tenant(tenant_id).search_cells(
+        result = await self._client_for_tenant(tenant_id).search_cells(
             tenant_id=tenant_id,
-            user_id=user_id,
             query_text=query,
+            scope=scope,
             limit=limit,
             source_types=source_types,
-            scope_path=scope_path,
         )
-        return [self._result_unit(result) for result in results]
+        return [self._result_unit(cell) for cell in result.require_applied()]
 
     async def upsert(
         self,

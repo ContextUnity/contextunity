@@ -55,15 +55,7 @@ from .execution_trace_artifacts import (
     UnprotectedExecutionTraceArtifact,
     UnprotectExecutionTraceArtifactRequest,
 )
-from .models import (
-    CellSearchResult,
-    CellSearchResultSet,
-    CotStep,
-    ScopeMatch,
-    ScopePolicyDecision,
-    SecurityScopes,
-    UnitMetrics,
-)
+from .models import CotStep, SecurityScopes, UnitMetrics
 from .provider_usage import (
     ANTHROPIC_USAGE_SCHEMA_V1,
     GOOGLE_USAGE_SCHEMA_V1,
@@ -133,11 +125,7 @@ __all__ = [
     "ConversationRecord",
     "ConversationRecordRef",
     "ConversationRetentionReceipt",
-    "CellSearchResult",
-    "CellSearchResultSet",
     "CotStep",
-    "ScopeMatch",
-    "ScopePolicyDecision",
     "SecurityScopes",
     "UnitMetrics",
     "FederatedToolCallContext",

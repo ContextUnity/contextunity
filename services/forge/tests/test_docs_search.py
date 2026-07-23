@@ -7,7 +7,13 @@ import json
 from contextlib import asynccontextmanager
 
 import pytest
-from contextunity.core.sdk.models import CellSearchResult
+from contextunity.core.search_cells import (
+    SearchCell,
+    SearchCellsMetadataFilter,
+    SearchCellsResult,
+    SearchCellsSummary,
+    SearchScope,
+)
 from contextunity.core.types import ContextUnitPayload
 
 from contextunity.forge.lab.core.exceptions import (
@@ -18,14 +24,24 @@ from contextunity.forge.lab.core.exceptions import (
 )
 
 
+def _applied(*cells: SearchCell) -> SearchCellsResult:
+    return SearchCellsResult(
+        cells=cells,
+        summary=SearchCellsSummary(
+            decision="applied",
+            effective_scope=SearchScope(mode="tenant"),
+        ),
+    )
+
+
 class _SearchBrain:
     def __init__(self) -> None:
         self.search_kwargs: dict[str, object] = {}
 
-    async def search_cells(self, **kwargs: object) -> list[CellSearchResult]:
+    async def search_cells(self, **kwargs: object) -> SearchCellsResult:
         self.search_kwargs = kwargs
-        return [
-            CellSearchResult(
+        return _applied(
+            SearchCell(
                 id="doc-cell",
                 tenant_id="_doc",
                 cell_kind="chunk",
@@ -39,7 +55,7 @@ class _SearchBrain:
                     "source_path": "docs/architecture/code-quality.md",
                 },
             )
-        ]
+        )
 
     async def get_cell(self, **_kwargs: object) -> ContextUnitPayload:
         return {"id": "doc-cell", "content_hash": "sha256:doc-cell"}
@@ -49,7 +65,7 @@ class _SearchBrain:
 
 
 class _FailingSearchBrain:
-    async def search_cells(self, **_kwargs: object) -> list[CellSearchResult]:
+    async def search_cells(self, **_kwargs: object) -> SearchCellsResult:
         raise RuntimeError("brain unavailable")
 
 
@@ -142,9 +158,10 @@ async def test_search_docs_uses_semantic_brain_search(
     assert brain.search_kwargs == {
         "tenant_id": "_doc",
         "query_text": "runtime caller fail closed",
+        "scope": SearchScope(mode="tenant"),
         "limit": 3,
-        "source_types": ["documentation"],
-        "metadata_filter": {"service": "contextunity.docs"},
+        "source_types": ("documentation",),
+        "metadata_filter": SearchCellsMetadataFilter(service="contextunity.docs"),
     }
     assert results.model_dump() == {
         "result_count": 1,
@@ -176,10 +193,10 @@ async def test_search_docs_returns_bounded_line_aware_preview(
         f"complete line {index}: " + ("documentation word " * 12) for index in range(12)
     )
 
-    async def search(**kwargs: object) -> list[CellSearchResult]:
+    async def search(**kwargs: object) -> SearchCellsResult:
         brain.search_kwargs = kwargs
-        return [
-            CellSearchResult(
+        return _applied(
+            SearchCell(
                 id="long-doc-cell",
                 tenant_id="_doc",
                 cell_kind="chunk",
@@ -193,7 +210,7 @@ async def test_search_docs_returns_bounded_line_aware_preview(
                     "source_path": "docs/long.md",
                 },
             )
-        ]
+        )
 
     brain.search_cells = search
 
@@ -218,21 +235,23 @@ async def test_search_docs_applies_aggregate_response_budget(
     from contextunity.forge.lab.mcp.tools import docs
 
     brain = _SearchBrain()
-    base = (await brain.search_cells())[0]
+    base = (await brain.search_cells()).cells[0]
 
-    async def search(**_kwargs: object) -> list[CellSearchResult]:
-        return [
-            base.model_copy(
-                update={
-                    "id": f"result-{index}",
-                    "metadata": {
-                        **base.metadata,
-                        "source_path": f"docs/{'x' * 900}-{index}.md",
-                    },
-                }
+    async def search(**_kwargs: object) -> SearchCellsResult:
+        return _applied(
+            *(
+                base.model_copy(
+                    update={
+                        "id": f"result-{index}",
+                        "metadata": {
+                            **base.metadata,
+                            "source_path": f"docs/{'x' * 900}-{index}.md",
+                        },
+                    }
+                )
+                for index in range(4)
             )
-            for index in range(4)
-        ]
+        )
 
     brain.search_cells = search
 
@@ -277,11 +296,11 @@ async def test_search_docs_bounds_status_fanout(
     from contextunity.forge.lab.mcp.tools import docs
 
     brain = _SearchBrain()
-    base_result = (await brain.search_cells())[0]
+    base_result = (await brain.search_cells()).cells[0]
 
-    async def search(**kwargs: object) -> list[CellSearchResult]:
+    async def search(**kwargs: object) -> SearchCellsResult:
         brain.search_kwargs = kwargs
-        return [base_result for _ in range(24)]
+        return _applied(*(base_result for _ in range(24)))
 
     brain.search_cells = search
     active = 0

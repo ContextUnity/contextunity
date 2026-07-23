@@ -7,12 +7,27 @@ All proto stubs live at `contextunity.core.*_pb2` (e.g. contextunity.core.contex
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from contextunity.core import ContextUnit, CotStep, SecurityScopes, UnitMetrics, contextunit_pb2
 from google.protobuf.struct_pb2 import Struct
 from google.protobuf.timestamp_pb2 import Timestamp
+
+
+def test_search_cells_proto_documents_the_strict_stream_contract() -> None:
+    """Keep active SearchCells wire documentation aligned with the strict codec."""
+    proto = (Path(__file__).parents[1] / "protos" / "brain.proto").read_text(encoding="utf-8")
+    search_cells_docs = proto.split("rpc SearchCells", maxsplit=1)[0].rsplit(
+        "// Canonical BrainCell semantic/hybrid search.", maxsplit=1
+    )[1]
+
+    assert "Legacy ``tenant_id`` fields in payloads are" not in proto
+    assert "SearchCellsRequest" in search_cells_docs
+    assert "exactly one terminal SearchCellsSummary" in search_cells_docs
+    assert "tenant_id?" not in search_cells_docs
+    assert "cells-only" not in search_cells_docs
 
 
 class TestProtobufConversion:

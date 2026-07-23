@@ -11,12 +11,12 @@ from contextunity.core.sdk.conversation import (
     ConversationRecord,
     ConversationRole,
 )
-from contextunity.core.sdk.models import (
-    CellSearchResult,
-    CellSearchResultSet,
-    ScopeMatch,
-)
 from contextunity.core.sdk.responses import SynapseRecord
+from contextunity.core.search_cells import (
+    SearchCellsMetadataFilter,
+    SearchCellsResult,
+    SearchScope,
+)
 from contextunity.core.types import ContextUnitPayload, JsonDict
 from contextunity.core.udb import (
     DebugCase,
@@ -35,36 +35,12 @@ class BrainClientProtocol(Protocol):
         *,
         tenant_id: str,
         query_text: str,
-        limit: int = 5,
-        source_types: list[str] | None = None,
-        user_id: str | None = None,
-    ) -> list[CellSearchResult]:
-        """Perform semantic vector search over tenant knowledge base.
-
-        Args:
-            tenant_id: Tenant scope for multi-tenant isolation.
-            query_text: Natural-language query for embedding similarity.
-            limit: Maximum number of results to return.
-            source_types: Optional filter by document source type.
-
-        Returns:
-            Ranked list of search results with content and metadata.
-        """
-        ...
-
-    async def search_cells_with_policy(
-        self,
-        *,
-        tenant_id: str,
-        query_text: str,
-        limit: int = 5,
-        source_types: list[str] | None = None,
-        user_id: str | None = None,
-        scope_path: str | None = None,
-        scope_match: ScopeMatch | None = None,
-        max_depth: int | None = None,
-    ) -> CellSearchResultSet:
-        """Perform canonical search and retain Brain-owned scope-policy evidence."""
+        scope: SearchScope,
+        source_types: tuple[str, ...] = (),
+        metadata_filter: SearchCellsMetadataFilter | None = None,
+        limit: int = 10,
+    ) -> SearchCellsResult:
+        """Perform canonical scoped search and return its terminal decision."""
         ...
 
     async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:

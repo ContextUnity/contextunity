@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from contextunity.core.sdk.models import ScopeMatch
 from contextunity.core.types import JsonDict
 
 from contextunity.brain.storage.postgres.models import (
     GraphEdge,
     GraphNode,
     GraphTraversalResult,
+    PathMatch,
     ScopePath,
     SearchResult,
 )
@@ -76,7 +76,7 @@ class KnowledgeStorageProtocol(Protocol):
         candidate_k: int = 50,
         limit: int = 8,
         scope: ScopePath | None = None,
-        scope_match: ScopeMatch = "descendants",
+        scope_match: PathMatch = "descendants",
         max_depth: int | None = None,
         source_types: list[str] | None = None,
         user_id: str | None = None,

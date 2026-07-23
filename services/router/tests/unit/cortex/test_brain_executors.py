@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
-from contextunity.core.exceptions import SecurityError
+from contextunity.core.exceptions import PlatformServiceError, SecurityError
 from contextunity.core.sdk.conversation import (
     ConversationAppendReceipt,
     ConversationKind,
@@ -20,7 +20,12 @@ from contextunity.core.sdk.conversation import (
     ConversationRole,
     conversation_record_to_wire,
 )
-from contextunity.core.sdk.models import CellSearchResult, CellSearchResultSet
+from contextunity.core.search_cells import (
+    SearchCell,
+    SearchCellsResult,
+    SearchCellsSummary,
+    SearchScope,
+)
 from contextunity.core.tokens import ContextToken
 
 from contextunity.router.cortex.compiler.platform_tools.brain.executors import (
@@ -50,38 +55,31 @@ class FakeBrainClient:
         self.append_conversation_record_calls: list[dict] = []
         self.query_conversation_history_calls: list[dict] = []
         self.query_cells_calls: list[dict] = []
-        self._docs: list[CellSearchResult] = []
+        self._docs: list[SearchCell] = []
         self._conversation_records: list[ConversationRecord] = []
         self._fact_cells: list[dict] = []
 
-    async def search_cells_with_policy(
+    async def search_cells(
         self,
         *,
         tenant_id: str,
         query_text: str,
-        limit: int = 5,
-        source_types: list[str] | None = None,
-        user_id: str | None = None,
-        scope_path: str | None = None,
-        scope_match: str | None = None,
-        max_depth: int | None = None,
-    ) -> CellSearchResultSet:
+        scope: SearchScope,
+        source_types: tuple[str, ...] = (),
+        limit: int = 10,
+    ) -> SearchCellsResult:
         self.search_calls.append(
             {
                 "tenant_id": tenant_id,
                 "query_text": query_text,
                 "limit": limit,
                 "source_types": source_types,
-                "user_id": user_id,
-                "scope_path": scope_path,
-                "scope_match": scope_match,
-                "max_depth": max_depth,
+                "scope": scope,
             }
         )
-        return CellSearchResultSet(
-            values=tuple(self._docs[:limit]),
-            scope_policy_decision="applied",
-            scope_policy_max_depth=max_depth,
+        return SearchCellsResult(
+            cells=tuple(self._docs[:limit]),
+            summary=SearchCellsSummary(decision="applied", effective_scope=scope),
         )
 
     async def ingest_document(
@@ -246,26 +244,27 @@ class TestBrainSearchExecutor:
         assert fake_brain.search_calls[0]["query_text"] == "hello brain"
 
     @pytest.mark.asyncio
-    async def test_empty_state_uses_empty_query(self, fake_brain):
+    async def test_empty_state_rejects_query_before_client_io(self, fake_brain):
         state = _state_with_token()
-        await brain_search_executor(state, BrainSearchConfig())
-        assert fake_brain.search_calls[0]["query_text"] == ""
+        with pytest.raises(PlatformServiceError, match="non-empty query"):
+            await brain_search_executor(state, BrainSearchConfig())
+        assert fake_brain.search_calls == []
 
     @pytest.mark.asyncio
     async def test_top_k_propagated(self, fake_brain):
-        state = _state_with_token()
+        state = _state_with_token(dynamic={"query": "find stuff"})
         await brain_search_executor(state, BrainSearchConfig(top_k=3))
         assert fake_brain.search_calls[0]["limit"] == 3
 
     @pytest.mark.asyncio
     async def test_collection_filter(self, fake_brain):
-        state = _state_with_token()
+        state = _state_with_token(dynamic={"query": "find stuff"})
         await brain_search_executor(state, BrainSearchConfig(collection="docs"))
-        assert fake_brain.search_calls[0]["source_types"] == ["docs"]
+        assert fake_brain.search_calls[0]["source_types"] == ("docs",)
 
     @pytest.mark.asyncio
     async def test_tenant_id_from_state(self, fake_brain):
-        state = _state_with_token(tenant_id="proj-x")
+        state = _state_with_token(tenant_id="proj-x", dynamic={"query": "find stuff"})
         await brain_search_executor(state, BrainSearchConfig())
         assert fake_brain.search_calls[0]["tenant_id"] == "proj-x"
 

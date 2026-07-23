@@ -5,7 +5,13 @@ from __future__ import annotations
 from uuid import UUID
 
 import pytest
-from contextunity.core.sdk.models import CellSearchResult, CellSearchResultSet
+from contextunity.core.search_cells import (
+    SearchCell,
+    SearchCellsGateOffError,
+    SearchCellsResult,
+    SearchCellsSummary,
+    SearchScope,
+)
 from contextunity.core.udb import DebugCase, FaultOccurrence, RecoveryEvidence
 
 from contextunity.router.core.config.main import RouterConfig, reset_core_config, set_core_config
@@ -24,8 +30,8 @@ from contextunity.router.cortex.udb_reporter import (
 from contextunity.router.modules.observability.run_evidence import ExecutionIdentity, FaultRef
 
 
-def _cell_result() -> CellSearchResult:
-    return CellSearchResult(
+def _cell_result() -> SearchCell:
+    return SearchCell(
         id="cell-1",
         tenant_id="tenant-a",
         cell_kind="chunk",
@@ -36,35 +42,37 @@ def _cell_result() -> CellSearchResult:
 
 
 class _Client:
-    def __init__(self, *, recover: bool) -> None:
+    def __init__(self, *, recover: bool, gate_off_recovery: bool = False) -> None:
         self.recover = recover
+        self.gate_off_recovery = gate_off_recovery
         self.search_calls = 0
         self.occurrence: FaultOccurrence | None = None
         self.occurrences: list[FaultOccurrence] = []
         self.recovery: RecoveryEvidence | None = None
 
-    async def search_cells_with_policy(
+    async def search_cells(
         self,
         *,
         tenant_id: str,
         query_text: str,
-        limit: int,
-        source_types: list[str],
-        user_id: str | None = None,
-        scope_path: str | None = None,
-        scope_match: str | None = None,
-        max_depth: int | None = None,
-    ) -> CellSearchResultSet:
-        del tenant_id, query_text, limit, source_types, user_id, scope_path, scope_match
+        scope: SearchScope,
+        source_types: tuple[str, ...] = (),
+        limit: int = 10,
+    ) -> SearchCellsResult:
+        del tenant_id, query_text, limit, source_types
         self.search_calls += 1
         if self.search_calls == 1:
             raise ConnectionError("brain unavailable")
         if not self.recover:
             raise ConnectionError("brain unavailable")
-        return CellSearchResultSet(
-            values=(_cell_result(),),
-            scope_policy_decision="applied",
-            scope_policy_max_depth=max_depth,
+        if self.gate_off_recovery:
+            return SearchCellsResult(
+                cells=(),
+                summary=SearchCellsSummary(decision="gate_off"),
+            )
+        return SearchCellsResult(
+            cells=(_cell_result(),),
+            summary=SearchCellsSummary(decision="applied", effective_scope=scope),
         )
 
     async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:
@@ -132,6 +140,7 @@ async def test_gate_off_preserves_one_call_and_no_udb_write() -> None:
             query_text="query",
             limit=5,
             source_types=[],
+            scope=SearchScope(mode="tenant"),
             trace_id=None,
             node_id="search",
         )
@@ -441,6 +450,7 @@ async def test_direct_delivery_failure_uses_router_local_spool_when_c0_enabled(
             query_text="secret query text",
             limit=5,
             source_types=[],
+            scope=SearchScope(mode="tenant"),
             trace_id=None,
             node_id="search",
         )
@@ -501,6 +511,7 @@ async def test_correlated_router_failure_uses_deterministic_occurrence_identity(
                 query_text="query",
                 limit=5,
                 source_types=[],
+                scope=SearchScope(mode="tenant"),
                 trace_id="12345678123456781234567812345678",
                 node_id="search",
             )
@@ -531,16 +542,49 @@ async def test_gate_on_reports_fault_then_comparable_recovery() -> None:
         query_text="query",
         limit=5,
         source_types=[],
+        scope=SearchScope(mode="tenant"),
         trace_id=None,
         node_id="search",
     )
 
-    assert result.values == (_cell_result(),)
+    assert result.cells == (_cell_result(),)
     assert client.search_calls == 2
     assert client.occurrence is not None
     assert client.occurrence.fault_class == "infra_fault"
     assert client.recovery is not None
     assert client.recovery.comparison_key == client.occurrence.comparison_key
+
+
+@pytest.mark.asyncio
+async def test_gate_off_retry_is_not_reported_as_comparable_recovery() -> None:
+    set_core_config(
+        RouterConfig(
+            memory={
+                "udb": {
+                    "enabled": True,
+                    "comparable_retry_enabled": True,
+                    "fault_spool_enabled": True,
+                }
+            }
+        )
+    )
+    client = _Client(recover=True, gate_off_recovery=True)
+
+    with pytest.raises(SearchCellsGateOffError, match="search_cells_gate_off"):
+        await brain_search_with_udb_recovery(
+            client=client,
+            tenant_id="acme",
+            query_text="query",
+            limit=5,
+            source_types=[],
+            scope=SearchScope(mode="tenant"),
+            trace_id=None,
+            node_id="search",
+        )
+
+    assert client.search_calls == 2
+    assert client.occurrence is not None
+    assert client.recovery is None
 
 
 @pytest.mark.asyncio
@@ -572,12 +616,13 @@ async def test_recovery_delivery_failure_uses_router_local_recovery_spool(
         query_text="secret query text",
         limit=5,
         source_types=[],
+        scope=SearchScope(mode="tenant"),
         trace_id=None,
         node_id="search",
     )
 
     records = get_router_fault_spool().inspect(limit=10)
-    assert result.values == (_cell_result(),)
+    assert result.cells == (_cell_result(),)
     assert len(records) == 1
     assert records[0].delivery.kind == "recovery"
     assert "secret query text" not in str(records[0])

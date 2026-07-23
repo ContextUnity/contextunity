@@ -47,6 +47,7 @@ from .helpers import (
 )
 from .runtime_evidence_finalizer import finalize_runtime_evidence
 from .runtime_evidence_setup import setup_runtime_evidence
+from .runtime_scope import reset_execution_scope, setup_execution_scope
 from .types import ExecutionMetadata, GraphResult, ProjectConfigMap, ProjectGraphMap
 
 logger = get_contextunit_logger(__name__)
@@ -139,6 +140,7 @@ class AgentExecutionMixin(UnaryAgentExecutionMixin):
         accum_ref = None
         final_state: GraphResult = {}
         final_accum: list[str | tuple[str, ...]] = []
+        execution_scope = setup_execution_scope()
         try:
             token_ref = set_current_access_token(execution_token)
             accum_ref = init_provenance_accumulator()
@@ -296,22 +298,25 @@ class AgentExecutionMixin(UnaryAgentExecutionMixin):
             terminal_failure = (
                 execution_failure if execution_failure is not None else context_cleanup_error
             )
-            await finalize_runtime_evidence(
-                setup=runtime_evidence,
-                failure=terminal_failure,
-                result=final_state,
-                token=execution_token,
-                tenant_id=tenant_id,
-                params=params,
-                metadata=metadata,
-                effective_user_id=effective_user_id,
-                graph_name=graph_name,
-                wall_ms=wall_ms,
-                last_user_msg=last_user_msg,
-                guard_result=guard_result,
-                execution_input=execution_input,
-                stream=True,
-            )
+            try:
+                await finalize_runtime_evidence(
+                    setup=runtime_evidence,
+                    failure=terminal_failure,
+                    result=final_state,
+                    token=execution_token,
+                    tenant_id=tenant_id,
+                    params=params,
+                    metadata=metadata,
+                    effective_user_id=effective_user_id,
+                    graph_name=graph_name,
+                    wall_ms=wall_ms,
+                    last_user_msg=last_user_msg,
+                    guard_result=guard_result,
+                    execution_input=execution_input,
+                    stream=True,
+                )
+            finally:
+                reset_execution_scope(execution_scope)
             if execution_failure is None and context_cleanup_error is not None:
                 raise context_cleanup_error
 

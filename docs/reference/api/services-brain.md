@@ -7,8 +7,8 @@ Package: `contextunity.brain`
 Code path: `services/brain`
 Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 
-Modules: `299`
-Public classes/functions/methods: `842`
+Modules: `308`
+Public classes/functions/methods: `866`
 
 ## `contextunity.brain`
 
@@ -121,6 +121,14 @@ class EmbeddingEnrichmentConfig
 ```
 
 Bounded, operator-controlled asynchronous embedding settings.
+
+### Class `SearchCellsConfig`
+
+```python
+class SearchCellsConfig
+```
+
+Brain-owned gate and descendant-depth cap for canonical SearchCells.
 
 ### Class `SynapsesConfig`
 
@@ -2868,7 +2876,7 @@ Write jsonl.
 
 Path: `services/brain/src/contextunity/brain/payloads/__init__.py`
 
-Pydantic payload models for Brain gRPC operations.
+Brain-owned strict payload models outside Core-owned RPC contracts.
 
 ## `contextunity.brain.payloads.admin`
 
@@ -3064,14 +3072,6 @@ class QueryCellsPayload
 
 Payload for QueryCells RPC.
 
-### Class `SearchCellsPayload`
-
-```python
-class SearchCellsPayload
-```
-
-Closed semantic/hybrid BrainCell search request.
-
 ### Class `UpsertCellPayload`
 
 ```python
@@ -3079,16 +3079,6 @@ class UpsertCellPayload
 ```
 
 Payload for UpsertCell RPC (canonical over cells table).
-
-## `contextunity.brain.payloads.knowledge.SearchCellsPayload`
-
-Path: `services/brain/src/contextunity/brain/payloads/knowledge.py`
-
-### Function `validate_metadata_filter`
-
-```python
-validate_metadata_filter(cls, value: dict[str, str]) -> dict[str, str]
-```
 
 ## `contextunity.brain.payloads.memory`
 
@@ -3206,7 +3196,7 @@ Payload for LogTrace RPC.
 class MatchDuckDBPayload
 ```
 
-Payload for MatchDuckDB RPC (presigned Parquet URLs).
+Payload for MatchDuckDB RPC (HTTPS, SigV4-presigned object URLs only).
 
 ### Class `PromptEvidencePayload`
 
@@ -3617,6 +3607,234 @@ session_outcome_delta(*, node_role: str, success: bool, distance_from_terminal: 
 ```
 
 Reward source 2: session-level outcome, positionally discounted.
+
+## `contextunity.brain.search_cells`
+
+Path: `services/brain/src/contextunity/brain/search_cells.py`
+
+Brain-private authority and use case for canonical SearchCells.
+
+### Class `AuthorizedSearchScope`
+
+```python
+class AuthorizedSearchScope
+```
+
+Private storage capability produced only by the Brain authorizer.
+
+### Class `BrainSearchCellsEmbedder`
+
+```python
+class BrainSearchCellsEmbedder
+```
+
+Adapt the configured embedder while preserving backend capability behavior.
+
+### Class `BrainSearchCellsStore`
+
+```python
+class BrainSearchCellsStore
+```
+
+Adapt the existing backend implementations to the closed storage port.
+
+### Class `InvalidSearchRequest`
+
+```python
+class InvalidSearchRequest
+```
+
+Raised when a valid public shape exceeds Brain policy bounds.
+
+### Class `QueryEmbedder`
+
+```python
+class QueryEmbedder
+```
+
+Minimal configured embedder capability used by SearchCells.
+
+### Class `SearchCellsAuthority`
+
+```python
+class SearchCellsAuthority
+```
+
+Verified identity and permissions bound to one selected tenant.
+
+### Class `SearchCellsAuthorizer`
+
+```python
+class SearchCellsAuthorizer
+```
+
+Resolve public scope plus verified identity into one storage capability.
+
+### Class `SearchCellsBulkhead`
+
+```python
+class SearchCellsBulkhead
+```
+
+Minimal tenant-scoped read bulkhead port.
+
+### Class `SearchCellsEmbedder`
+
+```python
+class SearchCellsEmbedder
+```
+
+Minimal embedding port for canonical retrieval.
+
+### Class `SearchCellsPolicySettings`
+
+```python
+class SearchCellsPolicySettings
+```
+
+Immutable resolved policy inputs for one use-case instance.
+
+### Class `SearchCellsStorageQuery`
+
+```python
+class SearchCellsStorageQuery
+```
+
+Closed non-authority query values accepted by the storage port.
+
+### Class `SearchCellsStore`
+
+```python
+class SearchCellsStore
+```
+
+Closed Brain storage port requiring an authorized scope capability.
+
+### Class `SearchCellsUseCase`
+
+```python
+class SearchCellsUseCase
+```
+
+Single Brain-owned canonical SearchCells application use case.
+
+### Class `SearchPermissionDenied`
+
+```python
+class SearchPermissionDenied
+```
+
+Raised when verified authority does not cover the selected search.
+
+### Class `VectorBackendCapability`
+
+```python
+class VectorBackendCapability
+```
+
+Minimal storage capability needed by the embedding adapter.
+
+### Function `build_search_cells_use_case`
+
+```python
+build_search_cells_use_case(*, storage: BrainStorageProtocol, embedder: Embedder, bulkhead: SearchCellsBulkhead, config: BrainConfig) -> 'SearchCellsUseCase'
+```
+
+Build the sole use case from resolved immutable service dependencies.
+
+## `contextunity.brain.search_cells.BrainSearchCellsEmbedder`
+
+Path: `services/brain/src/contextunity/brain/search_cells.py`
+
+### Function `embed`
+
+```python
+embed(query_text: str) -> tuple[float, ...]
+```
+
+## `contextunity.brain.search_cells.BrainSearchCellsStore`
+
+Path: `services/brain/src/contextunity/brain/search_cells.py`
+
+### Function `search_cells`
+
+```python
+search_cells(*, query: SearchCellsStorageQuery, authorized_scope: AuthorizedSearchScope) -> tuple[SearchCell, ...]
+```
+
+## `contextunity.brain.search_cells.QueryEmbedder`
+
+Path: `services/brain/src/contextunity/brain/search_cells.py`
+
+### Function `embed_query_async`
+
+```python
+embed_query_async(text: str) -> list[float]
+```
+
+## `contextunity.brain.search_cells.SearchCellsAuthorizer`
+
+Path: `services/brain/src/contextunity/brain/search_cells.py`
+
+### Function `authorize_request`
+
+```python
+authorize_request(*, authority: SearchCellsAuthority, request: SearchCellsRequest, settings: SearchCellsPolicySettings) -> AuthorizedSearchScope
+```
+
+Authorize tenant, docs/test policy, and descendant depth without clamping.
+
+## `contextunity.brain.search_cells.SearchCellsBulkhead`
+
+Path: `services/brain/src/contextunity/brain/search_cells.py`
+
+### Function `acquire`
+
+```python
+acquire(tenant_id: str) -> AbstractAsyncContextManager[None]
+```
+
+## `contextunity.brain.search_cells.SearchCellsEmbedder`
+
+Path: `services/brain/src/contextunity/brain/search_cells.py`
+
+### Function `embed`
+
+```python
+embed(query_text: str) -> tuple[float, ...]
+```
+
+## `contextunity.brain.search_cells.SearchCellsStore`
+
+Path: `services/brain/src/contextunity/brain/search_cells.py`
+
+### Function `search_cells`
+
+```python
+search_cells(*, query: SearchCellsStorageQuery, authorized_scope: AuthorizedSearchScope) -> tuple[SearchCell, ...]
+```
+
+## `contextunity.brain.search_cells.SearchCellsUseCase`
+
+Path: `services/brain/src/contextunity/brain/search_cells.py`
+
+### Function `execute`
+
+```python
+execute(authority: SearchCellsAuthority, request: SearchCellsRequest) -> SearchCellsResult
+```
+
+Authorize before gate and I/O, then return one strict aggregate.
+
+## `contextunity.brain.search_cells.VectorBackendCapability`
+
+Path: `services/brain/src/contextunity/brain/search_cells.py`
+
+### Function `vector_backend_available`
+
+```python
+vector_backend_available() -> bool
+```
 
 ## `contextunity.brain.service`
 
@@ -4180,7 +4398,7 @@ Canonical semantic and hybrid BrainCell search handler.
 class CellSearchHandlersMixin
 ```
 
-Canonical ranked BrainCell retrieval RPC.
+Thin gRPC adapter for the single Brain-owned SearchCells use case.
 
 ## `contextunity.brain.service.handlers.cell_search.CellSearchHandlersMixin`
 
@@ -4192,7 +4410,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/cell_search.py`
 SearchCells(request, context) -> AsyncIterator
 ```
 
-Run tenant-scoped semantic/hybrid BrainCell retrieval.
+Validate transport identity and encode one strict result stream.
 
 ## `contextunity.brain.service.handlers.cell_write`
 
@@ -5569,7 +5787,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/models.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Perform hybrid (semantic + keyword) search over the vector storage.
@@ -6107,7 +6325,7 @@ Execute query and fetch all rows as dicts.
 ### Function `set_tenant_context`
 
 ```python
-set_tenant_context(conn: PgConnection, tenant_id: str | None, user_id: str | None = None) -> None
+set_tenant_context(conn: PgConnection, tenant_id: str | None, user_id: str | None = None, *, search_path: str | None = None) -> None
 ```
 
 Set the RLS execution role and tenant context for the current transaction.
@@ -6169,7 +6387,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
@@ -6629,7 +6847,7 @@ Perform a graph traversal query starting from specific root entity IDs.
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Execute a unified search combining vector similarity and keyword search.
@@ -7571,7 +7789,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.

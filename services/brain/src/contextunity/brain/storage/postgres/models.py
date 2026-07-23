@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TypedDict
+from typing import Literal, TypedDict
 
-from contextunity.core.sdk.models import ScopeMatch
 from contextunity.core.types import JsonDict
 from pydantic import BaseModel, Field
+
+type PathMatch = Literal["exact", "descendants"]
 
 
 class ScopePath(BaseModel):
@@ -116,7 +117,7 @@ class BrainStorageInterface(ABC):
         candidate_k: int = 50,
         limit: int = 8,
         scope: ScopePath | None = None,
-        scope_match: ScopeMatch = "descendants",
+        scope_match: PathMatch = "descendants",
         max_depth: int | None = None,
         source_types: list[str] | None = None,
         user_id: str | None = None,

@@ -61,15 +61,19 @@ required regression test, and verdict.
 Fix accepted findings at the owning boundary, run their narrow regressions, and
 rerun every invalidated gate receipt.
 
-## Multi-model closure
+## Complete code review
 
-Required for security/authorization, shared contracts, persistence/migration,
-async concurrency, control planes, or external effects. Call `pi_review_agents`
-with a non-empty exact code/test `changedFiles` list and a message beginning
-`CODE REVIEW ONLY`. Follow every `nextRequiredAction`: publish primary
-classification before fixes and run differential only after accepted fixes and
-their regression gates. Optional documentation audits remain user-launched and
-non-blocking unless the task explicitly requires one.
+After source, tests, configuration, generated artifacts, and release proofs
+settle, call `pi_review_agents` with `uiMode="overview"`, a non-empty exact
+code/test `changedFiles` list, and a message beginning `CODE REVIEW ONLY`.
+Follow every `nextRequiredAction`: publish primary classification before fixes
+and run differential after accepted fixes and their regression gates.
+
+Inline `review` evidence records the adapter, review session UUID, independent
+provenance, terminal verdict, current input fingerprint, authority/caller/impact
+coverage, bounded findings, dispositions, and residual blockers. Do not copy Pi
+transcripts. The audit adapter publishes only a selected final code-review
+report.
 
 ## Exit
 

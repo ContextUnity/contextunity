@@ -7,8 +7,12 @@ from time import perf_counter
 from uuid import UUID
 
 import pytest
-from contextunity.core.exceptions import ScopePolicyError
-from contextunity.core.sdk.models import CellSearchResultSet
+from contextunity.core.search_cells import (
+    SearchCellsGateOffError,
+    SearchCellsResult,
+    SearchCellsSummary,
+    SearchScope,
+)
 from contextunity.core.tokens import ContextToken
 
 from contextunity.router.core.config import reset_core_config, set_core_config
@@ -44,26 +48,24 @@ class CancellableBrainClient:
         self.release = asyncio.Event()
         self.cancelled = asyncio.Event()
 
-    async def search_cells_with_policy(
+    async def search_cells(
         self,
         *,
         tenant_id: str,
         query_text: str,
-        limit: int,
-        source_types=None,
-        user_id: str | None = None,
-        scope_path: str | None = None,
-        scope_match: str | None = None,
-        max_depth: int | None = None,
-    ) -> CellSearchResultSet:
+        scope: SearchScope,
+        source_types: tuple[str, ...] = (),
+        limit: int = 10,
+    ) -> SearchCellsResult:
         self.entered.set()
         try:
             await self.release.wait()
         except asyncio.CancelledError:
             self.cancelled.set()
             raise
-        return CellSearchResultSet(
-            scope_policy_decision="applied", scope_policy_max_depth=max_depth
+        return SearchCellsResult(
+            cells=(),
+            summary=SearchCellsSummary(decision="applied", effective_scope=scope),
         )
 
 
@@ -74,21 +76,19 @@ class ControlledBrainClient:
         self.history_limits: list[int] = []
         self.synapse_limits: list[int] = []
 
-    async def search_cells_with_policy(
+    async def search_cells(
         self,
         *,
         tenant_id: str,
         query_text: str,
-        limit: int,
-        source_types=None,
-        user_id: str | None = None,
-        scope_path: str | None = None,
-        scope_match: str | None = None,
-        max_depth: int | None = None,
-    ) -> CellSearchResultSet:
+        scope: SearchScope,
+        source_types: tuple[str, ...] = (),
+        limit: int = 10,
+    ) -> SearchCellsResult:
         self.search_limits.append(limit)
-        return CellSearchResultSet(
-            scope_policy_decision="applied", scope_policy_max_depth=max_depth
+        return SearchCellsResult(
+            cells=(),
+            summary=SearchCellsSummary(decision="applied", effective_scope=scope),
         )
 
     async def query_cells(self, *, tenant_id: str, user_id: str, limit: int, scope_path=None):
@@ -212,18 +212,21 @@ async def test_controlled_search_unavailability_requires_durable_evidence(
 
 
 @pytest.mark.asyncio
-async def test_scope_policy_reject_is_traced_without_udb_fault(
+async def test_gate_off_is_traced_without_udb_fault(
     monkeypatch: pytest.MonkeyPatch,
     controlled_runtime,
 ) -> None:
     _client, recorder = controlled_runtime
 
     async def policy_reject(**kwargs):
-        raise ScopePolicyError(decision="denied")
+        return SearchCellsResult(
+            cells=(),
+            summary=SearchCellsSummary(decision="gate_off"),
+        )
 
     monkeypatch.setattr(read_search, "brain_search_with_udb_recovery", policy_reject)
 
-    with pytest.raises(ScopePolicyError):
+    with pytest.raises(SearchCellsGateOffError):
         await executors.brain_search_executor(state(), BrainSearchConfig(top_k=5))
 
     evidence = recorder.control_snapshot().brain_reads[-1]

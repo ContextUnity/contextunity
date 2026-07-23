@@ -1,16 +1,4 @@
-"""Pydantic payload models for Brain gRPC operations.
-
-These models provide server-side validation for ContextUnit payloads.
-Each RPC method extracts and validates its payload using these models.
-
-Example usage in service:
-    from .payloads import SearchCellsPayload
-
-    async def SearchCells(self, request, context):
-        unit = ContextUnit.from_protobuf(request)
-        params = SearchCellsPayload.model_validate(unit.payload or {})
-        # params.tenant_id, params.query_text, etc.
-"""
+"""Brain-owned strict payload models outside Core-owned RPC contracts."""
 
 from .admin import (
     AdminGetAnalyticsSummaryPayload,
@@ -39,7 +27,6 @@ from .knowledge import (
     GraphSearchPayload,
     IngestDocumentPayload,
     QueryCellsPayload,
-    SearchCellsPayload,
     UpsertCellPayload,
 )
 from .memory import (
@@ -123,7 +110,6 @@ __all__ = [
     "ReportOutcomeObservationPayload",
     "ReportRecoveryEvidencePayload",
     "ResolveDebugCasePayload",
-    "SearchCellsPayload",
     "UpdateSynapseQPayload",
     "UpsertCellPayload",
     "WriteBlackboardPayload",

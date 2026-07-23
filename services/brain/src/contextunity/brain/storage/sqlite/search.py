@@ -11,10 +11,9 @@ import sqlite3
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.narrowing import as_float, as_str
-from contextunity.core.sdk.models import ScopeMatch
 from contextunity.core.types import is_json_dict
 
-from contextunity.brain.storage.postgres.models import GraphNode, ScopePath, SearchResult
+from contextunity.brain.storage.postgres.models import GraphNode, PathMatch, ScopePath, SearchResult
 
 from .codecs import json_loads, sqlite_cell, vec_to_bytes
 from .connection import SqliteConnectionMixin
@@ -23,7 +22,7 @@ logger = get_contextunit_logger(__name__)
 
 
 def _scope_filter(
-    scope: ScopePath, *, scope_match: ScopeMatch, max_depth: int | None
+    scope: ScopePath, *, scope_match: PathMatch, max_depth: int | None
 ) -> tuple[str, list[object]]:
     if scope_match == "exact":
         return " AND scope_path = ?", [scope.path]
@@ -53,7 +52,7 @@ class SearchMixin(SqliteConnectionMixin):
         candidate_k: int = 50,
         limit: int = 8,
         scope: ScopePath | None = None,
-        scope_match: ScopeMatch = "descendants",
+        scope_match: PathMatch = "descendants",
         max_depth: int | None = None,
         source_types: list[str] | None = None,
         user_id: str | None = None,
@@ -80,32 +79,37 @@ class SearchMixin(SqliteConnectionMixin):
         with self._get_connection() as db:
             # Vector search (if sqlite-vec available)
             if self.has_sqlite_vec() and query_vec:
-                vec_params: list[object] = [vec_to_bytes(query_vec), candidate_k]
-                cursor = db.execute(
-                    """
-                    SELECT node_id, distance
-                    FROM vec_cells
-                    WHERE embedding MATCH ?
-                    ORDER BY distance
-                    LIMIT ?
-                    """,
-                    vec_params,
-                )
-                vec_rows: list[sqlite3.Row] = list(cursor.fetchall())
-                for row in vec_rows:
-                    node_id = as_str(sqlite_cell(row, "node_id"))
-                    dist_cell = sqlite_cell(row, "distance")
-                    dist = float(dist_cell) if isinstance(dist_cell, (int, float)) else 0.0
-                    vec_hits[node_id] = 1.0 / (1.0 + dist)
+                count_cursor = db.execute("SELECT COUNT(*) AS total FROM vec_cells")
+                count_rows: list[sqlite3.Row] = list(count_cursor.fetchall())
+                total_cell = sqlite_cell(count_rows[0], "total") if count_rows else 0
+                total_vectors = total_cell if isinstance(total_cell, int) else 0
+                candidate_window = min(candidate_k, total_vectors)
 
-                # Post-filter by tenant/scope/source_type
-                if vec_hits:
-                    node_placeholders = ", ".join("?" for _ in vec_hits)
+                while candidate_window > 0:
+                    cursor = db.execute(
+                        """
+                        SELECT node_id, distance
+                        FROM vec_cells
+                        WHERE embedding MATCH ?
+                        ORDER BY distance
+                        LIMIT ?
+                        """,
+                        [vec_to_bytes(query_vec), candidate_window],
+                    )
+                    vec_rows: list[sqlite3.Row] = list(cursor.fetchall())
+                    candidate_hits: dict[str, float] = {}
+                    for row in vec_rows:
+                        node_id = as_str(sqlite_cell(row, "node_id"))
+                        dist_cell = sqlite_cell(row, "distance")
+                        dist = float(dist_cell) if isinstance(dist_cell, (int, float)) else 0.0
+                        candidate_hits[node_id] = 1.0 / (1.0 + dist)
+
+                    node_placeholders = ", ".join("?" for _ in candidate_hits)
                     filter_q = f"""
                         SELECT id FROM cells
                         WHERE tenant_id = ? AND id IN ({node_placeholders})
                     """
-                    filter_params: list[object] = [tenant_id, *vec_hits.keys()]
+                    filter_params: list[object] = [tenant_id, *candidate_hits.keys()]
 
                     if user_id:
                         filter_q += (
@@ -131,7 +135,17 @@ class SearchMixin(SqliteConnectionMixin):
                     cursor = db.execute(filter_q, filter_params)
                     filter_rows: list[sqlite3.Row] = list(cursor.fetchall())
                     valid_ids = {as_str(sqlite_cell(row, "id")) for row in filter_rows}
-                    vec_hits = {k: v for k, v in vec_hits.items() if k in valid_ids}
+                    vec_hits = {
+                        node_id: score
+                        for node_id, score in candidate_hits.items()
+                        if node_id in valid_ids
+                    }
+                    if len(vec_hits) >= candidate_k or candidate_window >= total_vectors:
+                        break
+                    candidate_window = min(
+                        total_vectors,
+                        max(candidate_window + 1, candidate_window * 2),
+                    )
 
             # Text search (LIKE fallback)
             if query_text and query_text.strip():
@@ -162,8 +176,18 @@ class SearchMixin(SqliteConnectionMixin):
                     text_q += " AND json_extract(struct_data, ?) = ?"
                     text_params.extend([f"$.{key}", value])
 
-                text_q += " LIMIT ?"
-                text_params.append(candidate_k)
+                text_q += """
+                    ORDER BY
+                        CASE
+                            WHEN lower(COALESCE(title, '')) = lower(?) THEN 0
+                            WHEN lower(COALESCE(title, '')) LIKE lower(?) THEN 1
+                            WHEN lower(COALESCE(keywords_text, '')) LIKE lower(?) THEN 2
+                            ELSE 3
+                        END,
+                        id
+                    LIMIT ?
+                """
+                text_params.extend([query_text.strip(), like_pat, like_pat, candidate_k])
 
                 cursor = db.execute(text_q, text_params)
                 text_rows: list[sqlite3.Row] = list(cursor.fetchall())

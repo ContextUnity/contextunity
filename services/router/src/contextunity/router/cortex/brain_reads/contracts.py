@@ -9,13 +9,13 @@ from typing import TypeAlias
 
 from contextunity.core.exceptions import ContextUnityError, SecurityError
 from contextunity.core.sdk.conversation import ConversationRecord
-from contextunity.core.sdk.models import CellSearchResultSet, ScopeMatch
 from contextunity.core.sdk.responses import SynapseRecord
 from contextunity.core.sdk.types import (
     BrainReadDepth,
     BrainReadExecutionOutcome,
     BrainReadKind,
 )
+from contextunity.core.search_cells import SearchCellsResult, SearchScope
 from contextunity.core.tokens import ContextToken, PlatformBound, ProjectBound
 from contextunity.core.types import JsonDict, JsonPrimitive
 
@@ -101,9 +101,7 @@ class CellSearchRead:
     requested_depth: BrainReadDepth
     effective_depth: BrainReadDepth
     run_constraint: str
-    scope_path: str | None = None
-    scope_match: ScopeMatch = "descendants"
-    max_depth: int = 8
+    scope: SearchScope
     request_schema_version: str = "contextunity.brain-read.cell-search/v2"
 
 
@@ -152,7 +150,7 @@ class SynapseResultSet:
     values: tuple[SynapseRecord, ...]
 
 
-BrainReadResult: TypeAlias = CellSearchResultSet | MemoryResultSet | SynapseResultSet
+BrainReadResult: TypeAlias = SearchCellsResult | MemoryResultSet | SynapseResultSet
 
 
 def request_kind(request: BrainReadRequest) -> BrainReadKind:
@@ -193,9 +191,7 @@ def request_identity(request: BrainReadRequest) -> str:
             query_text=request.query_text,
             limit=request.limit,
             source_types=list(request.source_types),
-            scope_path=request.scope_path,
-            scope_match=request.scope_match,
-            max_depth=request.max_depth,
+            scope=request.scope.model_dump(mode="json"),
         )
     elif isinstance(request, MemoryRead):
         common.update(
@@ -230,16 +226,25 @@ def with_effective_depth(request: BrainReadRequest, depth: BrainReadDepth) -> Br
             "research": 100,
         }
         scope_caps: dict[BrainReadDepth, int] = {
-            "shallow": 0,
+            "shallow": 1,
             "standard": 2,
             "deep": 4,
             "research": 8,
         }
+        scope = request.scope
+        if scope.mode == "descendants":
+            if scope.path is None or scope.max_depth is None:
+                raise ValueError("invalid canonical descendant SearchScope")
+            scope = SearchScope(
+                mode="descendants",
+                path=scope.path,
+                max_depth=min(scope.max_depth, scope_caps[depth]),
+            )
         return replace(
             request,
             effective_depth=depth,
             limit=min(request.limit, caps[depth]),
-            max_depth=min(request.max_depth, scope_caps[depth]),
+            scope=scope,
         )
     if isinstance(request, MemoryRead):
         fact_caps: dict[BrainReadDepth, int] = {
@@ -285,7 +290,7 @@ __all__ = [
     "BrainReadRequest",
     "BrainReadResult",
     "CellSearchRead",
-    "CellSearchResultSet",
+    "SearchCellsResult",
     "BrainReadDepth",
     "MemoryRead",
     "MemoryResultSet",

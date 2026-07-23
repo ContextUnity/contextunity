@@ -746,6 +746,142 @@ class TestSearchParity:
         assert results[0].node.id == "cell-1"
         assert "quick brown fox" in results[0].node.content
 
+    def test_vector_search_backfills_filtered_global_candidates(self, sqlite_store, run):
+        from contextunity.brain.storage.sqlite.codecs import vec_to_bytes
+
+        if not sqlite_store.has_sqlite_vec():
+            pytest.skip("sqlite-vec unavailable")
+
+        def _insert_vector(cell_id: str, tenant_id: str, vector: list[float]) -> None:
+            run(
+                sqlite_store.upsert_cell(
+                    tenant_id=tenant_id,
+                    cell_id=cell_id,
+                    cell_kind="chunk",
+                    content=f"{cell_id} vector",
+                    source_type="manual",
+                )
+            )
+            with sqlite_store._get_connection() as db:
+                db.execute(
+                    "INSERT INTO vec_cells (node_id, embedding) VALUES (?, ?)",
+                    (cell_id, vec_to_bytes(vector)),
+                )
+                db.commit()
+
+        for index in range(3):
+            _insert_vector(f"foreign-{index}", OTHER_TENANT, [0.0] * 8)
+        _insert_vector("authorized-vector", TENANT, [0.1] * 8)
+
+        results = run(
+            sqlite_store.hybrid_search(
+                query_text="no text match",
+                query_vec=[0.0] * 8,
+                tenant_id=TENANT,
+                candidate_k=2,
+                limit=1,
+            )
+        )
+
+        assert [result.node.id for result in results] == ["authorized-vector"]
+
+    def test_text_search_orders_relevance_with_stable_ties(self, sqlite_store, run):
+        from contextunity.brain.storage.postgres.models import GraphNode
+
+        nodes = [
+            GraphNode(
+                id="z-body",
+                content="needle in body",
+                cell_kind="chunk",
+                source_type="manual",
+            ),
+            GraphNode(
+                id="b-exact",
+                content="other",
+                title="needle",
+                cell_kind="chunk",
+                source_type="manual",
+            ),
+            GraphNode(
+                id="a-exact",
+                content="other",
+                title="needle",
+                cell_kind="chunk",
+                source_type="manual",
+            ),
+            GraphNode(
+                id="m-title",
+                content="other",
+                title="needle guide",
+                cell_kind="chunk",
+                source_type="manual",
+            ),
+        ]
+        run(sqlite_store.upsert_graph(nodes, [], tenant_id=TENANT))
+
+        results = run(
+            sqlite_store.hybrid_search(
+                query_text="needle",
+                query_vec=[],
+                tenant_id=TENANT,
+                limit=4,
+            )
+        )
+
+        assert [result.node.id for result in results] == [
+            "a-exact",
+            "b-exact",
+            "m-title",
+            "z-body",
+        ]
+
+    def test_legacy_missing_source_type_maps_to_unknown(self, sqlite_store, run):
+        from contextunity.core.search_cells import SearchCellsMetadataFilter, SearchScope
+
+        from contextunity.brain.search_cells import (
+            AuthorizedSearchScope,
+            BrainSearchCellsStore,
+            SearchCellsStorageQuery,
+        )
+        from contextunity.brain.storage.postgres.models import GraphNode
+
+        run(
+            sqlite_store.upsert_graph(
+                [
+                    GraphNode(
+                        id="legacy-source",
+                        content="legacy source marker",
+                        cell_kind="chunk",
+                        source_type=None,
+                    )
+                ],
+                [],
+                tenant_id=TENANT,
+            )
+        )
+        adapter = BrainSearchCellsStore(sqlite_store)
+
+        cells = run(
+            adapter.search_cells(
+                query=SearchCellsStorageQuery(
+                    query_text="legacy source marker",
+                    query_vector=(),
+                    source_types=(),
+                    metadata_filter=SearchCellsMetadataFilter(),
+                    limit=1,
+                ),
+                authorized_scope=AuthorizedSearchScope(
+                    tenant_id=TENANT,
+                    principal_id="test",
+                    user_id=None,
+                    effective_permissions=("brain:read",),
+                    scope=SearchScope(mode="tenant"),
+                ),
+            )
+        )
+
+        assert cells[0].source_type == "unknown"
+
     def test_search_excludes_other_tenant(self, sqlite_store, run):
         from contextunity.brain.storage.postgres.models import GraphNode
 

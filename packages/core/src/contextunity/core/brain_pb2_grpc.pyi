@@ -34,12 +34,10 @@ class BrainServiceStub:
     All methods use ContextUnit as input/output.
     Domain-specific data is passed via payload field.
 
-    SPOT: Tenant identity is carried by ``ContextToken`` metadata — never
-    by in-band payload. Legacy ``tenant_id`` fields in payloads are
-    accepted for backward compatibility but MUST be consistent with the
-    token's ``allowed_tenants`` or the request is rejected with
-    PERMISSION_DENIED. New callers SHOULD omit ``tenant_id`` from payload
-    and rely on the token.
+    Tenant authority is carried by ``ContextToken`` metadata. A payload
+    ``tenant_id`` named by a method's canonical schema is request context only:
+    it MUST equal the tenant selected from verified token authority and never
+    grants or widens access.
     =====================================================
 
     =========================================
@@ -53,8 +51,8 @@ class BrainServiceStub:
     def __new__(cls, channel: _aio.Channel) -> BrainServiceAsyncStub: ...
     SearchCells: _grpc.UnaryStreamMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """Canonical BrainCell semantic/hybrid search.
-    Request payload: {tenant_id?, query_text, limit?, min_score?, source_types?, scope_path?, user_id?}
-    Response payload: {id, tenant_id, cell_kind, content, score, vector_score?, text_score?, source_type, source_ref?, scope_path?, content_hash?, confidence, visibility, metadata}
+    Request payload is one strict SearchCellsRequest: {tenant_id, query_text, scope, source_types, metadata_filter, limit}. Unknown and legacy fields reject.
+    Stream payload is tagged SearchCellsItem data: zero or more SearchCell items followed by exactly one terminal SearchCellsSummary; nothing follows the summary.
     """
     GraphSearch: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """Graph Traversal
@@ -329,12 +327,10 @@ class BrainServiceAsyncStub(BrainServiceStub):
     All methods use ContextUnit as input/output.
     Domain-specific data is passed via payload field.
 
-    SPOT: Tenant identity is carried by ``ContextToken`` metadata — never
-    by in-band payload. Legacy ``tenant_id`` fields in payloads are
-    accepted for backward compatibility but MUST be consistent with the
-    token's ``allowed_tenants`` or the request is rejected with
-    PERMISSION_DENIED. New callers SHOULD omit ``tenant_id`` from payload
-    and rely on the token.
+    Tenant authority is carried by ``ContextToken`` metadata. A payload
+    ``tenant_id`` named by a method's canonical schema is request context only:
+    it MUST equal the tenant selected from verified token authority and never
+    grants or widens access.
     =====================================================
 
     =========================================
@@ -345,8 +341,8 @@ class BrainServiceAsyncStub(BrainServiceStub):
     def __init__(self, channel: _aio.Channel) -> None: ...
     SearchCells: _aio.UnaryStreamMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """Canonical BrainCell semantic/hybrid search.
-    Request payload: {tenant_id?, query_text, limit?, min_score?, source_types?, scope_path?, user_id?}
-    Response payload: {id, tenant_id, cell_kind, content, score, vector_score?, text_score?, source_type, source_ref?, scope_path?, content_hash?, confidence, visibility, metadata}
+    Request payload is one strict SearchCellsRequest: {tenant_id, query_text, scope, source_types, metadata_filter, limit}. Unknown and legacy fields reject.
+    Stream payload is tagged SearchCellsItem data: zero or more SearchCell items followed by exactly one terminal SearchCellsSummary; nothing follows the summary.
     """
     GraphSearch: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """Graph Traversal
@@ -618,12 +614,10 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
     All methods use ContextUnit as input/output.
     Domain-specific data is passed via payload field.
 
-    SPOT: Tenant identity is carried by ``ContextToken`` metadata — never
-    by in-band payload. Legacy ``tenant_id`` fields in payloads are
-    accepted for backward compatibility but MUST be consistent with the
-    token's ``allowed_tenants`` or the request is rejected with
-    PERMISSION_DENIED. New callers SHOULD omit ``tenant_id`` from payload
-    and rely on the token.
+    Tenant authority is carried by ``ContextToken`` metadata. A payload
+    ``tenant_id`` named by a method's canonical schema is request context only:
+    it MUST equal the tenant selected from verified token authority and never
+    grants or widens access.
     =====================================================
 
     =========================================
@@ -638,8 +632,8 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
         context: _ServicerContext,
     ) -> _typing.Union[_abc.Iterator[_contextunit_pb2.ContextUnit], _abc.AsyncIterator[_contextunit_pb2.ContextUnit]]:
         """Canonical BrainCell semantic/hybrid search.
-        Request payload: {tenant_id?, query_text, limit?, min_score?, source_types?, scope_path?, user_id?}
-        Response payload: {id, tenant_id, cell_kind, content, score, vector_score?, text_score?, source_type, source_ref?, scope_path?, content_hash?, confidence, visibility, metadata}
+        Request payload is one strict SearchCellsRequest: {tenant_id, query_text, scope, source_types, metadata_filter, limit}. Unknown and legacy fields reject.
+        Stream payload is tagged SearchCellsItem data: zero or more SearchCell items followed by exactly one terminal SearchCellsSummary; nothing follows the summary.
         """
 
     @_abc_1.abstractmethod

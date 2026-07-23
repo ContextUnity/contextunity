@@ -2,8 +2,8 @@
 
 from typing import ClassVar, Literal
 
-from contextunity.core.sdk.models import ScopeMatch
 from contextunity.core.sdk.types import BrainReadDepth
+from contextunity.core.search_cells import SearchScope
 from contextunity.core.types import is_object_dict
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -22,19 +22,32 @@ class BrainSearchConfig(BaseModel, frozen=True):
     rerank_model: str | None = None
     filter_metadata: JsonMetadata | None = None
     scope_path: str = Field(default="system", min_length=1, max_length=512)
-    scope_match: ScopeMatch = "descendants"
-    max_depth: int = Field(default=8, ge=0, le=64)
+    scope_match: Literal["exact", "descendants"] = "descendants"
+    max_depth: int | None = Field(default=8, ge=1, le=64)
 
     @model_validator(mode="before")
     @classmethod
-    def _normalize_exact_scope_depth(cls, data: object) -> object:
+    def _normalize_absent_exact_depth(cls, data: object) -> object:
         if not is_object_dict(data) or data.get("scope_match", "descendants") != "exact":
             return data
         if "max_depth" not in data:
-            return {**data, "max_depth": 0}
-        if data.get("max_depth") != 0:
-            raise ValueError("exact scope policy requires max_depth 0")
+            return {**data, "max_depth": None}
+        if data.get("max_depth") is not None:
+            raise ValueError("exact SearchScope forbids max_depth")
         return data
+
+    @model_validator(mode="after")
+    def _validate_canonical_scope(self) -> "BrainSearchConfig":
+        self.to_search_scope()
+        return self
+
+    def to_search_scope(self) -> SearchScope:
+        """Construct the one canonical Core scope at the Router input boundary."""
+        return SearchScope(
+            mode=self.scope_match,
+            path=self.scope_path,
+            max_depth=self.max_depth,
+        )
 
 
 class BrainMemoryReadConfig(BaseModel, frozen=True):

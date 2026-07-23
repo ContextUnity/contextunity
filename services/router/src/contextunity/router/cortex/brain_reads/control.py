@@ -7,6 +7,8 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from contextunity.core.search_cells import SearchCellsResult
+
 from .bulkhead import BrainReadBulkhead, remaining_seconds
 from .coalescer import ExactBrainReadCoalescer
 from .contracts import (
@@ -15,7 +17,6 @@ from .contracts import (
     BrainReadRequest,
     BrainReadResult,
     CellSearchRead,
-    CellSearchResultSet,
     request_identity,
     with_effective_depth,
 )
@@ -135,7 +136,7 @@ class BrainReadControlPlane:
         if (
             run_cache is not None
             and cache_key is not None
-            and isinstance(result, CellSearchResultSet)
+            and isinstance(result, SearchCellsResult)
         ):
             run_cache.put(cache_key, result)
         outcome: BrainReadExecutionOutcome = "coalesced" if coalesced else "executed"

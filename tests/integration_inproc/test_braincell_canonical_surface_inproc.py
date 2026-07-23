@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 
 import grpc
 import pytest
-from contextunity.core import ContextToken
+from contextunity.core import ContextToken, SearchScope
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.sdk import BrainClient
 
@@ -82,12 +82,14 @@ async def test_canonical_ingest_and_ranked_search_roundtrip(
         source_ref="docs/canonical.md",
         confidence=0.8,
     )
-    results = await client.search_cells(
+    search_result = await client.search_cells(
         tenant_id=tenant_id,
         query_text="semantic search marker",
-        source_types=["documentation"],
+        scope=SearchScope(mode="tenant"),
+        source_types=("documentation",),
         limit=5,
     )
+    results = search_result.require_applied()
 
     assert [result.id for result in results] == [cell["id"]]
     assert results[0].tenant_id == tenant_id

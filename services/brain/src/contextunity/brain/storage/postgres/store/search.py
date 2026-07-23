@@ -9,13 +9,12 @@ from typing import override
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import StorageError
 from contextunity.core.narrowing import as_float, as_str
-from contextunity.core.sdk.models import ScopeMatch
 from contextunity.core.types import is_json_dict
 from psycopg import errors as pg_errors
 from psycopg import sql
 from psycopg.rows import dict_row
 
-from ..models import GraphNode, ScopePath, SearchResult
+from ..models import GraphNode, PathMatch, ScopePath, SearchResult
 from .base import PostgresStoreBase
 from .helpers import PgConnection, vec
 
@@ -35,7 +34,7 @@ class SearchMixin(PostgresStoreBase, ABC):
         candidate_k: int = 50,
         limit: int = 8,
         scope: ScopePath | None = None,
-        scope_match: ScopeMatch = "descendants",
+        scope_match: PathMatch = "descendants",
         max_depth: int | None = None,
         source_types: list[str] | None = None,
         user_id: str | None = None,
@@ -130,7 +129,7 @@ class SearchMixin(PostgresStoreBase, ABC):
         tenant_id: str,
         user_id: str | None,
         scope: ScopePath | None,
-        scope_match: ScopeMatch,
+        scope_match: PathMatch,
         max_depth: int | None,
         source_types: list[str] | None,
         metadata_filter: dict[str, str] | None = None,

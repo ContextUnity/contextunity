@@ -1,49 +1,12 @@
 """Payloads for Brain knowledge and canonical cell operations."""
 
-import re
-
-from contextunity.core.sdk.models import ScopeMatch, ScopePolicyCapability
 from contextunity.core.sdk.types import StrictPayloadModel
 from contextunity.core.types import JsonDict
-from pydantic import Field, field_validator
-
-_SCOPE_PATH_PATTERN = re.compile(r"^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$")
+from pydantic import Field
 
 # =====================================================
 # Core Knowledge Operations
 # =====================================================
-
-
-class SearchCellsPayload(StrictPayloadModel):
-    """Closed semantic/hybrid BrainCell search request."""
-
-    tenant_id: str | None = Field(default=None, min_length=1, max_length=128)
-    user_id: str | None = Field(default=None, min_length=1, max_length=256)
-    query_text: str = Field(min_length=1, max_length=8_192)
-    limit: int = Field(default=10, ge=1, le=100)
-    min_score: float = Field(default=0.0, ge=0.0, le=1.0)
-    source_types: list[str] = Field(default_factory=list, max_length=32)
-    scope_path: str | None = Field(default=None, min_length=1, max_length=512)
-    scope_match: ScopeMatch | None = None
-    max_depth: int | None = Field(default=None, ge=0, le=64)
-    scope_policy_capability: ScopePolicyCapability | None = None
-    metadata_filter: dict[str, str] = Field(default_factory=dict, max_length=2)
-
-    @field_validator("scope_path")
-    @classmethod
-    def validate_scope_path(cls, value: str | None) -> str | None:
-        if value is not None and _SCOPE_PATH_PATTERN.fullmatch(value) is None:
-            raise ValueError("scope_path must contain ltree-compatible labels")
-        return value
-
-    @field_validator("metadata_filter")
-    @classmethod
-    def validate_metadata_filter(cls, value: dict[str, str]) -> dict[str, str]:
-        if any(key not in {"service", "doc_type"} for key in value) or any(
-            not item or len(item) > 256 for item in value.values()
-        ):
-            raise ValueError("metadata_filter accepts bounded service/doc_type values only")
-        return dict(sorted(value.items()))
 
 
 class GraphSearchPayload(StrictPayloadModel):
