@@ -42,10 +42,10 @@ Choose at most **1 primary skill** based on the target task:
 
 | Trigger | Skill |
 |---------|-------|
-| New platform capability / shared SDK surface / cross-service contract flow | **`acdd-feature-development`** (then `contract-boundaries` + `tdd` as needed) |
-| `types.py`, `parsing.py`, SDK payloads, JSON/gRPC seams, `basedpyright` | **`contract-boundaries`** (primary) → **`type-validation`** |
+| New platform capability / shared SDK surface / cross-service contract flow | **`contextunity-acdd`** (then the contract-boundaries reference + `tdd` as needed) |
+| `types.py`, `parsing.py`, SDK payloads, JSON/gRPC seams, `basedpyright` | **`contextunity-acdd`** (primary) → **`type-validation`** |
 | `.proto` changes | `proto-change` |
-| Exceptions, registry, config schemas | `core-contract-change` (also read **`contract-boundaries`** for type touches) |
+| Exceptions, registry, config schemas | `core-contract-change` (also read **`contextunity-acdd`** for type touches) |
 | Security interceptors / Authz | `security-implementation` |
 | Implementation loop (Red-Green after ACDD or small fix) | `tdd` |
 | File add/move/delete | Code Map refresh/query; never sync source into MemPalace |
@@ -54,7 +54,7 @@ Choose at most **1 primary skill** based on the target task:
 
 | Command | Workflow |
 |---------|----------|
-| ACDD feature loop | [/acdd](../../.agents/workflows/acdd-feature-development.md) |
-| Contract boundaries | [/contract-boundaries](../../.agents/workflows/contract-boundaries.md) |
-| Documentation standards | [/documentation-standard](../../.agents/workflows/documentation-standard.md) |
-| gRPC Brain Client SDK | [/brain-sdk](../../.agents/workflows/brain-sdk.md) |
+| ACDD feature loop | [ContextUnity ACDD](../../.agents/skills/contextunity-acdd/SKILL.md) |
+| Contract boundaries | [contract-boundaries reference](../../.agents/skills/contextunity-acdd/references/contract-boundaries.md) |
+| Documentation standards | [/documentation-standard](../../.agents/skills/contextunity-acdd/references/documentation.md) |
+| gRPC Brain Client SDK | [/brain-sdk](../../.agents/skills/contextunity-acdd/references/workflows/brain-sdk.md) |

@@ -134,7 +134,7 @@ jobs:
               - '.pre-commit-config.yaml'
               - 'scripts/hooks/**'
               - 'scripts/install-hooks.sh'
-              - '.agents/skills/contract-boundaries/**'
+              - '.agents/skills/contextunity-acdd/**'
               - '.agents/skills/type-validation/**'
             docs:
               - 'website/**'

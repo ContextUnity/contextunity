@@ -27,14 +27,14 @@ Use `from __future__ import annotations` when annotating with `TYPE_CHECKING` im
 
 | Trigger | Skill |
 |---------|-------|
-| New workflow / job / schedule / dual-runtime product path | **`acdd-feature-development`** → then `tdd` |
-| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | **`contract-boundaries`** (primary) → **`type-validation`** |
+| New workflow / job / schedule / dual-runtime product path | **`contextunity-acdd`** → then `tdd` |
+| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | **`contextunity-acdd`** (primary) → **`type-validation`** |
 | Core config / exceptions | `core-contract-change` |
 | Bug / regression | `diagnose` |
 | Implementation loop (Red-Green after ACDD or small fix) | `tdd` |
-| Full suite / pre-push / Postgres lanes | `test-suite` |
+| Full suite / pre-push / Postgres lanes | `contextunity-acdd` |
 
-Workflows: [/acdd](../../.agents/workflows/acdd-feature-development.md), [/contract-boundaries](../../.agents/workflows/contract-boundaries.md). Monorepo: [AGENTS.md](../../AGENTS.md).
+Workflows: [ContextUnity ACDD](../../.agents/skills/contextunity-acdd/SKILL.md), [contract-boundaries reference](../../.agents/skills/contextunity-acdd/references/contract-boundaries.md). Monorepo: [AGENTS.md](../../AGENTS.md).
 
 ## Platform Invariants
 Follow `packages/core/AGENTS.md` for proto, config, exception, and token rules. In this service:

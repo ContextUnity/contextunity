@@ -41,9 +41,9 @@ is PATH T; `contextunity local ...` is PATH L.
 ./scripts/hooks/pre-push
 ```
 
-That is the full gate (unit/inproc + **prod-like Compose Postgres** + commerce).
-Lane meanings (PATH L CLI local vs Postgres vs E2E): [test-suite](../test-suite/SKILL.md) skill.
-This skill stays on Compose/stack ops only.
+That is the full gate (unit/in-process + prod-like Compose PostgreSQL + Commerce).
+Use the [`contextunity-acdd` testing reference](../contextunity-acdd/references/testing.md) for PATH L, PATH T, PostgreSQL, and E2E lane meaning.
+This skill stays on Compose/stack operations only.
 
 ## Standard Compose commands
 

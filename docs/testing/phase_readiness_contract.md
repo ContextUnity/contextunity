@@ -7,10 +7,10 @@ Every implementation phase in ContextUnity (Phases 1–10) MUST prove readiness 
 | Artifact | Path |
 |----------|------|
 | Task shape + DoD (incl. ACDD checkboxes) | `planner/roadmap/TASK_DEFINITION_OF_DONE.md` |
-| New task template | `planner/roadmap/TASK_ACDD_TEMPLATE.md` |
-| Open-task shape check | `python3 planner/roadmap/check_task_shape.py --strict` |
-| Agent skill | `contextunity/.agents/skills/acdd-feature-development/SKILL.md` |
-| Workflow | `contextunity/.agents/workflows/acdd-feature-development.md` (`/acdd`) |
+| New task template | `planner/.agents/acdd/templates/task.md` |
+| Open-task shape check | `python3 planner/.agents/acdd/scripts/check_task_shape.py --strict` |
+| Agent skill | `contextunity/.agents/skills/contextunity-acdd/SKILL.md` |
+| Workflow | `plugins/acdd-workflow/skills/acdd-workflow/SKILL.md` plus the workspace binding |
 
 ## The ACDD Loop (Per Feature)
 
@@ -20,7 +20,7 @@ Every feature developed in a phase must pass through the ACDD loop:
 3. **Contract Documentation Second:** Goal, I/O, invariants, and failure behaviors documented for humans.
 4. **Interface Third:** Primary surface is **gRPC and/or CLI**; **MCP only as needed** (Forge/admin/docs consumers). Graph/Worker when execution is job-driven. Not “agent skill file only.”
 5. **Agent usability (optional layer):** coding-agent skill *or* MCP tool only when agents must operate the feature; not required for pure storage seams.
-6. **Development Last:** Implementation via TDD when the target is clear; full gate per `test-suite` skill when claiming done.
+6. **Development Last:** Implementation via TDD when the target is clear; full gate per ContextUnity ACDD testing procedure when claiming done.
 
 ## Required System Proofs for Completion
 

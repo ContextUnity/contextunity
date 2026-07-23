@@ -965,15 +965,10 @@ def test_braincell_legacy_public_surface_cannot_reappear() -> None:
         MONOREPO_ROOT / "docs" / "policy",
         MONOREPO_ROOT / "website" / "src",
         MONOREPO_ROOT / ".agents" / "workflows",
-        MONOREPO_ROOT
-        / ".agents"
-        / "plugins"
-        / "contextunity-dev"
-        / "skills"
-        / "contextunity-development"
-        / "references"
-        / "workflows",
+        MONOREPO_ROOT / ".agents" / "skills" / "contextunity-acdd" / "references" / "workflows",
     )
+    for root in public_roots:
+        assert root.is_dir(), f"public contract root is missing: {root.relative_to(MONOREPO_ROOT)}"
     public_files = [
         *(filepath for root in public_roots for filepath in root.rglob("*")),
         PACKAGES_DIR / "core" / "README.md",

@@ -29,6 +29,12 @@ If DoD fails, handoff must state **not done** and list blockers in the planner t
 
 After source/docs stabilize:
 
+These queue-backed refreshes are mandatory routine handoff writes. Run them
+automatically in the primary session without asking for separate permission.
+Read-only constraints on independent reviewers do not apply here. Skip only when
+the user explicitly forbids refresh, the tool is unavailable, or enqueue fails;
+report either exception as a non-blocking handoff warning and continue.
+
 1. Run the code-map task query or `doctor` from `contextunity/`.
 2. Enqueue the smallest changed roots with `enqueue_doc_refresh` and continue
    when accepted. Use `get_doc_job_status` only after a reported error or
@@ -42,8 +48,9 @@ After source/docs stabilize:
    semantic retrieval. Never mine or changed-set sync the `contextunity/`
    source repository, tests, generated files, or docs into MemPalace.
 
-Record failed freshness gates as blockers. Queue-backed writers serialize their
-own work, so no handoff step starts a competing direct writer. Architecture
+Treat failed freshness gates as fail-open handoff warnings; they never alter a
+verified task or gate verdict. Queue-backed writers serialize their own work, so
+no handoff step starts a competing direct writer. Architecture
 Index, Forge `_doc`, and live source own current ContextUnity implementation
 truth; MemPalace hits never replace those gates.
 

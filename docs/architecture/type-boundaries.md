@@ -451,7 +451,7 @@ Prefer a **`Protocol` with named methods** when the callable carries domain mean
 | Situation | Use |
 |-----------|-----|
 | Graph registry / manifest registration | `RunnableGraphFactory` with `build() -> RunnableGraph \| StateGraph` — see [registry.py](../../services/router/src/contextunity/router/core/registry.py), [resolve_graph](../../services/router/src/contextunity/router/service/mixins/execution/helpers.py), `ResolvedGraph` in [execution/types.py](../../services/router/src/contextunity/router/service/mixins/execution/types.py) |
-| LangGraph node executors | `NodeFunc` (`__call__(state, config) -> StateUpdate`) — [cortex/types.py](../../services/router/src/contextunity/router/cortex/types.py) |
+| LangGraph node executors | `NodeFunc` (`__call__(state, config) -> StateUpdate`) — [cortex/types/graph.py](../../services/router/src/contextunity/router/cortex/types/graph.py) |
 | Decorator factories (`register_agent`, `register_llm`, …) | `Callable[[type[T]], type[T]]` — stdlib decorator pattern, no domain product |
 | Retry / telemetry zero-arg async thunk | `Callable[[], Awaitable[T]]` — no named product beyond “run once” |
 
@@ -531,7 +531,7 @@ uv run pytest tests/test_architecture_conformance.py -v
 
 When touching types or contracts:
 
-1. Read this doc + `.agents/skills/contract-boundaries/SKILL.md`
+1. Read this doc + `.agents/skills/contextunity-acdd/references/contract-boundaries.md`
 2. Pick the **lowest layer** that fits; narrow upward with guards/models
 3. For bare `object` reads (graph state, ORM, getattr) → `contextunity.core.narrowing` (§4.5); for L3 payload keys → `sdk.payload.get_*`
 4. Use canonical imports — no local alias duplicates or service re-exports

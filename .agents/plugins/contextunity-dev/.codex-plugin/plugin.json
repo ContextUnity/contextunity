@@ -1,15 +1,14 @@
 {
   "name": "contextunity-dev",
-  "version": "0.4.0",
-  "description": "Reliable ContextUnity development workflows, retrieval routing, queue-backed MCP tools, and verified handoff.",
+  "version": "0.5.0",
+  "description": "ContextUnity MCP configuration; ACDD contracts and skills are external.",
   "author": {
     "name": "ContextUnity"
   },
-  "skills": "./skills/",
   "interface": {
     "displayName": "ContextUnity Development",
-    "shortDescription": "Route evidence, verify closure, and hand off reliably",
-    "longDescription": "Adds ContextUnity-specific development orchestration, semantic documentation and durable memory MCP servers, non-blocking indexing queues, direct five-model review with recovery, provenance, targeted differential checks, and scorecards, and verified handoff.",
+    "shortDescription": "Provide ContextUnity MCP tooling",
+    "longDescription": "Provides ContextUnity-specific evidence and MCP configuration. The ACDD methodology lives in acdd-workflow; owner procedures live in contextunity/.agents.",
     "developerName": "ContextUnity",
     "category": "Developer Tools",
     "capabilities": [
@@ -17,8 +16,8 @@
       "Write"
     ],
     "defaultPrompt": [
-      "Use the ContextUnity workflow to investigate and implement this task with verified evidence",
-      "Use parallel Pi reviewers selectively after significant code stabilizes, then verify decisive findings before handoff"
+      "Use the workspace ACDD binding and ContextUnity owner adapter for implementation",
+      "Use this package only for live ContextUnity evidence capabilities exposed by the host"
     ]
   },
   "mcpServers": "./.mcp.json"

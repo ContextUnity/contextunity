@@ -4,7 +4,7 @@ This document establishes the canonical standards for writing, refactoring, and 
 
 **Local / production placement:** contracts must stay identical across backends. See [local-prod-parity.md](local-prod-parity.md) for the matrix (storage, Worker PATH L vs PATH T, Shield posture, object stores). Worker PATH L tests must not require a Temporal process; Huey simulate-success is not valid evidence.
 
-**How to run tests:** TDD loop and verification widening — `.agents/skills/tdd/SKILL.md`. Full gate / lane map (**PATH L CLI local** vs **prod-like Compose Postgres** vs unit/inproc vs Compose E2E) — `.agents/skills/test-suite/SKILL.md` (entry: `./scripts/hooks/pre-push`). Do not document manual `export BRAIN_TEST_DSN=…` as the primary path.
+**How to run tests:** TDD loop and verification widening — `../plugins/acdd-workflow/skills/tdd/SKILL.md`. Full gate / lane map (**PATH L CLI local** vs **prod-like Compose Postgres** vs unit/inproc vs Compose E2E) — `.agents/skills/contextunity-acdd/references/testing.md` (entry: `./scripts/hooks/pre-push`). Do not document manual `export BRAIN_TEST_DSN=…` as the primary path.
 
 ---
 
@@ -45,6 +45,6 @@ Regularly prune the test suite to keep execution times fast and code paths reada
 - Mutation testing is a targeted confidence tool for high-risk policy,
   authentication, security, and branching logic; it is not an unconditional
   gate for every module.
-- Required lanes remain those defined by the test-suite skill and pre-push hook.
+- Required lanes remain those defined by the ContextUnity ACDD testing procedure and pre-push hook.
 - See [mutation-testing.md](../runbooks/mutation-testing.md) for the supported
   changed-code workflow and interpretation rules.

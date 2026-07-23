@@ -1,5 +1,14 @@
 {
   "mcpServers": {
+    "contextunity": {
+      "command": "bash",
+      "args": [
+        "-lc",
+        "if [ -f .env ]; then exec uv run --directory . --env-file .env contextunity local mcp; else exec uv run --directory . contextunity local mcp; fi"
+      ],
+      "lifecycle": "lazy",
+      "requestTimeoutMs": 60000
+    },
     "chrome-devtools": {
       "command": "npx",
       "args": [

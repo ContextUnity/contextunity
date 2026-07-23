@@ -31,14 +31,14 @@ Workspace for edits: `services/router/` (`src/contextunity/router/`).
 
 | Trigger | Skill |
 |---------|-------|
-| Typing, JSON/gRPC, `dict[str, object]`, basedpyright | **`contract-boundaries`** (primary) → then **`type-validation`** |
+| Typing, JSON/gRPC, `dict[str, object]`, basedpyright | **`contextunity-acdd`** (primary) → then **`type-validation`** |
 
 **Narrowing:** LangGraph state / open dict reads → `contextunity.core.narrowing`; SDK payload keys → `sdk.payload.get_*`. [type-boundaries.md §4.5](../../docs/architecture/type-boundaries.md).
 | gRPC interceptors, scopes, Shield | **`security-implementation`** |
-| New graph/platform tool / template | **`acdd-feature-development`** |
+| New graph/platform tool / template | **`contextunity-acdd`** |
 | Bug / test failure | **`diagnose`** |
 | Implementation loop | **`tdd`** |
-| Connect external project | workflow [/connect-project-to-router](../../.agents/workflows/connect-project-to-router.md) |
+| Connect external project | workflow [/connect-project-to-router](../../.agents/skills/contextunity-acdd/references/workflows/connect-project-to-router.md) |
 
 ---
 
@@ -203,6 +203,6 @@ Router tenant scope requires matching `core.manifest.tenants` helpers — [proje
 
 | Command | Workflow |
 |---------|----------|
-| ACDD feature loop | [/acdd](../../.agents/workflows/acdd-feature-development.md) |
-| Connect project | [/connect-project-to-router](../../.agents/workflows/connect-project-to-router.md) |
-| Contract boundaries | [/contract-boundaries](../../.agents/workflows/contract-boundaries.md) |
+| ACDD feature loop | [ContextUnity ACDD](../../.agents/skills/contextunity-acdd/SKILL.md) |
+| Connect project | [/connect-project-to-router](../../.agents/skills/contextunity-acdd/references/workflows/connect-project-to-router.md) |
+| Contract boundaries | [contract-boundaries reference](../../.agents/skills/contextunity-acdd/references/contract-boundaries.md) |

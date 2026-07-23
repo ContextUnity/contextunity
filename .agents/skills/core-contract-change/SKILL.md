@@ -11,7 +11,7 @@ Use this skill when editing files in `packages/core` or modifying global config/
 
 0. **Pre-code evidence gate (Mandatory):**
    - Before a Core source, test, SDK, config, or proto edit, complete the gate in
-     [`contextunity-development` evidence routing](../../plugins/contextunity-dev/skills/contextunity-development/references/evidence-routing.md):
+     [`contextunity-acdd` evidence routing](../contextunity-acdd/references/evidence-routing.md):
      Code Map, ready Forge `_doc` documentation slice, verified Planner
      MemPalace rationale, ast-grep, and live-source reconciliation.
    - If these sources disagree, stop and run the scoped refresh/reinjection guard
@@ -19,8 +19,8 @@ Use this skill when editing files in `packages/core` or modifying global config/
      [`working-memory`](../working-memory/SKILL.md) if a prior Core decision,
      incident, or migration constraint may change this contract.
 
-1. **Contract Boundaries (Mandatory)**:
-   - Read and follow `.agents/skills/contract-boundaries/SKILL.md` for any type, payload, parsing, or SDK client change.
+1. **Contract boundaries (mandatory)**:
+   - Read [`contextunity-acdd` contract boundaries](../contextunity-acdd/references/contract-boundaries.md) for every type, payload, parser, config, or SDK-client change.
 
 2. **Locate & Edit Contracts**:
    - Locate the target models, configuration definitions, or exception classes within `packages/core/src/contextunity/core/` (e.g. `exceptions.py`, `config.py`, `tokens.py`).

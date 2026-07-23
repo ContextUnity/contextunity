@@ -10,7 +10,7 @@
 ```
 
 **Lane map (PATH L CLI vs Compose Postgres vs full gate):** agent skill
-[`.agents/skills/test-suite/SKILL.md`](../../.agents/skills/test-suite/SKILL.md).
+[ContextUnity ACDD testing procedure](../../.agents/skills/contextunity-acdd/references/testing.md).
 
 ## Full gate entry
 

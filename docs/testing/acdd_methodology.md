@@ -40,7 +40,7 @@ At minimum, include:
 - local/production parity for affected stores or engines.
 
 Use the smallest relevant test lane during iteration, then the repository
-pre-push/full lane required by `.agents/skills/test-suite/SKILL.md` before
+pre-push/full lane required by `.agents/skills/contextunity-acdd/references/testing.md` before
 handoff. Passing only the happy path is insufficient.
 
 ## Review questions

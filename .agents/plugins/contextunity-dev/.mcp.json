@@ -4,7 +4,7 @@
       "command": "bash",
       "args": [
         "-lc",
-        "if [ -d contextunity/pkgs/cli ] && [ -d contextunity/services/forge ]; then repo=contextunity; elif [ -d pkgs/cli ] && [ -d services/forge ]; then repo=.; else echo 'ContextUnity checkout not found from session working directory' >&2; exit 2; fi; if [ -f \"$repo/.env\" ]; then exec uv run --directory \"$repo\" --env-file .env contextunity local mcp; else exec uv run --directory \"$repo\" contextunity local mcp; fi"
+        "if [ -d contextunity/packages/cli ] && [ -d contextunity/services/forge ]; then repo=contextunity; elif [ -d packages/cli ] && [ -d services/forge ]; then repo=.; else echo 'ContextUnity checkout not found from session working directory' >&2; exit 2; fi; if [ -f \"$repo/.env\" ]; then exec uv run --directory \"$repo\" --env-file .env contextunity local mcp; else exec uv run --directory \"$repo\" contextunity local mcp; fi"
       ],
       "required": false,
       "startup_timeout_sec": 25,

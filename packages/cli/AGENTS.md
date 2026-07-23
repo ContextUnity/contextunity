@@ -25,14 +25,14 @@ Unified developer command-line interface for local service lifecycle orchestrati
 ## Primary Skill Routing
 
 Choose at most **1 primary skill** based on the target task:
-- **Adding or modifying Typer commands** → `acdd-feature-development`
+- **Adding or modifying Typer commands** → `contextunity-acdd`
 - **Implementing/verifying Python code & tests** → `tdd`
-- **Python typing, config/CLI payloads, basedpyright** → **`contract-boundaries`** (primary) → **`type-validation`**
+- **Python typing, config/CLI payloads, basedpyright** → **`contextunity-acdd`** (primary) → **`type-validation`**
 - **Debugging, traceback analysis, & fixing bugs** → `diagnose`
 - **Configuration or env parsing** → `core-contract-change`
 - **File additions / structural updates** → Architecture Index refresh/query; never sync source into MemPalace
 
 ## Workflow Routing Table (Slash Commands)
 
-- **Contract boundaries** → [/contract-boundaries](../../.agents/workflows/contract-boundaries.md)
-- **Documentation Standards** → [/documentation-standard](../../.agents/workflows/documentation-standard.md)
+- **Contract boundaries** → [contract-boundaries reference](../../.agents/skills/contextunity-acdd/references/contract-boundaries.md)
+- **Documentation Standards** → [/documentation-standard](../../.agents/skills/contextunity-acdd/references/documentation.md)

@@ -15,11 +15,10 @@
 
 ## Development workflow
 
-Use the
-[`contextunity-development`](.agents/skills/contextunity-development/SKILL.md)
-skill for pre-code evidence, procedure routing, testing, review, indexing, and
-handoff. Its selected references own the detailed procedures; do not duplicate
-them here.
+Use [`acdd-workflow`](../plugins/acdd-workflow/skills/acdd-workflow/SKILL.md)
+with [the workspace binding](../.agents/acdd/binding.yaml). The
+[`contextunity-acdd`](.agents/skills/contextunity-acdd/SKILL.md) adapter owns
+pre-code evidence, testing, review, indexing, and handoff procedures.
 
 Planner status and gates follow the workspace Planner routine. Do not broad-grep
 Planner for orientation. Never mine or sync ContextUnity source/docs into
@@ -37,7 +36,8 @@ handoff.
 - Services import shared JSON/gRPC types from `contextunity.core.types` or
   `contextunity.core.sdk.types`. Follow
   [docs/architecture/type-boundaries.md](docs/architecture/type-boundaries.md)
-  and the `contract-boundaries` route for payload/typing seams.
+  and the ContextUnity adapter's `contract-boundaries.md` reference for
+  payload/typing seams.
 - Use `contextunity.core.narrowing` for bare-object narrowing and
   `contextunity.core.sdk.payload` for L3 payload keys. Run the runtime boundary
   guards in type-boundaries §8.1 after typing/security refactors.

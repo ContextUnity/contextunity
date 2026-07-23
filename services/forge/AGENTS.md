@@ -124,17 +124,17 @@ Structural workstreams WS-1–WS-8 are **complete**. Phase 8 adds functional sur
 
 ## Primary Skill Routing
 
-- **New dashboard/MCP/CLI operator feature or flow** → **`acdd-feature-development`** → then `tdd` (MCP surface as needed)
+- **New dashboard/MCP/CLI operator feature or flow** → **`contextunity-acdd`** → then `tdd` (MCP surface as needed)
 - **Scaffold / structural work** → Code Map refresh/query; never sync Forge source into MemPalace
-- **Typing, ContextUnit/gRPC seams, basedpyright** → `contract-boundaries` → `type-validation`
+- **Typing, ContextUnit/gRPC seams, basedpyright** → `contextunity-acdd` → `type-validation`
 - **Security review** → `security-review` / `security-implementation`
 - **Implementation loop (Red-Green after ACDD or small fix)** → `tdd`
-- **Full suite / pre-push** → `test-suite`
+- **Full suite / pre-push** → `contextunity-acdd`
 - **Debugging** → `diagnose`
 
 ## Workflow Routing Table (Slash Commands)
 
-- **ACDD feature loop** → [/acdd](../../.agents/workflows/acdd-feature-development.md)
-- **Contract boundaries** → [/contract-boundaries](../../.agents/workflows/contract-boundaries.md)
-- **Brain gRPC Client SDK** → [/brain-sdk](../../.agents/workflows/brain-sdk.md)
-- **Documentation Standards** → [/documentation-standard](../../.agents/workflows/documentation-standard.md)
+- **ACDD feature loop** → [ContextUnity ACDD](../../.agents/skills/contextunity-acdd/SKILL.md)
+- **Contract boundaries** → [contract-boundaries reference](../../.agents/skills/contextunity-acdd/references/contract-boundaries.md)
+- **Brain gRPC Client SDK** → [/brain-sdk](../../.agents/skills/contextunity-acdd/references/workflows/brain-sdk.md)
+- **Documentation Standards** → [/documentation-standard](../../.agents/skills/contextunity-acdd/references/documentation.md)

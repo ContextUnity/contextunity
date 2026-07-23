@@ -2,14 +2,14 @@
   "packages": [
     "npm:pi-mcp-adapter",
     "../../plugins/pi-review-agents",
-    "../../plugins/pi-governed-workflow",
-    "../.agents/plugins/contextunity-dev",
-    "../../planner/.agents/plugins/mempalace"
+    "../../planner/.agents/plugins/mempalace",
+    "../../plugins/pi-contextunity-extra"
   ],
   "skills": [
     "../../.agents/skills",
     "../../planner/.agents/plugins/mempalace/skills",
     "../../planner/.agents/skills",
-    "../.agents/plugins/contextunity-dev/skills"
+    "../.agents/skills",
+    "../../plugins/acdd-workflow/skills"
   ]
 }

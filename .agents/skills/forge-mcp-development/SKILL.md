@@ -86,7 +86,7 @@ When Forge `_doc`, Planner MemPalace, Code Map, and live source disagree
 while implementing a task, live source plus accepted ADR/Planner authority wins;
 do not code from a stale secondary result. Stop the affected edit and follow the
 mandatory guard in
-[`contextunity-development` evidence routing](../../plugins/contextunity-dev/skills/contextunity-development/references/evidence-routing.md):
+[`contextunity-acdd` evidence routing](../contextunity-acdd/references/evidence-routing.md):
 
 1. Re-query/rebuild the relevant Code Map selector and inspect source
    pointers.

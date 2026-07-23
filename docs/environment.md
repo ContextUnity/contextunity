@@ -10,7 +10,7 @@ uv run ruff check <target>
 ```
 
 The full test lanes and pre-push behavior are documented in
-`.agents/skills/test-suite/SKILL.md` and `scripts/hooks/README.md`. Do not replace
+`.agents/skills/contextunity-acdd/references/testing.md` and `scripts/hooks/README.md`. Do not replace
 those gates with a prose-only command list.
 
 ## Local services
