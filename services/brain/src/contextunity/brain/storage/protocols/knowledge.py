@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from contextunity.core.sdk.models import ScopeMatch
 from contextunity.core.types import JsonDict
 
 from contextunity.brain.storage.postgres.models import (
@@ -75,6 +76,8 @@ class KnowledgeStorageProtocol(Protocol):
         candidate_k: int = 50,
         limit: int = 8,
         scope: ScopePath | None = None,
+        scope_match: ScopeMatch = "descendants",
+        max_depth: int | None = None,
         source_types: list[str] | None = None,
         user_id: str | None = None,
         metadata_filter: dict[str, str] | None = None,
@@ -96,6 +99,8 @@ class KnowledgeStorageProtocol(Protocol):
             candidate_k: Number of semantic matches to fetch for rank fusion. Defaults to 50.
             limit: Maximum search results to return. Defaults to 8.
             scope: Optional scoping metadata filter.
+            scope_match: Exact or descendants scope matching.
+            max_depth: Maximum descendant labels beyond the requested scope.
             source_types: Optional list of entity/record types to include.
             user_id: Optional user filter for personalized search.
             fusion: Scoring strategy, e.g. "weighted" or "rrf". Defaults to "weighted".

@@ -11,6 +11,7 @@ import sqlite3
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.narrowing import as_float, as_str
+from contextunity.core.sdk.models import ScopeMatch
 from contextunity.core.types import is_json_dict
 
 from contextunity.brain.storage.postgres.models import GraphNode, ScopePath, SearchResult
@@ -19,6 +20,25 @@ from .codecs import json_loads, sqlite_cell, vec_to_bytes
 from .connection import SqliteConnectionMixin
 
 logger = get_contextunit_logger(__name__)
+
+
+def _scope_filter(
+    scope: ScopePath, *, scope_match: ScopeMatch, max_depth: int | None
+) -> tuple[str, list[object]]:
+    if scope_match == "exact":
+        return " AND scope_path = ?", [scope.path]
+    if scope_match != "descendants":
+        raise ValueError(f"unknown scope_match: {scope_match}")
+    clause = " AND (scope_path = ? OR substr(scope_path, 1, length(?) + 1) = ? || '.')"
+    params: list[object] = [scope.path, scope.path, scope.path]
+    if max_depth is not None:
+        clause = (
+            " AND (scope_path = ? OR (substr(scope_path, 1, length(?) + 1) = ? || '.'"
+            " AND (length(scope_path) - length(replace(scope_path, '.', '')))"
+            " - (length(?) - length(replace(?, '.', ''))) <= ?))"
+        )
+        params = [scope.path, scope.path, scope.path, scope.path, scope.path, max_depth]
+    return clause, params
 
 
 class SearchMixin(SqliteConnectionMixin):
@@ -33,6 +53,8 @@ class SearchMixin(SqliteConnectionMixin):
         candidate_k: int = 50,
         limit: int = 8,
         scope: ScopePath | None = None,
+        scope_match: ScopeMatch = "descendants",
+        max_depth: int | None = None,
         source_types: list[str] | None = None,
         user_id: str | None = None,
         metadata_filter: dict[str, str] | None = None,
@@ -97,8 +119,11 @@ class SearchMixin(SqliteConnectionMixin):
                         filter_q += f" AND source_type IN ({st_ph})"
                         filter_params.extend(source_types)
                     if scope:
-                        filter_q += " AND (scope_path = ? OR substr(scope_path, 1, length(?) + 1) = ? || '.')"
-                        filter_params.extend([scope.path, scope.path, scope.path])
+                        scope_q, scope_params = _scope_filter(
+                            scope, scope_match=scope_match, max_depth=max_depth
+                        )
+                        filter_q += scope_q
+                        filter_params.extend(scope_params)
                     for key, value in sorted((metadata_filter or {}).items()):
                         filter_q += " AND json_extract(struct_data, ?) = ?"
                         filter_params.extend([f"$.{key}", value])
@@ -128,10 +153,11 @@ class SearchMixin(SqliteConnectionMixin):
                     text_q += f" AND source_type IN ({source_placeholders})"
                     text_params.extend(source_types)
                 if scope:
-                    text_q += (
-                        " AND (scope_path = ? OR substr(scope_path, 1, length(?) + 1) = ? || '.')"
+                    scope_q, scope_params = _scope_filter(
+                        scope, scope_match=scope_match, max_depth=max_depth
                     )
-                    text_params.extend([scope.path, scope.path, scope.path])
+                    text_q += scope_q
+                    text_params.extend(scope_params)
                 for key, value in sorted((metadata_filter or {}).items()):
                     text_q += " AND json_extract(struct_data, ?) = ?"
                     text_params.extend([f"$.{key}", value])

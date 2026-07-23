@@ -2,8 +2,10 @@
 
 from typing import ClassVar, Literal
 
+from contextunity.core.sdk.models import ScopeMatch
 from contextunity.core.sdk.types import BrainReadDepth
-from pydantic import BaseModel, ConfigDict, Field
+from contextunity.core.types import is_object_dict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from contextunity.router.cortex.types import JsonMetadata
 
@@ -19,6 +21,20 @@ class BrainSearchConfig(BaseModel, frozen=True):
     rerank: bool = False
     rerank_model: str | None = None
     filter_metadata: JsonMetadata | None = None
+    scope_path: str = Field(default="system", min_length=1, max_length=512)
+    scope_match: ScopeMatch = "descendants"
+    max_depth: int = Field(default=8, ge=0, le=64)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_exact_scope_depth(cls, data: object) -> object:
+        if not is_object_dict(data) or data.get("scope_match", "descendants") != "exact":
+            return data
+        if "max_depth" not in data:
+            return {**data, "max_depth": 0}
+        if data.get("max_depth") != 0:
+            raise ValueError("exact scope policy requires max_depth 0")
+        return data
 
 
 class BrainMemoryReadConfig(BaseModel, frozen=True):

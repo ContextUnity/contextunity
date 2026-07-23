@@ -59,6 +59,11 @@ log_level: INFO
 #   max_pending_per_tenant: 10000
 #   lease_seconds: 300
 
+# Canonical scope-path policy is default-off for descendants-or-self compatibility.
+# scope_paths:
+#   enabled: false
+#   max_depth: 8
+
 # models:
 #   default_llm: openai/gpt-5-mini
 #   rag:

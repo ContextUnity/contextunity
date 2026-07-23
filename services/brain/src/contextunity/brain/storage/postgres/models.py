@@ -5,6 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TypedDict
 
+from contextunity.core.sdk.models import ScopeMatch
 from contextunity.core.types import JsonDict
 from pydantic import BaseModel, Field
 
@@ -115,6 +116,8 @@ class BrainStorageInterface(ABC):
         candidate_k: int = 50,
         limit: int = 8,
         scope: ScopePath | None = None,
+        scope_match: ScopeMatch = "descendants",
+        max_depth: int | None = None,
         source_types: list[str] | None = None,
         user_id: str | None = None,
         metadata_filter: dict[str, str] | None = None,

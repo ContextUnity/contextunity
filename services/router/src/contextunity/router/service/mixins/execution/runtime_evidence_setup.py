@@ -13,6 +13,11 @@ from contextunity.core.types import is_object_dict
 from langchain_core.callbacks.base import BaseCallbackHandler
 
 from contextunity.router.core.config import get_core_config
+from contextunity.router.cortex.brain_reads.run_cache import (
+    BrainReadRunCache,
+    install_brain_read_run_cache,
+    reset_brain_read_run_cache,
+)
 from contextunity.router.cortex.router_censor_config import resolve_graph_run_control_policy
 from contextunity.router.cortex.router_censor_runtime import RouterCensorRuntime
 from contextunity.router.cortex.router_chronos import RouterChronos
@@ -81,6 +86,8 @@ class RuntimeEvidenceSetup:
     auto_tracer: BrainAutoTracer
     run_recorder: RuntimeRunRecorder | None
     context_token: Token[RunRecorder | None] | None
+    brain_read_cache: BrainReadRunCache | None = None
+    brain_read_cache_token: Token[BrainReadRunCache | None] | None = None
     identity_context_token: Token[ExecutionIdentity | None] | None = None
     task_dag_context_token: Token[bool] | None = None
     chronos_context_token: Token[RouterChronos | None] | None = None
@@ -297,12 +304,15 @@ def setup_runtime_evidence(
             raise SecurityError("external exporter profiles require runtime evidence")
         if model_io_selection.capture != "disabled":
             raise SecurityError("protected model-I/O capture requires runtime evidence")
+        brain_read_cache, brain_read_cache_token = install_brain_read_run_cache()
         return RuntimeEvidenceSetup(
             metadata=metadata,
             callbacks=callbacks,
             auto_tracer=baseline_tracer,
             run_recorder=None,
             context_token=None,
+            brain_read_cache=brain_read_cache,
+            brain_read_cache_token=brain_read_cache_token,
             identity_context_token=None,
             task_dag_context_token=None,
             chronos_context_token=None,
@@ -398,12 +408,15 @@ def setup_runtime_evidence(
                 recorder=runtime_recorder,
             )
         )
+    brain_read_cache, brain_read_cache_token = install_brain_read_run_cache()
     return RuntimeEvidenceSetup(
         metadata=trusted_metadata,
         callbacks=runtime_callbacks,
         auto_tracer=runtime_recorder,
         run_recorder=runtime_recorder,
         context_token=context_token,
+        brain_read_cache=brain_read_cache,
+        brain_read_cache_token=brain_read_cache_token,
         identity_context_token=identity_context_token,
         task_dag_context_token=task_dag_context_token,
         chronos_context_token=chronos_context_token,
@@ -418,6 +431,10 @@ def setup_runtime_evidence(
 
 def reset_runtime_evidence(setup: RuntimeEvidenceSetup) -> None:
     """Restore the previous nested-adapter recorder context after execution."""
+    cache = setup.brain_read_cache
+    cache_token = setup.brain_read_cache_token
+    if cache is not None and cache_token is not None:
+        reset_brain_read_run_cache(cache, cache_token)
     token = setup.context_token
     if token is None:
         return

@@ -7,8 +7,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from contextunity.core.types import JsonDict
-from pydantic import BaseModel, Field
+from contextunity.core.types import (
+    JsonDict,
+    ScopeMatch,
+    ScopePolicyCapability,
+    ScopePolicyDecision,
+    ScopePolicyFailureDecision,
+)
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CotStep(BaseModel):
@@ -33,10 +39,22 @@ class CellSearchResult(BaseModel):
     source_type: str
     source_ref: str | None = None
     scope_path: str | None = None
+    scope_policy_decision: ScopePolicyDecision = "gate_off_legacy"
+    scope_policy_max_depth: int | None = Field(default=None, ge=0, le=64)
     content_hash: str | None = None
     confidence: float = Field(default=0.5, ge=0.0, le=1.0)
     visibility: str = "tenant"
     metadata: JsonDict = Field(default_factory=dict)
+
+
+class CellSearchResultSet(BaseModel):
+    """Bounded canonical search batch including Brain-owned policy evidence."""
+
+    model_config = ConfigDict(frozen=True)
+
+    values: tuple[CellSearchResult, ...] = ()
+    scope_policy_decision: ScopePolicyDecision = "gate_off_legacy"
+    scope_policy_max_depth: int | None = Field(default=None, ge=0, le=64)
 
 
 class UnitMetrics(BaseModel):
@@ -61,7 +79,12 @@ class SecurityScopes(BaseModel):
 
 __all__ = [
     "CellSearchResult",
+    "CellSearchResultSet",
     "CotStep",
-    "UnitMetrics",
+    "ScopeMatch",
+    "ScopePolicyCapability",
+    "ScopePolicyDecision",
+    "ScopePolicyFailureDecision",
     "SecurityScopes",
+    "UnitMetrics",
 ]

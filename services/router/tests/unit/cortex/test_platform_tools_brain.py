@@ -10,7 +10,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from contextunity.core.sdk.models import CellSearchResult
+from contextunity.core.sdk.models import CellSearchResult, CellSearchResultSet
 from contextunity.core.tokens import ContextToken
 
 
@@ -52,16 +52,22 @@ class TestBrainSearchExecutor:
         registration = registry.get("brain_search")
 
         mock_client = AsyncMock()
-        mock_client.search_cells.return_value = [
-            CellSearchResult(
-                id="doc-1",
-                tenant_id="test_tenant",
-                cell_kind="document",
-                content="test",
-                score=0.95,
-                source_type="test_collection",
-            )
-        ]
+        mock_client.search_cells_with_policy.return_value = CellSearchResultSet(
+            values=(
+                CellSearchResult(
+                    id="doc-1",
+                    tenant_id="test_tenant",
+                    cell_kind="document",
+                    content="test",
+                    score=0.95,
+                    source_type="test_collection",
+                    scope_policy_decision="applied",
+                    scope_policy_max_depth=8,
+                ),
+            ),
+            scope_policy_decision="applied",
+            scope_policy_max_depth=8,
+        )
 
         with patch(
             "contextunity.router.cortex.compiler.platform_tools.brain.read_search._get_brain_client",
@@ -79,7 +85,7 @@ class TestBrainSearchExecutor:
 
         assert "results" in result
         assert len(result["results"]) == 1
-        mock_client.search_cells.assert_called_once()
+        mock_client.search_cells_with_policy.assert_called_once()
 
 
 class TestBrainBlackboardWriteExecutor:
@@ -583,3 +589,11 @@ class TestMemoryInjectionFailedEvent:
             await registration.executor(state_with_cache, config)
 
         assert dispatched == []
+
+
+def test_brain_search_exact_scope_normalizes_default_and_rejects_nonzero_depth() -> None:
+    from contextunity.router.cortex.compiler.platform_tools.brain.schemas import BrainSearchConfig
+
+    assert BrainSearchConfig(scope_match="exact").max_depth == 0
+    with pytest.raises(ValueError, match="exact scope policy requires max_depth 0"):
+        BrainSearchConfig(scope_match="exact", max_depth=1)

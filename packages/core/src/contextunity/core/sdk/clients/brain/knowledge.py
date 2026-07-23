@@ -9,11 +9,13 @@ from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 import grpc
+from contextunity.core.exceptions import ScopePolicyError
 from contextunity.core.grpc_client_errors import wrap_client_error
 from contextunity.core.sdk.payload import (
     copy_wire_payload,
     get_bool,
     get_float,
+    get_int,
     get_json_dict,
     get_optional_str,
     get_str,
@@ -21,12 +23,49 @@ from contextunity.core.sdk.payload import (
 from contextunity.core.types import ContextUnitPayload, JsonDict
 
 from ...contextunit import ContextUnit
-from ...models import CellSearchResult
+from ...models import (
+    CellSearchResult,
+    CellSearchResultSet,
+    ScopeMatch,
+    ScopePolicyDecision,
+)
 
 if TYPE_CHECKING:
     from .base import BrainClientBase as _MixinBase
 else:
     _MixinBase = object
+
+
+def _scope_policy_decision(payload: ContextUnitPayload) -> ScopePolicyDecision:
+    value = get_str(payload, "scope_policy_decision", "gate_off_legacy")
+    match value:
+        case "applied" | "gate_off_legacy" | "invalid" | "denied":
+            return value
+        case _:
+            raise ValueError("Brain returned an unknown scope policy decision")
+
+
+def _decode_cell_search_result(payload: ContextUnitPayload) -> CellSearchResult:
+    return CellSearchResult(
+        id=get_str(payload, "id"),
+        tenant_id=get_str(payload, "tenant_id"),
+        cell_kind=get_str(payload, "cell_kind"),
+        content=get_str(payload, "content"),
+        score=get_float(payload, "score"),
+        vector_score=(get_float(payload, "vector_score") if payload.get("vector_score") is not None else None),
+        text_score=(get_float(payload, "text_score") if payload.get("text_score") is not None else None),
+        source_type=get_str(payload, "source_type"),
+        source_ref=get_optional_str(payload, "source_ref"),
+        scope_path=get_optional_str(payload, "scope_path"),
+        scope_policy_decision=_scope_policy_decision(payload),
+        scope_policy_max_depth=(
+            get_int(payload, "scope_policy_max_depth") if payload.get("scope_policy_max_depth") is not None else None
+        ),
+        content_hash=get_optional_str(payload, "content_hash"),
+        confidence=get_float(payload, "confidence", 0.5),
+        visibility=get_str(payload, "visibility", "tenant"),
+        metadata=get_json_dict(payload, "metadata"),
+    )
 
 
 class KnowledgeMixin(_MixinBase):
@@ -42,14 +81,49 @@ class KnowledgeMixin(_MixinBase):
         min_score: float = 0.0,
         source_types: list[str] | None = None,
         scope_path: str | None = None,
+        scope_match: ScopeMatch | None = None,
+        max_depth: int | None = None,
         metadata_filter: JsonDict | None = None,
     ) -> list[CellSearchResult]:
-        """Run canonical semantic/hybrid BrainCell retrieval."""
+        """Run legacy list retrieval without silently weakening an explicit scope policy."""
+        explicit_policy = scope_match is not None or max_depth is not None
+        result = await self.search_cells_with_policy(
+            query_text=query_text,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            limit=limit,
+            min_score=min_score,
+            source_types=source_types,
+            scope_path=scope_path,
+            scope_match=scope_match,
+            max_depth=max_depth,
+            metadata_filter=metadata_filter,
+        )
+        if explicit_policy and result.scope_policy_decision != "applied":
+            raise ScopePolicyError(decision=result.scope_policy_decision)
+        return list(result.values)
+
+    async def search_cells_with_policy(
+        self,
+        *,
+        query_text: str,
+        tenant_id: str | None = None,
+        user_id: str | None = None,
+        limit: int = 5,
+        min_score: float = 0.0,
+        source_types: list[str] | None = None,
+        scope_path: str | None = None,
+        scope_match: ScopeMatch | None = None,
+        max_depth: int | None = None,
+        metadata_filter: JsonDict | None = None,
+    ) -> CellSearchResultSet:
+        """Return ranked cells together with Brain-owned scope-policy evidence."""
         payload: ContextUnitPayload = {
             "query_text": query_text,
             "limit": limit,
             "min_score": min_score,
             "source_types": source_types or [],
+            "scope_policy_capability": "v1",
         }
         if tenant_id is not None:
             payload["tenant_id"] = tenant_id
@@ -57,36 +131,39 @@ class KnowledgeMixin(_MixinBase):
             payload["user_id"] = user_id
         if scope_path is not None:
             payload["scope_path"] = scope_path
+        if scope_match is not None:
+            payload["scope_match"] = scope_match
+        if max_depth is not None:
+            payload["max_depth"] = max_depth
         if metadata_filter:
             payload["metadata_filter"] = metadata_filter
         unit = ContextUnit(payload=payload, provenance=["sdk:brain_client:search_cells"])
         req = unit.to_protobuf(self._cu_pb2)
         results: list[CellSearchResult] = []
+        policy_decision: ScopePolicyDecision = "gate_off_legacy"
+        policy_max_depth: int | None = None
         with wrap_client_error("Brain", "SearchCells"):
             async for response_pb in self._stub.SearchCells(req, metadata=self._get_metadata()):
-                result = ContextUnit.from_protobuf(response_pb)
-                p = result.payload
-                results.append(
-                    CellSearchResult(
-                        id=get_str(p, "id"),
-                        tenant_id=get_str(p, "tenant_id"),
-                        cell_kind=get_str(p, "cell_kind"),
-                        content=get_str(p, "content"),
-                        score=get_float(p, "score"),
-                        vector_score=(get_float(p, "vector_score") if p.get("vector_score") is not None else None),
-                        text_score=(get_float(p, "text_score") if p.get("text_score") is not None else None),
-                        source_type=get_str(p, "source_type"),
-                        source_ref=get_optional_str(p, "source_ref"),
-                        scope_path=get_optional_str(p, "scope_path"),
-                        content_hash=get_optional_str(p, "content_hash"),
-                        confidence=get_float(p, "confidence", 0.5),
-                        visibility=get_str(p, "visibility", "tenant"),
-                        metadata=get_json_dict(p, "metadata"),
-                    )
+                response = ContextUnit.from_protobuf(response_pb).payload
+                policy_decision = _scope_policy_decision(response)
+                policy_max_depth = (
+                    get_int(response, "scope_policy_max_depth")
+                    if response.get("scope_policy_max_depth") is not None
+                    else None
                 )
+                if not get_bool(response, "scope_policy_only"):
+                    results.append(_decode_cell_search_result(response))
                 if len(results) >= limit:
                     break
-        return results
+        if policy_decision == "invalid":
+            raise ScopePolicyError(decision="invalid")
+        if policy_decision == "denied":
+            raise ScopePolicyError(decision="denied")
+        return CellSearchResultSet(
+            values=tuple(results),
+            scope_policy_decision=policy_decision,
+            scope_policy_max_depth=policy_max_depth,
+        )
 
     async def ingest_document(
         self,

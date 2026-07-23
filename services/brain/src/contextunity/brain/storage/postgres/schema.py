@@ -519,6 +519,10 @@ def _core_schema(vector_dim: int) -> list[str]:
           ON cells USING GIST (scope_path);
         """,
         """
+        CREATE INDEX IF NOT EXISTS cells_tenant_scope_path_idx
+          ON cells (tenant_id, scope_path);
+        """,
+        """
         CREATE INDEX IF NOT EXISTS cells_embedding_hnsw
           ON cells USING hnsw (embedding vector_cosine_ops);
         """,

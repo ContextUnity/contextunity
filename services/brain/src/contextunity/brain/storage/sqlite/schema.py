@@ -441,6 +441,7 @@ def build_core_ddl() -> list[str]:
         )
         """,
         "CREATE INDEX IF NOT EXISTS idx_cells_tenant ON cells (tenant_id)",
+        "CREATE INDEX IF NOT EXISTS idx_cells_tenant_scope ON cells (tenant_id, scope_path)",
         """
         CREATE TABLE IF NOT EXISTS cell_embedding_jobs (
             job_id          TEXT PRIMARY KEY,

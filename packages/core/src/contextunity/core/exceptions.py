@@ -20,6 +20,7 @@ from __future__ import annotations
 from typing import TypedDict, TypeVar
 
 from .logging import get_contextunit_logger
+from .types import ScopePolicyFailureDecision
 
 __all__ = [
     # Base hierarchy (infrastructure — KEEP)
@@ -29,6 +30,7 @@ __all__ = [
     "ShieldDecryptionError",
     "ProviderError",
     "SecurityError",
+    "ScopePolicyError",
     "TamperDetectedError",
     "StorageError",
     "DatabaseConnectionError",
@@ -119,6 +121,31 @@ class SecurityError(ContextUnityError):
 
     code: str = "SECURITY_ERROR"
     fault_class: str = "policy_fault"
+
+
+class ScopePolicyError(ContextUnityError):
+    """Closed Brain scope-policy rejection without raw request content."""
+
+    code: str = "BRAIN_SCOPE_POLICY_FAULT"
+    fault_class: str = "policy_fault"
+
+    def __init__(
+        self,
+        message: str | None = None,
+        code: str | None = None,
+        *,
+        decision: ScopePolicyFailureDecision = "invalid",
+        **kwargs: object,
+    ) -> None:
+        if decision not in {"gate_off_legacy", "invalid", "denied"}:
+            raise ValueError("scope policy error requires a non-applied decision")
+        super().__init__(
+            message=message or "Brain scope policy rejected the request",
+            code=code,
+            decision=decision,
+            **kwargs,
+        )
+        self.decision = decision
 
 
 class TamperDetectedError(SecurityError):
@@ -300,6 +327,7 @@ ErrorRegistry.register("CONFIGURATION_ERROR", ConfigurationError)
 ErrorRegistry.register("SHIELD_DECRYPTION_ERROR", ShieldDecryptionError)
 ErrorRegistry.register("PROVIDER_ERROR", ProviderError)
 ErrorRegistry.register("SECURITY_ERROR", SecurityError)
+ErrorRegistry.register("BRAIN_SCOPE_POLICY_FAULT", ScopePolicyError)
 ErrorRegistry.register("TAMPER_DETECTED", TamperDetectedError)
 ErrorRegistry.register("STORAGE_ERROR", StorageError)
 ErrorRegistry.register("DB_CONNECTION_ERROR", DatabaseConnectionError)

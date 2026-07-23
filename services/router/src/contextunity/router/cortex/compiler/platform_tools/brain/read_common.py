@@ -131,6 +131,32 @@ def record_brain_read_failure(
     )
 
 
+def record_brain_read_policy_fault(request: BrainReadRequest) -> None:
+    """Record a bounded non-retryable policy reject without creating a UDB occurrence."""
+    recorder = get_active_run_recorder()
+    if recorder is None:
+        return
+    recorder.record_brain_read(
+        BrainReadEvidence(
+            query_kind=(
+                "cell_search"
+                if isinstance(request, CellSearchRead)
+                else "memory_read"
+                if isinstance(request, MemoryRead)
+                else "synapse_query"
+            ),
+            requested_depth=request.requested_depth,
+            effective_depth=request.effective_depth,
+            outcome="policy_fault",
+            degraded=False,
+            queue_wait_ms=0,
+            duration_ms=0,
+            retryable=False,
+            fault_ref=None,
+        )
+    )
+
+
 async def report_brain_read_outcome(
     *,
     tenant_id: str,

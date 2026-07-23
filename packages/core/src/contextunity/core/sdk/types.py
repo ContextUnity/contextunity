@@ -62,6 +62,7 @@ type BrainReadEvidenceOutcome = Literal[
     "queue_full",
     "deadline_exceeded",
     "brain_unavailable",
+    "policy_fault",
 ]
 BRAIN_READ_KINDS: tuple[BrainReadKind, ...] = (
     "cell_search",
@@ -84,6 +85,7 @@ BRAIN_READ_EVIDENCE_OUTCOMES: tuple[BrainReadEvidenceOutcome, ...] = (
     "queue_full",
     "deadline_exceeded",
     "brain_unavailable",
+    "policy_fault",
 )
 
 

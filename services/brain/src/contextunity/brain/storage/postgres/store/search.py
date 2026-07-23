@@ -9,6 +9,7 @@ from typing import override
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import StorageError
 from contextunity.core.narrowing import as_float, as_str
+from contextunity.core.sdk.models import ScopeMatch
 from contextunity.core.types import is_json_dict
 from psycopg import errors as pg_errors
 from psycopg import sql
@@ -34,6 +35,8 @@ class SearchMixin(PostgresStoreBase, ABC):
         candidate_k: int = 50,
         limit: int = 8,
         scope: ScopePath | None = None,
+        scope_match: ScopeMatch = "descendants",
+        max_depth: int | None = None,
         source_types: list[str] | None = None,
         user_id: str | None = None,
         metadata_filter: dict[str, str] | None = None,
@@ -53,6 +56,8 @@ class SearchMixin(PostgresStoreBase, ABC):
                 tenant_id=tenant_id,
                 user_id=user_id,
                 scope=scope,
+                scope_match=scope_match,
+                max_depth=max_depth,
                 source_types=source_types,
                 metadata_filter=metadata_filter,
             )
@@ -125,6 +130,8 @@ class SearchMixin(PostgresStoreBase, ABC):
         tenant_id: str,
         user_id: str | None,
         scope: ScopePath | None,
+        scope_match: ScopeMatch,
+        max_depth: int | None,
         source_types: list[str] | None,
         metadata_filter: dict[str, str] | None = None,
     ) -> tuple[list[sql.SQL], list[object]]:
@@ -137,8 +144,17 @@ class SearchMixin(PostgresStoreBase, ABC):
         else:
             where.append(sql.SQL("visibility <> 'private'"))
         if scope:
-            where.append(sql.SQL("scope_path <@ %s::ltree"))
-            params.append(scope.path)
+            if scope_match == "exact":
+                where.append(sql.SQL("scope_path = %s::ltree"))
+                params.append(scope.path)
+            elif scope_match == "descendants":
+                where.append(sql.SQL("scope_path <@ %s::ltree"))
+                params.append(scope.path)
+                if max_depth is not None:
+                    where.append(sql.SQL("nlevel(scope_path) - nlevel(%s::ltree) <= %s"))
+                    params.extend([scope.path, max_depth])
+            else:
+                raise ValueError(f"unknown scope_match: {scope_match}")
         if source_types:
             where.append(sql.SQL("source_type = ANY(%s::text[])"))
             params.append(source_types)

@@ -11,7 +11,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.faults import FaultClass, classify_exception
-from contextunity.core.sdk.models import CellSearchResult
+from contextunity.core.sdk.models import CellSearchResult, CellSearchResultSet, ScopeMatch
 from contextunity.core.udb import (
     DebugCase,
     FaultOccurrence,
@@ -46,6 +46,19 @@ class UdbBrainClient(Protocol):
         source_types: list[str] | None = None,
         user_id: str | None = None,
     ) -> list[CellSearchResult]: ...
+
+    async def search_cells_with_policy(
+        self,
+        *,
+        tenant_id: str,
+        query_text: str,
+        limit: int,
+        source_types: list[str] | None = None,
+        user_id: str | None = None,
+        scope_path: str | None = None,
+        scope_match: ScopeMatch | None = None,
+        max_depth: int | None = None,
+    ) -> CellSearchResultSet: ...
 
     async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase: ...
 
@@ -449,8 +462,11 @@ async def brain_search_with_udb_recovery(
     trace_id: str | None,
     node_id: str | None,
     user_id: str | None = None,
+    scope_path: str | None = None,
+    scope_match: ScopeMatch = "descendants",
+    max_depth: int = 8,
     on_fault: Callable[[FaultRef], None] | None = None,
-) -> list[CellSearchResult]:
+) -> CellSearchResultSet:
     """Run a real Brain search and optionally prove one comparable retry.
 
     Gate-off preserves one SDK call. Gate-on reports the first failure. Only an
@@ -459,17 +475,22 @@ async def brain_search_with_udb_recovery(
     """
     config = get_core_config().memory.udb
     try:
-        return await client.search_cells(
+        return await client.search_cells_with_policy(
             tenant_id=tenant_id,
             query_text=query_text,
             limit=limit,
             source_types=source_types,
             user_id=user_id,
+            scope_path=scope_path,
+            scope_match=scope_match,
+            max_depth=max_depth,
         )
     except Exception as exc:
         if not config.enabled:
             raise
         fault_class = classify_exception(exc)
+        if fault_class not in {"infra_fault", "upstream_fault"}:
+            raise
         comparison_key = UdbComparisonKey(
             tenant_id=tenant_id,
             operation_kind="brain_search",
@@ -516,12 +537,15 @@ async def brain_search_with_udb_recovery(
             or fault_class not in {"infra_fault", "upstream_fault"}
         ):
             raise
-        result = await client.search_cells(
+        result = await client.search_cells_with_policy(
             tenant_id=tenant_id,
             query_text=query_text,
             limit=limit,
             source_types=source_types,
             user_id=user_id,
+            scope_path=scope_path,
+            scope_match=scope_match,
+            max_depth=max_depth,
         )
         evidence = RecoveryEvidence(
             recovery_id=uuid5(NAMESPACE_URL, f"{occurrence.occurrence_id}:recovery"),

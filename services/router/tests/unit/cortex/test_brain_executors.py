@@ -20,7 +20,7 @@ from contextunity.core.sdk.conversation import (
     ConversationRole,
     conversation_record_to_wire,
 )
-from contextunity.core.sdk.models import CellSearchResult
+from contextunity.core.sdk.models import CellSearchResult, CellSearchResultSet
 from contextunity.core.tokens import ContextToken
 
 from contextunity.router.cortex.compiler.platform_tools.brain.executors import (
@@ -54,14 +54,18 @@ class FakeBrainClient:
         self._conversation_records: list[ConversationRecord] = []
         self._fact_cells: list[dict] = []
 
-    async def search_cells(
+    async def search_cells_with_policy(
         self,
+        *,
         tenant_id: str,
         query_text: str,
         limit: int = 5,
         source_types: list[str] | None = None,
         user_id: str | None = None,
-    ) -> list[CellSearchResult]:
+        scope_path: str | None = None,
+        scope_match: str | None = None,
+        max_depth: int | None = None,
+    ) -> CellSearchResultSet:
         self.search_calls.append(
             {
                 "tenant_id": tenant_id,
@@ -69,9 +73,16 @@ class FakeBrainClient:
                 "limit": limit,
                 "source_types": source_types,
                 "user_id": user_id,
+                "scope_path": scope_path,
+                "scope_match": scope_match,
+                "max_depth": max_depth,
             }
         )
-        return self._docs[:limit]
+        return CellSearchResultSet(
+            values=tuple(self._docs[:limit]),
+            scope_policy_decision="applied",
+            scope_policy_max_depth=max_depth,
+        )
 
     async def ingest_document(
         self,

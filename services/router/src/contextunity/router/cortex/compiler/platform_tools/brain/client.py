@@ -11,7 +11,11 @@ from contextunity.core.sdk.conversation import (
     ConversationRecord,
     ConversationRole,
 )
-from contextunity.core.sdk.models import CellSearchResult
+from contextunity.core.sdk.models import (
+    CellSearchResult,
+    CellSearchResultSet,
+    ScopeMatch,
+)
 from contextunity.core.sdk.responses import SynapseRecord
 from contextunity.core.types import ContextUnitPayload, JsonDict
 from contextunity.core.udb import (
@@ -46,6 +50,21 @@ class BrainClientProtocol(Protocol):
         Returns:
             Ranked list of search results with content and metadata.
         """
+        ...
+
+    async def search_cells_with_policy(
+        self,
+        *,
+        tenant_id: str,
+        query_text: str,
+        limit: int = 5,
+        source_types: list[str] | None = None,
+        user_id: str | None = None,
+        scope_path: str | None = None,
+        scope_match: ScopeMatch | None = None,
+        max_depth: int | None = None,
+    ) -> CellSearchResultSet:
+        """Perform canonical search and retain Brain-owned scope-policy evidence."""
         ...
 
     async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:

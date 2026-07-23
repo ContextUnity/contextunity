@@ -14,9 +14,13 @@ from .contracts import (
     BrainReadExecutionOutcome,
     BrainReadRequest,
     BrainReadResult,
+    CellSearchRead,
+    CellSearchResultSet,
+    request_identity,
     with_effective_depth,
 )
 from .policy import BrainReadPressureSource, RetrievalDegradationPolicy
+from .run_cache import get_active_brain_read_run_cache
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +97,19 @@ class BrainReadControlPlane:
         if censor_depth == "shallow" and concrete.effective_depth != "shallow":
             concrete = with_effective_depth(concrete, "shallow")
             degraded = True
+        run_cache = get_active_brain_read_run_cache()
+        cache_key = request_identity(concrete) if isinstance(concrete, CellSearchRead) else None
+        if run_cache is not None and cache_key is not None:
+            cached = run_cache.get(cache_key)
+            if cached is not None:
+                return cached, BrainReadExecution(
+                    request=concrete,
+                    outcome="cache_hit",
+                    degraded=degraded,
+                    queue_wait_ms=0.0,
+                    duration_ms=max(0.0, (time.monotonic() - started) * 1000.0),
+                    controlled=True,
+                )
         queue_wait_ms = 0.0
 
         async def _owner() -> BrainReadResult:
@@ -115,6 +132,12 @@ class BrainReadControlPlane:
             create_owner=_owner,
             deadline_at=deadline_at,
         )
+        if (
+            run_cache is not None
+            and cache_key is not None
+            and isinstance(result, CellSearchResultSet)
+        ):
+            run_cache.put(cache_key, result)
         outcome: BrainReadExecutionOutcome = "coalesced" if coalesced else "executed"
         controlled = self.bulkhead.enabled or self.coalescer.enabled or self.policy.enabled
         return result, BrainReadExecution(

@@ -8,6 +8,7 @@ from dataclasses import replace
 
 import grpc
 import pytest
+from contextunity.core.exceptions import SecurityError
 from contextunity.core.grpc_errors import get_grpc_status_code
 from contextunity.core.tokens import ContextToken
 
@@ -29,6 +30,10 @@ from contextunity.router.cortex.brain_reads.coalescer import ExactBrainReadCoale
 from contextunity.router.cortex.brain_reads.policy import (
     BrainReadPressure,
     RetrievalDegradationPolicy,
+)
+from contextunity.router.cortex.brain_reads.run_cache import (
+    install_brain_read_run_cache,
+    reset_brain_read_run_cache,
 )
 
 
@@ -109,14 +114,31 @@ def test_exact_identity_separates_authority_version_depth_and_run() -> None:
     assert request_identity(base) == request_identity(base)
     assert request_identity(base) != request_identity(replace(base, run_constraint="run:other"))
     assert request_identity(base) != request_identity(
-        replace(base, request_schema_version="contextunity.brain-read.cell-search/v2")
+        replace(base, request_schema_version="contextunity.brain-read.cell-search/v3")
     )
     assert request_identity(base) != request_identity(replace(base, effective_depth="standard"))
+    assert request_identity(base) != request_identity(replace(base, scope_path="system.other"))
+    assert request_identity(base) != request_identity(replace(base, scope_match="exact"))
+    assert request_identity(base) != request_identity(replace(base, max_depth=1))
     different_visibility = replace(
         base,
         authority=replace(base.authority, visibility_scope="tenant"),
     )
     assert request_identity(base) != request_identity(different_visibility)
+
+
+def test_production_token_cannot_select_test_tenant() -> None:
+    token = ContextToken(
+        token_id="production",
+        permissions=("brain:read",),
+        allowed_tenants=("tenant-a",),
+    )
+    with pytest.raises(SecurityError, match="outside verified token authority"):
+        BrainReadAuthority.from_token(
+            token=token,
+            tenant_id="_test",
+            visibility_scope="tenant",
+        )
 
 
 def test_brain_read_capacity_errors_preserve_canonical_grpc_status() -> None:
@@ -172,6 +194,36 @@ async def test_exact_duplicates_share_one_owner_without_cross_tenant_join() -> N
     assert results[0][1].degraded is False
     assert results[1][1].degraded is False
     assert results[2][1].request.authority.tenant_id == "b"
+
+
+@pytest.mark.asyncio
+async def test_run_cache_reuses_only_applied_results_and_resets_between_runs() -> None:
+    control = plane()
+    calls = 0
+
+    async def operation(resolved: object) -> CellSearchResultSet:
+        nonlocal calls
+        assert isinstance(resolved, CellSearchRead)
+        calls += 1
+        return CellSearchResultSet(values=(), scope_policy_decision="applied")
+
+    cache, token = install_brain_read_run_cache()
+    try:
+        _, first = await control.execute(request("a"), operation)
+        _, second = await control.execute(request("a"), operation)
+        assert first.outcome == "executed"
+        assert second.outcome == "cache_hit"
+        assert calls == 1
+    finally:
+        reset_brain_read_run_cache(cache, token)
+
+    next_cache, next_token = install_brain_read_run_cache()
+    try:
+        _, third = await control.execute(request("a"), operation)
+        assert third.outcome == "executed"
+        assert calls == 2
+    finally:
+        reset_brain_read_run_cache(next_cache, next_token)
 
 
 @pytest.mark.asyncio
@@ -404,3 +456,15 @@ async def test_fifty_reads_preserve_tenant_results_and_limits() -> None:
     assert maxima == {"a": 2, "b": 2}
     latencies_ms.sort()
     assert latencies_ms[int(len(latencies_ms) * 0.95) - 1] <= 50.0
+
+
+def test_router_reuses_the_core_cell_search_result_set_contract() -> None:
+    from contextunity.core.sdk.models import (
+        CellSearchResultSet as CoreCellSearchResultSet,
+    )
+
+    from contextunity.router.cortex.brain_reads.contracts import (
+        CellSearchResultSet as RouterCellSearchResultSet,
+    )
+
+    assert RouterCellSearchResultSet is CoreCellSearchResultSet

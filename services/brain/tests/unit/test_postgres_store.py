@@ -18,13 +18,37 @@ def test_build_scope_filters_basic():
         tenant_id="tenant",
         user_id="user",
         scope=ScopePath(path="book.chapter_01"),
+        scope_match="descendants",
+        max_depth=2,
         source_types=["book", "video"],
     )
     where_strs = [str(w) for w in where]
     assert any("tenant_id = %s" in s for s in where_strs)
     assert any("scope_path <@ %s::ltree" in s for s in where_strs)
+    assert any("nlevel(scope_path)" in s for s in where_strs)
     assert any("source_type = ANY(%s::text[])" in s for s in where_strs)
-    assert params == ["tenant", "user", "book.chapter_01", ["book", "video"]]
+    assert params == [
+        "tenant",
+        "user",
+        "book.chapter_01",
+        "book.chapter_01",
+        2,
+        ["book", "video"],
+    ]
+
+
+def test_build_scope_filters_exact_uses_equality() -> None:
+    store = _store()
+    where, params = store._build_scope_filters(
+        tenant_id="tenant",
+        user_id=None,
+        scope=ScopePath(path="book.chapter_01"),
+        scope_match="exact",
+        max_depth=0,
+        source_types=None,
+    )
+    assert any("scope_path = %s::ltree" in str(item) for item in where)
+    assert params == ["tenant", "book.chapter_01"]
 
 
 def test_fuse_results_weighted_handles_missing_scores():

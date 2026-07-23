@@ -28,6 +28,7 @@ from .read_common import (
     execution_fields,
     record_brain_read,
     record_brain_read_failure,
+    record_brain_read_policy_fault,
     report_brain_read_outcome,
     run_constraint,
 )
@@ -56,6 +57,9 @@ async def brain_search_executor(state: GraphState, config: BrainSearchConfig) ->
         requested_depth=requested_depth,
         effective_depth=requested_depth,
         run_constraint=run_constraint(state),
+        scope_path=config.scope_path,
+        scope_match=config.scope_match,
+        max_depth=config.max_depth,
     )
     client = _get_brain_client(tenant_id, access_token)
     plane = get_brain_read_control_plane()
@@ -79,7 +83,7 @@ async def brain_search_executor(state: GraphState, config: BrainSearchConfig) ->
             )
             search_fault_recorded = True
 
-        values = await brain_search_with_udb_recovery(
+        response = await brain_search_with_udb_recovery(
             client=client,
             tenant_id=tenant_id,
             query_text=concrete.query_text,
@@ -88,9 +92,12 @@ async def brain_search_executor(state: GraphState, config: BrainSearchConfig) ->
             trace_id=state.get("trace_id"),
             node_id=state.get("_last_node"),
             user_id=access_token.user_id,
+            scope_path=concrete.scope_path,
+            scope_match=concrete.scope_match,
+            max_depth=concrete.max_depth,
             on_fault=_on_fault if controlled else None,
         )
-        return CellSearchResultSet(values=tuple(values))
+        return response
 
     try:
         result, execution = await plane.execute(request, _operation)
@@ -127,12 +134,19 @@ async def brain_search_executor(state: GraphState, config: BrainSearchConfig) ->
             )
         raise
     except Exception as exc:
-        if controlled and not search_fault_recorded:
+        fault_class = classify_exception(exc)
+        if fault_class == "policy_fault":
+            record_brain_read_policy_fault(request)
+        if (
+            controlled
+            and not search_fault_recorded
+            and fault_class in {"infra_fault", "upstream_fault"}
+        ):
             fault_ref = await report_brain_read_outcome(
                 tenant_id=tenant_id,
                 query_kind="cell_search",
                 fault_code="brain.read.unavailable",
-                fault_class=classify_exception(exc),
+                fault_class=fault_class,
                 state=state,
             )
             record_brain_read_failure(
@@ -162,6 +176,10 @@ async def brain_search_executor(state: GraphState, config: BrainSearchConfig) ->
         "results": [item.model_copy(deep=True) for item in result.values],
         "query": query,
         "top_k": config.top_k,
+        "scope_path": config.scope_path,
+        "scope_match": config.scope_match,
+        "scope_policy_decision": result.scope_policy_decision,
+        "scope_policy_max_depth": result.scope_policy_max_depth,
     }
     if execution.controlled:
         payload.update(execution_fields(execution))

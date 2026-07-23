@@ -9,7 +9,7 @@ from typing import TypeAlias
 
 from contextunity.core.exceptions import ContextUnityError, SecurityError
 from contextunity.core.sdk.conversation import ConversationRecord
-from contextunity.core.sdk.models import CellSearchResult
+from contextunity.core.sdk.models import CellSearchResultSet, ScopeMatch
 from contextunity.core.sdk.responses import SynapseRecord
 from contextunity.core.sdk.types import (
     BrainReadDepth,
@@ -101,7 +101,10 @@ class CellSearchRead:
     requested_depth: BrainReadDepth
     effective_depth: BrainReadDepth
     run_constraint: str
-    request_schema_version: str = "contextunity.brain-read.cell-search/v1"
+    scope_path: str | None = None
+    scope_match: ScopeMatch = "descendants"
+    max_depth: int = 8
+    request_schema_version: str = "contextunity.brain-read.cell-search/v2"
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,11 +139,6 @@ class SynapseRead:
 
 
 BrainReadRequest: TypeAlias = CellSearchRead | MemoryRead | SynapseRead
-
-
-@dataclass(frozen=True, slots=True)
-class CellSearchResultSet:
-    values: tuple[CellSearchResult, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,6 +193,9 @@ def request_identity(request: BrainReadRequest) -> str:
             query_text=request.query_text,
             limit=request.limit,
             source_types=list(request.source_types),
+            scope_path=request.scope_path,
+            scope_match=request.scope_match,
+            max_depth=request.max_depth,
         )
     elif isinstance(request, MemoryRead):
         common.update(
@@ -228,7 +229,18 @@ def with_effective_depth(request: BrainReadRequest, depth: BrainReadDepth) -> Br
             "deep": 25,
             "research": 100,
         }
-        return replace(request, effective_depth=depth, limit=min(request.limit, caps[depth]))
+        scope_caps: dict[BrainReadDepth, int] = {
+            "shallow": 0,
+            "standard": 2,
+            "deep": 4,
+            "research": 8,
+        }
+        return replace(
+            request,
+            effective_depth=depth,
+            limit=min(request.limit, caps[depth]),
+            max_depth=min(request.max_depth, scope_caps[depth]),
+        )
     if isinstance(request, MemoryRead):
         fact_caps: dict[BrainReadDepth, int] = {
             "shallow": 10,

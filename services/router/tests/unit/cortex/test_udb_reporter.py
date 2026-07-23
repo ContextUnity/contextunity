@@ -5,7 +5,7 @@ from __future__ import annotations
 from uuid import UUID
 
 import pytest
-from contextunity.core.sdk.models import CellSearchResult
+from contextunity.core.sdk.models import CellSearchResult, CellSearchResultSet
 from contextunity.core.udb import DebugCase, FaultOccurrence, RecoveryEvidence
 
 from contextunity.router.core.config.main import RouterConfig, reset_core_config, set_core_config
@@ -43,7 +43,7 @@ class _Client:
         self.occurrences: list[FaultOccurrence] = []
         self.recovery: RecoveryEvidence | None = None
 
-    async def search_cells(
+    async def search_cells_with_policy(
         self,
         *,
         tenant_id: str,
@@ -51,14 +51,21 @@ class _Client:
         limit: int,
         source_types: list[str],
         user_id: str | None = None,
-    ) -> list[CellSearchResult]:
-        del tenant_id, query_text, limit, source_types, user_id
+        scope_path: str | None = None,
+        scope_match: str | None = None,
+        max_depth: int | None = None,
+    ) -> CellSearchResultSet:
+        del tenant_id, query_text, limit, source_types, user_id, scope_path, scope_match
         self.search_calls += 1
         if self.search_calls == 1:
             raise ConnectionError("brain unavailable")
         if not self.recover:
             raise ConnectionError("brain unavailable")
-        return [_cell_result()]
+        return CellSearchResultSet(
+            values=(_cell_result(),),
+            scope_policy_decision="applied",
+            scope_policy_max_depth=max_depth,
+        )
 
     async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:
         self.occurrence = occurrence
@@ -528,7 +535,7 @@ async def test_gate_on_reports_fault_then_comparable_recovery() -> None:
         node_id="search",
     )
 
-    assert result == [_cell_result()]
+    assert result.values == (_cell_result(),)
     assert client.search_calls == 2
     assert client.occurrence is not None
     assert client.occurrence.fault_class == "infra_fault"
@@ -570,7 +577,7 @@ async def test_recovery_delivery_failure_uses_router_local_recovery_spool(
     )
 
     records = get_router_fault_spool().inspect(limit=10)
-    assert result == [_cell_result()]
+    assert result.values == (_cell_result(),)
     assert len(records) == 1
     assert records[0].delivery.kind == "recovery"
     assert "secret query text" not in str(records[0])

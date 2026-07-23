@@ -19,6 +19,7 @@ from contextunity.router.core.config import (
     RouterConfig,
     VerdictSettings,
 )
+from contextunity.router.cortex.brain_reads.run_cache import get_active_brain_read_run_cache
 from contextunity.router.cortex.types import RegisteredProjectConfig
 from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
 from contextunity.router.modules.observability.run_evidence import TerminalReason
@@ -95,6 +96,9 @@ def test_gate_off_preserves_legacy_objects(monkeypatch: pytest.MonkeyPatch) -> N
     assert get_active_runtime_evidence_identity() is None
     assert task_dag_lifecycle_enabled() is False
     assert get_active_router_chronos() is None
+    assert get_active_brain_read_run_cache() is not None
+    reset_runtime_evidence(setup)
+    assert get_active_brain_read_run_cache() is None
 
 
 def test_oss_direct_requires_exact_c0_project_and_strips_connection_secret(
@@ -347,17 +351,20 @@ def test_runtime_evidence_context_reset_is_idempotent_and_nested_safe(
     )
 
     assert get_active_run_recorder() is inner.run_recorder
+    assert get_active_brain_read_run_cache() is inner.brain_read_cache
     assert get_active_runtime_evidence_identity() is not None
     assert get_active_runtime_evidence_identity().graph_id == "project:project-1:inner"
     reset_runtime_evidence(inner)
     reset_runtime_evidence(inner)
     assert get_active_run_recorder() is outer.run_recorder
+    assert get_active_brain_read_run_cache() is outer.brain_read_cache
     assert get_active_runtime_evidence_identity() is not None
     assert get_active_runtime_evidence_identity().graph_id == "project:project-1:outer"
     reset_runtime_evidence(outer)
     reset_runtime_evidence(outer)
     assert get_active_run_recorder() is None
     assert get_active_runtime_evidence_identity() is None
+    assert get_active_brain_read_run_cache() is None
 
 
 def test_gate_on_rejects_missing_or_duplicate_legacy_callback(
