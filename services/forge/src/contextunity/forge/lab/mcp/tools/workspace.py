@@ -48,8 +48,9 @@ def register(mcp: FastMCP) -> None:
         name="code_map_query",
         title="Query Local Code Map",
         description=(
-            "Navigate coherently bounded source relationships with query, neighbors, impact, "
-            "path, slice, unwired, or doctor. Code Map is derived navigation evidence, not "
+            "Navigate coherently bounded source relationships with query, explain, diff-impact, "
+            "neighbors, impact, ranked path, slice, unwired, or doctor. Code Map is derived "
+            "navigation evidence, not "
             "architecture authority."
         ),
         tags={"local", "code-map", "query"},

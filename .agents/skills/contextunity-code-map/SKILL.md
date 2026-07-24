@@ -13,8 +13,10 @@ result is a bounded source pointer that must be checked in the live checkout.
 | Need | Tool |
 |---|---|
 | Runtime caller, handler, config, permission, tests | `code_map_query(operation="slice", selector=...)` |
-| Blast radius / reverse dependencies | `code_map_query(operation="impact", selector=..., depth=..., view="summary")` |
-| Relationship or route between known symbols | `code_map_query(operation="neighbors" | "path", ...)` |
+| One exact ownership/boundary overview | `code_map_query(operation="explain", selector=..., profile=...)` |
+| Current Git changed-set blast radius | `code_map_query(operation="diff-impact", profile="release")` |
+| Blast radius / reverse dependencies | `code_map_query(operation="impact", selector=..., depth=..., view="summary", profile="runtime")` |
+| Relationship or ranked route between known symbols | `code_map_query(operation="neighbors" | "path", ..., profile=...)` |
 | Exact AST shape | `ast_grep_search(...)` |
 | Semantic docs / runbook / current product meaning | Forge `search_docs` then `get_doc` |
 | End of a stable code-and-docs session | `session_checkpoint(expected_paths=[...])` once |
@@ -43,15 +45,26 @@ stage, commit, rewrite sources or run a documentation worker.
 
 ```text
 code_map_query(operation="slice", selector="rpc:LogTrace")
-code_map_query(operation="impact", selector="function:validate_token_for_write", depth=3, view="summary", limit=80)
-code_map_query(operation="path", selector="function:log_trace", selector_to="handler:LogTrace")
+code_map_query(operation="explain", selector="function:validate_token_for_write", profile="security")
+code_map_query(operation="diff-impact", depth=2, profile="release")
+code_map_query(operation="impact", selector="function:validate_token_for_write", depth=3, view="summary", profile="security", limit=80)
+code_map_query(operation="path", selector="function:log_trace", selector_to="handler:LogTrace", profile="contract")
 code_map_query(operation="doctor")
 ```
 
+`explain` composes the existing `impact`, `neighbors`, and `slice` primitives and adds
+exact indexed ownership/boundary evidence; it does not infer missing owners. `diff-impact`
+reuses the checkpoint Git changed-set collector and file-selector impact projection. `path`
+uses the same profiles to rank equal-depth exact graph routes. None of these operations uses
+heuristics, and every response says so explicitly.
+
 Selectors use `kind:value`: `rpc`, `handler`, `function`, `test`, `module`,
 `component`, `config`, `permission`, `entrypoint`, `service`, `message`,
-`declaration`, and `file`. `refresh="auto"` is the default; `refresh="never"`
-rejects a missing/stale map instead of silently rebuilding.
+`declaration`, and `file`. Impact profiles are `runtime` (default), `contract`,
+`security`, `config`, `tests`, and `release`; they preserve the same bounded
+reverse traversal while adding deterministic risk reasons, source evidence,
+and recommended verification gates. `refresh="auto"` is the default;
+`refresh="never"` rejects a missing/stale map instead of silently rebuilding.
 
 ## Evidence and handoff
 

@@ -115,11 +115,97 @@ def test_code_map_query_truncates_to_serialized_byte_budget(
     encoded = result.model_dump_json().encode()
 
     assert len(encoded) <= tools._MAX_OUTPUT_BYTES + 2048
+    assert result.result["truncated"] is False
     assert result.result["response_truncated"] is True
     assert result.result["byte_limit"] == tools._MAX_OUTPUT_BYTES
     assert result.result["item_limit"] == 100
     assert result.result["omitted_by_group"]
     assert result.result["continuation_hint"]
+
+
+def test_code_map_query_impact_profile_is_wired_and_bounded(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "packages" / "core" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        (
+            "def target() -> None:\n    pass\n\n"
+            "def caller() -> None:\n    target()\n\n"
+            "def second_caller() -> None:\n    target()\n"
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    _build_code_map_for_test(tools)
+
+    result = tools.code_map_query(
+        operation="impact",
+        selector="function:target",
+        depth=1,
+        view="summary",
+        profile="release",
+        limit=1,
+        refresh="never",
+    )
+
+    analysis = result.result["analysis"]
+    assert analysis["profile"] == "release"
+    assert analysis["risk_level"] == "high"
+    assert all(len(value) <= 1 for value in analysis.values() if isinstance(value, list))
+    assert len(result.result["levels"]) == 2
+    assert result.result["truncated"] is True
+    assert result.result["response_truncated"] is False
+
+
+def test_code_map_query_explain_diff_impact_and_ranked_path_share_existing_contracts(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "packages" / "core" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "def target() -> None:\n    pass\n\ndef caller() -> None:\n    target()\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    _build_code_map_for_test(tools)
+
+    explanation = tools.code_map_query(
+        operation="explain",
+        selector="function:target",
+        depth=1,
+        profile="runtime",
+        refresh="never",
+    ).result
+    ranked_path = tools.code_map_query(
+        operation="path",
+        selector="function:caller",
+        selector_to="function:target",
+        profile="runtime",
+        refresh="never",
+    ).result
+    diff = tools.code_map_query(
+        operation="diff-impact",
+        depth=1,
+        profile="release",
+        refresh="never",
+    ).result
+
+    assert explanation["composed_from"] == ["impact", "neighbors", "slice"]
+    assert explanation["heuristics_used"] is False
+    assert ranked_path["ranking"]["profile"] == "runtime"
+    assert ranked_path["ranking"]["heuristics_used"] is False
+    assert diff["changed_path_count"] == 1
+    assert diff["changes"][0]["path"] == "packages/core/example.py"
+    assert diff["heuristics_used"] is False
 
 
 def test_auto_refresh_is_durable_and_returns_before_build(
@@ -397,6 +483,7 @@ def test_source_snapshot_is_descriptor_bound_bounded_and_ephemeral(tmp_path: Pat
         ("doctor", {"depth": 2}),
         ("doctor", {"depth": 3}),
         ("doctor", {"with_rationale": False}),
+        ("doctor", {"profile": "runtime"}),
         ("unwired", {"direction": "out"}),
         ("unwired", {"direction": "both"}),
         ("query", {"selector": "example", "direction": "out"}),

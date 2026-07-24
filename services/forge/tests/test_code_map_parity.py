@@ -547,7 +547,7 @@ def test_modules_components_calls_proto_and_slice_evidence_match_legacy_contract
     assert unwired["rpcs"] == []
 
 
-def test_impact_neighbors_and_views_match_legacy_contract(
+def test_impact_neighbors_views_and_contextunity_analysis_match_legacy_contract(
     full_repo: tuple[Path, Path],
 ) -> None:
     root, database = full_repo
@@ -557,12 +557,28 @@ def test_impact_neighbors_and_views_match_legacy_contract(
         impact = index_queries.impact(connection, "function:normalize", depth=2)
         neighbors = index_queries.neighbors(connection, "module:contextunity.sdk.helpers")
         summary = index_queries.impact(
-            connection, "function:normalize", depth=2, limit=2, view="summary"
+            connection,
+            "function:normalize",
+            depth=2,
+            limit=2,
+            view="summary",
+            profile="contract",
         )
-        paths = index_queries.impact(connection, "function:normalize", depth=2, view="paths-only")
+        paths = index_queries.impact(
+            connection,
+            "function:normalize",
+            depth=2,
+            view="paths-only",
+            profile="release",
+        )
 
     assert [level["depth"] for level in impact["levels"]] == [0, 1, 2]
     assert "do_ping" in {node["name"] for node in impact["levels"][1]["nodes"]}
+    assert impact["analysis"]["profile"] == "runtime"
+    assert impact["analysis"]["risk_level"] == "medium"
+    assert impact["analysis"]["reasons"] == ["transitive downstream impact reaches depth 2"]
+    assert impact["analysis"]["recommended_gates"] == ["affected-tests", "focused-tests"]
+    assert impact["analysis"]["evidence"][0]["kind"] == "calls"
     assert neighbors["truncated"] is False
     assert "imports" in {edge["kind"] for edge in neighbors["edges"]}
     assert summary["mode"] == "summary"
@@ -572,6 +588,9 @@ def test_impact_neighbors_and_views_match_legacy_contract(
     assert summary["levels"][0]["node_count"] == 1
     assert summary["levels"][1]["paths"] == ["packages/sdk/src/contextunity/sdk/client.py"]
     assert summary["edge_kinds"] == {"calls": 1}
+    assert summary["analysis"]["profile"] == "contract"
+    assert summary["analysis"]["risk_level"] == "high"
+    assert "widen-impact-query" in summary["analysis"]["recommended_gates"]
     assert paths["mode"] == "paths-only"
     assert paths["truncated"] is False
     assert paths["paths"] == [
@@ -579,6 +598,119 @@ def test_impact_neighbors_and_views_match_legacy_contract(
         "packages/sdk/src/contextunity/sdk/helpers.py",
         "services/demo/tests/test_handler.py",
     ]
+    assert paths["analysis"]["profile"] == "release"
+    assert paths["analysis"]["recommended_gates"] == [
+        "affected-tests",
+        "focused-tests",
+        "release-gate",
+    ]
+
+
+def test_impact_profiles_classify_contextunity_boundaries(
+    full_repo: tuple[Path, Path],
+) -> None:
+    root, database = full_repo
+    index_builder.build(root, database)
+
+    with sqlite3.connect(database) as connection:
+        security = index_queries.impact(connection, "permission:brain:read", profile="security")
+        function_security = index_queries.impact(connection, "function:Ping", profile="security")
+        config = index_queries.impact(connection, "config:STRICT_GATE", profile="config")
+        function_config = index_queries.impact(connection, "function:Ping", profile="config")
+        contract = index_queries.impact(connection, "rpc:Ping", profile="contract")
+        function_contract = index_queries.impact(connection, "function:do_ping", profile="contract")
+        with pytest.raises(LocalEvidenceInvalidArgumentError, match="unsupported impact profile"):
+            index_queries.impact(connection, "rpc:Ping", profile="unknown")
+
+    assert security["analysis"]["risk_level"] == "high"
+    assert "security" in security["analysis"]["affected_categories"]
+    assert "authorization-fail-paths" in security["analysis"]["recommended_gates"]
+    assert security["analysis"]["evidence"][0]["kind"] == "uses_permission"
+    assert "security" in function_security["analysis"]["affected_categories"]
+    assert function_security["analysis"]["evidence"][0]["kind"] == "uses_permission"
+    assert config["analysis"]["risk_level"] == "medium"
+    assert "config-resolution" in config["analysis"]["recommended_gates"]
+    assert "config" in function_config["analysis"]["affected_categories"]
+    assert function_config["analysis"]["evidence"][0]["kind"] == "reads_config"
+    assert contract["analysis"]["risk_level"] == "high"
+    assert "rpc-contract-parity" in contract["analysis"]["recommended_gates"]
+    assert "contract" in function_contract["analysis"]["affected_categories"]
+    assert function_contract["analysis"]["evidence"][0]["kind"] == "calls_rpc"
+
+
+def test_explain_composes_exact_ownership_boundaries_and_impact(
+    full_repo: tuple[Path, Path],
+) -> None:
+    root, database = full_repo
+    index_builder.build(root, database)
+
+    with sqlite3.connect(database) as connection:
+        result = index_queries.explain(
+            connection,
+            "function:Ping",
+            depth=2,
+            limit=20,
+            profile="release",
+        )
+
+    assert result["composed_from"] == ["impact", "neighbors", "slice"]
+    assert result["ownership"][0]["kind"] == "component"
+    assert {item["kind"] for item in result["boundaries"]} == {
+        "reads_config",
+        "uses_permission",
+    }
+    assert {"config", "security"} <= set(result["impact"]["analysis"]["affected_categories"])
+    assert result["confidence"] == "exact"
+    assert result["heuristics_used"] is False
+
+
+def test_diff_impact_aggregates_existing_file_impact_without_heuristics(
+    full_repo: tuple[Path, Path],
+) -> None:
+    root, database = full_repo
+    index_builder.build(root, database)
+
+    with sqlite3.connect(database) as connection:
+        result = index_queries.diff_impact(
+            connection,
+            [
+                "packages/sdk/src/contextunity/sdk/helpers.py",
+                "services/demo/src/contextunity/demo/handler.py",
+            ],
+            depth=2,
+            limit=20,
+            profile="release",
+        )
+
+    assert result["changed_path_count"] == 2
+    assert result["resolved_path_count"] == 2
+    assert {item["path"] for item in result["changes"]} == {
+        "packages/sdk/src/contextunity/sdk/helpers.py",
+        "services/demo/src/contextunity/demo/handler.py",
+    }
+    assert {"config", "security", "tests"} <= set(result["analysis"]["affected_categories"])
+    assert result["heuristics_used"] is False
+
+
+def test_path_profile_returns_deterministic_ranking_evidence(
+    full_repo: tuple[Path, Path],
+) -> None:
+    root, database = full_repo
+    index_builder.build(root, database)
+
+    with sqlite3.connect(database) as connection:
+        result = index_queries.find_path(
+            connection,
+            "function:do_ping",
+            "handler:Ping",
+            profile="contract",
+        )
+
+    assert result["found"] is True
+    assert result["ranking"]["profile"] == "contract"
+    assert result["ranking"]["edge_kinds"] == ["calls_rpc", "handles"]
+    assert result["ranking"]["confidence"] == "exact"
+    assert result["ranking"]["heuristics_used"] is False
 
 
 def test_typescript_yaml_doctor_export_and_entrypoint_match_legacy_contract(

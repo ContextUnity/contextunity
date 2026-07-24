@@ -83,10 +83,11 @@ def _validate_query_parameters(
     depth: int | None,
     direction: str | None,
     view: str | None,
+    profile: str | None,
     with_rationale: bool | None,
 ) -> None:
-    selector_operations = {"impact", "neighbors", "path", "query", "slice"}
-    traversal_operations = {"impact", "neighbors", "path"}
+    selector_operations = {"explain", "impact", "neighbors", "path", "query", "slice"}
+    traversal_operations = {"diff-impact", "explain", "impact", "neighbors", "path"}
     if operation in selector_operations:
         _require_selector(operation, selector)
     elif selector is not None:
@@ -101,6 +102,10 @@ def _validate_query_parameters(
         raise LocalEvidenceInvalidArgumentError("direction is only valid for neighbors queries")
     if view is not None and operation != "impact":
         raise LocalEvidenceInvalidArgumentError("view is only valid for impact queries")
+    if profile is not None and operation not in {"diff-impact", "explain", "impact", "path"}:
+        raise LocalEvidenceInvalidArgumentError(
+            "profile is only valid for diff-impact, explain, impact, or path queries"
+        )
     if with_rationale is not None and operation != "query":
         raise LocalEvidenceInvalidArgumentError("with_rationale is only valid for query operations")
 
@@ -108,13 +113,24 @@ def _validate_query_parameters(
 def _query_result(
     workspace: LocalWorkspace,
     *,
-    operation: Literal["doctor", "impact", "neighbors", "path", "query", "slice", "unwired"],
+    operation: Literal[
+        "diff-impact",
+        "doctor",
+        "explain",
+        "impact",
+        "neighbors",
+        "path",
+        "query",
+        "slice",
+        "unwired",
+    ],
     selector: str | None,
     selector_to: str | None,
     depth: int | None,
     limit: int,
     direction: Literal["both", "in", "out"] | None,
     view: Literal["full", "paths-only", "summary"] | None,
+    profile: Literal["runtime", "contract", "security", "config", "tests", "release"] | None,
     with_rationale: bool | None,
     refresh: Literal["auto", "force", "never"],
 ) -> CodeMapQueryResult:
@@ -130,11 +146,13 @@ def _query_result(
         depth=depth,
         direction=direction,
         view=view,
+        profile=profile,
         with_rationale=with_rationale,
     )
     effective_depth = 3 if depth is None else depth
     effective_direction: Literal["both", "in", "out"] = direction or "both"
     effective_view: Literal["full", "paths-only", "summary"] = view or "summary"
+    effective_profile = profile or ("release" if operation == "diff-impact" else "runtime")
     effective_rationale = bool(with_rationale)
 
     database = _index_database(workspace)
@@ -179,6 +197,7 @@ def _query_result(
                 _require_selector(operation, selector_to),
                 effective_depth,
                 limit,
+                effective_profile,
             )
         elif operation == "neighbors":
             raw = index_queries.neighbors(
@@ -195,7 +214,34 @@ def _query_result(
                 effective_depth,
                 limit,
                 effective_view,
+                effective_profile,
             )
+        elif operation == "explain":
+            raw = index_queries.explain(
+                connection,
+                _require_selector(operation, selector),
+                depth=effective_depth,
+                limit=limit,
+                profile=effective_profile,
+            )
+        elif operation == "diff-impact":
+            from .checkpoint_admission import collect_checkpoint_selection
+            from .checkpoint_support import _is_source_path
+
+            selection = collect_checkpoint_selection(
+                workspace,
+                expected=set(),
+                include_untracked=True,
+            )
+            raw = index_queries.diff_impact(
+                connection,
+                [path for path in selection.selected_paths if _is_source_path(path)],
+                depth=effective_depth,
+                limit=limit,
+                profile=effective_profile,
+            )
+            raw["changed_set_fingerprint"] = selection.changed_set_fingerprint
+            raw["unowned_paths"] = selection.unowned_paths[:limit]
         else:
             raw = index_queries.slice_evidence(
                 connection,
@@ -218,7 +264,17 @@ def _query_result(
 
 def code_map_query(
     operation: Annotated[
-        Literal["doctor", "impact", "neighbors", "path", "query", "slice", "unwired"],
+        Literal[
+            "diff-impact",
+            "doctor",
+            "explain",
+            "impact",
+            "neighbors",
+            "path",
+            "query",
+            "slice",
+            "unwired",
+        ],
         Field(description="Closed graph operation to execute."),
     ],
     selector: Annotated[
@@ -242,6 +298,12 @@ def code_map_query(
         Literal["full", "paths-only", "summary"] | None,
         Field(description="Impact response detail; accepted only for impact."),
     ] = None,
+    profile: Annotated[
+        Literal["runtime", "contract", "security", "config", "tests", "release"] | None,
+        Field(
+            description="Deterministic risk/ranking lens for diff-impact, explain, impact, or path."
+        ),
+    ] = None,
     with_rationale: Annotated[
         bool | None,
         Field(description="Add a MemPalace rationale-query hint; accepted only for query."),
@@ -261,6 +323,7 @@ def code_map_query(
         limit=limit,
         direction=direction,
         view=view,
+        profile=profile,
         with_rationale=with_rationale,
         refresh=refresh,
     )

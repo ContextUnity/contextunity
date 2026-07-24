@@ -7,7 +7,7 @@ import json
 
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 
-from .constants import _MAX_OUTPUT_BYTES
+from .constants import _MAX_OUTPUT_BYTES, _MAX_QUERY_DEPTH
 from .exceptions import LocalEvidenceInvariantError
 
 
@@ -18,16 +18,22 @@ def _as_json_dict(value: object) -> JsonDict:
     return value
 
 
-def _validate_result_bounds(value: JsonValue, *, limit: int) -> None:
+def _validate_result_bounds(
+    value: JsonValue,
+    *,
+    limit: int,
+    _path: tuple[str, ...] = (),
+) -> None:
     """Fail closed when an operation violates its own bounded response contract."""
     if isinstance(value, list):
-        if len(value) > limit:
+        list_limit = _MAX_QUERY_DEPTH + 1 if _path[-1:] == ("levels",) else limit
+        if len(value) > list_limit:
             raise LocalEvidenceInvariantError("Code Map operation exceeded its result limit")
         for item in value:
-            _validate_result_bounds(item, limit=limit)
+            _validate_result_bounds(item, limit=limit, _path=_path)
     elif isinstance(value, dict):
-        for item in value.values():
-            _validate_result_bounds(item, limit=limit)
+        for key, item in value.items():
+            _validate_result_bounds(item, limit=limit, _path=(*_path, key))
 
 
 def _list_groups(value: JsonValue, *, prefix: str = "result") -> list[tuple[str, list[JsonValue]]]:
@@ -63,7 +69,6 @@ def _budget_code_map_result(value: JsonDict, *, item_limit: int) -> JsonDict:
         group.pop()
         omitted_count = omitted.get(path, 0)
         omitted[path] = (omitted_count if isinstance(omitted_count, int) else 0) + 1
-        result["truncated"] = True
         result["continuation_hint"] = "narrow the selector, depth, view, or limit"
-    result["response_truncated"] = bool(result.get("truncated", False) or omitted)
+    result["response_truncated"] = bool(omitted)
     return result

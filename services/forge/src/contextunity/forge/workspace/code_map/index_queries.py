@@ -6,7 +6,7 @@ import sqlite3
 from collections import Counter, deque
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
-from typing import TypedDict
+from typing import TypedDict, cast
 
 from ..exceptions import LocalEvidenceInvalidArgumentError, LocalEvidenceInvariantError
 from .index_builder import counts
@@ -33,6 +33,27 @@ _IMPACT_EDGE_PRIORITY = {
     "contains": 13,
     "declares": 14,
 }
+
+_IMPACT_PROFILES = frozenset({"runtime", "contract", "security", "config", "tests", "release"})
+_IMPACT_CATEGORY_EDGES = {
+    "contract": frozenset(
+        {"belongs_to_service", "calls_rpc", "handles", "request_type", "response_type"}
+    ),
+    "security": frozenset({"uses_permission"}),
+    "config": frozenset({"reads_config"}),
+    "tests": frozenset({"tests"}),
+}
+_IMPACT_CATEGORY_NODES = {
+    "contract": frozenset({"message", "rpc", "service"}),
+    "security": frozenset({"permission"}),
+    "config": frozenset({"config"}),
+    "tests": frozenset({"test"}),
+}
+_IMPACT_BOUNDARY_EDGE_KINDS = (
+    _IMPACT_CATEGORY_EDGES["contract"]
+    | _IMPACT_CATEGORY_EDGES["security"]
+    | _IMPACT_CATEGORY_EDGES["config"]
+)
 
 
 class _ImpactLevel(TypedDict):
@@ -90,6 +111,32 @@ def _edges_for_ids(
     ).fetchall()
 
 
+def _outgoing_impact_boundary_edges(
+    connection: sqlite3.Connection,
+    node_ids: set[str],
+    *,
+    limit: int,
+) -> tuple[list[sqlite3.Row], bool]:
+    """Return bounded boundary evidence owned by the selected graph nodes."""
+    if not node_ids:
+        return [], False
+    node_marks, node_values = _marks(sorted(node_ids))
+    kind_marks, kind_values = _marks(sorted(_IMPACT_BOUNDARY_EDGE_KINDS))
+    rows = connection.execute(
+        "SELECT id, src, dst, kind, path, line, evidence, confidence FROM ("
+        "SELECT edges.*, ROW_NUMBER() OVER ("
+        "PARTITION BY src, dst, kind ORDER BY path, line, id"
+        ") AS relation_rank FROM edges "
+        f"WHERE src IN ({node_marks}) AND kind IN ({kind_marks})"
+        ") WHERE relation_rank = 1 "
+        "ORDER BY CASE kind "
+        "WHEN 'calls_rpc' THEN 1 WHEN 'handles' THEN 2 WHEN 'reads_config' THEN 5 "
+        "WHEN 'uses_permission' THEN 6 ELSE 100 END, path, line, id LIMIT ?",
+        (*node_values, *kind_values, limit + 1),
+    ).fetchall()
+    return rows[:limit], len(rows) > limit
+
+
 def _high_degree_nodes(connection: sqlite3.Connection, node_ids: set[str]) -> set[str]:
     if not node_ids:
         return set()
@@ -125,6 +172,124 @@ def _source_paths(nodes: Iterable[JsonObject]) -> list[str]:
     return sorted(
         {str(node["path"]) for node in nodes if node["path"] and Path(str(node["path"])).suffix}
     )
+
+
+def _impact_categories(nodes: list[JsonObject], edges: list[JsonObject]) -> set[str]:
+    edge_kinds = {str(edge.get("kind", "")) for edge in edges}
+    node_kinds = {str(node.get("kind", "")) for node in nodes}
+    categories = {
+        category for category, kinds in _IMPACT_CATEGORY_EDGES.items() if edge_kinds & kinds
+    }
+    categories.update(
+        category for category, kinds in _IMPACT_CATEGORY_NODES.items() if node_kinds & kinds
+    )
+    if any(bool(node.get("is_test")) for node in nodes):
+        categories.add("tests")
+    return categories
+
+
+def _visible_impact_categories(profile: str, categories: set[str]) -> set[str]:
+    return categories if profile == "release" else categories & {profile}
+
+
+def _impact_reasons(
+    visible_categories: set[str], *, reached_depth: int, truncated: bool
+) -> list[str]:
+    reasons = (
+        ["bounded traversal was truncated; blast radius may be incomplete"] if truncated else []
+    )
+    labels = {
+        "security": "authorization or permission boundary is affected",
+        "contract": "RPC or message contract boundary is affected",
+        "config": "runtime configuration reader is affected",
+        "tests": "test evidence is downstream of the selected symbol",
+    }
+    reasons.extend(labels[category] for category in labels if category in visible_categories)
+    if reached_depth > 1:
+        reasons.append(f"transitive downstream impact reaches depth {reached_depth}")
+    return reasons
+
+
+def _impact_risk_level(
+    visible_categories: set[str], *, reached_depth: int, truncated: bool, node_count: int
+) -> str:
+    if truncated or visible_categories & {"security", "contract"}:
+        return "high"
+    if "config" in visible_categories or reached_depth > 1 or node_count > 1:
+        return "medium"
+    return "low"
+
+
+def _impact_gates(
+    profile: str,
+    categories: set[str],
+    visible_categories: set[str],
+    *,
+    truncated: bool,
+) -> list[str]:
+    gates = {"focused-tests"}
+    gate_categories = {
+        "tests": "affected-tests",
+        "security": "authorization-fail-paths",
+        "contract": "rpc-contract-parity",
+        "config": "config-resolution",
+    }
+    for category, gate in gate_categories.items():
+        if category in categories and (category == "tests" or category in visible_categories):
+            gates.add(gate)
+    if truncated:
+        gates.add("widen-impact-query")
+    if profile == "release":
+        gates.add("release-gate")
+    return sorted(gates)
+
+
+def _impact_evidence(profile: str, edges: list[JsonObject], *, item_limit: int) -> list[JsonObject]:
+    preferred_edge_kinds = _IMPACT_CATEGORY_EDGES.get(profile, frozenset())
+    evidence_source = [edge for edge in edges if edge.get("kind") in preferred_edge_kinds] or edges
+    return [
+        {
+            "kind": edge.get("kind", ""),
+            "path": edge.get("path", ""),
+            "line": edge.get("line", 0),
+            "confidence": edge.get("confidence", ""),
+            "evidence": edge.get("evidence", ""),
+        }
+        for edge in evidence_source[: min(12, item_limit)]
+    ]
+
+
+def _impact_analysis(
+    *,
+    profile: str,
+    levels: list[_ImpactLevel],
+    edges: list[JsonObject],
+    reached_depth: int,
+    truncated: bool,
+    item_limit: int,
+) -> JsonObject:
+    """Project generic graph evidence through one deterministic ContextUnity risk lens."""
+    nodes = [node for level in levels for node in level["nodes"]]
+    categories = _impact_categories(nodes, edges)
+    visible_categories = _visible_impact_categories(profile, categories)
+    reasons = _impact_reasons(visible_categories, reached_depth=reached_depth, truncated=truncated)
+    gates = _impact_gates(profile, categories, visible_categories, truncated=truncated)
+    return {
+        "profile": profile,
+        "risk_level": _impact_risk_level(
+            visible_categories,
+            reached_depth=reached_depth,
+            truncated=truncated,
+            node_count=len(nodes),
+        ),
+        "reasons": reasons[:item_limit],
+        "affected_categories": sorted(categories)[:item_limit],
+        "recommended_gates": gates[:item_limit],
+        "evidence": _impact_evidence(profile, edges, item_limit=item_limit),
+        "caveats": [
+            "Derived static graph evidence is a source pointer, not architecture authority."
+        ][:item_limit],
+    }
 
 
 def resolve_selector(connection: sqlite3.Connection, selector: str) -> list[str]:
@@ -295,14 +460,23 @@ def query(
     return result
 
 
+def _path_edge_rank(edge: sqlite3.Row, profile: str) -> tuple[int, tuple[int, str, int, int]]:
+    """Rank equal-depth path candidates using exact edge semantics only."""
+    preferred = _IMPACT_CATEGORY_EDGES.get(profile, frozenset())
+    return (0 if str(edge["kind"]) in preferred else 1, _impact_edge_sort_key(edge))
+
+
 def find_path(
     connection: sqlite3.Connection,
     start: str,
     end: str,
     max_depth: int = 8,
     limit: int = 80,
+    profile: str = "runtime",
 ) -> JsonObject:
     connection.row_factory = sqlite3.Row
+    if profile not in _IMPACT_PROFILES:
+        raise LocalEvidenceInvalidArgumentError(f"unsupported path profile: {profile}")
     start_resolution, starts = _resolve_one(connection, start, candidate_limit=limit)
     end_resolution, ends = _resolve_one(connection, end, candidate_limit=limit)
     if not starts or not ends:
@@ -333,14 +507,15 @@ def find_path(
         if remaining == 0:
             truncated = True
             continue
-        outgoing = _edges_for_ids(
+        outgoing_probe = _edges_for_ids(
             connection,
             {current},
             "out",
-            row_limit=remaining + 1,
+            row_limit=remaining * 8 + 1,
         )
-        if len(outgoing) > remaining:
+        if len(outgoing_probe) > remaining:
             truncated = True
+        outgoing = sorted(outgoing_probe, key=lambda edge: _path_edge_rank(edge, profile))
         for edge in outgoing[:remaining]:
             destination = str(edge["dst"])
             if destination not in previous:
@@ -378,6 +553,13 @@ def find_path(
         "end_resolution": end_resolution,
         "nodes": _nodes_by_id(connection, node_ids),
         "edges": [row_dict(row) for row in path_edges],
+        "ranking": {
+            "profile": profile,
+            "score": sum(_path_edge_rank(edge, profile)[0] for edge in path_edges),
+            "edge_kinds": [str(edge["kind"]) for edge in path_edges],
+            "confidence": "exact",
+            "heuristics_used": False,
+        },
     }
 
 
@@ -452,12 +634,15 @@ def impact(
     depth: int = 3,
     limit: int = MAX_GRAPH_NODES,
     view: str = "full",
+    profile: str = "runtime",
 ) -> JsonObject:
     connection.row_factory = sqlite3.Row
     if limit < 1:
         raise LocalEvidenceInvalidArgumentError("impact limit must be positive")
     if view not in {"full", "summary", "paths-only"}:
         raise LocalEvidenceInvalidArgumentError(f"unsupported impact view: {view}")
+    if profile not in _IMPACT_PROFILES:
+        raise LocalEvidenceInvalidArgumentError(f"unsupported impact profile: {profile}")
 
     resolution, start = _resolve_one(connection, selector, candidate_limit=limit)
     if not start:
@@ -471,6 +656,14 @@ def impact(
             "node_count": 0,
             "edge_count": 0,
             "truncated": False,
+            "analysis": _impact_analysis(
+                profile=profile,
+                levels=[],
+                edges=[],
+                reached_depth=0,
+                truncated=False,
+                item_limit=limit,
+            ),
         }
         if view == "paths-only":
             empty["paths"] = []
@@ -519,6 +712,14 @@ def impact(
             break
 
     edge_rows = [row_dict(row) for row in _dedupe_relation_edges(edges.values())]
+    boundary_edges, boundary_truncated = _outgoing_impact_boundary_edges(
+        connection,
+        set(start),
+        limit=limit,
+    )
+    analysis_edge_rows = [
+        row_dict(row) for row in _dedupe_relation_edges([*edges.values(), *boundary_edges])
+    ]
     common: JsonObject = {
         "selector": selector,
         "resolution": resolution,
@@ -529,6 +730,14 @@ def impact(
         "node_count": len(visited),
         "edge_count": len(edge_rows),
         "truncated": truncated,
+        "analysis": _impact_analysis(
+            profile=profile,
+            levels=levels,
+            edges=analysis_edge_rows,
+            reached_depth=int(levels[-1]["depth"]),
+            truncated=truncated or boundary_truncated,
+            item_limit=limit,
+        ),
     }
     if view == "paths-only":
         common["paths"] = _source_paths(node for level in levels for node in level["nodes"])
@@ -552,6 +761,174 @@ def impact(
     common["levels"] = [{"depth": level["depth"], "nodes": level["nodes"]} for level in levels]
     common["edges"] = edge_rows
     return common
+
+
+def _exact_ownership(
+    connection: sqlite3.Connection,
+    node_ids: set[str],
+    *,
+    limit: int,
+) -> list[JsonObject]:
+    """Resolve manifest/path-derived component nodes already materialized by the indexer."""
+    incoming = _edges_for_ids(connection, node_ids, "in", row_limit=limit * 8 + 1)
+    owner_ids = {str(edge["src"]) for edge in incoming if edge["kind"] in {"owns", "contains"}}
+    owners = _nodes_by_id(connection, owner_ids)
+    return [node for node in owners if node["kind"] in {"component", "module"}][:limit]
+
+
+def explain(
+    connection: sqlite3.Connection,
+    selector: str,
+    *,
+    depth: int = 2,
+    limit: int = 80,
+    profile: str = "runtime",
+) -> JsonObject:
+    """Compose existing bounded graph primitives into one exact symbol explanation."""
+    connection.row_factory = sqlite3.Row
+    resolution, selected = _resolve_one(connection, selector, candidate_limit=limit)
+    if not selected:
+        return {
+            "selector": selector,
+            "resolution": resolution,
+            "ownership": [],
+            "boundaries": [],
+            "neighbors": {},
+            "impact": {},
+            "slice": {},
+            "composed_from": ["impact", "neighbors", "slice"],
+            "confidence": "exact",
+            "heuristics_used": False,
+            "truncated": bool(resolution.get("projection_truncated")),
+        }
+    boundary_rows, boundary_truncated = _outgoing_impact_boundary_edges(
+        connection,
+        selected,
+        limit=limit,
+    )
+    neighbor_result = neighbors(connection, selector, "both", 1, limit)
+    impact_result = impact(connection, selector, depth, limit, "summary", profile)
+    slice_result = slice_evidence(connection, selector, limit=limit)
+    neighbor_nodes = cast(list[JsonObject], neighbor_result["nodes"])
+    neighbor_edges = cast(list[JsonObject], neighbor_result["edges"])
+    slice_groups = cast(JsonObject, slice_result["groups"])
+    return {
+        "selector": selector,
+        "resolution": resolution,
+        "ownership": _exact_ownership(connection, selected, limit=limit),
+        "boundaries": [row_dict(row) for row in boundary_rows],
+        "neighbors": {
+            "node_count": len(neighbor_nodes),
+            "edge_count": len(neighbor_edges),
+            "edge_kinds": dict(
+                sorted(Counter(str(edge["kind"]) for edge in neighbor_edges).items())
+            ),
+            "paths": _source_paths(neighbor_nodes),
+            "suppressed_hub_count": len(cast(list[JsonObject], neighbor_result["suppressed_hubs"])),
+        },
+        "impact": impact_result,
+        "slice": {
+            "group_counts": {
+                key: len(cast(list[JsonObject], value))
+                for key, value in sorted(slice_groups.items())
+            },
+            "missing": slice_result["missing"],
+        },
+        "composed_from": ["impact", "neighbors", "slice"],
+        "confidence": "exact",
+        "heuristics_used": False,
+        "truncated": bool(
+            boundary_truncated
+            or neighbor_result["truncated"]
+            or impact_result["truncated"]
+            or not slice_result["complete"]
+        ),
+    }
+
+
+def diff_impact(
+    connection: sqlite3.Connection,
+    changed_paths: list[str],
+    *,
+    depth: int = 2,
+    limit: int = 80,
+    profile: str = "release",
+) -> JsonObject:
+    """Aggregate existing file-selector impact projections for a bounded Git changed set."""
+    changed_path_count = len(changed_paths)
+    if changed_path_count > limit:
+        changed_paths = changed_paths[:limit]
+        truncated = True
+    else:
+        truncated = False
+    changes: list[JsonObject] = []
+    categories: set[str] = set()
+    gates: set[str] = set()
+    reasons: set[str] = set()
+    evidence: list[JsonObject] = []
+    risk_rank = {"low": 0, "medium": 1, "high": 2}
+    risk_level = "low"
+    resolved_count = 0
+    for path in changed_paths:
+        result = impact(
+            connection,
+            f"file:{path}",
+            depth,
+            limit,
+            "summary",
+            profile,
+        )
+        analysis = cast(JsonObject, result["analysis"])
+        resolution = cast(JsonObject, result["resolution"])
+        candidate_ids = {
+            str(candidate["id"])
+            for candidate in cast(list[JsonObject], resolution.get("candidates", []))
+        }
+        owners = _exact_ownership(connection, candidate_ids, limit=limit)
+        if resolution.get("status") == "resolved":
+            resolved_count += 1
+        categories.update(cast(list[str], analysis["affected_categories"]))
+        gates.update(cast(list[str], analysis["recommended_gates"]))
+        reasons.update(cast(list[str], analysis["reasons"]))
+        evidence.extend(cast(list[JsonObject], analysis["evidence"]))
+        candidate_risk = str(analysis["risk_level"])
+        if risk_rank[candidate_risk] > risk_rank[risk_level]:
+            risk_level = candidate_risk
+        truncated = truncated or bool(result["truncated"])
+        changes.append(
+            {
+                "path": path,
+                "resolution": resolution,
+                "node_count": result["node_count"],
+                "edge_count": result["edge_count"],
+                "ownership": owners,
+                "analysis": {
+                    "risk_level": analysis["risk_level"],
+                    "reasons": analysis["reasons"],
+                    "affected_categories": analysis["affected_categories"],
+                    "recommended_gates": analysis["recommended_gates"],
+                },
+            }
+        )
+    return {
+        "changed_path_count": changed_path_count,
+        "analyzed_path_count": len(changed_paths),
+        "resolved_path_count": resolved_count,
+        "changes": changes,
+        "analysis": {
+            "profile": profile,
+            "risk_level": risk_level,
+            "reasons": sorted(reasons)[:limit],
+            "affected_categories": sorted(categories)[:limit],
+            "recommended_gates": sorted(gates)[:limit],
+            "evidence": evidence[:limit],
+            "caveats": [
+                "Diff impact composes file-selector graph evidence; it does not infer dynamic runtime behavior."
+            ][:limit],
+        },
+        "heuristics_used": False,
+        "truncated": truncated,
+    }
 
 
 def slice_evidence(

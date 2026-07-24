@@ -83,7 +83,17 @@ def code_map_build(
 
 def code_map_query(
     operation: Annotated[
-        Literal["doctor", "impact", "neighbors", "path", "query", "slice", "unwired"],
+        Literal[
+            "diff-impact",
+            "doctor",
+            "explain",
+            "impact",
+            "neighbors",
+            "path",
+            "query",
+            "slice",
+            "unwired",
+        ],
         Field(description="Closed graph operation to execute."),
     ],
     selector: Annotated[
@@ -107,6 +117,12 @@ def code_map_query(
         Literal["full", "paths-only", "summary"] | None,
         Field(description="Impact response detail; accepted only for impact."),
     ] = None,
+    profile: Annotated[
+        Literal["runtime", "contract", "security", "config", "tests", "release"] | None,
+        Field(
+            description="Deterministic risk/ranking lens for diff-impact, explain, impact, or path."
+        ),
+    ] = None,
     with_rationale: Annotated[
         bool | None,
         Field(description="Add a MemPalace rationale-query hint; accepted only for query."),
@@ -126,6 +142,7 @@ def code_map_query(
         limit=limit,
         direction=direction,
         view=view,
+        profile=profile,
         with_rationale=with_rationale,
         refresh=refresh,
     )
