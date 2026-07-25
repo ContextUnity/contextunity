@@ -46,20 +46,9 @@ class TestBuildSchemaSql:
             assert "jsonb_typeof(control_evidence) = 'object'" in sql
 
     def test_source_type_check_constraint(self):
-        """Source type enum must include legacy and Phase 3 canonical types."""
+        """Source types share the Core bounded-string contract."""
         sql = "\n".join(build_schema_sql(vector_dim=768))
-        for stype in (
-            "video",
-            "book",
-            "qa",
-            "web",
-            "knowledge",
-            "documentation",
-            "manual",
-            "auto_extract",
-            "synthesis",
-        ):
-            assert f"'{stype}'" in sql
+        assert "source_type IS NULL OR (length(source_type) BETWEEN 1 AND 128)" in sql
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -114,6 +103,18 @@ class TestColumnBackfill:
         """Every backfill statement must use IF NOT EXISTS or DROP IF EXISTS."""
         sql = "\n".join(build_column_backfill_sql())
         assert "IF NOT EXISTS" in sql or "IF EXISTS" in sql
+
+    def test_visibility_constraint_replacement_is_one_atomic_statement(self):
+        statements = [
+            statement
+            for statement in build_column_backfill_sql()
+            if "cells_visibility_check" in statement
+        ]
+        assert len(statements) == 1
+        assert "DO $$ BEGIN" in statements[0]
+        assert "DROP CONSTRAINT IF EXISTS cells_visibility_check" in statements[0]
+        assert "ADD CONSTRAINT cells_visibility_check" in statements[0]
+        assert "'internal'" not in statements[0]
 
 
 # ═══════════════════════════════════════════════════════════════════

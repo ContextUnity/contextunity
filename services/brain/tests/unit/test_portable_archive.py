@@ -364,7 +364,7 @@ class TestImport:
                 source_ref="trace-1",
                 scope_path="acme.memory",
                 confidence=0.7,
-                visibility="user",
+                visibility="private",
             )
         )
         run(
@@ -388,14 +388,14 @@ class TestImport:
         assert result["counts"].get("blackboard", 0) >= 1
 
         # legacy get_user_facts removed; query via cells instead
-        cells = run(target.query_cells(tenant_id=TENANT, cell_kind="fact", limit=10))
+        cells = run(target.query_cells(tenant_id=TENANT, user_id="u1", cell_kind="fact", limit=10))
         assert len(cells) >= 1
         imported = next(cell for cell in cells if cell["content"] == "name=Alice")
         assert imported["source_type"] == "auto_extract"
         assert imported["source_ref"] == "trace-1"
         assert imported["scope_path"] == "acme.memory"
         assert imported["confidence"] == 0.7
-        assert imported["visibility"] == "user"
+        assert imported["visibility"] == "private"
 
     def test_tenant_remap(self, store, run, tmp_path):
         run(
@@ -859,6 +859,21 @@ class TestImport:
         assert len(rows) == 1
         assert rows[0]["id"] == original_id
         assert rows[0]["metadata"] == {"latency_ms": 123, "selected_model": "test-model"}
+
+
+def test_portable_cell_record_rejects_unknown_visibility() -> None:
+    with pytest.raises(ValueError, match="visibility"):
+        CellRecord(
+            tenant_id=TENANT,
+            id="invalid-visibility",
+            content="must not import",
+            cell_kind="fact",
+            content_hash="sha256:invalid-visibility",
+            confidence=0.5,
+            visibility="workspace",  # type: ignore[arg-type]
+            created_at="2026-07-13T00:00:00+00:00",
+            updated_at="2026-07-13T00:00:00+00:00",
+        )
 
 
 # ── Embedding validation ─────────────────────────────────────────

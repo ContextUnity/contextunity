@@ -11,12 +11,15 @@ from uuid import UUID, uuid4
 
 import grpc
 from contextunity.core.grpc_client_errors import wrap_client_error
+from contextunity.core.parsing import json_dumps
 from contextunity.core.sdk.clients.brain.search_cells import (
     decode_search_cells,
     encode_search_cells_request,
 )
 from contextunity.core.sdk.payload import copy_wire_payload, get_bool, get_str
 from contextunity.core.search_cells import (
+    CellKind,
+    CellVisibility,
     SearchCellsMetadataFilter,
     SearchCellsRequest,
     SearchCellsResult,
@@ -41,6 +44,7 @@ class KnowledgeMixin(_MixinBase):
         tenant_id: str,
         query_text: str,
         scope: SearchScope,
+        cell_kinds: tuple[CellKind, ...] = (),
         source_types: tuple[str, ...] = (),
         metadata_filter: SearchCellsMetadataFilter | None = None,
         limit: int = 10,
@@ -50,6 +54,7 @@ class KnowledgeMixin(_MixinBase):
             tenant_id=tenant_id,
             query_text=query_text,
             scope=scope,
+            cell_kinds=cell_kinds,
             source_types=source_types,
             metadata_filter=metadata_filter or SearchCellsMetadataFilter(),
             limit=limit,
@@ -185,7 +190,7 @@ class KnowledgeMixin(_MixinBase):
     async def upsert_cell(
         self,
         *,
-        cell_kind: str,
+        cell_kind: CellKind,
         content: str,
         tenant_id: str | None = None,
         cell_id: str | None = None,
@@ -196,7 +201,7 @@ class KnowledgeMixin(_MixinBase):
         source_type: str = "manual",
         source_ref: str | None = None,
         confidence: float = 0.5,
-        visibility: str = "tenant",
+        visibility: CellVisibility = "tenant",
     ) -> ContextUnitPayload:
         """Upsert a canonical BrainCell using content hash for idempotency and source metadata."""
         payload: ContextUnitPayload = {
@@ -272,11 +277,15 @@ class KnowledgeMixin(_MixinBase):
         user_id: str | None = None,
         max_items: int = 10_000,
         page_size: int = 100,
+        max_response_bytes: int | None = None,
     ) -> list[ContextUnitPayload]:
         """Read a bounded complete cell result set through QueryCells pagination."""
         if max_items < 1 or page_size < 1 or page_size > 100:
             raise ValueError("query_all_cells requires max_items >= 1 and 1 <= page_size <= 100")
+        if max_response_bytes is not None and max_response_bytes < 1:
+            raise ValueError("query_all_cells requires max_response_bytes >= 1")
         records: list[ContextUnitPayload] = []
+        response_bytes = 0
         offset = 0
         while len(records) < max_items:
             requested = min(page_size, max_items - len(records))
@@ -291,6 +300,11 @@ class KnowledgeMixin(_MixinBase):
                 limit=requested,
                 offset=offset,
             )
+            if max_response_bytes is not None:
+                for record in page:
+                    response_bytes += len(json_dumps(record, ensure_ascii=False).encode())
+                    if response_bytes > max_response_bytes:
+                        raise ValueError("query_all_cells response byte budget exceeded")
             records.extend(page)
             if len(page) < requested:
                 break

@@ -38,6 +38,7 @@ def encode_search_cells_request(request: SearchCellsRequest) -> ContextUnitPaylo
         "tenant_id": request.tenant_id,
         "query_text": request.query_text,
         "scope": _scope_payload(request.scope),
+        "cell_kinds": list(request.cell_kinds),
         "source_types": list(request.source_types),
         "metadata_filter": metadata_filter,
         "limit": request.limit,

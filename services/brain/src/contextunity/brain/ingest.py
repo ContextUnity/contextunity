@@ -7,6 +7,8 @@ from typing import Protocol
 from contextunity.core import ContextUnit, get_contextunit_logger
 from contextunity.core.narrowing import as_json_dict_list, as_str
 from contextunity.core.sdk.models import UnitMetrics
+from contextunity.core.search_cells import validate_cell_visibility
+from contextunity.core.tenant_policy import canonical_cell_kind_for_tenant
 from contextunity.core.types import JsonDict
 
 from contextunity.brain.modules.intelligence.hub import IntelligenceHub
@@ -142,17 +144,23 @@ class IngestionService:
             if embedder is not None:
                 cell_metadata["embedding_enrichment"] = "pending"
 
+            cell_kind = canonical_cell_kind_for_tenant(tenant_id)
+            visibility = validate_cell_visibility(
+                as_str(enriched_metadata.get("visibility")) or "tenant"
+            )
+            if cell_kind == "documentation" and visibility != "tenant":
+                raise ValueError("_doc documentation cells require tenant ACL visibility")
             await self.storage.upsert_cell(
                 tenant_id=tenant_id,
                 user_id=user_id,
                 cell_id=doc_id,
-                cell_kind="document",
+                cell_kind=cell_kind,
                 content=chunk,
                 metadata=cell_metadata,
                 source_type=source_type,
                 source_ref=as_str(enriched_metadata.get("source_ref")) or None,
                 confidence=0.8,
-                visibility=as_str(enriched_metadata.get("visibility")) or "tenant",
+                visibility=visibility,
             )
             entities = as_json_dict_list(enriched_metadata.get("entities", []))
             await self.graph.add_data(unit, entities)

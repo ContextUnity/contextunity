@@ -224,6 +224,7 @@ async def test_search_cells_forwards_only_canonical_request_and_decodes_summary(
             path="system.blueprints",
             max_depth=3,
         ),
+        cell_kinds=("documentation",),
         metadata_filter=SearchCellsMetadataFilter(service="contextunity.docs"),
     )
 
@@ -237,6 +238,7 @@ async def test_search_cells_forwards_only_canonical_request_and_decodes_summary(
             "path": "system.blueprints",
             "max_depth": 3,
         },
+        "cell_kinds": ["documentation"],
         "source_types": [],
         "metadata_filter": {"service": "contextunity.docs"},
         "limit": 10,

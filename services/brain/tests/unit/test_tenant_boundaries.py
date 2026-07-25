@@ -45,16 +45,24 @@ def test_documentation_write_accepts_only_documentation_cells() -> None:
         content="reference",
         cell_kind="documentation",
         source_type="documentation",
+        visibility="tenant",
     )
-    with pytest.raises(SecurityError, match="documentation BrainCells"):
-        validate_tenant_write_policy(
-            token,
-            "_doc",
-            _context(),
-            content="reference",
-            cell_kind="fact",
-            source_type="manual",
-        )
+    invalid_writes = (
+        ("document", "documentation", "tenant"),
+        ("documentation", "documentation", "public"),
+        ("fact", "manual", "tenant"),
+    )
+    for cell_kind, source_type, visibility in invalid_writes:
+        with pytest.raises(SecurityError, match="documentation BrainCells"):
+            validate_tenant_write_policy(
+                token,
+                "_doc",
+                _context(),
+                content="reference",
+                cell_kind=cell_kind,
+                source_type=source_type,
+                visibility=visibility,
+            )
 
 
 def test_test_scope_rejects_obvious_personal_data() -> None:

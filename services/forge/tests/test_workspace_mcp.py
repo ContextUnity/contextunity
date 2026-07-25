@@ -878,6 +878,56 @@ def test_doc_job_mcp_status_sanitizes_persisted_worker_error(
     assert status.error_code == "FORGE_DOC_JOB_FAILED"
     assert status.error == "Documentation job failed; inspect local worker logs"
     assert "secret" not in status.model_dump_json()
+    assert status.failure_reason == "unknown_failure"
+
+
+def test_doc_job_mcp_status_exposes_allowlisted_failure_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.lab.mcp.tools import doc_job_tools
+
+    monkeypatch.setattr(
+        doc_job_tools,
+        "read_doc_job_status",
+        lambda _job_id: {
+            "job_id": "00000000-0000-0000-0000-000000000001",
+            "status": "failed",
+            "files_total": 1,
+            "files_completed": 0,
+            "files_failed": 1,
+            "error": "source_revision_changed",
+        },
+    )
+
+    status = doc_job_tools.get_doc_job_status("00000000-0000-0000-0000-000000000001")
+
+    assert status.failure_reason == "source_revision_changed"
+    assert status.error_code == "FORGE_DOC_JOB_FAILED"
+
+
+def test_doc_job_mcp_status_does_not_report_recovery_as_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.lab.mcp.tools import doc_job_tools
+
+    monkeypatch.setattr(
+        doc_job_tools,
+        "read_doc_job_status",
+        lambda _job_id: {
+            "job_id": "00000000-0000-0000-0000-000000000001",
+            "status": "queued",
+            "files_total": 1,
+            "files_completed": 0,
+            "files_failed": 0,
+            "error": "lease_recovered",
+        },
+    )
+
+    status = doc_job_tools.get_doc_job_status("00000000-0000-0000-0000-000000000001")
+
+    assert status.error_code is None
+    assert status.error is None
+    assert status.failure_reason is None
 
 
 @pytest.mark.asyncio

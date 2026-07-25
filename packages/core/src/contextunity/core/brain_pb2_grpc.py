@@ -384,7 +384,7 @@ class BrainServiceServicer(object):
 
     def SearchCells(self, request, context):
         """Canonical BrainCell semantic/hybrid search.
-        Request payload is one strict SearchCellsRequest: {tenant_id, query_text, scope, source_types, metadata_filter, limit}. Unknown and legacy fields reject.
+        Request payload is one strict SearchCellsRequest: {tenant_id, query_text, scope, cell_kinds, source_types, metadata_filter, limit}. An empty cell_kinds list searches every canonical kind; unknown and legacy fields reject.
         Stream payload is tagged SearchCellsItem data: zero or more SearchCell items followed by exactly one terminal SearchCellsSummary; nothing follows the summary.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)

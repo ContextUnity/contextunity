@@ -15,6 +15,7 @@ from contextunity.core.sdk.conversation import (
 )
 from contextunity.core.sdk.responses import TraceFinalizationReceipt
 from contextunity.core.sdk.types import TerminalTraceWire
+from contextunity.core.search_cells import CellVisibility
 from contextunity.core.types import ContextUnitPayload, JsonDict
 from contextunity.core.udb import DebugCase, FaultOccurrence
 from contextunity.worker.config import reset_config
@@ -116,7 +117,7 @@ class FakeBrain:
         source_type: str = "manual",
         source_ref: str | None = None,
         confidence: float = 0.5,
-        visibility: str = "tenant",
+        visibility: CellVisibility = "tenant",
     ) -> ContextUnitPayload:
         if self.fail_upsert:
             raise ConnectionError("upsert failed")

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, cast
 
 from contextunity.core.sdk.types import StrictPayloadModel
 from contextunity.core.types import JsonDict
@@ -11,6 +11,72 @@ from pydantic import AfterValidator, Field, StringConstraints, model_validator
 
 SEARCH_SCOPE_MAX_DEPTH = 64
 _SCOPE_PATH_PATTERN = re.compile(r"^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$")
+CELL_VISIBILITIES = frozenset({"private", "tenant", "public"})
+type CellVisibility = Literal["private", "tenant", "public"]
+CELL_KINDS = frozenset(
+    {
+        "chunk",
+        "concept",
+        "fact",
+        "preference",
+        "config",
+        "document",
+        "documentation",
+        "entity",
+        "summary",
+    }
+)
+# Known producer labels; the wire/storage contract remains bounded-open for legacy labels.
+SOURCE_TYPES = frozenset(
+    {
+        "video",
+        "book",
+        "qa",
+        "web",
+        "knowledge",
+        "documentation",
+        "product",
+        "dealer_product",
+        "auto_extract",
+        "manual",
+        "synthesis",
+        "test",
+        "config",
+        "runbook",
+        "memory",
+        "tool",
+        "retention",
+        "procedural",
+        "conversation_history",
+    }
+)
+type CellKind = Literal[
+    "chunk",
+    "concept",
+    "fact",
+    "preference",
+    "config",
+    "document",
+    "documentation",
+    "entity",
+    "summary",
+]
+
+
+def validate_cell_visibility(value: str) -> CellVisibility:
+    """Return the canonical persisted visibility or reject an unknown value."""
+    if value not in CELL_VISIBILITIES:
+        allowed = ", ".join(sorted(CELL_VISIBILITIES))
+        raise ValueError(f"invalid cell visibility {value!r}; allowed: {allowed}")
+    return cast(CellVisibility, value)
+
+
+def validate_cell_kind(value: str) -> CellKind:
+    """Return one canonical cell kind or reject an unknown persisted value."""
+    if value not in CELL_KINDS:
+        allowed = ", ".join(sorted(CELL_KINDS))
+        raise ValueError(f"invalid cell kind {value!r}; allowed: {allowed}")
+    return cast(CellKind, value)
 
 
 def validate_ltree_scope_path(value: str) -> str:
@@ -29,6 +95,14 @@ type BoundedSourceType = Annotated[
     str,
     StringConstraints(min_length=1, max_length=128),
 ]
+type SourceType = BoundedSourceType
+
+
+def validate_source_type(value: str) -> SourceType:
+    """Return a bounded persisted source type without read-time coercion."""
+    if not value or len(value) > 128:
+        raise ValueError("source type must be a non-empty string of at most 128 characters")
+    return value
 
 
 class SearchScope(StrictPayloadModel):
@@ -63,17 +137,17 @@ class SearchCell(StrictPayloadModel):
 
     id: str = Field(min_length=1, max_length=256)
     tenant_id: str = Field(min_length=1, max_length=128)
-    cell_kind: str = Field(min_length=1, max_length=128)
+    cell_kind: CellKind
     content: str
     score: float = Field(ge=0.0)
     vector_score: float | None = None
     text_score: float | None = None
-    source_type: BoundedSourceType
+    source_type: SourceType
     source_ref: str | None = Field(default=None, max_length=2048)
     scope_path: ScopePath | None = None
     content_hash: str | None = Field(default=None, max_length=256)
     confidence: float = Field(default=0.5, ge=0.0, le=1.0)
-    visibility: Literal["private", "tenant", "public"] = "tenant"
+    visibility: CellVisibility = "tenant"
     metadata: JsonDict = Field(default_factory=dict)
 
 
@@ -83,9 +157,17 @@ class SearchCellsRequest(StrictPayloadModel):
     tenant_id: str = Field(min_length=1, max_length=128)
     query_text: str = Field(min_length=1, max_length=8192)
     scope: SearchScope
-    source_types: tuple[BoundedSourceType, ...] = Field(default=(), max_length=32)
+    cell_kinds: tuple[CellKind, ...] = Field(default=(), max_length=len(CELL_KINDS))
+    source_types: tuple[SourceType, ...] = Field(default=(), max_length=32)
     metadata_filter: SearchCellsMetadataFilter = Field(default_factory=SearchCellsMetadataFilter)
     limit: int = Field(default=10, ge=1, le=100)
+
+    @model_validator(mode="after")
+    def validate_filters(self) -> Self:
+        """Reject duplicate kinds; an empty tuple explicitly means every kind."""
+        if len(set(self.cell_kinds)) != len(self.cell_kinds):
+            raise ValueError("cell_kinds must not contain duplicates")
+        return self
 
 
 class SearchCellsSummary(StrictPayloadModel):
@@ -158,6 +240,11 @@ class SearchCellsProtocolError(Exception):
 
 __all__ = [
     "BoundedSourceType",
+    "CELL_KINDS",
+    "SOURCE_TYPES",
+    "CELL_VISIBILITIES",
+    "CellKind",
+    "CellVisibility",
     "SEARCH_SCOPE_MAX_DEPTH",
     "ScopePath",
     "SearchCell",
@@ -171,5 +258,9 @@ __all__ = [
     "SearchCellsSummary",
     "SearchCellsSummaryItem",
     "SearchScope",
+    "SourceType",
     "validate_ltree_scope_path",
+    "validate_cell_kind",
+    "validate_cell_visibility",
+    "validate_source_type",
 ]

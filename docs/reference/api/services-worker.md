@@ -1013,7 +1013,7 @@ update_synapse_q(*, synapse_id: str, q_action: float | None = None, q_hypothesis
 ### Function `upsert_cell`
 
 ```python
-upsert_cell(*, cell_kind: str, content: str, tenant_id: str | None = None, cell_id: str | None = None, user_id: str | None = None, metadata: JsonDict | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> ContextUnitPayload
+upsert_cell(*, cell_kind: CellKind, content: str, tenant_id: str | None = None, cell_id: str | None = None, user_id: str | None = None, metadata: JsonDict | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> ContextUnitPayload
 ```
 
 ## `contextunity.worker.jobs.memory_synthesis_extract`

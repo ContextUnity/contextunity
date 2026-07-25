@@ -21,6 +21,9 @@ authorization helpers, and Forge MCP documentation tools.
   BrainCell shape. Semantic retrieval uses `SearchCells`; bounded filtered
   listing uses `QueryCells`. There is no `StoreBrainCells` RPC.
 - `_doc` authorization requires the tenant and `docs:read`/`docs:write` scopes.
+  Canonical `_doc` records require the exact pair `cell_kind=documentation` and
+  `source_type=documentation`: the former is semantic identity, while the latter
+  records ingestion provenance.
 - `visibility=internal` and `lifecycle=draft` are metadata defaults. A lifecycle
   state machine and visibility-tier authorization are not currently enforced.
 

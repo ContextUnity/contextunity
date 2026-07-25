@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from contextunity.core.search_cells import CellKind, CellVisibility
 from contextunity.core.types import JsonDict
 
 from .admin_analytics_ops import _SqliteAnalyticsAdminOpsMixin
@@ -84,7 +85,7 @@ class AsyncSqliteAdminOps:
         self,
         *,
         tenant_id: str,
-        cell_kind: str,
+        cell_kind: CellKind,
         content: str,
         metadata: JsonDict | None = None,
         cell_id: str | None = None,
@@ -94,7 +95,7 @@ class AsyncSqliteAdminOps:
         source_type: str = "manual",
         source_ref: str | None = None,
         confidence: float = 0.5,
-        visibility: str = "tenant",
+        visibility: CellVisibility = "tenant",
     ) -> JsonDict:
         return await self._storage.upsert_cell(
             tenant_id=tenant_id,

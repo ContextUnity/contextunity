@@ -9,6 +9,7 @@ from typing import ClassVar, Literal, Protocol
 from uuid import UUID
 
 from contextunity.core.sdk.types import ContextUnitPayload
+from contextunity.core.search_cells import CellVisibility
 from contextunity.core.types import JsonDict
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -125,7 +126,7 @@ class BrainRunbookWriter(Protocol):
         source_type: str = "manual",
         source_ref: str | None = None,
         confidence: float = 0.5,
-        visibility: str = "tenant",
+        visibility: CellVisibility = "tenant",
     ) -> ContextUnitPayload: ...
 
 
@@ -196,7 +197,7 @@ async def publish_phase4_runbook(
         source_type="documentation",
         source_ref=rendered.source_ref,
         confidence=1.0,
-        visibility="internal",
+        visibility="tenant",
     )
     if result.get("id") != rendered.cell_id or result.get("content_hash") != rendered.content_hash:
         raise RuntimeError("Brain returned inconsistent Phase 4 runbook identity")

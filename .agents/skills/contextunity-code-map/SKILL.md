@@ -7,6 +7,8 @@ description: Navigate the current ContextUnity checkout through Forge's trusted 
 
 Use **Code Map** for source orientation, never as architecture authority. Every
 result is a bounded source pointer that must be checked in the live checkout.
+This is the sole ContextUnity ownership and dependency-impact surface; do not
+chain a second impact engine before or after Code Map.
 
 ## Quick path
 

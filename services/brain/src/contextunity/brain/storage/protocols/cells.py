@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Protocol
 
+from contextunity.core.search_cells import CellKind, CellVisibility
 from contextunity.core.types import JsonDict
 
 
@@ -15,7 +16,7 @@ class BrainCellStorageProtocol(Protocol):
         self,
         *,
         tenant_id: str,
-        cell_kind: str,
+        cell_kind: CellKind,
         content: str,
         metadata: JsonDict | None = None,
         cell_id: str | None = None,
@@ -25,7 +26,7 @@ class BrainCellStorageProtocol(Protocol):
         source_type: str = "manual",
         source_ref: str | None = None,
         confidence: float = 0.5,
-        visibility: str = "tenant",
+        visibility: CellVisibility = "tenant",
     ) -> JsonDict:
         """Upsert a canonical BrainCell (idempotent on content_hash when supplied)."""
         ...

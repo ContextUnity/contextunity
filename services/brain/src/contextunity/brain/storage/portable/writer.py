@@ -19,6 +19,11 @@ from contextunity.core.narrowing import (
     as_str,
     as_str_list,
 )
+from contextunity.core.search_cells import (
+    validate_cell_kind,
+    validate_cell_visibility,
+    validate_source_type,
+)
 from contextunity.core.tenant_policy import (
     is_production_export_tenant,
     validate_tenant_id,
@@ -344,13 +349,13 @@ class BrainPortableArchiveWriter:
                         tenant_id=tenant_id,
                         id=node_id,
                         content=as_str(d.get("content")),
-                        cell_kind=as_str(d.get("cell_kind"), default="concept"),
-                        source_type=as_str(d.get("source_type"), default="manual"),
+                        cell_kind=validate_cell_kind(as_str(d.get("cell_kind"))),
+                        source_type=validate_source_type(as_str(d.get("source_type"))),
                         source_ref=as_str(d.get("source_ref")) or None,
                         scope_path=as_str(d.get("scope_path")) or None,
                         content_hash=as_str(d.get("content_hash")),
                         confidence=as_float(d.get("confidence")),
-                        visibility=as_str(d.get("visibility"), default="tenant"),
+                        visibility=validate_cell_visibility(as_str(d.get("visibility"))),
                         metadata=json_dict_field(d.get("struct_data")),
                         user_id=as_str(d.get("user_id")) or None,
                         created_at=as_str(d.get("created_at")),

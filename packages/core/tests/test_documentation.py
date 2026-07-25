@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextunity.core.documentation import (
+    DEFAULT_DOCUMENTATION_VISIBILITY,
     DEFAULT_LIFECYCLE,
     DEFAULT_VISIBILITY,
     DOCUMENTATION_CELL_KIND,
@@ -13,7 +14,8 @@ from contextunity.core.documentation import (
 def test_documentation_metadata_defaults_are_canonical() -> None:
     """All services share one canonical documentation-cell metadata shape."""
     assert DEFAULT_LIFECYCLE == "draft"
-    assert DEFAULT_VISIBILITY == "internal"
+    assert DEFAULT_VISIBILITY == "tenant"
+    assert DEFAULT_DOCUMENTATION_VISIBILITY == "internal"
     assert DOCUMENTATION_CELL_KIND == "documentation"
 
 

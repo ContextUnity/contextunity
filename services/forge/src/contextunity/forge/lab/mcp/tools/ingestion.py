@@ -7,8 +7,9 @@ from contextlib import asynccontextmanager
 from typing import TypedDict
 
 from contextunity.core import BrainClient
+from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.logging import get_contextunit_logger
-from contextunity.core.tenant_policy import resolve_documentation_tenant
+from contextunity.core.tenant_policy import DOC_TENANT_ID
 
 from contextunity.forge.config import get_config
 from contextunity.forge.documentation.sources import (
@@ -64,16 +65,11 @@ async def open_brain_for_refresh() -> AsyncGenerator[BrainClient]:
 
 
 def documentation_tenant() -> str:
-    """Resolve the configured documentation tenant through core policy."""
+    """Return the exact production documentation tenant or fail closed."""
     configured = get_config().brain_tenant
-    resolved = resolve_documentation_tenant(configured)
-    if resolved != configured:
-        logger.warning(
-            "Unsupported documentation tenant %r; using safe fallback %r",
-            configured,
-            resolved,
-        )
-    return resolved
+    if configured != DOC_TENANT_ID:
+        raise ConfigurationError(message="Documentation tenant must be _doc")
+    return DOC_TENANT_ID
 
 
 def list_doc_sources(paths: list[str] | None = None) -> list[DocSourceResult]:

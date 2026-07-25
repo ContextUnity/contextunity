@@ -389,6 +389,68 @@ class _EmbeddingService(EmbeddingHandlersMixin):
         return [0.1]
 
 
+class _DocumentationEmbeddingStorage:
+    async def get_cell(self, **_: object) -> dict[str, object]:
+        return {
+            "content": "documentation content",
+            "cell_kind": "documentation",
+            "source_type": "documentation",
+            "visibility": "tenant",
+        }
+
+    async def enqueue_embedding_job(self, **_: object) -> dict[str, object]:
+        return {"status": "pending", "job_id": "embedding-1"}
+
+
+class _DocumentationEmbeddingService(EmbeddingHandlersMixin):
+    def __init__(self) -> None:
+        self.storage = _DocumentationEmbeddingStorage()
+
+
+@pytest.mark.asyncio
+async def test_doc_embedding_enqueue_preserves_visibility_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Documentation cells pass their persisted ACL visibility to policy validation."""
+    from types import SimpleNamespace
+
+    from contextunity.brain.service.handlers import embedding as handler
+
+    service = _DocumentationEmbeddingService()
+    policy: dict[str, object] = {}
+    monkeypatch.setattr(handler, "extract_token_from_context", lambda _: object())
+    monkeypatch.setattr(handler, "validate_token_for_write", lambda *args, **kwargs: None)
+    monkeypatch.setattr(handler, "resolve_tenant_id", lambda *_: "_doc")
+    monkeypatch.setattr(
+        handler,
+        "validate_tenant_write_policy",
+        lambda *args, **kwargs: policy.update(kwargs),
+    )
+    monkeypatch.setattr(
+        handler,
+        "get_core_config",
+        lambda: SimpleNamespace(
+            embedding_enrichment=SimpleNamespace(enabled=True, max_pending_per_tenant=10),
+            embeddings=SimpleNamespace(space_id="default"),
+        ),
+    )
+    request = ContextUnit(
+        payload={
+            "tenant_id": "_doc",
+            "cell_id": "cell-1",
+            "content_hash": "sha256:one",
+        }
+    ).to_protobuf(contextunit_pb2)
+
+    response = await service.EnqueueCellEmbedding(request, SimpleNamespace())
+
+    assert ContextUnit.from_protobuf(response).payload == {
+        "status": "pending",
+        "job_id": "embedding-1",
+    }
+    assert policy["visibility"] == "tenant"
+
+
 @pytest.mark.asyncio
 async def test_dimension_mismatch_is_returned_as_typed_terminal_candidate(
     monkeypatch: pytest.MonkeyPatch,

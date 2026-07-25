@@ -13,6 +13,8 @@ from contextunity.core.sdk.conversation import (
 )
 from contextunity.core.sdk.responses import SynapseRecord
 from contextunity.core.search_cells import (
+    CellKind,
+    CellVisibility,
     SearchCellsMetadataFilter,
     SearchCellsResult,
     SearchScope,
@@ -126,7 +128,7 @@ class BrainClientProtocol(Protocol):
     async def upsert_cell(
         self,
         *,
-        cell_kind: str,
+        cell_kind: CellKind,
         content: str,
         tenant_id: str | None = None,
         cell_id: str | None = None,
@@ -137,7 +139,7 @@ class BrainClientProtocol(Protocol):
         source_type: str = "manual",
         source_ref: str | None = None,
         confidence: float = 0.5,
-        visibility: str = "tenant",
+        visibility: CellVisibility = "tenant",
     ) -> ContextUnitPayload:
         """Upsert a canonical BrainCell."""
         ...

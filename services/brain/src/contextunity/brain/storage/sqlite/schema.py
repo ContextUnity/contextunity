@@ -9,12 +9,13 @@ import sqlite3
 from uuid import UUID
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.search_cells import CELL_KINDS
 from contextunity.core.types import JsonDict, is_json_dict
 
 logger = get_contextunit_logger(__name__)
 
 # Current schema version — bump when adding tables/columns.
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 14
 
 # CP-1 breaking preflight rename map (legacy -> canonical), mirrors the
 # Postgres preflight in `postgres/schema.py`. A developer's persistent
@@ -198,6 +199,180 @@ def apply_preflight_renames(db: sqlite3.Connection) -> None:
             db.execute("ALTER TABLE cells ADD COLUMN confidence REAL NOT NULL DEFAULT 0.5")
         if "visibility" not in cells_columns:
             db.execute("ALTER TABLE cells ADD COLUMN visibility TEXT NOT NULL DEFAULT 'tenant'")
+
+
+def ensure_cell_visibility_guards(db: sqlite3.Connection) -> None:
+    """Enforce the closed ACL domain on upgraded SQLite tables."""
+    db.executescript(
+        """
+        CREATE TRIGGER IF NOT EXISTS cells_visibility_insert_guard
+        BEFORE INSERT ON cells
+        WHEN NEW.visibility NOT IN ('private','tenant','public')
+        BEGIN
+            SELECT RAISE(ABORT, 'invalid cell visibility');
+        END;
+        CREATE TRIGGER IF NOT EXISTS cells_visibility_update_guard
+        BEFORE UPDATE OF visibility ON cells
+        WHEN NEW.visibility NOT IN ('private','tenant','public')
+        BEGIN
+            SELECT RAISE(ABORT, 'invalid cell visibility');
+        END;
+        """
+    )
+
+
+def ensure_cell_kind_guards(db: sqlite3.Connection) -> None:
+    """Enforce the canonical CellKind domain on upgraded SQLite tables."""
+    allowed = ", ".join(repr(kind) for kind in sorted(CELL_KINDS))
+    db.executescript(
+        f"""
+        CREATE TRIGGER IF NOT EXISTS cells_cell_kind_insert_guard
+        BEFORE INSERT ON cells
+        WHEN NEW.cell_kind NOT IN ({allowed})
+        BEGIN
+            SELECT RAISE(ABORT, 'invalid cell kind');
+        END;
+        CREATE TRIGGER IF NOT EXISTS cells_cell_kind_update_guard
+        BEFORE UPDATE OF cell_kind ON cells
+        WHEN NEW.cell_kind NOT IN ({allowed})
+        BEGIN
+            SELECT RAISE(ABORT, 'invalid cell kind');
+        END;
+        """
+    )
+
+
+def ensure_source_type_guards(db: sqlite3.Connection) -> None:
+    """Enforce the bounded source-type domain on SQLite."""
+    db.executescript(
+        """
+        CREATE TRIGGER IF NOT EXISTS cells_source_type_insert_guard
+        BEFORE INSERT ON cells
+        WHEN NEW.source_type IS NOT NULL
+             AND (length(NEW.source_type) < 1 OR length(NEW.source_type) > 128)
+        BEGIN
+            SELECT RAISE(ABORT, 'invalid cell source type');
+        END;
+        CREATE TRIGGER IF NOT EXISTS cells_source_type_update_guard
+        BEFORE UPDATE OF source_type ON cells
+        WHEN NEW.source_type IS NOT NULL
+             AND (length(NEW.source_type) < 1 OR length(NEW.source_type) > 128)
+        BEGIN
+            SELECT RAISE(ABORT, 'invalid cell source type');
+        END;
+        """
+    )
+
+
+def apply_documentation_visibility_migration(db: sqlite3.Connection) -> JsonDict:
+    """Reconcile CU-485 once and preserve its immutable first-apply receipt."""
+    receipt_key = "migration_0013_documentation_visibility"
+    existing = db.execute("SELECT value FROM schema_meta WHERE key = ?", (receipt_key,)).fetchone()
+    if existing is not None:
+        decoded: object = json.loads(str(existing[0]))
+        expected_keys = {"matched", "updated", "residual", "out_of_scope_changed"}
+        if not is_json_dict(decoded) or set(decoded) != expected_keys:
+            raise sqlite3.IntegrityError("invalid documentation visibility migration receipt")
+        counts: dict[str, int] = {}
+        for key in expected_keys:
+            value = decoded.get(key)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                raise sqlite3.IntegrityError("invalid documentation visibility migration receipt")
+            counts[key] = value
+        if (
+            counts["updated"] != counts["matched"]
+            or counts["residual"] != 0
+            or counts["out_of_scope_changed"] != 0
+        ):
+            raise sqlite3.IntegrityError("invalid documentation visibility migration receipt")
+        return JsonDict(counts)
+
+    predicate = "tenant_id = '_doc' AND source_type = 'documentation' AND visibility = 'internal'"
+    target_ids = {
+        str(row[0]) for row in db.execute(f"SELECT id FROM cells WHERE {predicate}").fetchall()
+    }
+    affected_ids = {
+        str(row[0])
+        for row in db.execute(
+            f"UPDATE cells SET visibility = 'tenant' WHERE {predicate} RETURNING id"
+        ).fetchall()
+    }
+    residual = int(db.execute(f"SELECT COUNT(*) FROM cells WHERE {predicate}").fetchone()[0])
+    receipt: JsonDict = {
+        "matched": len(target_ids),
+        "updated": len(affected_ids),
+        "residual": residual,
+        "out_of_scope_changed": len(affected_ids - target_ids),
+    }
+    if (
+        receipt["updated"] != receipt["matched"]
+        or residual != 0
+        or receipt["out_of_scope_changed"] != 0
+    ):
+        raise sqlite3.IntegrityError("documentation visibility migration verification failed")
+    db.execute(
+        "INSERT INTO schema_meta (key, value) VALUES (?, ?)",
+        (receipt_key, json.dumps(receipt, sort_keys=True)),
+    )
+    return receipt
+
+
+def apply_documentation_cell_kind_migration(db: sqlite3.Connection) -> JsonDict:
+    """Repair legacy `_doc` document kinds with immutable evidence."""
+    receipt_key = "migration_0014_documentation_cell_kind"
+    existing = db.execute("SELECT value FROM schema_meta WHERE key = ?", (receipt_key,)).fetchone()
+    if existing is not None:
+        decoded: object = json.loads(str(existing[0]))
+        expected_keys = {"matched", "updated", "residual", "out_of_scope_changed"}
+        if not is_json_dict(decoded) or set(decoded) != expected_keys:
+            raise sqlite3.IntegrityError("invalid documentation cell kind migration receipt")
+        counts: dict[str, int] = {}
+        for key in expected_keys:
+            value = decoded.get(key)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                raise sqlite3.IntegrityError("invalid documentation cell kind migration receipt")
+            counts[key] = value
+        if (
+            counts["updated"] != counts["matched"]
+            or counts["residual"] != 0
+            or counts["out_of_scope_changed"] != 0
+        ):
+            raise sqlite3.IntegrityError("invalid documentation cell kind migration receipt")
+        return JsonDict(counts)
+
+    predicate = (
+        "tenant_id = '_doc' AND (cell_kind = 'document' OR cell_kind = 'documentation') "
+        "AND (cell_kind = 'document' OR source_type <> 'documentation' "
+        "OR source_type IS NULL OR visibility <> 'tenant' OR visibility IS NULL)"
+    )
+    target_ids = {
+        str(row[0]) for row in db.execute(f"SELECT id FROM cells WHERE {predicate}").fetchall()
+    }
+    affected_ids = {
+        str(row[0])
+        for row in db.execute(
+            f"UPDATE cells SET cell_kind = 'documentation', source_type = 'documentation', visibility = 'tenant' "
+            f"WHERE {predicate} RETURNING id"
+        ).fetchall()
+    }
+    residual = int(db.execute(f"SELECT COUNT(*) FROM cells WHERE {predicate}").fetchone()[0])
+    receipt: JsonDict = {
+        "matched": len(target_ids),
+        "updated": len(affected_ids),
+        "residual": residual,
+        "out_of_scope_changed": len(affected_ids - target_ids),
+    }
+    if (
+        receipt["updated"] != receipt["matched"]
+        or residual != 0
+        or receipt["out_of_scope_changed"] != 0
+    ):
+        raise sqlite3.IntegrityError("documentation cell kind migration verification failed")
+    db.execute(
+        "INSERT INTO schema_meta (key, value) VALUES (?, ?)",
+        (receipt_key, json.dumps(receipt, sort_keys=True)),
+    )
+    return receipt
 
 
 def apply_udb_digest_upgrade(db: sqlite3.Connection) -> None:
@@ -435,7 +610,7 @@ def build_core_ddl() -> list[str]:
             scope_path      TEXT,
             content_hash    TEXT,
             confidence      REAL NOT NULL DEFAULT 0.5,
-            visibility      TEXT NOT NULL DEFAULT 'tenant',
+            visibility      TEXT NOT NULL DEFAULT 'tenant' CHECK (visibility IN ('private','tenant','public')),
             created_at      TEXT DEFAULT (datetime('now')),
             updated_at      TEXT DEFAULT (datetime('now'))
         )
@@ -772,8 +947,13 @@ def build_vector_ddl(vector_dim: int) -> list[str]:
 
 __all__ = [
     "SCHEMA_VERSION",
+    "apply_documentation_cell_kind_migration",
+    "apply_documentation_visibility_migration",
     "apply_preflight_renames",
     "apply_udb_digest_upgrade",
     "build_core_ddl",
     "build_vector_ddl",
+    "ensure_cell_kind_guards",
+    "ensure_cell_visibility_guards",
+    "ensure_source_type_guards",
 ]

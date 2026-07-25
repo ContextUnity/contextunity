@@ -1,7 +1,7 @@
 # ContextUnity Repo Map
 
 Generated for agent orientation. Use as an index, not as architectural proof.
-Generated: 2026-07-23T18:21:13Z
+Generated: 2026-07-25T04:47:15Z
 Engine: griffe + curated component anchors
 Canonical detailed API docs: docs/reference/api/index.md
 Canonical API JSON: ../planner/.config/index/api.json
@@ -19,8 +19,8 @@ Excluded: extensions, migrations, egg-info, generated protobuf stubs, static/ven
 - Package: `contextunity.core`
 - Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 - API: `docs/reference/api/packages-core.md`
-- Modules indexed: 239
-- Public symbols indexed: 872
+- Modules indexed: 240
+- Public symbols indexed: 878
 
 Key anchors:
 - `packages/core/README.md`
@@ -75,8 +75,8 @@ Test anchors:
 - `packages/cli/tests/test_auth_stage_b_e2e.py`
 - `packages/cli/tests/test_blackboard_smoke_command.py`
 - `packages/cli/tests/test_cli_config.py`
+- `packages/cli/tests/test_docs_commands.py`
 - `packages/cli/tests/test_fault_spool_cli.py`
-- `packages/cli/tests/test_fault_spool_commands.py`
 
 Symbol-dense modules:
 - `contextunity.cli.main` (13 symbols)
@@ -93,7 +93,7 @@ Symbol-dense modules:
 - Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 - API: `docs/reference/api/services-brain.md`
 - Modules indexed: 308
-- Public symbols indexed: 866
+- Public symbols indexed: 875
 
 Key anchors:
 - `services/brain/README.md`
@@ -119,9 +119,9 @@ Symbol-dense modules:
 - `contextunity.brain.payloads.memory` (29 symbols)
 - `contextunity.brain.ingestion.rag.settings` (21 symbols)
 - `contextunity.brain.ingestion.rag.protocols` (20 symbols)
-- `contextunity.brain.search_cells` (16 symbols)
+- `contextunity.brain.search_cells` (19 symbols)
+- `contextunity.brain.core.exceptions` (14 symbols)
 - `contextunity.brain.ingestion.rag.core.utils` (14 symbols)
-- `contextunity.brain.core.exceptions` (13 symbols)
 
 ### ContextRouter
 
@@ -204,7 +204,7 @@ Symbol-dense modules:
 - Role: Observability dashboards (GridViewSpec) and unified MCP devtools surface.
 - API: `docs/reference/api/services-forge.md`
 - Modules indexed: 131
-- Public symbols indexed: 386
+- Public symbols indexed: 389
 
 Key anchors:
 - `services/forge/README.md`
@@ -227,7 +227,7 @@ Test anchors:
 - `services/forge/tests/test_brain_admin_client_extended.py`
 
 Symbol-dense modules:
-- `contextunity.forge.workspace.code_map.index_queries` (12 symbols)
+- `contextunity.forge.workspace.code_map.index_queries` (14 symbols)
 - `contextunity.forge.workspace.contracts` (12 symbols)
 - `contextunity.forge.lab.mcp.tools.docs` (11 symbols)
 - `contextunity.forge.workspace.code_map.index_model` (11 symbols)

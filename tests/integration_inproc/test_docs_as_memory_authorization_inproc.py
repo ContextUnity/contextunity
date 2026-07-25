@@ -74,7 +74,7 @@ async def test_documentation_scope_allows_documentation_cell_write(
         cell_kind="documentation",
         content="canonical documentation record",
         source_type="documentation",
-        metadata={"visibility": "internal"},
+        metadata={"documentation_visibility": "internal"},
     )
 
     assert result["tenant_id"] == "_doc"

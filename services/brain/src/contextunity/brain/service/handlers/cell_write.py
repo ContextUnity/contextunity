@@ -7,7 +7,9 @@ from collections.abc import AsyncIterator
 import grpc
 from contextunity.core import contextunit_pb2
 from contextunity.core.grpc_errors import grpc_error_handler, grpc_stream_error_handler
+from contextunity.core.narrowing import as_str
 from contextunity.core.permissions import Permissions
+from contextunity.core.tenant_policy import canonical_cell_kind_for_tenant
 from contextunity.core.types import JsonDict
 
 from ...core.exceptions import BrainCellNotFoundError
@@ -17,6 +19,11 @@ from ...payloads import (
     IngestDocumentPayload,
     QueryCellsPayload,
     UpsertCellPayload,
+)
+from ...search_cells import (
+    project_cell_kind,
+    project_cell_source_type,
+    project_cell_visibility,
 )
 from ..handler_base import BrainHandlerBase
 from ..helpers import (
@@ -53,8 +60,9 @@ class CellWriteHandlersMixin(BrainHandlerBase):
             tenant_id,
             context,
             content=params.content,
-            cell_kind="document",
+            cell_kind=canonical_cell_kind_for_tenant(tenant_id),
             source_type=params.source_type,
+            visibility=as_str(params.metadata.get("visibility")) or "tenant",
         )
         validate_user_access(token, params.user_id, context)
         from contextunity.brain.ingest import IngestionService
@@ -88,6 +96,7 @@ class CellWriteHandlersMixin(BrainHandlerBase):
             content=params.content,
             cell_kind=params.cell_kind,
             source_type=params.source_type,
+            visibility=params.visibility,
         )
         validate_user_access(token, params.user_id, context)
         result = await self.storage.upsert_cell(
@@ -109,12 +118,12 @@ class CellWriteHandlersMixin(BrainHandlerBase):
                 {
                     "id": result.get("id"),
                     "tenant_id": result.get("tenant_id"),
-                    "cell_kind": result.get("cell_kind"),
-                    "source_type": result.get("source_type"),
+                    "cell_kind": project_cell_kind(result.get("cell_kind")),
+                    "source_type": project_cell_source_type(result.get("source_type")),
                     "scope_path": result.get("scope_path"),
                     "content_hash": result.get("content_hash"),
                     "confidence": result.get("confidence"),
-                    "visibility": result.get("visibility"),
+                    "visibility": project_cell_visibility(result.get("visibility")),
                     "created_at": result.get("created_at"),
                     "updated_at": result.get("updated_at"),
                 }
@@ -148,22 +157,31 @@ class CellWriteHandlersMixin(BrainHandlerBase):
                 offset=params.offset,
                 user_id=params.user_id,
             )
-        for result in results:
+        projected_results = [
+            (
+                result,
+                project_cell_kind(result.get("cell_kind")),
+                project_cell_source_type(result.get("source_type")),
+                project_cell_visibility(result.get("visibility")),
+            )
+            for result in results
+        ]
+        for result, cell_kind, source_type, visibility in projected_results:
             yield make_response(
                 payload=JsonDict(
                     {
                         "id": result.get("id"),
                         "tenant_id": result.get("tenant_id"),
-                        "cell_kind": result.get("cell_kind"),
+                        "cell_kind": cell_kind,
                         "content": result.get("content"),
                         "metadata": result.get("metadata"),
                         "score": result.get("score"),
-                        "source_type": result.get("source_type"),
+                        "source_type": source_type,
                         "source_ref": result.get("source_ref"),
                         "scope_path": result.get("scope_path"),
                         "content_hash": result.get("content_hash"),
                         "confidence": result.get("confidence"),
-                        "visibility": result.get("visibility"),
+                        "visibility": visibility,
                     }
                 ),
                 parent_unit=unit,
@@ -194,6 +212,9 @@ class CellWriteHandlersMixin(BrainHandlerBase):
                 tenant_id=tenant_id,
                 cell_id=params.cell_id,
             )
+        result["cell_kind"] = project_cell_kind(result.get("cell_kind"))
+        result["source_type"] = project_cell_source_type(result.get("source_type"))
+        result["visibility"] = project_cell_visibility(result.get("visibility"))
         return make_response(payload=JsonDict(result), parent_unit=unit)
 
     @grpc_error_handler
@@ -214,6 +235,7 @@ class CellWriteHandlersMixin(BrainHandlerBase):
             context,
             cell_kind="documentation",
             source_type="documentation",
+            visibility="tenant",
         )
         result = await self.storage.delete_documentation_cells(
             tenant_id=tenant_id,

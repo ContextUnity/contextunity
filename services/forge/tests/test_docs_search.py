@@ -17,6 +17,7 @@ from contextunity.core.search_cells import (
 from contextunity.core.types import ContextUnitPayload
 
 from contextunity.forge.lab.core.exceptions import (
+    ContextForgeLabError,
     ForgeBrainDataError,
     ForgeBrainQueryError,
     ForgeBrainSearchError,
@@ -44,7 +45,7 @@ class _SearchBrain:
             SearchCell(
                 id="doc-cell",
                 tenant_id="_doc",
-                cell_kind="chunk",
+                cell_kind="documentation",
                 content="Runtime caller and fail-closed gate are required.",
                 score=0.8125,
                 source_type="documentation",
@@ -94,6 +95,7 @@ class _PagedBrain:
                 "content": f"chunk {index}",
                 "content_hash": f"sha256:{index}",
                 "source_type": "documentation",
+                "cell_kind": "documentation",
                 "metadata": {
                     "source_path": self.source_path,
                     "section": f"Section {index}",
@@ -160,6 +162,7 @@ async def test_search_docs_uses_semantic_brain_search(
         "query_text": "runtime caller fail closed",
         "scope": SearchScope(mode="tenant"),
         "limit": 3,
+        "cell_kinds": ("documentation",),
         "source_types": ("documentation",),
         "metadata_filter": SearchCellsMetadataFilter(service="contextunity.docs"),
     }
@@ -199,7 +202,7 @@ async def test_search_docs_returns_bounded_line_aware_preview(
             SearchCell(
                 id="long-doc-cell",
                 tenant_id="_doc",
-                cell_kind="chunk",
+                cell_kind="documentation",
                 content=content,
                 score=0.75,
                 source_type="documentation",
@@ -498,7 +501,7 @@ async def test_search_docs_rejects_unbounded_inputs_before_brain(
 
 
 @pytest.mark.asyncio
-async def test_search_docs_propagates_brain_failure_without_logging_exception_text(
+async def test_search_docs_propagates_brain_failure_without_logging_diagnostics(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -512,7 +515,131 @@ async def test_search_docs_propagates_brain_failure_without_logging_exception_te
 
     with pytest.raises(ForgeBrainSearchError, match="Brain search failed"):
         await docs.search_docs("runtime caller")
+    assert "search_docs Brain request failed" in caplog.text
     assert "brain unavailable" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_get_doc_rejects_non_documentation_cell_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.lab.mcp.tools import docs
+
+    brain = _PagedBrain()
+    first = next(iter(brain.records.values()))
+    first["cell_kind"] = "document"
+
+    @asynccontextmanager
+    async def _brain_context():
+        yield brain
+
+    monkeypatch.setattr(docs, "_open_brain", _brain_context)
+    with pytest.raises(ForgeBrainDataError):
+        await docs.get_doc(brain.source_path, limit=4)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ["list_docs", "doc_stats"])
+async def test_doc_aggregates_request_exact_documentation_pair(
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+) -> None:
+    from contextunity.forge.lab.mcp.tools import docs
+
+    class _Brain:
+        kwargs: dict[str, object] = {}
+
+        async def query_all_cells(self, **kwargs: object) -> list[dict[str, object]]:
+            self.kwargs = kwargs
+            return []
+
+    brain = _Brain()
+
+    @asynccontextmanager
+    async def _brain_context():
+        yield brain
+
+    monkeypatch.setattr(docs, "_open_brain", _brain_context)
+    await getattr(docs, tool)()
+    assert brain.kwargs["cell_kind"] == "documentation"
+    assert brain.kwargs["source_type"] == "documentation"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ["list_docs", "doc_stats"])
+async def test_doc_aggregates_reject_unbounded_persisted_identity(
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+) -> None:
+    from contextunity.forge.lab.mcp.tools import docs
+
+    class _Brain:
+        async def query_all_cells(self, **_kwargs: object) -> list[dict[str, object]]:
+            return [
+                {
+                    "cell_kind": "documentation",
+                    "source_type": "documentation",
+                    "metadata": {
+                        "source_path": "/host/private/docs.md",
+                        "service": "contextunity.docs",
+                        "doc_type": "guide",
+                    },
+                }
+            ]
+
+    @asynccontextmanager
+    async def _brain_context():
+        yield _Brain()
+
+    monkeypatch.setattr(docs, "_open_brain", _brain_context)
+    with pytest.raises(ForgeBrainDataError):
+        await getattr(docs, tool)()
+
+
+@pytest.mark.asyncio
+async def test_list_docs_rejects_aggregate_over_byte_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.lab.mcp.tools import docs
+
+    class _Brain:
+        async def query_all_cells(self, **_kwargs: object) -> list[dict[str, object]]:
+            return [
+                {
+                    "cell_kind": "documentation",
+                    "source_type": "documentation",
+                    "metadata": {
+                        "source_path": "docs/example.md",
+                        "service": "contextunity.docs",
+                        "doc_type": "guide",
+                    },
+                }
+            ]
+
+    @asynccontextmanager
+    async def _brain_context():
+        yield _Brain()
+
+    monkeypatch.setattr(docs, "_open_brain", _brain_context)
+    monkeypatch.setattr(docs, "MAX_DOC_RESPONSE_BYTES", 8)
+    with pytest.raises(ForgeBrainDataError):
+        await docs.list_docs()
+
+
+def test_forge_preserves_typed_brain_error_code() -> None:
+    from contextunity.core.exceptions import PlatformServiceError
+
+    from contextunity.forge.lab.mcp.tools import docs
+
+    upstream = PlatformServiceError(
+        "Brain SearchCells failed",
+        upstream_error_code="BRAIN_CELL_DATA_CONTRACT_ERROR",
+    )
+    with pytest.raises(ContextForgeLabError) as captured:
+        docs._raise_brain_failure(upstream, ForgeBrainSearchError)
+
+    assert captured.value.code == "FORGE_BRAIN_DATA_CONTRACT"
+    assert str(captured.value) == "Brain documentation data contract is invalid"
 
 
 @pytest.mark.asyncio

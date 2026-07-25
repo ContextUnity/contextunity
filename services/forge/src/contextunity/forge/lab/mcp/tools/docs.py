@@ -14,12 +14,13 @@ import asyncio
 import json
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import Annotated, TypedDict
+from pathlib import PurePosixPath
+from typing import Annotated, NoReturn, TypedDict, cast
 
 from contextunity.core import BrainClient, get_contextunit_logger
 from contextunity.core.sdk.payload import get_int, get_json_dict, get_str
 from contextunity.core.search_cells import SearchCellsMetadataFilter, SearchScope
-from contextunity.core.tenant_policy import resolve_documentation_tenant
+from contextunity.core.tenant_policy import DOC_TENANT_ID
 from contextunity.core.types import ContextUnitPayload, JsonDict
 from fastmcp import FastMCP
 from pydantic import BaseModel, ConfigDict, Field
@@ -31,6 +32,8 @@ from contextunity.forge.lab.brain_client import (
     require_system_operator,
 )
 from contextunity.forge.lab.core.exceptions import (
+    ContextForgeLabError,
+    ForgeBrainDataContractError,
     ForgeBrainDataError,
     ForgeBrainQueryError,
     ForgeBrainSearchError,
@@ -54,6 +57,8 @@ MAX_DOC_TYPE_CHARS = 128
 MAX_DOC_SERVICE_CHARS = 256
 MAX_DOC_SOURCE_PATH_CHARS = 4_096
 MAX_DOC_SEARCH_QUERY_CHARS = 4_096
+MAX_DOC_INDEX_RECORDS = 10_000
+MAX_DOC_INDEX_INPUT_BYTES = 64 * 1_024 * 1_024
 
 
 class DocSearchItem(BaseModel):
@@ -122,6 +127,18 @@ class DocumentResponse(BaseModel):
     chunks: list[DocumentChunk] = Field(default_factory=list)
 
 
+def _raise_brain_failure(exc: Exception, fallback: type[ContextForgeLabError]) -> NoReturn:
+    details: object = getattr(exc, "details", None)
+    upstream_code: object = (
+        cast(dict[object, object], details).get("upstream_error_code")
+        if isinstance(details, dict)
+        else None
+    )
+    if upstream_code == "BRAIN_CELL_DATA_CONTRACT_ERROR":
+        raise ForgeBrainDataContractError(upstream_service="Brain") from exc
+    raise fallback() from exc
+
+
 @asynccontextmanager
 async def _open_brain() -> AsyncGenerator[BrainClient]:
     """Open a Brain client bound to the bearer of this MCP tool call."""
@@ -143,6 +160,33 @@ def _bounded_index_text(
     if len(text) > max_chars:
         raise ForgeBrainDataError()
     return text
+
+
+def _project_doc_metadata(record: ContextUnitPayload) -> tuple[str, str, str]:
+    """Validate persisted document identity before MCP aggregation."""
+    metadata = _metadata(record)
+    if (
+        get_str(record, "cell_kind") != "documentation"
+        or get_str(record, "source_type") != SOURCE_TYPE
+    ):
+        raise ForgeBrainDataError()
+    source_path = _bounded_index_text(
+        metadata,
+        "source_path",
+        max_chars=MAX_DOC_SOURCE_PATH_CHARS,
+    )
+    service = _bounded_index_text(metadata, "service", max_chars=MAX_DOC_SERVICE_CHARS)
+    doc_type = _bounded_index_text(metadata, "doc_type", max_chars=MAX_DOC_TYPE_CHARS)
+    path = PurePosixPath(source_path)
+    if not source_path or path.is_absolute() or ".." in path.parts or "\\" in source_path:
+        raise ForgeBrainDataError()
+    return source_path, service, doc_type
+
+
+def _bounded_json_size(value: object) -> None:
+    encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+    if len(encoded) > MAX_DOC_RESPONSE_BYTES:
+        raise ForgeBrainDataError()
 
 
 def _search_content_preview(text: str) -> tuple[str, bool]:
@@ -181,16 +225,11 @@ def _document_response_size(response: DocumentResponse) -> int:
 
 
 def _tenant() -> str:
-    """Return the configured doc tenant (ForgeConfig.brain_tenant, defaults to ``_doc``)."""
+    """Return the exact production documentation tenant or fail closed."""
     configured = get_config().brain_tenant
-    resolved = resolve_documentation_tenant(configured)
-    if resolved != configured:
-        logger.warning(
-            "Unsupported documentation tenant %r; using safe fallback %r",
-            configured,
-            resolved,
-        )
-    return resolved
+    if configured != DOC_TENANT_ID:
+        raise ForgeLabInvalidArgumentError("Documentation tenant must be _doc")
+    return DOC_TENANT_ID
 
 
 def _metadata(record: ContextUnitPayload) -> JsonDict:
@@ -312,13 +351,15 @@ async def search_docs(
         or limit > 100
     ):
         raise ForgeLabInvalidArgumentError("Invalid documentation search bounds")
+    tenant = _tenant()
     async with _open_brain() as brain:
         try:
             metadata_filter = SearchCellsMetadataFilter(service=service, doc_type=doc_type)
             search_result = await brain.search_cells(
-                tenant_id=_tenant(),
+                tenant_id=tenant,
                 query_text=query,
                 scope=SearchScope(mode="tenant"),
+                cell_kinds=("documentation",),
                 source_types=(SOURCE_TYPE,),
                 metadata_filter=metadata_filter,
                 limit=limit,
@@ -330,7 +371,11 @@ async def search_docs(
                 if _matches_filters(result.metadata, service=service, doc_type=doc_type)
             ][:limit]
             for result in filtered_results:
-                if len(result.content) > MAX_DOC_CHUNK_CHARS:
+                if (
+                    result.cell_kind != "documentation"
+                    or result.source_type != SOURCE_TYPE
+                    or len(result.content) > MAX_DOC_CHUNK_CHARS
+                ):
                     raise ForgeBrainDataError()
                 _bounded_index_text(result.metadata, "service", max_chars=MAX_DOC_SERVICE_CHARS)
                 _bounded_index_text(result.metadata, "doc_type", max_chars=MAX_DOC_TYPE_CHARS)
@@ -357,8 +402,8 @@ async def search_docs(
         except ForgeBrainDataError:
             raise
         except Exception as exc:
-            logger.error("search_docs failed")
-            raise ForgeBrainSearchError() from exc
+            logger.warning("search_docs Brain request failed")
+            _raise_brain_failure(exc, ForgeBrainSearchError)
 
     items: list[DocSearchItem] = []
     for result in filtered_results:
@@ -433,10 +478,10 @@ async def get_doc(
         or offset > MAX_DOC_OFFSET
     ):
         raise ForgeLabInvalidArgumentError("Invalid documentation page bounds")
+    tenant = _tenant()
     async with _open_brain() as brain:
         try:
             indexes = list(range(offset, offset + limit + 1))
-            tenant = _tenant()
             probe: list[ContextUnitPayload | None] = []
             for batch_start in range(0, len(indexes), MAX_PARALLEL_DOC_READS):
                 batch = indexes[batch_start : batch_start + MAX_PARALLEL_DOC_READS]
@@ -461,6 +506,7 @@ async def get_doc(
                 if (
                     get_str(metadata, "source_path") != source_path
                     or metadata.get("chunk_index") != chunk_index
+                    or get_str(record, "cell_kind") != "documentation"
                     or get_str(record, "source_type") != SOURCE_TYPE
                 ):
                     raise ForgeBrainDataError()
@@ -473,8 +519,8 @@ async def get_doc(
         except ForgeBrainDataError:
             raise
         except Exception as exc:
-            logger.exception("get_doc failed")
-            raise ForgeBrainQueryError() from exc
+            logger.warning("get_doc Brain request failed")
+            _raise_brain_failure(exc, ForgeBrainQueryError)
 
     return _bounded_document_response(
         source_path=source_path,
@@ -489,72 +535,88 @@ async def list_docs(
     doc_type: str | None = None,
 ) -> list[DocListItem]:
     """List indexed documents grouped by source path."""
+    tenant = _tenant()
     async with _open_brain() as brain:
         try:
             results = await brain.query_all_cells(
-                tenant_id=_tenant(),
+                tenant_id=tenant,
                 query_text=None,
                 source_type=SOURCE_TYPE,
-                max_items=100_000,
+                cell_kind="documentation",
+                max_items=MAX_DOC_INDEX_RECORDS + 1,
+                max_response_bytes=MAX_DOC_INDEX_INPUT_BYTES,
             )
+        except ValueError as exc:
+            raise ForgeBrainDataError() from exc
         except Exception as exc:
-            logger.exception("list_docs failed")
-            raise ForgeBrainQueryError() from exc
+            logger.warning("list_docs Brain request failed")
+            _raise_brain_failure(exc, ForgeBrainQueryError)
 
+    if len(results) > MAX_DOC_INDEX_RECORDS:
+        raise ForgeBrainDataError()
     docs: dict[str, DocListItem] = {}
     for record in results:
         meta = _metadata(record)
-        sp = get_str(meta, "source_path") or "unknown"
+        source_path, persisted_service, persisted_doc_type = _project_doc_metadata(record)
         if not _matches_filters(meta, service=service, doc_type=doc_type):
             continue
-        if sp not in docs:
-            docs[sp] = {
-                "source_path": sp,
-                "service": get_str(meta, "service"),
-                "doc_type": get_str(meta, "doc_type"),
+        if source_path not in docs:
+            docs[source_path] = {
+                "source_path": source_path,
+                "service": persisted_service,
+                "doc_type": persisted_doc_type,
                 "chunk_count": 0,
             }
-        count = docs[sp].get("chunk_count", 0)
-        docs[sp]["chunk_count"] = count + 1
+        count = docs[source_path].get("chunk_count", 0)
+        docs[source_path]["chunk_count"] = count + 1
 
-    return sorted(docs.values(), key=lambda document: document.get("source_path", ""))
+    response = sorted(docs.values(), key=lambda document: document.get("source_path", ""))
+    _bounded_json_size(response)
+    return response
 
 
 async def doc_stats() -> DocStatsResult:
     """Documentation index statistics."""
+    tenant = _tenant()
     async with _open_brain() as brain:
         try:
             results = await brain.query_all_cells(
-                tenant_id=_tenant(),
+                tenant_id=tenant,
                 query_text=None,
                 source_type=SOURCE_TYPE,
-                max_items=100_000,
+                cell_kind="documentation",
+                max_items=MAX_DOC_INDEX_RECORDS + 1,
+                max_response_bytes=MAX_DOC_INDEX_INPUT_BYTES,
             )
+        except ValueError as exc:
+            raise ForgeBrainDataError() from exc
         except Exception as exc:
-            logger.exception("doc_stats failed")
-            raise ForgeBrainQueryError() from exc
+            logger.warning("doc_stats Brain request failed")
+            _raise_brain_failure(exc, ForgeBrainQueryError)
 
+    if len(results) > MAX_DOC_INDEX_RECORDS:
+        raise ForgeBrainDataError()
     source_paths: set[str] = set()
     by_service: dict[str, int] = {}
     by_type: dict[str, int] = {}
 
     for record in results:
-        meta = _metadata(record)
-        sp = get_str(meta, "source_path")
-        svc = get_str(meta, "service") or "unknown"
-        dt = get_str(meta, "doc_type") or "unknown"
-        if sp:
-            source_paths.add(sp)
-        by_service[svc] = by_service.get(svc, 0) + 1
-        by_type[dt] = by_type.get(dt, 0) + 1
+        source_path, service, doc_type = _project_doc_metadata(record)
+        source_paths.add(source_path)
+        service = service or "unknown"
+        doc_type = doc_type or "unknown"
+        by_service[service] = by_service.get(service, 0) + 1
+        by_type[doc_type] = by_type.get(doc_type, 0) + 1
 
-    return DocStatsResult(
-        tenant=_tenant(),
+    response = DocStatsResult(
+        tenant=tenant,
         total_documents=len(source_paths),
         total_chunks=len(results),
         by_service=dict(sorted(by_service.items())),
         by_type=dict(sorted(by_type.items())),
     )
+    _bounded_json_size(response)
+    return response
 
 
 def register(mcp: FastMCP) -> None:

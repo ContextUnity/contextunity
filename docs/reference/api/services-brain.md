@@ -8,7 +8,7 @@ Code path: `services/brain`
 Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 
 Modules: `308`
-Public classes/functions/methods: `866`
+Public classes/functions/methods: `875`
 
 ## `contextunity.brain`
 
@@ -269,6 +269,14 @@ Security policies for data access control.
 Path: `services/brain/src/contextunity/brain/core/exceptions.py`
 
 Exception hierarchy for contextunity.brain.
+
+### Class `BrainCellDataContractError`
+
+```python
+class BrainCellDataContractError
+```
+
+Persisted BrainCell data violates its canonical public contract.
 
 ### Class `BrainCellNotFoundError`
 
@@ -703,7 +711,7 @@ Brain-owned persistence adapter for documentation BrainCells.
 ### Function `ingest_documentation_cell`
 
 ```python
-ingest_documentation_cell(storage: BrainStorageProtocol, *, content: str, source_path: str, doc_type: str, phase: int, symbol: str | None = None, visibility: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}, metadata: JsonDict | None = None) -> str
+ingest_documentation_cell(storage: BrainStorageProtocol, *, content: str, source_path: str, doc_type: str, phase: int, symbol: str | None = None, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, documentation_visibility: DocumentationVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_DOCUMENTATION_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}, metadata: JsonDict | None = None) -> str
 ```
 
 Upsert one documentation BrainCell under ``_doc``.
@@ -3742,6 +3750,30 @@ build_search_cells_use_case(*, storage: BrainStorageProtocol, embedder: Embedder
 
 Build the sole use case from resolved immutable service dependencies.
 
+### Function `project_cell_kind`
+
+```python
+project_cell_kind(value: object) -> CellKind
+```
+
+Validate persisted kind at the shared Brain read-projection seam.
+
+### Function `project_cell_source_type`
+
+```python
+project_cell_source_type(value: object) -> SourceType
+```
+
+Require a canonical persisted source type at the public boundary.
+
+### Function `project_cell_visibility`
+
+```python
+project_cell_visibility(value: object) -> CellVisibility
+```
+
+Validate persisted visibility at the shared Brain read-projection seam.
+
 ## `contextunity.brain.search_cells.BrainSearchCellsEmbedder`
 
 Path: `services/brain/src/contextunity/brain/search_cells.py`
@@ -4865,7 +4897,7 @@ Validate the token grants access to the specified tenant.
 ### Function `validate_tenant_write_policy`
 
 ```python
-validate_tenant_write_policy(token: ContextToken | None, tenant_id: str, _context, *, content: str | None = None, cell_kind: str | None = None, source_type: str | None = None, record_kind: str = 'cell') -> None
+validate_tenant_write_policy(token: ContextToken | None, tenant_id: str, _context, *, content: str | None = None, cell_kind: str | None = None, source_type: str | None = None, visibility: CellVisibility | str | None = None, record_kind: str = 'cell') -> None
 ```
 
 Enforce reserved-tenant write rules after permission validation.
@@ -5787,7 +5819,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/models.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Perform hybrid (semantic + keyword) search over the vector storage.
@@ -6001,7 +6033,7 @@ search_traces(*, tenant_id: str | None, agent_id: str | None, status: str | None
 ### Function `upsert_cell`
 
 ```python
-upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
+upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
 ```
 
 ## `contextunity.brain.storage.postgres.store.base`
@@ -6071,7 +6103,7 @@ Async context manager: pool connection with RLS tenant context.
 ### Function `upsert_cell`
 
 ```python
-upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
+upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
 ```
 
 Upsert BrainCell with content_hash idempotency (pg).
@@ -6387,7 +6419,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
@@ -6773,7 +6805,7 @@ Query BrainCells with optional filters.
 ### Function `upsert_cell`
 
 ```python
-upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
+upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
 ```
 
 Upsert a canonical BrainCell (idempotent on content_hash when supplied).
@@ -6847,7 +6879,7 @@ Perform a graph traversal query starting from specific root entity IDs.
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Execute a unified search combining vector similarity and keyword search.
@@ -7359,7 +7391,7 @@ search_traces(*, tenant_id: str | None, agent_id: str | None, status: str | None
 ### Function `upsert_cell`
 
 ```python
-upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
+upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
 ```
 
 ## `contextunity.brain.storage.sqlite.admin_payloads`
@@ -7736,6 +7768,22 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/schema.py`
 
 SQLite DDL schema management for local Brain backend.
 
+### Function `apply_documentation_cell_kind_migration`
+
+```python
+apply_documentation_cell_kind_migration(db) -> JsonDict
+```
+
+Repair legacy `_doc` document kinds with immutable evidence.
+
+### Function `apply_documentation_visibility_migration`
+
+```python
+apply_documentation_visibility_migration(db) -> JsonDict
+```
+
+Reconcile CU-485 once and preserve its immutable first-apply receipt.
+
 ### Function `apply_preflight_renames`
 
 ```python
@@ -7768,6 +7816,30 @@ build_vector_ddl(vector_dim: int) -> list[str]
 
 Virtual table DDL for sqlite-vec (requires extension).
 
+### Function `ensure_cell_kind_guards`
+
+```python
+ensure_cell_kind_guards(db) -> None
+```
+
+Enforce the canonical CellKind domain on upgraded SQLite tables.
+
+### Function `ensure_cell_visibility_guards`
+
+```python
+ensure_cell_visibility_guards(db) -> None
+```
+
+Enforce the closed ACL domain on upgraded SQLite tables.
+
+### Function `ensure_source_type_guards`
+
+```python
+ensure_source_type_guards(db) -> None
+```
+
+Enforce the bounded source-type domain on SQLite.
+
 ## `contextunity.brain.storage.sqlite.search`
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/search.py`
@@ -7789,7 +7861,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
@@ -7851,7 +7923,7 @@ query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | N
 ### Function `upsert_cell`
 
 ```python
-upsert_cell(*, tenant_id: str, cell_kind: str, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: str = 'tenant') -> JsonDict
+upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
 ```
 
 Upsert BrainCell. Idempotent on content_hash if provided.

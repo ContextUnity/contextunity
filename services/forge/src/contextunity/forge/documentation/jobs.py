@@ -261,6 +261,7 @@ async def _delete_source(source_path: str, workspace: LocalWorkspace) -> None:
         cells = await brain.query_all_cells(
             tenant_id=ingestion.documentation_tenant(),
             source_type="documentation",
+            cell_kind="documentation",
             metadata_filter={"source_path": source_path},
             max_items=_MAX_DELETE_TARGETS + 1,
         )

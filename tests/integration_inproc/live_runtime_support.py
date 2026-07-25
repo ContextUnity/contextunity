@@ -82,7 +82,7 @@ async def _seed_cell(
             content_hash=f"sha256:{uuid4().hex}",
             source_type=source_type,
             metadata={"source_path": source_path},
-            visibility="internal" if tenant_id == "_doc" else "tenant",
+            visibility="tenant" if tenant_id == "_doc" else "tenant",
         )
     return dict(result)
 

@@ -120,6 +120,10 @@ from .sdk.prompt_integrity import (
     verify_prompt,
 )
 from .search_cells import (
+    CELL_KINDS,
+    SOURCE_TYPES,
+    CellKind,
+    CellVisibility,
     SearchCell,
     SearchCellsCellItem,
     SearchCellsGateOffError,
@@ -131,6 +135,7 @@ from .search_cells import (
     SearchCellsSummary,
     SearchCellsSummaryItem,
     SearchScope,
+    SourceType,
 )
 from .security import (
     ServicePermissionInterceptor,
@@ -190,6 +195,11 @@ __all__ = [
     "ShieldClient",
     "WorkerClient",
     "SecurityScopes",
+    "CELL_KINDS",
+    "SOURCE_TYPES",
+    "CellKind",
+    "CellVisibility",
+    "SourceType",
     "SearchCell",
     "SearchCellsCellItem",
     "SearchCellsGateOffError",

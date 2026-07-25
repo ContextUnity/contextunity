@@ -17,10 +17,12 @@ class _Brain:
     async def query_all_cells(self, **_kwargs: object) -> list[ContextUnitPayload]:
         return [
             {
+                "cell_kind": "documentation",
+                "source_type": "documentation",
                 "metadata": {
                     "source_path": "../outside.txt",
                     "file_hash": "sha256:stored",
-                }
+                },
             }
         ]
 
@@ -46,11 +48,13 @@ class _WriteBrain:
 class _IndexBrain:
     def __init__(self) -> None:
         self.enqueued: list[tuple[str, str]] = []
+        self.upserts: list[dict[str, object]] = []
 
     async def query_cells(self, **_kwargs: object) -> list[ContextUnitPayload]:
         return []
 
     async def upsert_cell(self, **kwargs: object) -> ContextUnitPayload:
+        self.upserts.append(kwargs)
         return {"id": kwargs["cell_id"], "content_hash": kwargs["content_hash"]}
 
     async def enqueue_cell_embedding(
@@ -94,7 +98,7 @@ async def test_staleness_rejects_source_path_outside_monorepo(
 async def test_staleness_propagates_brain_failure(tmp_path) -> None:
     from contextunity.forge.lab.mcp.tools.docs_staleness import check_index_staleness
 
-    with pytest.raises(RuntimeError, match="Brain query failed: brain unavailable"):
+    with pytest.raises(RuntimeError, match="Brain documentation query failed"):
         await check_index_staleness(
             _FailingBrain(),
             tenant="_doc",
@@ -261,6 +265,9 @@ async def test_refresh_enqueues_every_upserted_chunk(
 
     assert stats["enqueued"] == 1
     assert len(brain.enqueued) == 1
+    metadata = brain.upserts[0]["metadata"]
+    assert isinstance(metadata, dict)
+    assert metadata["section"] == "One"
 
 
 @pytest.mark.asyncio

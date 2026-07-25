@@ -40,7 +40,7 @@ class TestIngestDocumentationCell:
             source_path="packages/core/protos/brain.proto#RecordSynapse",
             doc_type="rpc_reference",
             phase=2,
-            visibility="internal",
+            visibility="tenant",
         )
 
         results = await store.query_cells(
@@ -57,7 +57,8 @@ class TestIngestDocumentationCell:
         assert cell["metadata"]["source_path"] == "packages/core/protos/brain.proto#RecordSynapse"
         assert cell["metadata"]["symbol"] == "brain.proto#RecordSynapse"
         assert cell["metadata"]["phase"] == 2
-        assert cell["metadata"]["visibility"] == "internal"
+        assert cell["visibility"] == "tenant"
+        assert cell["metadata"]["documentation_visibility"] == "internal"
         assert cell["metadata"]["lifecycle"] == "draft"
         assert cell["metadata"]["lifecycle_state"] == "draft"
         assert cell["metadata"]["source_hash"] == content_hash_of(
@@ -292,7 +293,7 @@ class TestIngestDocumentationCellPostgresParity:
             source_path=f"packages/core/protos/brain.proto#RecordSynapse-{marker}",
             doc_type="rpc_reference",
             phase=2,
-            visibility="internal",
+            visibility="tenant",
         )
 
         # Documentation cells are cell_kind='documentation'; use query_cells
@@ -306,7 +307,8 @@ class TestIngestDocumentationCellPostgresParity:
         match = next(r for r in results if r["id"] == doc_id)
         assert match["metadata"]["doc_type"] == "rpc_reference"
         assert match["metadata"]["phase"] == 2
-        assert match["metadata"]["visibility"] == "internal"
+        assert match["visibility"] == "tenant"
+        assert match["metadata"]["documentation_visibility"] == "internal"
         assert match["metadata"]["source_hash"] == content_hash_of(content)
 
     @pytest.mark.asyncio

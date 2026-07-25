@@ -72,6 +72,16 @@ class ForgeBrainQueryError(ContextForgeLabError):
     remedy = "Retry after the configured Brain service is ready."
 
 
+@register_error("FORGE_BRAIN_DATA_CONTRACT")
+class ForgeBrainDataContractError(ContextForgeLabError):
+    """Brain reported a non-retryable persisted-cell contract fault."""
+
+    code = "FORGE_BRAIN_DATA_CONTRACT"
+    message = "Brain documentation data contract is invalid"
+    retryable = False
+    remedy = "Run the Brain documentation visibility reconciliation before retrying."
+
+
 @register_error("FORGE_BRAIN_DATA_INVALID")
 class ForgeBrainDataError(ContextForgeLabError):
     """Indexed Brain documentation violates the bounded public projection."""

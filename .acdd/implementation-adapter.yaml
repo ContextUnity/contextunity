@@ -14,6 +14,8 @@ authority:
     callerPaths: [services/router/**, services/forge/**, packages/core/**]
     backendPaths: [services/brain/**/storage/sqlite/**, services/brain/**/storage/postgres/**]
     capabilities: [source_map, structural_search]
+resources:
+  codeMap: ../.agents/skills/contextunity-code-map/SKILL.md
 inputAuthorities:
   source: [contextunity/**]
   test: [contextunity/**]
@@ -48,15 +50,21 @@ gateProcedures:
   review/v1:
     operation: closure-code-review
     runtime: pi-review-agents
+    launcher:
+      kind: tool
+      target: pi_review_agents
+      arguments: []
+      promptTransport: parameters
     presentation: overview
     reference: ../.agents/skills/contextunity-acdd/references/review.md
     toolEnvelope:
-      admit: [pi-review-agents, source-map, structural-search]
-      deny: [pi-inbound]
+      admit: [pi_review_agents, ctx_search, ast_grep_search, code_map_query]
+      deny: [write, edit]
   handoff/v1:
     reference: ../.agents/skills/contextunity-acdd/references/handoff.md
 scripts:
   splitParity: ../.agents/skills/contextunity-acdd/scripts/verify_split_parity.py
 constraints:
+  - ContextUnity ownership, boundary, reverse-impact, changed-set-impact, and dependency-path evidence uses Forge code_map_query; do not use lean-ctx impact for ContextUnity.
   - ContextUnity extensions may add evidence and commands but may not waive a core gate.
   - Runtime claims must be proved through live callers and owning repository gates.

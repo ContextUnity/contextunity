@@ -4,6 +4,8 @@ from collections.abc import AsyncIterator
 
 import pytest
 from contextunity.core.sdk.contextunit import ContextUnit
+from contextunity.core.search_cells import SearchCellsRequest
+from pydantic import ValidationError
 
 
 def _cell_payload(cell_id: str = "cell-1") -> dict[str, object]:
@@ -89,6 +91,23 @@ async def test_gate_off_is_typed_and_requires_explicit_handling() -> None:
     assert result.cells == ()
     with pytest.raises(SearchCellsGateOffError, match="search_cells_gate_off"):
         result.require_applied()
+
+
+def test_search_request_cell_kind_contract() -> None:
+    base = {
+        "tenant_id": "tenant-a",
+        "query_text": "contract",
+        "scope": {"mode": "tenant"},
+    }
+    assert SearchCellsRequest.model_validate(base).cell_kinds == ()
+    assert SearchCellsRequest.model_validate({**base, "cell_kinds": ["fact", "summary"]}).cell_kinds == (
+        "fact",
+        "summary",
+    )
+    with pytest.raises(ValidationError, match="cell_kinds"):
+        SearchCellsRequest.model_validate({**base, "cell_kinds": ["fact", "fact"]})
+    with pytest.raises(ValidationError, match="cell_kinds"):
+        SearchCellsRequest.model_validate({**base, "cell_kinds": ["unknown"]})
 
 
 @pytest.mark.asyncio

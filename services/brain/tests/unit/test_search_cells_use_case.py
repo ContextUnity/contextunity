@@ -13,10 +13,12 @@ class _Store:
     def __init__(self, *, cell_tenant_id: str = "tenant-a") -> None:
         self.calls = 0
         self.cell_tenant_id = cell_tenant_id
+        self.queries: list[object] = []
 
     async def search_cells(self, *, query: object, authorized_scope: object):
-        del query, authorized_scope
+        del authorized_scope
         self.calls += 1
+        self.queries.append(query)
         return (
             SearchCell(
                 id="cell-1",
@@ -128,6 +130,44 @@ async def test_authority_rejections_precede_gate_and_io(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cell_kinds", [(), ("chunk",), ("documentation", "chunk")])
+async def test_doc_tenant_requires_exact_documentation_kind(cell_kinds: tuple[str, ...]) -> None:
+    from contextunity.brain.search_cells import (
+        SearchCellsAuthority,
+        SearchCellsPolicySettings,
+        SearchCellsUseCase,
+        SearchPermissionDenied,
+    )
+
+    store, embedder, bulkhead = _Store(), _Embedder(), _Bulkhead()
+    use_case = SearchCellsUseCase(
+        store=store,
+        embedder=embedder,
+        bulkhead=bulkhead,
+        settings=SearchCellsPolicySettings(
+            enabled=False,
+            runtime_posture=AuthRuntimePosture.PRODUCTION_SHIELD,
+        ),
+    )
+    request = _request(tenant_id="_doc").model_copy(
+        update={"cell_kinds": cell_kinds, "source_types": ("documentation",)}
+    )
+
+    with pytest.raises(SearchPermissionDenied, match="documentation_kind_required"):
+        await use_case.execute(
+            SearchCellsAuthority(
+                tenant_id="_doc",
+                principal_id="operator",
+                user_id=None,
+                effective_permissions=("brain:read", "docs:read"),
+            ),
+            request,
+        )
+
+    assert (store.calls, embedder.calls, bulkhead.calls) == (0, 0, 0)
+
+
+@pytest.mark.asyncio
 async def test_gate_off_precedes_bulkhead_embedder_and_storage() -> None:
     from contextunity.brain.search_cells import (
         SearchCellsAuthority,
@@ -186,11 +226,15 @@ async def test_applied_result_uses_one_authorized_storage_call() -> None:
             user_id=None,
             effective_permissions=("brain:read",),
         ),
-        _request(),
+        _request().model_copy(update={"cell_kinds": ("fact", "summary")}),
     )
+
+    from contextunity.brain.search_cells import SearchCellsStorageQuery
 
     assert tuple(cell.id for cell in result.require_applied()) == ("cell-1",)
     assert (store.calls, embedder.calls, bulkhead.calls) == (1, 1, 1)
+    assert isinstance(store.queries[0], SearchCellsStorageQuery)
+    assert store.queries[0].cell_kinds == ("fact", "summary")
 
 
 @pytest.mark.asyncio

@@ -10,9 +10,11 @@ from typing import Annotated
 
 import typer
 from contextunity.cli.client import CLIClient
+from contextunity.core import BrainClient
 from contextunity.core.dlq import LocalFileDlqWriter
 from contextunity.core.documentation import (
     DocumentationCellSource,
+    deterministic_document_id,
     extract_doc_comment_cells,
     extract_proto_documentation_cells,
     extract_pydantic_config_cells,
@@ -21,12 +23,14 @@ from contextunity.core.documentation import (
 from contextunity.core.faults import UPSTREAM_FAULT, fault_event
 from contextunity.core.parsing import json_dumps
 from contextunity.core.sdk.payload import get_str
-from contextunity.core.types import ContextUnitPayload, JsonDict
+from contextunity.core.tenant_policy import DOC_TENANT_ID
+from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
 from rich.console import Console
 
 docs_app = typer.Typer(name="docs", help="Manage documentation BrainCells.", no_args_is_help=True)
 console = Console()
 _DOCS_DLQ_PATH = ".contextunity/dlq/docs_ingest.jsonl"
+_DOCS_IDENTITY_LOOKUP_MAX_RESPONSE_BYTES = 64 * 1_024 * 1_024
 
 
 @dataclass(frozen=True)
@@ -43,6 +47,18 @@ def _client(*, profile: str, url: str | None, token: str | None, tenant: str | N
     return CLIClient(profile=profile, url=url, token=token, tenant=tenant)
 
 
+def _canonical_repository_path(path: Path) -> tuple[Path, str]:
+    """Resolve one source to a stable repository-relative POSIX identity."""
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError as exc:
+        raise typer.BadParameter(f"documentation source is unavailable: {path}") from exc
+    for candidate in (resolved.parent, *resolved.parents):
+        if (candidate / ".git").exists():
+            return resolved, resolved.relative_to(candidate).as_posix()
+    raise typer.BadParameter("documentation source must be inside a Git repository")
+
+
 def _document(source: DocumentationCellSource, *, file_hash: str) -> _Document:
     source_hash = hashlib.sha256(source.content.encode("utf-8")).hexdigest()
     return _Document(
@@ -56,28 +72,29 @@ def _document(source: DocumentationCellSource, *, file_hash: str) -> _Document:
 
 
 def _source_documents(path: Path, document_type: str) -> list[_Document]:
-    content = path.read_text(encoding="utf-8")
+    resolved, source_path = _canonical_repository_path(path)
+    content = resolved.read_text(encoding="utf-8")
     if not content.strip():
-        raise typer.BadParameter(f"source file is empty: {path}")
-    source_path = str(path)
+        raise typer.BadParameter(f"source file is empty: {source_path}")
     if document_type == "proto":
         sources = extract_proto_documentation_cells(source_path, content)
-    elif path.suffix.lower() in {".yaml", ".yml"}:
+    elif resolved.suffix.lower() in {".yaml", ".yml"}:
         sources = extract_yaml_config_cells(source_path, content)
     else:
         sources = extract_pydantic_config_cells(source_path, content)
     if not sources:
-        raise typer.BadParameter(f"no documentation records found in {path}")
+        raise typer.BadParameter(f"no documentation records found in {source_path}")
     file_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
     return [_document(source, file_hash=file_hash) for source in sources]
 
 
 def _parse_document(path: Path) -> list[_Document]:
+    resolved, source_path = _canonical_repository_path(path)
     try:
-        sources = extract_doc_comment_cells(str(path), path.read_text(encoding="utf-8"))
+        content = resolved.read_text(encoding="utf-8")
+        sources = extract_doc_comment_cells(source_path, content)
     except (OSError, UnicodeDecodeError, ValueError) as exc:
-        raise typer.BadParameter(f"invalid documentation markers in {path}: {exc}") from exc
-    content = path.read_text(encoding="utf-8")
+        raise typer.BadParameter(f"invalid documentation markers in {source_path}: {exc}") from exc
     file_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
     return [_document(source, file_hash=file_hash) for source in sources]
 
@@ -90,9 +107,66 @@ def _parse_paths(files: list[Path], source_dir: Path | None) -> list[_Document]:
     if not paths:
         raise typer.BadParameter("provide --files or --source-dir")
     records: list[_Document] = []
-    for path in sorted(set(paths)):
+    for path in sorted({path.resolve(strict=True) for path in paths}):
         records.extend(_parse_document(path))
     return records
+
+
+def _document_identity_key(record: ContextUnitPayload) -> tuple[str, str] | None:
+    metadata = record.get("metadata")
+    if not is_json_dict(metadata):
+        return None
+    symbol = get_str(metadata, "symbol")
+    source_hash = get_str(metadata, "source_hash")
+    if not source_hash:
+        content_hash = get_str(record, "content_hash")
+        source_hash = content_hash.removeprefix("sha256:")
+    if not symbol or not source_hash:
+        return None
+    return symbol, source_hash
+
+
+def _document_path_key(record: ContextUnitPayload) -> tuple[str, str] | None:
+    metadata = record.get("metadata")
+    if not is_json_dict(metadata):
+        return None
+    source_path = get_str(metadata, "source_path")
+    symbol = get_str(metadata, "symbol")
+    if not source_path or not symbol:
+        return None
+    return source_path, symbol
+
+
+async def _existing_document_ids(
+    brain: BrainClient,
+) -> tuple[dict[tuple[str, str], str], dict[tuple[str, str], str]]:
+    """Bound existing `_doc` records before assigning a canonical document ID.
+
+    The identity/path maps let the CLI reuse IDs written by older versions
+    before deterministic repository-relative IDs were introduced.
+    """
+    records = await brain.query_all_cells(
+        tenant_id=DOC_TENANT_ID,
+        cell_kind="documentation",
+        source_type="documentation",
+        max_items=10_001,
+        max_response_bytes=_DOCS_IDENTITY_LOOKUP_MAX_RESPONSE_BYTES,
+    )
+    if len(records) > 10_000:
+        raise ValueError("documentation identity lookup exceeds bounded record limit")
+    identities: dict[tuple[str, str], str] = {}
+    paths: dict[tuple[str, str], str] = {}
+    for record in records:
+        cell_id = get_str(record, "id")
+        if not cell_id:
+            continue
+        identity = _document_identity_key(record)
+        if identity and (identity not in identities or cell_id < identities[identity]):
+            identities[identity] = cell_id
+        path = _document_path_key(record)
+        if path and (path not in paths or cell_id < paths[path]):
+            paths[path] = cell_id
+    return identities, paths
 
 
 async def _upsert_documents(
@@ -109,17 +183,25 @@ async def _upsert_documents(
     brain = client.brain()
     try:
         results: list[ContextUnitPayload] = []
+        existing_identity_ids, existing_path_ids = await _existing_document_ids(brain)
         for record in records:
             metadata: JsonDict = {
-                "document_type": record.document_type,
+                "doc_type": record.document_type,
                 "source_path": record.source_path,
                 "symbol": record.symbol,
                 "source_hash": record.source_hash,
+                "documentation_visibility": "internal",
                 **record.metadata,
             }
+            cell_id = (
+                existing_identity_ids.get((record.symbol, record.source_hash))
+                or existing_path_ids.get((record.source_path, record.symbol))
+                or deterministic_document_id(record.source_path, record.symbol)
+            )
             try:
                 result = await brain.upsert_cell(
                     tenant_id=tenant,
+                    cell_id=cell_id,
                     cell_kind="documentation",
                     content=record.content,
                     source_type="documentation",
@@ -158,6 +240,12 @@ def _print(value: object, *, as_json: bool) -> None:
         console.print(value)
 
 
+def _require_documentation_tenant(tenant: str) -> None:
+    """Reject documentation writes outside the canonical `_doc` tenant."""
+    if tenant != DOC_TENANT_ID:
+        raise typer.BadParameter("documentation operations require --tenant _doc")
+
+
 @docs_app.command("generate")
 def generate(
     from_proto: Annotated[Path | None, typer.Option("--from-proto", exists=True, dir_okay=False)] = None,
@@ -169,6 +257,7 @@ def generate(
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Generate documentation BrainCells from a proto or config file."""
+    _require_documentation_tenant(tenant)
     if (from_proto is None) == (from_config is None):
         raise typer.BadParameter("provide exactly one of --from-proto or --from-config")
     source = from_proto or from_config
@@ -190,6 +279,7 @@ def parse(
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Parse [DOC:type] comments into documentation BrainCells."""
+    _require_documentation_tenant(tenant)
     records = _parse_paths(files or [], source_dir)
     results = asyncio.run(_upsert_documents(records, tenant=tenant, profile=profile, url=url, token=token))
     _print({"tenant": tenant, "count": len(results), "cells": results}, as_json=as_json)
@@ -206,12 +296,19 @@ def search(
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Search documentation BrainCells through Brain query_cells."""
+    _require_documentation_tenant(tenant)
     client = _client(profile=profile, url=url, token=token, tenant=tenant)
 
     async def run() -> list[ContextUnitPayload]:
         brain = client.brain()
         try:
-            return await brain.query_cells(tenant_id=tenant, query_text=query, cell_kind="documentation", limit=limit)
+            return await brain.query_cells(
+                tenant_id=tenant,
+                query_text=query,
+                cell_kind="documentation",
+                source_type="documentation",
+                limit=limit,
+            )
         finally:
             await brain.close()
 
@@ -221,13 +318,14 @@ def search(
 
 @docs_app.command("stats")
 def stats(
-    tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = "_doc",
+    tenant: Annotated[str, typer.Option("--tenant", "-t")] = "_doc",
     profile: Annotated[str, typer.Option("--profile")] = "default",
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Show documentation and BrainCell counts from the admin RPC."""
+    _require_documentation_tenant(tenant)
     client = _client(profile=profile, url=url, token=token, tenant=tenant)
 
     async def run() -> JsonDict:
@@ -250,7 +348,12 @@ async def _embedding_report(
     client = _client(profile=connection_profile, url=url, token=token, tenant=tenant)
     brain = client.brain()
     try:
-        cells = await brain.query_all_cells(tenant_id=tenant, cell_kind="documentation", max_items=10_000)
+        cells = await brain.query_all_cells(
+            tenant_id=tenant,
+            cell_kind="documentation",
+            source_type="documentation",
+            max_items=10_000,
+        )
         report = {
             "total": len(cells),
             "ready": 0,
@@ -296,6 +399,7 @@ async def _enqueue_embeddings(
         cells = await brain.query_all_cells(
             tenant_id=tenant,
             cell_kind="documentation",
+            source_type="documentation",
             metadata_filter=metadata_filter,
             max_items=10_000,
         )
@@ -349,6 +453,7 @@ def embed(
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Enqueue documentation cells for Brain-owned embedding generation."""
+    _require_documentation_tenant(tenant)
     _print(
         {
             "tenant": tenant,
@@ -375,6 +480,7 @@ def verify_embeddings(
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Verify embedding metadata for documentation BrainCells."""
+    _require_documentation_tenant(tenant)
     report = asyncio.run(
         _embedding_report(
             tenant=tenant,

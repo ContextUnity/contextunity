@@ -1,6 +1,7 @@
 """Payloads for Brain knowledge and canonical cell operations."""
 
 from contextunity.core.sdk.types import StrictPayloadModel
+from contextunity.core.search_cells import CellKind, CellVisibility
 from contextunity.core.types import JsonDict
 from pydantic import Field
 
@@ -58,7 +59,7 @@ class UpsertCellPayload(StrictPayloadModel):
     tenant_id: str | None = None
     cell_id: str | None = None
     user_id: str | None = None
-    cell_kind: str
+    cell_kind: CellKind
     content: str
     metadata: JsonDict = Field(default_factory=dict)
     scope_path: str | None = None
@@ -66,7 +67,7 @@ class UpsertCellPayload(StrictPayloadModel):
     source_type: str = "manual"
     source_ref: str | None = None
     confidence: float = Field(default=0.5, ge=0.0, le=1.0)
-    visibility: str = "tenant"
+    visibility: CellVisibility = "tenant"
 
 
 class QueryCellsPayload(StrictPayloadModel):

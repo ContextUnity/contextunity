@@ -59,9 +59,13 @@ Loading rules:
 
 ## 3. G0 and implementation
 
-At G0, use `evidence-routing.md` and exactly one task procedure. Fill the Planner
-execution contract, typed matrices, proof IDs, generated review scope, exact gate
-commands, and tool evidence. Unresolved decision rows, duplicate authority,
+At G0, use `evidence-routing.md`, load the
+[`contextunity-code-map`](../contextunity-code-map/SKILL.md) procedure, and select
+exactly one task procedure. Use Forge `code_map_query` for ContextUnity
+ownership, boundaries, reverse impact, and dependency paths; do not chain a
+second impact engine. Fill the
+Planner execution contract, typed matrices, proof IDs, generated review scope,
+exact gate commands, and tool evidence. Unresolved decision rows, duplicate authority,
 missing production callers, or a missing independent `architecture/v1` PASS
 blocks profile-task edits. The Planner task adapter owns the Pi inbound G0 launch,
 coordinator, four read-only partitions, capability receipt validation, and FAIL retry
@@ -96,6 +100,10 @@ standard: focused → component/static → exact gate → local review
 high-risk: focused/compositional → combined/exact → local review → fixes/gates
            → pi-review-agents overview → differential → handoff
 ```
+
+Before local review, run bounded `code_map_query(operation="diff-impact",
+profile="release")` against the caller-owned changed set and reconcile its exact
+owners, risk reasons, and recommended gates with the declared review scope.
 
 Any accepted finding or changed code/test/config/generated/dependency input
 invalidates the affected receipt and requires its declared regression gate.

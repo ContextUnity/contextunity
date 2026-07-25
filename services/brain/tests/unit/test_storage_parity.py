@@ -21,7 +21,7 @@ import pytest
 import pytest_asyncio
 from contextunity.core.types import JsonDict
 
-from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.core.exceptions import BrainCellDataContractError, BrainValidationError
 from contextunity.brain.payloads.memory import LogTracePayload
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
@@ -785,6 +785,45 @@ class TestSearchParity:
 
         assert [result.node.id for result in results] == ["authorized-vector"]
 
+    def test_vector_search_applies_explicit_cell_kind_filter(self, sqlite_store, run):
+        from contextunity.brain.storage.sqlite.codecs import vec_to_bytes
+
+        if not sqlite_store.has_sqlite_vec():
+            pytest.skip("sqlite-vec unavailable")
+
+        for cell_id, cell_kind, distance in (
+            ("concept-vector", "concept", 0.0),
+            ("documentation-vector", "documentation", 0.1),
+        ):
+            run(
+                sqlite_store.upsert_cell(
+                    tenant_id=TENANT,
+                    cell_id=cell_id,
+                    cell_kind=cell_kind,
+                    content=f"{cell_id} content",
+                    source_type="documentation",
+                )
+            )
+            with sqlite_store._get_connection() as db:
+                db.execute(
+                    "INSERT INTO vec_cells (node_id, embedding) VALUES (?, ?)",
+                    (cell_id, vec_to_bytes([distance] * 8)),
+                )
+                db.commit()
+
+        results = run(
+            sqlite_store.hybrid_search(
+                query_text="no text match",
+                query_vec=[0.0] * 8,
+                tenant_id=TENANT,
+                cell_kinds=["documentation"],
+                candidate_k=1,
+                limit=1,
+            )
+        )
+
+        assert [result.node.id for result in results] == ["documentation-vector"]
+
     def test_text_search_orders_relevance_with_stable_ties(self, sqlite_store, run):
         from contextunity.brain.storage.postgres.models import GraphNode
 
@@ -835,7 +874,7 @@ class TestSearchParity:
             "z-body",
         ]
 
-    def test_legacy_missing_source_type_maps_to_unknown(self, sqlite_store, run):
+    def test_legacy_missing_source_type_fails_closed(self, sqlite_store, run):
         from contextunity.core.search_cells import SearchCellsMetadataFilter, SearchScope
 
         from contextunity.brain.search_cells import (
@@ -861,26 +900,160 @@ class TestSearchParity:
         )
         adapter = BrainSearchCellsStore(sqlite_store)
 
+        with pytest.raises(BrainCellDataContractError, match="source type"):
+            run(
+                adapter.search_cells(
+                    query=SearchCellsStorageQuery(
+                        query_text="legacy source marker",
+                        query_vector=(),
+                        cell_kinds=(),
+                        source_types=(),
+                        metadata_filter=SearchCellsMetadataFilter(),
+                        limit=1,
+                    ),
+                    authorized_scope=AuthorizedSearchScope(
+                        tenant_id=TENANT,
+                        principal_id="test",
+                        user_id=None,
+                        effective_permissions=("brain:read",),
+                        scope=SearchScope(mode="tenant"),
+                    ),
+                )
+            )
+
+    def test_documentation_default_visibility_round_trips_through_search_cells(
+        self, sqlite_store, run
+    ):
+        from contextunity.core.documentation import DEFAULT_VISIBILITY
+        from contextunity.core.search_cells import SearchCellsMetadataFilter, SearchScope
+
+        from contextunity.brain.search_cells import (
+            AuthorizedSearchScope,
+            BrainSearchCellsStore,
+            SearchCellsStorageQuery,
+        )
+
+        run(
+            sqlite_store.upsert_cell(
+                tenant_id="_doc",
+                cell_kind="documentation",
+                content="canonical documentation visibility marker",
+                source_type="documentation",
+                visibility=DEFAULT_VISIBILITY,
+            )
+        )
         cells = run(
-            adapter.search_cells(
+            BrainSearchCellsStore(sqlite_store).search_cells(
                 query=SearchCellsStorageQuery(
-                    query_text="legacy source marker",
+                    query_text="canonical documentation visibility marker",
                     query_vector=(),
-                    source_types=(),
+                    cell_kinds=("documentation",),
+                    source_types=("documentation",),
                     metadata_filter=SearchCellsMetadataFilter(),
                     limit=1,
                 ),
                 authorized_scope=AuthorizedSearchScope(
-                    tenant_id=TENANT,
+                    tenant_id="_doc",
                     principal_id="test",
                     user_id=None,
-                    effective_permissions=("brain:read",),
+                    effective_permissions=("brain:read", "docs:read"),
                     scope=SearchScope(mode="tenant"),
                 ),
             )
         )
 
-        assert cells[0].source_type == "unknown"
+        assert cells[0].visibility == "tenant"
+
+    def test_corrupt_visibility_reaches_typed_search_projection_error(self, sqlite_store, run):
+        from contextunity.core.search_cells import SearchCellsMetadataFilter, SearchScope
+
+        from contextunity.brain.core.exceptions import BrainCellDataContractError
+        from contextunity.brain.search_cells import (
+            AuthorizedSearchScope,
+            BrainSearchCellsStore,
+            SearchCellsStorageQuery,
+        )
+
+        cell = run(
+            sqlite_store.upsert_cell(
+                tenant_id="_doc",
+                cell_kind="documentation",
+                content="corrupt visibility marker",
+                source_type="documentation",
+                visibility="tenant",
+            )
+        )
+        with sqlite_store._get_connection() as db:
+            db.execute("DROP TRIGGER cells_visibility_update_guard")
+            db.execute("PRAGMA ignore_check_constraints = ON")
+            db.execute("UPDATE cells SET visibility = 'internal' WHERE id = ?", (cell["id"],))
+            db.commit()
+
+        with pytest.raises(BrainCellDataContractError):
+            run(
+                BrainSearchCellsStore(sqlite_store).search_cells(
+                    query=SearchCellsStorageQuery(
+                        query_text="corrupt visibility marker",
+                        query_vector=(),
+                        cell_kinds=("documentation",),
+                        source_types=("documentation",),
+                        metadata_filter=SearchCellsMetadataFilter(),
+                        limit=1,
+                    ),
+                    authorized_scope=AuthorizedSearchScope(
+                        tenant_id="_doc",
+                        principal_id="test",
+                        user_id=None,
+                        effective_permissions=("brain:read", "docs:read"),
+                        scope=SearchScope(mode="tenant"),
+                    ),
+                )
+            )
+
+    def test_corrupt_source_type_reaches_typed_search_projection_error(self, sqlite_store, run):
+        from contextunity.core.search_cells import SearchCellsMetadataFilter, SearchScope
+
+        from contextunity.brain.core.exceptions import BrainCellDataContractError
+        from contextunity.brain.search_cells import (
+            AuthorizedSearchScope,
+            BrainSearchCellsStore,
+            SearchCellsStorageQuery,
+        )
+
+        cell = run(
+            sqlite_store.upsert_cell(
+                tenant_id="tenant-a",
+                cell_kind="document",
+                content="corrupt source type marker",
+                source_type="manual",
+            )
+        )
+        with sqlite_store._get_connection() as db:
+            db.execute("DROP TRIGGER cells_source_type_update_guard")
+            db.execute("PRAGMA ignore_check_constraints = ON")
+            db.execute("UPDATE cells SET source_type = '' WHERE id = ?", (cell["id"],))
+            db.commit()
+
+        with pytest.raises(BrainCellDataContractError):
+            run(
+                BrainSearchCellsStore(sqlite_store).search_cells(
+                    query=SearchCellsStorageQuery(
+                        query_text="corrupt source type marker",
+                        query_vector=(),
+                        cell_kinds=("document",),
+                        source_types=(),
+                        metadata_filter=SearchCellsMetadataFilter(),
+                        limit=1,
+                    ),
+                    authorized_scope=AuthorizedSearchScope(
+                        tenant_id="tenant-a",
+                        principal_id="test",
+                        user_id=None,
+                        effective_permissions=("brain:read",),
+                        scope=SearchScope(mode="tenant"),
+                    ),
+                )
+            )
 
     def test_search_excludes_other_tenant(self, sqlite_store, run):
         from contextunity.brain.storage.postgres.models import GraphNode
@@ -1005,7 +1178,7 @@ class TestSearchParity:
         wanted = run(
             sqlite_store.upsert_cell(
                 tenant_id=TENANT,
-                cell_kind="chunk",
+                cell_kind="documentation",
                 content="shared metadata ranking marker",
                 source_type="documentation",
                 metadata={"service": "contextunity.docs", "doc_type": "documentation"},
@@ -1025,10 +1198,8 @@ class TestSearchParity:
 
         assert [result.node.id for result in results] == [wanted["id"]]
 
-    def test_search_ignores_non_chunk_nodes(self, sqlite_store, run):
-        """Only ``cell_kind='chunk'`` cells are text-searchable — ``concept``
-        nodes (used for graph-structure-only entries, e.g. TestGraphParity's
-        fixtures) are excluded by design."""
+    def test_search_all_kinds_by_default_and_explicit_kind_filter(self, sqlite_store, run):
+        """The public default searches every kind; callers may narrow explicitly."""
         from contextunity.brain.storage.postgres.models import GraphNode
 
         run(
@@ -1050,7 +1221,16 @@ class TestSearchParity:
                 tenant_id=TENANT,
             )
         )
-        assert results == []
+        chunks_only = run(
+            sqlite_store.hybrid_search(
+                query_text="unsearchable concept",
+                query_vec=[],
+                tenant_id=TENANT,
+                cell_kinds=["chunk"],
+            )
+        )
+        assert [result.node.id for result in results] == ["concept-1"]
+        assert chunks_only == []
 
 
 @pytest.mark.skipif(
@@ -1090,7 +1270,7 @@ class TestSearchPostgresParity:
         await postgres_store.upsert_cell(
             tenant_id=TENANT,
             user_id=None,
-            cell_kind="chunk",
+            cell_kind="documentation",
             content=marker,
             source_type="documentation",
             visibility="tenant",
@@ -1108,12 +1288,14 @@ class TestSearchPostgresParity:
             query_text=marker,
             query_vec=[0.0] * 768,
             tenant_id=TENANT,
+            cell_kinds=["documentation"],
             source_types=["documentation"],
         )
         private_without_owner = await postgres_store.hybrid_search(
             query_text=marker,
             query_vec=[0.0] * 768,
             tenant_id=TENANT,
+            cell_kinds=["chunk"],
             source_types=["test"],
         )
         private_with_owner = await postgres_store.hybrid_search(
@@ -1121,6 +1303,7 @@ class TestSearchPostgresParity:
             query_vec=[0.0] * 768,
             tenant_id=TENANT,
             user_id="owner-a",
+            cell_kinds=["chunk"],
             source_types=["test"],
         )
 

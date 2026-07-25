@@ -13,6 +13,15 @@ from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.braincell_identity import source_owned_content_hash
+from contextunity.core.search_cells import (
+    CELL_KINDS,
+    CELL_VISIBILITIES,
+    CellKind,
+    CellVisibility,
+    validate_cell_kind,
+    validate_cell_visibility,
+    validate_source_type,
+)
 from contextunity.core.types import JsonDict
 
 from contextunity.brain.cell_confidence import cap_confidence
@@ -27,10 +36,15 @@ from .graph import GraphMixin
 from .outcomes import OutcomeObservationsMixin
 from .schema import (
     SCHEMA_VERSION,
+    apply_documentation_cell_kind_migration,
+    apply_documentation_visibility_migration,
     apply_preflight_renames,
     apply_udb_digest_upgrade,
     build_core_ddl,
     build_vector_ddl,
+    ensure_cell_kind_guards,
+    ensure_cell_visibility_guards,
+    ensure_source_type_guards,
 )
 from .search import SearchMixin
 from .synapses import SynapsesMixin
@@ -95,6 +109,41 @@ class SqliteBrainStore(
 
             for stmt in build_core_ddl():
                 _ = db.execute(stmt)
+            version_row = db.execute(
+                "SELECT value FROM schema_meta WHERE key = ?", ("schema_version",)
+            ).fetchone()
+            current_version = int(version_row[0]) if version_row is not None else 0
+            if current_version < 13:
+                _ = apply_documentation_visibility_migration(db)
+            if current_version < 14:
+                _ = apply_documentation_cell_kind_migration(db)
+            ensure_cell_visibility_guards(db)
+            ensure_cell_kind_guards(db)
+            allowed = tuple(sorted(CELL_VISIBILITIES))
+            placeholders = ", ".join("?" for _ in allowed)
+            invalid = db.execute(
+                f"SELECT visibility FROM cells WHERE visibility NOT IN ({placeholders}) LIMIT 1",
+                allowed,
+            ).fetchone()
+            if invalid is not None:
+                raise ValueError(f"cells contains invalid visibility {invalid['visibility']!r}")
+            ensure_source_type_guards(db)
+            invalid_source_type = db.execute(
+                "SELECT source_type FROM cells WHERE source_type IS NOT NULL "
+                "AND (length(source_type) < 1 OR length(source_type) > 128) LIMIT 1"
+            ).fetchone()
+            if invalid_source_type is not None:
+                raise ValueError(
+                    f"cells contains invalid source type {invalid_source_type['source_type']!r}"
+                )
+            allowed_kinds = tuple(sorted(CELL_KINDS))
+            kind_placeholders = ", ".join("?" for _ in allowed_kinds)
+            invalid_kind = db.execute(
+                f"SELECT cell_kind FROM cells WHERE cell_kind NOT IN ({kind_placeholders}) LIMIT 1",
+                allowed_kinds,
+            ).fetchone()
+            if invalid_kind is not None:
+                raise ValueError(f"cells contains invalid cell kind {invalid_kind['cell_kind']!r}")
             apply_udb_digest_upgrade(db)
 
             if self.has_sqlite_vec():
@@ -135,7 +184,7 @@ class SqliteBrainStore(
         self,
         *,
         tenant_id: str,
-        cell_kind: str,
+        cell_kind: CellKind,
         content: str,
         metadata: JsonDict | None = None,
         cell_id: str | None = None,
@@ -145,9 +194,12 @@ class SqliteBrainStore(
         source_type: str = "manual",
         source_ref: str | None = None,
         confidence: float = 0.5,
-        visibility: str = "tenant",
+        visibility: CellVisibility = "tenant",
     ) -> JsonDict:
         """Upsert BrainCell. Idempotent on content_hash if provided."""
+        cell_kind = validate_cell_kind(cell_kind)
+        visibility = validate_cell_visibility(visibility)
+        source_type = validate_source_type(source_type)
         conn = self._get_connection()
         try:
             cur = conn.cursor()

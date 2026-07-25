@@ -491,11 +491,9 @@ def _core_schema(vector_dim: int) -> list[str]:
                 'documentation','entity','summary'
             )),
 
-            source_type     TEXT NULL CHECK (source_type IN (
-                'video','book','qa','web','knowledge','documentation','product','dealer_product',
-                'auto_extract','manual','synthesis','test','config','runbook',
-                'memory','tool','retention'
-            )),
+            source_type     TEXT NULL CHECK (
+                source_type IS NULL OR (length(source_type) BETWEEN 1 AND 128)
+            ),
             source_id       TEXT NULL,
             title           TEXT NULL,
             content         TEXT NOT NULL,
@@ -794,17 +792,18 @@ def _constraint_upgrades() -> list[str]:
         # cells — Phase 3 source_type and cell_kind values
         "ALTER TABLE cells DROP CONSTRAINT IF EXISTS cells_source_type_check;",
         """ALTER TABLE cells ADD CONSTRAINT cells_source_type_check
-           CHECK (source_type IS NULL OR source_type IN (
-               'video','book','qa','web','knowledge','documentation','product','dealer_product',
-               'auto_extract','manual','synthesis','test','config','runbook',
-               'memory','tool','retention'
-           ));""",
+           CHECK (source_type IS NULL OR (length(source_type) BETWEEN 1 AND 128));""",
         "ALTER TABLE cells DROP CONSTRAINT IF EXISTS cells_cell_kind_check;",
         """ALTER TABLE cells ADD CONSTRAINT cells_cell_kind_check
            CHECK (cell_kind IN (
                'chunk','concept','fact','preference','config','document',
                'documentation','entity','summary'
            ));""",
+        """DO $$ BEGIN
+             ALTER TABLE cells DROP CONSTRAINT IF EXISTS cells_visibility_check;
+             ALTER TABLE cells ADD CONSTRAINT cells_visibility_check
+               CHECK (visibility IN ('private','tenant','public'));
+           END $$;""",
         "ALTER TABLE execution_traces DROP CONSTRAINT IF EXISTS execution_traces_terminal_status_check;",
         "ALTER TABLE execution_traces ADD CONSTRAINT execution_traces_terminal_status_check CHECK (terminal_status IS NULL OR terminal_status IN ('succeeded','failed','cancelled'));",
         # synapses — fault taxonomy adds 'policy_fault' and 'reference_fault'

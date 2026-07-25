@@ -15,6 +15,7 @@ from contextunity.core.exceptions import ContextUnityError, SecurityError
 from contextunity.core.permissions import Permissions
 from contextunity.core.pii import contains_pii
 from contextunity.core.sdk.service_helpers import make_response, parse_unit
+from contextunity.core.search_cells import CellVisibility
 from contextunity.core.tenant_policy import (
     SYSTEM_ALLOWED_CELL_KINDS,
     SYSTEM_ALLOWED_RECORD_KINDS,
@@ -190,6 +191,7 @@ def validate_tenant_write_policy(
     content: str | None = None,
     cell_kind: str | None = None,
     source_type: str | None = None,
+    visibility: CellVisibility | str | None = None,
     record_kind: str = "cell",
 ) -> None:
     """Enforce reserved-tenant write rules after permission validation."""
@@ -202,7 +204,7 @@ def validate_tenant_write_policy(
     )
     tenant_class = classify_tenant(tenant_id)
     if tenant_class == "documentation":
-        if cell_kind not in {"document", "documentation"} or source_type != "documentation":
+        if cell_kind != "documentation" or source_type != "documentation" or visibility != "tenant":
             raise SecurityError(
                 message="_doc accepts documentation BrainCells only",
             )

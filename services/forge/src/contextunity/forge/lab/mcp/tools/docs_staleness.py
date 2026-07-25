@@ -14,6 +14,8 @@ from contextunity.core.types import is_json_dict
 from contextunity.forge.documentation.refresh import SOURCE_TYPE
 
 logger = get_contextunit_logger(__name__)
+MAX_INDEXED_DOCUMENTS = 10_000
+MAX_INDEXED_RESPONSE_BYTES = 64 * 1_024 * 1_024
 
 
 class StaleDocResult(TypedDict):
@@ -28,10 +30,19 @@ async def _all_indexed(brain: BrainClient, *, tenant: str) -> dict[str, str]:
         cells = await brain.query_all_cells(
             tenant_id=tenant,
             source_type=SOURCE_TYPE,
-            max_items=100_000,
+            cell_kind="documentation",
+            max_items=MAX_INDEXED_DOCUMENTS + 1,
+            max_response_bytes=MAX_INDEXED_RESPONSE_BYTES,
         )
+        if len(cells) > MAX_INDEXED_DOCUMENTS:
+            raise RuntimeError("Indexed documentation exceeds bounded staleness limit")
         indexed: dict[str, str] = {}
         for cell in cells:
+            if (
+                as_str(cell.get("cell_kind")) != "documentation"
+                or as_str(cell.get("source_type")) != SOURCE_TYPE
+            ):
+                raise RuntimeError("Indexed documentation has an invalid persisted identity")
             metadata = cell.get("metadata")
             if not is_json_dict(metadata):
                 continue
@@ -41,8 +52,8 @@ async def _all_indexed(brain: BrainClient, *, tenant: str) -> dict[str, str]:
                 indexed[source_path] = file_hash
         return indexed
     except Exception as error:
-        logger.error("Failed to get indexed docs: %s", error)
-        raise RuntimeError(f"Brain query failed: {error}") from error
+        logger.error("Failed to get indexed documentation")
+        raise RuntimeError("Brain documentation query failed") from error
 
 
 async def check_index_staleness(

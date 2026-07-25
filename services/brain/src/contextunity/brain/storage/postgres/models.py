@@ -119,6 +119,7 @@ class BrainStorageInterface(ABC):
         scope: ScopePath | None = None,
         scope_match: PathMatch = "descendants",
         max_depth: int | None = None,
+        cell_kinds: list[str] | None = None,
         source_types: list[str] | None = None,
         user_id: str | None = None,
         metadata_filter: dict[str, str] | None = None,

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from abc import ABC
 from collections.abc import Iterable
-from typing import override
+from typing import cast, override
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import StorageError
 from contextunity.core.narrowing import as_float, as_str
+from contextunity.core.search_cells import CellVisibility
 from contextunity.core.types import is_json_dict
 from psycopg import errors as pg_errors
 from psycopg import sql
@@ -36,6 +37,7 @@ class SearchMixin(PostgresStoreBase, ABC):
         scope: ScopePath | None = None,
         scope_match: PathMatch = "descendants",
         max_depth: int | None = None,
+        cell_kinds: list[str] | None = None,
         source_types: list[str] | None = None,
         user_id: str | None = None,
         metadata_filter: dict[str, str] | None = None,
@@ -57,6 +59,7 @@ class SearchMixin(PostgresStoreBase, ABC):
                 scope=scope,
                 scope_match=scope_match,
                 max_depth=max_depth,
+                cell_kinds=cell_kinds,
                 source_types=source_types,
                 metadata_filter=metadata_filter,
             )
@@ -66,8 +69,8 @@ class SearchMixin(PostgresStoreBase, ABC):
             vec_query = (
                 sql.SQL(
                     (
-                        "SELECT id, 1 - (embedding <=> %s::vector) AS score FROM cells"
-                        " WHERE cell_kind = 'chunk' AND embedding IS NOT NULL AND "
+                        "SELECT id, GREATEST(0.0, 1 - (embedding <=> %s::vector)) AS score FROM cells"
+                        " WHERE embedding IS NOT NULL AND "
                     )
                 )
                 + where_sql
@@ -88,7 +91,7 @@ class SearchMixin(PostgresStoreBase, ABC):
                             "search_vector || COALESCE(keywords_vector, ''::tsvector),"
                             "websearch_to_tsquery('simple', %s)"
                             ") AS score FROM cells"
-                            " WHERE cell_kind = 'chunk' AND ("
+                            " WHERE ("
                             "search_vector || COALESCE(keywords_vector, ''::tsvector)"
                             ") @@ websearch_to_tsquery('simple', %s) AND "
                         )
@@ -131,7 +134,8 @@ class SearchMixin(PostgresStoreBase, ABC):
         scope: ScopePath | None,
         scope_match: PathMatch,
         max_depth: int | None,
-        source_types: list[str] | None,
+        cell_kinds: list[str] | None = None,
+        source_types: list[str] | None = None,
         metadata_filter: dict[str, str] | None = None,
     ) -> tuple[list[sql.SQL], list[object]]:
         """Build WHERE clause filters."""
@@ -154,6 +158,9 @@ class SearchMixin(PostgresStoreBase, ABC):
                     params.extend([scope.path, max_depth])
             else:
                 raise ValueError(f"unknown scope_match: {scope_match}")
+        if cell_kinds:
+            where.append(sql.SQL("cell_kind = ANY(%s::text[])"))
+            params.append(cell_kinds)
         if source_types:
             where.append(sql.SQL("source_type = ANY(%s::text[])"))
             params.append(source_types)
@@ -181,7 +188,7 @@ class SearchMixin(PostgresStoreBase, ABC):
             score_cell = raw_row.get(key)
             if score_cell is None:
                 continue
-            scores[as_str(raw_row.get("id"))] = as_float(score_cell)
+            scores[as_str(raw_row.get("id"))] = max(0.0, as_float(score_cell))
         return scores
 
     async def _fetch_nodes(
@@ -218,7 +225,7 @@ class SearchMixin(PostgresStoreBase, ABC):
                     scope_path=as_str(raw_row.get("scope_path")) or None,
                     content_hash=as_str(raw_row.get("content_hash")) or None,
                     confidence=as_float(raw_row.get("confidence"), default=0.5),
-                    visibility=as_str(raw_row.get("visibility"), default="tenant"),
+                    visibility=cast(CellVisibility, as_str(raw_row.get("visibility"))),
                     tenant_id=as_str(raw_row.get("tenant_id")) or None,
                     user_id=as_str(raw_row.get("user_id")) or None,
                 )
@@ -249,7 +256,10 @@ class SearchMixin(PostgresStoreBase, ABC):
             ]
         else:
             scored = [
-                (rid, vec_w * vec_hits.get(rid, 0.0) + txt_w * txt_hits.get(rid, 0.0))
+                (
+                    rid,
+                    max(0.0, vec_w * vec_hits.get(rid, 0.0) + txt_w * txt_hits.get(rid, 0.0)),
+                )
                 for rid in ids
             ]
 

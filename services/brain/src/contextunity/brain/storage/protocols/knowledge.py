@@ -78,6 +78,7 @@ class KnowledgeStorageProtocol(Protocol):
         scope: ScopePath | None = None,
         scope_match: PathMatch = "descendants",
         max_depth: int | None = None,
+        cell_kinds: list[str] | None = None,
         source_types: list[str] | None = None,
         user_id: str | None = None,
         metadata_filter: dict[str, str] | None = None,
@@ -101,6 +102,7 @@ class KnowledgeStorageProtocol(Protocol):
             scope: Optional scoping metadata filter.
             scope_match: Exact or descendants scope matching.
             max_depth: Maximum descendant labels beyond the requested scope.
+            cell_kinds: Optional canonical cell kinds to include; ``None`` searches all kinds.
             source_types: Optional list of entity/record types to include.
             user_id: Optional user filter for personalized search.
             fusion: Scoring strategy, e.g. "weighted" or "rrf". Defaults to "weighted".

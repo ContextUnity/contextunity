@@ -8,7 +8,7 @@ Code path: `services/forge`
 Role: Observability dashboards (GridViewSpec) and unified MCP devtools surface.
 
 Modules: `131`
-Public classes/functions/methods: `386`
+Public classes/functions/methods: `389`
 
 ## `contextunity.forge`
 
@@ -1656,6 +1656,8 @@ discover_docs_for_refresh(service_filter: str | None = None, paths: list[str] | 
 documentation_tenant() -> str
 ```
 
+Return the exact production documentation tenant or fail closed.
+
 ### Function `open_brain_for_refresh`
 
 ```python
@@ -2146,6 +2148,14 @@ class ContextForgeLabError
 
 Base exception for contextunity.forge.lab.
 
+### Class `ForgeBrainDataContractError`
+
+```python
+class ForgeBrainDataContractError
+```
+
+Brain reported a non-retryable persisted-cell contract fault.
+
 ### Class `ForgeBrainDataError`
 
 ```python
@@ -2250,7 +2260,7 @@ Enqueue ordered old-source cleanup plus one replacement-source refresh.
 get_doc_job_status(job_id: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc_job_status', 'name': 'Field'}, 'name': 'description', 'value': "'Durable job ID returned by an enqueue tool.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'get_doc_job_status', 'name': 'Field'}}]) -> DocJobStatusResponse
 ```
 
-Read bounded durable queue metadata without exposing worker exception text.
+Read bounded job metadata with an allowlisted failure reason only.
 
 ### Function `register`
 
@@ -2430,7 +2440,7 @@ Find Markdown under explicitly configured or requested workspace roots.
 documentation_tenant() -> str
 ```
 
-Resolve the configured documentation tenant through core policy.
+Return the exact production documentation tenant or fail closed.
 
 ### Function `list_doc_sources`
 
@@ -2938,6 +2948,14 @@ Compute one complete quality snapshot for an immutable database generation.
 
 Path: `services/forge/src/contextunity/forge/workspace/code_map/index_queries.py`
 
+### Function `diff_impact`
+
+```python
+diff_impact(connection, changed_paths: list[str], *, depth: int = 2, limit: int = 80, profile: str = 'release') -> JsonObject
+```
+
+Aggregate existing file-selector impact projections for a bounded Git changed set.
+
 ### Function `doctor`
 
 ```python
@@ -2950,6 +2968,14 @@ doctor(connection, limit: int = 80) -> JsonObject
 dump(value: JsonObject) -> None
 ```
 
+### Function `explain`
+
+```python
+explain(connection, selector: str, *, depth: int = 2, limit: int = 80, profile: str = 'runtime') -> JsonObject
+```
+
+Compose existing bounded graph primitives into one exact symbol explanation.
+
 ### Function `export_graph`
 
 ```python
@@ -2959,13 +2985,13 @@ export_graph(connection, output: Path) -> JsonObject
 ### Function `find_path`
 
 ```python
-find_path(connection, start: str, end: str, max_depth: int = 8, limit: int = 80) -> JsonObject
+find_path(connection, start: str, end: str, max_depth: int = 8, limit: int = 80, profile: str = 'runtime') -> JsonObject
 ```
 
 ### Function `impact`
 
 ```python
-impact(connection, selector: str, depth: int = 3, limit: int = {'cls': 'ExprName', 'member': None, 'name': 'MAX_GRAPH_NODES'}, view: str = 'full') -> JsonObject
+impact(connection, selector: str, depth: int = 3, limit: int = {'cls': 'ExprName', 'member': None, 'name': 'MAX_GRAPH_NODES'}, view: str = 'full', profile: str = 'runtime') -> JsonObject
 ```
 
 ### Function `neighbors`
@@ -3145,7 +3171,7 @@ Durably enqueue a Code Map refresh without building on the request path.
 ### Function `code_map_query`
 
 ```python
-code_map_query(operation: Annotated[Literal['doctor', 'impact', 'neighbors', 'path', 'query', 'slice', 'unwired'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Closed graph operation to execute.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}], selector: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Node selector such as rpc:Service.Method, module:name, or file:path.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, selector_to: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Destination selector; valid only for path queries.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, depth: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'le', 'value': '8'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Traversal depth from 1 to 8.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'le', 'value': '100'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum coherent graph items; default 80.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = 80, direction: Annotated[Literal['both', 'in', 'out'] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Edge direction; accepted only for neighbors.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, view: Annotated[Literal['full', 'paths-only', 'summary'] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Impact response detail; accepted only for impact.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, with_rationale: Annotated[bool | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Add a MemPalace rationale-query hint; accepted only for query.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, refresh: Annotated[Literal['auto', 'force', 'never'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Reuse/rebuild policy for the local index; default auto.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = 'auto') -> CodeMapQueryResult
+code_map_query(operation: Annotated[Literal['diff-impact', 'doctor', 'explain', 'impact', 'neighbors', 'path', 'query', 'slice', 'unwired'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Closed graph operation to execute.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}], selector: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Node selector such as rpc:Service.Method, module:name, or file:path.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, selector_to: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Destination selector; valid only for path queries.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, depth: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'le', 'value': '8'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Traversal depth from 1 to 8.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'le', 'value': '100'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum coherent graph items; default 80.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = 80, direction: Annotated[Literal['both', 'in', 'out'] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Edge direction; accepted only for neighbors.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, view: Annotated[Literal['full', 'paths-only', 'summary'] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Impact response detail; accepted only for impact.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, profile: Annotated[Literal['runtime', 'contract', 'security', 'config', 'tests', 'release'] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Deterministic risk/ranking lens for diff-impact, explain, impact, or path.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, with_rationale: Annotated[bool | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Add a MemPalace rationale-query hint; accepted only for query.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, refresh: Annotated[Literal['auto', 'force', 'never'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Reuse/rebuild policy for the local index; default auto.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = 'auto') -> CodeMapQueryResult
 ```
 
 Query the local Code Map through a closed operation contract.
@@ -3439,7 +3465,7 @@ code_map_build(force: Annotated[bool, {'arguments': [{'cls': 'ExprKeyword', 'fun
 ### Function `code_map_query`
 
 ```python
-code_map_query(operation: Annotated[Literal['doctor', 'impact', 'neighbors', 'path', 'query', 'slice', 'unwired'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Closed graph operation to execute.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}], selector: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Node selector such as rpc:Service.Method, module:name, or file:path.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, selector_to: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Destination selector; valid only for path queries.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, depth: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'le', 'value': '8'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Traversal depth from 1 to 8.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'le', 'value': '100'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum coherent graph items; default 80.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = 80, direction: Annotated[Literal['both', 'in', 'out'] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Edge direction; accepted only for neighbors.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, view: Annotated[Literal['full', 'paths-only', 'summary'] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Impact response detail; accepted only for impact.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, with_rationale: Annotated[bool | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Add a MemPalace rationale-query hint; accepted only for query.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, refresh: Annotated[Literal['auto', 'force', 'never'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Reuse/rebuild policy for the local index; default auto.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = 'auto') -> CodeMapQueryResult
+code_map_query(operation: Annotated[Literal['diff-impact', 'doctor', 'explain', 'impact', 'neighbors', 'path', 'query', 'slice', 'unwired'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Closed graph operation to execute.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}], selector: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Node selector such as rpc:Service.Method, module:name, or file:path.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, selector_to: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Destination selector; valid only for path queries.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, depth: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'le', 'value': '8'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Traversal depth from 1 to 8.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'le', 'value': '100'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum coherent graph items; default 80.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = 80, direction: Annotated[Literal['both', 'in', 'out'] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Edge direction; accepted only for neighbors.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, view: Annotated[Literal['full', 'paths-only', 'summary'] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Impact response detail; accepted only for impact.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, profile: Annotated[Literal['runtime', 'contract', 'security', 'config', 'tests', 'release'] | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Deterministic risk/ranking lens for diff-impact, explain, impact, or path.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, with_rationale: Annotated[bool | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Add a MemPalace rationale-query hint; accepted only for query.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = None, refresh: Annotated[Literal['auto', 'force', 'never'], {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}, 'name': 'description', 'value': "'Reuse/rebuild policy for the local index; default auto.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'code_map_query', 'name': 'Field'}}] = 'auto') -> CodeMapQueryResult
 ```
 
 ### Function `get_workspace_job_status`

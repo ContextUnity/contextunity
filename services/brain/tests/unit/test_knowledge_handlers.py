@@ -28,6 +28,7 @@ class _CellStorage:
 
     async def hybrid_search(self, **kwargs: object) -> list[SearchResult]:
         assert kwargs["tenant_id"] == "tenant-a"
+        assert kwargs["cell_kinds"] is None
         assert kwargs["source_types"] == ["documentation"]
         assert kwargs["metadata_filter"] == {"service": "contextunity.docs"}
         return [
@@ -69,6 +70,33 @@ class _CellStorage:
             "created_at": "2026-07-13T00:00:00Z",
             "updated_at": "2026-07-13T00:00:00Z",
         }
+
+
+class _CorruptUpsertStorage(_CellStorage):
+    async def upsert_cell(self, **_kwargs: object) -> JsonDict:
+        result = await super().upsert_cell()
+        result["visibility"] = "internal"
+        return result
+
+
+class _CorruptQueryStorage(_CellStorage):
+    async def query_cells(self, **_kwargs: object) -> list[JsonDict]:
+        return [
+            {
+                "id": "valid-first",
+                "tenant_id": "tenant-a",
+                "cell_kind": "documentation",
+                "content": "must not stream",
+                "visibility": "tenant",
+            },
+            {
+                "id": "corrupt-second",
+                "tenant_id": "tenant-a",
+                "cell_kind": "documentation",
+                "content": "must not leak",
+                "visibility": "internal",
+            },
+        ]
 
 
 class _CellService(CellSearchHandlersMixin, CellWriteHandlersMixin):
@@ -126,6 +154,34 @@ class _GrpcContext:
 
     def invocation_metadata(self) -> tuple[tuple[str, str], ...]:
         return ()
+
+
+@pytest.mark.asyncio
+async def test_query_cells_validates_complete_page_before_first_streamed_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.brain.service.handlers import cell_write
+
+    token = ContextToken(
+        token_id="query-test",
+        permissions=(Permissions.BRAIN_READ,),
+        allowed_tenants=("tenant-a",),
+    )
+    monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
+    request = ContextUnit(payload={"tenant_id": "tenant-a", "limit": 10}).to_protobuf(
+        contextunit_pb2
+    )
+    responses: list[contextunit_pb2.ContextUnit] = []
+
+    with pytest.raises(_AbortCalled) as exc_info:
+        async for response in _CellService(_CorruptQueryStorage()).QueryCells(
+            request,
+            _GrpcContext(),
+        ):
+            responses.append(response)
+
+    assert responses == []
+    assert "BRAIN_CELL_DATA_CONTRACT_ERROR" in exc_info.value.details
 
 
 @pytest.mark.asyncio
@@ -370,6 +426,45 @@ async def test_ingest_document_resolves_token_tenant_and_preserves_pipeline(
 
 
 @pytest.mark.asyncio
+async def test_ingest_document_accepts_canonical_doc_tenant_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.brain import ingest
+    from contextunity.brain.service.handlers import cell_write
+
+    token = ContextToken(
+        token_id="doc-ingest-test",
+        permissions=(Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE),
+        allowed_tenants=("_doc",),
+    )
+    monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
+    captured: dict[str, object] = {}
+
+    class _IngestionService:
+        def __init__(self, storage: object) -> None:
+            captured["storage"] = storage
+
+        async def ingest_document(self, **kwargs: object) -> str:
+            captured.update(kwargs)
+            return "doc-cell"
+
+    monkeypatch.setattr(ingest, "IngestionService", _IngestionService)
+    request = ContextUnit(
+        payload={
+            "tenant_id": "_doc",
+            "content": "canonical docs",
+            "source_type": "documentation",
+            "metadata": {"source_path": "docs/test.md"},
+        }
+    ).to_protobuf(contextunit_pb2)
+
+    response = await _CellService().IngestDocument(request, SimpleNamespace())
+
+    assert ContextUnit.from_protobuf(response).payload == {"id": "doc-cell", "success": True}
+    assert captured["tenant_id"] == "_doc"
+
+
+@pytest.mark.asyncio
 async def test_upsert_cell_returns_canonical_storage_fields(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -411,6 +506,33 @@ async def test_upsert_cell_returns_canonical_storage_fields(
         "created_at": "2026-07-13T00:00:00Z",
         "updated_at": "2026-07-13T00:00:00Z",
     }
+
+
+@pytest.mark.asyncio
+async def test_upsert_cell_rejects_corrupt_storage_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.brain.service.handlers import cell_write
+
+    token = ContextToken(
+        token_id="test",
+        permissions=(Permissions.BRAIN_WRITE,),
+        allowed_tenants=("tenant-a",),
+    )
+    monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
+    request = ContextUnit(
+        payload={
+            "tenant_id": "tenant-a",
+            "cell_kind": "fact",
+            "content": "A bounded fact",
+            "source_type": "synthesis",
+        }
+    ).to_protobuf(contextunit_pb2)
+
+    with pytest.raises(_AbortCalled) as exc_info:
+        await _CellService(_CorruptUpsertStorage()).UpsertCell(request, _GrpcContext())
+
+    assert "BRAIN_CELL_DATA_CONTRACT_ERROR" in exc_info.value.details
 
 
 @pytest.mark.asyncio

@@ -8,7 +8,8 @@ Used by Router client, Brain client, and other outbound gRPC stubs so
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
+from typing import cast
 
 
 def humanize_grpc_client_error(exc: Exception, *, service: str, rpc_name: str) -> str:
@@ -57,6 +58,26 @@ def humanize_grpc_client_error(exc: Exception, *, service: str, rpc_name: str) -
     return f"{service} {rpc_name} failed ({code_name}): {exc}"
 
 
+def grpc_upstream_error_code(exc: Exception) -> str | None:
+    """Read a stable service error code from gRPC trailing metadata."""
+    metadata_fn = getattr(exc, "trailing_metadata", None)
+    metadata: object = metadata_fn() if callable(metadata_fn) else None
+    if not isinstance(metadata, Iterable):
+        return None
+    for item in cast(Iterable[object], metadata):
+        entry: object = item
+        if isinstance(entry, tuple):
+            pair = cast(tuple[object, ...], entry)
+            if len(pair) != 2:
+                continue
+            key, value = pair
+        else:
+            key, value = getattr(entry, "key", None), getattr(entry, "value", None)
+        if key == "error-code" and isinstance(value, str) and value:
+            return value
+    return None
+
+
 def wrap_client_error(service: str, rpc_name: str) -> contextlib.AbstractContextManager[None]:
     """Context manager to intercept gRPC client errors and raise a humanized PlatformServiceError.
 
@@ -81,10 +102,15 @@ def wrap_client_error(service: str, rpc_name: str) -> contextlib.AbstractContext
 
             if isinstance(exc, grpc.RpcError):
                 msg = humanize_grpc_client_error(exc, service=service, rpc_name=rpc_name)
-                raise PlatformServiceError(msg) from exc
+                raise PlatformServiceError(
+                    msg,
+                    upstream_error_code=grpc_upstream_error_code(exc),
+                    upstream_service=service,
+                    upstream_rpc=rpc_name,
+                ) from exc
             raise
 
     return _wrapper()
 
 
-__all__ = ["humanize_grpc_client_error", "wrap_client_error"]
+__all__ = ["grpc_upstream_error_code", "humanize_grpc_client_error", "wrap_client_error"]

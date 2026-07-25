@@ -28,6 +28,11 @@ def classify_tenant(tenant_id: str) -> TenantClass:
     return "project"
 
 
+def canonical_cell_kind_for_tenant(tenant_id: str) -> Literal["document", "documentation"]:
+    """Return the only document kind permitted for a tenant class."""
+    return "documentation" if classify_tenant(tenant_id) == "documentation" else "document"
+
+
 def validate_tenant_id(tenant_id: str, *, allow_reserved: bool = True) -> str:
     """Validate a tenant identifier at a contract boundary.
 
@@ -77,6 +82,7 @@ __all__ = [
     "TEST_TENANT_ID",
     "TenantClass",
     "classify_tenant",
+    "canonical_cell_kind_for_tenant",
     "is_project_tenant",
     "is_production_export_tenant",
     "is_production_learning_tenant",

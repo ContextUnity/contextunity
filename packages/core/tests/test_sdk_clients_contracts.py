@@ -148,6 +148,21 @@ async def test_brain_client_query_all_cells_pages_with_bounded_offsets():
 
 
 @pytest.mark.asyncio
+async def test_brain_client_query_all_cells_rejects_response_byte_budget():
+    class _Stub:
+        async def QueryCells(self, req, metadata=None):
+            yield ContextUnit(payload={"id": "cell-0", "content": "oversized"}).to_protobuf(contextunit_pb2)
+
+    client = BrainClient.__new__(BrainClient)
+    client._stub = _Stub()
+    client._cu_pb2 = contextunit_pb2
+    client._get_metadata = lambda: ()
+
+    with pytest.raises(ValueError, match="response byte budget"):
+        await client.query_all_cells(tenant_id="tenant-a", page_size=1, max_items=1, max_response_bytes=8)
+
+
+@pytest.mark.asyncio
 async def test_shield_scan_preserves_firewall_wire_fields():
     """ShieldClient must return the live firewall wire payload, not getter projections."""
     from contextunity.core.sdk.clients import shield as shield_module

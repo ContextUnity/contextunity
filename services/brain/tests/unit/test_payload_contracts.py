@@ -20,6 +20,7 @@ from contextunity.brain.payloads import (
     MatchDuckDBPayload,
     PruneExpiredBlackboardPayload,
     QueryConversationHistoryPayload,
+    UpsertCellPayload,
 )
 
 # ═══════════════════════════════════════════════════════════════════
@@ -54,6 +55,16 @@ class TestBoundedConstraints:
         )
         assert payload.max_hops == 5
         assert payload.max_results == 500
+
+    def test_upsert_cell_rejects_unknown_persisted_visibility(self) -> None:
+        with pytest.raises(ValidationError, match="visibility"):
+            UpsertCellPayload.model_validate(
+                {"cell_kind": "fact", "content": "x", "visibility": "workspace"}
+            )
+
+    def test_upsert_cell_rejects_unknown_cell_kind(self) -> None:
+        with pytest.raises(ValidationError, match="cell_kind"):
+            UpsertCellPayload.model_validate({"cell_kind": "arbitrary", "content": "x"})
 
 
 # ═══════════════════════════════════════════════════════════════════

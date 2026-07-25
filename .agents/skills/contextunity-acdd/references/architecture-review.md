@@ -33,10 +33,10 @@ explains how to complete them.
    `prove unchanged`, `linked defer`, or justified `N/A`; unresolved decisions
    block G0. A domain status named `unknown` remains valid.
 8. **Structural scope** — build matrix owner and review paths from the union of
-   declared contract paths, Code Map impact, `ctx_impact` reverse dependencies,
-   `ctx_callgraph` callers, and live ast-grep matches. Inspect and classify every
-   additional path as `change`, `prove unchanged`, `linked defer`, or justified
-   `N/A`.
+   declared contract paths, Code Map `explain` ownership/boundaries, profiled
+   `impact`, ranked `path`, changed-set `diff-impact`, and live ast-grep matches.
+   Inspect and classify every additional path as `change`, `prove unchanged`,
+   `linked defer`, or justified `N/A`.
 
 Every persistence path must construct the same canonical validated aggregate
 before a backend write. Partial nested validation is not equivalent.

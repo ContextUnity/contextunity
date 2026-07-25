@@ -13,17 +13,23 @@ from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.types import StrictPayloadModel
 from contextunity.core.search_cells import (
     SEARCH_SCOPE_MAX_DEPTH,
-    BoundedSourceType,
+    CellKind,
+    CellVisibility,
     SearchCell,
     SearchCellsMetadataFilter,
     SearchCellsRequest,
     SearchCellsResult,
     SearchCellsSummary,
     SearchScope,
+    SourceType,
+    validate_cell_kind,
+    validate_cell_visibility,
+    validate_source_type,
 )
 from pydantic import Field
 
 from contextunity.brain.core.config.main import BrainConfig
+from contextunity.brain.core.exceptions import BrainCellDataContractError
 from contextunity.brain.service.embeddings import Embedder
 from contextunity.brain.storage.contracts import BrainStorageProtocol
 from contextunity.brain.storage.postgres.models import ScopePath as StorageScopePath
@@ -90,6 +96,8 @@ class SearchCellsAuthorizer:
                 raise SearchPermissionDenied("docs_read_required")
             if request.source_types != ("documentation",):
                 raise SearchPermissionDenied("documentation_source_required")
+            if request.cell_kinds != ("documentation",):
+                raise SearchPermissionDenied("documentation_kind_required")
         if request.scope.mode == "descendants":
             if request.scope.max_depth is None:
                 raise InvalidSearchRequest("descendant_depth_required")
@@ -109,7 +117,8 @@ class SearchCellsStorageQuery(StrictPayloadModel):
 
     query_text: str
     query_vector: tuple[float, ...]
-    source_types: tuple[BoundedSourceType, ...]
+    cell_kinds: tuple[CellKind, ...]
+    source_types: tuple[SourceType, ...]
     metadata_filter: SearchCellsMetadataFilter
     limit: int
 
@@ -137,12 +146,34 @@ class SearchCellsBulkhead(Protocol):
     def acquire(self, tenant_id: str) -> AbstractAsyncContextManager[None]: ...
 
 
-def _visibility(value: str) -> Literal["private", "tenant", "public"]:
-    match value:
-        case "private" | "tenant" | "public":
-            return value
-        case _:
-            raise ValueError("storage returned invalid cell visibility")
+def project_cell_kind(value: object) -> CellKind:
+    """Validate persisted kind at the shared Brain read-projection seam."""
+    if not isinstance(value, str):
+        raise BrainCellDataContractError("storage returned invalid cell kind")
+    try:
+        return validate_cell_kind(value)
+    except ValueError as exc:
+        raise BrainCellDataContractError("storage returned invalid cell kind") from exc
+
+
+def project_cell_source_type(value: object) -> SourceType:
+    """Require a canonical persisted source type at the public boundary."""
+    if not isinstance(value, str):
+        raise BrainCellDataContractError("storage returned invalid cell source type")
+    try:
+        return validate_source_type(value)
+    except ValueError as exc:
+        raise BrainCellDataContractError("storage returned invalid cell source type") from exc
+
+
+def project_cell_visibility(value: object) -> CellVisibility:
+    """Validate persisted visibility at the shared Brain read-projection seam."""
+    if not isinstance(value, str):
+        raise BrainCellDataContractError("storage returned invalid cell visibility")
+    try:
+        return validate_cell_visibility(value)
+    except ValueError as exc:
+        raise BrainCellDataContractError("storage returned invalid cell visibility") from exc
 
 
 def _metadata_filter_payload(value: SearchCellsMetadataFilter) -> dict[str, str]:
@@ -181,6 +212,7 @@ class BrainSearchCellsStore:
             scope=storage_scope,
             scope_match=scope_match,
             max_depth=max_depth,
+            cell_kinds=list(query.cell_kinds) if query.cell_kinds else None,
             source_types=list(query.source_types) if query.source_types else None,
             metadata_filter=_metadata_filter_payload(query.metadata_filter),
         )
@@ -191,17 +223,17 @@ class BrainSearchCellsStore:
                 SearchCell(
                     id=node.id,
                     tenant_id=node.tenant_id or authorized_scope.tenant_id,
-                    cell_kind=node.cell_kind,
+                    cell_kind=project_cell_kind(node.cell_kind),
                     content=node.content or "",
                     score=result.score,
                     vector_score=result.vector_score,
                     text_score=result.text_score,
-                    source_type=node.source_type or "unknown",
+                    source_type=project_cell_source_type(node.source_type),
                     source_ref=node.source_ref,
                     scope_path=node.scope_path,
                     content_hash=node.content_hash,
                     confidence=node.confidence,
-                    visibility=_visibility(node.visibility),
+                    visibility=project_cell_visibility(node.visibility),
                     metadata=node.metadata,
                 )
             )
@@ -308,6 +340,7 @@ class SearchCellsUseCase:
                 query=SearchCellsStorageQuery(
                     query_text=request.query_text,
                     query_vector=vector,
+                    cell_kinds=request.cell_kinds,
                     source_types=request.source_types,
                     metadata_filter=request.metadata_filter,
                     limit=request.limit,
@@ -336,5 +369,6 @@ __all__ = [
     "SearchCellsStorageQuery",
     "SearchCellsStore",
     "SearchCellsUseCase",
+    "project_cell_source_type",
     "SearchPermissionDenied",
 ]

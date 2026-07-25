@@ -14,6 +14,7 @@ from contextunity.core.sdk.conversation import (
 )
 from contextunity.core.sdk.responses import TraceFinalizationReceipt
 from contextunity.core.sdk.types import TerminalTraceWire
+from contextunity.core.search_cells import CellKind, CellVisibility
 from contextunity.core.types import ContextUnitPayload, JsonDict
 from contextunity.core.udb import DebugCase, FaultOccurrence
 from pydantic import BaseModel, ConfigDict, Field
@@ -44,7 +45,7 @@ class BrainSynthesisClient(Protocol):
     async def upsert_cell(
         self,
         *,
-        cell_kind: str,
+        cell_kind: CellKind,
         content: str,
         tenant_id: str | None = None,
         cell_id: str | None = None,
@@ -55,7 +56,7 @@ class BrainSynthesisClient(Protocol):
         source_type: str = "manual",
         source_ref: str | None = None,
         confidence: float = 0.5,
-        visibility: str = "tenant",
+        visibility: CellVisibility = "tenant",
     ) -> ContextUnitPayload: ...
 
     async def enqueue_cell_embedding(

@@ -7,10 +7,12 @@ from pathlib import PurePosixPath
 
 from contextunity.core.documentation import (
     ALLOWED_DOC_TYPES,
+    DEFAULT_DOCUMENTATION_VISIBILITY,
     DEFAULT_LIFECYCLE,
     DEFAULT_VISIBILITY,
     DOCUMENTATION_CELL_KIND,
     DocumentationCellSource,
+    DocumentationVisibility,
     build_test_generated_documentation_cell,
     content_hash_of,
     deterministic_document_id,
@@ -22,6 +24,7 @@ from contextunity.core.documentation import (
     stable_document_identity,
     validate_documentation_type,
 )
+from contextunity.core.search_cells import CellVisibility
 from contextunity.core.tenant_policy import DOC_TENANT_ID
 from contextunity.core.types import JsonDict
 
@@ -36,7 +39,7 @@ def _metadata_for(source: DocumentationCellSource, source_hash: str) -> JsonDict
         "source_hash": source_hash,
         "symbol": source.symbol,
         "phase": source.phase,
-        "visibility": source.visibility,
+        "documentation_visibility": source.documentation_visibility,
         "lifecycle": source.lifecycle,
         "lifecycle_state": source.lifecycle,
     }
@@ -50,12 +53,15 @@ async def ingest_documentation_cell(
     doc_type: str,
     phase: int,
     symbol: str | None = None,
-    visibility: str = DEFAULT_VISIBILITY,
+    visibility: CellVisibility = DEFAULT_VISIBILITY,
+    documentation_visibility: DocumentationVisibility = DEFAULT_DOCUMENTATION_VISIBILITY,
     lifecycle: str = DEFAULT_LIFECYCLE,
     metadata: JsonDict | None = None,
 ) -> str:
     """Upsert one documentation BrainCell under ``_doc``."""
     clean_type = validate_documentation_type(doc_type)
+    if visibility != DEFAULT_VISIBILITY:
+        raise ValueError("_doc documentation cells require tenant ACL visibility")
     clean_symbol = symbol or PurePosixPath(source_path).name
     source = DocumentationCellSource(
         content=content,
@@ -64,6 +70,7 @@ async def ingest_documentation_cell(
         symbol=clean_symbol,
         phase=phase,
         visibility=visibility,
+        documentation_visibility=documentation_visibility,
         lifecycle=lifecycle,
         metadata=dict(metadata or {}),
     )
@@ -97,6 +104,7 @@ async def ingest_documentation_sources(
             phase=source.phase,
             symbol=source.symbol,
             visibility=source.visibility,
+            documentation_visibility=source.documentation_visibility,
             lifecycle=source.lifecycle,
             metadata=source.metadata,
         )

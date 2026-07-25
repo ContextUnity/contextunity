@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal, cast
 
 from fastmcp import FastMCP
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,6 +16,62 @@ from contextunity.forge.documentation.jobs import (
 from contextunity.forge.documentation.jobs import (
     get_doc_job_status as read_doc_job_status,
 )
+
+# These are kind-owned, bounded worker outcomes. Raw persisted error text is
+# never returned because an unhandled exception may contain paths or secrets.
+type DocJobFailureReason = Literal[
+    "invalid_payload",
+    "source_recreated",
+    "deletion_target_limit",
+    "invalid_documentation_target",
+    "documentation_delete_conflict",
+    "source_outside_workspace",
+    "invalid_source",
+    "source_too_large",
+    "source_revision_changed",
+    "documentation_refresh_failed",
+    "invalid_discovery",
+    "no_sources",
+    "workspace_changed",
+    "operation_set_changed",
+    "documentation_item_failed",
+    "invalid_kind",
+    "unregistered_kind",
+    "invalid_job_contract",
+    "handler_failed",
+    "unknown_failure",
+]
+_SAFE_DOC_JOB_FAILURE_REASONS = frozenset(
+    {
+        "invalid_payload",
+        "source_recreated",
+        "deletion_target_limit",
+        "invalid_documentation_target",
+        "documentation_delete_conflict",
+        "source_outside_workspace",
+        "invalid_source",
+        "source_too_large",
+        "source_revision_changed",
+        "documentation_refresh_failed",
+        "invalid_discovery",
+        "no_sources",
+        "workspace_changed",
+        "operation_set_changed",
+        "documentation_item_failed",
+        "invalid_kind",
+        "unregistered_kind",
+        "invalid_job_contract",
+        "handler_failed",
+        "unknown_failure",
+    }
+)
+
+
+def _allowlisted_failure_reason(value: object) -> DocJobFailureReason:
+    """Return only a known worker code; never expose persisted exception text."""
+    if isinstance(value, str) and value in _SAFE_DOC_JOB_FAILURE_REASONS:
+        return cast(DocJobFailureReason, value)
+    return "unknown_failure"
 
 
 def enqueue_doc_refresh(
@@ -82,20 +138,23 @@ class DocJobStatusResponse(BaseModel):
     files_failed: int = Field(ge=0)
     error_code: str | None = None
     error: str | None = None
+    failure_reason: DocJobFailureReason | None = None
 
 
 def get_doc_job_status(
     job_id: Annotated[str, Field(description="Durable job ID returned by an enqueue tool.")],
 ) -> DocJobStatusResponse:
-    """Read bounded durable queue metadata without exposing worker exception text."""
+    """Read bounded job metadata with an allowlisted failure reason only."""
     status = read_doc_job_status(job_id)
     state = str(status["status"])
     has_error = status["error"] is not None
+    failure_reason: DocJobFailureReason | None = None
     if state == "not_found":
         error_code = "FORGE_DOC_JOB_NOT_FOUND"
         safe_error = "No matching documentation job"
-    elif has_error:
+    elif state == "failed" and has_error:
         error_code = "FORGE_DOC_JOB_FAILED"
+        failure_reason = _allowlisted_failure_reason(status["error"])
         safe_error = "Documentation job failed; inspect local worker logs"
     else:
         error_code = None
@@ -108,6 +167,7 @@ def get_doc_job_status(
         files_failed=status["files_failed"],
         error_code=error_code,
         error=safe_error,
+        failure_reason=failure_reason,
     )
 
 

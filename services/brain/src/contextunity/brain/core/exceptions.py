@@ -60,6 +60,15 @@ class BrainStorageError(ContextbrainError):
     message: str = "Brain storage is unavailable"
 
 
+@register_error("BRAIN_CELL_DATA_CONTRACT_ERROR")
+class BrainCellDataContractError(ContextbrainError):
+    """Persisted BrainCell data violates its canonical public contract."""
+
+    code: str = "BRAIN_CELL_DATA_CONTRACT_ERROR"
+    message: str = "Persisted BrainCell data violates its canonical contract"
+    retryable: bool = False
+
+
 @register_error("BRAIN_PLUGIN_ERROR")
 class BrainPluginError(ContextbrainError):
     """Ingestion plugin failed."""

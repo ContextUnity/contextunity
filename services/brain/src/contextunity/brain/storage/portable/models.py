@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import ClassVar, Literal
 
 from contextunity.core.parsing import json_loads as parse_wire_json
+from contextunity.core.search_cells import CellKind, CellVisibility, SourceType
 from contextunity.core.types import JsonDict, is_json_dict
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -121,13 +122,13 @@ class CellRecord(BaseModel):
     tenant_id: str
     id: str
     content: str
-    cell_kind: str = "concept"
-    source_type: str = "manual"
+    cell_kind: CellKind = "concept"
+    source_type: SourceType = "manual"
     source_ref: str | None = None
     scope_path: str | None = None
     content_hash: str
     confidence: float = Field(ge=0.0, le=1.0)
-    visibility: str = "tenant"
+    visibility: CellVisibility = "tenant"
     metadata: JsonDict = Field(default_factory=dict)
     user_id: str | None = None
     created_at: str

@@ -10,6 +10,7 @@ from uuid import UUID
 
 from contextunity.core.braincell_identity import source_owned_content_hash
 from contextunity.core.sdk.conversation import ConversationRecordRef
+from contextunity.core.search_cells import CellKind
 
 AutoExtractTrigger = Literal["graph_completion", "user_message"]
 
@@ -55,7 +56,7 @@ class ConversationMessage:
 class ExtractedCellCandidate:
     """Candidate cell before policy filtering and persistence."""
 
-    cell_kind: str
+    cell_kind: CellKind
     content: str
     confidence: float
     content_hash: str

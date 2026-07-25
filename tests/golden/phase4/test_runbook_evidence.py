@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from contextunity.core.search_cells import CellVisibility
 from contextunity.core.types import JsonDict
 from pydantic import ValidationError
 
@@ -141,7 +142,7 @@ class _CapturingBrain:
         source_type: str = "manual",
         source_ref: str | None = None,
         confidence: float = 0.5,
-        visibility: str = "tenant",
+        visibility: CellVisibility = "tenant",
     ) -> JsonDict:
         call: JsonDict = {
             "cell_kind": cell_kind,
@@ -192,6 +193,6 @@ async def test_publication_uses_only_documentation_contract_fields() -> None:
             "source_type": "documentation",
             "source_ref": rendered.source_ref,
             "confidence": 1.0,
-            "visibility": "internal",
+            "visibility": "tenant",
         }
     ]

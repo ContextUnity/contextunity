@@ -8,9 +8,11 @@ Returns ``SearchResult`` models in the same shape as Postgres.
 from __future__ import annotations
 
 import sqlite3
+from typing import cast
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.narrowing import as_float, as_str
+from contextunity.core.search_cells import CellVisibility
 from contextunity.core.types import is_json_dict
 
 from contextunity.brain.storage.postgres.models import GraphNode, PathMatch, ScopePath, SearchResult
@@ -54,6 +56,7 @@ class SearchMixin(SqliteConnectionMixin):
         scope: ScopePath | None = None,
         scope_match: PathMatch = "descendants",
         max_depth: int | None = None,
+        cell_kinds: list[str] | None = None,
         source_types: list[str] | None = None,
         user_id: str | None = None,
         metadata_filter: dict[str, str] | None = None,
@@ -118,6 +121,10 @@ class SearchMixin(SqliteConnectionMixin):
                         filter_params.append(user_id)
                     else:
                         filter_q += " AND visibility <> 'private'"
+                    if cell_kinds:
+                        kind_placeholders = ", ".join("?" for _ in cell_kinds)
+                        filter_q += f" AND cell_kind IN ({kind_placeholders})"
+                        filter_params.extend(cell_kinds)
                     if source_types:
                         st_ph = ", ".join("?" for _ in source_types)
                         filter_q += f" AND source_type IN ({st_ph})"
@@ -151,7 +158,7 @@ class SearchMixin(SqliteConnectionMixin):
             if query_text and query_text.strip():
                 text_q = """
                     SELECT id FROM cells
-                    WHERE tenant_id = ? AND cell_kind = 'chunk'
+                    WHERE tenant_id = ?
                       AND (content LIKE ? OR keywords_text LIKE ? OR title LIKE ?)
                 """
                 like_pat = f"%{query_text.strip()}%"
@@ -162,6 +169,10 @@ class SearchMixin(SqliteConnectionMixin):
                     text_params.append(user_id)
                 else:
                     text_q += " AND visibility <> 'private'"
+                if cell_kinds:
+                    kind_placeholders = ", ".join("?" for _ in cell_kinds)
+                    text_q += f" AND cell_kind IN ({kind_placeholders})"
+                    text_params.extend(cell_kinds)
                 if source_types:
                     source_placeholders = ", ".join("?" for _ in source_types)
                     text_q += f" AND source_type IN ({source_placeholders})"
@@ -250,7 +261,7 @@ class SearchMixin(SqliteConnectionMixin):
                     scope_path=as_str(sqlite_cell(row, "scope_path")) or None,
                     content_hash=as_str(sqlite_cell(row, "content_hash")) or None,
                     confidence=as_float(sqlite_cell(row, "confidence"), default=0.5),
-                    visibility=as_str(sqlite_cell(row, "visibility"), default="tenant"),
+                    visibility=cast(CellVisibility, as_str(sqlite_cell(row, "visibility"))),
                     tenant_id=as_str(sqlite_cell(row, "tenant_id")) or None,
                     user_id=as_str(sqlite_cell(row, "user_id")) or None,
                 )

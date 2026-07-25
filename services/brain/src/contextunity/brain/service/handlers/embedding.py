@@ -6,6 +6,7 @@ import grpc
 from contextunity.core import contextunit_pb2
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.grpc_errors import grpc_error_handler
+from contextunity.core.narrowing import as_str
 from contextunity.core.permissions import Permissions
 from contextunity.core.types import JsonDict
 
@@ -109,6 +110,7 @@ class EmbeddingHandlersMixin(BrainHandlerBase):
             content=str(cell.get("content", "")),
             cell_kind=str(cell.get("cell_kind", "")),
             source_type=str(cell.get("source_type", "")),
+            visibility=as_str(cell.get("visibility")),
         )
         cfg = self._embedding_config()
         if not cfg.enabled:

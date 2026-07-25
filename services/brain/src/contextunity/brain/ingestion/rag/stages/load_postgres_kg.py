@@ -9,6 +9,7 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.narrowing import as_float, as_json_dict, as_str
 from contextunity.core.parsing import json_loads
+from contextunity.core.search_cells import validate_cell_kind, validate_source_type
 from contextunity.core.types import JsonDict, is_json_dict
 from psycopg_pool import AsyncConnectionPool
 
@@ -91,8 +92,12 @@ def _load_nodes(path: Path) -> list[GraphNode]:
             GraphNode(
                 id=as_str(row.get("id")),
                 content=as_str(row.get("content")),
-                cell_kind=as_str(row.get("cell_kind"), default="concept"),
-                source_type=as_str(row.get("source_type")) or None,
+                cell_kind=validate_cell_kind(as_str(row.get("cell_kind"))),
+                source_type=(
+                    validate_source_type(as_str(row.get("source_type")))
+                    if as_str(row.get("source_type"))
+                    else None
+                ),
                 source_id=as_str(row.get("source_id")) or None,
                 title=as_str(row.get("title")) or None,
                 scope_path=as_str(row.get("scope_path")) or None,

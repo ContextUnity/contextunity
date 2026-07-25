@@ -10,6 +10,13 @@ from contextlib import AbstractAsyncContextManager
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.braincell_identity import source_owned_content_hash
+from contextunity.core.search_cells import (
+    CellKind,
+    CellVisibility,
+    validate_cell_kind,
+    validate_cell_visibility,
+    validate_source_type,
+)
 from contextunity.core.types import JsonDict
 from psycopg import AsyncConnection, sql
 from psycopg_pool import AsyncConnectionPool
@@ -231,8 +238,17 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
                 # from tables that already existed on disk.
                 for stmt in build_column_backfill_sql():
                     try:
-                        _ = _ = await conn.execute(stmt.encode())
+                        _ = await conn.execute(stmt.encode())
                     except Exception as backfill_err:
+                        if any(
+                            constraint in stmt
+                            for constraint in (
+                                "cells_visibility_check",
+                                "cells_cell_kind_check",
+                                "cells_source_type_check",
+                            )
+                        ):
+                            raise
                         logger.warning("Column backfill skipped: %s", backfill_err)
 
                 # 7. Apply Row-Level Security policies (tenant isolation)
@@ -275,7 +291,7 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
         self,
         *,
         tenant_id: str,
-        cell_kind: str,
+        cell_kind: CellKind,
         content: str,
         metadata: JsonDict | None = None,
         cell_id: str | None = None,
@@ -285,9 +301,12 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
         source_type: str = "manual",
         source_ref: str | None = None,
         confidence: float = 0.5,
-        visibility: str = "tenant",
+        visibility: CellVisibility = "tenant",
     ) -> JsonDict:
         """Upsert BrainCell with content_hash idempotency (pg)."""
+        cell_kind = validate_cell_kind(cell_kind)
+        visibility = validate_cell_visibility(visibility)
+        source_type = validate_source_type(source_type)
         if content_hash is None:
             content_hash = source_owned_content_hash(
                 producer=source_type,

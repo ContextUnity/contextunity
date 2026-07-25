@@ -6,6 +6,8 @@ from typing import override
 
 from contextunity.core import ContextToken, ContextUnit
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.search_cells import validate_source_type
+from contextunity.core.tenant_policy import canonical_cell_kind_for_tenant
 from contextunity.core.types import JsonDict, is_json_dict
 
 from contextunity.brain.core import get_core_config
@@ -150,14 +152,23 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
             doc_metadata = {}
         doc_metadata["title"] = doc.title or ""
         doc_metadata["keywords_text"] = _flatten_keywords(doc_metadata)
+        source_type = doc.source_type
+        if not source_type:
+            raise BrainValidationError("PostgresProvider.write requires a source_type")
+        try:
+            source_type = validate_source_type(source_type)
+        except ValueError as exc:
+            raise BrainValidationError(
+                "PostgresProvider.write received invalid source_type"
+            ) from exc
         await self._store.upsert_cell(
             tenant_id=tenant_id,
             user_id=user_id,
             cell_id=node_id,
-            cell_kind="document",
+            cell_kind=canonical_cell_kind_for_tenant(tenant_id),
             content=str(doc.content or ""),
             metadata=doc_metadata,
-            source_type=str(doc.source_type or "unknown"),
+            source_type=source_type,
             source_ref=str(doc.url or ""),
         )
 
@@ -183,8 +194,15 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         metadata = coerce_struct_data(node.metadata or {})
         if not isinstance(metadata, dict):
             metadata = {}
+        source_type = node.source_type
+        if not source_type:
+            raise BrainValidationError("PostgresProvider returned a cell without source_type")
+        try:
+            source_type = validate_source_type(source_type)
+        except ValueError as exc:
+            raise BrainValidationError("PostgresProvider returned invalid source_type") from exc
         doc_data: dict[str, object] = {
-            "source_type": node.source_type or "unknown",
+            "source_type": source_type,
             "content": node.content,
             "title": node.title,
             "metadata": metadata,

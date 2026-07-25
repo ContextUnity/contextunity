@@ -40,7 +40,7 @@ async def _ingest_passbyref_doc(
         doc_type="phase_plan",
         phase=1,
         symbol=section,
-        visibility="internal",
+        visibility="tenant",
         metadata={"section": section},
     )
 
@@ -99,7 +99,7 @@ class TestDocsAsMemoryFixture:
 
         doc_id = await service.ingest_document(
             "Generic docs ingestion writes a BrainCell.",
-            {"_doc_id": "generic-doc-cell", "visibility": "internal"},
+            {"_doc_id": "generic-doc-cell", "documentation_visibility": "internal"},
             tenant_id=DOC_TENANT_ID,
             source_type="documentation",
         )
@@ -107,12 +107,34 @@ class TestDocsAsMemoryFixture:
         assert doc_id == "generic-doc-cell"
         results = await store.query_cells(
             tenant_id=DOC_TENANT_ID,
-            cell_kind="document",
+            cell_kind="documentation",
             source_type="documentation",
             query_text="BrainCell",
         )
         assert len(results) == 1
         assert results[0]["source_ref"] == "docs/generic.md"
+        assert results[0]["visibility"] == "tenant"
+        assert results[0]["metadata"]["documentation_visibility"] == "internal"
+
+    @pytest.mark.asyncio
+    async def test_generic_ingestion_rejects_unknown_visibility(
+        self, store: SqliteBrainStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def enrich_stub(
+            _self: IngestionService, _content: str, metadata: JsonDict
+        ) -> JsonDict:
+            return dict(metadata)
+
+        monkeypatch.setattr(IngestionService, "_enrich_metadata", enrich_stub)
+        service = IngestionService(store)
+
+        with pytest.raises(ValueError, match="invalid cell visibility"):
+            await service.ingest_document(
+                "Must not be persisted.",
+                {"visibility": "workspace"},
+                tenant_id=DOC_TENANT_ID,
+                source_type="documentation",
+            )
 
 
 class TestDocTenantIsolation:
@@ -178,7 +200,7 @@ class TestDocsAsMemoryPostgresParity:
             doc_type="phase_plan",
             phase=1,
             symbol="1.5",
-            visibility="internal",
+            visibility="tenant",
             metadata={"section": "1.5"},
         )
 

@@ -51,7 +51,7 @@ class BrainServiceStub:
     def __new__(cls, channel: _aio.Channel) -> BrainServiceAsyncStub: ...
     SearchCells: _grpc.UnaryStreamMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """Canonical BrainCell semantic/hybrid search.
-    Request payload is one strict SearchCellsRequest: {tenant_id, query_text, scope, source_types, metadata_filter, limit}. Unknown and legacy fields reject.
+    Request payload is one strict SearchCellsRequest: {tenant_id, query_text, scope, cell_kinds, source_types, metadata_filter, limit}. An empty cell_kinds list searches every canonical kind; unknown and legacy fields reject.
     Stream payload is tagged SearchCellsItem data: zero or more SearchCell items followed by exactly one terminal SearchCellsSummary; nothing follows the summary.
     """
     GraphSearch: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
@@ -341,7 +341,7 @@ class BrainServiceAsyncStub(BrainServiceStub):
     def __init__(self, channel: _aio.Channel) -> None: ...
     SearchCells: _aio.UnaryStreamMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """Canonical BrainCell semantic/hybrid search.
-    Request payload is one strict SearchCellsRequest: {tenant_id, query_text, scope, source_types, metadata_filter, limit}. Unknown and legacy fields reject.
+    Request payload is one strict SearchCellsRequest: {tenant_id, query_text, scope, cell_kinds, source_types, metadata_filter, limit}. An empty cell_kinds list searches every canonical kind; unknown and legacy fields reject.
     Stream payload is tagged SearchCellsItem data: zero or more SearchCell items followed by exactly one terminal SearchCellsSummary; nothing follows the summary.
     """
     GraphSearch: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
@@ -632,7 +632,7 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
         context: _ServicerContext,
     ) -> _typing.Union[_abc.Iterator[_contextunit_pb2.ContextUnit], _abc.AsyncIterator[_contextunit_pb2.ContextUnit]]:
         """Canonical BrainCell semantic/hybrid search.
-        Request payload is one strict SearchCellsRequest: {tenant_id, query_text, scope, source_types, metadata_filter, limit}. Unknown and legacy fields reject.
+        Request payload is one strict SearchCellsRequest: {tenant_id, query_text, scope, cell_kinds, source_types, metadata_filter, limit}. An empty cell_kinds list searches every canonical kind; unknown and legacy fields reject.
         Stream payload is tagged SearchCellsItem data: zero or more SearchCell items followed by exactly one terminal SearchCellsSummary; nothing follows the summary.
         """
 

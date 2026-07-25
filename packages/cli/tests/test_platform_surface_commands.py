@@ -54,6 +54,7 @@ class _Client:
 
 
 def test_docs_generate_upserts_documentation_cell(monkeypatch, tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
     source = tmp_path / "api.proto"
     source.write_text("service BrainService {\n}\n", encoding="utf-8")
     brain = _Brain()
@@ -69,13 +70,14 @@ def test_docs_generate_upserts_documentation_cell(monkeypatch, tmp_path: Path) -
     assert brain.upserts[0]["cell_kind"] == "documentation"
     assert brain.upserts[0]["source_type"] == "documentation"
     metadata = brain.upserts[0]["metadata"]
-    assert metadata["document_type"] == "proto_service"
-    assert metadata["source_path"] == str(source)
+    assert metadata["doc_type"] == "proto_service"
+    assert metadata["source_path"] == "api.proto"
     assert "index_status" not in metadata
     assert metadata["source_hash"]
 
 
 def test_docs_parse_extracts_doc_markers(monkeypatch, tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
     source = tmp_path / "module.py"
     source.write_text("# [DOC:runbook] Restart the service safely\n", encoding="utf-8")
     brain = _Brain()
@@ -88,10 +90,11 @@ def test_docs_parse_extracts_doc_markers(monkeypatch, tmp_path: Path) -> None:
 
     assert result.exit_code == 0, result.stdout
     assert brain.upserts[0]["content"] == "Restart the service safely"
-    assert brain.upserts[0]["metadata"]["document_type"] == "runbook"
+    assert brain.upserts[0]["metadata"]["doc_type"] == "runbook"
 
 
 def test_docs_write_failure_emits_redacted_dlq(monkeypatch, tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
     source = tmp_path / "api.proto"
     source.write_text("service BrainService {\n}\n", encoding="utf-8")
     brain = _Brain()
@@ -126,6 +129,7 @@ def test_docs_search_uses_brain_query(monkeypatch) -> None:
             "tenant_id": "_doc",
             "query_text": "BrainCell",
             "cell_kind": "documentation",
+            "source_type": "documentation",
             "limit": 20,
         }
     ]
@@ -194,6 +198,7 @@ def test_router_model_pool_lists_catalog(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_docs_write_fails_closed_without_operator_token(monkeypatch, tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
     source = tmp_path / "config.yaml"
     source.write_text("router:\n  enabled: true\n", encoding="utf-8")
     monkeypatch.delenv("CU_TOKEN", raising=False)

@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from contextunity.core.narrowing import as_float, as_int, as_str
+from contextunity.core.search_cells import CellKind, CellVisibility
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 
 from ...embedding_jobs import embedding_job_status_counts, first_row
@@ -561,7 +562,7 @@ class PostgresAdminOps:
         self,
         *,
         tenant_id: str,
-        cell_kind: str,
+        cell_kind: CellKind,
         content: str,
         metadata: JsonDict | None = None,
         cell_id: str | None = None,
@@ -571,7 +572,7 @@ class PostgresAdminOps:
         source_type: str = "manual",
         source_ref: str | None = None,
         confidence: float = 0.5,
-        visibility: str = "tenant",
+        visibility: CellVisibility = "tenant",
     ) -> JsonDict:
         return await self._storage.upsert_cell(
             tenant_id=tenant_id,

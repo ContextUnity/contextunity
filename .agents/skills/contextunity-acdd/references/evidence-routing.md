@@ -5,9 +5,9 @@
 | Intent | Order |
 |---|---|
 | Task-scoped source orientation | `ctx_compose` → inspect selected live files |
-| File/module reverse impact | Code Map `impact` → `ctx_impact(action="analyze")` → inspect returned live files |
-| Callers/callees of a symbol | `ctx_callgraph(action="callers"|"callees"|"risk")` → ast-grep → inspect call sites |
-| Dependency path between files/modules | Code Map `path` → `ctx_graph(action="path"|"neighbors")` → inspect each hop |
+| Ownership, boundaries, and file/module reverse impact | Code Map `explain` / profiled `impact` → inspect returned live files |
+| Callers/callees of a symbol | Code Map `neighbors` / `explain` → ast-grep → inspect call sites |
+| Dependency path between files/modules | Ranked Code Map `path` → inspect each hop |
 | HTTP route inventory | `ctx_routes` → inspect route registration and handler |
 | Platform docs | Forge `search_docs` → `get_doc` |
 | Task / plan / phase / Linear | MemPalace `kg_query` → live Planner file |
@@ -41,15 +41,12 @@ Use each surface for the evidence it owns:
   hits against Planner/code. Never store graph nodes or routine progress.
 - **ctx_compose:** select the smallest task-relevant source set before reading;
   use it for orientation, never as proof of a caller or invariant.
-- **ctx_impact:** enumerate reverse file/module dependencies for each intended
-  owner file; inspect every returned path that can execute, validate, persist,
-  configure, or test the changed contract.
-- **ctx_callgraph:** enumerate direct callers/callees of each changed public or
-  boundary symbol; use `risk` for a bounded caller blast-radius summary, then
-  verify call sites with ast-grep and live source.
-- **ctx_graph:** trace dependency paths and neighboring modules when Code Map
-  identifies an indirect owner or alternate path; do not use index-building or
-  mutation actions during evidence collection.
+- **Code Map:** use `explain` for exact ownership and boundary evidence,
+  profiled `impact` for bounded reverse dependencies and gates, `neighbors` for
+  adjacent callers/callees, ranked `path` for a known seam, and `diff-impact`
+  for the current Git changed set. Inspect every returned path that can execute,
+  validate, persist, configure, or test the changed contract. Do not chain a
+  second impact engine for ContextUnity.
 - **ctx_routes:** inventory HTTP entrypoints for a changed handler, middleware,
   authorization, or request/response contract; inspect the registered route and
   production handler.
@@ -98,13 +95,16 @@ contract, storage, migration, security, runtime caller, or production config),
 perform and record this gate in the selected task's G0 journal or current
 execution plan:
 
-1. **Code Map:** run a bounded task-relevant `slice`, `impact`,
-   `path`, `neighbors`, or `doctor` query. Inspect decisive live source pointers.
-2. **Lean blast radius:** run `ctx_impact(action="analyze")` for each intended
-   owner file. For every changed public or boundary symbol, run one bounded
-   `ctx_callgraph(action="callers"|"risk", depth<=3)` query. Add returned
-   production callers, validators, persistence paths, config owners, and tests
-   to the matrices and generated review scope after inspecting their live code.
+1. **Code Map orientation:** run a bounded task-relevant `slice` or `doctor`
+   query, then inspect decisive live source pointers.
+2. **Ownership and blast radius:** run `explain` with the relevant profile for
+   each intended owner or boundary selector. Use profiled `impact` when wider
+   reverse traversal is required, `neighbors` for adjacent callers/callees, and
+   ranked `path` to prove a known producer-to-consumer seam. If the task begins
+   from an authorized changed set, run `diff-impact(profile="release")`. Add returned
+   owners, boundaries, production callers, validators, persistence paths,
+   config owners, tests, risk reasons, and recommended gates to the matrices
+   and generated review scope after inspecting their live code.
 3. **Documentation slice:** run one bounded Forge `_doc` `search_docs` query,
    require a non-zero score and `index_status=ready`, then read the selected
    source with `get_doc`. The documentation slice is required even when the
@@ -114,8 +114,8 @@ execution plan:
    superseded, unverified, or non-Planner hits cannot authorize implementation.
 5. **Structural proof:** run an ast-grep query that inventories the intended
    call/handler/import/control-flow seam, then inspect the matched live files.
-6. **Live authority:** reconcile the Code Map, lean-ctx, documentation,
-   Planner, and structural results against the checkout,
+6. **Live authority:** reconcile Code Map, documentation, Planner, and
+   structural results against the checkout,
    accepted ADRs, and the selected Planner task. Record exists/gap/decision,
    primary runtime caller, config/permission owner, relevant tests, and each
    unavailable/stale result.

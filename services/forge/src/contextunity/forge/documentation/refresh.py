@@ -8,6 +8,7 @@ from typing import Literal, NotRequired, TypedDict
 
 from contextunity.core import BrainClient
 from contextunity.core.documentation import (
+    DEFAULT_DOCUMENTATION_VISIBILITY,
     DEFAULT_LIFECYCLE,
     DEFAULT_VISIBILITY,
     DOCUMENTATION_CELL_KIND,
@@ -93,6 +94,7 @@ async def _get_indexed_cells(
         page = await brain.query_cells(
             tenant_id=tenant,
             source_type=SOURCE_TYPE,
+            cell_kind="documentation",
             metadata_filter={"source_path": source_path},
             limit=PRIOR_CHUNK_PAGE_SIZE,
             offset=offset,
@@ -107,6 +109,7 @@ async def _get_indexed_cells(
     overflow = await brain.query_cells(
         tenant_id=tenant,
         source_type=SOURCE_TYPE,
+        cell_kind="documentation",
         metadata_filter={"source_path": source_path},
         limit=1,
         offset=MAX_PRIOR_CHUNKS,
@@ -218,9 +221,9 @@ async def refresh_discovered_docs(
                     "doc_type": doc["doc_type"],
                     "source_path": rel_path,
                     "source_hash": chunk_hash,
-                    "symbol": chunk["section"],
+                    "section": chunk["section"],
                     "phase": 3,
-                    "visibility": DEFAULT_VISIBILITY,
+                    "documentation_visibility": DEFAULT_DOCUMENTATION_VISIBILITY,
                     "lifecycle": DEFAULT_LIFECYCLE,
                     "lifecycle_state": DEFAULT_LIFECYCLE,
                     "service": doc["service"],
