@@ -45,23 +45,38 @@ async def test_mcp_mode_shutdowns_owned_processes_on_cancellation(
     supervisor.shutdown_event = asyncio.Event()
     supervisor.mcp_brain_lease = None
     shutdown_called = asyncio.Event()
+    started = asyncio.Event()
 
     async def fake_ensure_brain() -> bool:
+        supervisor.mcp_brain_lease = SimpleNamespace(
+            lease_id="writer-lease",
+            write_enabled=True,
+            release=lambda: None,
+        )
         return False
 
     async def fake_shutdown() -> None:
         shutdown_called.set()
 
+    def fake_start_forge_mcp(**_kwargs: object) -> None:
+        started.set()
+
     monkeypatch.setattr(supervisor, "ensure_mcp_brain", fake_ensure_brain)
-    monkeypatch.setattr(supervisor, "start_forge_mcp", lambda **_kwargs: None)
+    monkeypatch.setattr(supervisor, "start_forge_mcp", fake_start_forge_mcp)
     monkeypatch.setattr(supervisor, "shutdown", fake_shutdown)
     monkeypatch.setattr(
         "contextunity.cli.config.get_cli_config",
-        lambda: SimpleNamespace(forge=SimpleNamespace(mcp_doc_embeddings_enabled=False)),
+        lambda: SimpleNamespace(
+            forge=SimpleNamespace(
+                mcp_doc_embeddings_enabled=False,
+                mcp_brain_port=50151,
+                mcp_brain_runtime_dir=Path("/runtime/contextunity-tests"),
+            )
+        ),
     )
 
     task = asyncio.create_task(supervisor.run_mcp_forever())
-    await asyncio.sleep(0)
+    await asyncio.wait_for(started.wait(), timeout=1)
     task.cancel()
 
     with pytest.raises(asyncio.CancelledError):
@@ -110,25 +125,32 @@ async def test_mcp_mode_starts_brain_embedding_and_forge_lifecycle(
     supervisor._shutdown_started = False
     started: list[str] = []
 
+    mcp_options: dict[str, object] = {}
+
     async def fake_shutdown() -> None:
         return None
 
     async def fake_ensure_brain() -> bool:
         started.append("brain")
+        supervisor.mcp_brain_lease = SimpleNamespace(
+            lease_id="writer-lease",
+            write_enabled=True,
+            release=lambda: None,
+        )
         return True
 
     async def fake_embedding_loop(
         *,
         brain_url: str | None = None,
         on_ready: object = None,
+        write_contract_context: object = None,
     ) -> None:
         assert brain_url == "127.0.0.1:50151"
+        assert getattr(write_contract_context, "lease_id", None) == "writer-lease"
         started.append("embeddings")
         assert callable(on_ready)
         on_ready()
         await asyncio.Event().wait()
-
-    from types import SimpleNamespace
 
     monkeypatch.setattr(
         "contextunity.cli.config.get_cli_config",
@@ -136,14 +158,16 @@ async def test_mcp_mode_starts_brain_embedding_and_forge_lifecycle(
             forge=SimpleNamespace(
                 mcp_doc_embeddings_enabled=True,
                 mcp_brain_port=50151,
+                mcp_brain_runtime_dir=Path("/runtime/contextunity-tests"),
             )
         ),
     )
-    monkeypatch.setattr(
-        supervisor,
-        "start_forge_mcp",
-        lambda **_kwargs: started.append("forge-mcp"),
-    )
+
+    def start_forge_mcp(**kwargs: object) -> None:
+        mcp_options.update(kwargs)
+        started.append("forge-mcp")
+
+    monkeypatch.setattr(supervisor, "start_forge_mcp", start_forge_mcp)
     monkeypatch.setattr(supervisor, "ensure_mcp_brain", fake_ensure_brain)
     monkeypatch.setattr(
         "contextunity.cli.local.doc_embeddings.run_doc_embedding_loop",
@@ -157,6 +181,8 @@ async def test_mcp_mode_starts_brain_embedding_and_forge_lifecycle(
     await task
 
     assert started == ["brain", "embeddings", "forge-mcp"]
+    assert mcp_options["write_enabled"] is True
+    assert getattr(mcp_options["write_contract_context"], "lease_id") == "writer-lease"
 
 
 @pytest.mark.asyncio
@@ -177,6 +203,11 @@ async def test_mcp_mode_respects_disabled_doc_embeddings(
 
     async def fake_ensure_brain() -> bool:
         started.append("brain")
+        supervisor.mcp_brain_lease = SimpleNamespace(
+            lease_id="read-only-lease",
+            write_enabled=False,
+            release=lambda: None,
+        )
         return True
 
     async def forbidden_embedding_loop(**_kwargs: object) -> None:
@@ -188,6 +219,7 @@ async def test_mcp_mode_respects_disabled_doc_embeddings(
             forge=SimpleNamespace(
                 mcp_doc_embeddings_enabled=False,
                 mcp_brain_port=50151,
+                mcp_brain_runtime_dir=Path("/runtime/contextunity-tests"),
             )
         ),
     )
@@ -229,6 +261,11 @@ async def test_mcp_mode_propagates_embedding_failure(
         shutdown_called = True
 
     async def fake_ensure_brain() -> bool:
+        supervisor.mcp_brain_lease = SimpleNamespace(
+            lease_id="writer-lease",
+            write_enabled=True,
+            release=lambda: None,
+        )
         return True
 
     async def failed_embedding_loop(**_kwargs: object) -> None:
@@ -240,6 +277,7 @@ async def test_mcp_mode_propagates_embedding_failure(
             forge=SimpleNamespace(
                 mcp_doc_embeddings_enabled=True,
                 mcp_brain_port=50151,
+                mcp_brain_runtime_dir=Path("/runtime/contextunity-tests"),
             )
         ),
     )

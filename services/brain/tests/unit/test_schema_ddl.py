@@ -112,9 +112,11 @@ class TestColumnBackfill:
         ]
         assert len(statements) == 1
         assert "DO $$ BEGIN" in statements[0]
+        assert "WHERE tenant_id = '_doc' AND visibility = 'internal'" in statements[0]
         assert "DROP CONSTRAINT IF EXISTS cells_visibility_check" in statements[0]
         assert "ADD CONSTRAINT cells_visibility_check" in statements[0]
-        assert "'internal'" not in statements[0]
+        assert "CHECK (visibility IN ('private','tenant','public'))" in statements[0]
+        assert "'internal'" not in statements[0].split("CHECK", 1)[1]
 
 
 # ═══════════════════════════════════════════════════════════════════

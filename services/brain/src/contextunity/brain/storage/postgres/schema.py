@@ -799,7 +799,13 @@ def _constraint_upgrades() -> list[str]:
                'chunk','concept','fact','preference','config','document',
                'documentation','entity','summary'
            ));""",
+        # CU-485: rewrite every legacy `_doc` internal ACL value before the
+        # closed CHECK installs, including document/manual shapes that 0025
+        # later canonicalizes. Out-of-tenant residuals still fail closed.
         """DO $$ BEGIN
+             UPDATE cells
+                SET visibility = 'tenant'
+              WHERE tenant_id = '_doc' AND visibility = 'internal';
              ALTER TABLE cells DROP CONSTRAINT IF EXISTS cells_visibility_check;
              ALTER TABLE cells ADD CONSTRAINT cells_visibility_check
                CHECK (visibility IN ('private','tenant','public'));

@@ -11,11 +11,13 @@ from pydantic import Field
 from contextunity.forge.config import get_config
 from contextunity.forge.documentation.jobs import enqueue_doc_refresh_job as enqueue_doc_refresh
 from contextunity.forge.jobs.runtime import open_job_repository
+from contextunity.forge.mcp.write_contract import require_local_mcp_write_contract
 
 from . import ast_search as _ast
 from . import checkpoint_admission as _checkpoint_admission
 from . import checkpoint_service as _checkpoint
 from . import checkpoint_support as _checkpoint_support
+from . import code_map_query as _code_map_query
 from . import code_map_response as _response
 from . import code_map_service as _code_map
 from . import jobs_api as _jobs
@@ -23,8 +25,12 @@ from . import runtime as _runtime
 from .constants import _MAX_CHECKPOINT_GIT_BYTES
 from .contracts import (
     AstGrepResult,
+    CodeMapIndexState,
+    CodeMapPendingResult,
+    CodeMapQueryResponse,
     CodeMapQueryResult,
     CodeMapRefreshRequest,
+    CodeMapStaleResult,
     SessionCheckpointReceipt,
     WorkspaceJobEvents,
     WorkspaceJobStatus,
@@ -33,8 +39,8 @@ from .contracts import (
 from .identity import LocalWorkspace, run_git, workspace_lock
 
 # Compatibility hooks used by focused tests and existing internal callers.
-index_builder = _code_map.index_builder
-index_queries = _code_map.index_queries
+index_builder = _code_map_query.index_builder
+index_queries = _code_map_query.index_queries
 _MAX_OUTPUT_BYTES = _response._MAX_OUTPUT_BYTES
 subprocess = _ast.subprocess
 threading = _ast.threading
@@ -129,9 +135,14 @@ def code_map_query(
     ] = None,
     refresh: Annotated[
         Literal["auto", "force", "never"],
-        Field(description="Reuse/rebuild policy for the local index; default auto."),
+        Field(
+            description=(
+                "Reuse/rebuild policy. Stale auto/force returns status=pending with a durable "
+                "job receipt; doctor+never returns a stale diagnostic."
+            )
+        ),
     ] = "auto",
-) -> CodeMapQueryResult:
+) -> CodeMapQueryResponse:
     _sync_code_map()
     _code_map._enqueue_code_map_refresh = _enqueue_code_map_refresh
     return _code_map.code_map_query(
@@ -245,6 +256,7 @@ def session_checkpoint(
         bool, Field(description="Include untracked files in the changed set; default true.")
     ] = True,
 ) -> SessionCheckpointReceipt:
+    require_local_mcp_write_contract()
     _sync_checkpoint()
     return _checkpoint.session_checkpoint(
         expected_paths=expected_paths,
@@ -258,15 +270,19 @@ def session_checkpoint(
 _as_json_dict = _response._as_json_dict
 _validate_result_bounds = _response._validate_result_bounds
 _budget_code_map_result = _response._budget_code_map_result
-_index_current = _code_map._index_current
-_query_result = _code_map._query_result
+_index_current = _code_map_query._index_current
+_query_result = _code_map_query.query_code_map
 _parse_git_status = _checkpoint_support._parse_git_status
 _checkpoint_changed_set_fingerprint = _checkpoint_support._checkpoint_changed_set_fingerprint
 _checkpoint_queue_batches = _checkpoint_support._checkpoint_queue_batches
 
 __all__ = [
+    "CodeMapIndexState",
+    "CodeMapPendingResult",
+    "CodeMapQueryResponse",
     "CodeMapQueryResult",
     "CodeMapRefreshRequest",
+    "CodeMapStaleResult",
     "WorkspaceJobStatus",
     "WorkspaceJobSubscription",
     "WorkspaceJobEvents",

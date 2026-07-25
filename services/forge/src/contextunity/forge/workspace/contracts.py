@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.forge.jobs.contracts import JobState
 
+CodeMapIndexState = Literal["current", "stale", "missing", "invalid"]
+
 
 class _StrictModel(BaseModel):
     """Forbid uncontracted local MCP response fields."""
@@ -31,11 +33,49 @@ class CodeMapRefreshRequest(_StrictModel):
 class CodeMapQueryResult(_StrictModel):
     """One bounded Code Map query result."""
 
+    status: Literal["ready"] = "ready"
+    index_state: Literal["current"] = "current"
+    result_available: Literal[True] = True
     workspace_id: str
     index_fingerprint: str
     refreshed: bool
     operation: str
     result: JsonDict
+    refresh_warning_code: str | None = None
+
+
+class CodeMapPendingResult(_StrictModel):
+    """Durable Code Map refresh receipt returned without blocking the caller."""
+
+    status: Literal["pending"] = "pending"
+    index_state: CodeMapIndexState
+    result_available: bool
+    workspace_id: str
+    index_fingerprint: str
+    refreshed: Literal[False] = False
+    operation: str
+    result: JsonDict
+    job_id: str
+    revision: str
+    state: JobState
+    subscription_tool: Literal["subscribe_workspace_job"] = "subscribe_workspace_job"
+
+
+class CodeMapStaleResult(_StrictModel):
+    """Read-only result or diagnostic from a non-current local index."""
+
+    status: Literal["stale"] = "stale"
+    index_state: Literal["stale", "missing", "invalid"]
+    result_available: bool
+    workspace_id: str
+    index_fingerprint: str
+    refreshed: Literal[False] = False
+    operation: str
+    result: JsonDict
+    refresh_warning_code: str | None = None
+
+
+CodeMapQueryResponse = CodeMapQueryResult | CodeMapPendingResult | CodeMapStaleResult
 
 
 class WorkspaceJobStatus(_StrictModel):

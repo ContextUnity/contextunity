@@ -1324,6 +1324,54 @@ class TestSearchPostgresParity:
                 tenant_id="",
             )
 
+    @pytest.mark.asyncio
+    async def test_corrupt_visibility_reaches_typed_search_projection_error(self, postgres_store):
+        from contextunity.core.search_cells import SearchCellsMetadataFilter, SearchScope
+
+        from contextunity.brain.core.exceptions import BrainCellDataContractError
+        from contextunity.brain.search_cells import (
+            AuthorizedSearchScope,
+            BrainSearchCellsStore,
+            SearchCellsStorageQuery,
+        )
+
+        cell = await postgres_store.upsert_cell(
+            tenant_id="_doc",
+            cell_kind="documentation",
+            content="corrupt visibility marker",
+            source_type="documentation",
+            visibility="tenant",
+        )
+        pool = await postgres_store._get_pool()
+        async with pool.connection() as conn:
+            _ = await conn.execute(
+                "ALTER TABLE cells DROP CONSTRAINT IF EXISTS cells_visibility_check"
+            )
+            _ = await conn.execute(
+                "UPDATE cells SET visibility = %s WHERE id = %s",
+                ("internal", cell["id"]),
+            )
+            await conn.commit()
+
+        with pytest.raises(BrainCellDataContractError):
+            await BrainSearchCellsStore(postgres_store).search_cells(
+                query=SearchCellsStorageQuery(
+                    query_text="corrupt visibility marker",
+                    query_vector=tuple([0.0] * 768),
+                    cell_kinds=("documentation",),
+                    source_types=("documentation",),
+                    metadata_filter=SearchCellsMetadataFilter(),
+                    limit=1,
+                ),
+                authorized_scope=AuthorizedSearchScope(
+                    tenant_id="_doc",
+                    principal_id="test",
+                    user_id=None,
+                    effective_permissions=("brain:read", "docs:read"),
+                    scope=SearchScope(mode="tenant"),
+                ),
+            )
+
 
 # ── Synapses# ── Synapses ─────────────────────────────────────────────────────
 

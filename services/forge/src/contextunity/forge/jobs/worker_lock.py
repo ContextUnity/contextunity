@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import json
 import math
 import os
 import stat
@@ -14,13 +15,24 @@ from types import TracebackType
 class ForgeWorkerLock:
     """Wait for and hold one advisory process lock for a complete worker lifetime."""
 
-    def __init__(self, path: Path, *, timeout_seconds: float | None = None) -> None:
+    def __init__(
+        self,
+        path: Path,
+        *,
+        timeout_seconds: float | None = None,
+        owner_contract: str | None = None,
+    ) -> None:
         if timeout_seconds is not None and (
             not math.isfinite(timeout_seconds) or not 0 < timeout_seconds <= 300
         ):
             raise ValueError("timeout_seconds must be between 0 and 300")
+        if owner_contract is not None and (
+            len(owner_contract) > 80 or not owner_contract.isprintable()
+        ):
+            raise ValueError("owner_contract must be a printable value up to 80 characters")
         self._path = path
         self._timeout_seconds = timeout_seconds
+        self._owner_contract = owner_contract or "standalone"
         self._fd: int | None = None
 
     def __enter__(self) -> ForgeWorkerLock:
@@ -59,7 +71,18 @@ class ForgeWorkerLock:
                 os.close(fd)
                 raise
         os.ftruncate(fd, 0)
-        os.write(fd, f"{os.getpid()}\n".encode())
+        os.lseek(fd, 0, os.SEEK_SET)
+        owner = json.dumps(
+            {
+                "contract": self._owner_contract,
+                "pid": os.getpid(),
+                "schema": 1,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        os.write(fd, f"{owner}\n".encode())
+        os.fsync(fd)
         self._fd = fd
         return self
 

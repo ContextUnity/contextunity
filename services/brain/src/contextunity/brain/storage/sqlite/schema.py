@@ -287,7 +287,7 @@ def apply_documentation_visibility_migration(db: sqlite3.Connection) -> JsonDict
             raise sqlite3.IntegrityError("invalid documentation visibility migration receipt")
         return JsonDict(counts)
 
-    predicate = "tenant_id = '_doc' AND source_type = 'documentation' AND visibility = 'internal'"
+    predicate = "tenant_id = '_doc' AND visibility = 'internal'"
     target_ids = {
         str(row[0]) for row in db.execute(f"SELECT id FROM cells WHERE {predicate}").fetchall()
     }

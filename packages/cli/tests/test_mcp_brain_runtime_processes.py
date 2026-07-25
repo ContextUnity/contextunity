@@ -128,6 +128,8 @@ def test_sigterm_releases_final_brain_lease(
     worker_stopped = tmp_path / "worker-stopped"
 
     class _Lease:
+        write_enabled = True
+
         def release(self) -> None:
             released.write_text("released\n")
 

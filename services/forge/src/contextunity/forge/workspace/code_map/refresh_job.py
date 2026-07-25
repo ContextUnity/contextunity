@@ -14,6 +14,7 @@ from contextunity.forge.jobs.contracts import CODE_MAP_REFRESH_KIND, ClaimedJob
 from contextunity.forge.jobs.errors import ForgeJobHandlerError
 from contextunity.forge.jobs.registry import ForgeJobRegistry
 from contextunity.forge.jobs.repository import ForgeJobRepository
+from contextunity.forge.mcp.write_contract import require_local_mcp_write_contract
 from contextunity.forge.workspace.identity import LocalWorkspace, workspace_lock
 
 from . import index_builder
@@ -62,6 +63,7 @@ def register_code_map_refresh_job(
     """Register one workspace-bound Code Map handler in the supervisor registry."""
 
     async def handle(claim: ClaimedJob) -> None:
+        require_local_mcp_write_contract()
         requested_revision, force = _requested_revision(claim)
         target = workspace.cache_dir / "code-map.sqlite"
         temporary = workspace.cache_dir / f".code-map.{claim['job_id']}.{uuid.uuid4().hex}.sqlite"

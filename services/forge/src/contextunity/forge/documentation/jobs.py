@@ -36,6 +36,7 @@ from contextunity.forge.jobs.registry import ForgeJobRegistry
 from contextunity.forge.jobs.repository import ForgeJobRepository
 from contextunity.forge.jobs.runtime import open_job_repository, resolve_job_workspace
 from contextunity.forge.lab.core.exceptions import ForgeLabInvalidArgumentError
+from contextunity.forge.mcp.write_contract import require_local_mcp_write_contract
 from contextunity.forge.workspace.identity import LocalWorkspace
 
 _MAX_DELETE_TARGETS = 1_000
@@ -113,7 +114,7 @@ def _enqueue(
 ) -> DocJobResult:
     resolved_workspace = workspace or resolve_job_workspace()
     resource_key, request_digest = _request_identity(kind, payload)
-    revision = f"{request_digest}:{uuid.uuid4().hex}"
+    revision = request_digest
     result = open_job_repository(resolved_workspace).enqueue(
         workspace_id=resolved_workspace.workspace_id,
         kind=kind,
@@ -157,7 +158,10 @@ def enqueue_doc_refresh_job(
 
 
 def enqueue_doc_delete_job(source_paths: list[str]) -> DocJobResult:
-    payload: JsonDict = {"source_paths": _json_strings(_normalize_deleted(source_paths))}
+    normalized = _normalize_deleted(source_paths)
+    if not normalized:
+        raise ForgeLabInvalidArgumentError("Documentation deletion requires at least one source")
+    payload: JsonDict = {"source_paths": _json_strings(normalized)}
     return _enqueue(DOCS_DELETE_KIND, payload)
 
 
@@ -460,6 +464,7 @@ def register_documentation_jobs(
     workspace: LocalWorkspace,
 ) -> None:
     async def handle(claim: ClaimedJob) -> None:
+        require_local_mcp_write_contract()
         operations = await asyncio.to_thread(_operations, claim, workspace)
         total = len(operations)
         plan_encoded = json.dumps(operations, sort_keys=True, separators=(",", ":"))

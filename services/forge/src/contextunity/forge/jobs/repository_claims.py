@@ -104,6 +104,42 @@ class RepositoryClaimsMixin(RepositoryStorageMixin):
                 "lease_owner": owner,
             }
 
+    def recover_interrupted(self, *, workspace_id: str) -> int:
+        """Requeue work abandoned by a worker that released the exclusive lock."""
+        workspace_id = _text(workspace_id, label="workspace ID", maximum=64)
+        now = time.time()
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            interrupted = connection.execute(
+                "SELECT * FROM forge_jobs WHERE workspace_id=? AND state='running' "
+                "ORDER BY admission_seq",
+                (workspace_id,),
+            ).fetchall()
+            for row in interrupted:
+                if int(row["attempt"]) >= int(row["max_attempts"]):
+                    connection.execute(
+                        "UPDATE forge_jobs SET state='failed',lease_owner=NULL,"
+                        "lease_expires_at=NULL,error_code='worker_recovery_exhausted',updated_at=? "
+                        "WHERE job_id=?",
+                        (now, row["job_id"]),
+                    )
+                    self._event(
+                        connection,
+                        row,
+                        "failed",
+                        now,
+                        error_code="worker_recovery_exhausted",
+                    )
+                else:
+                    connection.execute(
+                        "UPDATE forge_jobs SET state='queued',lease_owner=NULL,"
+                        "lease_expires_at=NULL,error_code='worker_recovered',updated_at=? "
+                        "WHERE job_id=?",
+                        (now, row["job_id"]),
+                    )
+                    self._event(connection, row, "queued", now, error_code="worker_recovered")
+            return len(interrupted)
+
     def _transition_claim(
         self,
         claim: ClaimedJob,

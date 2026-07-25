@@ -200,6 +200,8 @@ def test_stdio_mcp_acquires_and_releases_shared_brain_lease(
     released = False
 
     class FakeLease:
+        write_enabled = True
+
         def release(self) -> None:
             nonlocal released
             released = True
@@ -277,6 +279,8 @@ def test_stdio_mcp_releases_shared_brain_when_forge_exits(
     released = False
 
     class FakeLease:
+        write_enabled = True
+
         def release(self) -> None:
             nonlocal released
             released = True

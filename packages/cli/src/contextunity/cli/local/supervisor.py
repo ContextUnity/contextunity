@@ -32,6 +32,7 @@ from contextunity.cli.local.mcp_supervisor import (
     start_forge_mcp,
 )
 from contextunity.cli.local.runtime_env import build_runtime_env_overrides
+from contextunity.forge.mcp.write_contract import LocalMcpWriteContractContext
 from rich.console import Console
 
 console = Console()
@@ -245,9 +246,20 @@ class LocalSupervisor:
             enabled_override=self.mcp_enabled,
         )
 
-    def start_forge_mcp(self, mode: str) -> None:
-        """Start only the Forge MCP process for the dedicated local MCP mode."""
-        start_forge_mcp(self, mode)
+    def start_forge_mcp(
+        self,
+        mode: str,
+        *,
+        write_contract_context: LocalMcpWriteContractContext,
+        write_enabled: bool,
+    ) -> None:
+        """Start Forge MCP using the lease authority established by the MCP lifecycle."""
+        start_forge_mcp(
+            self,
+            mode,
+            write_contract_context=write_contract_context,
+            write_enabled=write_enabled,
+        )
 
     async def ensure_mcp_brain(self) -> bool:
         """Acquire this supervisor's lease on the shared local MCP Brain."""

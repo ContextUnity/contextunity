@@ -100,11 +100,16 @@ def _run_local_mcp_stdio() -> int:
 
     config = get_cli_config()
     brain_url = local_mcp_brain_url()
-    from contextunity.cli.local.mcp_brain_runtime import acquire_brain_lease
+    from contextunity.cli.local.mcp_brain_runtime import acquire_brain_lease, runtime_state_path
+    from contextunity.forge.mcp.write_contract import (
+        LOCAL_MCP_WRITE_ENABLED_ENV,
+        LocalMcpWriteContractContext,
+    )
 
     brain_lease = None
     embedding_thread = None
     docs_worker = None
+    write_contract_context: LocalMcpWriteContractContext | None = None
     try:
         try:
             with _termination_signals_as_exceptions():
@@ -114,12 +119,33 @@ def _run_local_mcp_stdio() -> int:
                     brain_url,
                     runtime_dir=config.forge.mcp_brain_runtime_dir,
                 )
-                if config.forge.mcp_doc_embeddings_enabled:
+                lease_id = getattr(brain_lease, "lease_id", None)
+                if isinstance(lease_id, str) and lease_id:
+                    write_contract_context = LocalMcpWriteContractContext(
+                        runtime_state_path=runtime_state_path(
+                            brain_url,
+                            runtime_dir=config.forge.mcp_brain_runtime_dir,
+                        ),
+                        lease_id=lease_id,
+                    )
+                    forge_env.update(
+                        {
+                            "CU_FORGE_LOCAL_MCP_RUNTIME_STATE": str(write_contract_context.runtime_state_path),
+                            "CU_FORGE_LOCAL_MCP_LEASE_ID": write_contract_context.lease_id,
+                        }
+                    )
+                write_enabled = bool(getattr(brain_lease, "write_enabled", False))
+                forge_env[LOCAL_MCP_WRITE_ENABLED_ENV] = "1" if write_enabled else "0"
+                if config.forge.mcp_doc_embeddings_enabled and write_enabled:
                     from contextunity.cli.local.doc_embeddings import start_doc_embedding_thread
 
-                    embedding_thread = start_doc_embedding_thread(brain_url=brain_url)
+                    embedding_thread = start_doc_embedding_thread(
+                        brain_url=brain_url,
+                        write_contract_context=write_contract_context,
+                    )
 
-                docs_worker = _start_docs_worker(forge_env)
+                if write_enabled:
+                    docs_worker = _start_docs_worker(forge_env)
                 forge_cmd, forge_cwd = build_service_command("forge-mcp")
                 forge_cmd = [arg for arg in forge_cmd if arg != "--http"]
                 completed = subprocess.run(

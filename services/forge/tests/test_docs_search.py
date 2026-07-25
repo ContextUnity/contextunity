@@ -18,6 +18,7 @@ from contextunity.core.types import ContextUnitPayload
 
 from contextunity.forge.lab.core.exceptions import (
     ContextForgeLabError,
+    ForgeBrainDataContractError,
     ForgeBrainDataError,
     ForgeBrainQueryError,
     ForgeBrainSearchError,
@@ -79,6 +80,31 @@ class _FailingQueryBrain:
 
     async def query_all_cells(self, **_kwargs: object) -> list[ContextUnitPayload]:
         raise RuntimeError("brain unavailable")
+
+
+def _data_contract_error() -> Exception:
+    from contextunity.core.exceptions import PlatformServiceError
+
+    return PlatformServiceError(
+        "Brain SearchCells failed",
+        upstream_error_code="BRAIN_CELL_DATA_CONTRACT_ERROR",
+    )
+
+
+class _DataContractSearchBrain:
+    async def search_cells(self, **_kwargs: object) -> SearchCellsResult:
+        raise _data_contract_error()
+
+
+class _DataContractQueryBrain:
+    async def get_cell(self, **_kwargs: object) -> ContextUnitPayload | None:
+        raise _data_contract_error()
+
+    async def query_cells(self, **_kwargs: object) -> list[ContextUnitPayload]:
+        raise _data_contract_error()
+
+    async def query_all_cells(self, **_kwargs: object) -> list[ContextUnitPayload]:
+        raise _data_contract_error()
 
 
 class _PagedBrain:
@@ -676,6 +702,78 @@ def test_forge_brain_errors_are_registered() -> None:
     assert ErrorRegistry.get("FORGE_BRAIN_SEARCH_FAILED") is ForgeBrainSearchError
     assert ErrorRegistry.get("FORGE_BRAIN_QUERY_FAILED") is ForgeBrainQueryError
     assert ErrorRegistry.get("FORGE_BRAIN_DATA_INVALID") is ForgeBrainDataError
+    assert ErrorRegistry.get("FORGE_BRAIN_DATA_CONTRACT") is ForgeBrainDataContractError
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool", "brain", "call"),
+    [
+        (
+            "search_docs",
+            "_DataContractSearchBrain",
+            lambda docs: docs.search_docs("runtime caller"),
+        ),
+        (
+            "get_doc",
+            "_DataContractQueryBrain",
+            lambda docs: docs.get_doc("docs/architecture/forge-service.md"),
+        ),
+        ("list_docs", "_DataContractQueryBrain", lambda docs: docs.list_docs()),
+        ("doc_stats", "_DataContractQueryBrain", lambda docs: docs.doc_stats()),
+    ],
+)
+async def test_doc_tools_preserve_data_contract_on_production_path(
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    brain: str,
+    call: object,
+) -> None:
+    from contextunity.forge.lab.mcp.tools import docs
+
+    brains = {
+        "_DataContractSearchBrain": _DataContractSearchBrain(),
+        "_DataContractQueryBrain": _DataContractQueryBrain(),
+    }
+
+    @asynccontextmanager
+    async def _brain_context():
+        yield brains[brain]
+
+    monkeypatch.setattr(docs, "_open_brain", _brain_context)
+    with pytest.raises(ForgeBrainDataContractError) as captured:
+        await call(docs)  # type: ignore[operator]
+    assert captured.value.code == "FORGE_BRAIN_DATA_CONTRACT"
+    assert captured.value.retryable is False
+    _ = tool
+
+
+@pytest.mark.asyncio
+async def test_mcp_maps_data_contract_without_exposing_upstream_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastmcp.exceptions import ToolError
+
+    from contextunity.forge.lab.mcp.tools import docs
+    from contextunity.forge.mcp import server
+
+    @asynccontextmanager
+    async def _brain_context():
+        yield _DataContractSearchBrain()
+
+    monkeypatch.setattr(docs, "_open_brain", _brain_context)
+    local_server = server.create_local_mcp()
+
+    with pytest.raises(ToolError) as captured:
+        await local_server.call_tool("search_docs", {"query": "runtime caller"})
+
+    assert json.loads(str(captured.value)) == {
+        "error_code": "FORGE_BRAIN_DATA_CONTRACT",
+        "message": "Brain documentation data contract is invalid",
+        "remedy": "Run the Brain documentation visibility reconciliation before retrying.",
+        "retryable": False,
+    }
+    assert "BRAIN_CELL_DATA_CONTRACT_ERROR" not in str(captured.value)
 
 
 @pytest.mark.asyncio

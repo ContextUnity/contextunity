@@ -40,6 +40,8 @@ async def run_forge_job_once(
     *,
     owner: str | None = None,
     active_guard: Callable[[], bool] | None = None,
+    inactive_error_code: str = "workspace_changed",
+    inactive_retryable: bool = False,
 ) -> bool:
     """Claim and execute one job, cancelling effects after lease/identity loss."""
     if active_guard is not None and not active_guard():
@@ -51,6 +53,7 @@ async def run_forge_job_once(
     if claim is None:
         return False
     if active_guard is not None and not active_guard():
+        repository.fail(claim, error_code=inactive_error_code, retryable=inactive_retryable)
         return True
     handler = registry.resolve(claim["kind"])
     if handler is None:
@@ -83,6 +86,13 @@ async def run_forge_job_once(
             heartbeat_error = heartbeat_task.exception()
             await _cancel(handler_task)
             if isinstance(heartbeat_error, ForgeJobConflictError):
+                if active_guard is not None and not active_guard():
+                    with suppress(ForgeJobConflictError):
+                        repository.fail(
+                            claim,
+                            error_code=inactive_error_code,
+                            retryable=inactive_retryable,
+                        )
                 return True
             if heartbeat_error is not None:
                 raise heartbeat_error

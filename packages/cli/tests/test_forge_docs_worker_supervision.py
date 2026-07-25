@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import subprocess
 import sys
 from collections.abc import Awaitable, Callable
@@ -77,24 +78,120 @@ def test_local_jobs_worker_activates_forge_local_config(
     from contextunity.cli.local import forge_jobs_worker
 
     activated: list[str] = []
-    calls: list[tuple[bool, float]] = []
+    expected_contract = f"sha256:{'a' * 64}"
+    calls: list[tuple[bool, float, str]] = []
 
     def activate(service: str) -> None:
         activated.append(service)
 
-    async def run_worker(*, once: bool, poll_seconds: float) -> None:
-        calls.append((once, poll_seconds))
+    async def run_worker(
+        *,
+        once: bool,
+        poll_seconds: float,
+        active_guard: Callable[[], bool],
+        worker_contract: str,
+    ) -> None:
+        assert active_guard()
+        calls.append((once, poll_seconds, worker_contract))
 
     monkeypatch.setattr(
         "contextunity.cli.local.activation.activate_local_service_config",
         activate,
     )
     monkeypatch.setattr("contextunity.forge.jobs.worker.run_worker", run_worker)
+    monkeypatch.setattr(
+        forge_jobs_worker,
+        "require_inherited_local_mcp_write_contract",
+        lambda: expected_contract,
+    )
+    monkeypatch.setattr(
+        forge_jobs_worker,
+        "runtime_write_contract_fingerprint",
+        lambda: expected_contract,
+    )
 
     forge_jobs_worker.run_local_forge_jobs_worker(once=True, poll_seconds=0.5)
 
     assert activated == ["forge"]
-    assert calls == [(True, 0.5)]
+    assert calls == [(True, 0.5, expected_contract)]
+
+
+def test_local_jobs_worker_rejects_a_contractless_process_before_activation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import forge_jobs_worker
+    from contextunity.forge.mcp.write_contract import (
+        LOCAL_MCP_LEASE_ID_ENV,
+        LOCAL_MCP_RUNTIME_STATE_ENV,
+        LOCAL_MCP_WRITE_ENABLED_ENV,
+        McpWriteContractUnavailableError,
+    )
+
+    for name in (
+        LOCAL_MCP_LEASE_ID_ENV,
+        LOCAL_MCP_RUNTIME_STATE_ENV,
+        LOCAL_MCP_WRITE_ENABLED_ENV,
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(
+        "contextunity.cli.local.activation.activate_local_service_config",
+        lambda _service: pytest.fail("activation must not run without a worker contract"),
+    )
+
+    with pytest.raises(McpWriteContractUnavailableError):
+        forge_jobs_worker.run_local_forge_jobs_worker(once=True)
+
+
+def test_local_jobs_worker_guard_detects_loaded_source_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import forge_jobs_worker
+
+    expected_contract = f"sha256:{'a' * 64}"
+    fingerprints = iter((expected_contract, f"sha256:{'b' * 64}"))
+    monkeypatch.setattr(
+        forge_jobs_worker,
+        "require_inherited_local_mcp_write_contract",
+        lambda: expected_contract,
+    )
+    monkeypatch.setattr(
+        forge_jobs_worker,
+        "runtime_write_contract_fingerprint",
+        lambda: next(fingerprints),
+    )
+    guard = forge_jobs_worker.LocalForgeJobsWorkerGuard(
+        expected_contract,
+        check_interval_seconds=0,
+    )
+
+    assert guard() is True
+    assert guard() is False
+
+
+def test_local_jobs_worker_subprocess_fails_fast_without_inherited_contract() -> None:
+    from contextunity.forge.mcp.write_contract import (
+        LOCAL_MCP_LEASE_ID_ENV,
+        LOCAL_MCP_RUNTIME_STATE_ENV,
+        LOCAL_MCP_WRITE_ENABLED_ENV,
+    )
+
+    env = os.environ.copy()
+    for name in (
+        LOCAL_MCP_LEASE_ID_ENV,
+        LOCAL_MCP_RUNTIME_STATE_ENV,
+        LOCAL_MCP_WRITE_ENABLED_ENV,
+    ):
+        env.pop(name, None)
+
+    completed = subprocess.run(
+        [sys.executable, "-m", "contextunity.cli.local.forge_jobs_worker"],
+        env=env,
+        capture_output=True,
+        check=False,
+        timeout=10,
+    )
+
+    assert completed.returncode != 0
 
 
 def test_stdio_launcher_terminates_and_reaps_owned_docs_worker_group(

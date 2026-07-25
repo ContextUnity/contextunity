@@ -15,8 +15,14 @@ from contextunity.cli.local.env import (
     redact_endpoint_for_display,
 )
 from contextunity.cli.local.forge import start_forge_mcp_service
-from contextunity.cli.local.mcp_brain_runtime import BrainLease, acquire_brain_lease
+from contextunity.cli.local.mcp_brain_runtime import BrainLease, acquire_brain_lease, runtime_state_path
 from contextunity.cli.local.runtime_env import build_runtime_env_overrides
+from contextunity.forge.mcp.write_contract import (
+    LOCAL_MCP_LEASE_ID_ENV,
+    LOCAL_MCP_RUNTIME_STATE_ENV,
+    LOCAL_MCP_WRITE_ENABLED_ENV,
+    LocalMcpWriteContractContext,
+)
 from rich.console import Console
 
 console = Console()
@@ -44,24 +50,46 @@ class McpRuntimeOwner(Protocol):
         proc: subprocess.Popen[bytes],
     ) -> Awaitable[None]: ...
 
-    def start_forge_mcp(self, mode: str) -> None: ...
+    def start_forge_mcp(
+        self,
+        mode: str,
+        *,
+        write_contract_context: LocalMcpWriteContractContext,
+        write_enabled: bool,
+    ) -> None: ...
 
     def ensure_mcp_brain(self) -> Awaitable[bool]: ...
 
     def shutdown(self) -> Awaitable[None]: ...
 
 
-def start_forge_mcp(owner: McpRuntimeOwner, mode: str) -> None:
-    """Start only Forge MCP for the dedicated local MCP mode."""
+def start_forge_mcp(
+    owner: McpRuntimeOwner,
+    mode: str,
+    *,
+    write_contract_context: LocalMcpWriteContractContext | None = None,
+    write_enabled: bool = True,
+) -> None:
+    """Start Forge MCP with the local lease authority inherited by its children."""
     if not is_forge_available():
         raise RuntimeError("contextunity-forge is required for local MCP mode")
+    env_overrides = build_runtime_env_overrides()
+    if write_contract_context is not None:
+        env_overrides.update(
+            {
+                LOCAL_MCP_RUNTIME_STATE_ENV: str(write_contract_context.runtime_state_path),
+                LOCAL_MCP_LEASE_ID_ENV: write_contract_context.lease_id,
+                LOCAL_MCP_WRITE_ENABLED_ENV: "1" if write_enabled else "0",
+            }
+        )
     start_forge_mcp_service(
         mode=mode,
-        env_overrides=build_runtime_env_overrides(),
+        env_overrides=env_overrides,
         subprocesses=owner.subprocesses,
         reader_tasks=owner.reader_tasks,
         stream_output_fn=owner.stream_output,
         enabled_override=True,
+        start_worker=write_enabled,
     )
 
 
@@ -142,7 +170,7 @@ async def _wait_for_shutdown_or_embedding_failure(
 
 
 async def run_mcp_lifecycle(owner: McpRuntimeOwner) -> None:
-    """Run Brain, the gated document consumer, and Forge MCP as one failure domain."""
+    """Run one lease-authorized local MCP reader/writer lifecycle."""
     from contextunity.cli.config import get_cli_config
     from contextunity.cli.local.doc_embeddings import run_doc_embedding_loop
     from contextunity.cli.local.runtime_env import local_mcp_brain_url
@@ -154,17 +182,34 @@ async def run_mcp_lifecycle(owner: McpRuntimeOwner) -> None:
     embedding_task: asyncio.Task[None] | None = None
     try:
         await owner.ensure_mcp_brain()
-        if get_cli_config().forge.mcp_doc_embeddings_enabled:
+        brain_lease = owner.mcp_brain_lease
+        if brain_lease is None or not brain_lease.lease_id:
+            raise RuntimeError("Local MCP Brain lease is unavailable")
+        config = get_cli_config()
+        write_enabled = brain_lease.write_enabled
+        write_contract_context = LocalMcpWriteContractContext(
+            runtime_state_path=runtime_state_path(
+                local_mcp_brain_url(),
+                runtime_dir=config.forge.mcp_brain_runtime_dir,
+            ),
+            lease_id=brain_lease.lease_id,
+        )
+        if config.forge.mcp_doc_embeddings_enabled and write_enabled:
             ready = asyncio.Event()
             embedding_task = asyncio.create_task(
                 run_doc_embedding_loop(
                     brain_url=local_mcp_brain_url(),
                     on_ready=ready.set,
+                    write_contract_context=write_contract_context,
                 )
             )
             await _wait_for_embedding_readiness(embedding_task, ready)
 
-        owner.start_forge_mcp(mode="subprocess" if owner.dev_mode else "embedded")
+        owner.start_forge_mcp(
+            mode="subprocess" if owner.dev_mode else "embedded",
+            write_contract_context=write_contract_context,
+            write_enabled=write_enabled,
+        )
         console.print("[bold green]ContextUnity Brain + Forge MCP is running.[/bold green]")
         await _wait_for_shutdown_or_embedding_failure(owner, embedding_task)
     finally:

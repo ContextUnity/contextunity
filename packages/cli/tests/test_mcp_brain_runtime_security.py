@@ -119,6 +119,7 @@ def test_runtime_state_is_private_and_replaces_symlink_without_following_it(tmp_
         pid=7201,
         process_identity="proc-7201",
         leases={},
+        lease_sequence=0,
     )
 
     runtime._write_state(state_path, state)
@@ -170,7 +171,16 @@ def test_transient_unreachable_managed_brain_with_live_leases_is_not_replaced(
         fingerprint="current",
         pid=7203,
         process_identity="proc-7203",
-        leases={"live": {"pid": 7204, "process_identity": "proc-7204"}},
+        leases={
+            "live": {
+                "pid": 7204,
+                "process_identity": "proc-7204",
+                "write_contract": "current",
+                "client_name": "pytest",
+                "acquired_order": 1,
+            }
+        },
+        lease_sequence=1,
     )
     runtime._write_state(state_path, state)
     stops: list[int] = []
@@ -197,7 +207,7 @@ def test_non_linux_runtime_fails_closed(
 ) -> None:
     from contextunity.cli.local import mcp_brain_runtime as runtime
 
-    monkeypatch.setattr(runtime.sys, "platform", "darwin")
+    monkeypatch.setattr(runtime._runtime_files.sys, "platform", "darwin")
 
     with pytest.raises(RuntimeError, match="supported only on Linux"):
         runtime.acquire_brain_lease("127.0.0.1:50151", runtime_dir=tmp_path)

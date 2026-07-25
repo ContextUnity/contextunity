@@ -6,9 +6,14 @@ import asyncio
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.sdk.payload import get_str
+
+if TYPE_CHECKING:
+    from contextunity.forge.mcp.write_contract import LocalMcpWriteContractContext
+
 
 _DOC_TENANT = "_doc"
 _IDLE_SECONDS = 0.25
@@ -37,13 +42,44 @@ def _brain_client(host: str | None = None):
     )
 
 
+def _background_writer_guard(
+    context: LocalMcpWriteContractContext | None,
+) -> Callable[[], bool] | None:
+    """Build a five-second lease/source guard only for managed local MCP writers."""
+    from contextunity.cli.local.write_contract_guard import LocalMcpBackgroundWriterGuard
+    from contextunity.forge.mcp.write_contract import (
+        McpWriteContractUnavailableError,
+        require_local_mcp_write_contract,
+    )
+
+    expected_contract = require_local_mcp_write_contract(context)
+    if expected_contract is None:
+        return None
+
+    def _contract_check() -> str:
+        current = require_local_mcp_write_contract(context)
+        if current is None:
+            raise McpWriteContractUnavailableError()
+        return current
+
+    guard = LocalMcpBackgroundWriterGuard(
+        expected_contract,
+        contract_check=_contract_check,
+    )
+    if not guard():
+        raise McpWriteContractUnavailableError()
+    return guard
+
+
 async def run_doc_embedding_loop(
     *,
     brain_url: str | None = None,
     stop_requested: Callable[[], bool] | None = None,
     on_ready: Callable[[], None] | None = None,
+    write_contract_context: LocalMcpWriteContractContext | None = None,
 ) -> None:
     """Drain Brain-owned `_doc` embedding jobs until the MCP lifecycle stops."""
+    active_guard = _background_writer_guard(write_contract_context)
     should_stop = stop_requested or (lambda: False)
     brain = _brain_client(brain_url) if brain_url is not None else _brain_client()
     try:
@@ -63,6 +99,7 @@ async def run_doc_embedding_loop(
             result = await run_embedding_enrichment(
                 workflow_request_for_tenant(_DOC_TENANT),
                 brain=brain,
+                active_guard=active_guard,
             )
             if result.status != "completed":
                 raise ConfigurationError(
@@ -86,7 +123,11 @@ class DocEmbeddingThread:
         self._thread.join(timeout=5)
 
 
-def start_doc_embedding_thread(*, brain_url: str | None = None) -> DocEmbeddingThread:
+def start_doc_embedding_thread(
+    *,
+    brain_url: str | None = None,
+    write_contract_context: LocalMcpWriteContractContext | None = None,
+) -> DocEmbeddingThread:
     """Start the shared async consumer inside the current CLI process."""
     stop = threading.Event()
     ready = threading.Event()
@@ -99,6 +140,7 @@ def start_doc_embedding_thread(*, brain_url: str | None = None) -> DocEmbeddingT
                     brain_url=brain_url,
                     stop_requested=stop.is_set,
                     on_ready=ready.set,
+                    write_contract_context=write_contract_context,
                 )
             )
         except BaseException as exc:

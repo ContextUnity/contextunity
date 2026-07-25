@@ -121,6 +121,7 @@ def test_live_upgrade_downgrade_is_bounded_idempotent_and_closed() -> None:
                 text(
                     """INSERT INTO cells (id, tenant_id, source_type, visibility) VALUES
                     ('target', '_doc', 'documentation', 'internal'),
+                    ('legacy-manual', '_doc', 'manual', 'internal'),
                     ('doc-sentinel', '_doc', 'manual', 'tenant'),
                     ('tenant-sentinel', 'tenant-a', 'documentation', 'private')"""
                 )
@@ -133,6 +134,7 @@ def test_live_upgrade_downgrade_is_bounded_idempotent_and_closed() -> None:
             )
             assert rows == {
                 "doc-sentinel": "tenant",
+                "legacy-manual": "tenant",
                 "target": "tenant",
                 "tenant-sentinel": "private",
             }
@@ -143,7 +145,7 @@ def test_live_upgrade_downgrade_is_bounded_idempotent_and_closed() -> None:
                     WHERE migration_id = '0024_documentation_visibility'"""
                 )
             ).one()
-            assert tuple(receipt) == (1, 1, 0, 0)
+            assert tuple(receipt) == (2, 2, 0, 0)
 
             migration.upgrade()
             immutable_receipt = connection.execute(
@@ -153,7 +155,7 @@ def test_live_upgrade_downgrade_is_bounded_idempotent_and_closed() -> None:
                     WHERE migration_id = '0024_documentation_visibility'"""
                 )
             ).one()
-            assert tuple(immutable_receipt) == (1, 1, 0, 0)
+            assert tuple(immutable_receipt) == (2, 2, 0, 0)
 
             migration.downgrade()
             with pytest.raises(IntegrityError), connection.begin_nested():

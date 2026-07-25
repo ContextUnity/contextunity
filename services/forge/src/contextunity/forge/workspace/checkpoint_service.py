@@ -7,6 +7,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
+from contextunity.forge.mcp.write_contract import require_local_mcp_write_contract
+
 from .checkpoint_admission import (
     collect_checkpoint_selection,
     plan_checkpoint_documentation,
@@ -54,6 +56,7 @@ def session_checkpoint(
     ] = True,
 ) -> SessionCheckpointReceipt:
     """Refresh local index and changed Forge documentation once per Git changed set."""
+    require_local_mcp_write_contract()
     expected = validate_expected_paths(expected_paths)
     workspace = _workspace()
     selection = collect_checkpoint_selection(

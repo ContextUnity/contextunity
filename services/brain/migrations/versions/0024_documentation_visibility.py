@@ -16,7 +16,7 @@ down_revision = "0023_scope_path_retrieval"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_PREDICATE = "tenant_id = '_doc' AND source_type = 'documentation' AND visibility = 'internal'"
+_PREDICATE = "tenant_id = '_doc' AND visibility = 'internal'"
 
 
 def _validate_receipt(receipt: Mapping[str, object]) -> None:

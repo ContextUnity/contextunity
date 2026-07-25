@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import json
 import shutil
 import sqlite3
 import subprocess
@@ -217,7 +216,6 @@ def test_auto_refresh_is_durable_and_returns_before_build(
     from contextunity.forge.jobs.runtime import open_job_repository
     from contextunity.forge.workspace import service as tools
     from contextunity.forge.workspace.code_map.refresh_job import register_code_map_refresh_job
-    from contextunity.forge.workspace.exceptions import LocalEvidenceStaleError
 
     source = workspace / "packages" / "core" / "example.py"
     source.parent.mkdir(parents=True)
@@ -226,14 +224,15 @@ def test_auto_refresh_is_durable_and_returns_before_build(
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
 
     started = time.monotonic()
-    with pytest.raises(LocalEvidenceStaleError, match="durable refresh is queued") as captured:
-        tools.code_map_query(operation="query", selector="example", refresh="auto")
+    pending = tools.code_map_query(operation="query", selector="example", refresh="auto")
     assert time.monotonic() - started < 2.0
+    assert pending.status == "pending"
+    assert pending.index_state == "missing"
+    assert pending.result_available is False
 
     local_workspace = tools._workspace()
     repository = open_job_repository(local_workspace)
-    job_id = captured.value.details["job_id"]
-    assert isinstance(job_id, str)
+    job_id = pending.job_id
     assert (
         repository.status(workspace_id=local_workspace.workspace_id, job_id=job_id)["state"]
         == "queued"
@@ -363,7 +362,6 @@ def test_forced_query_enqueues_instead_of_building_on_request_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextunity.forge.workspace import service as tools
-    from contextunity.forge.workspace.exceptions import LocalEvidenceStaleError
 
     source = workspace / "packages" / "core" / "example.py"
     source.parent.mkdir(parents=True)
@@ -376,11 +374,11 @@ def test_forced_query_enqueues_instead_of_building_on_request_path(
         lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("direct build")),
     )
 
-    with pytest.raises(LocalEvidenceStaleError) as captured:
-        tools.code_map_query(operation="doctor", refresh="force")
+    pending = tools.code_map_query(operation="doctor", refresh="force")
 
-    assert captured.value.details["job_id"]
-    assert ":force:" in str(captured.value.details["effective_revision"])
+    assert pending.status == "pending"
+    assert pending.job_id
+    assert ":force:" in pending.revision
 
 
 def test_parallel_auto_refresh_requests_share_one_durable_job(
@@ -388,7 +386,6 @@ def test_parallel_auto_refresh_requests_share_one_durable_job(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextunity.forge.workspace import service as tools
-    from contextunity.forge.workspace.exceptions import LocalEvidenceStaleError
 
     (workspace / "packages").mkdir()
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
@@ -398,13 +395,67 @@ def test_parallel_auto_refresh_requests_share_one_durable_job(
     job_ids: set[str] = set()
 
     for _ in range(4):
-        with pytest.raises(LocalEvidenceStaleError) as captured:
-            tools.code_map_query(operation="doctor", refresh="auto")
-        job_id = captured.value.details["job_id"]
-        assert isinstance(job_id, str)
-        job_ids.add(job_id)
+        pending = tools.code_map_query(operation="doctor", refresh="auto")
+        assert pending.status == "pending"
+        job_ids.add(pending.job_id)
 
     assert len(job_ids) == 1
+
+
+def test_stale_code_map_reads_return_evidence_while_refresh_runs_out_of_band(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "packages" / "core" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def example() -> str:\n    return 'old'\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    _build_code_map_for_test(tools)
+    source.write_text("def example() -> str:\n    return 'new'\n", encoding="utf-8")
+
+    stale = tools.code_map_query(operation="query", selector="example", refresh="never")
+    pending = tools.code_map_query(operation="query", selector="example", refresh="auto")
+
+    assert stale.status == "stale"
+    assert stale.index_state == "stale"
+    assert stale.result_available is True
+    assert stale.result["nodes"]
+    assert pending.status == "pending"
+    assert pending.index_state == "stale"
+    assert pending.result_available is True
+    assert pending.result["nodes"]
+    assert pending.job_id
+
+
+def test_refresh_enqueue_failure_never_blocks_a_stale_read(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.mcp.write_contract import McpWriteContractUnavailableError
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "packages" / "core" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def example() -> str:\n    return 'old'\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    _build_code_map_for_test(tools)
+    source.write_text("def example() -> str:\n    return 'new'\n", encoding="utf-8")
+
+    def reject_refresh(*_args: object, **_kwargs: object) -> None:
+        raise McpWriteContractUnavailableError()
+
+    monkeypatch.setattr(tools, "_enqueue_code_map_refresh_impl", reject_refresh)
+
+    result = tools.code_map_query(operation="query", selector="example", refresh="auto")
+
+    assert result.status == "stale"
+    assert result.result_available is True
+    assert result.result["nodes"]
+    assert result.refresh_warning_code == "MCP_WRITE_CONTRACT_UNAVAILABLE"
 
 
 def test_workspace_identity_changes_when_repository_is_replaced_at_same_path(
@@ -721,35 +772,33 @@ def test_code_map_query_rejects_operation_result_that_exceeds_its_contract(
         tools.code_map_query(operation="query", selector="example", limit=2)
 
 
-def test_code_map_query_rejects_missing_index_when_refresh_is_never(
+def test_code_map_query_returns_missing_diagnostic_when_refresh_is_never(
     workspace: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from contextunity.core.exceptions import ContextUnityError, ErrorRegistry
-
     from contextunity.forge.workspace import service as tools
-    from contextunity.forge.workspace.exceptions import LocalEvidenceStaleError
 
     (workspace / "packages").mkdir()
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
 
-    with pytest.raises(LocalEvidenceStaleError, match="missing or stale") as captured:
-        tools.code_map_query(operation="doctor", refresh="never")
+    result = tools.code_map_query(operation="doctor", refresh="never")
 
-    assert captured.value.code == "FORGE_LOCAL_EVIDENCE_STALE"
-    assert captured.value.retryable is True
-    assert issubclass(LocalEvidenceStaleError, ContextUnityError)
-    assert ErrorRegistry.get("FORGE_LOCAL_EVIDENCE_STALE") is LocalEvidenceStaleError
+    assert result.status == "stale"
+    assert result.index_state == "missing"
+    assert result.result_available is False
+    assert result.result == {
+        "status": "stale",
+        "database_state": "missing",
+        "refresh_required": True,
+    }
 
 
 @pytest.mark.asyncio
-async def test_contextunity_error_is_exposed_as_sanitized_mcp_error(
+async def test_missing_code_map_is_exposed_as_structured_mcp_read_result(
     workspace: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from fastmcp.exceptions import ToolError
-
     from contextunity.forge.mcp import server
     from contextunity.forge.workspace import service as tools
 
@@ -761,18 +810,17 @@ async def test_contextunity_error_is_exposed_as_sanitized_mcp_error(
     )
     local_server = server.create_local_mcp()
 
-    with pytest.raises(ToolError) as captured:
-        await local_server.call_tool(
-            "code_map_query",
-            {"operation": "doctor", "refresh": "never"},
-        )
+    result = await local_server.call_tool(
+        "code_map_query",
+        {"operation": "doctor", "refresh": "never"},
+    )
 
-    assert json.loads(str(captured.value)) == {
-        "error_code": "FORGE_LOCAL_EVIDENCE_STALE",
-        "message": "Code Map is missing or stale",
-        "retryable": True,
-        "remedy": "refresh='auto' starts one durable refresh; retry after it completes.",
-    }
+    assert result.structured_content is not None
+    payload = result.structured_content["result"]
+    assert isinstance(payload, dict)
+    assert payload["status"] == "stale"
+    assert payload["index_state"] == "missing"
+    assert payload["result_available"] is False
 
 
 @pytest.mark.asyncio

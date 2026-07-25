@@ -1,8 +1,11 @@
+# pyright: reportPrivateUsage=false
 """Durability, fencing, deduplication, and subscription tests for Forge jobs."""
 
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 import sqlite3
 from pathlib import Path
 
@@ -63,6 +66,30 @@ def test_repository_preserves_global_admission_order_when_wall_clock_moves_backw
     assert claim["job_id"] == first["job_id"]
     assert claim["job_id"] != second["job_id"]
     assert first["sequence"] == second["sequence"] == 1
+
+
+def test_repository_closes_every_connection_after_public_operations(tmp_path: Path) -> None:
+    database = tmp_path / "jobs.sqlite3"
+    repository = ForgeJobRepository(database)
+    job_id = _enqueue(repository, "revision-1")
+
+    with repository._connect() as connection:
+        assert connection.execute("SELECT 1").fetchone()[0] == 1
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        connection.execute("SELECT 1")
+
+    for _ in range(100):
+        assert repository.status(workspace_id="workspace-1", job_id=job_id) is not None
+
+    if Path("/proc/self/fd").is_dir():
+        open_database_fds = []
+        for descriptor in Path("/proc/self/fd").iterdir():
+            try:
+                if descriptor.resolve() == database.resolve():
+                    open_database_fds.append(descriptor)
+            except OSError:
+                continue
+        assert open_database_fds == []
 
 
 def test_repository_rejects_incomplete_owned_schema(tmp_path: Path) -> None:
@@ -457,7 +484,7 @@ async def test_runner_cancels_handler_when_workspace_identity_changes(
     from contextunity.forge.jobs import runner
 
     repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
-    _enqueue(repository, "revision-1")
+    job_id = _enqueue(repository, "revision-1")
     registry = ForgeJobRegistry()
     started = asyncio.Event()
     cancelled = asyncio.Event()
@@ -483,6 +510,77 @@ async def test_runner_cancels_handler_when_workspace_identity_changes(
     )
     assert started.is_set()
     assert cancelled.is_set()
+    status = repository.status(workspace_id="workspace-1", job_id=job_id)
+    assert status["state"] == "failed"
+    assert status["error_code"] == "workspace_changed"
+
+
+@pytest.mark.asyncio
+async def test_runner_records_worker_contract_loss_after_claim(tmp_path: Path) -> None:
+    from contextunity.forge.jobs.runner import run_forge_job_once
+
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    job_id = _enqueue(repository, "revision-1")
+    active = iter((True, False))
+
+    assert await run_forge_job_once(
+        repository,
+        "workspace-1",
+        ForgeJobRegistry(),
+        owner="worker-1",
+        active_guard=lambda: next(active),
+        inactive_error_code="worker_contract_changed",
+        inactive_retryable=True,
+    )
+    status = repository.status(workspace_id="workspace-1", job_id=job_id)
+    assert status["state"] == "queued"
+    assert status["error_code"] == "worker_contract_changed"
+
+
+@pytest.mark.asyncio
+async def test_worker_releases_versioned_lock_when_contract_is_inactive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.jobs import worker
+    from contextunity.forge.jobs.worker_lock import ForgeWorkerLock
+    from contextunity.forge.workspace.identity import LocalWorkspace
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    local_workspace = LocalWorkspace(
+        root=tmp_path,
+        workspace_root=tmp_path.parent,
+        cache_dir=cache,
+        workspace_id="workspace-1",
+    )
+    repository = ForgeJobRepository(cache / "jobs.sqlite3")
+    monkeypatch.setattr(worker, "resolve_job_workspace", lambda: local_workspace)
+    monkeypatch.setattr(worker, "open_job_repository", lambda _workspace: repository)
+    monkeypatch.setattr(worker, "register_code_map_refresh_job", lambda *_args: None)
+    monkeypatch.setattr(worker, "register_documentation_jobs", lambda *_args: None)
+    monkeypatch.setattr(
+        repository,
+        "recover_interrupted",
+        lambda **_kwargs: pytest.fail("inactive worker must not recover jobs"),
+    )
+    contract = f"sha256:{'a' * 64}"
+
+    await worker.run_worker(
+        once=False,
+        poll_seconds=0.1,
+        active_guard=lambda: False,
+        worker_contract=contract,
+    )
+
+    lock_path = cache / "forge-jobs-worker.lock"
+    assert json.loads(lock_path.read_text()) == {
+        "contract": contract,
+        "pid": os.getpid(),
+        "schema": 1,
+    }
+    with ForgeWorkerLock(lock_path, timeout_seconds=0.1, owner_contract=contract):
+        pass
 
 
 def test_renewed_lease_prevents_takeover(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -499,6 +597,22 @@ def test_renewed_lease_prevents_takeover(tmp_path: Path, monkeypatch: pytest.Mon
     now[0] = 102.5
     assert repository.claim(workspace_id="workspace-1", owner="worker-2") is None
     repository.complete(claim, result_code="rebuilt")
+
+
+def test_lock_successor_recovers_interrupted_claim_without_waiting_for_lease(
+    tmp_path: Path,
+) -> None:
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    job_id = _enqueue(repository, "revision-1")
+    claim = repository.claim(workspace_id="workspace-1", owner="crashed-worker")
+    assert claim is not None
+
+    assert repository.recover_interrupted(workspace_id="workspace-1") == 1
+
+    status = repository.status(workspace_id="workspace-1", job_id=job_id)
+    assert status["state"] == "queued"
+    assert status["error_code"] == "worker_recovered"
+    assert repository.claim(workspace_id="workspace-1", owner="replacement-worker") is not None
 
 
 def test_terminal_retention_preserves_unexpired_subscription(

@@ -65,8 +65,16 @@ Selectors use `kind:value`: `rpc`, `handler`, `function`, `test`, `module`,
 `declaration`, and `file`. Impact profiles are `runtime` (default), `contract`,
 `security`, `config`, `tests`, and `release`; they preserve the same bounded
 reverse traversal while adding deterministic risk reasons, source evidence,
-and recommended verification gates. `refresh="auto"` is the default;
-`refresh="never"` rejects a missing/stale map instead of silently rebuilding.
+and recommended verification gates.
+
+Read responses expose `status`, `index_state`, and `result_available`.
+`refresh="never"` returns the best available stale graph evidence; a missing or
+invalid index returns a typed diagnostic instead of blocking the read.
+`refresh="auto"` is the default and adds a `status="pending"` durable job
+receipt while returning stale evidence when available. `refresh="force"` also
+returns a pending receipt. Refresh enqueue rejection is a bounded
+`refresh_warning_code`, not a read failure. Use `code_map_build` when a caller
+needs a fail-closed write operation.
 
 ## Evidence and handoff
 

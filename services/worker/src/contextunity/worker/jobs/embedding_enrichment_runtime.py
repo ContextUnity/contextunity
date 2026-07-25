@@ -28,6 +28,30 @@ from .embedding_enrichment_contracts import (
 )
 
 SleepFn = Callable[[float], Awaitable[None]]
+ActiveGuard = Callable[[], bool]
+
+
+def _write_contract_changed(
+    request: EmbeddingEnrichmentWorkflowRequest,
+    *,
+    claimed: int = 0,
+    ready: int = 0,
+    skipped: int = 0,
+    failed: int = 0,
+    dlq_events: int = 0,
+) -> EmbeddingEnrichmentResult:
+    """Return a redacted fail-closed result without another Brain mutation."""
+    return EmbeddingEnrichmentResult(
+        status="failed",
+        tenant_id=request.tenant_id,
+        claimed=claimed,
+        ready=ready,
+        skipped=skipped,
+        failed=failed,
+        dlq_events=dlq_events,
+        reason="write_contract_changed",
+    )
+
 
 _BRAIN_UNAVAILABLE = (OSError, PlatformServiceError, RuntimeError, TimeoutError)
 _TERMINAL_ERROR_CODES = frozenset({"dimension_mismatch", "configuration_invalid", "content_missing"})
@@ -232,13 +256,19 @@ async def run_embedding_enrichment(
     *,
     brain: EmbeddingBrainClient | None = None,
     sleep: SleepFn | None = None,
+    active_guard: ActiveGuard | None = None,
 ) -> EmbeddingEnrichmentResult:
     """Claim, attempt, and fail one tenant embedding batch."""
     rejected = _validate_request(request)
     if rejected is not None:
         return rejected
     if brain is not None:
-        return await _consume_embedding_batch(request, brain=brain, sleep=sleep)
+        return await _consume_embedding_batch(
+            request,
+            brain=brain,
+            sleep=sleep,
+            active_guard=active_guard,
+        )
 
     owned_client = _brain_client(request)
     try:
@@ -246,6 +276,7 @@ async def run_embedding_enrichment(
             request,
             brain=owned_client,
             sleep=sleep,
+            active_guard=active_guard,
         )
     finally:
         await owned_client.close()
@@ -256,8 +287,11 @@ async def _consume_embedding_batch(
     *,
     brain: EmbeddingBrainClient,
     sleep: SleepFn | None,
+    active_guard: ActiveGuard | None,
 ) -> EmbeddingEnrichmentResult:
     """Consume one batch through a caller-owned tenant-bound Brain client."""
+    if active_guard is not None and not active_guard():
+        return _write_contract_changed(request)
     claim_summary, jobs = await claim_embedding_jobs(
         EmbeddingEnrichmentRequest(tenant_id=request.tenant_id),
         brain=brain,
@@ -279,6 +313,15 @@ async def _consume_embedding_batch(
         )
         last_error = "provider_failure"
         for attempt_idx in range(request.max_attempts):
+            if active_guard is not None and not active_guard():
+                return _write_contract_changed(
+                    request,
+                    claimed=claim_summary.claimed,
+                    ready=ready,
+                    skipped=skipped,
+                    failed=failed,
+                    dlq_events=dlq_events,
+                )
             outcome = await attempt_embedding_job(attempt_req, brain=brain)
             decision = decide_embedding_attempt(
                 outcome,
@@ -294,6 +337,15 @@ async def _consume_embedding_batch(
                 skipped += 1
                 break
             if decision.action == "fail":
+                if active_guard is not None and not active_guard():
+                    return _write_contract_changed(
+                        request,
+                        claimed=claim_summary.claimed,
+                        ready=ready,
+                        skipped=skipped,
+                        failed=failed,
+                        dlq_events=dlq_events,
+                    )
                 written = await fail_embedding_job(
                     attempt_req,
                     error_code=last_error,

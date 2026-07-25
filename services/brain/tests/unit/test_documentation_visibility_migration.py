@@ -39,27 +39,37 @@ def test_sqlite_documentation_visibility_migration_is_bounded_and_immutable() ->
     db = _database()
     rows = [
         ("target", "_doc", "documentation", "internal", "target", '{"kind":"doc"}'),
-        ("doc-other", "_doc", "note", "internal", "other", '{"sentinel":1}'),
+        ("legacy-manual", "_doc", "manual", "internal", "legacy", '{"kind":"doc"}'),
         ("test-doc", "_test", "documentation", "internal", "test", '{"sentinel":2}'),
         ("tenant-doc", "tenant-a", "documentation", "internal", "tenant", '{"sentinel":3}'),
     ]
     db.executemany("INSERT INTO cells VALUES (?, ?, ?, ?, ?, ?)", rows)
-    sentinels_before = db.execute("SELECT * FROM cells WHERE id <> 'target' ORDER BY id").fetchall()
+    sentinels_before = db.execute(
+        "SELECT * FROM cells WHERE id NOT IN ('target', 'legacy-manual') ORDER BY id"
+    ).fetchall()
 
     first = apply_documentation_visibility_migration(db)
-    assert first == {"matched": 1, "updated": 1, "residual": 0, "out_of_scope_changed": 0}
+    assert first == {"matched": 2, "updated": 2, "residual": 0, "out_of_scope_changed": 0}
     assert db.execute("SELECT visibility FROM cells WHERE id = 'target'").fetchone()[0] == "tenant"
     assert (
-        db.execute("SELECT * FROM cells WHERE id <> 'target' ORDER BY id").fetchall()
+        db.execute("SELECT visibility FROM cells WHERE id = 'legacy-manual'").fetchone()[0]
+        == "tenant"
+    )
+    assert (
+        db.execute(
+            "SELECT * FROM cells WHERE id NOT IN ('target', 'legacy-manual') ORDER BY id"
+        ).fetchall()
         == sentinels_before
     )
 
     stored_before = db.execute(
-        "SELECT value FROM schema_meta WHERE key = 'migration_0013_documentation_visibility'"
+        "SELECT value FROM schema_meta WHERE key = ?",
+        ("migration_0013_documentation_visibility",),
     ).fetchone()[0]
     second = apply_documentation_visibility_migration(db)
     stored_after = db.execute(
-        "SELECT value FROM schema_meta WHERE key = 'migration_0013_documentation_visibility'"
+        "SELECT value FROM schema_meta WHERE key = ?",
+        ("migration_0013_documentation_visibility",),
     ).fetchone()[0]
     assert second == json.loads(stored_before)
     assert stored_after == stored_before
@@ -158,6 +168,11 @@ class _Bind:
                 "source_type": "documentation",
                 "visibility": "internal",
             },
+            "legacy-manual": {
+                "tenant_id": "_doc",
+                "source_type": "manual",
+                "visibility": "internal",
+            },
             "sentinel": {
                 "tenant_id": "_test",
                 "source_type": "documentation",
@@ -171,8 +186,7 @@ class _Bind:
         target_ids = [
             cell_id
             for cell_id, row in self.cells.items()
-            if row
-            == {"tenant_id": "_doc", "source_type": "documentation", "visibility": "internal"}
+            if row["tenant_id"] == "_doc" and row["visibility"] == "internal"
         ]
         if sql.startswith("SELECT matched, updated, residual, out_of_scope_changed"):
             if self.receipt is None:
@@ -275,11 +289,12 @@ def test_postgres_migration_upgrade_and_downgrade_preserve_closed_contract() -> 
 
     module.upgrade()  # type: ignore[attr-defined]
     assert bind.cells["target"]["visibility"] == "tenant"
+    assert bind.cells["legacy-manual"]["visibility"] == "tenant"
     assert bind.cells["sentinel"]["visibility"] == "internal"
     assert bind.receipt == {
         "migration_id": "0024_documentation_visibility",
-        "matched": 1,
-        "updated": 1,
+        "matched": 2,
+        "updated": 2,
         "residual": 0,
         "out_of_scope_changed": 0,
     }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import subprocess
@@ -50,6 +51,83 @@ def test_runtime_state_rejects_malformed_field_types(tmp_path: Path) -> None:
     )
 
     assert runtime._read_state(state_path) is None
+
+
+def test_write_contract_fingerprint_covers_admission_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    guard_module = "contextunity.forge.mcp.write_contract"
+    assert guard_module in runtime._WRITE_CONTRACT_MODULES
+    signatures = {
+        module_name: [(module_name, "module.py", "baseline")] for module_name in runtime._WRITE_CONTRACT_MODULES
+    }
+
+    def embedding_profile() -> dict[str, object]:
+        return {"model": "test"}
+
+    def source_signature(
+        module_name: str,
+        _relative_paths: tuple[str, ...],
+    ) -> list[tuple[str, str, str]]:
+        return signatures[module_name]
+
+    monkeypatch.setattr(runtime, "_embedding_profile", embedding_profile)
+    monkeypatch.setattr(runtime, "_source_signature", source_signature)
+
+    before = runtime._runtime_fingerprint()
+    signatures[guard_module] = [(guard_module, "write_contract.py", "changed")]
+
+    assert runtime._runtime_fingerprint() != before
+
+
+def test_write_contract_package_inventory_resolves_only_exact_files() -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    for module_name, relative_paths in runtime._WRITE_CONTRACT_SOURCES:
+        signature = runtime._source_signature(module_name, relative_paths)
+        expected_names = relative_paths or (signature[0][1],)
+
+        assert tuple(item[1] for item in signature) == expected_names
+        assert all(len(item[2]) == 64 for item in signature)
+
+
+def test_write_contract_fingerprint_covers_all_admission_callers() -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    repository_root = Path(__file__).parents[3]
+    source_roots = (
+        repository_root / "packages/cli/src/contextunity",
+        repository_root / "services/forge/src/contextunity",
+    )
+    admission_callers: set[str] = set()
+    for source_root in source_roots:
+        for source_path in source_root.rglob("*.py"):
+            parsed = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
+            if any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id
+                in {
+                    "require_inherited_local_mcp_write_contract",
+                    "require_local_mcp_write_contract",
+                }
+                for node in ast.walk(parsed)
+            ):
+                relative = source_path.relative_to(source_root).with_suffix("")
+                admission_callers.add("contextunity." + ".".join(relative.parts))
+
+    uncovered = {
+        module_name
+        for module_name in admission_callers
+        if not any(
+            module_name == inventory_root or module_name.startswith(f"{inventory_root}.")
+            for inventory_root in runtime._WRITE_CONTRACT_MODULES
+        )
+    }
+
+    assert not uncovered
 
 
 def test_two_leases_share_one_brain_and_last_release_stops_it(
@@ -192,7 +270,7 @@ def test_final_owner_reaps_real_subprocess_within_client_grace(tmp_path: Path) -
             process.wait(timeout=5)
 
 
-def test_stale_managed_runtime_is_restarted_before_leasing(
+def test_different_write_contract_attaches_without_restarting_managed_brain(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -205,43 +283,92 @@ def test_stale_managed_runtime_is_restarted_before_leasing(
             {
                 "schema": 1,
                 "endpoint": "127.0.0.1:50151",
-                "fingerprint": "old",
+                "fingerprint": "sha256:old",
                 "pid": 7001,
                 "process_identity": "proc-7001",
-                "leases": {},
+                "leases": {
+                    "active": {
+                        "pid": 7101,
+                        "process_identity": "proc-7101",
+                        "write_contract": "sha256:old",
+                        "client_name": "cursor-agent",
+                        "acquired_order": 1,
+                    }
+                },
+                "lease_sequence": 1,
             }
         )
     )
-    reachable = True
     stopped: list[int] = []
-    new_process = _FakeProcess(7002)
 
-    def probe(_endpoint: str) -> tuple[bool, str]:
-        return reachable, "ready" if reachable else "down"
-
-    def stop(pid: int, _identity: str) -> None:
-        nonlocal reachable
-        stopped.append(pid)
-        reachable = False
-
-    def start(_log_path: Path) -> _FakeProcess:
-        nonlocal reachable
-        reachable = True
-        return new_process
-
-    monkeypatch.setattr(runtime, "check_endpoint_reachable", probe)
-    monkeypatch.setattr(runtime, "_runtime_fingerprint", lambda: "current")
+    monkeypatch.setattr(runtime, "check_endpoint_reachable", lambda _endpoint: (True, "ready"))
+    monkeypatch.setattr(runtime, "_runtime_fingerprint", lambda: "sha256:current")
     monkeypatch.setattr(runtime, "_process_identity", lambda pid: f"proc-{pid}")
-    monkeypatch.setattr(runtime, "_stop_managed_process", stop)
-    monkeypatch.setattr(runtime, "_start_brain", start)
+    monkeypatch.setattr(runtime, "_stop_managed_process", lambda pid, _identity: stopped.append(pid))
 
     lease = runtime.acquire_brain_lease("127.0.0.1:50151", runtime_dir=tmp_path)
 
-    assert stopped == [7001]
+    assert stopped == []
+    assert lease.started is False
+    assert lease.write_enabled is False
     state = json.loads(state_path.read_text())
-    assert state["fingerprint"] == "current"
-    assert state["pid"] == 7002
+    assert state["pid"] == 7001
+    assert state["schema"] == 1
+    assert state["fingerprint"] == "sha256:old"
+    assert state["leases"][lease.lease_id]["write_contract"] == "sha256:current"
     lease.release()
+
+
+def test_releasing_active_lease_promotes_oldest_remaining_write_contract(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    endpoint = "127.0.0.1:50151"
+    state_path = runtime.runtime_state_path(endpoint, runtime_dir=tmp_path)
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "endpoint": endpoint,
+                "fingerprint": "sha256:old",
+                "pid": 7001,
+                "process_identity": "proc-7001",
+                "leases": {
+                    "active": {
+                        "pid": 7101,
+                        "process_identity": "proc-7101",
+                        "write_contract": "sha256:old",
+                        "client_name": "cursor-agent",
+                        "acquired_order": 1,
+                    },
+                    "next": {
+                        "pid": 7102,
+                        "process_identity": "proc-7102",
+                        "write_contract": "sha256:next",
+                        "client_name": "pi",
+                        "acquired_order": 2,
+                    },
+                },
+                "lease_sequence": 2,
+            }
+        )
+    )
+    monkeypatch.setattr(runtime, "_process_identity", lambda pid: f"proc-{pid}")
+
+    runtime.BrainLease(
+        endpoint=endpoint,
+        lease_id="active",
+        runtime_dir=tmp_path,
+        started=False,
+    ).release()
+
+    state = json.loads(state_path.read_text())
+    assert state["pid"] == 7001
+    assert state["fingerprint"] == "sha256:next"
+    assert set(state["leases"]) == {"next"}
 
 
 def test_started_brain_is_stopped_when_state_publication_is_interrupted(
@@ -342,6 +469,7 @@ def test_dead_borrower_lease_is_pruned(
     lease = runtime.acquire_brain_lease("127.0.0.1:50151", runtime_dir=tmp_path)
 
     state = json.loads(state_path.read_text())
+    assert state["schema"] == 1
     assert "dead" not in state["leases"]
     assert len(state["leases"]) == 1
     monkeypatch.setattr(runtime, "_stop_managed_process", lambda *_args: None)

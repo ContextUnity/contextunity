@@ -235,7 +235,7 @@ def test_documentation_producer_uses_explicit_workspace_without_global_resolutio
     assert status["state"] == "queued"
 
 
-def test_repeated_documentation_requests_are_distinct_ordered_jobs(
+def test_repeated_documentation_requests_coalesce_exact_request(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -256,11 +256,9 @@ def test_repeated_documentation_requests_are_distinct_ordered_jobs(
         paths=paths,
     )
 
-    assert first["job_id"] != second["job_id"]
-    first_status = repository.status(workspace_id=workspace.workspace_id, job_id=first["job_id"])
-    second_status = repository.status(workspace_id=workspace.workspace_id, job_id=second["job_id"])
-    assert first_status["revision"] != second_status["revision"]
-    assert first_status["state"] == second_status["state"] == "queued"
+    assert first == second
+    status = repository.status(workspace_id=workspace.workspace_id, job_id=first["job_id"])
+    assert status["state"] == "queued"
 
 
 def test_rename_delete_failure_prevents_replacement_refresh(

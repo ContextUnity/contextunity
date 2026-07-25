@@ -292,11 +292,15 @@ def test_stdio_missing_bearer_fails_before_resource_ownership(
 
 def test_stdio_success_releases_owned_resources_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
     from contextunity.cli.local import mcp, mcp_brain_runtime
+    from contextunity.forge.mcp.write_contract import LocalMcpWriteContractContext
 
     events: list[str] = []
     _patch_stdio(monkeypatch)
 
     class _Lease:
+        lease_id = "active-lease"
+        write_enabled = True
+
         def release(self) -> None:
             events.append("brain_release")
 
@@ -310,8 +314,14 @@ def test_stdio_success_releases_owned_resources_in_order(monkeypatch: pytest.Mon
         events.append("brain_acquire")
         return _Lease()
 
-    def emb(*, brain_url: str | None = None) -> _Emb:
+    def emb(
+        *,
+        brain_url: str | None = None,
+        write_contract_context: LocalMcpWriteContractContext | None = None,
+    ) -> _Emb:
         assert brain_url == "127.0.0.1:50151"
+        assert write_contract_context is not None
+        assert write_contract_context.lease_id == "active-lease"
         events.append("embedding_start")
         return _Emb()
 
@@ -339,6 +349,97 @@ def test_stdio_success_releases_owned_resources_in_order(monkeypatch: pytest.Mon
         "embedding_stop",
         "brain_release",
     ]
+
+
+def test_stdio_mismatched_writer_starts_forge_for_reads_without_background_writers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp, mcp_brain_runtime
+
+    events: list[str] = []
+    _patch_stdio(monkeypatch)
+
+    class _Lease:
+        lease_id = "read-only-lease"
+        write_enabled = False
+
+        def release(self) -> None:
+            events.append("brain_release")
+
+    def acquire(endpoint: str, *, runtime_dir: Path) -> _Lease:
+        assert endpoint == "127.0.0.1:50151"
+        assert runtime_dir == Path("/runtime/contextunity-adversarial")
+        events.append("brain_acquire")
+        return _Lease()
+
+    def forge_run(*_args: object, **kwargs: object) -> SimpleNamespace:
+        environment = kwargs["env"]
+        assert isinstance(environment, dict)
+        assert environment["CU_FORGE_LOCAL_MCP_LEASE_ID"] == "read-only-lease"
+        assert "CU_FORGE_LOCAL_MCP_RUNTIME_STATE" in environment
+        assert environment["CU_FORGE_LOCAL_MCP_WRITE_ENABLED"] == "0"
+        events.append("forge_spawn")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(mcp_brain_runtime, "acquire_brain_lease", acquire)
+    monkeypatch.setattr(mcp, "build_forge_subprocess_env", lambda **_: {"CU_FORGE_MCP_BEARER": "t"})
+    monkeypatch.setattr(
+        "contextunity.cli.local.doc_embeddings.start_doc_embedding_thread",
+        lambda **_kwargs: pytest.fail("mismatched client must not start embeddings"),
+    )
+    monkeypatch.setattr(
+        mcp,
+        "_start_docs_worker",
+        lambda _env: pytest.fail("mismatched client must not start a docs worker"),
+    )
+    monkeypatch.setattr(mcp.subprocess, "run", forge_run)
+
+    assert mcp._run_local_mcp_stdio() == 0
+    assert events == ["brain_acquire", "forge_spawn", "brain_release"]
+
+
+def test_stdio_lease_without_write_capability_starts_no_background_writers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp, mcp_brain_runtime
+
+    events: list[str] = []
+    _patch_stdio(monkeypatch)
+
+    class _Lease:
+        lease_id = "unknown-capability-lease"
+
+        def release(self) -> None:
+            events.append("brain_release")
+
+    def acquire(endpoint: str, *, runtime_dir: Path) -> _Lease:
+        assert endpoint == "127.0.0.1:50151"
+        assert runtime_dir == Path("/runtime/contextunity-adversarial")
+        events.append("brain_acquire")
+        return _Lease()
+
+    def forge_run(*_args: object, **kwargs: object) -> SimpleNamespace:
+        environment = kwargs["env"]
+        assert isinstance(environment, dict)
+        assert environment["CU_FORGE_LOCAL_MCP_LEASE_ID"] == "unknown-capability-lease"
+        events.append("forge_spawn")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(mcp_brain_runtime, "acquire_brain_lease", acquire)
+    monkeypatch.setattr(mcp, "build_forge_subprocess_env", lambda **_: {"CU_FORGE_MCP_BEARER": "t"})
+    monkeypatch.setattr(
+        "contextunity.cli.local.doc_embeddings.start_doc_embedding_thread",
+        lambda **_kwargs: pytest.fail("unknown capability must not start embeddings"),
+    )
+    monkeypatch.setattr(
+        mcp,
+        "_start_docs_worker",
+        lambda _env: pytest.fail("unknown capability must not start a docs worker"),
+    )
+    monkeypatch.setattr(mcp.subprocess, "run", forge_run)
+
+    assert mcp._run_local_mcp_stdio() == 0
+    assert events == ["brain_acquire", "forge_spawn", "brain_release"]
 
 
 @pytest.mark.parametrize(

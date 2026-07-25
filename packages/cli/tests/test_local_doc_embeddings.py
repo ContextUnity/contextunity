@@ -92,10 +92,16 @@ async def test_doc_embedding_loop_claims_and_embeds_in_process(
     monkeypatch.setattr(doc_embeddings, "_brain_client", lambda: brain)
     calls = 0
 
-    async def fake_consume(_request: object, *, brain: object) -> EmbeddingEnrichmentResult:
+    async def fake_consume(
+        _request: object,
+        *,
+        brain: object,
+        active_guard: object,
+    ) -> EmbeddingEnrichmentResult:
         nonlocal calls
         calls += 1
         assert brain is not None
+        assert active_guard is None
         return EmbeddingEnrichmentResult(
             status="completed",
             tenant_id="_doc",
@@ -128,4 +134,117 @@ async def test_doc_embedding_loop_fails_closed_when_brain_gate_is_off(
         await doc_embeddings.run_doc_embedding_loop()
 
     assert brain.claims == 0
+    assert brain.closed is True
+
+
+@pytest.mark.asyncio
+async def test_embedding_runtime_stops_before_brain_write_when_guard_changes(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    from types import SimpleNamespace
+
+    import contextunity.worker.config as worker_config
+    from contextunity.worker.jobs.embedding_enrichment_contracts import (
+        EmbeddingEnrichmentWorkflowRequest,
+    )
+    from contextunity.worker.jobs.embedding_enrichment_runtime import run_embedding_enrichment
+
+    class GuardedBrain:
+        def __init__(self) -> None:
+            self.claims = 0
+            self.embeds = 0
+            self.failures = 0
+
+        async def claim_cell_embedding_jobs(self, *, tenant_id: str, limit: int):
+            self.claims += 1
+            return [
+                {
+                    "job_id": "job-1",
+                    "cell_id": "cell-1",
+                    "content_hash": "sha256:one",
+                    "profile": "default",
+                    "lease_id": "lease-1",
+                    "attempt": 1,
+                }
+            ]
+
+        async def embed_claimed_cell(self, **_kwargs: object):
+            self.embeds += 1
+            return {"status": "ready"}
+
+        async def fail_cell_embedding_job(self, **_kwargs: object):
+            self.failures += 1
+            return {"status": "failed"}
+
+    monkeypatch.setattr(
+        worker_config,
+        "get_config",
+        lambda: SimpleNamespace(
+            embedding_enrichment=SimpleNamespace(
+                enabled=True,
+                batch_size=1,
+                dlq_path=str(tmp_path / "dlq.jsonl"),
+            ),
+            worker_tenants="tenant-a",
+        ),
+    )
+    decisions = iter((True, False))
+    brain = GuardedBrain()
+
+    result = await run_embedding_enrichment(
+        EmbeddingEnrichmentWorkflowRequest(
+            tenant_id="tenant-a",
+            max_attempts=1,
+            initial_backoff_seconds=0.1,
+        ),
+        brain=brain,
+        active_guard=lambda: next(decisions),
+    )
+
+    assert result.status == "failed"
+    assert result.reason == "write_contract_changed"
+    assert result.claimed == 1
+    assert brain.claims == 1
+    assert brain.embeds == 0
+    assert brain.failures == 0
+
+
+@pytest.mark.asyncio
+async def test_doc_embedding_loop_propagates_writer_guard_to_each_batch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import doc_embeddings
+    from contextunity.core.exceptions import ConfigurationError
+
+    brain = _Brain()
+
+    def guard() -> bool:
+        return False
+
+    monkeypatch.setattr(doc_embeddings, "_brain_client", lambda: brain)
+    monkeypatch.setattr(doc_embeddings, "_background_writer_guard", lambda _context: guard)
+
+    async def guarded_consume(
+        _request: object,
+        *,
+        brain: object,
+        active_guard: object,
+    ) -> EmbeddingEnrichmentResult:
+        assert brain is not None
+        assert active_guard is guard
+        return EmbeddingEnrichmentResult(
+            status="failed",
+            tenant_id="_doc",
+            reason="write_contract_changed",
+        )
+
+    monkeypatch.setattr(
+        "contextunity.worker.jobs.embedding_enrichment_runtime.run_embedding_enrichment",
+        guarded_consume,
+    )
+
+    with pytest.raises(ConfigurationError, match="write_contract_changed"):
+        await doc_embeddings.run_doc_embedding_loop()
+
     assert brain.closed is True

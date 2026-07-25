@@ -78,14 +78,19 @@ environments; never expose `0.0.0.0` in production.
    requests return a job ID immediately. The generic `jobs worker` holds a
    canonical workspace-cache OS process lock for its complete lifetime;
    contenders wait for that lock and automatically take over
-   when its owner exits. Brain writes are strictly serialized without per-file
-   leases. Same-revision work coalesces, changed content creates ordered
+   when its owner exits. A local worker requires its inherited active Brain
+   lease contract, records that source fingerprint in the lock, and exits when
+   either the lease or loaded source fingerprint changes. Brain writes are
+   strictly serialized without per-file leases. Same-revision work coalesces, changed content creates ordered
    successor work, and the exact source revision is checked before Brain opens.
    Pending revisions replay every chunk; queue completion never relies on a
    partial Brain write. Discovery, active jobs, terminal history, retries, and
    diagnostics are bounded.
    After a crashed worker releases its OS lock, the next owner atomically moves
    interrupted discovery and file work back to queued and pending states.
+   Queue SQLite connections close after every operation. Code Map reads return
+   stale evidence or a missing/invalid diagnostic without blocking; only write
+   admission remains fail-closed.
 
 ## Platform Invariants
 

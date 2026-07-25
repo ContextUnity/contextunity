@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal
 
 from fastmcp import FastMCP
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,6 +16,7 @@ from contextunity.forge.documentation.jobs import (
 from contextunity.forge.documentation.jobs import (
     get_doc_job_status as read_doc_job_status,
 )
+from contextunity.forge.mcp.write_contract import require_local_mcp_write_contract
 
 # These are kind-owned, bounded worker outcomes. Raw persisted error text is
 # never returned because an unhandled exception may contain paths or secrets.
@@ -41,36 +42,36 @@ type DocJobFailureReason = Literal[
     "handler_failed",
     "unknown_failure",
 ]
-_SAFE_DOC_JOB_FAILURE_REASONS = frozenset(
-    {
-        "invalid_payload",
-        "source_recreated",
-        "deletion_target_limit",
-        "invalid_documentation_target",
-        "documentation_delete_conflict",
-        "source_outside_workspace",
-        "invalid_source",
-        "source_too_large",
-        "source_revision_changed",
-        "documentation_refresh_failed",
-        "invalid_discovery",
-        "no_sources",
-        "workspace_changed",
-        "operation_set_changed",
-        "documentation_item_failed",
-        "invalid_kind",
-        "unregistered_kind",
-        "invalid_job_contract",
-        "handler_failed",
-        "unknown_failure",
-    }
+_SAFE_DOC_JOB_FAILURE_REASONS: tuple[DocJobFailureReason, ...] = (
+    "invalid_payload",
+    "source_recreated",
+    "deletion_target_limit",
+    "invalid_documentation_target",
+    "documentation_delete_conflict",
+    "source_outside_workspace",
+    "invalid_source",
+    "source_too_large",
+    "source_revision_changed",
+    "documentation_refresh_failed",
+    "invalid_discovery",
+    "no_sources",
+    "workspace_changed",
+    "operation_set_changed",
+    "documentation_item_failed",
+    "invalid_kind",
+    "unregistered_kind",
+    "invalid_job_contract",
+    "handler_failed",
+    "unknown_failure",
 )
 
 
 def _allowlisted_failure_reason(value: object) -> DocJobFailureReason:
     """Return only a known worker code; never expose persisted exception text."""
-    if isinstance(value, str) and value in _SAFE_DOC_JOB_FAILURE_REASONS:
-        return cast(DocJobFailureReason, value)
+    if isinstance(value, str):
+        for reason in _SAFE_DOC_JOB_FAILURE_REASONS:
+            if value == reason:
+                return reason
     return "unknown_failure"
 
 
@@ -97,6 +98,7 @@ def enqueue_doc_refresh(
     ] = False,
 ) -> DocJobResult:
     """Enqueue `_doc` refresh/cleanup metadata without reading source files."""
+    require_local_mcp_write_contract()
     return enqueue_doc_refresh_job(
         service=service,
         force=force,
@@ -111,6 +113,7 @@ def enqueue_doc_delete(
     ],
 ) -> DocJobResult:
     """Enqueue exact deleted docs/*.md source cleanup without running a worker."""
+    require_local_mcp_write_contract()
     return enqueue_doc_delete_job(source_paths)
 
 
@@ -123,6 +126,7 @@ def enqueue_doc_rename(
     ],
 ) -> DocJobResult:
     """Enqueue ordered old-source cleanup plus one replacement-source refresh."""
+    require_local_mcp_write_contract()
     return enqueue_doc_rename_job(from_source_path, replacement_path)
 
 

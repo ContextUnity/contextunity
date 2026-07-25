@@ -120,6 +120,7 @@ def start_forge_mcp_service(
     reader_tasks: dict[str, asyncio.Task[None]],
     stream_output_fn: Callable[[str, subprocess.Popen[bytes]], Awaitable[None]],
     enabled_override: bool | None = None,
+    start_worker: bool = True,
 ) -> None:
     """Spawn Forge MCP on loopback when config or the CLI runtime override enables it."""
     from contextunity.cli.config import get_cli_config
@@ -136,13 +137,14 @@ def start_forge_mcp_service(
     # the CLI bearer to Brain and never mints one itself.
     env["FORGE_MCP_INSECURE"] = "1"
 
-    start_forge_jobs_worker_service(
-        mode="subprocess",
-        env_overrides=env_overrides,
-        subprocesses=subprocesses,
-        reader_tasks=reader_tasks,
-        stream_output_fn=stream_output_fn,
-    )
+    if start_worker:
+        start_forge_jobs_worker_service(
+            mode="subprocess",
+            env_overrides=env_overrides,
+            subprocesses=subprocesses,
+            reader_tasks=reader_tasks,
+            stream_output_fn=stream_output_fn,
+        )
     console.print(f"[cyan]Starting ContextForge MCP (HTTP) on 127.0.0.1:{cli_config.forge.mcp_port}...[/cyan]")
     cmd, cwd = build_service_command("forge-mcp")
     _spawn_forge_subprocess(
